@@ -23,6 +23,8 @@ export async function startEmbeddedRuntime(): Promise<RuntimeHandle | undefined>
   const serviceKey = generateLocalToken();
   const runtime = await startRuntime({
     workers: false,
+    // The web pages work without the file.
+    localClients: 'optional',
     identity: serviceKeyIdentity(serviceKey),
     // The host, port and service key settings are `pnpm runtime`'s.
     env: { [CONNECTION_FILE_ENV]: process.env[CONNECTION_FILE_ENV] },

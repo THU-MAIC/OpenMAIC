@@ -12,7 +12,8 @@ import { CheckpointStorage } from '@/lib/server/sandbox/checkpoint-storage';
 import { SandboxStore } from '@/lib/server/sandbox/store';
 import { migrateLocal } from '@/launcher/migrate';
 import { backup, openInstance } from '@/launcher/postgres/instance';
-import { connection } from '@/launcher/postgres/server';
+import { transport } from '@/launcher/postgres/server';
+import { address, remove } from './system';
 
 vi.mock('server-only', () => ({}));
 const bin = process.env.OPENMAIC_TEST_PG_BIN!;
@@ -48,7 +49,7 @@ describe.skipIf(!bin)('local project checkpoints', { timeout: 60000 }, () => {
     vi.unstubAllEnvs();
   });
   afterAll(() => {
-    if (base) fs.rmSync(base, { recursive: true });
+    if (base) remove(base);
   });
 
   /** A separate application process, as after a real restart. */
@@ -103,7 +104,7 @@ describe.skipIf(!bin)('local project checkpoints', { timeout: 60000 }, () => {
     const interrupted = application(
       {
         directory: root,
-        databaseUrl: connection(read('socket'), read('instance/keys/app')),
+        databaseUrl: transport.url(address(home), read('instance/keys/app')),
         instanceSecret: read('instance/keys/instance-secret.key'),
       },
       'interrupt',

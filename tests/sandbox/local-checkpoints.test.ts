@@ -3,14 +3,15 @@ import fs from 'node:fs';
 import * as promises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, expect, it as vitestIt, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { checkpointFailure } from '@/lib/server/sandbox/checkpoint-errors';
 import { openLocalCheckpoints } from '@/lib/server/sandbox/local-checkpoints';
 
 vi.mock('server-only', () => ({}));
 
-// The store checks owners and mode bits, which Windows does not have.
-const it = vitestIt.skipIf(process.platform === 'win32');
+// Windows has no mode bits, and a link to a file needs a privilege there.
+const onWindows = process.platform === 'win32';
+const posix = it.skipIf(onWindows);
 
 vi.mock('node:fs/promises', async (original) => ({
   ...(await original<typeof import('node:fs/promises')>()),
@@ -33,7 +34,8 @@ const reason = (operation: Promise<unknown>) =>
   );
 
 beforeEach(() => {
-  base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'checkpoints-')));
+  // `native` also expands a short name such as C:\Users\RUNNER~1.
+  base = fs.realpathSync.native(fs.mkdtempSync(join(tmpdir(), 'checkpoints-')));
   root = join(base, 'checkpoints');
   fs.mkdirSync(root, { mode: 0o700 });
 });
@@ -52,8 +54,10 @@ it('publishes private files in isolated namespaces and removes empty ones', asyn
   expect(await two.read(key('text'))).toBeNull();
   await two.delete(key('text'));
   expect(fs.readdirSync(directory())).toEqual([key('text')]);
-  expect(fs.statSync(join(directory(), key('text'))).mode & 0o777).toBe(0o600);
-  expect(fs.statSync(directory()).mode & 0o777).toBe(0o700);
+  if (!onWindows) {
+    expect(fs.statSync(join(directory(), key('text'))).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(directory()).mode & 0o777).toBe(0o700);
+  }
   await one.delete(key('text'));
   await one.delete(key('text'));
   expect(fs.existsSync(directory())).toBe(false);
@@ -76,23 +80,28 @@ it('refuses paths outside its namespace and bytes that do not match their key', 
   expect(fs.readFileSync(join(base, 'outside'), 'utf8')).toBe('outside');
 });
 
-it('refuses links and directories other users can enter', async () => {
+it('refuses a linked file or directory', async () => {
+  await put('text');
+  const file = join(directory(), key('text'));
+  const elsewhere = join(base, 'elsewhere');
+  fs.renameSync(file, elsewhere);
+  fs.linkSync(elsewhere, file);
+  expect(await reason((await namespace()).read(key('text')))).toBe('storage-permission');
+  fs.unlinkSync(file);
+  fs.rmdirSync(directory());
+  fs.mkdirSync(join(base, 'target'), { mode: 0o700 });
+  fs.symlinkSync(join(base, 'target'), directory(), 'junction');
+  expect(await reason(put('text'))).toBe('storage-permission');
+  expect(fs.readdirSync(join(base, 'target'))).toEqual([]);
+});
+
+posix('refuses a symbolic link and directories other users can enter', async () => {
   await put('text');
   const file = join(directory(), key('text'));
   const elsewhere = join(base, 'elsewhere');
   fs.renameSync(file, elsewhere);
   fs.symlinkSync(elsewhere, file);
   expect(await reason((await namespace()).read(key('text')))).toBe('storage-permission');
-  fs.unlinkSync(file);
-  fs.linkSync(elsewhere, file);
-  expect(await reason((await namespace()).read(key('text')))).toBe('storage-permission');
-  fs.unlinkSync(file);
-  fs.rmdirSync(directory());
-  fs.mkdirSync(join(base, 'target'), { mode: 0o700 });
-  fs.symlinkSync(join(base, 'target'), directory());
-  expect(await reason(put('text'))).toBe('storage-permission');
-  expect(fs.readdirSync(join(base, 'target'))).toEqual([]);
-  fs.unlinkSync(directory());
   fs.chmodSync(dirname(directory()), 0o755);
   expect(await reason(put('text'))).toBe('storage-permission');
   fs.chmodSync(root, 0o755);

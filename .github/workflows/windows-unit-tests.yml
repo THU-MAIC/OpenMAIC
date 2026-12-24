@@ -27,8 +27,7 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
-      # The first two run in other jobs only, as on Linux. The launcher does
-      # not support Windows yet: its tests go back in with that support.
+      # The excluded ones run in other jobs only, as on Linux.
       # A test has 15 s: these runners start processes and read files slowly.
       - name: Unit Tests
         shell: bash
@@ -36,4 +35,3 @@ jobs:
           pnpm exec vitest run --shard=${{ matrix.shard }}/4 --testTimeout=15000
           --exclude tests/api/export-video-render-mixed-pool.test.ts
           --exclude tests/agent-runtime/scene-preview-self-contained.test.ts
-          --exclude 'tests/launcher/**'

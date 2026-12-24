@@ -3,15 +3,25 @@
 //   node tests/launcher/first-start.mjs create   start, create a course, stop
 //   node tests/launcher/first-start.mjs reopen   start again and find that course
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 
 const mode = process.argv[2];
 assert(['create', 'reopen'].includes(mode), 'Usage: first-start.mjs create|reopen');
 const name = 'First start';
 const { DATABASE_URL: _url, OPENMAIC_PG_BIN: _bin, ...env } = process.env;
-const child = spawn('pnpm', ['dev'], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+// A platform without a published package.
+if (env.OPENMAIC_TEST_PG_BIN) env.OPENMAIC_PG_BIN = env.OPENMAIC_TEST_PG_BIN;
+const onWindows = process.platform === 'win32';
+const child = spawn('pnpm dev', {
+  env,
+  shell: true,
+  // A process group, or on Windows a console, of its own.
+  ...(onWindows ? { windowsHide: true } : { detached: true }),
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
 const closed = once(child, 'close');
 let output = '';
 for (const stream of [child.stdout, child.stderr])
@@ -20,7 +30,12 @@ for (const stream of [child.stdout, child.stderr])
     process.stderr.write(chunk);
   });
 // Ctrl-C reaches the whole foreground group of a terminal.
-const signal = (name) => process.kill(-child.pid, name);
+const signal = (name) => {
+  if (!onWindows) return process.kill(-child.pid, name);
+  const script = fileURLToPath(new URL('ctrl-c.ps1', import.meta.url));
+  const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, String(child.pid)];
+  assert.equal(spawnSync('powershell', args, { stdio: 'inherit' }).status, 0, 'Ctrl-C failed.');
+};
 
 async function until(find, ms, what) {
   for (const end = Date.now() + ms; Date.now() < end; await delay(250)) {

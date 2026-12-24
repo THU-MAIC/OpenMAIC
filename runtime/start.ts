@@ -76,7 +76,10 @@ import {
   type RuntimeEnv,
   type RuntimeListenConfig,
 } from '@/runtime/server/config';
-import { holdConnectionFile } from '@/runtime/server/connection-file';
+import {
+  ConnectionFileNotPrivateError,
+  holdConnectionFile,
+} from '@/runtime/server/connection-file';
 import { generateLocalToken } from '@/runtime/server/credentials';
 import type { HandlerTable } from '@/runtime/server/handler';
 import { listen } from '@/runtime/server/http';
@@ -101,6 +104,11 @@ export interface StartRuntimeOptions {
    * where they already run, such as a test that drives the HTTP listener.
    */
   workers?: boolean;
+  /**
+   * What to do when the connection file cannot be made private to this account:
+   * `required` (the default) refuses to start, `optional` goes on without it.
+   */
+  localClients?: 'required' | 'optional';
   env?: RuntimeEnv;
 }
 
@@ -238,13 +246,23 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
   }
 
   const url = connectUrl(address.address, address.port);
-  const connectionFile = await holdConnectionFile(config.connectionFile, {
-    version: 1,
-    url,
-    token: authenticator.localToken,
-    pid: process.pid,
-    contractVersion: CONTRACT_VERSION,
-    startedAt: new Date().toISOString(),
+  const connectionFile = await holdConnectionFile(
+    config.connectionFile,
+    {
+      version: 1,
+      url,
+      token: authenticator.localToken,
+      pid: process.pid,
+      contractVersion: CONTRACT_VERSION,
+      startedAt: new Date().toISOString(),
+    },
+    { requirePrivate: options.localClients !== 'optional' },
+  ).catch(async (error: unknown) => {
+    await listener.close();
+    if (error instanceof ConnectionFileNotPrivateError) {
+      throw new InvalidBootConfigurationError(error.message);
+    }
+    throw error;
   });
   process.once('exit', connectionFile.release);
   log.info(

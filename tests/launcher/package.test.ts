@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { bundledBin } from '@/launcher/postgres/package';
 import packageJson from '@/package.json';
 import { PLATFORMS, VERSION, packageName } from '@/tools/postgres/targets.mjs';
+import { onWindows } from './system';
 
 let project: string;
 let root: string;
@@ -74,7 +75,8 @@ it('finds a platform as soon as its package is a dependency', () => {
 it('says in one line what is wrong with the installation', () => {
   const program = join(root, 'bin/postgres');
   fs.chmodSync(program, 0o644);
-  expect(refusal()).toContain('no execute permission');
+  // Windows has no such permission.
+  if (!onWindows) expect(refusal()).toContain('no execute permission');
   fs.writeFileSync(program, 'cut');
   expect(refusal()).toContain('is damaged');
   fs.rmSync(program);

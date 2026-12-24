@@ -10,6 +10,11 @@ const SCHEMA_RETIREMENT_TIMEOUT_MS = 30_000;
 const SIGNAL_EXIT_TIMEOUT_MS = 30_000;
 /** After a signal, how long Next.js may keep finishing open requests once the shutdown is done. */
 const HTTP_CLOSE_GRACE_MS = 10_000;
+/**
+ * On a user's own computer an open page would hold the database that long too, and Windows
+ * ends everything about five seconds after the window is closed.
+ */
+const LOCAL_HTTP_CLOSE_GRACE_MS = 1_000;
 
 export async function registerNode(
   role: 'next' | 'standalone' = 'next',
@@ -217,13 +222,15 @@ export async function registerNode(
   // retirement under way exits with its own code instead.
   const { holdProcessExit } = await import('@/lib/server/exit-hold');
   const { agentRuntimeConfig } = await import('@/lib/server/agent-runtime/config');
+  const { isManagedLocally } = await import('@/lib/server/runtime/data-root');
+  const httpGraceMs = isManagedLocally() ? LOCAL_HTTP_CLOSE_GRACE_MS : HTTP_CLOSE_GRACE_MS;
   const onSignal = (signalCode: number) => () => {
     exitHold ??= holdProcessExit({
       shutdown: shutdown().catch((error) =>
         console.error('[instrumentation] Shutdown failed', error),
       ),
       signalCode,
-      httpGraceMs: role === 'next' ? HTTP_CLOSE_GRACE_MS : 0,
+      httpGraceMs: role === 'next' ? httpGraceMs : 0,
       deadlineMs: Math.max(SIGNAL_EXIT_TIMEOUT_MS, agentRuntimeConfig.stopTimeoutMs + 5_000),
       exitOwnedElsewhere: () => schemaRetirement !== undefined,
     });

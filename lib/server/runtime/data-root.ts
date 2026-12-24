@@ -4,6 +4,10 @@ import { join } from 'node:path';
 // this process-local path. In particular no deployment setting selects it.
 const root = Symbol.for('openmaic.local.data');
 const managed = () => (globalThis as typeof globalThis & { [root]?: string })[root];
+
+/** Whether the launcher runs this process, with a database of its own on this computer. */
+export const isManagedLocally = () => managed() !== undefined;
+
 export function serverDataRoot(): string {
   return managed() ?? join(process.cwd(), 'data');
 }
