@@ -209,7 +209,7 @@ function StatusLabel({
   /** The smaller chip of a narrow row's details line. */
   readonly compact?: boolean;
 }) {
-  const { status, reasonCode } = material.extraction;
+  const { status, reasonCode, textless } = material.extraction;
   const failure =
     status === 'failed' && reasonCode
       ? failureCopyOf(reasonCode, material.extraction.reasonValues)
@@ -245,7 +245,7 @@ function StatusLabel({
       ) : (
         <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', tone.dot)} />
       )}
-      <span className="truncate">{t(extractionLabelKey(status, reasonCode))}</span>
+      <span className="truncate">{t(extractionLabelKey(status, reasonCode, textless))}</span>
       {failure ? (
         <Popover>
           <PopoverTrigger asChild>

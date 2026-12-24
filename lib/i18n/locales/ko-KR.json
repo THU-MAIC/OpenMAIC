@@ -2486,6 +2486,7 @@
       },
       "status": {
         "uploading": "업로드 중",
+        "uploaded": "업로드됨",
         "stored": "저장됨 · 분석 전",
         "parsing": "분석 중",
         "searchable": "검색 가능",

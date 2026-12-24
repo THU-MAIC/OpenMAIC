@@ -2486,6 +2486,7 @@
       },
       "status": {
         "uploading": "Uploading",
+        "uploaded": "Uploaded",
         "stored": "Stored · not parsed",
         "parsing": "Parsing",
         "searchable": "Searchable",

@@ -2486,6 +2486,7 @@
       },
       "status": {
         "uploading": "Enviando",
+        "uploaded": "Enviado",
         "stored": "Armazenado · não analisado",
         "parsing": "Analisando",
         "searchable": "Pesquisável",

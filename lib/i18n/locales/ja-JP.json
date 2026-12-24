@@ -2486,6 +2486,7 @@
       },
       "status": {
         "uploading": "アップロード中",
+        "uploaded": "アップロード済み",
         "stored": "保存済み · 未解析",
         "parsing": "解析中",
         "searchable": "検索可能",

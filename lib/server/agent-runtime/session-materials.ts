@@ -117,7 +117,8 @@ function rawObjectName(mime: string): string {
   return `raw.${Buffer.from(mime, 'utf8').toString('base64url')}`;
 }
 
-function rawObjectMime(key: string): string {
+/** The media type a raw object key records, without reading the object. */
+export function rawObjectMime(key: string): string {
   const encoded = key
     .split('/')
     .at(-1)

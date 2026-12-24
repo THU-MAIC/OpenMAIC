@@ -2486,6 +2486,7 @@
       },
       "status": {
         "uploading": "Subiendo",
+        "uploaded": "Subido",
         "stored": "Guardado · sin analizar",
         "parsing": "Analizando",
         "searchable": "Consultable",

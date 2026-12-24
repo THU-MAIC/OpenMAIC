@@ -44,10 +44,11 @@ export const MATERIAL_NAME_MAX_LENGTH = 255;
 
 export type MaterialExtractionStatus = MaterialProcessing;
 
-/** The RFC #1716 §1 label for a source's extraction state. */
+/** The RFC #1716 §1 label for a source's extraction state; `textless` is an image without text. */
 export function extractionLabelKey(
   status: MaterialExtractionStatus,
   reasonCode?: MaterialExtractionReasonCode,
+  textless = false,
 ): string {
   if (status === 'failed' && reasonCode)
     return `workspace.knowledgeBase.failure.${reasonCode}.label`;
@@ -56,7 +57,9 @@ export function extractionLabelKey(
     case 'running':
       return 'workspace.knowledgeBase.status.parsing';
     case 'done':
-      return 'workspace.knowledgeBase.status.searchable';
+      return textless
+        ? 'workspace.knowledgeBase.status.uploaded'
+        : 'workspace.knowledgeBase.status.searchable';
     case 'failed':
       return 'workspace.knowledgeBase.status.failed';
     default:
@@ -80,6 +83,8 @@ export interface LibraryMaterial {
     readonly reasonValues?: MaterialExtractionReasonValues;
     /** Read by the server's own parser because the configured service failed. */
     readonly parsedLocally?: true;
+    /** An image no text was read from: there is nothing in it to search for. */
+    readonly textless?: true;
   };
   /** Milliseconds since 1970; absent on a row of an upload the list does not hold yet. */
   readonly createdAt?: number;
@@ -178,6 +183,9 @@ function materialOf(item: MaterialListItem): LibraryMaterial {
     extraction: {
       ...extractionOf(item),
       ...(item.parsedLocally ? { parsedLocally: true as const } : {}),
+      ...(item.mimeType.startsWith('image/') && item.textChars === 0
+        ? { textless: true as const }
+        : {}),
     },
     createdAt: item.createdAt,
   };

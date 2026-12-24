@@ -2486,6 +2486,7 @@
       },
       "status": {
         "uploading": "Importation",
+        "uploaded": "Importé",
         "stored": "Enregistré · non analysé",
         "parsing": "Analyse en cours",
         "searchable": "Consultable",

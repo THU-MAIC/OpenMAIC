@@ -2486,6 +2486,7 @@
       },
       "status": {
         "uploading": "Đang tải lên",
+        "uploaded": "Đã tải lên",
         "stored": "Đã lưu · chưa phân tích",
         "parsing": "Đang phân tích",
         "searchable": "Có thể tìm kiếm",

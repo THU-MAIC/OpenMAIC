@@ -2486,6 +2486,7 @@
       },
       "status": {
         "uploading": "جارٍ الرفع",
+        "uploaded": "تم الرفع",
         "stored": "محفوظ · لم يُحلَّل",
         "parsing": "جارٍ التحليل",
         "searchable": "قابل للبحث",
