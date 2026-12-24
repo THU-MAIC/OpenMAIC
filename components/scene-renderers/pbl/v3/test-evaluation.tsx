@@ -2,6 +2,7 @@
 import { CircleAlert, CheckCircle2, ListChecks, LoaderCircle, XCircle } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { LearningView } from '@/lib/pbl/v3/types';
+import { hasSingleFailedCheck } from '@/lib/pbl/v3/learner-actions';
 import { continueActionLabel } from '@/lib/pbl/v3/presentation';
 
 export function displayedTestResult(view: LearningView) {
@@ -94,6 +95,12 @@ export function TestEvaluation({
       ? recordedTestVerdict(result, t, view.testedVersion)
       : undefined;
   const building = view.evaluation?.purpose === 'compile';
+  const guideAssessment =
+    view.requiresApplicationEvidence &&
+    view.actions.includes('evaluate') &&
+    (phase === 'idle' ||
+      phase === 'changed' ||
+      (phase === 'failed' && hasSingleFailedCheck(result)));
   const hint =
     result && view.testedVersion === 'unavailable' && !active && !view.evaluation
       ? 'versionUnavailable'
@@ -101,10 +108,7 @@ export function TestEvaluation({
         ? 'repairing'
         : phase === 'failed' && view.repairAction?.type === 'retry'
           ? 'repairInterrupted'
-          : phase === 'failed' &&
-              view.testedVersion === 'current' &&
-              view.actions.includes('evaluate') &&
-              checks?.filter((check) => !check.passed).length === 1
+          : guideAssessment
             ? 'evidenceRequired'
             : phase;
   const title = building ? t('pblV3.build') : (verdict?.title ?? t(`pblV3.testResult.${phase}`));

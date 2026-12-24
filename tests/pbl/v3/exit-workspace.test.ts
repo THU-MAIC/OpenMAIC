@@ -1583,7 +1583,14 @@ it.each(['passed', 'failed'] as const)(
 );
 
 it('offers a same-source evidence retry without inviting a code edit or advancing', async () => {
-  const view = fourStageStudy(2, { actions: ['chat', 'evaluate'], testedVersion: 'current' });
+  const view = fourStageStudy(2, {
+    actions: ['chat', 'evaluate'],
+    requiresApplicationEvidence: true,
+  });
+  await mount(view);
+  const drawer = await openTaskDrawer();
+  expect(drawer.textContent).toContain('pblV3.testResult.hints.evidenceRequired');
+  view.testedVersion = 'current';
   view.state.collected.first.tests = {
     id: 'failed',
     status: 'failed',
@@ -1591,8 +1598,7 @@ it('offers a same-source evidence retry without inviting a code edit or advancin
       caseResults: [{ id: 'first-evidence', label: 'Report', passed: false, reason: 'output' }],
     },
   } as NonNullable<LearningView['state']['collected'][string]['tests']>;
-  await mount(view);
-  const drawer = await openTaskDrawer();
+  await publish({ ...view, revision: 2 });
   expect(drawer.textContent).toContain('pblV3.testResult.hints.evidenceRequired');
   expect(drawer.textContent).not.toContain('pblV3.testResult.sameVersion');
   expect(exit()).toBeNull();

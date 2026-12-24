@@ -10,7 +10,7 @@ import {
   TASK_DRAWER_LINK,
 } from '@/lib/pbl/v3/presentation';
 import { projectEditAccess } from '@/lib/pbl/v3/edit-access';
-import { learnerActions } from '@/lib/pbl/v3/learner-actions';
+import { hasSingleFailedCheck, learnerActions } from '@/lib/pbl/v3/learner-actions';
 import { isTutorLedStage, stageOpened } from '@/lib/pbl/v3/domain/orchestration/transition';
 import { isFourStageMilestone } from '@/lib/pbl/v3/domain/project/project-schema';
 import type {
@@ -302,6 +302,14 @@ export function teachingProductContext(input: {
             tests: collected.tests
               ? {
                   status: collected.tests.status,
+                  ...(implementation &&
+                    workspace?.applicationEvidenceCase &&
+                    hasSingleFailedCheck(collected.tests) &&
+                    collected.tests.status === 'failed' &&
+                    actions?.includes('evaluate') && {
+                      applicationEvidence:
+                        'The application check failed. After completing the assessment in the app, the learner can retest the same files.',
+                    }),
                   ...(!implementation && { feedback: collected.tests.publicFeedback }),
                 }
               : null,

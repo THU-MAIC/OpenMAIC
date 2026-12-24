@@ -43,7 +43,8 @@ export function applicationEvidenceCase(project: InstalledProject, milestone: st
   const spec = project.evaluations[milestone];
   if (!project.application || project.assessmentWorkspace !== 'snapshot' || spec?.prepare) return;
   const id = `${milestone}-evidence`;
-  return spec?.cases.find((c) => c.id === id && c.stdout === `PASS ${id}\n`)?.id;
+  return spec?.cases.find((c) => c.id === id && c.stdout.replace(/\r\n?/g, '\n') === `PASS ${id}\n`)
+    ?.id;
 }
 
 export function evaluationFor(
@@ -163,7 +164,9 @@ export function evaluationCommand(
       ? ''
       : `
    if len(results)==1:
-    if reason is not None or observed!=hashlib.sha256(('PASS '+case['id']+'\\n').encode()).hexdigest():
+    if reason is not None:
+     print('PBL_EVIDENCE_UNAVAILABLE:'+cfg['requestId']); raise SystemExit(0)
+    if observed!=hashlib.sha256(('PASS '+case['id']+'\\n').encode()).hexdigest():
      print('PBL_EVIDENCE_REQUIRED:'+cfg['requestId']); raise SystemExit(0)
   results.insert(${evidenceIndex},results.pop(0))`;
   const payload = Buffer.from(JSON.stringify({ spec: execution, requestId }));

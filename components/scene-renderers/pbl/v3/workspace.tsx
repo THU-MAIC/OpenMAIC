@@ -121,7 +121,11 @@ const actionBarButtonClass =
 const PREVIEW_LAUNCH_WAIT_MS = 90_000;
 type CommandResponse = {
   view: LearningView;
-  result?: { stale?: boolean; alreadyStarted?: true; evidenceRequired?: true };
+  result?: {
+    stale?: boolean;
+    alreadyStarted?: true;
+    evidence?: 'missing' | 'unavailable' | 'failed';
+  };
 };
 
 /** Opening delivery can advance the revision while a learner is submitting a first-stage decision. */
@@ -639,7 +643,14 @@ function PBLV3WorkspaceContent({
         updateView(result.view, baseline);
         request.settleDelivery?.(!result.result?.alreadyStarted);
         if (result.result?.stale) setError(t('pblV3.testResult.stale'));
-        if (result.result?.evidenceRequired) setError(t('pblV3.testResult.hints.evidenceRequired'));
+        if (result.result?.evidence) {
+          const hint = {
+            missing: 'evidenceRequired',
+            unavailable: 'error',
+            failed: 'failed',
+          } as const;
+          setError(t(`pblV3.testResult.hints.${hint[result.result.evidence]}`));
+        }
         retry.current = null;
         if (request.type === 'chat') finishMessage(request.id, true, latestView.current);
         return true;

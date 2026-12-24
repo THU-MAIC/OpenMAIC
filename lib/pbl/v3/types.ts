@@ -95,6 +95,8 @@ export interface LearningView {
   repairingTest?: boolean;
   /** Observation of the saved files against this milestone's last formal receipt. */
   testedVersion?: 'current' | 'changed' | 'unavailable';
+  /** The installed suite checks a run made inside the application. */
+  requiresApplicationEvidence?: true;
   /** Last formal receipt for display when the current version cannot be verified. */
   lastTestResult?: Pick<
     EvaluationResult,

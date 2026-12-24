@@ -23,7 +23,7 @@ import type { QuizAttempt } from '@/lib/pbl/v3/domain/orchestration/types';
 import { quizClosingText } from './ui-labels';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { projectEditAccess } from '@/lib/pbl/v3/edit-access';
-import { learnerActions } from '@/lib/pbl/v3/learner-actions';
+import { hasSingleFailedCheck, learnerActions } from '@/lib/pbl/v3/learner-actions';
 import { handoffEchoes, deduplicateHandoffs } from '@/lib/pbl/v3/conversation';
 import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
 import { reviewQuestions } from './review-question';
@@ -92,7 +92,7 @@ import {
 } from './implementation-test';
 import { installedProject } from './catalog';
 import { resolveProject } from './project-resolver';
-import { LearningStore, type Study, type RoleBinding } from './store';
+import { LearningStore, type Study, type RoleBinding, type StudyTransition } from './store';
 import { canViewProjectReport, isFinalProjectRecap } from './stage-progress';
 import { assertArtifactExit, recordStageArtifact } from './stage-exit';
 import { fourStageStudyProject } from './project-package';
@@ -680,7 +680,7 @@ export async function collectStudyExecution(
   store: LearningStore,
   row: Study,
   service: SandboxService,
-): Promise<{ result: Record<string, unknown>; transition: EngineTransition }> {
+): Promise<{ result: Record<string, unknown>; transition: StudyTransition }> {
   if (!row.evaluation) throw sandboxConflict('No test is awaiting collection.');
   const unchanged = { state: row.state, events: [] };
   if (row.evaluation.purpose === 'compile') {
@@ -712,14 +712,29 @@ export async function collectStudyExecution(
     const collected = row.state.collected[milestone.id]!;
     // An unmet application prerequisite is not a new attempt. Preserve the
     // last receipt and its repair history, including on background collection.
+    const signal =
+      observed?.state === 'exited' && observed.exitCode === 0 && observed.stdout.trim();
     if (
-      observed?.state === 'exited' &&
-      observed.exitCode === 0 &&
-      observed.stdout.trim() === `PBL_EVIDENCE_REQUIRED:${evaluation.id}` &&
+      snapshot &&
+      collected.tests?.status === 'failed' &&
+      (signal === `PBL_EVIDENCE_REQUIRED:${evaluation.id}` ||
+        signal === `PBL_EVIDENCE_UNAVAILABLE:${evaluation.id}`) &&
       applicationEvidenceCase(project, milestone.id)
     ) {
+      const evidenceCheck: NonNullable<StudyTransition['evidenceCheck']> = {
+        id: evaluation.id,
+        testId: collected.tests.id,
+        outcome: signal.startsWith('PBL_EVIDENCE_UNAVAILABLE:')
+          ? 'unavailable'
+          : hasSingleFailedCheck(collected.tests)
+            ? 'missing'
+            : 'failed',
+      };
       row.evaluation = null;
-      return { result: { evidenceRequired: true }, transition: unchanged };
+      return {
+        result: { collected: true, evidence: evidenceCheck.outcome },
+        transition: { ...unchanged, evidenceCheck },
+      };
     }
     transition = transitions.recordEvaluation(
       definition,
@@ -864,16 +879,19 @@ export async function commandStudy(
         ).rowCount
       )
         return { collected: true };
-      if (
-        !row.evaluation &&
-        (
-          await store.pool.query(
-            'SELECT 1 FROM pbl_v3_commands WHERE study_id=$1 AND id=$2 AND result IS NOT NULL',
-            [id, `build:${command.evaluationId}`],
+      if (!row.evaluation) {
+        const settled = (
+          await store.pool.query<{ evidence: StudyTransition['evidenceCheck'] | null }>(
+            `SELECT result->'evidenceCheck' AS evidence FROM pbl_v3_commands
+             WHERE study_id=$1 AND result IS NOT NULL AND (id=$2 OR (id=$3 AND result ? 'evidenceCheck'))`,
+            [id, `build:${command.evaluationId}`, command.evaluationId],
           )
-        ).rows.length
-      )
-        return { collected: true };
+        ).rows[0];
+        if (settled)
+          return settled.evidence && settled.evidence.testId === saved?.id
+            ? { collected: true, evidence: settled.evidence.outcome }
+            : { collected: true };
+      }
       if (row.evaluation?.id !== command.evaluationId)
         throw sandboxConflict('The pending evaluation changed. Refresh before collecting.');
     }
@@ -934,7 +952,7 @@ export async function commandStudy(
       if (!allowed.includes(action))
         throw sandboxConflict('This action is not available at the current stage.');
     };
-    let transition: EngineTransition = { state: row.state, events: [] };
+    let transition: StudyTransition = { state: row.state, events: [] };
     let result: unknown = { accepted: true };
     // What the learner accepted when leaving a step, saved with that step's position.
     let artifactEvidence: Record<string, unknown> | undefined;
@@ -2016,7 +2034,9 @@ export async function learningView(
   let version: LearningView['testedVersion'];
   let lastTestResult: LearningView['lastTestResult'];
   let repairAction: LearningView['repairAction'];
+  let evidenceCase: string | undefined;
   if (row.state.journey === 'four-stage' && stage.kind === 'produce' && stage.writes === 'code') {
+    evidenceCase = applicationEvidenceCase(project, milestone.id);
     const last = await lastImplementationTest(store, row);
     const inputs =
       last && (last.status === 'failed' || roleRun?.canRetry)
@@ -2064,7 +2084,7 @@ export async function learningView(
     stage,
     evaluation: row.evaluation,
     buildAvailable: !!project.buildCommand,
-    applicationEvidenceCase: applicationEvidenceCase(project, milestone.id),
+    applicationEvidenceCase: evidenceCase,
     decisionStageStarted: !!binding,
   });
   if (version === 'unavailable' && actions.includes('evaluate'))
@@ -2161,6 +2181,7 @@ export async function learningView(
     ...(activity.canSubmitDecisionDuringReply ? { canSubmitDecisionDuringReply: true } : {}),
     ...(activity.repairingTest ? { repairingTest: true } : {}),
     ...(version && { testedVersion: version }),
+    ...(evidenceCase && { requiresApplicationEvidence: true }),
     ...(lastTestResult && { lastTestResult }),
     ...(repairAction && { repairAction }),
     messages: messages

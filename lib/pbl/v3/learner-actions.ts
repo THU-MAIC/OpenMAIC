@@ -1,6 +1,13 @@
 import { allowedStudentActions } from './domain/orchestration/transition';
 import type { ProjectDefinition, StageDefinition } from './domain/project/project-schema';
-import type { PblSessionState } from './domain/orchestration/types';
+import type { EvaluationResult, PblSessionState } from './domain/orchestration/types';
+
+// A configuration failure can also prevent the application check from succeeding.
+export function hasSingleFailedCheck(
+  result: Pick<EvaluationResult, 'publicDiagnostics'> | null | undefined,
+) {
+  return result?.publicDiagnostics?.caseResults?.filter((check) => !check.passed).length === 1;
+}
 
 /** The learning view and Agent guidance expose the same committed transition gates. */
 export function learnerActions(input: {

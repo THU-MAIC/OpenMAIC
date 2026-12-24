@@ -2889,26 +2889,33 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
                 argv: [
                   'python3',
                   '-c',
-                  "import sys; open(sys.argv[1],'a').write('x'); print('ok')",
+                  "import sys; from greeting import greet; open(sys.argv[1],'a').write('x'); print(greet('Ada'))",
                   runs,
                 ],
-                stdout: 'ok\n',
+                stdout: 'Hello, Ada!\n',
               },
               {
                 id: 'greeting-evidence',
                 argv: [
                   'python3',
                   '-c',
-                  "import sys,os; print('PASS greeting-evidence' if os.path.isfile(sys.argv[1]) else 'NOT_READY')",
+                  `import sys
+from pathlib import Path
+report = Path(sys.argv[1])
+value = report.read_text() if report.exists() else ''
+if value == 'broken': sys.exit(1)
+print('PASS greeting-evidence' if value == Path('greeting.py').read_text() else 'NOT_READY')`,
                   report,
                 ],
-                stdout: 'PASS greeting-evidence\n',
+                stdout: 'PASS greeting-evidence\r\n',
               },
             ],
           },
         },
       };
-      const selection = vi.spyOn(catalog, 'installedProject').mockReturnValue(fixture);
+      const selection = vi
+        .spyOn(catalog, 'installedProject')
+        .mockReturnValue({ ...fixture, application: app });
       onTestFinished(() => selection.mockRestore());
       const study = await freshStudy(fourStageStudyProject(fixture));
       onTestFinished(() => releasePreparationFixtures([study.id]));
@@ -2929,30 +2936,79 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
         textResponse('Saved the implementation.'),
       ]);
-      await study.send('evaluate');
-      await study.send('collect');
+      const evaluate = async () => {
+        const { id } = (await study.send('evaluate')) as { id: string };
+        return { evaluationId: id };
+      };
+      expect((await view()).requiresApplicationEvidence).toBe(true);
+      await study.send('collect', await evaluate());
       const old = await collectedFor(study.id);
       expect(old.tests?.status).toBe('failed');
       // Existing failures predate any retry metadata. A matching case alone
       // cannot unlock a project without an application.
+      selection.mockReturnValue(fixture);
       expect((await view()).actions).not.toContain('evaluate');
       selection.mockReturnValue({ ...fixture, application: app });
       expect((await view()).actions).toContain('evaluate');
-      await study.send('evaluate');
-      await expect(study.send('collect')).resolves.toMatchObject({ evidenceRequired: true });
+      const missing = await evaluate();
+      expect(missing.evaluationId).toBeTruthy();
+      await expect(study.send('collect', missing)).resolves.toMatchObject({ evidence: 'missing' });
+      await expect(study.send('collect', missing)).resolves.toMatchObject({ evidence: 'missing' });
+      await writeFile(report, 'broken');
+      const interrupted = await evaluate();
+      await expect(study.send('collect', missing)).rejects.toThrow('pending evaluation changed');
+      await expect(study.send('collect', interrupted)).resolves.toMatchObject({
+        evidence: 'unavailable',
+      });
+      await writeFile(report, 'an older version');
+      const dispatch = {
+        id: randomUUID(),
+        revision: (await view()).revision,
+        type: 'evaluate' as const,
+      };
+      await commandStudy(principal, study.id, dispatch);
+      // Simulate an interrupted acknowledgement, then let maintenance win the collection race.
+      await pool.query('UPDATE pbl_v3_commands SET result=NULL WHERE study_id=$1 AND id=$2', [
+        study.id,
+        dispatch.id,
+      ]);
+      await maintainStudy(store, study.id, principal.ownerId);
+      await commandStudy(principal, study.id, dispatch);
+      const stale = { evaluationId: dispatch.id };
+      expect((await store.get(study.id, principal.ownerId)).evaluation).toBeNull();
+      await expect(study.send('collect', stale)).resolves.toMatchObject({ evidence: 'missing' });
       expect(await readFile(runs, 'utf8')).toBe('x');
       expect(await collectedFor(study.id)).toEqual(old);
       expect((await view()).actions).not.toContain('next');
-      await writeFile(report, 'complete');
-      await study.send('evaluate');
-      await study.send('collect');
+      await writeFile(report, GREETING_CODE);
+      await study.send('collect', await evaluate());
       expect(await readFile(runs, 'utf8')).toBe('xx');
+      await expect(study.send('collect', missing)).resolves.toEqual({ collected: true });
       expect((await collectedFor(study.id)).tests).toMatchObject({
         status: 'passed',
         codeArtifactId: old.code!.id,
         revision: { id: old.tests!.revision.id },
       });
       expect((await view()).actions).toContain('next');
+      await expect(study.send('evaluate')).rejects.toMatchObject({
+        reason: 'PBL_TEST_ALREADY_RECORDED',
+      });
+      // Multiple failing cases must retain the code diagnostics. Once the app
+      // check passes, a remaining code failure cannot reopen the same suite.
+      const wrong = 'def greet(name): return "wrong"\n';
+      await study.send('save', {
+        path: 'greeting.py',
+        text: wrong,
+        expectedHash: digest(GREETING_CODE),
+      });
+      await study.send('collect', await evaluate());
+      await expect(study.send('collect', await evaluate())).resolves.toMatchObject({
+        evidence: 'failed',
+      });
+      await writeFile(report, wrong);
+      await study.send('collect', await evaluate());
+      expect((await collectedFor(study.id)).tests?.status).toBe('failed');
+      expect((await view()).actions).not.toContain('evaluate');
       await expect(study.send('evaluate')).rejects.toMatchObject({
         reason: 'PBL_TEST_ALREADY_RECORDED',
       });

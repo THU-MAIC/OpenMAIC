@@ -91,6 +91,15 @@ export interface RoleBinding extends Record<string, unknown> {
   turn_started_at: Date;
 }
 
+/** A stopped evidence check settles an execution without recording a formal test. */
+export interface StudyTransition extends EngineTransition {
+  evidenceCheck?: {
+    id: string;
+    testId: string;
+    outcome: 'missing' | 'unavailable' | 'failed';
+  };
+}
+
 const admitted = new WeakMap<Pool, number>();
 
 export class LearningStore {
@@ -727,7 +736,7 @@ export class LearningStore {
     }
   }
 
-  async commit(db: PoolClient, row: Study, transition: EngineTransition) {
+  async commit(db: PoolClient, row: Study, transition: StudyTransition) {
     // Build collection commits before its caller returns. End its failure cycle atomically
     // with evaluation, so a later maintenance pass cannot discard successfully collected work.
     const collectionSettled = `evaluation->>'id' IS NOT NULL AND $5::jsonb='null'::jsonb
@@ -771,6 +780,14 @@ export class LearningStore {
            ELSE jsonb_set(document,'{revision}',to_jsonb($3::int)) END
          WHERE study_id=$1 AND completion_revision=$2`,
         [row.id, row.revision, result.rows[0].revision],
+      );
+    // Settle the original dispatch even if its acknowledgement was lost.
+    // This also makes collection replayable when the worker finishes first.
+    if (transition.evidenceCheck)
+      await db.query(
+        `UPDATE pbl_v3_commands SET result=COALESCE(result, jsonb_build_object('id',id))
+          || jsonb_build_object('evidenceCheck',$3::jsonb) WHERE study_id=$1 AND id=$2`,
+        [row.id, transition.evidenceCheck.id, JSON.stringify(transition.evidenceCheck)],
       );
     await this.events(db, row.id, transition);
     const { report_unchanged: _reportUnchanged, ...saved } = result.rows[0];
