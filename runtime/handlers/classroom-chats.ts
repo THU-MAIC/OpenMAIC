@@ -90,7 +90,7 @@ export const streamClassroomChatEvents: OperationHandler<'streamClassroomChatEve
       try {
         for await (const item of access.guard(pending)) {
           if (signal.aborted) return;
-          const { frame, done } = await reader.deliver(item, signal, access.check);
+          const { frame, done } = await reader.deliver(item, signal, access.checkStream);
           if (signal.aborted) return;
           yield 'phase' in frame ? { frame, cursor: frame.seq } : { frame };
           if (done) return;
