@@ -9,35 +9,41 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+/** The page's notification stream, spoken by the test. */
+interface StreamListener {
+  onCaughtUp: () => void;
+  onChange: (resource: { type: string; id: string }) => void;
+}
+const stream = vi.hoisted(() => ({ listeners: new Set<unknown>() }));
+vi.mock('@/lib/owner-notifications-client', () => ({
+  watchOwnerNotifications: (listener: StreamListener) => {
+    stream.listeners.add(listener);
+    return { live: () => true, close: () => stream.listeners.delete(listener) };
+  },
+}));
+
 import {
-  MATERIAL_LIBRARY_TREE_POLL_MS,
+  MATERIAL_LIBRARY_RECONCILE_MS,
+  MATERIAL_LIBRARY_SETTLE_MS,
   useMaterialLibraryTree,
   type MaterialLibraryTree,
 } from '@/lib/workbench/use-material-library-tree';
-import { useWorkbenchStore } from '@/lib/workbench/session-store';
 
 // ── A paging server ────────────────────────────────────────────────────────
 
-interface RawFile {
-  materialId: string;
-  name: string;
-  bytes: number;
-  mime: string;
-  folderId: string | null;
-  folderName?: string;
-  extraction: { status: string };
-  createdAt: string;
-}
-const file = (id: string, status = 'done', folderId: string | null = null): RawFile => ({
-  materialId: id,
+/** A material as the Runtime lists it. */
+const file = (id: string, processing = 'done', folderId: string | null = null) => ({
+  id,
+  seq: 1,
   name: `${id}.pdf`,
+  originalName: `${id}.pdf`,
   bytes: 1,
-  mime: 'application/pdf',
+  mimeType: 'application/pdf',
   folderId,
-  ...(folderId ? { folderName: `${folderId} name` } : {}),
-  extraction: { status },
-  createdAt: '2026-10-08T00:00:00.000Z',
+  processing,
+  createdAt: 1,
 });
+type RawFile = ReturnType<typeof file>;
 const LIMITS = {
   documentMaxBytes: 1,
   mediaMaxBytes: 1,
@@ -58,7 +64,7 @@ interface Call {
   readonly kind: 'folders' | 'listing';
   readonly params: URLSearchParams;
   readonly signal: AbortSignal | undefined;
-  body?: { materials?: RawFile[]; nextBefore?: string; limits?: unknown };
+  body?: { materials: RawFile[]; nextCursor?: string; limits: unknown };
 }
 let calls: Call[] = [];
 
@@ -107,13 +113,12 @@ function answer(call: Call): Response {
   if (call.kind === 'folders') return Response.json({ folders });
   const key = listingKey(call.params);
   const all = pages.get(key) ?? [[]];
-  const before = call.params.get('before');
+  const before = call.params.get('cursor');
   const index = before ? Number(before.split('|')[2]) : 0;
-  const body: NonNullable<Call['body']> = { materials: all[index] ?? [] };
+  const body: NonNullable<Call['body']> = { materials: all[index] ?? [], limits: LIMITS };
   // A fresh cursor every answer: a refresh's later page must use the one
   // this refresh's previous page returned.
-  if (index + 1 < all.length) body.nextBefore = `c|${key}|${index + 1}|${(cursorSeq += 1)}`;
-  if (call.params.get('limits') !== '0') body.limits = LIMITS;
+  if (index + 1 < all.length) body.nextCursor = `c|${key}|${index + 1}|${(cursorSeq += 1)}`;
   call.body = body;
   return Response.json(body);
 }
@@ -135,14 +140,12 @@ const report = (value: MaterialLibraryTree) => {
 };
 function Host({
   query,
-  uploading,
   onValue,
 }: {
   query: string;
-  uploading?: boolean;
   onValue: (value: MaterialLibraryTree) => void;
 }) {
-  onValue(useMaterialLibraryTree({ query, uploading }));
+  onValue(useMaterialLibraryTree({ query }));
   return null;
 }
 let root: Root | null = null;
@@ -152,15 +155,15 @@ const settle = (): Promise<void> =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
   });
-async function mount(query = '', uploading = false) {
+async function mount(query = '') {
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => root!.render(createElement(Host, { query, uploading, onValue: report })));
+  await act(async () => root!.render(createElement(Host, { query, onValue: report })));
   await settle();
 }
-const rerender = async (query: string, uploading = false) => {
-  await act(async () => root!.render(createElement(Host, { query, uploading, onValue: report })));
+const rerender = async (query: string) => {
+  await act(async () => root!.render(createElement(Host, { query, onValue: report })));
   await settle();
 };
 const run = async (action: () => void) => {
@@ -175,6 +178,17 @@ const rounds = () => calls.filter((call) => call.kind === 'folders').length;
 const inScope = (scope: string) => (params: URLSearchParams) =>
   params.get('folderId') === scope && !params.get('query');
 const isSearch = (text: string) => (params: URLSearchParams) => params.get('query') === text;
+const listeners = () => stream.listeners as Set<StreamListener>;
+/** The stream names a resource; what it makes the page read has not begun. */
+const announce = (type = 'material') =>
+  act(async () => {
+    for (const listener of listeners()) listener.onChange({ type, id: 'x' });
+  });
+/** Until an announced change is being read, and answered. */
+const announced = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, MATERIAL_LIBRARY_SETTLE_MS + 50));
+  });
 const setVisibility = async (state: 'visible' | 'hidden') => {
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
   await act(async () => {
@@ -196,13 +210,14 @@ beforeEach(() => {
   cursorSeq = 0;
   calls = [];
   gates = [];
+  stream.listeners.clear();
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   vi.stubGlobal(
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://test');
       const call: Call = {
-        kind: url.pathname === '/api/materials/folders' ? 'folders' : 'listing',
+        kind: url.pathname === '/api/v1/material-folders' ? 'folders' : 'listing',
         params: url.searchParams,
         signal: init?.signal ?? undefined,
       };
@@ -213,10 +228,7 @@ beforeEach(() => {
       gate.used = true;
       const delivered = gate.opened.then(() =>
         gate.failStatus
-          ? Response.json(
-              { success: false, errorCode: 'X', error: 'x' },
-              { status: gate.failStatus },
-            )
+          ? Response.json({ error: { code: 'X', message: 'x' } }, { status: gate.failStatus })
           : computed,
       );
       return abortable(delivered, call.signal, gate.ignoreAbort);
@@ -242,7 +254,6 @@ describe('reading the tree', () => {
     expect(listings()).toHaveLength(1);
     const [top] = listings();
     expect(top.params.get('folderId')).toBe('unfiled');
-    expect(top.params.get('limits')).toBeNull();
     expect(latest.mode).toBe('tree');
     expect(latest.folders.map((f) => f.id)).toEqual(['f1', 'f2', 'f3']);
     expect(ids(latest.root.files)).toEqual(['u1', 'u2']);
@@ -256,7 +267,6 @@ describe('reading the tree', () => {
     await mount();
     await run(() => latest.expand('f1'));
     expect(listings(inScope('f1'))).toHaveLength(1);
-    expect(listings(inScope('f1'))[0].params.get('limits')).toBe('0');
     expect(latest.expanded).toEqual(['f1']);
     expect(ids(latest.folder('f1')!.files)).toEqual(['a1', 'a2']);
 
@@ -268,7 +278,7 @@ describe('reading the tree', () => {
     await run(() => latest.expand('f1'));
     const reads = listings(inScope('f1'));
     expect(reads).toHaveLength(2);
-    expect(reads[1].params.get('before')).toBeNull();
+    expect(reads[1].params.get('cursor')).toBeNull();
     expect(ids(latest.folder('f1')!.files)).toEqual(['a3']);
   });
 
@@ -282,18 +292,17 @@ describe('reading the tree', () => {
     await run(() => latest.expand('f1'));
     expect(latest.root.hasMore).toBe(true);
     expect(latest.folder('f1')!.hasMore).toBe(true);
-    const rootCursor = listings(inScope('unfiled'))[0].body!.nextBefore;
-    const folderCursor = listings(inScope('f1'))[0].body!.nextBefore;
+    const rootCursor = listings(inScope('unfiled'))[0].body!.nextCursor;
+    const folderCursor = listings(inScope('f1'))[0].body!.nextCursor;
 
     await run(() => latest.loadMore('root'));
     const more = listings(inScope('unfiled')).at(-1)!;
-    expect(more.params.get('before')).toBe(rootCursor);
-    expect(more.params.get('limits')).toBe('0');
+    expect(more.params.get('cursor')).toBe(rootCursor);
     expect(ids(latest.root.files)).toEqual(['u1', 'u2', 'u3']);
     expect(latest.root.hasMore).toBe(false);
 
     await run(() => latest.loadMore({ folderId: 'f1' }));
-    expect(listings(inScope('f1')).at(-1)!.params.get('before')).toBe(folderCursor);
+    expect(listings(inScope('f1')).at(-1)!.params.get('cursor')).toBe(folderCursor);
     expect(ids(latest.folder('f1')!.files)).toEqual(['a1', 'a2']);
     expect(latest.folder('f1')!.hasMore).toBe(false);
   });
@@ -322,13 +331,10 @@ describe('refreshing what is shown', () => {
     expect(rounds()).toBe(1);
     const top = listings(inScope('unfiled'));
     expect(top).toHaveLength(2);
-    expect(top[0].params.get('limits')).toBeNull();
-    expect(top[1].params.get('limits')).toBe('0');
-    expect(top[1].params.get('before')).toBe(top[0].body!.nextBefore);
+    expect(top[1].params.get('cursor')).toBe(top[0].body!.nextCursor);
     const f1 = listings(inScope('f1'));
     expect(f1).toHaveLength(2);
-    expect(f1[1].params.get('before')).toBe(f1[0].body!.nextBefore);
-    expect(f1.every((call) => call.params.get('limits') === '0')).toBe(true);
+    expect(f1[1].params.get('cursor')).toBe(f1[0].body!.nextCursor);
     expect(listings(inScope('f2'))).toHaveLength(1);
     // Not swapped yet: f2 has not answered.
     expect(ids(latest.root.files)).toEqual(['u1', 'u2']);
@@ -476,7 +482,7 @@ describe('the teacher’s actions win over reads in flight', () => {
   it('T10c a refresh supersedes a "load more" in flight: its late page is not appended', async () => {
     pages.set('unfiled', [[file('u1')], [file('u2')]]);
     await mount();
-    const more = hold((call) => call.kind === 'listing' && call.params.get('before') !== null, {
+    const more = hold((call) => call.kind === 'listing' && call.params.get('cursor') !== null, {
       ignoreAbort: true,
     });
     await run(() => latest.loadMore('root'));
@@ -519,10 +525,8 @@ describe('search', () => {
     const search = listings(isSearch('lab'));
     expect(search).toHaveLength(1);
     expect(search[0].params.get('folderId')).toBeNull();
-    expect(search[0].params.get('limits')).toBeNull();
     expect(latest.mode).toBe('search');
     expect(ids(latest.results.files)).toEqual(['b1', 'u9']);
-    expect(latest.results.files[0].folderName).toBe('f2 name');
 
     const slow = hold((call) => call.kind === 'listing' && isSearch('labs')(call.params), {
       ignoreAbort: true,
@@ -559,16 +563,15 @@ describe('search', () => {
   });
 });
 
-// ── T14–T15: polling and runs ──────────────────────────────────────────────
+// ── T14–T19: what others change ────────────────────────────────────────────
 
-describe('polling and in-run changes', () => {
-  it('T14 polls while a shown file parses, stops when done, when hidden, and once its folder is collapsed', async () => {
+describe('announced changes', () => {
+  it('T14 reads every 30 seconds while visible, whatever is shown', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     const tick = (ms: number) =>
       act(async () => {
         await vi.advanceTimersByTimeAsync(ms);
       });
-    pages.set('folder:f1', [[file('a1', 'running', 'f1')]]);
     await act(async () => {
       container = document.createElement('div');
       document.body.append(container);
@@ -576,152 +579,88 @@ describe('polling and in-run changes', () => {
       root.render(createElement(Host, { query: '', onValue: report }));
     });
     await tick(0);
-    await act(async () => latest.expand('f1'));
-    await tick(0);
-    const start = rounds();
-    await tick(MATERIAL_LIBRARY_TREE_POLL_MS);
-    expect(rounds()).toBe(start + 1);
-
-    await setVisibility('hidden');
-    await tick(MATERIAL_LIBRARY_TREE_POLL_MS * 2);
-    expect(rounds()).toBe(start + 1);
-    await setVisibility('visible'); // a return: one refresh
-    await tick(0);
-    const back = rounds();
-    expect(back).toBe(start + 2);
-
-    await act(async () => latest.collapse('f1'));
-    await tick(MATERIAL_LIBRARY_TREE_POLL_MS * 2);
-    expect(rounds()).toBe(back);
-
-    pages.set('folder:f1', [[file('a1', 'done', 'f1')]]);
-    await act(async () => latest.expand('f1'));
-    await tick(MATERIAL_LIBRARY_TREE_POLL_MS * 2);
-    expect(rounds()).toBe(back);
-  });
-
-  it('T15 a run’s material change reads again and keeps the view', async () => {
-    await mount();
-    await run(() => latest.expand('f1'));
-    const before = rounds();
-    await run(() =>
-      useWorkbenchStore.setState({
-        materialLibraryRevision: useWorkbenchStore.getState().materialLibraryRevision + 1,
-      }),
-    );
-    expect(rounds()).toBe(before + 1);
-    expect(latest.expanded).toEqual(['f1']);
-  });
-
-  it('T15b a first-page answer from before a run moved a file out does not land after the change', async () => {
-    await mount();
-    // The folder's first page is answered from before the move, and only after it.
-    const stale = hold((call) => call.kind === 'listing' && inScope('f1')(call.params), {
-      ignoreAbort: true,
-    });
-    await run(() => latest.expand('f1'));
-    expect(latest.folder('f1')!.status).toBe('loading');
-    // The agent moves a1 out of f1.
-    pages.set('folder:f1', [[file('a2', 'done', 'f1')]]);
-    pages.set('unfiled', [[file('a1'), file('u1'), file('u2')]]);
-    await run(() =>
-      useWorkbenchStore.setState({
-        materialLibraryRevision: useWorkbenchStore.getState().materialLibraryRevision + 1,
-      }),
-    );
-    await stale.open();
-    expect(latest.expanded).toEqual(['f1']);
-    expect(latest.folder('f1')!.status).toBe('ready');
-    expect(ids(latest.folder('f1')!.files)).toEqual(['a2']);
-    expect(ids(latest.root.files)).toEqual(['a1', 'u1', 'u2']);
-    const shown = [...latest.root.files, ...latest.folder('f1')!.files];
-    expect(ids(shown).filter((id) => id === 'a1')).toHaveLength(1);
-  });
-});
-
-// ── T16–T19: one refresh per return, nothing real swallowed ────────────────
-
-describe('coming back to the page', () => {
-  const leave = () =>
-    act(async () => {
-      window.dispatchEvent(new Event('blur'));
-    });
-  const comeBack = () =>
-    act(async () => {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
-      document.dispatchEvent(new Event('visibilitychange'));
-      window.dispatchEvent(new Event('focus'));
-    });
-
-  it('T16 focus and visibility of one return read once', async () => {
-    await mount();
-    await setVisibility('hidden');
-    const before = rounds();
-    const listed = listings().length;
-    await comeBack();
-    await settle();
-    expect(rounds()).toBe(before + 1);
-    expect(listings().length).toBe(listed + 1);
-  });
-
-  it('T16b a slow refresh, then the teacher leaves and comes back again: a new refresh, whose data stays', async () => {
-    await mount();
-    await leave();
-    const slow = hold((call) => call.kind === 'listing', { ignoreAbort: true });
-    await comeBack();
+    await tick(MATERIAL_LIBRARY_RECONCILE_MS - 1);
+    expect(rounds()).toBe(1);
+    await tick(1);
     expect(rounds()).toBe(2);
-    pages.set('unfiled', [[file('later')]]);
-    await leave();
-    await comeBack();
-    await settle();
+    await setVisibility('hidden');
+    await tick(MATERIAL_LIBRARY_RECONCILE_MS * 2);
+    expect(rounds()).toBe(2);
+    await setVisibility('visible');
+    await tick(MATERIAL_LIBRARY_RECONCILE_MS);
     expect(rounds()).toBe(3);
-    expect(ids(latest.root.files)).toEqual(['later']);
-    await slow.open();
-    expect(ids(latest.root.files)).toEqual(['later']);
   });
 
-  async function wakeRoundInFlight() {
-    await mount();
-    await leave();
-    const slow = hold((call) => call.kind === 'listing', { ignoreAbort: true });
-    await comeBack();
-    expect(rounds()).toBe(2);
-    pages.set('unfiled', [[file('changed')]]);
-    return slow;
-  }
+  it.each(['material', 'material-folder'])(
+    'T15 a change of a %s reads again and keeps the view',
+    async (type) => {
+      await mount();
+      await run(() => latest.expand('f1'));
+      const before = rounds();
+      await announce(type);
+      await announced();
+      expect(rounds()).toBe(before + 1);
+      expect(latest.expanded).toEqual(['f1']);
+    },
+  );
 
-  it('T17 a write finishing during that refresh still reads again', async () => {
-    const slow = await wakeRoundInFlight();
+  it('T15b leaves the list alone when a course or a conversation changes', async () => {
+    await mount();
+    await announce('course');
+    await announced();
+    expect(rounds()).toBe(1);
+  });
+
+  it('T16 reads again when the stream has caught up: what changed before is not announced', async () => {
+    await mount();
+    await act(async () => {
+      for (const listener of listeners()) listener.onCaughtUp();
+    });
+    await announced();
+    expect(rounds()).toBe(2);
+  });
+
+  it('T17 a burst while a read runs is one read after it, which it does not cancel', async () => {
+    await mount();
+    const slow = hold((call) => call.kind === 'listing');
     await run(() => latest.reload());
-    expect(rounds()).toBe(3);
+    const signal = listings().at(-1)!.signal!;
+    pages.set('unfiled', [[file('changed')]]);
+    for (let part = 0; part < 5; part += 1) await announce();
+    await announced();
+    expect(rounds()).toBe(2);
+    expect(signal.aborted).toBe(false);
     await slow.open();
+    expect(ids(latest.root.files)).toEqual(['u1', 'u2']);
+    await announced();
+    expect(rounds()).toBe(3);
     expect(ids(latest.root.files)).toEqual(['changed']);
   });
 
-  it('T18 a run’s change during that refresh still reads again', async () => {
-    const slow = await wakeRoundInFlight();
-    await run(() =>
-      useWorkbenchStore.setState({
-        materialLibraryRevision: useWorkbenchStore.getState().materialLibraryRevision + 1,
-      }),
-    );
-    expect(rounds()).toBe(3);
-    await slow.open();
-    expect(ids(latest.root.files)).toEqual(['changed']);
-  });
-
-  it('T19 a refresh that began before the teacher came back is followed by one that began after', async () => {
+  it('T18 waits for a "load more" in flight, whose page stays', async () => {
+    pages.set('unfiled', [[file('u1')], [file('u2')]]);
     await mount();
-    const slow = hold((call) => call.kind === 'listing', { ignoreAbort: true });
-    await run(() => latest.reload()); // a poll or write, before the return
-    pages.set('unfiled', [[file('meanwhile')]]);
-    await leave();
-    await comeBack();
-    await settle();
-    expect(rounds()).toBe(3);
-    expect(ids(latest.root.files)).toEqual(['meanwhile']);
-    await slow.open();
-    expect(ids(latest.root.files)).toEqual(['meanwhile']);
+    const more = hold((call) => call.params.get('cursor') !== null);
+    await run(() => latest.loadMore('root'));
+    await announce();
+    await announced();
+    expect(rounds()).toBe(1);
+    await more.open();
+    expect(ids(latest.root.files)).toEqual(['u1', 'u2']);
+    await announced();
+    expect(rounds()).toBe(2);
+    expect(ids(latest.root.files)).toEqual(['u1', 'u2']);
+  });
+
+  it('T19 a hidden tab reads once it is visible again', async () => {
+    await mount();
+    await setVisibility('hidden');
+    await announce();
+    await announced();
+    expect(rounds()).toBe(1);
+    await setVisibility('visible');
+    await announced();
+    expect(rounds()).toBe(2);
   });
 });
 
@@ -741,17 +680,18 @@ describe('leaving the page', () => {
     expect(signals.at(-1)!.aborted).toBe(true);
     await slow.open();
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, MATERIAL_LIBRARY_TREE_POLL_MS + 200));
+      await new Promise((resolve) => setTimeout(resolve, 50));
     });
+    expect(stream.listeners.size).toBe(0);
     expect(calls.length).toBe(before);
     expect(latest).toBe(seen);
-  }, 10_000);
+  });
 });
 
 // ── T21–T22: review of R2 ─────────────────────────────────────────────────
 
 describe('what the hidden view and a failed refresh leave behind', () => {
-  it('T21 a "load more" of a search left behind does not hold back polling the tree', async () => {
+  it('T21 a "load more" of a search left behind does not hold back refreshing the tree', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     const tick = (ms: number) =>
       act(async () => {
@@ -767,7 +707,7 @@ describe('what the hidden view and a failed refresh leave behind', () => {
     });
     await tick(0);
     expect(latest.results.hasMore).toBe(true);
-    hold((call) => call.kind === 'listing' && call.params.get('before') !== null, {
+    hold((call) => call.kind === 'listing' && call.params.get('cursor') !== null, {
       ignoreAbort: true,
     });
     await act(async () => latest.loadMore('results'));
@@ -780,11 +720,12 @@ describe('what the hidden view and a failed refresh leave behind', () => {
     expect(latest.root.files[0].extraction.status).toBe('running');
 
     pages.set('unfiled', [[file('u1', 'done')]]);
-    await tick(MATERIAL_LIBRARY_TREE_POLL_MS);
+    await announce();
+    await tick(MATERIAL_LIBRARY_SETTLE_MS);
     expect(latest.root.files[0].extraction.status).toBe('done');
   });
 
-  it('T21b a "load more" of the tree left behind stops, and does not hold back polling the search', async () => {
+  it('T21b a "load more" of the tree left behind stops, and does not hold back refreshing the search', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     const tick = (ms: number) =>
       act(async () => {
@@ -799,7 +740,7 @@ describe('what the hidden view and a failed refresh leave behind', () => {
       root.render(createElement(Host, { query: '', onValue: report }));
     });
     await tick(0);
-    hold((call) => call.kind === 'listing' && call.params.get('before') !== null, {
+    hold((call) => call.kind === 'listing' && call.params.get('cursor') !== null, {
       ignoreAbort: true,
     });
     await act(async () => latest.loadMore('root'));
@@ -813,7 +754,8 @@ describe('what the hidden view and a failed refresh leave behind', () => {
     expect(latest.results.files[0].extraction.status).toBe('running');
 
     pages.set('query:lab', [[file('l1', 'done')]]);
-    await tick(MATERIAL_LIBRARY_TREE_POLL_MS);
+    await announce();
+    await tick(MATERIAL_LIBRARY_SETTLE_MS);
     expect(latest.results.files[0].extraction.status).toBe('done');
     // The stopped page never lands on the tree.
     await act(async () => root!.render(createElement(Host, { query: '', onValue: report })));
@@ -828,7 +770,7 @@ describe('what the hidden view and a failed refresh leave behind', () => {
     expect(ids(latest.root.files)).toEqual(['u1', 'u2']);
     const folderRead = hold((call) => call.kind === 'folders');
     const firstPage = hold(
-      (call) => call.kind === 'listing' && call.params.get('before') === null,
+      (call) => call.kind === 'listing' && call.params.get('cursor') === null,
       { ignoreAbort: true },
     );
     await run(() => latest.reload());

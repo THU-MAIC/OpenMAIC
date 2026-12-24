@@ -27,11 +27,11 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   }),
 }));
 vi.mock('@/lib/hooks/use-theme', () => ({ useTheme: () => ({ theme: 'system', setTheme }) }));
-const fetchPage = vi.fn();
+const search = vi.fn();
 import { isNewChatShortcut, isSearchShortcut, shortcutLabel } from '@/lib/workbench/shortcuts';
 
 vi.mock('@/lib/workbench/material-library-client', () => ({
-  fetchMaterialLibraryPage: (...args: unknown[]) => fetchPage(...args),
+  searchMaterialLibrary: (...args: unknown[]) => search(...args),
 }));
 
 (
@@ -58,7 +58,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
   vi.useRealTimers();
-  fetchPage.mockReset();
+  search.mockReset();
 });
 
 const byTestId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
@@ -172,26 +172,24 @@ describe('with nothing typed', () => {
     await act(async () => byTestId('workspace-search-action-library')!.click());
     expect(handlers.onOpenView).toHaveBeenCalledWith('library');
     expect(handlers.onOpenChange).toHaveBeenCalledWith(false);
-    expect(fetchPage).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalled();
   });
 });
 
 describe('a query', () => {
   it('groups chats, courses (by name or folder) and materials, asking the library once typing settles', async () => {
     vi.useFakeTimers();
-    fetchPage.mockResolvedValue({
-      materials: [
-        {
-          materialId: 'm1',
-          name: 'fractions-worksheet.pdf',
-          bytes: 1,
-          folderId: 'kf',
-          folderName: 'Handouts',
-          extraction: { status: 'done' },
-          createdAt: '2026-10-01T00:00:00Z',
-        },
-      ],
-    });
+    search.mockResolvedValue([
+      {
+        materialId: 'm1',
+        name: 'fractions-worksheet.pdf',
+        bytes: 1,
+        folderId: 'kf',
+        folderName: 'Handouts',
+        extraction: { status: 'done' },
+        createdAt: 1,
+      },
+    ]);
     const handlers = await renderPalette();
     await type('fract');
     expect(idsIn('workspace-search-group-chats')).toEqual(['workspace-search-chat-s-new']);
@@ -199,13 +197,13 @@ describe('a query', () => {
     expect(byTestId('workspace-search-course-c1')!.textContent).toContain('Math');
     expect(byTestId('workspace-search-loading')).not.toBeNull();
     expect(byTestId('workspace-search-group-actions')).toBeNull();
-    expect(fetchPage).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalled();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(palette.SEARCH_DEBOUNCE_MS);
     });
-    expect(fetchPage).toHaveBeenCalledTimes(1);
-    expect(fetchPage.mock.calls[0]![0]).toMatchObject({ scope: { kind: 'all' }, query: 'fract' });
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search.mock.calls[0]![0]).toBe('fract');
     expect(idsIn('workspace-search-group-materials')).toEqual(['workspace-search-material-m1']);
     expect(byTestId('workspace-search-material-m1')!.textContent).toContain('Handouts');
     expect(byTestId('workspace-search-loading')).toBeNull();
@@ -217,7 +215,7 @@ describe('a query', () => {
   });
 
   it('finds the courses filed in a folder by the folder’s name', async () => {
-    fetchPage.mockResolvedValue({ materials: [] });
+    search.mockResolvedValue([]);
     await renderPalette();
     await type('math');
     expect(idsIn('workspace-search-group-courses')).toEqual([
@@ -227,7 +225,7 @@ describe('a query', () => {
   });
 
   it('opens a chat or a course as clicking it elsewhere does', async () => {
-    fetchPage.mockResolvedValue({ materials: [] });
+    search.mockResolvedValue([]);
     const handlers = await renderPalette();
     await type('cell');
     await act(async () => byTestId('workspace-search-course-c2')!.click());
@@ -239,7 +237,7 @@ describe('a query', () => {
 
   it('says when nothing matches', async () => {
     vi.useFakeTimers();
-    fetchPage.mockResolvedValue({ materials: [] });
+    search.mockResolvedValue([]);
     await renderPalette();
     await type('zzz');
     await act(async () => {
@@ -251,7 +249,7 @@ describe('a query', () => {
   });
 
   it('moves through the results with the arrows and opens one with Enter', async () => {
-    fetchPage.mockResolvedValue({ materials: [] });
+    search.mockResolvedValue([]);
     const handlers = await renderPalette();
     const input = byTestId('workspace-search-input')!;
     const press = (key: string) =>
@@ -273,7 +271,7 @@ describe('actions, found by name', () => {
     );
 
   it('lead the results when the query names one, in Chinese or English', async () => {
-    fetchPage.mockResolvedValue({ materials: [] });
+    search.mockResolvedValue([]);
     const handlers = await renderPalette();
     await type('新建');
     expect(groupOrder()[0]).toBe('workspace-search-group-actions');
@@ -288,7 +286,7 @@ describe('actions, found by name', () => {
   });
 
   it('cover the pages, settings, theme and language', async () => {
-    fetchPage.mockResolvedValue({ materials: [] });
+    search.mockResolvedValue([]);
     const handlers = await renderPalette();
     await type('knowledge');
     expect(idsIn('workspace-search-group-actions')).toEqual(['workspace-search-action-library']);
@@ -314,7 +312,7 @@ describe('actions, found by name', () => {
   });
 
   it('shows a registered creation action once, including when filtered', async () => {
-    fetchPage.mockResolvedValue({ materials: [] });
+    search.mockResolvedValue([]);
     const handlers = await renderPalette({
       newSessionView: 'compose',
       navItems: [{ id: 'compose', label: 'New project', icon: Images, render: () => null }],
@@ -328,7 +326,7 @@ describe('actions, found by name', () => {
   });
 
   it('include the host’s pages', async () => {
-    fetchPage.mockResolvedValue({ materials: [] });
+    search.mockResolvedValue([]);
     const handlers = await renderPalette({
       navItems: [{ id: 'gallery', label: 'Gallery', icon: Images, render: () => null }],
     });

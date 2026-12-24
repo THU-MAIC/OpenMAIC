@@ -45,6 +45,8 @@ import {
   resolveWorkbenchMaterialMime,
 } from './material-upload-policy';
 import { fetchMaterialPolicy, type MaterialPolicy } from '@/lib/generation-run-client/api';
+import { uploadMaterialFile } from '@/lib/workbench/material-upload';
+import { RuntimeApiError, type MaterialSnapshot } from '@/runtime/contract/generated/sdk';
 
 export type ChatNodeKind =
   | 'user'
@@ -2277,7 +2279,6 @@ export class WorkbenchMaterialUploadError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly requestId?: string,
     readonly maxBytes?: number,
   ) {
     super(message);
@@ -2353,64 +2354,6 @@ async function workbenchMaterialPolicy(): Promise<MaterialPolicy | undefined> {
   }
 }
 
-/** A finished `POST /api/materials`: its status, request id and parsed body. */
-interface MaterialPostAnswer {
-  readonly ok: boolean;
-  readonly status: number;
-  readonly requestId?: string;
-  readonly body: unknown;
-}
-
-/**
- * Send the bytes. With `onProgress`, through XMLHttpRequest -- fetch reports
- * no upload progress -- calling it with the share of the bytes sent (0 to 1).
- */
-function postMaterialBytes(
-  file: File,
-  headers: Record<string, string>,
-  onProgress?: (sent: number) => void,
-): Promise<MaterialPostAnswer> {
-  const url = '/api/materials?scope=library';
-  if (onProgress && typeof XMLHttpRequest !== 'undefined') {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', url);
-      for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
-      };
-      xhr.onload = () => {
-        let body: unknown = {};
-        try {
-          body = JSON.parse(xhr.responseText);
-        } catch {
-          body = {};
-        }
-        resolve({
-          ok: xhr.status >= 200 && xhr.status < 300,
-          status: xhr.status,
-          requestId: xhr.getResponseHeader('x-request-id') ?? undefined,
-          body,
-        });
-      };
-      xhr.onerror = () => reject(new TypeError('Failed to upload the material'));
-      xhr.send(file);
-    });
-  }
-  return fetch(url, {
-    method: 'POST',
-    headers,
-    body: file,
-    // Required by undici for streaming bodies; harmless otherwise.
-    duplex: 'half',
-  } as RequestInit).then(async (res) => ({
-    ok: res.ok,
-    status: res.status,
-    requestId: res.headers.get('x-request-id') ?? undefined,
-    body: await res.json().catch(() => ({})),
-  }));
-}
-
 /**
  * Upload one file into the caller's durable material library. `onProgress`
  * hears the share of its bytes sent, 0 to 1.
@@ -2426,7 +2369,7 @@ export async function uploadWorkbenchMaterial(
     mimeType: file.type,
     fileName: file.name,
   });
-  // The route rejects an unsupported type (415) before it applies a size cap;
+  // The server refuses an unsupported type (415) before it applies a size cap;
   // leave those to it so the user is told the format, not the size, is wrong.
   const policy = isWorkbenchMaterialMime(mimeType) ? await workbenchMaterialPolicy() : undefined;
   const maxBytes = MEDIA_MIME_TYPES.includes(mimeType)
@@ -2438,53 +2381,20 @@ export async function uploadWorkbenchMaterial(
     maxBytes > 0 &&
     file.size > maxBytes
   ) {
-    throw new WorkbenchMaterialUploadError(
-      `upload exceeds ${maxBytes} bytes`,
-      413,
-      undefined,
-      maxBytes,
-    );
+    throw new WorkbenchMaterialUploadError(`upload exceeds ${maxBytes} bytes`, 413, maxBytes);
   }
-  // A session extracts what it binds itself: the library's own extraction
-  // (for classic generation) is not started for it.
-  const res = await postMaterialBytes(
-    file,
-    {
-      'content-type': mimeType || 'application/octet-stream',
-      'x-material-filename': encodeURIComponent(file.name),
-    },
-    onProgress,
-  );
-  const body = (res.body ?? {}) as {
-    materialId?: string;
-    originalName?: string;
-    bytes?: number;
-    mime?: string;
-    extraction?: { status?: WorkbenchMaterial['extractionStatus'] };
-    error?: string;
-    message?: string;
-    maxBytes?: unknown;
-  };
-  if (!res.ok || !body.materialId) {
-    const requestId = res.requestId;
-    const message = body.message ?? body.error ?? `POST /api/materials -> ${res.status}`;
-    throw new WorkbenchMaterialUploadError(
-      requestId ? `${message} [requestId=${requestId}]` : message,
-      res.status,
-      requestId,
-      typeof body.maxBytes === 'number' && Number.isFinite(body.maxBytes) && body.maxBytes > 0
-        ? body.maxBytes
-        : undefined,
-    );
+  let stored: MaterialSnapshot;
+  try {
+    stored = await uploadMaterialFile(file, { mimeType, onProgress });
+  } catch (error) {
+    if (!(error instanceof RuntimeApiError)) throw error;
+    throw new WorkbenchMaterialUploadError(error.message, error.status);
   }
-  // Prefer the server's echo; fall back to the locally resolved MIME (never
-  // the raw browser value, which may be the generic Office container).
-  const recordMime = body.mime || mimeType || file.type;
   return {
-    materialId: body.materialId,
-    name: body.originalName ?? file.name,
-    bytes: body.bytes ?? file.size,
-    ...(recordMime ? { mimeType: recordMime } : {}),
-    ...(body.extraction?.status ? { extractionStatus: body.extraction.status } : {}),
+    materialId: stored.id,
+    name: stored.originalName ?? file.name,
+    bytes: stored.bytes,
+    mimeType: stored.mimeType,
+    extractionStatus: stored.processing,
   };
 }

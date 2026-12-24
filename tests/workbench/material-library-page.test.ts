@@ -22,19 +22,40 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   }),
 }));
 
+/** The page's notification stream, spoken by the test. */
+const stream = vi.hoisted(() => ({
+  listeners: new Set<{ onChange: (resource: { type: string; id: string }) => void }>(),
+}));
+vi.mock('@/lib/owner-notifications-client', () => ({
+  watchOwnerNotifications: (
+    listener: typeof stream.listeners extends Set<infer Listener> ? Listener : never,
+  ) => {
+    stream.listeners.add(listener);
+    return { live: () => true, close: () => stream.listeners.delete(listener) };
+  },
+}));
+/** Uploading is `material-upload.test.ts`; the page only waits for its outcome. */
+vi.mock('@/lib/workbench/material-upload', () => ({
+  uploadMaterialFile: (file: File) => {
+    uploads.push(file);
+    return uploadMaterial(file);
+  },
+}));
+
 import {
   formatLibraryDate,
   MaterialLibraryPage,
 } from '@/components/workbench/workspace/MaterialLibraryPage';
-import { MATERIAL_LIBRARY_TREE_POLL_MS } from '@/lib/workbench/use-material-library-tree';
-import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import {
+  MATERIAL_LIBRARY_RECONCILE_MS,
+  MATERIAL_LIBRARY_SETTLE_MS,
+} from '@/lib/workbench/use-material-library-tree';
+import { RuntimeApiError, type MaterialSnapshot } from '@/runtime/contract/generated/sdk';
 import { deleteOutcomeOf } from '@/components/workbench/workspace/MaterialLibraryDialogs';
 import {
   createLibraryFolder,
   fetchMaterialLibraryFolders,
   formatMaterialBytes,
-  MaterialLibraryRequestError,
-  materialLibraryErrorOf,
 } from '@/lib/workbench/material-library-client';
 
 const LIMITS = {
@@ -48,19 +69,38 @@ const LIMITS = {
   assetUsedBytes: 4096,
 };
 
-const source = (id: string, extra: Record<string, unknown> = {}) => ({
-  materialId: id,
-  kind: 'source',
-  name: `${id}.pdf`,
-  mime: 'application/pdf',
-  bytes: 1024,
-  folderId: null,
-  extraction: { status: 'done' },
-  createdAt: '2026-10-01T00:00:00.000Z',
-  ...extra,
-});
-const inF1 = (id: string, extra: Record<string, unknown> = {}) =>
-  source(id, { folderId: 'f1', folderName: 'Unit 1', ...extra });
+interface Extra {
+  name?: string;
+  mime?: string;
+  bytes?: number;
+  folderId?: string | null;
+  extraction?: {
+    status: string;
+    reasonCode?: string;
+    reasonValues?: object;
+    message?: string;
+    parsedLocally?: true;
+  };
+}
+/** A material as the Runtime lists it. */
+const source = (id: string, { mime, extraction, ...extra }: Extra = {}) => {
+  const { status, parsedLocally, message = 'x', ...reason } = extraction ?? { status: 'done' };
+  return {
+    id,
+    seq: 1,
+    name: `${id}.pdf`,
+    originalName: `${id}.pdf`,
+    mimeType: mime ?? 'application/pdf',
+    bytes: 1024,
+    folderId: null,
+    createdAt: Date.parse('2026-10-01T00:00:00.000Z'),
+    processing: status,
+    ...(status === 'failed' ? { failure: { message, ...reason } } : {}),
+    ...(parsedLocally ? { parsedLocally } : {}),
+    ...extra,
+  };
+};
+const inF1 = (id: string, extra: Extra = {}) => source(id, { folderId: 'f1', ...extra });
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -68,15 +108,20 @@ const json = (body: unknown, status = 200) =>
     headers: { 'content-type': 'application/json' },
   });
 
+/** The Runtime's answer to an accepted command. */
+const accepted = (id = 'x') => json({ resource: { type: 'material', id }, duplicate: false }, 202);
+const refused = (status: number, code = 'INTERNAL_ERROR') =>
+  json({ error: { code, message: 'x' } }, status);
+
 type LibraryHandler = (params: URLSearchParams) => Promise<Response> | Response;
 
 let library: LibraryHandler;
 let folders: () => Promise<Response> | Response;
 const libraryCalls: URLSearchParams[] = [];
-let uploadMaterial: (file: File) => Promise<Response> | Response;
-const uploadCalls: { url: string; init: RequestInit }[] = [];
+let uploadMaterial: (file: File) => Promise<Partial<MaterialSnapshot>>;
+const uploads: File[] = [];
+const stored = (id: string, extra: Extra = {}) => source(id, extra) as Partial<MaterialSnapshot>;
 interface WriteCall {
-  readonly method: string;
   readonly path: string;
   readonly body: unknown;
 }
@@ -90,31 +135,20 @@ function stubFetch() {
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input, 'http://x');
       if (init?.signal?.aborted) throw new DOMException('aborted', 'AbortError');
-      const method = init?.method ?? 'GET';
-      const organizing =
-        url.pathname.endsWith('/extraction') ||
-        method === 'PATCH' ||
-        method === 'DELETE' ||
-        url.pathname === '/api/materials/move' ||
-        (url.pathname === '/api/materials/folders' && method === 'POST');
-      if (organizing) {
+      if (init?.method === 'POST') {
         const call = {
-          method,
-          path: url.pathname,
-          body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+          path: url.pathname.replace('/api/v1', ''),
+          body: JSON.parse(String(init.body)),
         };
         writeCalls.push(call);
         return writeMaterial(call);
       }
-      if (url.pathname === '/api/materials/folders') {
+      if (url.pathname === '/api/v1/material-folders') {
         folderReads += 1;
         return folders();
       }
-      if (url.pathname === '/api/materials' && init?.method === 'POST') {
-        uploadCalls.push({ url: input, init });
-        return uploadMaterial(init.body as File);
-      }
-      if (url.pathname === '/api/materials/library') {
+      if (url.pathname === '/api/generate-classroom/capabilities') return json({ materials: {} });
+      if (url.pathname === '/api/v1/materials') {
         libraryCalls.push(url.searchParams);
         return library(url.searchParams);
       }
@@ -128,6 +162,14 @@ const settle = (milliseconds = 20) =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, milliseconds));
   });
+
+/** Another tab, a run or the extraction changed the library; the list is being read again. */
+const announce = async () => {
+  await act(async () => {
+    for (const { onChange } of stream.listeners) onChange({ type: 'material', id: 'x' });
+  });
+  await settle(MATERIAL_LIBRARY_SETTLE_MS + 20);
+};
 
 /** Mounted roots still alive; `afterEach` unmounts any a failed test left. */
 const mounted = new Set<() => Promise<void>>();
@@ -227,24 +269,13 @@ const expand = async (folderId: string) => {
 beforeEach(() => {
   parseToast.error.mockClear();
   libraryCalls.length = 0;
-  uploadCalls.length = 0;
+  uploads.length = 0;
+  stream.listeners.clear();
   writeCalls.length = 0;
   folderReads = 0;
-  writeMaterial = ({ path }) =>
-    path === '/api/materials/folders'
-      ? json({ folder: { id: 'f-new', name: 'New' }, created: true }, 201)
-      : json({ status: 'renamed' });
-  uploadMaterial = (file) =>
-    json(
-      {
-        materialId: `stored-${file.name}`,
-        originalName: file.name,
-        bytes: file.size,
-        mime: file.type,
-        extraction: { status: 'idle' },
-      },
-      201,
-    );
+  writeMaterial = ({ path }) => accepted(path === '/material-folders' ? 'f-new' : 'x');
+  uploadMaterial = async (file) =>
+    stored(`stored-${file.name}`, { name: file.name, extraction: { status: 'idle' } });
   library = (params) => {
     const folderId = params.get('folderId');
     return json({
@@ -254,7 +285,7 @@ beforeEach(() => {
           : folderId && folderId !== 'unfiled'
             ? []
             : [source('a')],
-      ...(params.get('limits') === '0' ? {} : { limits: LIMITS }),
+      limits: LIMITS,
     });
   };
   folders = () =>
@@ -279,9 +310,7 @@ describe('the list', () => {
   it('reads the folders and the files in no folder; a folder’s files only once expanded', async () => {
     const page = await openPage();
     expect(libraryCalls.map((params) => params.get('folderId'))).toEqual(['unfiled']);
-    expect(libraryCalls[0]!.get('sources')).toBe('1');
-    expect(libraryCalls[0]!.get('limit')).toBe('200');
-    expect(libraryCalls[0]!.has('limits')).toBe(false);
+    expect(libraryCalls[0]!.get('limit')).toBe('100');
 
     // Folders first, then the files in no folder.
     const rows = [
@@ -302,7 +331,6 @@ describe('the list', () => {
 
     await expand('f1');
     expect(libraryCalls.at(-1)?.get('folderId')).toBe('f1');
-    expect(libraryCalls.at(-1)?.get('limits')).toBe('0');
     expect(page.query('kb-folder-toggle-f1')?.getAttribute('aria-expanded')).toBe('true');
     expect(page.query('kb-folder-files-f1')?.contains(page.query('kb-material-in-f1'))).toBe(true);
 
@@ -368,7 +396,7 @@ describe('the list', () => {
           source('running', { extraction: { status: 'running' } }),
           source('done'),
           source('failed', {
-            extraction: { status: 'failed', reason: 'MinerU base URL is required' },
+            extraction: { status: 'failed', message: 'MinerU base URL is required' },
           }),
         ],
         limits: LIMITS,
@@ -437,8 +465,8 @@ describe('the list', () => {
   it('says what the knowledge base is for only when it holds nothing, and not while uploading', async () => {
     library = () => json({ materials: [], limits: LIMITS });
     folders = () => json({ folders: [] });
-    const stored = deferred<Response>();
-    uploadMaterial = () => stored.promise;
+    const upload = deferred<Partial<MaterialSnapshot>>();
+    uploadMaterial = () => upload.promise;
     const page = await openPage();
     expect(page.query('kb-onboarding')?.textContent).toContain(
       'workspace.knowledgeBase.empty.body',
@@ -456,20 +484,19 @@ describe('the list', () => {
     expect(page.query('kb-upload-1')?.textContent).toContain(
       'workspace.knowledgeBase.status.uploading',
     );
-    await act(async () => stored.resolve(json({ materialId: 'm1' }, 201)));
+    await act(async () => upload.resolve(stored('m1')));
     await settle();
 
     // With folders, an empty top level is not an empty knowledge base.
     folders = () => json({ folders: [{ id: 'f1', name: 'Unit 1', materialCount: 0 }] });
-    await act(async () => window.dispatchEvent(new Event('focus')));
+    await announce();
     await settle();
     expect(page.query('kb-onboarding')).toBeNull();
     await page.dispose();
   });
 
   it('reports a failed read as an error, never as an empty library, and retries', async () => {
-    library = () =>
-      json({ success: false, errorCode: 'INTERNAL_ERROR', error: 'boom', reason: 'x' }, 500);
+    library = () => refused(500);
     const page = await openPage();
     expect(page.query('kb-error')?.textContent).toContain('workspace.knowledgeBase.error.load');
     expect(page.query('kb-onboarding')).toBeNull();
@@ -484,8 +511,8 @@ describe('the list', () => {
 
   it('keeps what is shown when a later read fails, and says it may be out of date', async () => {
     const page = await openPage();
-    library = () => json({ success: false, errorCode: 'X', error: 'x' }, 503);
-    await act(async () => window.dispatchEvent(new Event('focus')));
+    library = () => refused(503);
+    await announce();
     await settle();
     expect(page.query('kb-material-a')).not.toBeNull();
     expect(page.query('kb-stale')?.textContent).toContain('workspace.knowledgeBase.error.busy');
@@ -496,23 +523,23 @@ describe('the list', () => {
     let refreshed = false;
     const reread = deferred<Response>();
     library = (params) => {
-      if (params.get('before')) return json({ materials: [source('older')] });
+      if (params.get('cursor')) return json({ materials: [source('older')] });
       if (refreshed) return reread.promise;
-      return json({ materials: [source('a')], nextBefore: 'a', limits: LIMITS });
+      return json({ materials: [source('a')], nextCursor: 'a', limits: LIMITS });
     };
     const page = await openPage();
     expect(page.query('kb-load-more')).not.toBeNull();
     refreshed = true;
-    await act(async () => window.dispatchEvent(new Event('focus')));
+    await announce();
     expect((page.query('kb-load-more') as HTMLButtonElement).disabled).toBe(true);
     await act(async () =>
-      reread.resolve(json({ materials: [source('a')], nextBefore: 'fresh', limits: LIMITS })),
+      reread.resolve(json({ materials: [source('a')], nextCursor: 'fresh', limits: LIMITS })),
     );
     await settle();
     expect((page.query('kb-load-more') as HTMLButtonElement).disabled).toBe(false);
     await page.click('kb-load-more');
     await settle();
-    expect(libraryCalls.at(-1)?.get('before')).toBe('fresh');
+    expect(libraryCalls.at(-1)?.get('cursor')).toBe('fresh');
     expect(page.query('kb-material-older')).not.toBeNull();
     await page.dispose();
   });
@@ -553,7 +580,7 @@ describe('staying fresh without moving the teacher', () => {
           params.get('folderId') === 'f1' ? [inF1('in-f1')] : [source('new-on-top'), source('a')],
         limits: LIMITS,
       });
-    await act(async () => window.dispatchEvent(new Event('focus')));
+    await announce();
     await settle();
     expect(page.query('kb-material-new-on-top')).not.toBeNull();
     // The same elements, not rebuilt: the browser keeps its place on them.
@@ -588,13 +615,7 @@ describe('staying fresh without moving the teacher', () => {
       main.scrollTop = top;
       main.dispatchEvent(new Event('scroll'));
     };
-    const refresh = async () => {
-      await act(async () => {
-        window.dispatchEvent(new Event('blur'));
-        window.dispatchEvent(new Event('focus'));
-      });
-      await settle();
-    };
+    const refresh = announce;
     try {
       scroll(60);
       const held = page.query('kb-material-b');
@@ -618,37 +639,34 @@ describe('staying fresh without moving the teacher', () => {
     }
   });
 
-  it('reads again when a run reports a material change, with the same folders open', async () => {
+  it('reads again when a change is announced, with the same folders open', async () => {
     const page = await openPage();
     await expand('f1');
     const reads = libraryCalls.length;
-    await act(async () =>
-      useWorkbenchStore.setState({
-        materialLibraryRevision: useWorkbenchStore.getState().materialLibraryRevision + 1,
-      }),
-    );
+    await announce();
     await settle();
     expect(libraryCalls.length).toBe(reads + 2);
     expect(page.query('kb-folder-toggle-f1')?.getAttribute('aria-expanded')).toBe('true');
     await page.dispose();
   });
 
-  it('keeps polling after a failed read: a failure is not the parse finishing', async () => {
+  it('reads now and then although nothing is announced, after a failed read too', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const tick = (milliseconds: number) =>
       act(async () => {
         await vi.advanceTimersByTimeAsync(milliseconds);
       });
-    library = () =>
-      json({ materials: [source('p', { extraction: { status: 'running' } })], limits: LIMITS });
     const page = mount();
     await page.render(createElement(MaterialLibraryPage, props()));
     await tick(0);
-    library = () => json({ success: false, errorCode: 'X', error: 'x' }, 500);
-    await tick(MATERIAL_LIBRARY_TREE_POLL_MS);
-    const failedAt = libraryCalls.length;
-    await tick(MATERIAL_LIBRARY_TREE_POLL_MS);
-    expect(libraryCalls.length).toBe(failedAt + 1);
+    const opened = libraryCalls.length;
+    library = () => refused(500);
+    await tick(MATERIAL_LIBRARY_RECONCILE_MS - 1);
+    expect(libraryCalls.length).toBe(opened);
+    await tick(1);
+    expect(libraryCalls.length).toBe(opened + 1);
+    await tick(MATERIAL_LIBRARY_RECONCILE_MS);
+    expect(libraryCalls.length).toBe(opened + 2);
     await page.dispose();
   });
 
@@ -674,13 +692,7 @@ describe('staying fresh without moving the teacher', () => {
       await page.dispose();
       const reads = libraryCalls.length;
       const foldersRead = folderReads;
-      await act(async () =>
-        answer.resolve(
-          action === 'create'
-            ? json({ folder: { id: 'f-late', name: 'Later' }, created: true }, 201)
-            : json({ status: 'renamed' }),
-        ),
-      );
+      await act(async () => answer.resolve(action === 'create' ? accepted('f-late') : accepted()));
       await settle();
       expect(libraryCalls.length, action).toBe(reads);
       expect(folderReads, action).toBe(foldersRead);
@@ -715,8 +727,8 @@ describe('uploading from the page', () => {
   }
 
   it('shows the file uploading, then reads the list again once it is stored, into no folder', async () => {
-    const stored = deferred<Response>();
-    uploadMaterial = () => stored.promise;
+    const upload = deferred<Partial<MaterialSnapshot>>();
+    uploadMaterial = () => upload.promise;
     const page = await openPage();
     await expand('f1');
     const reads = libraryCalls.length;
@@ -724,13 +736,9 @@ describe('uploading from the page', () => {
     await chooseFiles(page, [file('lesson.pdf')]);
     await settle();
     expect(page.query('kb-upload-1')?.textContent).toContain('lesson.pdf');
-    expect(uploadCalls).toHaveLength(1);
-    expect(uploadCalls[0]!.url).toBe('/api/materials?scope=library');
-    expect(JSON.stringify(uploadCalls[0]!.init.headers)).not.toMatch(/folder/i);
+    expect(uploads.map((upload) => upload.name)).toEqual(['lesson.pdf']);
 
-    await act(async () =>
-      stored.resolve(json({ materialId: 'm1', originalName: 'lesson.pdf', bytes: 4 }, 201)),
-    );
+    await act(async () => upload.resolve(stored('m1')));
     await settle();
     expect(page.query('kb-upload-1')).toBeNull();
     // One refresh: the top level and the open folder.
@@ -745,12 +753,9 @@ describe('uploading from the page', () => {
         materials: state ? [source('m1', { extraction: { status: state } })] : [],
         limits: LIMITS,
       });
-    uploadMaterial = () => {
+    uploadMaterial = async () => {
       state = 'pending';
-      return json(
-        { materialId: 'm1', originalName: 'lesson.pdf', bytes: 4, extraction: { status: state } },
-        201,
-      );
+      return stored('m1', { extraction: { status: state } });
     };
     const page = await openPage();
     await chooseFiles(page, [file('lesson.pdf')]);
@@ -763,28 +768,23 @@ describe('uploading from the page', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
     );
     state = 'done';
-    await settle(MATERIAL_LIBRARY_TREE_POLL_MS + 100);
+    await announce();
+    await settle();
     expect(page.query('kb-status-m1')!.dataset.status).toBe('done');
-    const settled = libraryCalls.length;
-    await settle(MATERIAL_LIBRARY_TREE_POLL_MS + 100);
-    expect(libraryCalls.length).toBe(settled);
     expect(writeCalls).toEqual([]);
     await page.dispose();
-  }, 12000);
+  });
 
   it('says why an upload was refused, with the shared messages, until dismissed', async () => {
-    const pool = json(
-      { success: false, errorCode: 'ASSET_QUOTA_EXCEEDED', error: 'asset storage quota exceeded' },
-      507,
-    );
-    pool.headers.set('x-request-id', 'trace-507');
-    const refusals: Record<string, Response> = {
-      'big.pdf': json({ error: 'too large', maxBytes: 50 * 1024 * 1024 }, 413),
-      'quota.pdf': json({ error: 'quota' }, 429),
-      'odd.pdf': json({ error: 'type' }, 415),
-      'full.pdf': pool,
+    const refusals: Record<string, number> = {
+      'big.pdf': 413,
+      'quota.pdf': 429,
+      'odd.pdf': 415,
+      'full.pdf': 507,
     };
-    uploadMaterial = (chosen) => refusals[chosen.name]!;
+    uploadMaterial = async (chosen) => {
+      throw new RuntimeApiError(refusals[chosen.name]!, 'REFUSED', 'the words of the server');
+    };
     const page = await openPage();
     const reads = libraryCalls.length;
 
@@ -796,13 +796,12 @@ describe('uploading from the page', () => {
     ]);
     await settle(60);
     const text = page.query('kb-tree')?.textContent ?? '';
-    expect(text).toContain('workbench.material.fileTooLargeWithLimit{"limit":"50"}');
+    expect(text).toContain('workbench.material.fileTooLarge');
     expect(text).toContain('workbench.material.quotaExceeded');
     expect(text).toContain('workbench.material.unsupportedType');
     // The pool quota is off the page, but hitting it still says so.
     expect(text).toContain('workbench.material.storageFull');
-    expect(text).not.toContain('trace-507');
-    expect(text).not.toContain('asset storage quota exceeded');
+    expect(text).not.toContain('the words of the server');
     expect(libraryCalls.length).toBe(reads + 4);
 
     await page.click('kb-upload-1-dismiss');
@@ -812,43 +811,18 @@ describe('uploading from the page', () => {
   });
 
   it('shows a file the server stored even though its answer failed', async () => {
-    let stored = false;
-    uploadMaterial = () => {
-      stored = true;
-      return json({ success: false, errorCode: 'INTERNAL_ERROR', error: 'upload failed' }, 500);
+    let kept = false;
+    uploadMaterial = async () => {
+      kept = true;
+      throw new RuntimeApiError(500, 'INTERNAL_ERROR', 'upload failed');
     };
     library = () =>
-      json({ materials: stored ? [source('kept', { name: 'kept.pdf' })] : [], limits: LIMITS });
+      json({ materials: kept ? [source('kept', { name: 'kept.pdf' })] : [], limits: LIMITS });
     const page = await openPage();
     await chooseFiles(page, [file('kept.pdf')]);
     await settle(60);
     expect(page.query('kb-material-kept')).not.toBeNull();
     expect(page.query('kb-upload-1')?.textContent).toContain('upload failed');
-    await page.dispose();
-  });
-
-  it('polls while an upload is in flight, though nothing shown is parsing', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const stored = deferred<Response>();
-    uploadMaterial = () => stored.promise;
-    const tick = (milliseconds: number) =>
-      act(async () => {
-        await vi.advanceTimersByTimeAsync(milliseconds);
-      });
-    const page = mount();
-    await page.render(createElement(MaterialLibraryPage, props()));
-    await tick(0);
-    await chooseFiles(page, [file('slow.pdf')]);
-    const reads = libraryCalls.length;
-    await tick(MATERIAL_LIBRARY_TREE_POLL_MS);
-    expect(libraryCalls.length).toBe(reads + 1);
-    await act(async () =>
-      stored.resolve(json({ materialId: 'm1', originalName: 'slow.pdf', bytes: 4 }, 201)),
-    );
-    await tick(0);
-    const settled = libraryCalls.length;
-    await tick(MATERIAL_LIBRARY_TREE_POLL_MS * 3);
-    expect(libraryCalls.length).toBe(settled);
     await page.dispose();
   });
 });
@@ -875,9 +849,7 @@ describe('a new folder, in a row of the list', () => {
       });
     await typeInto(input(), '  New ');
     await enter();
-    expect(writeCalls).toEqual([
-      { method: 'POST', path: '/api/materials/folders', body: { name: 'New' } },
-    ]);
+    expect(writeCalls).toEqual([{ path: '/material-folders', body: { name: 'New' } }]);
     expect(page.query('kb-new-folder-row')).toBeNull();
     expect(document.activeElement).toBe(page.query('kb-folder-toggle-f-new'));
     await page.dispose();
@@ -920,9 +892,7 @@ describe('a new folder, in a row of the list', () => {
     folders = () => json({ folders: [{ id: 'f-new', name: 'Elsewhere', materialCount: 0 }] });
     await act(async () => searchBox.focus());
     await settle();
-    expect(writeCalls).toEqual([
-      { method: 'POST', path: '/api/materials/folders', body: { name: 'Elsewhere' } },
-    ]);
+    expect(writeCalls).toEqual([{ path: '/material-folders', body: { name: 'Elsewhere' } }]);
     expect(page.query('kb-new-folder-row')).toBeNull();
     expect(page.query('kb-folder-toggle-f-new')).not.toBeNull();
     expect(document.activeElement).toBe(searchBox);
@@ -938,13 +908,13 @@ describe('a new folder, in a row of the list', () => {
     await act(async () => input().blur());
     expect(document.activeElement).toBe(document.body);
     folders = () => json({ folders: [{ id: 'f-new', name: 'Nowhere', materialCount: 0 }] });
-    answer.resolve(json({ folder: { id: 'f-new' }, created: true }));
+    answer.resolve(accepted('f-new'));
     await settle();
     expect(page.query('kb-folder-toggle-f-new')).not.toBeNull();
     expect(document.activeElement).toBe(document.body);
 
     // A refusal of a blur's attempt keeps the edit, without taking the focus either.
-    writeMaterial = () => json({ folder: { id: 'f-new' }, created: false });
+    writeMaterial = () => refused(409, 'FOLDER_NAME_DUPLICATE');
     await page.click('kb-folder-new');
     await typeInto(input(), 'Nowhere');
     await act(async () => input().blur());
@@ -957,7 +927,7 @@ describe('a new folder, in a row of the list', () => {
   });
 
   it('keeps editing a taken name, saying so, without pointing at the folder it names', async () => {
-    writeMaterial = () => json({ folder: { id: 'f1', name: 'Unit 1' }, created: false }, 200);
+    writeMaterial = () => refused(409, 'FOLDER_NAME_DUPLICATE');
     const page = await openPage();
     await page.click('kb-folder-new');
     await typeInto(input(), 'unit 1');
@@ -972,7 +942,7 @@ describe('a new folder, in a row of the list', () => {
     // Typing again clears the message; Enter asks again.
     await typeInto(input(), 'Unit 9');
     expect(page.query('kb-new-folder-error')).toBeNull();
-    writeMaterial = () => json({ folder: { id: 'f9', name: 'Unit 9' }, created: true }, 201);
+    writeMaterial = () => accepted('f9');
     await enter();
     expect(writeCalls).toHaveLength(2);
     expect(page.query('kb-new-folder-row')).toBeNull();
@@ -985,7 +955,7 @@ describe('a new folder, in a row of the list', () => {
     await typeInto(input(), 'Elsewhere');
     const reread = deferred<Response>();
     folders = () => reread.promise;
-    writeMaterial = () => json({ folder: { id: 'external' }, created: false });
+    writeMaterial = () => refused(409, 'FOLDER_NAME_DUPLICATE');
     await enter();
     await act(async () =>
       reread.resolve(json({ folders: [{ id: 'external', name: 'Elsewhere', materialCount: 0 }] })),
@@ -1011,7 +981,7 @@ describe('a new folder, in a row of the list', () => {
     expect(input().value).toBe('First');
     expect(input().disabled).toBe(true);
     expect(writeCalls).toHaveLength(1);
-    answer.resolve(json({ folder: { id: 'f-new' }, created: true }));
+    answer.resolve(accepted('f-new'));
     await settle();
     expect((page.query('kb-folder-new') as HTMLButtonElement).disabled).toBe(false);
     await page.click('kb-folder-new');
@@ -1027,7 +997,7 @@ describe('a new folder, in a row of the list', () => {
     await typeInto(input(), 'Once');
     await press(input(), 'Enter');
     await act(async () => page.query('kb-search')!.focus());
-    answer.resolve(json({ folder: { id: 'f-once' }, created: true }));
+    answer.resolve(accepted('f-once'));
     await settle();
     expect(writeCalls).toHaveLength(1);
     await page.dispose();
@@ -1043,9 +1013,7 @@ describe('a new folder, in a row of the list', () => {
     expect(writeCalls).toEqual([]);
     expect(page.query('kb-new-folder-row')).not.toBeNull();
     await enter();
-    expect(writeCalls).toEqual([
-      { method: 'POST', path: '/api/materials/folders', body: { name: '单元' } },
-    ]);
+    expect(writeCalls).toEqual([{ path: '/material-folders', body: { name: '单元' } }]);
     await page.dispose();
   });
 
@@ -1076,7 +1044,7 @@ describe('a new folder, in a row of the list', () => {
     searchBox.blur();
     expect(document.activeElement).toBe(document.body);
     folders = () => json({ folders: [{ id: 'f-new', name: 'New', materialCount: 0 }] });
-    answer.resolve(json({ folder: { id: 'f-new' }, created: true }));
+    answer.resolve(accepted('f-new'));
     await settle();
     expect(page.query('kb-folder-toggle-f-new')).not.toBeNull();
     expect(document.activeElement).toBe(document.body);
@@ -1091,7 +1059,7 @@ describe('a new folder, in a row of the list', () => {
     await press(input(), 'Enter');
     const searchBox = page.query('kb-search')!;
     searchBox.focus();
-    answer.resolve(json({ folder: { id: 'f1' }, created: false }));
+    answer.resolve(refused(409, 'FOLDER_NAME_DUPLICATE'));
     await settle();
     expect(page.query('kb-new-folder-error')?.textContent).toBe(
       'workspace.knowledgeBase.error.nameTaken',
@@ -1107,7 +1075,7 @@ describe('a new folder, in a row of the list', () => {
     await typeInto(input(), 'Half typed');
     const field = input();
     const reads = libraryCalls.length;
-    await act(async () => window.dispatchEvent(new Event('focus')));
+    await announce();
     await settle();
     expect(libraryCalls.length).toBeGreaterThan(reads);
     expect(input()).toBe(field);
@@ -1136,9 +1104,9 @@ describe('a new folder, in a row of the list', () => {
 
   it('names the folder limit, a vanished item and a busy owner', async () => {
     const answers = [
-      json({ success: false, errorCode: 'INVALID_REQUEST', error: 'x', reason: 'limit' }, 409),
-      new Response('Not found', { status: 404 }),
-      json({ error: { code: 'OWNER_BUSY', message: 'busy' } }, 503),
+      refused(409, 'FOLDER_LIMIT_REACHED'),
+      refused(404, 'NOT_FOUND'),
+      refused(503, 'OWNER_BUSY'),
     ];
     writeMaterial = () => answers.shift()!;
     const page = await openPage();
@@ -1237,9 +1205,7 @@ describe('renaming in place', () => {
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, 1]);
     await typeInto(field, '  Chapter 1  ');
     await enter();
-    expect(writeCalls).toEqual([
-      { method: 'PATCH', path: '/api/materials/a', body: { name: 'Chapter 1' } },
-    ]);
+    expect(writeCalls).toEqual([{ path: '/materials/a/rename', body: { name: 'Chapter 1' } }]);
     expect(renameInput()).toBeNull();
     expect(libraryCalls.length).toBe(reads + 1);
     await page.dispose();
@@ -1251,9 +1217,7 @@ describe('renaming in place', () => {
     await renameFrom('kb-material-menu-a');
     await typeInto(renameInput()!, 'b.pdf');
     await enter();
-    expect(writeCalls).toEqual([
-      { method: 'PATCH', path: '/api/materials/a', body: { name: 'b.pdf' } },
-    ]);
+    expect(writeCalls).toEqual([{ path: '/materials/a/rename', body: { name: 'b.pdf' } }]);
     await page.dispose();
   });
 
@@ -1267,26 +1231,20 @@ describe('renaming in place', () => {
     await typeInto(field, 'Unit 1 · Functions');
     await enter();
     expect(writeCalls).toEqual([
-      { method: 'PATCH', path: '/api/materials/folders/f1', body: { name: 'Unit 1 · Functions' } },
+      { path: '/material-folders/f1/rename', body: { name: 'Unit 1 · Functions' } },
     ]);
     expect(document.activeElement).toBe(page.query('kb-folder-toggle-f1'));
     await page.dispose();
   });
 
   it('keeps a refused folder rename in its row, in the server’s terms, and still re-reads', async () => {
-    writeMaterial = () =>
-      json(
-        { success: false, errorCode: 'INVALID_REQUEST', error: 'taken', reason: 'name_taken' },
-        409,
-      );
+    writeMaterial = () => refused(409, 'FOLDER_NAME_DUPLICATE');
     const page = await openPage();
     const reads = libraryCalls.length;
     await renameFrom('kb-folder-menu-f1');
     await typeInto(renameInput()!, 'Unit 2');
     await enter();
-    expect(writeCalls).toEqual([
-      { method: 'PATCH', path: '/api/materials/folders/f1', body: { name: 'Unit 2' } },
-    ]);
+    expect(writeCalls).toEqual([{ path: '/material-folders/f1/rename', body: { name: 'Unit 2' } }]);
     expect(inDocument('kb-rename-error')?.textContent).toBe(
       'workspace.knowledgeBase.error.nameTaken',
     );
@@ -1337,22 +1295,19 @@ describe('renaming in place', () => {
     expect(writeCalls).toEqual([]);
     await press(renameInput()!, 'Enter');
     await act(async () => page.query('kb-search')!.focus());
-    answer.resolve(json({ status: 'renamed' }));
+    answer.resolve(accepted());
     await settle();
-    expect(writeCalls).toEqual([
-      { method: 'PATCH', path: '/api/materials/a', body: { name: '第一章' } },
-    ]);
+    expect(writeCalls).toEqual([{ path: '/materials/a/rename', body: { name: '第一章' } }]);
     // The teacher went to the search: the focus stays there.
     expect(document.activeElement).toBe(page.query('kb-search'));
 
     await renameFrom('kb-material-menu-a');
     await typeInto(renameInput()!, 'By blur');
-    writeMaterial = () => json({ status: 'renamed' });
+    writeMaterial = () => accepted();
     await act(async () => page.query('kb-search')!.focus());
     await settle();
     expect(writeCalls.at(-1)).toEqual({
-      method: 'PATCH',
-      path: '/api/materials/a',
+      path: '/materials/a/rename',
       body: { name: 'By blur' },
     });
     expect(writeCalls).toHaveLength(2);
@@ -1369,14 +1324,7 @@ describe('renaming in place', () => {
     await press(renameInput()!, 'Enter');
     await renameFrom('kb-material-menu-b');
     await typeInto(renameInput()!, 'Newer');
-    await act(async () =>
-      first.resolve(
-        json(
-          { success: false, errorCode: 'INVALID_REQUEST', error: 'x', reason: 'invalid_name' },
-          400,
-        ),
-      ),
-    );
+    await act(async () => first.resolve(refused(400, 'INVALID_NAME')));
     await settle();
     expect(page.query('kb-material-b')!.contains(renameInput())).toBe(true);
     expect(renameInput()!.value).toBe('Newer');
@@ -1392,7 +1340,7 @@ describe('renaming in place', () => {
     await typeInto(renameInput()!, 'Half');
     const field = renameInput()!;
     const rounds = folderReads;
-    await act(async () => window.dispatchEvent(new Event('focus')));
+    await announce();
     await settle();
     expect(folderReads).toBeGreaterThan(rounds);
     expect(renameInput()).toBe(field);
@@ -1406,7 +1354,7 @@ describe('renaming in place', () => {
     await renameFrom('kb-folder-menu-f2');
     expect(renameInput()).not.toBeNull();
     folders = () => json({ folders: [{ id: 'f1', name: 'Unit 1', materialCount: 2 }] });
-    await act(async () => window.dispatchEvent(new Event('focus')));
+    await announce();
     await settle();
     expect(renameInput()).toBeNull();
     expect(page.query('kb-folder-f2')).toBeNull();
@@ -1426,20 +1374,14 @@ describe('renaming in place', () => {
         return json({
           materials: Object.entries(place)
             .filter(([, at]) => at === here)
-            .map(([id, at]) =>
-              at ? source(id, { folderId: at, folderName: `${at} name` }) : source(id),
-            ),
+            .map(([id, at]) => (at ? source(id, { folderId: at }) : source(id))),
           limits: LIMITS,
         });
       };
     });
     const moveByRun = async (id: string, to: string | null) => {
       place[id] = to;
-      await act(async () =>
-        useWorkbenchStore.setState({
-          materialLibraryRevision: useWorkbenchStore.getState().materialLibraryRevision + 1,
-        }),
-      );
+      await announce();
       await settle();
     };
     const keepsDraft = async (id: string, from: string | null, to: string | null) => {
@@ -1460,8 +1402,7 @@ describe('renaming in place', () => {
       await settle();
       expect(writeCalls).toEqual([
         {
-          method: 'PATCH',
-          path: `/api/materials/${id}`,
+          path: `/materials/${id}/rename`,
           body: { name: 'Half typed new name.pdf' },
         },
       ]);
@@ -1504,14 +1445,7 @@ describe('renaming in place', () => {
       await typeInto(renameInput()!, 'Refused name.pdf');
       await press(renameInput()!, 'Enter');
       await moveByRun('a', 'f1');
-      await act(async () =>
-        answer.resolve(
-          json(
-            { success: false, errorCode: 'INVALID_REQUEST', error: 'x', reason: 'invalid_name' },
-            400,
-          ),
-        ),
-      );
+      await act(async () => answer.resolve(refused(400, 'INVALID_NAME')));
       await settle();
       expect(page.query('kb-folder-files-f1')!.contains(renameInput())).toBe(true);
       expect(renameInput()!.value).toBe('Refused name.pdf');
@@ -1536,14 +1470,7 @@ describe('renaming in place', () => {
       await moveByRun('a', 'f1');
       expect(page.query('kb-folder-files-f1')!.contains(renameInput())).toBe(true);
       expect(document.activeElement).toBe(document.body);
-      await act(async () =>
-        answer.resolve(
-          json(
-            { success: false, errorCode: 'INVALID_REQUEST', error: 'x', reason: 'invalid_name' },
-            400,
-          ),
-        ),
-      );
+      await act(async () => answer.resolve(refused(400, 'INVALID_NAME')));
       await settle();
       expect(renameInput()!.value).toBe('Left by blur.pdf');
       expect(inDocument('kb-rename-error')?.textContent).toBe(
@@ -1581,7 +1508,7 @@ describe('renaming in place', () => {
         materials: params.get('folderId') === 'f1' ? [inF1('a'), inF1('in-f1')] : [],
         limits: LIMITS,
       });
-    await act(async () => window.dispatchEvent(new Event('focus')));
+    await announce();
     await settle();
     expect(renameInput()).toBeNull();
     expect(page.query('kb-material-a')).toBeNull();
@@ -1591,7 +1518,7 @@ describe('renaming in place', () => {
   });
 
   it('says a file is gone when its rename is answered 404', async () => {
-    writeMaterial = () => new Response('Not found', { status: 404 });
+    writeMaterial = () => refused(404, 'NOT_FOUND');
     const page = await openPage();
     await renameFrom('kb-material-menu-a');
     await typeInto(renameInput()!, 'Too late');
@@ -1607,11 +1534,7 @@ describe('renaming in place', () => {
         materials: params.get('query') ? [inF1('in-f1')] : [source('a')],
         limits: LIMITS,
       });
-    writeMaterial = () =>
-      json(
-        { success: false, errorCode: 'INVALID_REQUEST', error: 'x', reason: 'invalid_name' },
-        400,
-      );
+    writeMaterial = () => refused(400, 'INVALID_NAME');
     const page = await openPage();
     await search('in');
     await renameFrom('kb-material-menu-in-f1');
@@ -1725,10 +1648,8 @@ describe('opening or downloading the original', () => {
     library = () =>
       json({
         materials: [
-          source('photo', { name: photoName, mime: 'image/png', opensInline: true }),
-          source('notes', { mime: 'application/pdf', opensInline: false }),
-          // An answer from before the field: downloads, as it always did for most types.
-          source('older', { mime: 'image/png' }),
+          source('photo', { name: photoName, mime: 'image/png' }),
+          source('notes', { mime: 'application/pdf' }),
         ],
         limits: LIMITS,
       });
@@ -1737,7 +1658,7 @@ describe('opening or downloading the original', () => {
       await openMenu(`kb-material-menu-${id}`);
       const item = inDocument(`kb-material-menu-${id}-open`)!;
       const text = item.textContent;
-      expect(item.getAttribute('href')).toBe(`/api/materials/${id}/original`);
+      expect(item.getAttribute('href')).toBe(`/api/v1/materials/${id}/content`);
       await act(async () =>
         document.activeElement?.dispatchEvent(
           new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
@@ -1748,10 +1669,9 @@ describe('opening or downloading the original', () => {
     };
     expect(await label('photo')).toContain('workspace.knowledgeBase.actions.open');
     expect(await label('notes')).toContain('workspace.knowledgeBase.actions.downloadOriginal');
-    expect(await label('older')).toContain('workspace.knowledgeBase.actions.downloadOriginal');
     // A new name does not change what the original does.
     photoName = 'Board.png';
-    await act(async () => window.dispatchEvent(new Event('focus')));
+    await announce();
     await settle();
     expect(page.query('kb-material-photo')?.textContent).toContain('Board.png');
     expect(await label('photo')).toContain('workspace.knowledgeBase.actions.open');
@@ -1771,7 +1691,7 @@ describe('organizing from the page', () => {
           : json({ materials: [source('a', { name: 'Before' })], limits: LIMITS });
       writeMaterial = () => {
         renamed = true;
-        return json({ status: 'renamed' });
+        return accepted();
       };
     });
     async function renameWhileSearching() {
@@ -1812,7 +1732,7 @@ describe('organizing from the page', () => {
     await openMenu('kb-material-menu-a');
     const link = inDocument('kb-material-menu-a-open') as HTMLAnchorElement;
     expect(link.tagName).toBe('A');
-    expect(link.getAttribute('href')).toBe('/api/materials/a/original');
+    expect(link.getAttribute('href')).toBe('/api/v1/materials/a/content');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
 
@@ -1826,7 +1746,7 @@ describe('organizing from the page', () => {
     });
     // Choosing it uploads, attaches and posts nothing by itself.
     expect(writeCalls).toEqual([]);
-    expect(uploadCalls).toEqual([]);
+    expect(uploads).toEqual([]);
     await page.dispose();
   });
 
@@ -1837,7 +1757,7 @@ describe('organizing from the page', () => {
         materials: [
           source('bad', { extraction: { status: 'failed', reasonCode: 'service_unavailable' } }),
         ],
-        ...(params.get('limits') === '0' ? {} : { limits: LIMITS }),
+        limits: LIMITS,
       });
     const page = await openPage({ onChatWithMaterial: onChat });
     // The row names the failure, with its details one click away.
@@ -1864,8 +1784,8 @@ describe('deleting from the page', () => {
     await choose('kb-delete-dialog-confirm');
     await settle();
   };
-  const deletes = () => writeCalls.filter((call) => call.method === 'DELETE');
-  const noContent = () => new Response(null, { status: 204 });
+  const deletes = () => writeCalls.filter((call) => call.path.endsWith('/delete'));
+  const noContent = () => accepted();
 
   it('says what deleting a source means, then deletes it and reads the list again', async () => {
     writeMaterial = () => noContent();
@@ -1881,7 +1801,7 @@ describe('deleting from the page', () => {
     expect(deletes()).toEqual([]);
 
     await confirm();
-    expect(deletes()).toEqual([{ method: 'DELETE', path: '/api/materials/a', body: undefined }]);
+    expect(deletes()).toEqual([{ path: '/materials/a/delete', body: {} }]);
     expect(inDocument('kb-delete-dialog')).toBeNull();
     expect(libraryCalls.length).toBe(reads + 1);
     await page.dispose();
@@ -1916,10 +1836,7 @@ describe('deleting from the page', () => {
   });
 
   it('takes a 404 on the retry after a failed delete as done', async () => {
-    const answers = [
-      json({ success: false, errorCode: 'INTERNAL_ERROR', error: 'lost' }, 500),
-      new Response('Not found', { status: 404 }),
-    ];
+    const answers = [refused(500), refused(404, 'NOT_FOUND')];
     writeMaterial = () => answers.shift()!;
     const page = await openPage();
     const reads = libraryCalls.length;
@@ -1940,7 +1857,7 @@ describe('deleting from the page', () => {
   });
 
   it('says a source deleted elsewhere is gone, on a first 404, without a retry', async () => {
-    writeMaterial = () => new Response('Not found', { status: 404 });
+    writeMaterial = () => refused(404, 'NOT_FOUND');
     const page = await openPage();
     await openMenu('kb-material-menu-a');
     await choose('kb-material-menu-a-delete');
@@ -1956,7 +1873,7 @@ describe('deleting from the page', () => {
   });
 
   it('retries a busy owner (503) until the delete goes through', async () => {
-    const answers = [json({ error: { code: 'OWNER_BUSY', message: 'busy' } }, 503), noContent()];
+    const answers = [refused(503, 'OWNER_BUSY'), noContent()];
     writeMaterial = () => answers.shift()!;
     const page = await openPage();
     await openMenu('kb-material-menu-a');
@@ -1980,9 +1897,7 @@ describe('deleting from the page', () => {
     );
     expect(deletes()).toEqual([]);
     await confirm();
-    expect(deletes()).toEqual([
-      { method: 'DELETE', path: '/api/materials/folders/f1', body: undefined },
-    ]);
+    expect(deletes()).toEqual([{ path: '/material-folders/f1/delete', body: {} }]);
     expect(inDocument('kb-delete-dialog')).toBeNull();
     await page.dispose();
   });
@@ -2003,10 +1918,9 @@ describe('deleting from the page', () => {
 });
 
 describe('reading a delete attempt', () => {
-  const refusal = (status: number, reason?: string) =>
-    new MaterialLibraryRequestError(status, reason);
+  const refusal = (status: number) => new RuntimeApiError(status, 'REFUSED', 'x');
 
-  it('is done on a 204, or on a 404 that follows a failed attempt', () => {
+  it('is done once accepted, or on a 404 that follows a failed attempt', () => {
     expect(deleteOutcomeOf(null, false)).toEqual({ outcome: 'deleted' });
     expect(deleteOutcomeOf(refusal(404), true)).toEqual({ outcome: 'deleted' });
     expect(deleteOutcomeOf(refusal(404), false)).toMatchObject({ outcome: 'gone' });
@@ -2018,37 +1932,17 @@ describe('reading a delete attempt', () => {
     expect(deleteOutcomeOf(new TypeError('Failed to fetch'), false)).toMatchObject({
       outcome: 'retry',
     });
-    expect(deleteOutcomeOf(refusal(409, 'not_empty'), true)).toMatchObject({
-      outcome: 'notEmpty',
-    });
     expect(deleteOutcomeOf(refusal(403), true)).toMatchObject({ outcome: 'identity' });
   });
 });
 
 describe('the library client and formats', () => {
-  it('reads all three refusal shapes', async () => {
-    await expect(
-      materialLibraryErrorOf(
-        json({ success: false, errorCode: 'X', error: 'e', reason: 'not_empty' }, 409),
-      ),
-    ).resolves.toMatchObject({ status: 409, reason: 'not_empty', code: 'X' });
-    await expect(
-      materialLibraryErrorOf(json({ error: { code: 'OWNER_BUSY', message: 'm' } }, 503)),
-    ).resolves.toMatchObject({ status: 503, code: 'OWNER_BUSY' });
-    await expect(
-      materialLibraryErrorOf(new Response('Not found', { status: 404 })),
-    ).resolves.toMatchObject({ status: 404, reason: undefined, code: undefined });
-  });
-
-  it('passes a folder’s date through, and says whether a new folder was created', async () => {
-    folders = () => json({ folders: [{ id: 'f1', name: 'A', materialCount: 1, updatedAt: 42 }] });
-    await expect(fetchMaterialLibraryFolders()).resolves.toEqual([
-      { id: 'f1', name: 'A', materialCount: 1, updatedAt: 42 },
-    ]);
-    writeMaterial = () => json({ folder: { id: 'f1', name: 'A' }, created: false }, 200);
-    await expect(createLibraryFolder('a')).resolves.toEqual({ folderId: 'f1', created: false });
-    writeMaterial = () => json({ folder: { id: 'f9', name: 'B' }, created: true }, 201);
-    await expect(createLibraryFolder('B')).resolves.toEqual({ folderId: 'f9', created: true });
+  it('passes a folder’s date through, and answers the id of a new folder', async () => {
+    const folder = { id: 'f1', name: 'A', materialCount: 1, updatedAt: 42 };
+    folders = () => json({ folders: [{ ...folder, seq: 3, createdAt: 1 }] });
+    await expect(fetchMaterialLibraryFolders()).resolves.toEqual([folder]);
+    writeMaterial = () => accepted('f9');
+    await expect(createLibraryFolder('B')).resolves.toBe('f9');
   });
 
   it('formats byte counts and the date column for people', () => {
@@ -2056,10 +1950,9 @@ describe('the library client and formats', () => {
     expect(formatMaterialBytes(1536, 'en-US')).toBe('1.5 KB');
     expect(formatMaterialBytes(50 * 1024 * 1024, 'en-US')).toBe('50 MB');
     const thisYear = new Date().getFullYear();
-    expect(formatLibraryDate(`${thisYear}-03-04T12:00:00Z`, 'en-US')).toBe('03/04');
-    expect(formatLibraryDate('2020-03-04T12:00:00Z', 'en-US')).toBe('03/04/2020');
+    expect(formatLibraryDate(Date.parse(`${thisYear}-03-04T12:00:00Z`), 'en-US')).toBe('03/04');
+    expect(formatLibraryDate(Date.parse('2020-03-04T12:00:00Z'), 'en-US')).toBe('03/04/2020');
     expect(formatLibraryDate(undefined, 'en-US')).toBe('');
-    expect(formatLibraryDate('not a date', 'en-US')).toBe('');
   });
 });
 
@@ -2071,7 +1964,7 @@ describe('public extraction failure explanations', () => {
         json({
           materials: [
             source('bad', {
-              extraction: { status: 'failed', reasonCode, reason: 'PRIVATE_RAW_DETAIL' },
+              extraction: { status: 'failed', reasonCode, message: 'PRIVATE_RAW_DETAIL' },
             }),
           ],
           limits: LIMITS,
@@ -2117,10 +2010,10 @@ describe('public extraction failure explanations', () => {
             extraction: {
               status: 'failed',
               reasonCode: 'future_code',
-              reason: 'PRIVATE_RAW_DETAIL',
+              message: 'PRIVATE_RAW_DETAIL',
             },
           }),
-          source('old', { extraction: { status: 'failed', reason: 'PRIVATE_RAW_DETAIL' } }),
+          source('old', { extraction: { status: 'failed', message: 'PRIVATE_RAW_DETAIL' } }),
           source('known', { extraction: { status, reasonCode: 'storage_full' } }),
         ],
         limits: LIMITS,
@@ -2151,91 +2044,35 @@ describe('public extraction failure explanations', () => {
 });
 
 describe('R6 manual parsing', () => {
-  it.each([
-    { initial: 'idle', fails: 'listing', recovered: 'done', terminal: 'done' },
-    { initial: 'failed', fails: 'folders', recovered: 'pending', terminal: 'failed' },
-  ])(
-    'recovers after Parse succeeds but the first $fails refresh fails ($initial)',
-    async ({ initial, fails, recovered, terminal }) => {
-      let state = initial;
-      let failRead = false;
-      library = () =>
-        failRead && fails === 'listing'
-          ? json({}, 503)
-          : json({
-              materials: [source('recover', { extraction: { status: state } })],
-              limits: LIMITS,
-            });
-      folders = () => (failRead && fails === 'folders' ? json({}, 503) : json({ folders: [] }));
-      writeMaterial = () => {
-        state = 'pending';
-        failRead = true;
-        return json({ status: 'pending', queued: true });
-      };
-      const page = await openPage();
-      await openMenu('kb-material-menu-recover');
-      await choose('kb-material-menu-recover-parse');
-      await settle();
-      expect(page.query('kb-status-recover')!.dataset.status).toBe(initial);
-      expect(page.query('kb-stale')).not.toBeNull();
-      const failedReads = libraryCalls.length;
-      // A second failed read must not consume the need to observe the accepted write.
-      await settle(MATERIAL_LIBRARY_TREE_POLL_MS + 100);
-      expect(libraryCalls.length).toBeGreaterThan(failedReads);
-      failRead = false;
-      state = recovered;
-      await settle(MATERIAL_LIBRARY_TREE_POLL_MS + 100);
-      expect(page.query('kb-status-recover')!.dataset.status).toBe(recovered);
-      expect(page.query('kb-stale')).toBeNull();
-      if (recovered === 'pending') {
-        state = terminal;
-        await settle(MATERIAL_LIBRARY_TREE_POLL_MS + 100);
-        expect(page.query('kb-status-recover')!.dataset.status).toBe(terminal);
-      }
-      const settledReads = libraryCalls.length;
-      await settle(MATERIAL_LIBRARY_TREE_POLL_MS + 100);
-      expect(libraryCalls.length).toBe(settledReads);
-      expect(writeCalls).toHaveLength(1); // Retrying the read must never enqueue again.
-      await page.dispose();
-    },
-    20000,
-  );
-
-  it('pauses post-Parse recovery while hidden and cancels it on unmount', async () => {
+  it('waits for the next announcement when the read after Parse fails, asking once', async () => {
+    let state = 'failed';
     let failRead = false;
     library = () =>
       failRead
-        ? json({}, 503)
+        ? refused(503)
         : json({
-            materials: [source('pause', { extraction: { status: 'idle' } })],
+            materials: [source('recover', { extraction: { status: state } })],
             limits: LIMITS,
           });
     writeMaterial = () => {
+      state = 'pending';
       failRead = true;
-      return json({ status: 'pending', queued: true });
+      return accepted();
     };
     const page = await openPage();
-    await openMenu('kb-material-menu-pause');
-    await choose('kb-material-menu-pause-parse');
+    await openMenu('kb-material-menu-recover');
+    await choose('kb-material-menu-recover-parse');
     await settle();
-    const reads = libraryCalls.length;
-    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    try {
-      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
-      await settle(MATERIAL_LIBRARY_TREE_POLL_MS + 100);
-      expect(libraryCalls.length).toBe(reads);
-      visibility.mockReturnValue('visible');
-      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
-      await settle();
-      expect(libraryCalls.length).toBeGreaterThan(reads);
-      await page.dispose();
-      const unmountedReads = libraryCalls.length;
-      await settle(MATERIAL_LIBRARY_TREE_POLL_MS + 100);
-      expect(libraryCalls.length).toBe(unmountedReads);
-    } finally {
-      visibility.mockRestore();
-    }
-  }, 12000);
+    expect(page.query('kb-status-recover')!.dataset.status).toBe('failed');
+    expect(page.query('kb-stale')).not.toBeNull();
+    failRead = false;
+    await announce();
+    await settle();
+    expect(page.query('kb-status-recover')!.dataset.status).toBe('pending');
+    expect(page.query('kb-stale')).toBeNull();
+    expect(writeCalls).toHaveLength(1);
+    await page.dispose();
+  });
 
   it('offers parse/reparse only for idle/failed and rereads after a successful click', async () => {
     let state = 'idle';
@@ -2243,7 +2080,7 @@ describe('R6 manual parsing', () => {
       json({ materials: [source('parse-me', { extraction: { status: state } })], limits: LIMITS });
     writeMaterial = () => {
       state = 'pending';
-      return json({ status: 'pending', queued: true });
+      return accepted();
     };
     const page = await openPage();
     await openMenu('kb-material-menu-parse-me');
@@ -2254,9 +2091,7 @@ describe('R6 manual parsing', () => {
     const reads = libraryCalls.length;
     await choose('kb-material-menu-parse-me-parse');
     await settle();
-    expect(writeCalls).toEqual([
-      { method: 'POST', path: '/api/materials/parse-me/extraction', body: {} },
-    ]);
+    expect(writeCalls).toEqual([{ path: '/materials/parse-me/process', body: {} }]);
     expect(libraryCalls.length).toBeGreaterThan(reads);
     expect(page.query('kb-status-parse-me')!.dataset.status).toBe('pending');
     expect(document.activeElement).toBe(page.query('kb-material-menu-parse-me'));
@@ -2280,16 +2115,13 @@ describe('R6 manual parsing', () => {
   it('reports a parse refusal with the existing write error and returns focus without claiming success', async () => {
     library = () =>
       json({ materials: [source('bad', { extraction: { status: 'failed' } })], limits: LIMITS });
-    writeMaterial = () => json({ reason: 'unavailable' }, 503);
+    writeMaterial = () => refused(503);
     const page = await openPage();
     await openMenu('kb-material-menu-bad');
     expect(inDocument('kb-material-menu-bad-parse')).not.toBeNull();
     await choose('kb-material-menu-bad-parse');
     await settle();
     expect(parseToast.error).toHaveBeenCalledWith('workspace.knowledgeBase.error.busy');
-    const refusedReads = libraryCalls.length;
-    await settle(MATERIAL_LIBRARY_TREE_POLL_MS + 100);
-    expect(libraryCalls.length).toBe(refusedReads);
     expect(writeCalls).toHaveLength(1);
     expect(page.query('kb-status-bad')!.dataset.status).toBe('failed');
     expect(document.activeElement).toBe(page.query('kb-material-menu-bad'));
@@ -2322,7 +2154,7 @@ describe('dragging knowledge-base files with the shared tree gesture', () => {
       });
     writeMaterial = (call) => {
       at = (call.body as { folderId: string | null }).folderId;
-      return json({ status: 'moved' });
+      return accepted();
     };
     const page = await openPage();
     await openMenu('kb-material-menu-a');
@@ -2342,10 +2174,10 @@ describe('dragging knowledge-base files with the shared tree gesture', () => {
       window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
     });
     await settle();
-    expect(writeCalls.at(-1)?.body).toEqual({ materialIds: ['a'], folderId: 'f1' });
+    expect(writeCalls.at(-1)?.body).toEqual({ folderId: 'f1' });
     expect(inDocument('kb-folder-files-f1')!.contains(inDocument('kb-material-a'))).toBe(true);
     await dragFile('a', inDocument('kb-drop-top-level')!);
-    expect(writeCalls.at(-1)?.body).toEqual({ materialIds: ['a'], folderId: null });
+    expect(writeCalls.at(-1)?.body).toEqual({ folderId: null });
     expect(inDocument('kb-folder-files-f1')!.contains(inDocument('kb-material-a'))).toBe(false);
     await page.dispose();
   });
@@ -2400,16 +2232,16 @@ describe('dragging knowledge-base files with the shared tree gesture', () => {
     await dragFile('a', folder);
     await dragFile('a', folder);
     expect(writeCalls).toHaveLength(1);
-    await act(async () => answer.resolve(json({ error: 'no', reason: 'not_movable' }, 409)));
+    await act(async () => answer.resolve(refused(503, 'OWNER_BUSY')));
     await settle();
-    expect(parseToast.error).toHaveBeenCalledWith('workspace.knowledgeBase.error.notMovable');
+    expect(parseToast.error).toHaveBeenCalledWith('workspace.knowledgeBase.error.busy');
     expect(inDocument('kb-tree')!.contains(inDocument('kb-material-a'))).toBe(true);
     await page.dispose();
   });
 });
 
 it('keeps a refused new-folder name across a search and return to the tree', async () => {
-  writeMaterial = () => json({ folder: { id: 'f1' }, created: false });
+  writeMaterial = () => refused(409, 'FOLDER_NAME_DUPLICATE');
   const page = await openPage();
   await page.click('kb-folder-new');
   await typeInto(inDocument('kb-new-folder-input') as HTMLInputElement, 'Unit 1');
@@ -2428,16 +2260,7 @@ it('keeps multiple successful uploads visible while the listing reply is pending
   const page = await openPage();
   const reread = deferred<Response>();
   library = () => reread.promise;
-  uploadMaterial = (file) =>
-    json(
-      {
-        materialId: file.name,
-        originalName: file.name,
-        bytes: 4,
-        extraction: { status: 'pending' },
-      },
-      201,
-    );
+  uploadMaterial = async (file) => stored(file.name, { extraction: { status: 'pending' } });
   const input = page.query('kb-upload-input') as HTMLInputElement;
   Object.defineProperty(input, 'files', {
     configurable: true,
@@ -2510,7 +2333,7 @@ it('shows the failed physical page range in the library failure popover', async 
             status: 'failed',
             reasonCode: 'pages_failed',
             reasonValues: { firstPage: 101, lastPage: 150 },
-            reason: 'PRIVATE_DIAGNOSTIC',
+            message: 'PRIVATE_DIAGNOSTIC',
           },
         }),
       ],

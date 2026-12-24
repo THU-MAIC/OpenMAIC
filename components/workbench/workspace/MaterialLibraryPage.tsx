@@ -56,7 +56,8 @@ import {
   MATERIAL_NAME_MAX_LENGTH,
   materialLibraryErrorKey,
   materialLibraryWriteErrorKey,
-  moveLibraryMaterials,
+  materialContentUrl,
+  moveLibraryMaterial,
   parseLibraryMaterial,
   renameLibraryFolder,
   renameLibraryMaterial,
@@ -86,7 +87,6 @@ import { WORKBENCH_MATERIAL_ACCEPT } from '@/lib/workbench/material-upload-polic
 import { materialAttachable } from '@/lib/workbench/material-mention';
 import {
   createMaterialUploadIdentityGate,
-  retryMaterialUpload,
   scheduleMaterialUploadBatch,
   type MaterialUploadIdentityGate,
 } from '@/lib/workbench/material-upload-scheduling';
@@ -102,8 +102,8 @@ const QUERY_DEBOUNCE_MS = 300;
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** A day for the "Date" column: month and day this year, the year too otherwise. */
-export function formatLibraryDate(value: number | string | undefined, locale: string): string {
-  if (value === undefined || value === '') return '';
+export function formatLibraryDate(value: number | undefined, locale: string): string {
+  if (value === undefined) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   const thisYear = date.getFullYear() === new Date().getFullYear();
@@ -418,7 +418,7 @@ interface UploadEntry {
  * way the list is read again once the file is done.
  * Uploads are not cancelled by leaving the page; their rows go with it.
  */
-function useLibraryUploads(onUploaded: (stored: boolean) => void) {
+function useLibraryUploads(onUploaded: () => void) {
   const { t, locale } = useI18n();
   const [entries, setEntries] = useState<readonly UploadEntry[]>([]);
   const gate = useRef<MaterialUploadIdentityGate | null>(null);
@@ -435,10 +435,8 @@ function useLibraryUploads(onUploaded: (stored: boolean) => void) {
     }));
     setEntries((current) => [...current, ...jobs.map((job) => job.entry)]);
     void scheduleMaterialUploadBatch(gate.current, jobs, async ({ file, entry }) => {
-      let stored = false;
       try {
-        const material = await retryMaterialUpload(() => uploadWorkbenchMaterial(file));
-        stored = true;
+        const material = await uploadWorkbenchMaterial(file);
         setEntries((current) =>
           current.map((item) => (item.id === entry.id ? { ...item, material } : item)),
         );
@@ -455,18 +453,15 @@ function useLibraryUploads(onUploaded: (stored: boolean) => void) {
         );
         return false;
       } finally {
-        // Once per file, after its last attempt (the 503 retries are inside
-        // `retryMaterialUpload`), whatever the answer: a failed answer can
-        // still follow a stored file -- the publication committed, then the
-        // reply was lost -- and only the listing can say which.
-        onUploaded(stored);
+        // Whatever the answer: a failed one can still follow a stored file,
+        // and only the listing can say which.
+        onUploaded();
       }
     });
   };
 
   return {
     entries,
-    pending: entries.some((entry) => entry.error === undefined && !entry.material),
     start,
     dismiss: (id: string) => setEntries((current) => current.filter((item) => item.id !== id)),
   };
@@ -579,8 +574,8 @@ export function MaterialLibraryPage({
   // page is still there: an upload or a write can answer after the teacher
   // left, and then there is nothing to refresh.
   const reloadIfMounted = useRef<MaterialLibraryTree['reload']>(() => {});
-  const uploads = useLibraryUploads((stored) => reloadIfMounted.current({ retryOnError: stored }));
-  const tree = useMaterialLibraryTree({ query, uploading: uploads.pending });
+  const uploads = useLibraryUploads(() => reloadIfMounted.current());
+  const tree = useMaterialLibraryTree({ query });
   useEffect(() => {
     reloadIfMounted.current = tree.reload;
     return () => {
@@ -799,19 +794,9 @@ export function MaterialLibraryPage({
     reveal.current = cause === 'enter' ? { folderId: null } : null;
     setCreating({ ...draft, busy: true, error: null });
     try {
-      const { folderId, created } = await createLibraryFolder(name);
-      if (created) {
-        own(() => null);
-        if (reveal.current) reveal.current = { folderId };
-      } else {
-        // That name is taken: the edit stays, saying so; the folder it names is not shown.
-        reveal.current = null;
-        own((current) => ({
-          ...current,
-          busy: false,
-          error: 'workspace.knowledgeBase.error.nameTaken',
-        }));
-      }
+      const folderId = await createLibraryFolder(name);
+      own(() => null);
+      if (reveal.current) reveal.current = { folderId };
     } catch (error) {
       reveal.current = null;
       own((current) => ({ ...current, busy: false, error: materialLibraryWriteErrorKey(error) }));
@@ -828,19 +813,14 @@ export function MaterialLibraryPage({
   const [deleting, setDeleting] = useState<DeleteRequest | null>(null);
 
   /** One write; the list is read again whatever it answered (§7). */
-  const write = async (
-    action: () => Promise<void>,
-    options?: { readonly retryRefreshOnSuccess?: boolean },
-  ): Promise<string | null> => {
-    let succeeded = false;
+  const write = async (action: () => Promise<void>): Promise<string | null> => {
     try {
       await action();
-      succeeded = true;
       return null;
     } catch (error) {
       return materialLibraryWriteErrorKey(error);
     } finally {
-      reloadIfMounted.current({ retryOnError: succeeded && options?.retryRefreshOnSuccess });
+      reloadIfMounted.current();
     }
   };
   const checkMaterialName = (name: string) => {
@@ -1018,9 +998,7 @@ export function MaterialLibraryPage({
       const folderId = destination ?? null;
       if (!row || row.folderId === folderId) return;
       moving.current.add(materialId);
-      void write(() => moveLibraryMaterials([materialId], folderId), {
-        retryRefreshOnSuccess: true,
-      }).then((error) => {
+      void write(() => moveLibraryMaterial(materialId, folderId)).then((error) => {
         moving.current.delete(materialId);
         if (error) toast.error(t(error));
       });
@@ -1043,9 +1021,7 @@ export function MaterialLibraryPage({
                 // The menu itself restores its trigger; keep the existing refresh fallback.
                 returnedTo.current = opener.current;
                 opener.current = null;
-                void write(() => parseLibraryMaterial(material.materialId), {
-                  retryRefreshOnSuccess: true,
-                }).then((error) => {
+                void write(() => parseLibraryMaterial(material.materialId)).then((error) => {
                   if (error) toast.error(t(error));
                 });
               }),
@@ -1053,8 +1029,7 @@ export function MaterialLibraryPage({
           ]
         : []),
       {
-        // Inline types open in the tab; everything else downloads. The view's
-        // `opensInline` is the route's own decision; without it, Download.
+        // Inline types open in the tab; everything else downloads.
         id: 'open',
         label: t(
           material.opensInline
@@ -1062,7 +1037,7 @@ export function MaterialLibraryPage({
             : 'workspace.knowledgeBase.actions.downloadOriginal',
         ),
         icon: material.opensInline ? menuIcons.open : menuIcons.download,
-        href: `/api/materials/${encodeURIComponent(material.materialId)}/original`,
+        href: materialContentUrl(material.materialId),
         onSelect: () => {},
       },
       {
@@ -1133,7 +1108,7 @@ export function MaterialLibraryPage({
   // ── Rows ────────────────────────────────────────────────────────────
   /** A file's folder, when it is in one: a top-level file shows nothing (#1835 review §3). */
   const folderName = (material: LibraryMaterial) =>
-    material.folderId === null ? null : (material.folderName ?? null);
+    tree.folders.find((folder) => folder.id === material.folderId)?.name ?? null;
 
   const fileRow = (material: LibraryMaterial, options: { nested?: boolean; search?: boolean }) => {
     const layout = options.search ? LAYOUT.search : LAYOUT.tree;
@@ -1371,7 +1346,7 @@ export function MaterialLibraryPage({
             bytes: material.bytes,
             mime: material.mimeType,
             folderId: null,
-            createdAt: '',
+            opensInline: false,
             extraction: { status: material.extractionStatus ?? 'pending' },
           },
           { search: tree.mode === 'search' },

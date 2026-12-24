@@ -12,12 +12,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ locale: 'en-US', t: (key: string) => key }),
 }));
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }));
 
 import { useComposerFileDrop } from '@/components/workbench/composer-attachments';
 import {
   useComposerMaterials,
   type ComposerMaterials,
 } from '@/components/workbench/compose-extras';
+import { refusedUpload, storedMaterial } from './_material-upload';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { ImagePreviewDialog } from '@/components/workbench/image-preview-dialog';
 
 let root: Root | undefined;
@@ -144,25 +148,18 @@ describe('the drop highlight', () => {
 });
 
 describe('local previews', () => {
-  const staged = (id: string) =>
-    Response.json(
-      { materialId: id, originalName: `${id}.png`, bytes: 3, mime: 'image/png' },
-      { status: 201 },
-    );
-  let answer: () => Promise<Response>;
   let urls = 0;
 
   beforeEach(() => {
     urls = 0;
     URL.createObjectURL = vi.fn(() => `blob:preview-${++urls}`);
     URL.revokeObjectURL = vi.fn();
-    vi.stubGlobal('XMLHttpRequest', undefined);
+    upload.mockReset();
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === '/api/agent/runtime') return Response.json({ enabled: true });
-        if (url === '/api/materials?scope=library' && init?.method === 'POST') return answer();
         return new Response('not found', { status: 404 });
       }),
     );
@@ -190,14 +187,9 @@ describe('local previews', () => {
     const a = {};
     const b = {};
     await sink.show(a);
-    answer = async () =>
-      Response.json({
-        materialId: 'photo',
-        originalName: 'shot.png',
-        bytes: 3,
-        mime: 'image/png',
-        extraction: { status: 'running' },
-      });
+    upload.mockResolvedValue(
+      storedMaterial('photo', 'shot.png', { mimeType: 'image/png', processing: 'running' }),
+    );
     await act(async () => sink.current!.addFiles([image()]));
     await until(() => expect(sink.current!.materials[0]?.extractionStatus).toBe('running'));
     await act(async () => sink.current!.addFiles(Array(100).fill(image())));
@@ -206,12 +198,11 @@ describe('local previews', () => {
     expect(sink.current!.attachments).toEqual([]);
     expect(sink.current!.notice).toBeNull();
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
-    vi.mocked(fetch).mockResolvedValueOnce(
-      Response.json({ material: { extraction: { status: 'done' } } }),
-    );
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ processing: 'done' }));
     await act(async () => {
       await vi.waitFor(
-        () => expect(fetch).toHaveBeenCalledWith('/api/materials/photo', expect.anything()),
+        () =>
+          expect(fetch).toHaveBeenCalledWith('/api/v1/materials/photo/snapshot', expect.anything()),
         { timeout: 3000 },
       );
     });
@@ -228,14 +219,16 @@ describe('local previews', () => {
     const sink = await mountHook();
     const a = {};
     await sink.show(a);
-    let finish!: (response: Response) => void;
-    answer = () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      });
+    let refuse!: (error: Error) => void;
+    upload.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
     await act(async () => sink.current!.addFiles([image()]));
     await sink.show(null);
-    await act(async () => finish(Response.json({ error: 'refused' }, { status: 400 })));
+    await act(async () => refuse(new RuntimeApiError(400, 'REFUSED', 'refused')));
     expect(sink.current!.attachments).toEqual([]);
     await sink.show(a);
     expect(sink.current!.attachments[0].status).toBe('failed');
@@ -247,7 +240,7 @@ describe('local previews', () => {
   });
 
   it('releases it once the message carrying it is sent', async () => {
-    answer = async () => staged('mat_a');
+    upload.mockResolvedValue(storedMaterial('mat_a', 'shot.png', { mimeType: 'image/png' }));
     const sink = await mountHook();
     await act(async () => sink.current!.addFiles([image()]));
     await until(() => expect(sink.current!.materials).toHaveLength(1));
@@ -258,21 +251,21 @@ describe('local previews', () => {
   });
 
   it('releases a failed card on clear, and an uploading one on startOver', async () => {
-    answer = async () => Response.json({ error: 'down' }, { status: 500 });
+    upload.mockImplementation(() => refusedUpload(500));
     const sink = await mountHook();
     await act(async () => sink.current!.addFiles([image()]));
     await until(() => expect(sink.current!.attachments[0]?.status).toBe('failed'));
     await act(async () => sink.current!.clear());
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview-1');
 
-    answer = () => new Promise<Response>(() => undefined);
+    upload.mockReturnValue(new Promise(() => undefined));
     await act(async () => sink.current!.addFiles([image()]));
     await act(async () => sink.current!.startOver());
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview-2');
   });
 
   it('releases what is still held when the composer goes away', async () => {
-    answer = () => new Promise<Response>(() => undefined);
+    upload.mockReturnValue(new Promise(() => undefined));
     const sink = await mountHook();
     await act(async () => sink.current!.addFiles([image()]));
     await act(async () => root!.unmount());

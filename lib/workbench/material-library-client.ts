@@ -1,13 +1,24 @@
 /**
- * The knowledge base page's requests (RFC #1716 §5, §8): one page of the
- * owner's library sources, the folders and the limits uploads are held to,
- * and the organizing writes, all over the routes that already exist. Pure
- * apart from `fetch`, so the rules are testable without a DOM.
+ * The material library as the browser calls it (RFC #1716 §5, §8): the
+ * `materials` and `material-folders` of the Runtime contract, which the web
+ * server forwards under `/api/v1`. Pure apart from `fetch`, so the rules are
+ * testable without a DOM. Uploading is `./material-upload.ts`.
  *
- * The page lists SOURCES only: a source's images and keyframes are reached
- * through it, never organized on their own.
+ * Each call of a command is one intent of the user (see `sendCommand`). A
+ * refusal is the SDK's `RuntimeApiError`, with the `status` and `code` of the
+ * answer.
  */
-
+import {
+  createRuntimeClient,
+  operationUrl,
+  RuntimeApiError,
+  type MaterialFolder,
+  type MaterialLimits,
+  type MaterialListItem,
+  type MaterialProcessing,
+} from '@/runtime/contract/generated/sdk';
+import { opensInline } from '@/lib/document/inline-types';
+import { sendCommand } from '@/lib/utils/runtime-command';
 import {
   extractionReasonCodeOf,
   extractionReasonValuesOf,
@@ -16,13 +27,22 @@ import {
 } from '@/lib/types/material-extraction-failure';
 import type { WorkbenchMaterial } from '@/lib/workbench/session-store';
 
-/** How many sources one listing request asks for: the route's ceiling. */
-export const MATERIAL_LIBRARY_PAGE_SIZE = 200;
+/** How many materials one listing request asks for: the contract's ceiling. */
+export const MATERIAL_LIBRARY_PAGE_SIZE = 100;
+
+/** The longest text the contract searches for. */
+const QUERY_MAX_LENGTH = 200;
+
+// No token: the web server resolves the owner from the page's own identity.
+const runtime = createRuntimeClient({
+  baseUrl: '/api',
+  fetch: (url, init) => fetch(url, { ...init, cache: 'no-store' }),
+});
 
 /** The longest display name a source may have (`MATERIAL_NAME_MAX_LENGTH` server-side). */
 export const MATERIAL_NAME_MAX_LENGTH = 255;
 
-export type MaterialExtractionStatus = 'idle' | 'pending' | 'running' | 'done' | 'failed';
+export type MaterialExtractionStatus = MaterialProcessing;
 
 /** The RFC #1716 §1 label for a source's extraction state. */
 export function extractionLabelKey(
@@ -44,7 +64,7 @@ export function extractionLabelKey(
   }
 }
 
-/** One source as `GET /api/materials/library` returns it. */
+/** One material of the library, as the pages show it. */
 export interface LibraryMaterial {
   readonly materialId: string;
   readonly name: string;
@@ -52,9 +72,8 @@ export interface LibraryMaterial {
   readonly mime?: string;
   readonly bytes: number;
   readonly folderId: string | null;
-  readonly folderName?: string;
-  /** The original opens in the tab; absent or false, it downloads (the server decides). */
-  readonly opensInline?: boolean;
+  /** The original opens in the tab; otherwise it downloads. */
+  readonly opensInline: boolean;
   readonly extraction: {
     readonly status: MaterialExtractionStatus;
     readonly reasonCode?: MaterialExtractionReasonCode;
@@ -62,31 +81,22 @@ export interface LibraryMaterial {
     /** Read by the server's own parser because the configured service failed. */
     readonly parsedLocally?: true;
   };
-  readonly createdAt: string;
+  /** Milliseconds since 1970; absent on a row of an upload the list does not hold yet. */
+  readonly createdAt?: number;
 }
 
-/** One folder as `GET /api/materials/folders` returns it. */
+/** One folder of the library. */
 export interface LibraryFolder {
   readonly id: string;
   readonly name: string;
   /** Ready sources filed in it (what the listing shows), not a deletion check. */
   readonly materialCount: number;
-  /** Last renamed or created, epoch milliseconds; absent when the answer has none. */
-  readonly updatedAt?: number;
+  /** Last renamed or created, epoch milliseconds. */
+  readonly updatedAt: number;
 }
 
 /** The limits upload admission applies, and the owner's usage of them (§8). */
-export interface LibraryLimits {
-  readonly documentMaxBytes: number;
-  readonly mediaMaxBytes: number;
-  readonly maxCount: number;
-  readonly maxTotalBytes: number;
-  readonly usedCount: number;
-  readonly usedBytes: number;
-  /** `null`: the deployment has no pool quota. */
-  readonly assetQuotaBytes: number | null;
-  readonly assetUsedBytes: number;
-}
+export type LibraryLimits = MaterialLimits;
 
 /** Which sources the page shows. Unfiled is the absence of a folder, not a row. */
 export type LibraryScope =
@@ -96,71 +106,28 @@ export type LibraryScope =
 
 export interface LibraryPage {
   readonly materials: readonly LibraryMaterial[];
-  readonly limits?: LibraryLimits;
-  /** Present when the page was full: the cursor for the next one. */
-  readonly nextBefore?: string;
-}
-
-/** A refused or failed library request, as the page reports it. */
-export class MaterialLibraryRequestError extends Error {
-  constructor(
-    readonly status: number,
-    /** The library's own refusal (`not_empty`, `name_taken`, ...). */
-    readonly reason?: string,
-    /** The owner layer's code (`OWNER_BUSY`, `INVALID_CREDENTIAL`, ...). */
-    readonly code?: string,
-  ) {
-    super(`material library request failed (${status}${reason ? ` ${reason}` : ''})`);
-    this.name = 'MaterialLibraryRequestError';
-  }
-}
-
-/**
- * Read a refusal out of any of the three shapes these routes answer with: the
- * library's `{ success: false, errorCode, error, reason }`, the owner layer's
- * `{ error: { code } }`, or the plain-text 404.
- */
-export async function materialLibraryErrorOf(
-  response: Response,
-): Promise<MaterialLibraryRequestError> {
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    body = undefined;
-  }
-  const record = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
-  const reason = typeof record.reason === 'string' ? record.reason : undefined;
-  const nested = record.error && typeof record.error === 'object' ? record.error : undefined;
-  const nestedCode = (nested as { code?: unknown } | undefined)?.code;
-  const code =
-    typeof nestedCode === 'string'
-      ? nestedCode
-      : typeof record.errorCode === 'string'
-        ? record.errorCode
-        : undefined;
-  return new MaterialLibraryRequestError(response.status, reason, code);
+  readonly limits: LibraryLimits;
+  /** The cursor for the next page; absent on the last one. */
+  readonly nextCursor?: string;
 }
 
 /**
  * The i18n key that says why an organizing write was refused: the library's
- * own reason when it gave one, otherwise what the status means.
+ * own code when it has one, otherwise what the status means.
  */
 export function materialLibraryWriteErrorKey(error: unknown): string {
-  if (error instanceof MaterialLibraryRequestError) {
-    switch (error.reason) {
-      case 'name_taken':
+  if (error instanceof RuntimeApiError) {
+    switch (error.code) {
+      case 'FOLDER_NAME_DUPLICATE':
         return 'workspace.knowledgeBase.error.nameTaken';
-      case 'invalid_name':
+      case 'INVALID_NAME':
         return 'workspace.knowledgeBase.error.invalidName';
-      case 'name_empty':
+      case 'FOLDER_NAME_EMPTY':
         return 'workspace.knowledgeBase.error.folderNameEmpty';
-      case 'name_tooLong':
+      case 'FOLDER_NAME_TOO_LONG':
         return 'workspace.knowledgeBase.error.folderNameTooLong';
-      case 'limit':
+      case 'FOLDER_LIMIT_REACHED':
         return 'workspace.knowledgeBase.error.folderLimit';
-      case 'not_movable':
-        return 'workspace.knowledgeBase.error.notMovable';
     }
     if (error.status === 404) return 'workspace.knowledgeBase.error.gone';
     if (error.status === 503) return 'workspace.knowledgeBase.error.busy';
@@ -173,7 +140,7 @@ export function materialLibraryWriteErrorKey(error: unknown): string {
 
 /** The i18n key that says why a library read failed. */
 export function materialLibraryErrorKey(error: unknown): string {
-  if (error instanceof MaterialLibraryRequestError) {
+  if (error instanceof RuntimeApiError) {
     if (error.status === 503) return 'workspace.knowledgeBase.error.busy';
     if (error.status === 401 || error.status === 403) {
       return 'workspace.knowledgeBase.error.identity';
@@ -182,118 +149,92 @@ export function materialLibraryErrorKey(error: unknown): string {
   return 'workspace.knowledgeBase.error.load';
 }
 
-function extractionStatusOf(value: unknown): MaterialExtractionStatus {
-  return value === 'pending' ||
-    value === 'running' ||
-    value === 'done' ||
-    value === 'failed' ||
-    value === 'idle'
-    ? value
-    : 'idle';
+/** Where one source's extraction stands, as a composer pill follows it. */
+export interface MaterialExtractionState {
+  readonly status: MaterialExtractionStatus;
+  readonly reasonCode?: MaterialExtractionReasonCode;
+  readonly reasonValues?: MaterialExtractionReasonValues;
 }
 
-function materialOf(raw: unknown): LibraryMaterial | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const item = raw as Record<string, unknown>;
-  if (typeof item.materialId !== 'string' || typeof item.name !== 'string') return null;
-  const extraction =
-    item.extraction && typeof item.extraction === 'object'
-      ? (item.extraction as Record<string, unknown>)
-      : {};
-  const status = extractionStatusOf(extraction.status);
-  const reasonCode =
-    status === 'failed' ? extractionReasonCodeOf(extraction.reasonCode) : undefined;
-  const reasonValues = extractionReasonValuesOf(reasonCode, extraction.reasonValues);
+function extractionOf({ processing, failure }: MaterialListItem): MaterialExtractionState {
+  const reasonCode = extractionReasonCodeOf(failure?.reasonCode);
+  const reasonValues = extractionReasonValuesOf(reasonCode, failure?.reasonValues);
   return {
-    materialId: item.materialId,
-    name: item.name,
-    ...(typeof item.originalName === 'string' ? { originalName: item.originalName } : {}),
-    ...(typeof item.mime === 'string' ? { mime: item.mime } : {}),
-    bytes: typeof item.bytes === 'number' ? item.bytes : 0,
-    folderId: typeof item.folderId === 'string' ? item.folderId : null,
-    ...(typeof item.folderName === 'string' ? { folderName: item.folderName } : {}),
-    ...(item.opensInline === true ? { opensInline: true } : {}),
-    extraction: {
-      status,
-      ...(reasonCode ? { reasonCode } : {}),
-      ...(reasonValues ? { reasonValues } : {}),
-      ...(extraction.parsedLocally === true ? { parsedLocally: true as const } : {}),
-    },
-    createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
+    status: processing,
+    ...(reasonCode ? { reasonCode } : {}),
+    ...(reasonValues ? { reasonValues } : {}),
   };
 }
 
-function libraryParams(input: {
-  readonly scope: LibraryScope;
-  readonly query: string;
-  readonly before?: string;
-  readonly withLimits?: boolean;
-}): URLSearchParams {
-  // The page shows the limits before an upload (§8), so one read of each
-  // refresh asks for them; the others say `limits=0` and skip the usage sums.
-  const params = new URLSearchParams({
-    sources: '1',
-    limit: String(MATERIAL_LIBRARY_PAGE_SIZE),
-  });
-  if (input.withLimits === false) params.set('limits', '0');
-  if (input.scope.kind === 'unfiled') params.set('folderId', 'unfiled');
-  if (input.scope.kind === 'folder') params.set('folderId', input.scope.folderId);
-  const query = input.query.trim();
-  if (query) params.set('query', query);
-  if (input.before) params.set('before', input.before);
-  return params;
+function materialOf(item: MaterialListItem): LibraryMaterial {
+  return {
+    materialId: item.id,
+    name: item.name,
+    ...(item.originalName ? { originalName: item.originalName } : {}),
+    mime: item.mimeType,
+    bytes: item.bytes,
+    folderId: item.folderId,
+    opensInline: opensInline(item.mimeType),
+    extraction: {
+      ...extractionOf(item),
+      ...(item.parsedLocally ? { parsedLocally: true as const } : {}),
+    },
+    createdAt: item.createdAt,
+  };
 }
 
 /** One page of the scope's sources, newest first. */
 export async function fetchMaterialLibraryPage(input: {
   readonly scope: LibraryScope;
   readonly query: string;
-  readonly before?: string;
-  /** `false`: skip the limits and usage (another read of the same refresh carries them). */
-  readonly withLimits?: boolean;
+  readonly cursor?: string;
   readonly signal?: AbortSignal;
 }): Promise<LibraryPage> {
-  const response = await fetch(`/api/materials/library?${libraryParams(input)}`, {
-    ...(input.signal ? { signal: input.signal } : {}),
-  });
-  if (!response.ok) throw await materialLibraryErrorOf(response);
-  const body = (await response.json()) as {
-    materials?: unknown;
-    limits?: LibraryLimits;
-    nextBefore?: unknown;
-  };
-  const materials = Array.isArray(body.materials)
-    ? body.materials.flatMap((raw) => materialOf(raw) ?? [])
-    : [];
-  return {
-    materials,
-    ...(body.limits ? { limits: body.limits } : {}),
-    ...(typeof body.nextBefore === 'string' ? { nextBefore: body.nextBefore } : {}),
-  };
+  const { scope, cursor, signal } = input;
+  // A name may be longer than what the contract searches for; its beginning finds it.
+  const query = Array.from(input.query.trim()).slice(0, QUERY_MAX_LENGTH).join('');
+  const page = await runtime.listMaterials(
+    {
+      limit: MATERIAL_LIBRARY_PAGE_SIZE,
+      ...(scope.kind === 'unfiled' ? { folderId: 'unfiled' } : {}),
+      ...(scope.kind === 'folder' ? { folderId: scope.folderId } : {}),
+      ...(query ? { query } : {}),
+      ...(cursor ? { cursor } : {}),
+    },
+    { signal },
+  );
+  return { ...page, materials: page.materials.map(materialOf) };
 }
 
 /** The owner's folders by name, each with its ready-source count. */
 export async function fetchMaterialLibraryFolders(
   signal?: AbortSignal,
 ): Promise<readonly LibraryFolder[]> {
-  const response = await fetch('/api/materials/folders', { ...(signal ? { signal } : {}) });
-  if (!response.ok) throw await materialLibraryErrorOf(response);
-  const body = (await response.json()) as { folders?: unknown };
-  if (!Array.isArray(body.folders)) return [];
-  return body.folders.flatMap((raw) => {
-    if (!raw || typeof raw !== 'object') return [];
-    const folder = raw as Record<string, unknown>;
-    if (typeof folder.id !== 'string' || typeof folder.name !== 'string') return [];
-    return [
-      {
-        id: folder.id,
-        name: folder.name,
-        materialCount: typeof folder.materialCount === 'number' ? folder.materialCount : 0,
-        ...(typeof folder.updatedAt === 'number' ? { updatedAt: folder.updatedAt } : {}),
-      },
-    ];
-  });
+  const { folders } = await runtime.listMaterialFolders({}, { signal });
+  return folders.map(({ id, name, materialCount, updatedAt }: MaterialFolder) => ({
+    id,
+    name,
+    materialCount,
+    updatedAt,
+  }));
 }
+
+/** What matches `query` in the whole library, newest first, with the name of its folder. */
+export async function searchMaterialLibrary(
+  query: string,
+  signal?: AbortSignal,
+): Promise<(LibraryMaterial & { readonly folderName?: string })[]> {
+  const [{ materials }, folders] = await Promise.all([
+    fetchMaterialLibraryPage({ scope: { kind: 'all' }, query, signal }),
+    fetchMaterialLibraryFolders(signal),
+  ]);
+  const names = new Map<string | null, string>(folders.map(({ id, name }) => [id, name]));
+  return materials.map((material) => ({ ...material, folderName: names.get(material.folderId) }));
+}
+
+/** Where the browser reads the original of a material. */
+export const materialContentUrl = (id: string): string =>
+  operationUrl('/api', 'getMaterialContent', { id });
 
 /** A source as a composer stages it: the same shape a finished upload or an `@` pick stages. */
 export function stagedMaterialOfView(material: LibraryMaterial): WorkbenchMaterial {
@@ -342,109 +283,75 @@ export function formatMaterialBytes(bytes: number, locale: string): string {
   return `${number} ${units[unit]}`;
 }
 
-async function libraryWrite(url: string, method: string, body: unknown): Promise<unknown> {
-  const response = await fetch(url, {
-    method,
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) throw await materialLibraryErrorOf(response);
-  return response.json().catch(() => ({}));
-}
-
-/** Where one source's extraction stands, as a composer pill follows it. */
-export interface MaterialExtractionState {
-  readonly status: MaterialExtractionStatus;
-  readonly reasonCode?: MaterialExtractionReasonCode;
-  readonly reasonValues?: MaterialExtractionReasonValues;
-}
-
-/**
- * One of the owner's sources' extraction, read again (`GET
- * /api/materials/[id]`); `null` once the source is gone.
- */
+/** One of the owner's sources' extraction, read again; `null` once the source is gone. */
 export async function fetchMaterialExtractionState(
   materialId: string,
   signal?: AbortSignal,
 ): Promise<MaterialExtractionState | null> {
-  const response = await fetch(`/api/materials/${encodeURIComponent(materialId)}`, {
-    cache: 'no-store',
-    ...(signal ? { signal } : {}),
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw await materialLibraryErrorOf(response);
-  const body = (await response.json()) as { material?: { extraction?: Record<string, unknown> } };
-  const extraction = body.material?.extraction ?? {};
-  // The classic worker's names for the same states.
-  const raw =
-    extraction.status === 'extracting'
-      ? 'running'
-      : extraction.status === 'ready'
-        ? 'done'
-        : extraction.status;
-  const status = extractionStatusOf(raw);
-  const reasonCode =
-    status === 'failed' ? extractionReasonCodeOf(extraction.reasonCode) : undefined;
-  const reasonValues = extractionReasonValuesOf(reasonCode, extraction.reasonValues);
-  return {
-    status,
-    ...(reasonCode ? { reasonCode } : {}),
-    ...(reasonValues ? { reasonValues } : {}),
-  };
+  try {
+    return extractionOf(await runtime.getMaterialSnapshot({ id: materialId }, { signal }));
+  } catch (error) {
+    if (error instanceof RuntimeApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
-/** Queue a source idempotently; the page re-reads the authoritative state. */
+/** Process a source, or try again after a failure. One being processed already is left to it. */
 export async function parseLibraryMaterial(materialId: string): Promise<void> {
-  await libraryWrite(`/api/materials/${encodeURIComponent(materialId)}/extraction`, 'POST', {});
+  try {
+    await sendCommand('process-material', (idempotencyKey) =>
+      runtime.processMaterial({ id: materialId, idempotencyKey }),
+    );
+  } catch (error) {
+    if (!(error instanceof RuntimeApiError && error.code === 'ALREADY_PROCESSING')) throw error;
+  }
 }
 
 /** Rename a source's display name; its uploaded file name stays. */
 export async function renameLibraryMaterial(materialId: string, name: string): Promise<void> {
-  await libraryWrite(`/api/materials/${encodeURIComponent(materialId)}`, 'PATCH', { name });
+  await sendCommand('rename-material', (idempotencyKey) =>
+    runtime.renameMaterial({ id: materialId, idempotencyKey, body: { name } }),
+  );
+}
+
+/** Move a source into a folder, or into Unfiled with `null`. */
+export async function moveLibraryMaterial(
+  materialId: string,
+  folderId: string | null,
+): Promise<void> {
+  await sendCommand('move-material', (idempotencyKey) =>
+    runtime.moveMaterial({ id: materialId, idempotencyKey, body: { folderId } }),
+  );
+}
+
+/**
+ * Delete a source and its derivatives. How a 404 after a failed attempt is
+ * read is `deleteOutcomeOf`'s (MaterialLibraryDialogs).
+ */
+export async function deleteLibraryMaterial(materialId: string): Promise<void> {
+  await sendCommand('delete-material', (idempotencyKey) =>
+    runtime.deleteMaterial({ id: materialId, idempotencyKey }),
+  );
+}
+
+/** Create a folder; answers its id. */
+export async function createLibraryFolder(name: string): Promise<string> {
+  const receipt = await sendCommand('create-material-folder', (idempotencyKey) =>
+    runtime.createMaterialFolder({ idempotencyKey, body: { name } }),
+  );
+  return receipt.resource.id;
 }
 
 /** Rename a folder. */
 export async function renameLibraryFolder(folderId: string, name: string): Promise<void> {
-  await libraryWrite(`/api/materials/folders/${encodeURIComponent(folderId)}`, 'PATCH', { name });
-}
-
-/**
- * Create a folder, or get the owner's folder of that name back
- * (`created: false`): either way, the folder the name now names.
- */
-export async function createLibraryFolder(
-  name: string,
-): Promise<{ folderId: string; created: boolean }> {
-  const body = (await libraryWrite('/api/materials/folders', 'POST', { name })) as {
-    folder?: { id?: unknown };
-    created?: unknown;
-  };
-  if (typeof body.folder?.id !== 'string') throw new MaterialLibraryRequestError(500);
-  return { folderId: body.folder.id, created: body.created !== false };
-}
-
-/** Move sources into a folder, or into Unfiled with `null`: all of them or none. */
-export async function moveLibraryMaterials(
-  materialIds: readonly string[],
-  folderId: string | null,
-): Promise<void> {
-  await libraryWrite('/api/materials/move', 'POST', { materialIds, folderId });
-}
-
-async function libraryDelete(url: string): Promise<void> {
-  const response = await fetch(url, { method: 'DELETE' });
-  if (!response.ok) throw await materialLibraryErrorOf(response);
-}
-
-/**
- * Delete a source and its derivatives (the page-only route, §5). How a 404 after a failed attempt is read is
- * `deleteOutcomeOf`'s (MaterialLibraryDialogs).
- */
-export async function deleteLibraryMaterial(materialId: string): Promise<void> {
-  await libraryDelete(`/api/materials/${encodeURIComponent(materialId)}`);
+  await sendCommand('rename-material-folder', (idempotencyKey) =>
+    runtime.renameMaterialFolder({ id: folderId, idempotencyKey, body: { name } }),
+  );
 }
 
 /** Delete a folder, moving its contents to the top level in the same transaction. */
 export async function deleteLibraryFolder(folderId: string): Promise<void> {
-  await libraryDelete(`/api/materials/folders/${encodeURIComponent(folderId)}`);
+  await sendCommand('delete-material-folder', (idempotencyKey) =>
+    runtime.deleteMaterialFolder({ id: folderId, idempotencyKey }),
+  );
 }

@@ -29,6 +29,8 @@ vi.mock('@/lib/hooks/use-i18n', async () => {
   };
 });
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }));
 
 import { MEDIA_MAX_DURATION_SEC } from '@/lib/types/media-limits';
 import { CourseMentionMenu } from '@/components/workbench/course-mention-menu';
@@ -43,6 +45,7 @@ import {
   stagedMaterialOf,
   type MaterialMentionCandidate,
 } from '@/lib/workbench/material-mention';
+import { storedMaterial } from './_material-upload';
 import { MAX_COMPOSER_MATERIALS } from '@/lib/workbench/material-upload-scheduling';
 import { useWorkbenchStore, type WorkbenchMaterial } from '@/lib/workbench/session-store';
 
@@ -250,19 +253,15 @@ describe('staging a picked material', () => {
   );
 
   it('allows repicking after clear while preserving a pending upload reservation', async () => {
-    let resolveUpload!: (response: Response) => void;
-    let started = false;
-    const response = new Promise<Response>((resolve) => {
+    let resolveUpload!: (stored: ReturnType<typeof storedMaterial>) => void;
+    const response = new Promise((resolve) => {
       resolveUpload = resolve;
     });
+    upload.mockReset().mockReturnValue(response);
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         if (String(input) === '/api/agent/runtime') return Response.json({ enabled: true });
-        if (String(input) === '/api/materials?scope=library') {
-          started = true;
-          return response;
-        }
         throw new Error(`unexpected fetch ${String(input)}`);
       }),
     );
@@ -284,7 +283,7 @@ describe('staging a picked material', () => {
         sink.current!.addExisting(original);
         sink.current!.addFiles([new File(['pdf'], 'late.pdf', { type: 'application/pdf' })]);
       });
-      await vi.waitFor(() => expect(started).toBe(true));
+      await vi.waitFor(() => expect(upload).toHaveBeenCalled());
       await act(async () => sink.current!.clear());
       expect(sink.current!.materials).toEqual([]);
       expect(
@@ -303,7 +302,7 @@ describe('staging a picked material', () => {
         `after-clear-${MAX_COMPOSER_MATERIALS - 3}`,
       );
       await act(async () => {
-        resolveUpload(Response.json({ materialId: 'late-upload', originalName: 'late', bytes: 3 }));
+        resolveUpload(storedMaterial('late-upload', 'late'));
         await response;
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
@@ -325,19 +324,15 @@ describe('staging a picked material', () => {
   it.each(['removeSent', 'remove'] as const)(
     'releases both objects when a library pick precedes its upload response: %s',
     async (cleanup) => {
-      let resolveUpload!: (response: Response) => void;
-      let started = false;
-      const response = new Promise<Response>((resolve) => {
+      let resolveUpload!: (stored: ReturnType<typeof storedMaterial>) => void;
+      const response = new Promise((resolve) => {
         resolveUpload = resolve;
       });
+      upload.mockReset().mockReturnValue(response);
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: RequestInfo | URL) => {
           if (String(input) === '/api/agent/runtime') return Response.json({ enabled: true });
-          if (String(input) === '/api/materials?scope=library') {
-            started = true;
-            return response;
-          }
           throw new Error(`unexpected fetch ${String(input)}`);
         }),
       );
@@ -355,14 +350,12 @@ describe('staging a picked material', () => {
       await act(async () => {
         sink.current!.addFiles([new File(['pdf'], 'delayed.pdf', { type: 'application/pdf' })]);
       });
-      await vi.waitFor(() => expect(started).toBe(true));
+      await vi.waitFor(() => expect(upload).toHaveBeenCalled());
       await act(async () =>
         sink.current!.addExisting({ materialId: 'same-upload', name: 'library copy', bytes: 3 }),
       );
       await act(async () => {
-        resolveUpload(
-          Response.json({ materialId: 'same-upload', originalName: 'upload copy', bytes: 3 }),
-        );
+        resolveUpload(storedMaterial('same-upload', 'upload copy'));
         await response;
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
