@@ -37,22 +37,7 @@ import {
   type ServerPersistenceProvider,
 } from '@/lib/persistence/server-provider';
 
-class PGlitePool {
-  constructor(readonly db: PGlite) {}
-
-  async query<TRow>(text: string, params?: unknown[]) {
-    return (await this.db.query(text, params)) as { rows: TRow[] };
-  }
-
-  async connect() {
-    return {
-      query: (text: string, params?: unknown[]) => this.db.query(text, params),
-      release() {},
-    };
-  }
-
-  async end() {}
-}
+import { PGlitePool } from './_pglite-pool';
 
 const OWNER = 'user:alice';
 const OTHER = 'user:carol';
