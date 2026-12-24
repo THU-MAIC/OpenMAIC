@@ -1420,6 +1420,12 @@
       "builtin": "Leitor integrado",
       "chatgpt-plan": "Plano do ChatGPT"
     },
+    "planAccount": {
+      "connected": "{{name}} está conectado",
+      "notConnected": "{{name}} não está conectado",
+      "cancelled": "A conexão foi cancelada.",
+      "failed": "Não foi possível concluir a conexão. Tente novamente no OpenMAIC."
+    },
     "chatgptPlan": {
       "usageLimit": "O OpenMAIC atingiu o limite de uso do seu plano ChatGPT. Consulte o uso nas configurações do ChatGPT. https://chatgpt.com/settings/usage",
       "connectInSettings": "Conecte sua conta do ChatGPT em Configurações → Token Plan e tente novamente.",
@@ -2526,10 +2532,8 @@
         "folderNameEmpty": "Digite um nome de pasta",
         "folderNameTooLong": "Este nome de pasta é muito longo",
         "folderLimit": "Você atingiu o limite de pastas",
-        "notMovable": "Este material não pode ser movido",
         "gone": "Ele não existe mais",
         "save": "Não deu certo. Tente novamente",
-        "notEmpty": "Esta pasta ainda tem materiais. Mova-os primeiro",
         "materialNotFound": "Material não encontrado ou inacessível.",
         "folderNotFound": "Pasta não encontrada ou inacessível.",
         "textUnavailable": "O texto do material está indisponível.",

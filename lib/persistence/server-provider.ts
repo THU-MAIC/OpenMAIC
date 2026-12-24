@@ -19,6 +19,7 @@ import { resolveAssetQuotaBytes } from '@/lib/persistence/asset-quota';
 import { ensureLegacyClassroomImportSchema } from '@/lib/persistence/legacy-classroom-imports';
 import { ensureOwnerMaterialSchema } from '@/lib/persistence/owner-materials';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
+import { ensurePlanAccountSignInSchema } from '@/lib/persistence/plan-account-sign-ins';
 import { ensureRuntimeCommandSchema } from '@/lib/persistence/runtime-commands';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { ensureWorkspaceModelConfigSchema } from '@/lib/persistence/workspace-model-config';
@@ -106,6 +107,7 @@ async function createServerPersistenceProvider(
       await ensureWorkspaceModelConfigSchema(locked);
       await ensureOwnerAgentSchema(locked);
       await ensureRuntimeCommandSchema(locked);
+      await ensurePlanAccountSignInSchema(locked);
     });
     const withTransaction = nodePostgresTransaction(queryable);
     const byteStore = configuredLazyAssetByteStore(queryable);

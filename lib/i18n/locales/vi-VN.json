@@ -1420,6 +1420,12 @@
       "builtin": "Trình đọc tích hợp",
       "chatgpt-plan": "Gói ChatGPT"
     },
+    "planAccount": {
+      "connected": "Đã kết nối {{name}}",
+      "notConnected": "Chưa kết nối được {{name}}",
+      "cancelled": "Đã hủy kết nối.",
+      "failed": "Không thể hoàn tất kết nối. Hãy thử lại trong OpenMAIC."
+    },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC đã dùng hết hạn mức được cấp trong gói ChatGPT của bạn. Hãy xem mức sử dụng trong phần cài đặt ChatGPT. https://chatgpt.com/settings/usage",
       "connectInSettings": "Hãy kết nối tài khoản ChatGPT trong mục Gói token của phần cài đặt rồi thử lại.",
@@ -2526,10 +2532,8 @@
         "folderNameEmpty": "Nhập tên thư mục",
         "folderNameTooLong": "Tên thư mục quá dài",
         "folderLimit": "Bạn đã đạt giới hạn số thư mục",
-        "notMovable": "Không thể chuyển tài liệu này",
         "gone": "Mục này không còn tồn tại",
         "save": "Không thực hiện được. Hãy thử lại",
-        "notEmpty": "Thư mục vẫn còn tài liệu. Hãy chuyển chúng đi trước",
         "materialNotFound": "Không tìm thấy tài liệu hoặc không có quyền truy cập.",
         "folderNotFound": "Không tìm thấy thư mục hoặc không có quyền truy cập.",
         "textUnavailable": "Văn bản của tài liệu không khả dụng.",

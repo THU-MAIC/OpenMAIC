@@ -187,6 +187,13 @@ const SHIPPED: readonly (readonly [
     'a4435a15813d1d1f4682e210c7a88035d71fd15efe26dc9a9ac3578d68201d66',
   ],
   [
+    'plan-account-sign-ins',
+    1,
+    'baseline',
+    true,
+    '386bd0f52be4d39f64970194a0e45b339a9d480c7f5a7b0b828756434c54dc8d',
+  ],
+  [
     'agent-session',
     1,
     'baseline',

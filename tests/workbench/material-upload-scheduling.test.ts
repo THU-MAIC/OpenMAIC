@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   canAcceptMaterialFiles,
   createMaterialUploadIdentityGate,
-  retryMaterialUpload,
   scheduleMaterialUploadBatch,
   uploadFirstSuccessfulThenParallel,
 } from '@/lib/workbench/material-upload-scheduling';
@@ -66,48 +65,5 @@ describe('composer material upload scheduling', () => {
     const thirdBatch = scheduleMaterialUploadBatch(gate, [5, 6], upload);
     expect(upload.mock.calls.slice(-2).map(([item]) => item)).toEqual([5, 6]);
     await thirdBatch;
-  });
-
-  it('limits established uploads to three concurrent requests across batches', async () => {
-    const gate = createMaterialUploadIdentityGate();
-    gate.identityEstablished = true;
-    let active = 0;
-    let maximum = 0;
-    const upload = vi.fn(async () => {
-      active += 1;
-      maximum = Math.max(maximum, active);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      active -= 1;
-      return true;
-    });
-
-    const first = scheduleMaterialUploadBatch(gate, [1, 2, 3, 4], upload);
-    const second = scheduleMaterialUploadBatch(gate, [5, 6, 7], upload);
-    await Promise.all([first, second]);
-    expect(upload).toHaveBeenCalledTimes(7);
-    expect(maximum).toBe(3);
-  });
-
-  it.each([413, 429])('does not retry a permanent upload refusal %s', async (status) => {
-    const quotaError = Object.assign(new Error('upload refused'), { status });
-    const upload = vi.fn<() => Promise<string>>().mockRejectedValue(quotaError);
-    const sleep = vi.fn(async () => undefined);
-
-    await expect(retryMaterialUpload(upload, sleep)).rejects.toBe(quotaError);
-    expect(upload).toHaveBeenCalledTimes(1);
-    expect(sleep).not.toHaveBeenCalled();
-  });
-
-  it('retries 503 twice with exponential delays', async () => {
-    const upload = vi
-      .fn<() => Promise<string>>()
-      .mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 503 }))
-      .mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 503 }))
-      .mockResolvedValue('ok');
-    const sleep = vi.fn(async () => undefined);
-
-    await expect(retryMaterialUpload(upload, sleep)).resolves.toBe('ok');
-    expect(upload).toHaveBeenCalledTimes(3);
-    expect(sleep.mock.calls).toEqual([[250], [500]]);
   });
 });

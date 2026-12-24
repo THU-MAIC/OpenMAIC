@@ -138,35 +138,6 @@ vi.mock('@/lib/server/generate-classroom-job', async (original) => ({
   ...(await original<typeof import('@/lib/server/generate-classroom-job')>()),
   classroomJobView: () => ({ jobId: 'run' }),
 }));
-vi.mock('@/lib/server/agent-runtime/store', () => {
-  const store = {
-    createSession: async () => {
-      mocks.admitted();
-      return { id: 'session', ownerId: 'test-owner' };
-    },
-    getSession: async () => ({ id: 'session', ownerId: 'test-owner' }),
-    postUserMessage: async () => {
-      mocks.admitted();
-      return { seq: 1, delivery: 'queued' };
-    },
-  };
-  return { getAgentSessionStore: async () => store, agentSessionStoreIn: () => store };
-});
-vi.mock('@/lib/server/agent-runtime/session-materials', () => ({
-  getSessionMaterialQueryable: async () => ({}),
-  SessionMaterialBindingError: class SessionMaterialBindingError extends Error {},
-}));
-vi.mock('@/lib/persistence/owner-transaction', async () =>
-  (await import('../helpers/owner-transaction-mock')).ownerTransactionModule(() => [
-    { status: 'succeeded', locale: null },
-  ]),
-);
-vi.mock('@/lib/server/agent-runtime/conversation-title-task', () => ({
-  scheduleConversationTitle: () => {},
-}));
-vi.mock('@/lib/server/agent-runtime/skills', () => ({
-  inferSkillIdFromPrompt: async () => undefined,
-}));
 vi.mock('@/lib/server/usage-storage', () => ({ recordGenerationUsage: async () => {} }));
 vi.mock('@/lib/server/ssrf-guard', async (original) => ({
   ...(await original<typeof import('@/lib/server/ssrf-guard')>()),
@@ -384,23 +355,6 @@ const ROUTES: RouteCase[] = [
     invoke: async () =>
       (await import('@/app/api/generate-classroom/route')).POST(
         request('/api/generate-classroom', { requirement: 'Teach' }),
-      ),
-  },
-  {
-    path: 'agent/sessions',
-    admission: true,
-    invoke: async () =>
-      (await import('@/app/api/agent/sessions/route')).POST(
-        request('/api/agent/sessions', { prompt: 'Teach' }),
-      ),
-  },
-  {
-    path: 'agent/sessions/[id]/messages',
-    admission: true,
-    invoke: async () =>
-      (await import('@/app/api/agent/sessions/[id]/messages/route')).POST(
-        request('/api/agent/sessions/session/messages', { text: 'Hi' }),
-        { params: Promise.resolve({ id: 'session' }) },
       ),
   },
   {
@@ -655,11 +609,7 @@ describe('server model authorization coverage matrix', () => {
     expect(deploymentAuthorizedModels(config, 'openai')).toEqual(['backup']);
     expect(config.slots?.llm).toBeUndefined();
   });
-  it.each(
-    ROUTES.filter(
-      (row) => row.path.startsWith('generation-runs') || row.path.startsWith('agent/sessions'),
-    ),
-  )(
+  it.each(ROUTES.filter((row) => row.path.startsWith('generation-runs')))(
     '$path admits a workspace narration on the model a provider-only deployment slot sends',
     async ({ invoke }) => {
       // An OpenAI-compatible gateway referenced without a model: the adapter

@@ -13,6 +13,7 @@ import { RuntimeConnection, type ConnectionTimings } from './connection';
 import { CliError, EXIT } from './errors';
 import { follow } from './follow';
 import { LIBRARY_COMMANDS } from './library';
+import { MATERIAL_COMMANDS, MATERIAL_OPTIONS, materialsOf } from './materials';
 import { listText, nextStep, Output, outlineText, snapshotText, type Writer } from './output';
 import { LIST_COMMAND, type Resource } from './refusals';
 import { serve } from './serve';
@@ -30,6 +31,8 @@ const HELP = `Usage: openmaic <command> [options]
       --interactive            Plan an interactive course
       --task-engine            Plan with the task engine
       --agent <id>             Teach with this agent instead of generated ones (repeatable)
+      --file <path>            Upload this file and teach from it (repeatable)
+      --material <id>          Teach from this material of the library (repeatable)
   runs list                    The generations that are not over
   runs show <id>               The state and outline of a generation
   runs follow <id>             Show its events so far, then its progress
@@ -43,6 +46,7 @@ const HELP = `Usage: openmaic <command> [options]
   sessions new <message>       Start a conversation with the agent and print its id
       --course <id>            Work on this course instead of starting a new one
       --skill <id>             Let the agent use this skill
+      --file, --material       Attach files, as for "generate"
       --follow                 Show it until the agent is done or asks a question
   sessions list                All conversations, the last active first
   sessions show <id>           Its state and the question the agent asks
@@ -51,6 +55,7 @@ const HELP = `Usage: openmaic <command> [options]
       --after <n>              Only what comes after event n
   sessions send <id> <message> Send the agent another message
       --course <id>            Say that it is about this course
+      --file, --material       Attach files, as for "generate"
       --follow                 As for "sessions new"
   sessions answer <id>         Answer the agent's question; at least one of:
       --option <id>            Pick this option (repeatable if several may be picked)
@@ -60,6 +65,17 @@ const HELP = `Usage: openmaic <command> [options]
   sessions stop <id>           Stop the agent. A message starts it again
   sessions rename <id> <title> Give a conversation another title
   sessions delete <id>         Stop the agent and delete the conversation
+      --yes                    Do it. Without it, only show what would be deleted
+
+  materials upload <file>      Upload a file to the library and print its id
+  materials list               All materials, the newest first
+  materials show <id>          A material and whether it is processed
+  materials download <id> <file>
+                               Save the material as a new file
+  materials rename <id> <name> Give a material another name
+  materials retry <id>         Process it again after a failure or a stop
+  materials stop <id>          Stop processing it
+  materials delete <id>        Delete a material, or give up its upload
       --yes                    Do it. Without it, only show what would be deleted
 
   courses list                 All courses of the library, the last changed first
@@ -78,7 +94,7 @@ const HELP = `Usage: openmaic <command> [options]
   folders delete <id>          Delete a folder. Its courses are not deleted:
                                they stay in the library, in no folder
 
-Whose courses, folders and conversations these are:
+Whose courses, folders, materials and conversations these are:
   Those of this installation. The web app shows the same ones when it runs for a
   single user (OWNER_SINGLE_USER=true, the default under Docker Compose) or for
   one team (PERSISTENCE_SHARED_OWNER_ID). Otherwise each browser has its own:
@@ -146,10 +162,13 @@ const GENERATION_COMMANDS: Record<string, Command> = {
       interactive: { type: 'boolean' },
       'task-engine': { type: 'boolean' },
       agent: { type: 'string', multiple: true },
+      ...MATERIAL_OPTIONS,
     },
     async run(context, [requirement = ''], values) {
       const { connection, out } = context;
-      const command = { idempotencyKey: randomUUID(), body: startBody(requirement, values) };
+      const start = startBody(requirement, values);
+      const body = { ...start, ...(await materialsOf(context, values, 'course')) };
+      const command = { idempotencyKey: randomUUID(), body };
       const receipt = await connection.request((client, options) =>
         client.startGeneration(command, options),
       );
@@ -250,11 +269,12 @@ const GENERATION_COMMANDS: Record<string, Command> = {
 const COMMANDS: Record<string, Command> = {
   ...GENERATION_COMMANDS,
   ...SESSION_COMMANDS,
+  ...MATERIAL_COMMANDS,
   ...LIBRARY_COMMANDS,
 };
 
 /** The first words of the commands named by two. */
-const GROUPS = ['runs', 'sessions', 'courses', 'folders'];
+const GROUPS = ['runs', 'sessions', 'materials', 'courses', 'folders'];
 
 const GLOBAL_OPTIONS = {
   json: { type: 'boolean' },

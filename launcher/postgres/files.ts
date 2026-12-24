@@ -1,9 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { inspectInstanceSecret } from '../../lib/server/secret-box';
+import { platform } from './platform';
 
 export interface Options {
   home: string;
@@ -15,11 +15,6 @@ export interface Options {
 /** What a home holds before its first cluster is complete. */
 export const UNUSED_HOME = ['manager.lock', 'server.log'];
 
-export const cleanEnv: NodeJS.ProcessEnv = {
-  NODE_ENV: process.env.NODE_ENV,
-  PATH: '/usr/bin:/bin',
-  LC_ALL: 'C',
-};
 export const exists = (path: string) => !!fs.lstatSync(path, { throwIfNoEntry: false });
 export const read = (path: string) => fs.readFileSync(path, 'utf8');
 export const write = (path: string, data: string) =>
@@ -32,9 +27,8 @@ export function check(ok: unknown, reason: string): asserts ok {
 export function privatePath(path: string, directory = false) {
   const s = fs.lstatSync(path);
   check(
-    s.uid === process.getuid?.() &&
-      (directory ? s.isDirectory() : s.isFile() && s.nlink === 1) &&
-      (s.mode & 0o7777) === (directory ? 0o700 : 0o600) &&
+    (directory ? s.isDirectory() : s.isFile() && s.nlink === 1) &&
+      platform.isPrivate(s, directory ? 0o700 : 0o600) &&
       fs.realpathSync(path) === path,
     `Unsafe owner, permissions or link at ${path}. Check ownership and restore private modes (0700/0600).`,
   );
@@ -67,16 +61,10 @@ function digest(bytes: string | Buffer) {
 }
 
 export function locale(saved?: string) {
-  const names = ['en_US.UTF-8', 'en_US.utf8', 'C.UTF-8', 'C.utf8'];
-  for (const name of names) {
+  for (const name of platform.locales) {
     if (saved !== undefined && name !== saved) continue;
     try {
-      const charmap = execFileSync('/usr/bin/locale', ['charmap'], {
-        env: { ...cleanEnv, LC_ALL: name },
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      if (charmap.trim() === 'UTF-8') return name;
+      if (platform.hasLocale(name)) return name;
     } catch {
       /* Try another spelling only on first initialization. */
     }
@@ -146,6 +134,9 @@ export function inspect(root: string, options: Options) {
   for (const dir of [root, ...['keys', 'pg', 'app-data', 'checkpoints'].map((d) => join(root, d))])
     privatePath(dir, true);
   checkTree(join(root, 'keys'));
+  platform.checkAccess(root);
+  platform.checkAccess(join(root, '*'));
+  platform.checkAccess(join(root, 'keys'), { recursive: true });
   for (const file of [
     'instance.json',
     'instance.sha256',
@@ -170,10 +161,11 @@ export function inspect(root: string, options: Options) {
 export function acquire(options: Options) {
   const { home, owner } = options;
   check(
-    process.getuid?.() && owner.trim() && options.externalSecret?.trim() !== '',
+    process.getuid?.() !== 0 && owner.trim() && options.externalSecret?.trim() !== '',
     'Use a non-root account and non-empty owner and key.',
   );
   privatePath(home, true);
+  platform.checkAccess(home);
   space(home);
   const path = join(home, 'manager.lock');
   if (!exists(path)) {

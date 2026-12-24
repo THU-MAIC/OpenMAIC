@@ -2,6 +2,7 @@
  * The `openmaic` command line against a scripted runtime: what a real one
  * rarely does. `cli-smoke.pg.test.ts` runs it against a real one.
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
@@ -146,6 +147,20 @@ describe('finding the runtime', () => {
         expect(code).toBe(EXIT.connection);
         expect(stderr).toContain(`chmod 600 '${file}'`);
       }
+      expect(requests).toEqual([]);
+    },
+  );
+
+  it.runIf(process.platform === 'win32')(
+    'only reads a connection file that is private to this account',
+    async () => {
+      const { origin, requests } = await fakeRuntime();
+      connect(origin, 'test-token');
+      execFileSync('icacls', [file, '/grant', '*S-1-1-0:R'], { stdio: 'ignore' });
+      const { code, stderr } = await openmaic('runs', 'list');
+      expect(code).toBe(EXIT.connection);
+      expect(stderr).toContain(`icacls "${file}" /reset`);
+      expect(stderr).not.toContain('test-token');
       expect(requests).toEqual([]);
     },
   );

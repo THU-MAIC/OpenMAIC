@@ -1420,6 +1420,12 @@
       "builtin": "Lecteur intégré",
       "chatgpt-plan": "Forfait ChatGPT"
     },
+    "planAccount": {
+      "connected": "{{name}} est connecté",
+      "notConnected": "{{name}} n’est pas connecté",
+      "cancelled": "La connexion a été annulée.",
+      "failed": "La connexion n’a pas pu aboutir. Réessayez dans OpenMAIC."
+    },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC a atteint la limite qui lui est allouée dans votre abonnement ChatGPT. Consultez votre utilisation dans les paramètres de ChatGPT. https://chatgpt.com/settings/usage",
       "connectInSettings": "Connectez votre compte ChatGPT dans Paramètres → Forfait de jetons, puis réessayez.",
@@ -2526,10 +2532,8 @@
         "folderNameEmpty": "Saisissez un nom de dossier",
         "folderNameTooLong": "Ce nom de dossier est trop long",
         "folderLimit": "Vous avez atteint le nombre maximal de dossiers",
-        "notMovable": "Ce document ne peut pas être déplacé",
         "gone": "Il n’existe plus",
         "save": "L’opération a échoué. Réessayez",
-        "notEmpty": "Ce dossier contient encore des documents. Déplacez-les d’abord",
         "materialNotFound": "Document introuvable ou inaccessible.",
         "folderNotFound": "Dossier introuvable ou inaccessible.",
         "textUnavailable": "Le texte du document est indisponible.",

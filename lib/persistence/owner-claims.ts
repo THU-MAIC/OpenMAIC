@@ -25,13 +25,14 @@
  * |   100 | `document-folders`| `document_folders`, `document_stages.folder_id`, the folders' `resource_revisions` |
  * |   200 | `courses`         | `stage_meta` (and the retired `document_stages.owner_id`) |
  * |   300 | `owner-materials` | `material_folders`, `owner_material` (folder conflicts as course folders') |
- * |   400 | `agent-sessions`  | `agent_sessions`, the owner session-event projection   |
+ * |   400 | `agent-sessions`  | `agent_sessions`                                       |
  * |   500 | `user-skills`     | `agent_user_skill`                                     |
  * |   600 | `runtime`         | `runtime_sessions` (records follow their session)      |
  * |   700 | `assets`          | `asset_entries.principal`                              |
  * |   800 | `legacy-import-bindings` | `legacy_import_bindings` (which owner a browser's pre-server data belongs to) |
  * |   900 | `workspace-model-config` | `workspace_model_config` (moved unless the account has its own) |
  * |   950 | `custom-agents`   | `owner_agents` (an id the account already uses keeps the account's) |
+ * |   960 | `plan-account-sign-ins` | `plan_account_sign_ins` (a sign-in under way finishes for the account) |
  *
  * Why this order. Every core write path takes the identity lock first, so none
  * of them can be holding a row a claim wants while it waits for the claim: for
@@ -43,15 +44,13 @@
  * `document_stages` row), then document rows, then asset entries last, where
  * the collector and the document write lock them too. Folders run before
  * courses because they read ownership before it moves (a course's folder is
- * resolved against the owner that filed it). The package's session merge
- * locks sessions before the projection counters, as an event append does. A
- * host participant that locks core rows should take an order after the core
- * tables it reads; one that touches only its own tables can take any order
- * (1000 and up is left free for hosts). This is what the tests show: no
- * deadlock between a claim and the fenced writers, including a claim parked
- * mid-way; the collector is not fenced, and a pass racing a claim over the
- * same entries can still make PostgreSQL abort one side (answered as a
- * retryable `OWNER_BUSY`).
+ * resolved against the owner that filed it). A host participant that locks
+ * core rows should take an order after the core tables it reads; one that
+ * touches only its own tables can take any order (1000 and up is left free for
+ * hosts). This is what the tests show: no deadlock between a claim and the
+ * fenced writers, including a claim parked mid-way; the collector is not
+ * fenced, and a pass racing a claim over the same entries can still make
+ * PostgreSQL abort one side (answered as a retryable `OWNER_BUSY`).
  *
  * ## Rules
  *
@@ -95,6 +94,7 @@ import { rekeyLegacyImportBindings } from './legacy-import-bindings';
 import { isLockContention, isOwnerBusyError, lockOwnerIdentities } from './owner-merges';
 import { resolveClaimLockWaitMs } from './owner-lock-waits';
 import { ownerMaterialQuotaLockKey, reassignMaterialFolders } from './owner-materials';
+import { rekeyPlanAccountSignIns } from './plan-account-sign-ins';
 import {
   bumpResourceRevision,
   MATERIAL_FOLDER_RESOURCE,
@@ -140,6 +140,7 @@ export const CORE_CLAIM_PARTICIPANTS = [
   'legacy-import-bindings',
   'workspace-model-config',
   'custom-agents',
+  'plan-account-sign-ins',
 ] as const;
 
 /**
@@ -297,13 +298,7 @@ function coreParticipants(provider: ServerPersistenceProvider): ClaimParticipant
         if (!(await tableExists(tx, 'agent_sessions'))) return 0;
         const pinned = tx as unknown as AgentSessionQueryable;
         const store = new PgAgentSessionStore(pinned, { withTransaction: (body) => body(pinned) });
-        const moved = await store.mergeOwner(from, to);
-        // Wake both owners' session-list streams: the account's to show what
-        // arrived, the anonymous one's to notice it was retired. Lossy, and
-        // delivered only on commit.
-        await notifyDurableAgentEvent(tx, { kind: 'owner', ownerId: to });
-        await notifyDurableAgentEvent(tx, { kind: 'owner', ownerId: from });
-        return moved;
+        return store.mergeOwner(from, to);
       },
     },
     {
@@ -359,6 +354,11 @@ function coreParticipants(provider: ServerPersistenceProvider): ClaimParticipant
       name: 'custom-agents',
       order: 950,
       rekey: async (tx, from, to) => rekeyOwnerAgents(tx, from, to),
+    },
+    {
+      name: 'plan-account-sign-ins',
+      order: 960,
+      rekey: async (tx, from, to) => rekeyPlanAccountSignIns(tx, from, to),
     },
   ];
 }

@@ -48,6 +48,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { useCourseThumbnails } from '@/lib/hooks/use-course-thumbnails';
 import { useNearViewport } from '@/lib/hooks/use-near-viewport';
 import { cn } from '@/lib/utils/cn';
+import { useClassroomHref } from '@/lib/workbench/shell-extensions';
 import { useWorkbenchCourseNavigation } from '@/lib/workbench/panel-context';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
 import { splitRunCourseCards } from '@/lib/workbench/course-link';
@@ -127,6 +128,7 @@ export function CourseLink({
   readonly fallback?: React.ReactNode;
 }) {
   const { t } = useI18n();
+  const classroomHref = useClassroomHref();
   const navigation = useWorkbenchCourseNavigation();
   if (!navigation) return <>{fallback ?? label ?? courseId}</>;
 
@@ -151,16 +153,27 @@ export function CourseLink({
 
   if (variant === 'inline') {
     return (
-      <button
-        type="button"
+      <a
+        href={classroomHref(courseId)}
         data-testid={`workbench-course-link-${courseId}`}
         data-variant="inline"
         title={hint}
         className={styles.courseLink.inline}
-        onClick={() => navigation.openCourse(courseId)}
+        onClick={(event) => {
+          if (
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return;
+          event.preventDefault();
+          navigation.openCourse(courseId);
+        }}
       >
         {name}
-      </button>
+      </a>
     );
   }
 

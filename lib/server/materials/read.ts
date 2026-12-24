@@ -43,6 +43,16 @@ function itemOf(source: OwnerMaterialEntry): MaterialListItem {
     createdAt: source.createdAt,
     processing,
   };
+  const result = source.extractionResult;
+  if (processing === 'done' && result) {
+    const { pages } = result.stats;
+    return {
+      ...item,
+      ...(result.fallback ? { parsedLocally: true as const } : {}),
+      textChars: result.text.chars,
+      ...(typeof pages === 'number' && pages > 0 ? { pageCount: pages } : {}),
+    };
+  }
   if (processing !== 'failed') return item;
   const { reasonCode, reasonValues, error } = publicExtractionFailure(source.extraction!);
   return {

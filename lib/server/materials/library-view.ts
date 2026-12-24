@@ -16,7 +16,7 @@ import { ownerLibraryUsage } from '@/lib/persistence/material-library';
 import type { OwnerMaterialEntry } from '@/lib/persistence/session-material-links';
 import type { ResolvedMaterial } from '@/lib/server/agent-runtime/material-resolver';
 import { publicMaterialView } from '@/lib/server/agent-runtime/session-materials';
-import { opensInline } from '@/lib/server/materials/original-response';
+import { opensInline } from '@/lib/document/inline-types';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { resolveAssetQuotaBytes } from '@/lib/persistence/asset-quota';
 import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';

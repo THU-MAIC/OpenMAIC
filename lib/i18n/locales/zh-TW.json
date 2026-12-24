@@ -1420,6 +1420,12 @@
       "builtin": "內建讀取服務",
       "chatgpt-plan": "ChatGPT 方案"
     },
+    "planAccount": {
+      "connected": "已連接 {{name}}",
+      "notConnected": "未能連接 {{name}}",
+      "cancelled": "已取消連接。",
+      "failed": "連接未完成，請回到 OpenMAIC 重試。"
+    },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC 已用完你的 ChatGPT 方案分配給它的額度。請至 ChatGPT 設定查看用量。 https://chatgpt.com/settings/usage",
       "connectInSettings": "請在「設定 → Token Plan」連結 ChatGPT 帳號，然後再試一次。",
@@ -2526,10 +2532,8 @@
         "folderNameEmpty": "請輸入資料夾名稱",
         "folderNameTooLong": "資料夾名稱太長",
         "folderLimit": "資料夾數量已達上限",
-        "notMovable": "這份資料不能移動",
         "gone": "它已經不存在了",
         "save": "操作沒有成功，請重試",
-        "notEmpty": "資料夾裡還有資料，請先移走",
         "materialNotFound": "資料不存在或無法存取。",
         "folderNotFound": "資料夾不存在或無法存取。",
         "textUnavailable": "資料的文字內容無法使用。",

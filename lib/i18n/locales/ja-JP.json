@@ -1420,6 +1420,12 @@
       "builtin": "組み込みリーダー",
       "chatgpt-plan": "ChatGPT プラン"
     },
+    "planAccount": {
+      "connected": "{{name}} に接続しました",
+      "notConnected": "{{name}} に接続できませんでした",
+      "cancelled": "接続はキャンセルされました。",
+      "failed": "接続を完了できませんでした。OpenMAIC でもう一度お試しください。"
+    },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC の利用量が ChatGPT プランの上限に達しました。ChatGPT の設定で使用状況を確認してください。 https://chatgpt.com/settings/usage",
       "connectInSettings": "「設定 → Token Plan」で ChatGPT アカウントを接続してから、もう一度お試しください。",
@@ -2526,10 +2532,8 @@
         "folderNameEmpty": "フォルダー名を入力してください",
         "folderNameTooLong": "フォルダー名が長すぎます",
         "folderLimit": "フォルダー数の上限に達しました",
-        "notMovable": "この資料は移動できません",
         "gone": "すでに存在しません",
         "save": "うまくいきませんでした。もう一度お試しください",
-        "notEmpty": "このフォルダーにはまだ資料があります。先に移動してください",
         "materialNotFound": "資料が見つからないか、アクセスできません。",
         "folderNotFound": "フォルダーが見つからないか、アクセスできません。",
         "textUnavailable": "資料のテキストを利用できません。",

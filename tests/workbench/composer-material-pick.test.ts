@@ -57,6 +57,7 @@ import {
   WorkbenchDraftConversationProvider,
 } from '@/lib/workbench/panel-context';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import { libraryAnswer } from './_material-upload';
 import { sessionReceipt } from '../helpers/session-command-answers';
 
 // jsdom lays nothing out; the menu scrolls its highlighted row into view.
@@ -100,19 +101,8 @@ beforeEach(() => {
         if (url.endsWith('/send')) return sessionReceipt('ses-follow');
       }
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
-      if (url.startsWith('/api/materials/library')) {
-        return Response.json({
-          materials: [
-            {
-              materialId: 'src-doc',
-              name: 'document.pdf',
-              bytes: 3,
-              mime: 'application/pdf',
-              extraction: { status: 'done' },
-            },
-          ],
-        });
-      }
+      const listed = libraryAnswer(url, 'src-doc', 'document.pdf');
+      if (listed) return listed;
       throw new Error(`unexpected fetch ${url}`);
     }),
   );
@@ -212,7 +202,7 @@ describe.each(['launch', 'new', 'follow'] as const)('the %s composer', (mode) =>
         .mocked(fetch)
         .mock.calls.some(
           ([url]) =>
-            String(url).startsWith('/api/materials/library?') &&
+            String(url).startsWith('/api/v1/materials?') &&
             new URL(String(url), 'http://local').searchParams.get('query') === 'document',
         ),
     ).toBe(true);
@@ -380,19 +370,8 @@ describe('material picks while sending', () => {
             posts.push({ url, body: JSON.parse(String(init.body)) });
             return pending;
           }
-          if (secondListing && url.startsWith('/api/materials/library')) {
-            return Response.json({
-              materials: [
-                {
-                  materialId: 'src-next',
-                  name: 'next.pdf',
-                  bytes: 3,
-                  mime: 'application/pdf',
-                  extraction: { status: 'done' },
-                },
-              ],
-            });
-          }
+          const listed = secondListing && libraryAnswer(url, 'src-next', 'next.pdf');
+          if (listed) return listed;
           return originalFetch(input, init);
         }),
       );

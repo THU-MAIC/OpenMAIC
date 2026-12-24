@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Breaking Changes
 
 - Running from source now needs Node.js 24 or later (it was 22.19). Install Node 24, then run `pnpm install` and rebuild. The Docker images already contain it. Remove `--experimental-async-context-frame` from any custom start command or `NODE_OPTIONS`: it is the default in Node 24, which refuses to start with the flag. Node 24 also refuses TLS connections to servers whose certificate uses an RSA key shorter than 2048 bits, which can affect a self-hosted model endpoint, database or object store with an old certificate; reissue the certificate with a longer key.
+- Workbench: the older routes of the conversations with the agent are removed: `/api/agent/sessions/**` and `/api/agent/owner-events`. Use `/api/v1/sessions/**` and `/api/v1/notifications` instead, described in the [Runtime README](runtime/README.md). A workbench page that was open during the upgrade has to be reloaded once.
+- `@openmaic/storage` 0.40.0: the agent session store no longer keeps an event log per owner. `readAfter`, `readMaxId`, `readRetirement`, `append`, the `onOwnerEventAppended` hook, the `logger` option and their types are removed. To follow the list of an owner's conversations, let `recordsSessionSummary` record `session_updated` events. The tables `agent_owner_session_events` and `agent_owner_session_event_counters` stay with the rows they have; nothing reads or writes them.
 
 ### Added
 

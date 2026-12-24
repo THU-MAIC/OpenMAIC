@@ -11,7 +11,11 @@
 import type { Queryable } from '@openmaic/storage/document/pg';
 
 import { createLogger } from '@/lib/logger';
-import { inspectInstanceSecret, type InstanceSecretState } from '@/lib/server/secret-box';
+import {
+  inspectInstanceSecret,
+  restrictExistingSecretFile,
+  type InstanceSecretState,
+} from '@/lib/server/secret-box';
 
 const log = createLogger('SecretBox');
 
@@ -85,6 +89,7 @@ export async function warnAboutInstanceSecret(
   // Without a database the model settings store no keys.
   if (!databaseUrl) return;
   try {
+    restrictExistingSecretFile();
     const state = inspectInstanceSecret();
     const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
     const { pool } = await getServerPersistenceProvider(databaseUrl);

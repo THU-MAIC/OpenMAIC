@@ -8,13 +8,11 @@ import {
   type AgentSessionEventLog,
   type AgentSessionMessageEntry,
   type AgentSessionStore,
-  type OwnerSessionEventProjection,
 } from '../src/agent-session/types.js';
 
 export type AgentSessionContractStore = AgentSessionStore &
   AgentSessionEventLog &
-  AgentSessionEntryTree &
-  OwnerSessionEventProjection;
+  AgentSessionEntryTree;
 
 export function makeAgentSessionInput(
   overrides: Partial<Parameters<AgentSessionStore['createSession']>[0]> = {},
@@ -32,7 +30,7 @@ export function makeAgentSessionInput(
  * Backend-neutral, single-process semantics. These checks intentionally avoid
  * claims that need two simultaneously open database connections; those live
  * in the concurrency contract so a serialized embedded backend can still
- * prove CRUD, fencing, replay, tree, and projection behavior.
+ * prove CRUD, fencing, replay, and tree behavior.
  */
 export function runAgentSessionStoreContract(
   name: string,
@@ -296,12 +294,7 @@ export function runAgentSessionStoreContract(
       expect(await store.getSession('session-1')).toMatchObject({ status: 'cancelled' });
     });
 
-    async function lastStatusSummary(store: AgentSessionContractStore) {
-      const events = await store.readAfter('owner-a', BigInt(0));
-      return events.filter((event) => event.type === 'session_status').at(-1);
-    }
-
-    test('a session settled on an unanswered question awaits an answer, in the list and the projection', async () => {
+    test('a session settled on an unanswered question awaits an answer, in the list too', async () => {
       const store = makeStore();
       await settleOnQuestion(store);
 
@@ -309,10 +302,6 @@ export function runAgentSessionStoreContract(
       expect(await store.listSessionsByOwner('owner-a')).toEqual([
         expect.objectContaining({ id: 'session-1', awaitingAnswer: true }),
       ]);
-      expect(await lastStatusSummary(store)).toMatchObject({
-        status: 'succeeded',
-        awaitingAnswer: true,
-      });
     });
 
     test('an answer clears the awaiting mark, and a run that ends without asking keeps it clear', async () => {
@@ -321,9 +310,6 @@ export function runAgentSessionStoreContract(
       await store.postUserMessage('session-1', { text: 'Yes, continue' });
 
       expect(await store.getSession('session-1')).not.toHaveProperty('awaitingAnswer');
-      const requeued = await lastStatusSummary(store);
-      expect(requeued).toMatchObject({ status: 'queued' });
-      expect(requeued).not.toHaveProperty('awaitingAnswer');
 
       const claim = await store.claimNextSession('answer-worker', 102, {
         leaseTtlMs: 10_000,
@@ -335,7 +321,6 @@ export function runAgentSessionStoreContract(
         expectedAttempt: claim!.attempt,
       });
       expect(await store.getSession('session-1')).not.toHaveProperty('awaitingAnswer');
-      expect(await lastStatusSummary(store)).not.toHaveProperty('awaitingAnswer');
     });
 
     test('an attached material is not an answer, and a queued or running session never awaits', async () => {
@@ -352,10 +337,6 @@ export function runAgentSessionStoreContract(
         status: 'cancelled',
         awaitingAnswer: true,
       });
-      expect(await lastStatusSummary(store)).toMatchObject({
-        status: 'cancelled',
-        awaitingAnswer: true,
-      });
     });
 
     test('a new run started on the session clears the mark while it runs', async () => {
@@ -363,7 +344,6 @@ export function runAgentSessionStoreContract(
       await settleOnQuestion(store);
       expect(await store.requeueForRetry('session-1')).toBe(true);
       expect(await store.getSession('session-1')).not.toHaveProperty('awaitingAnswer');
-      expect(await lastStatusSummary(store)).not.toHaveProperty('awaitingAnswer');
     });
 
     test('a session asked again after an answer awaits the new question', async () => {
@@ -733,17 +713,11 @@ export function runAgentSessionStoreContract(
       expect(meta).toMatchObject({ status: 'cancelled', attempt: 0 });
       expect(meta?.lease).toBeUndefined();
       expect(await store.isCancelRequested('session-1')).toBe(false);
-      // The event log carries the terminal frame and the owner projection
-      // records the terminal status, exactly like the runner's cancel path.
+      // The event log carries the terminal frame, exactly like the runner's
+      // cancel path.
       const events = await store.readEventsAfter('session-1', 0);
       expect(events.at(-1)).toMatchObject({ type: AGENT_SESSION_LIFECYCLE.sessionEnd });
       expect((events.at(-1)?.data as { status?: unknown } | undefined)?.status).toBe('cancelled');
-      const projection = await store.readAfter('owner-a', BigInt(0));
-      expect(projection.at(-1)).toMatchObject({
-        type: 'session_status',
-        status: 'cancelled',
-        attempt: 0,
-      });
     });
 
     test('appends and reopens an entry tree with labels, paths, and leaf markers', async () => {
@@ -817,36 +791,18 @@ export function runAgentSessionStoreContract(
       ).rejects.toBeInstanceOf(AgentSessionLeaseLostError);
     });
 
-    test('maintains a sparse per-owner projection and its durable counter', async () => {
-      const store = makeStore();
-      await store.createSession(makeAgentSessionInput());
-      await store.requestCancel('session-1');
-      const events = await store.readAfter('owner-a', BigInt(0));
-      expect(events.map((event) => event.type)).toEqual([
-        'session_created',
-        'session_cancel_requested',
-      ]);
-      expect(events.map((event) => event.id)).toEqual(['1', '2']);
-      expect(await store.readMaxId('owner-a')).toBe(BigInt(2));
-      expect(await store.readRetirement('owner-a')).toBeNull();
-    });
-
-    test('moves sessions and renumbers source projection events above the target high water', async () => {
+    test('moves sessions to the target owner', async () => {
       const store = makeStore();
       await store.createSession(makeAgentSessionInput());
       await store.createSession(
         makeAgentSessionInput({ id: 'session-2', ownerId: 'owner-b', stageId: 'stage-2' }),
       );
-      await store.requestCancel('session-1');
       expect(await store.mergeOwner('owner-a', 'owner-b')).toBe(1);
       expect(await store.listSessionsByOwner('owner-a')).toEqual([]);
       expect((await store.listSessionsByOwner('owner-b')).map((session) => session.id)).toEqual([
         'session-1',
         'session-2',
       ]);
-      const targetEvents = await store.readAfter('owner-b', BigInt(0));
-      expect(targetEvents.map((event) => event.id)).toEqual(['1', '3', '4']);
-      expect(await store.readMaxId('owner-b')).toBe(BigInt(4));
       expect(await store.mergeOwner('owner-a', 'owner-b')).toBe(0);
     });
   });

@@ -27,12 +27,21 @@ export const EDITING_UI_STYLES = `
   flex-wrap: nowrap;
   gap: 4px;
   max-width: calc(100vw - 24px);
-  overflow-x: auto;
-  overflow-y: hidden;
   padding: 4px;
   position: relative;
   width: max-content;
   z-index: var(--maic-editing-ui-z-index, 80);
+}
+
+.maic-editing-ui-text-toolbar,
+.maic-editing-ui-line-toolbar {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.maic-editing-ui-element-toolbar {
+  /* The image replacement picker and button tooltips extend beyond the toolbar. */
+  overflow: visible;
 }
 
 .maic-editing-ui-image-picker-popover {
@@ -451,6 +460,15 @@ export const EDITING_UI_STYLES = `
   left: 50%;
   top: calc(100% + 6px);
   transform: translateX(-50%);
+}
+
+.maic-editing-ui-element-toolbar > .maic-editing-ui-tooltip-button:first-child::after {
+  left: 0;
+  transform: none;
+}
+
+.maic-editing-ui-element-toolbar > .maic-editing-ui-tooltip-button[aria-pressed='true']::after {
+  content: none;
 }
 
 .maic-editing-ui-tooltip-button:hover::after,

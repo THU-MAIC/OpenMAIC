@@ -2,8 +2,8 @@ import type { CourseIssue } from '@openmaic/dsl';
 
 /**
  * Upper bound for one read. The page's origin also carries held event streams
- * (the chat, owner events, the owner's notifications), and a browser queues a
- * request forever when they hold every connection (see `withReadTimeout` in
+ * (the chat, the owner's notifications), and a browser queues a request
+ * forever when they hold every connection (see `withReadTimeout` in
  * `lib/workbench/stage-freshness.ts`); a read that never ends would leave the
  * list waiting instead of saying it could not be read.
  */

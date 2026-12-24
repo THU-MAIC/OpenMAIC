@@ -115,6 +115,7 @@ jobs:
             tests/persistence/runtime-tombstone-collision.pg.test.ts \
             tests/persistence/native-chat-log.pg.test.ts \
             tests/server/native-chat/admission.pg.test.ts \
+            tests/server/native-chat/classroom-context.pg.test.ts \
             tests/server/native-chat/first-turn.pg.test.ts \
             tests/server/native-chat/revealed-history.pg.test.ts \
             tests/server/native-chat/turn-control.pg.test.ts \
@@ -123,8 +124,6 @@ jobs:
             tests/agent-runtime/event-notify.pg.test.ts \
             tests/agent-runtime/park-attempt-budget.pg.test.ts \
             tests/agent-runtime/session-commands.pg.test.ts \
-            tests/agent-runtime/session-events-live.pg.test.ts \
-            tests/agent-runtime/session-routes.pg.test.ts \
             tests/agent-runtime/session-summary.pg.test.ts \
             tests/agent-runtime/prior-run-record.pg.test.ts \
             tests/legacy-browser-import/import-routes.pg.test.ts \

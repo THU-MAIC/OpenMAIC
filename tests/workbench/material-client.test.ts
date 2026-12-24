@@ -1,5 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }));
+
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import {
   uploadWorkbenchMaterial,
   WorkbenchMaterialUploadError,
@@ -16,8 +20,26 @@ const material = {
   name: '讲义.pdf',
   bytes: 5,
   mimeType: 'application/pdf',
-  extractionStatus: 'idle' as const,
+  extractionStatus: 'pending' as const,
 };
+const stored = {
+  id: material.materialId,
+  originalName: material.name,
+  bytes: material.bytes,
+  mimeType: material.mimeType,
+  processing: 'pending',
+};
+/** What the user is told when the upload is refused. */
+async function refusal(status: number, message = 'raw server failure') {
+  upload.mockRejectedValue(new RuntimeApiError(status, 'REFUSED', message));
+  return uploadWorkbenchMaterial(new File(['x'], material.name)).catch((error) => error);
+}
+
+beforeEach(() => {
+  upload.mockReset().mockResolvedValue(stored);
+  // The size policy cannot be read; the server's own limits hold.
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -39,283 +61,48 @@ describe('workbench material client', () => {
     // Older Linux XDG mime databases report OOXML files as the generic
     // `application/vnd.ms-office` container (#1497); the request must carry
     // the concrete type or the server gate answers 415.
-    const pptxMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      Response.json({
-        materialId: material.materialId,
-        originalName: 'slides.pptx',
-        bytes: 5,
-        mime: pptxMime,
-        extraction: { status: 'idle' },
-      }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
     const file = new File(['hello'], 'slides.pptx', { type: 'application/vnd.ms-office' });
-    await expect(uploadWorkbenchMaterial(file)).resolves.toMatchObject({ mimeType: pptxMime });
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/materials?scope=library',
+    await uploadWorkbenchMaterial(file);
+    expect(upload).toHaveBeenCalledExactlyOnceWith(
+      file,
       expect.objectContaining({
-        headers: expect.objectContaining({
-          'content-type': pptxMime,
-          'x-material-filename': encodeURIComponent('slides.pptx'),
-        }),
+        mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
       }),
     );
   });
 
-  it('uploads composer files through POST /api/materials', async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      Response.json({
-        materialId: material.materialId,
-        originalName: material.name,
-        bytes: material.bytes,
-        mime: material.mimeType,
-        extraction: { status: 'idle' },
-      }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
+  it('answers the material the file became, and passes its progress on', async () => {
     const file = new File(['hello'], material.name, { type: material.mimeType });
-    await expect(uploadWorkbenchMaterial(file)).resolves.toEqual(material);
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/materials?scope=library',
-      expect.objectContaining({
-        method: 'POST',
-        headers: expect.objectContaining({
-          'content-type': 'application/pdf',
-          'x-material-filename': encodeURIComponent(material.name),
-        }),
-        body: file,
-      }),
-    );
+    const onProgress = vi.fn();
+    await expect(uploadWorkbenchMaterial(file, { onProgress })).resolves.toEqual(material);
+    expect(upload).toHaveBeenCalledWith(file, expect.objectContaining({ onProgress }));
   });
 
-  it('reports the share of the bytes sent when asked for progress', async () => {
-    const sent: number[] = [];
-    const opened: { method?: string; url?: string; headers: Record<string, string> } = {
-      headers: {},
-    };
-    class FakeXhr {
-      status = 0;
-      responseText = '';
-      upload: { onprogress?: (event: Partial<ProgressEvent>) => void } = {};
-      onload?: () => void;
-      onerror?: () => void;
-      open(method: string, url: string) {
-        opened.method = method;
-        opened.url = url;
-      }
-      setRequestHeader(name: string, value: string) {
-        opened.headers[name] = value;
-      }
-      getResponseHeader() {
-        return null;
-      }
-      send() {
-        this.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 4 });
-        this.upload.onprogress?.({ lengthComputable: true, loaded: 4, total: 4 });
-        this.status = 201;
-        this.responseText = JSON.stringify({
-          materialId: material.materialId,
-          originalName: material.name,
-          bytes: material.bytes,
-          mime: material.mimeType,
-          extraction: { status: 'pending' },
-        });
-        this.onload?.();
-      }
-    }
-    vi.stubGlobal('XMLHttpRequest', FakeXhr);
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-    const file = new File(['hello'], material.name, { type: material.mimeType });
-    await expect(
-      uploadWorkbenchMaterial(file, { onProgress: (share) => sent.push(share) }),
-    ).resolves.toEqual({ ...material, extractionStatus: 'pending' });
-    expect(sent).toEqual([0.25, 1]);
-    expect(opened).toEqual({
-      method: 'POST',
-      url: '/api/materials?scope=library',
-      headers: {
-        'content-type': 'application/pdf',
-        'x-material-filename': encodeURIComponent(material.name),
-      },
-    });
-    // Only the size policy may be read through fetch; the bytes are not.
-    expect(fetchMock).not.toHaveBeenCalledWith('/api/materials?scope=library', expect.anything());
-  });
-
-  it('keeps the pending extraction a composer upload now starts with', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        Response.json(
-          {
-            materialId: material.materialId,
-            originalName: material.name,
-            bytes: material.bytes,
-            mime: material.mimeType,
-            extraction: { status: 'pending' },
-          },
-          { status: 201 },
-        ),
-      ),
-    );
-    const file = new File(['hello'], material.name, { type: material.mimeType });
-    await expect(uploadWorkbenchMaterial(file)).resolves.toEqual({
-      ...material,
-      extractionStatus: 'pending',
-    });
-  });
-
-  it('preserves the response status for retryable upload failures', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => Response.json({ message: 'slow down' }, { status: 429 })),
-    );
-    const file = new File(['hello'], material.name, { type: material.mimeType });
-    await expect(uploadWorkbenchMaterial(file)).rejects.toMatchObject({
-      name: WorkbenchMaterialUploadError.name,
-      message: 'slow down',
-      status: 429,
-    });
-  });
-
-  it('surfaces the upload request ID so a failed toast can be traced in logs', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        Response.json(
-          { error: 'material upload failed' },
-          { status: 500, headers: { 'x-request-id': 'upload-trace-123' } },
-        ),
-      ),
-    );
-    const file = new File(['hello'], material.name, { type: material.mimeType });
-    await expect(uploadWorkbenchMaterial(file)).rejects.toMatchObject({
-      name: WorkbenchMaterialUploadError.name,
-      message: 'material upload failed [requestId=upload-trace-123]',
-      status: 500,
-      requestId: 'upload-trace-123',
-    });
-  });
-
-  it.each([415, 429] as const)(
-    'keeps diagnostic details on a %s error while showing localized copy',
-    async (status) => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () =>
-          Response.json(
-            { error: 'raw server failure' },
-            { status, headers: { 'x-request-id': 'upload-trace-123' } },
-          ),
-        ),
-      );
-      const error = await uploadWorkbenchMaterial(new File(['x'], material.name)).catch(
-        (err) => err,
-      );
-      expect(error).toBeInstanceOf(WorkbenchMaterialUploadError);
-      expect(error).toMatchObject({
-        status,
-        requestId: 'upload-trace-123',
-        message: 'raw server failure [requestId=upload-trace-123]',
-      });
-      expect(error.userMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe(
-        status === 415 ? '不支持此文件类型，请选择受支持的文件。' : '已达到材料上传限额。',
-      );
-      // The few-word form a card's popover falls back to where the sentence would wrap.
-      expect(error.briefMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe(
-        status === 415 ? '不支持此文件类型' : '已达上传限额',
-      );
-    },
-  );
-
-  it.each([50, 100, 12.5])(
-    'shows the configured %s MB limit without diagnostic details',
-    async (mb) => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () =>
-          Response.json(
-            { error: `upload exceeds ${mb * 1024 * 1024} bytes`, maxBytes: mb * 1024 * 1024 },
-            { status: 413, headers: { 'x-request-id': 'upload-trace-123' } },
-          ),
-        ),
-      );
-      const error = await uploadWorkbenchMaterial(new File(['x'], material.name)).catch(
-        (err) => err,
-      );
-      expect(error).toBeInstanceOf(WorkbenchMaterialUploadError);
-      expect(error.requestId).toBe('upload-trace-123');
-      expect(error.message).toContain('upload-trace-123');
-      expect(error.userMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe(
-        `文件过大，请选择不超过 ${mb}MB 的文件。`,
-      );
-      expect(error.userMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
-        `File too large. Please select a file no larger than ${mb} MB.`,
-      );
-      // The brief form keeps the limit.
-      expect(error.briefMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
-        `Over the ${mb} MB limit`,
-      );
-      expect(error.briefMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe(
-        `超过 ${mb}MB 上限`,
-      );
-    },
-  );
-
-  it.each([undefined, 0, -1, '52428800'])(
-    'uses a friendly fallback for invalid limit %s',
-    async (maxBytes) => {
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => Response.json({ error: 'upload too large', maxBytes }, { status: 413 })),
-      );
-      const error = await uploadWorkbenchMaterial(new File(['x'], material.name)).catch(
-        (err) => err,
-      );
-      expect(error.maxBytes).toBeUndefined();
-      expect(error.userMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe(
-        '文件过大，请压缩或拆分后重试。',
-      );
-    },
-  );
-
-  it('names a full asset pool (507) apart from the upload quota, keeping the trace', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        Response.json(
-          {
-            success: false,
-            errorCode: 'ASSET_QUOTA_EXCEEDED',
-            error: 'asset storage quota exceeded',
-          },
-          { status: 507, headers: { 'x-request-id': 'trace-507' } },
-        ),
-      ),
-    );
-    const error = await uploadWorkbenchMaterial(new File(['x'], material.name)).catch((err) => err);
+  it.each([
+    [413, '文件过大，请压缩或拆分后重试。', undefined],
+    [415, '不支持此文件类型，请选择受支持的文件。', '不支持此文件类型'],
+    [429, '已达到材料上传限额。', '已达上传限额'],
+    [507, '存储空间已达上限，无法上传这份资料。', undefined],
+  ])('says a %s refusal in the words of the reader', async (status, sentence, brief) => {
+    const error = await refusal(status);
     expect(error).toBeInstanceOf(WorkbenchMaterialUploadError);
-    expect(error.status).toBe(507);
-    expect(error.requestId).toBe('trace-507');
-    expect(error.message).toBe('asset storage quota exceeded [requestId=trace-507]');
-    expect(error.userMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
-      'Storage is full. This material could not be uploaded.',
-    );
-    expect(error.userMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe(
-      '存储空间已达上限，无法上传这份资料。',
-    );
+    expect(error).toMatchObject({ status, message: 'raw server failure' });
+    const t = createWorkbenchTranslator('zh-CN');
+    expect(error.userMessage(t, 'zh-CN')).toBe(sentence);
+    // The few-word form a card's popover falls back to where the sentence would wrap.
+    if (brief) expect(error.briefMessage(t, 'zh-CN')).toBe(brief);
   });
 
-  it('handles a proxy HTML 413 without exposing its body or a request ID', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('<html>Request Entity Too Large</html>', { status: 413 })),
+  it.each([50, 100, 12.5])('names a limit of %s MB', (mb) => {
+    const error = new WorkbenchMaterialUploadError('too large', 413, mb * 1024 * 1024);
+    expect(error.userMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe(
+      `文件过大，请选择不超过 ${mb}MB 的文件。`,
     );
-    const error = await uploadWorkbenchMaterial(new File(['x'], material.name)).catch((err) => err);
-    expect(error.userMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
-      'File too large. Compress or split the file and try again.',
+    expect(error.briefMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
+      `Over the ${mb} MB limit`,
+    );
+    expect(error.briefMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe(
+      `超过 ${mb}MB 上限`,
     );
   });
 
@@ -327,27 +114,19 @@ describe('workbench material client', () => {
     ['ar-SA', 'الملف كبير جدًا. اختر ملفًا لا يتجاوز حجمه 95.3 ميجابايت.'],
   ] as const)('rounds a non-MiB limit down for %s', (locale, expected) => {
     const error = new WorkbenchMaterialUploadError(
-      'upload exceeds 100000000 bytes [requestId=upload-trace-123]',
+      'upload exceeds 100000000 bytes',
       413,
-      'upload-trace-123',
       100_000_000,
     );
     expect(error.maxBytes).toBe(100_000_000);
-    expect(error.message).toContain('upload-trace-123');
     expect(error.userMessage(createWorkbenchTranslator(locale), locale)).toBe(expected);
     expect(error.userMessage(createWorkbenchTranslator(locale), locale)).not.toContain('95.4');
-    expect(error.userMessage(createWorkbenchTranslator(locale), locale)).not.toContain('requestId');
   });
 
   it.each([1, 104_857])(
     'uses the generic message for a positive limit below 0.1 MiB (%s bytes)',
     (maxBytes) => {
-      const error = new WorkbenchMaterialUploadError(
-        'upload exceeds 1 bytes',
-        413,
-        undefined,
-        maxBytes,
-      );
+      const error = new WorkbenchMaterialUploadError('upload exceeds 1 bytes', 413, maxBytes);
       expect(error.maxBytes).toBe(maxBytes);
       expect(error.userMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
         'File too large. Compress or split the file and try again.',
@@ -364,12 +143,7 @@ describe('workbench material client', () => {
   ] as const)(
     'shows 0.1 for the first integer-byte limit above 0.1 MiB in %s',
     (locale, expected) => {
-      const error = new WorkbenchMaterialUploadError(
-        'upload exceeds 104858 bytes',
-        413,
-        undefined,
-        104_858,
-      );
+      const error = new WorkbenchMaterialUploadError('upload exceeds 104858 bytes', 413, 104_858);
       expect(error.userMessage(createWorkbenchTranslator(locale), locale)).toBe(expected);
     },
   );
@@ -377,7 +151,7 @@ describe('workbench material client', () => {
   it.each([Number.NaN, Number.POSITIVE_INFINITY])(
     'uses the generic message for non-finite limit %s without dropping it from the error',
     (maxBytes) => {
-      const error = new WorkbenchMaterialUploadError('upload too large', 413, undefined, maxBytes);
+      const error = new WorkbenchMaterialUploadError('upload too large', 413, maxBytes);
       expect(error.maxBytes).toBe(maxBytes);
       expect(error.userMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
         'File too large. Compress or split the file and try again.',
@@ -405,7 +179,6 @@ describe('workbench material client', () => {
     const error = new WorkbenchMaterialUploadError(
       'upload exceeds 100000000 bytes',
       413,
-      undefined,
       100_000_000,
     );
     expect(error.userMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
@@ -422,7 +195,6 @@ describe('workbench material client', () => {
     const error = new WorkbenchMaterialUploadError(
       'upload exceeds 100000000 bytes',
       413,
-      undefined,
       100_000_000,
     );
     expect(error.userMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
@@ -434,7 +206,6 @@ describe('workbench material client', () => {
     const error = new WorkbenchMaterialUploadError(
       'upload exceeds 1073741824 bytes',
       413,
-      undefined,
       1024 * 1024 * 1024,
     );
     expect(error.userMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
@@ -458,15 +229,13 @@ describe('workbench material client', () => {
     });
     const expected = 'Die Datei ist zu groß. Wähle eine Datei mit höchstens 95,3 MB aus.';
     const error = new WorkbenchMaterialUploadError(
-      'upload exceeds 100000000 bytes [requestId=upload-trace-123]',
+      'upload exceeds 100000000 bytes',
       413,
-      'upload-trace-123',
       100_000_000,
     );
     const i18nextTranslator: WorkbenchTranslator = (key, options) => instance.t(key, options);
     expect(error.userMessage(createWorkbenchTranslator('de-DE'), 'de-DE')).toBe(expected);
     expect(error.userMessage(i18nextTranslator, 'de-DE')).toBe(expected);
-    expect(error.message).toContain('[requestId=upload-trace-123]');
   });
 
   it.each([400, 500])('preserves status %s messages unchanged', (status) => {

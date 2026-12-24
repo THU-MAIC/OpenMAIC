@@ -1,16 +1,14 @@
 /**
- * What an owner does to its workbench conversations, one function per command
- * and one transaction per call. Callers check their input's shape and turn the
- * errors into their own responses.
+ * What an owner does to its workbench conversations. `./keyed-commands.ts` puts
+ * the parts below together, one transaction per command.
  *
  * A command is in two halves. What needs no transaction, or must not hold one
  * (the check that the owner's models may be used, the lookup of a skill, what
  * the host says), comes first: {@link authorizeTurn}, {@link prepareSession},
- * {@link withTurnAdmitted}. The `…In` half then
- * makes the whole change in an open owner transaction, so a caller with more to
- * commit, such as the record of a command's key, runs it in its own
- * ({@link withSessionTransaction}). What must follow only a durable change is
- * registered with `afterCommit` there.
+ * {@link withTurnAdmitted}. The `…In` half then makes the whole change in an
+ * open owner transaction ({@link withSessionTransaction}), beside the record of
+ * the command's key. What must follow only a durable change is registered with
+ * `afterCommit` there.
  *
  * Refusals: {@link SessionNotFoundError}, also for another owner's conversation
  * and a project-learning one, which shares the tables but is not a workbench
@@ -202,48 +200,19 @@ export interface SessionMessage {
   elementRefs?: readonly ElementRef[];
   courseRefs?: readonly CourseRef[];
   locale?: Locale;
-  /** How the text answers a question, for the record; a closed question does not refuse it. */
-  questionAnswer?: AgentSessionQuestionAnswer;
 }
 
 export interface NewSession {
-  /** The words it is started with, shown until it has a title. Blank when the opening has none. */
-  prompt: string;
-  /** A course to work on. It must exist already when `existingCourse` is set. */
-  stageId?: string;
-  existingCourse?: boolean;
-  /** The id or name of a skill; without one, a `/handle` in the prompt names it. */
+  /** The first message; its words stand for a title until there is one. */
+  opening: SessionMessage;
+  /** An existing course to work on. */
+  courseId?: string;
+  /** The id or name of a skill; without one, a `/handle` in the message names it. */
   skill?: string;
-  origin?: string;
-  locale?: Locale;
-  /**
-   * The first message, when it is more than the prompt. A conversation on an
-   * existing course waits for its first message if it is given none.
-   */
-  opening?: Omit<SessionMessage, 'questionAnswer'>;
 }
 
 /** A {@link NewSession} whose skill was looked up. */
 export type PreparedSession = Omit<NewSession, 'skill'> & { skillId?: string };
-
-export async function createSession(
-  principal: OwnerPrincipal,
-  input: NewSession,
-  headers = new Headers(),
-): Promise<AgentSessionMeta> {
-  await authorizeTurn(principal);
-  const session = await prepareSession(principal, input);
-  const { stageId: courseId, existingCourse, opening } = session;
-  const create = (admission?: () => TurnAdmission | undefined) =>
-    withSessionTransaction(principal, (tx) => createSessionIn(tx, session, admission?.()));
-  // One that waits for its first message gives the agent nothing to do yet.
-  if (existingCourse && !opening) return create();
-  return withTurnAdmitted(
-    principal,
-    { action: 'create', ...(existingCourse ? { courseId } : {}), headers },
-    create,
-  );
-}
 
 /**
  * Look up the skill. One that is asked for by name is refused here when it is
@@ -262,7 +231,7 @@ export async function prepareSession(
   { skill, ...session }: NewSession,
 ): Promise<PreparedSession> {
   if (!skill) {
-    const skillId = await inferSkillIdFromPrompt(session.prompt, ownerId);
+    const skillId = await inferSkillIdFromPrompt(session.opening.text, ownerId);
     return { ...session, ...(skillId ? { skillId } : {}) };
   }
   const found = await findSkill(skill, ownerId);
@@ -278,37 +247,20 @@ export async function prepareSession(
 /** Create the conversation with its first message. No runner sees one without the other. */
 export async function createSessionIn(
   tx: OwnerTransaction,
-  { opening, existingCourse = false, ...session }: PreparedSession,
+  { opening, courseId, skillId }: PreparedSession,
   admission?: TurnAdmission,
 ): Promise<AgentSessionMeta> {
-  const { ownerId } = tx.actor;
   const meta = await agentSessionStoreIn(tx.db).createSession({
-    ...session,
-    ownerId,
-    existingCourse,
+    ownerId: tx.actor.ownerId,
+    prompt: opening.text,
+    existingCourse: courseId !== undefined,
     titleState: 'pending',
-    ...(existingCourse && !opening ? { status: 'succeeded' as const } : {}),
+    ...(courseId === undefined ? {} : { stageId: courseId }),
+    ...(skillId ? { skillId } : {}),
+    ...(opening.locale ? { locale: opening.locale } : {}),
   });
-  if (opening) {
-    await postIn(tx, meta.id, opening, admission);
-  } else if (!existingCourse) {
-    if (admission) await putSessionTurnAttributes(tx.db, meta.id, 0, admission.attributes);
-    titleAfterCommit(tx, meta.id);
-  }
+  await postIn(tx, meta.id, opening, admission);
   return meta;
-}
-
-export async function sendMessage(
-  principal: OwnerPrincipal,
-  sessionId: string,
-  message: SessionMessage,
-  headers = new Headers(),
-): Promise<PostAgentUserMessageResult> {
-  await authorizeTurn(principal);
-  const action = message.questionAnswer ? 'answer' : 'send';
-  return withTurnAdmitted(principal, { action, sessionId, headers }, (admission) =>
-    withSessionTransaction(principal, (tx) => sendMessageIn(tx, sessionId, message, admission)),
-  );
 }
 
 export async function sendMessageIn(
@@ -337,18 +289,6 @@ export interface QuestionReply {
  * question the first is accepted; `AgentSessionQuestionClosedError` refuses the
  * others, and an answer to a question a message has closed.
  */
-export async function answerQuestion(
-  principal: OwnerPrincipal,
-  sessionId: string,
-  reply: QuestionReply,
-  headers = new Headers(),
-): Promise<PostAgentUserMessageResult> {
-  await authorizeTurn(principal);
-  return withTurnAdmitted(principal, { action: 'answer', sessionId, headers }, (admission) =>
-    withSessionTransaction(principal, (tx) => answerQuestionIn(tx, sessionId, reply, admission)),
-  );
-}
-
 export async function answerQuestionIn(
   tx: OwnerTransaction,
   sessionId: string,
@@ -417,41 +357,23 @@ function replyTo(
 }
 
 /** Ask the run to stop; asking again changes nothing. The runner ends it. */
-export function cancelSession(principal: OwnerPrincipal, sessionId: string): Promise<void> {
-  return withSessionTransaction(principal, (tx) => cancelSessionIn(tx, sessionId));
-}
-
 export async function cancelSessionIn(tx: OwnerTransaction, sessionId: string): Promise<void> {
   const { status } = await lockSessionIn(tx, sessionId);
   if (status !== 'queued' && status !== 'running') throw new SessionNotActiveError(status);
   await agentSessionStoreIn(tx.db).requestCancel(sessionId);
 }
 
-/** Give the conversation a title of the owner's, or none; answers the title it has now. */
-export function renameSession(
-  principal: OwnerPrincipal,
-  sessionId: string,
-  title: string | null,
-): Promise<string | null> {
-  return withSessionTransaction(principal, (tx) => renameSessionIn(tx, sessionId, title));
-}
-
+/** Give the conversation a title of the owner's, or none. */
 export async function renameSessionIn(
   tx: OwnerTransaction,
   sessionId: string,
   title: string | null,
-): Promise<string | null> {
+): Promise<void> {
   await lockSessionIn(tx, sessionId);
-  const store = agentSessionStoreIn(tx.db);
-  const meta = await store.setManualSessionTitle(sessionId, tx.actor.ownerId, title);
-  return meta?.title ?? null;
+  await agentSessionStoreIn(tx.db).setManualSessionTitle(sessionId, tx.actor.ownerId, title);
 }
 
 /** Take the conversation out of every list. A run still going ends at its next heartbeat. */
-export function deleteSession(principal: OwnerPrincipal, sessionId: string): Promise<void> {
-  return withSessionTransaction(principal, (tx) => deleteSessionIn(tx, sessionId));
-}
-
 export async function deleteSessionIn(tx: OwnerTransaction, sessionId: string): Promise<void> {
   await lockSessionIn(tx, sessionId);
   await agentSessionStoreIn(tx.db).softDeleteSession(sessionId, tx.actor.ownerId);
@@ -482,7 +404,14 @@ async function lockSessionIn(tx: OwnerTransaction, sessionId: string) {
 async function postIn(
   tx: OwnerTransaction,
   sessionId: string,
-  { text, materialIds = [], elementRefs, courseRefs, locale, questionAnswer }: SessionMessage,
+  {
+    text,
+    materialIds = [],
+    elementRefs,
+    courseRefs,
+    locale,
+    questionAnswer,
+  }: SessionMessage & { questionAnswer?: AgentSessionQuestionAnswer },
   admission?: TurnAdmission,
   options: PostAgentUserMessageOptions = {},
 ): Promise<PostAgentUserMessageResult> {
@@ -506,10 +435,6 @@ async function postIn(
     if (admission.running && posted.delivery !== 'steer') throw new RunEndedMeanwhileError();
     await putSessionTurnAttributes(tx.db, sessionId, posted.seq, admission.attributes);
   }
-  if (text) titleAfterCommit(tx, sessionId);
+  if (text) tx.afterCommit(() => scheduleConversationTitle(sessionId, tx.actor.ownerId));
   return posted;
-}
-
-function titleAfterCommit(tx: OwnerTransaction, sessionId: string): void {
-  tx.afterCommit(() => scheduleConversationTitle(sessionId, tx.actor.ownerId));
 }

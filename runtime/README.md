@@ -344,9 +344,9 @@ where `OPENMAIC_AGENT_RUNTIME_ENABLED` is on; elsewhere its operations answer
 part of it: they answer `404`, like a missing one, and are never listed or named.
 
 - **The log is the conversation.** Messages, tool calls and questions are events.
-  The list and the snapshot hold only the state. Through this contract the first
-  message is always an event too; a conversation started with text alone in the
-  web app has it in the `prompt` of its `session_start`.
+  The list and the snapshot hold only the state. The first message is an event
+  too, except in a conversation older than this contract that was started with
+  text alone: it has it in the `prompt` of its `session_start`.
 - **`seq`.** All of them are positions in the log. The snapshot's is its end. A
   list entry's and a notification's is the last `session_updated` event, written
   in the transaction that changed the status, the title, the open question, a
@@ -363,8 +363,7 @@ part of it: they answer `404`, like a missing one, and are never listed or named
   client's next request answers `404`.
 - **The workbench** reads the snapshot for the state, and the log from the start
   for the transcript (`lib/workbench/session-events.ts`). When its stream drops
-  it goes on from the last event it had. `/api/agent/sessions/{id}/events` stays
-  for pages that were open during an upgrade.
+  it goes on from the last event it had.
 - **Checks before the transaction.** The models, the skill and the course are
   looked up before it, and their refusal is thrown in it, after the key: a
   repeated key answers its receipt whatever they say by then. Courses follow
@@ -382,6 +381,9 @@ Material folders are not the course folders.
   parts received with their SHA-256, so a client goes on after a lost connection,
   or after a restart of either side, with the parts that are missing. It also
   says when an upload that is never completed is given up.
+- **What was read** is told once processing is `done`: `textChars`, `pageCount` for
+  a file with pages, and `parsedLocally` when the configured service failed and the
+  built-in parser stood in for it. An older material may lack them.
 - **`seq`** is raised by the database with every change a reader sees, whoever
   makes it. A folder from before they were counted starts at 0.
 - **Content** is sent by the Runtime itself, whole and without ranges, with the

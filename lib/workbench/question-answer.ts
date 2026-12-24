@@ -12,14 +12,10 @@
  *    for a user who did not respond (`question-auto-confirm-state.ts`).
  *
  * The question is named by the seq of its `user_question` event, which is the
- * id its card already carries (`ChatNode.key` is `e<seq>`). The shape matches
- * `AgentSessionQuestionAnswer` in `@openmaic/storage`, and
- * `decodeQuestionAnswer` is the route's strict check of the wire value.
+ * id its card already carries (`ChatNode.key` is `e<seq>`).
  */
 
-export const QUESTION_ANSWER_SOURCES = ['option', 'free_text', 'auto_confirm'] as const;
-
-export type QuestionAnswerSource = (typeof QUESTION_ANSWER_SOURCES)[number];
+export type QuestionAnswerSource = 'option' | 'free_text' | 'auto_confirm';
 
 export interface QuestionAnswer {
   /** The event seq of the `user_question` event being answered. */
@@ -36,13 +32,6 @@ export interface QuestionAnswer {
  * whether the send was accepted.
  */
 export type QuestionAnswerHandler = (text: string, answer?: QuestionAnswer) => Promise<boolean>;
-
-/** An `ask_user` option id may not be longer than this on the wire. */
-export const QUESTION_ANSWER_OPTION_ID_MAX = 200;
-/** How many option ids one answer may name. */
-export const MAX_QUESTION_ANSWER_OPTIONS = 50;
-
-const QUESTION_ANSWER_FIELDS = new Set(['questionSeq', 'source', 'optionIds']);
 
 /** The event seq a question card's key names, or null for a key that is not one. */
 export function questionSeqOf(nodeKey: string): number | null {
@@ -81,59 +70,4 @@ export function composerAnswerFor(
   text: string,
 ): QuestionAnswer | undefined {
   return pending ? questionAnswerFor(pending.key, 'free_text', [], text.trim()) : undefined;
-}
-
-/**
- * Validate a wire value. `undefined` (an older client, or a message that is
- * not an answer) decodes to no provenance; anything else must be exactly the
- * shape above, or it is reported invalid (the route then drops it).
- */
-export function decodeQuestionAnswer(
-  value: unknown,
-): { ok: true; answer?: QuestionAnswer } | { ok: false; error: string } {
-  if (value === undefined) return { ok: true };
-  const invalid = (detail: string) => ({ ok: false as const, error: `questionAnswer ${detail}` });
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return invalid('must be an object');
-  }
-  const record = value as Record<string, unknown>;
-  if (Object.keys(record).some((field) => !QUESTION_ANSWER_FIELDS.has(field))) {
-    return invalid('has unknown fields');
-  }
-  const { questionSeq, source, optionIds } = record;
-  if (typeof questionSeq !== 'number' || !Number.isSafeInteger(questionSeq) || questionSeq < 1) {
-    return invalid('questionSeq must be a positive integer');
-  }
-  if (
-    typeof source !== 'string' ||
-    !(QUESTION_ANSWER_SOURCES as readonly string[]).includes(source)
-  ) {
-    return invalid('source is not supported');
-  }
-  if (
-    optionIds !== undefined &&
-    (!Array.isArray(optionIds) ||
-      optionIds.length > MAX_QUESTION_ANSWER_OPTIONS ||
-      optionIds.some(
-        (id) => typeof id !== 'string' || !id || id.length > QUESTION_ANSWER_OPTION_ID_MAX,
-      ) ||
-      new Set(optionIds).size !== optionIds.length)
-  ) {
-    return invalid('optionIds must be distinct non-empty strings');
-  }
-  const ids = (optionIds ?? []) as string[];
-  // A picked or auto-confirmed answer names what was picked; the countdown
-  // only ever sends the one recommended option.
-  if (source === 'option' && ids.length === 0) return invalid('option needs optionIds');
-  if (source === 'auto_confirm' && ids.length !== 1) {
-    return invalid('auto_confirm needs exactly one optionId');
-  }
-  return {
-    ok: true,
-    answer: {
-      questionSeq,
-      source: source as QuestionAnswerSource,
-      ...(ids.length ? { optionIds: ids } : {}),
-    },
-  };
 }

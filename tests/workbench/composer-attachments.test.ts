@@ -63,7 +63,7 @@ describe('attachment order', () => {
       'lib',
       material('lib', { mimeType: 'image/png' }),
     );
-    expect(attachmentImageSrc(entry)).toBe('/api/materials/mat_lib/original');
+    expect(attachmentImageSrc(entry)).toBe('/api/v1/materials/mat_lib/content');
   });
 });
 

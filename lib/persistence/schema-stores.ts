@@ -31,6 +31,7 @@ import { RUNTIME_COMMAND_MIGRATIONS } from './runtime-commands';
 import { SANDBOX_ENVIRONMENT_MIGRATIONS } from './sandbox-environments';
 import { PBL_PROJECT_MIGRATIONS } from './pbl-projects';
 import { PBL_MIGRATIONS } from './pbl-studies';
+import { PLAN_ACCOUNT_SIGN_IN_MIGRATIONS } from './plan-account-sign-ins';
 import { RENDER_JOB_MIGRATIONS } from './render-jobs';
 import { SESSION_MATERIAL_LINK_MIGRATIONS } from './session-material-links';
 import { SESSION_TURN_ATTRIBUTE_MIGRATIONS } from './session-turn-attributes';
@@ -51,6 +52,7 @@ export const APP_SCHEMA_STORES: readonly SchemaMigrationSet[] = [
   WORKSPACE_MODEL_CONFIG_MIGRATIONS,
   OWNER_AGENT_MIGRATIONS,
   RUNTIME_COMMAND_MIGRATIONS,
+  PLAN_ACCOUNT_SIGN_IN_MIGRATIONS,
   AGENT_SESSION_PG_MIGRATIONS,
   AGENT_SESSION_MATERIAL_PG_MIGRATIONS,
   SESSION_MATERIAL_LINK_MIGRATIONS,

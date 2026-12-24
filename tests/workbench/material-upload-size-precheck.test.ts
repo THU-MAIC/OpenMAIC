@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }));
+
 import { createWorkbenchTranslator } from '@/lib/i18n/workbench';
-import { retryMaterialUpload } from '@/lib/workbench/material-upload-scheduling';
 
 const capabilitiesUrl = '/api/generate-classroom/capabilities';
-const uploadUrl = '/api/materials?scope=library';
 const MiB = 1024 * 1024;
 
 let client: typeof import('@/lib/workbench/session-store');
@@ -12,6 +13,13 @@ let client: typeof import('@/lib/workbench/session-store');
 beforeEach(async () => {
   // A fresh module import models a new page load, so no reset hook is needed.
   vi.resetModules();
+  upload.mockReset().mockImplementation(async ({ name, size, type }: File) => ({
+    id: 'mat_test',
+    originalName: name,
+    bytes: size,
+    mimeType: type,
+    processing: 'pending',
+  }));
   client = await import('@/lib/workbench/session-store');
 });
 
@@ -26,14 +34,8 @@ function file(name = 'lecture.pdf', type = 'application/pdf', bytes = 5): File {
   return result;
 }
 
-function uploaded(): Response {
-  return Response.json({ materialId: 'mat_test' });
-}
-
 function stubPolicy(materials: unknown) {
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
-    input === capabilitiesUrl ? Response.json({ materials }) : uploaded(),
-  );
+  const fetchMock = vi.fn(async (_input: RequestInfo | URL) => Response.json({ materials }));
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
@@ -68,10 +70,7 @@ describe('workbench material upload size precheck', () => {
     const pending = client.uploadWorkbenchMaterial(file(name, type));
     if (media) {
       await expect(pending).resolves.toMatchObject({ materialId: 'mat_test' });
-      expect(fetchMock).toHaveBeenCalledWith(
-        uploadUrl,
-        expect.objectContaining({ method: 'POST' }),
-      );
+      expect(upload).toHaveBeenCalledTimes(1);
     } else {
       await expect(pending).rejects.toMatchObject({ status: 413, maxBytes: 4 });
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -83,7 +82,8 @@ describe('workbench material upload size precheck', () => {
     await expect(
       client.uploadWorkbenchMaterial(file('archive.zip', 'application/zip', 100)),
     ).resolves.toMatchObject({ materialId: 'mat_test' });
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(uploadUrl, expect.anything());
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('rejects media against maxMediaBytes even when the document cap is higher', async () => {
@@ -98,32 +98,28 @@ describe('workbench material upload size precheck', () => {
   });
 
   it.each([4, 5])('uploads a document of %s bytes at or below the cap', async (bytes) => {
-    const fetchMock = stubPolicy({ maxDocumentBytes: 5, maxMediaBytes: 10 });
+    stubPolicy({ maxDocumentBytes: 5, maxMediaBytes: 10 });
     const selected = file('lecture.pdf', 'application/pdf', bytes);
     await expect(client.uploadWorkbenchMaterial(selected)).resolves.toMatchObject({
       materialId: 'mat_test',
       bytes,
     });
-    expect(fetchMock).toHaveBeenCalledWith(
-      uploadUrl,
-      expect.objectContaining({ method: 'POST', body: selected }),
-    );
+    expect(upload).toHaveBeenCalledTimes(1);
   });
 
   it('honors deployment caps above the default instead of imposing a browser constant', async () => {
-    const fetchMock = stubPolicy({ maxDocumentBytes: 100 * MiB, maxMediaBytes: 200 * MiB });
+    stubPolicy({ maxDocumentBytes: 100 * MiB, maxMediaBytes: 200 * MiB });
     await expect(
       client.uploadWorkbenchMaterial(file('lecture.pdf', 'application/pdf', 80 * MiB)),
     ).resolves.toMatchObject({ materialId: 'mat_test' });
-    expect(fetchMock).toHaveBeenCalledWith(uploadUrl, expect.anything());
+    expect(upload).toHaveBeenCalledTimes(1);
   });
 
   it.each(['network', 'http', 'json'])(
     'uploads after a %s discovery failure and retries discovery next time',
     async (kind) => {
       let discoveries = 0;
-      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-        if (input !== capabilitiesUrl) return uploaded();
+      const fetchMock = vi.fn(async () => {
         discoveries += 1;
         if (discoveries > 1) return Response.json({ materials: { maxDocumentBytes: 4 } });
         if (kind === 'network') throw new TypeError('offline');
@@ -140,7 +136,7 @@ describe('workbench material upload size precheck', () => {
         maxBytes: 4,
       });
       expect(discoveries).toBe(2);
-      expect(fetchMock.mock.calls.filter(([input]) => input === uploadUrl)).toHaveLength(1);
+      expect(upload).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -153,11 +149,11 @@ describe('workbench material upload size precheck', () => {
     { maxDocumentBytes: -1 },
     { maxDocumentBytes: '4' },
   ])('uploads when its cap is missing or invalid: %j', async (materials) => {
-    const fetchMock = stubPolicy(materials);
+    stubPolicy(materials);
     await expect(client.uploadWorkbenchMaterial(file())).resolves.toMatchObject({
       materialId: 'mat_test',
     });
-    expect(fetchMock).toHaveBeenCalledWith(uploadUrl, expect.anything());
+    expect(upload).toHaveBeenCalledTimes(1);
   });
 
   it('shares the pending discovery and caches it for later uploads', async () => {
@@ -165,9 +161,7 @@ describe('workbench material upload size precheck', () => {
     const discovery = new Promise<Response>((answer) => {
       resolve = answer;
     });
-    const fetchMock = vi.fn((input: RequestInfo | URL) =>
-      input === capabilitiesUrl ? discovery : Promise.resolve(uploaded()),
-    );
+    const fetchMock = vi.fn((_input: RequestInfo | URL) => discovery);
     vi.stubGlobal('fetch', fetchMock);
 
     const first = client.uploadWorkbenchMaterial(file());
@@ -177,7 +171,7 @@ describe('workbench material upload size precheck', () => {
     await Promise.all([first, second]);
     await client.uploadWorkbenchMaterial(file());
     expect(fetchMock.mock.calls.filter(([input]) => input === capabilitiesUrl)).toHaveLength(1);
-    expect(fetchMock.mock.calls.filter(([input]) => input === uploadUrl)).toHaveLength(3);
+    expect(upload).toHaveBeenCalledTimes(3);
   });
 
   it('uploads without a cap when discovery is slow, and uses the late answer afterwards', async () => {
@@ -187,9 +181,7 @@ describe('workbench material upload size precheck', () => {
       const discovery = new Promise<Response>((answer) => {
         resolve = answer;
       });
-      const fetchMock = vi.fn((input: RequestInfo | URL) =>
-        input === capabilitiesUrl ? discovery : Promise.resolve(uploaded()),
-      );
+      const fetchMock = vi.fn((_input: RequestInfo | URL) => discovery);
       vi.stubGlobal('fetch', fetchMock);
 
       const first = client.uploadWorkbenchMaterial(file());
@@ -209,22 +201,9 @@ describe('workbench material upload size precheck', () => {
         maxBytes: 4,
       });
       expect(fetchMock.mock.calls.filter(([input]) => input === capabilitiesUrl)).toHaveLength(1);
-      expect(fetchMock.mock.calls.filter(([input]) => input === uploadUrl)).toHaveLength(2);
+      expect(upload).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('does not retry a precheck 413 through the composer retry wrapper', async () => {
-    const fetchMock = stubPolicy({ maxDocumentBytes: 4 });
-    const upload = vi.fn(() => client.uploadWorkbenchMaterial(file()));
-    const sleep = vi.fn(async () => undefined);
-    await expect(retryMaterialUpload(upload, sleep)).rejects.toMatchObject({
-      status: 413,
-      maxBytes: 4,
-    });
-    expect(upload).toHaveBeenCalledTimes(1);
-    expect(sleep).not.toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

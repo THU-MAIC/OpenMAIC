@@ -3,6 +3,8 @@ import { act, createElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CommandBar } from '@/components/edit/EditShell/CommandBar';
+import { TextBlock } from '@/components/workbench/chat/text-block';
+import { WorkbenchCourseNavigationProvider } from '@/lib/workbench/panel-context';
 import { Header } from '@/components/header';
 import {
   useClassroomHref,
@@ -38,6 +40,49 @@ afterEach(() => {
 });
 
 describe('standalone classroom navigation', () => {
+  it.each([
+    [undefined, '/classroom/abc'],
+    [(id: string) => `/studio/lesson/${id}?from=library`, '/studio/lesson/abc?from=library'],
+  ] as const)('keeps native link actions on the classroom route %s', (classroomHref, expected) => {
+    const openCourse = vi.fn();
+    const providerProps = {
+      navigation: {
+        activeCourseId: null,
+        courseOptions: [],
+        lookupCourse: () => null,
+        openCourse,
+      },
+      children: createElement(TextBlock, {
+        text: `[Plants](${window.location.origin}/classroom/abc)`,
+        excludeCourseCards: new Set(['abc']),
+      }),
+    };
+    const { container, unmount } = mount(
+      createElement(WorkbenchCourseNavigationProvider, providerProps),
+      { classroomHref },
+    );
+    const link = container.querySelector<HTMLAnchorElement>('a[data-variant="inline"]')!;
+    expect(link.href).toBe(window.location.origin + expected);
+    // Observe the browser default before cancelling it to keep jsdom on this page.
+    const intercepted: boolean[] = [];
+    container.addEventListener('click', (event) => {
+      intercepted.push(event.defaultPrevented);
+      event.preventDefault();
+    });
+    for (const init of [
+      { metaKey: true },
+      { ctrlKey: true },
+      { shiftKey: true },
+      { button: 1 },
+      {},
+    ]) {
+      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }));
+    }
+    expect(intercepted).toEqual([false, false, false, false, true]);
+    expect(openCourse).toHaveBeenCalledExactlyOnceWith('abc');
+    unmount();
+  });
+
   it.each([
     ['classic', createElement(Header, { currentSceneTitle: 'Leaves' })],
     ['workbench', createElement(Header, { currentSceneTitle: 'Leaves', workbenchControls: true })],

@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 
 import { apiError, type ApiErrorCode } from '@/lib/server/api-response';
-import type { SessionTurnRefusedError } from '@/lib/server/generation-run-hooks/session-turn';
 
 /**
  * Response builders for owner-scoped routes.
@@ -41,12 +40,4 @@ export function ownerApiError(
  */
 export function ownerNotFound(headers: Headers): NextResponse {
   return new NextResponse('Not found', { status: 404, headers });
-}
-
-/** A turn the host did not admit, in the envelope of `apiError`. */
-export function turnRefused(refusal: SessionTurnRefusedError, headers: Headers): NextResponse {
-  const { code: errorCode, message: error, status } = refusal;
-  const body = { success: false as const, errorCode, error };
-  const response = NextResponse.json(body, { status, headers: refusal.headers });
-  return withOwnerResponseHeaders(response, headers);
 }

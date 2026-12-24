@@ -115,7 +115,7 @@ export function runAgentSessionConcurrencyContract(
     );
 
     test.skipIf(!options.genuineConcurrency)(
-      'keeps session and owner-counter lock order free of a smoke-test deadlock',
+      'keeps a message and a cancel at the same time free of a smoke-test deadlock',
       async () => {
         const store = makeStore();
         await store.createSession(makeAgentSessionInput());
@@ -123,12 +123,12 @@ export function runAgentSessionConcurrencyContract(
           store.postUserMessage('session-1', { text: 'Concurrent message' }),
           store.requestCancel('session-1'),
         ]);
-        expect(await store.readMaxId('owner-a')).toBe(BigInt(3));
+        expect(await store.listUserMessages('session-1')).toHaveLength(1);
       },
     );
 
     test.skipIf(!options.genuineConcurrency)(
-      'keeps mergeOwner and cross-owner projections result-consistent under concurrent contention',
+      'keeps mergeOwner and cross-owner writes result-consistent under concurrent contention',
       async () => {
         const store = makeStore();
         await store.createSession(makeAgentSessionInput());
@@ -139,28 +139,15 @@ export function runAgentSessionConcurrencyContract(
           makeAgentSessionInput({ id: 'session-3', ownerId: 'owner-b', stageId: 'stage-3' }),
         );
         // This is a result-consistency probe, not a deadlock probe. Every
-        // writer in this package (mergeOwner and the projection writers) uses a
-        // single global lock order — the parent session row before its child
-        // rows, and the session row before that owner's counter — so no
-        // opposite-order path exists for this race to exercise a deadlock.
-        // Deadlock freedom follows from that invariant, which this free-running
-        // race cannot falsify. What it does verify deterministically: the
-        // session-row locks serialize each projection against the merge, so all
-        // three transactions commit, and the assertions below pin the merged
-        // result (duplicate-free stream, durable counter == highest allocated
-        // id, source counter deleted, owner rosters).
+        // writer in this package uses a single lock order (the parent session
+        // row before its child rows), so no opposite-order path exists for this
+        // race to exercise a deadlock. What it does verify: all three
+        // transactions commit, and the merged owner holds every session.
         await Promise.all([
           store.mergeOwner('owner-a', 'owner-b'),
           store.requestCancel('session-2'),
           store.postUserMessage('session-3', { text: 'Concurrent message' }),
         ]);
-        // All three committed: the merged owner stream is duplicate-free and
-        // its durable counter matches the highest allocated id.
-        const targetEvents = await store.readAfter('owner-b', BigInt(0));
-        const ids = targetEvents.map((event) => Number(event.id));
-        expect(new Set(ids).size).toBe(ids.length);
-        expect(await store.readMaxId('owner-b')).toBe(BigInt(Math.max(0, ...ids)));
-        expect(await store.readMaxId('owner-a')).toBe(BigInt(0));
         expect(await store.listSessionsByOwner('owner-a')).toEqual([]);
         expect((await store.listSessionsByOwner('owner-b')).map((session) => session.id)).toEqual([
           'session-1',

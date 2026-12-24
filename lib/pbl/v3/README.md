@@ -242,10 +242,9 @@ translated in every bundle.
   other roles are scoped to a milestone. A server-side binding selects the teaching
   prompt and tools in the existing runner. Teaching sessions do not receive course
   editing, browsing, media generation, or general shell tools.
-- Role session IDs are reserved for the learning runtime. The ordinary chat list,
-  status projection and event stream omit them, and the chat deletion server action
-  refuses them. Generic detail, title, message, cancellation and per-session event
-  endpoints return 404 for teaching IDs; only the learning API controls them. A previously deleted role is recreated on the next learning message;
+- Role session IDs are reserved for the learning runtime. The ordinary chat list
+  and the notifications omit them, and every other operation of the `sessions`
+  resource returns 404 for teaching IDs; only the learning API controls them. A previously deleted role is recreated on the next learning message;
   progress, opened steps and files remain, while that role starts a new conversation.
 - The runner owns leases, attempt fences, background execution, cancellation,
   durable messages and reconnection. There is no additional process or worker pool.

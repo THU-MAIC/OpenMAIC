@@ -11,6 +11,7 @@ import {
   resetPersistenceHooksForTests,
 } from '@/lib/server/persistence-hooks/registry';
 import { startClassroomTurn, controlClassroomTurn } from '@/lib/server/native-chat/admission';
+import { admitClassroomCommand } from '@/lib/server/native-chat/run-classroom';
 import { inspectTurn } from '@/lib/server/native-chat/turn-control';
 import {
   type Provider,
@@ -20,6 +21,19 @@ import {
 } from '@/lib/server/native-chat/turn-log';
 import type { Selection } from '@/lib/server/native-chat/turn-material';
 import { courseDocument, storeFor } from '../../persistence/_stage-meta-tenancy-scenarios';
+
+const { model, stream, searchWeb } = vi.hoisted(() => ({
+  model: vi.fn(),
+  stream: vi.fn(),
+  searchWeb: vi.fn(),
+}));
+vi.mock('@/lib/server/resolve-model', () => ({ resolveModel: model }));
+vi.mock('@/lib/ai/llm', () => ({ streamLLM: stream }));
+vi.mock('@/lib/server/web-search-config', () => ({
+  resolveClassroomWebSearchConfig: async () => ({ providerId: 'test', apiKey: 'test-key' }),
+}));
+vi.mock('@/lib/server/web-fetch-config', () => ({ resolveWebFetchCapability: async () => null }));
+vi.mock('@/lib/web-search', () => ({ searchWeb }));
 
 const url = process.env.PG_CONTRACT_URL;
 const schema = 'admission_' + randomUUID().replaceAll('-', '');
@@ -375,4 +389,167 @@ describe.skipIf(!url)('Native classroom admission', () => {
       expect((await controlClassroomTurn(provider, principal, a.id, b)).duplicate).toBe(true);
     },
   );
+  describe('host execution', () => {
+    const host = (shutdown = new AbortController().signal) => ({
+      shutdown,
+      workspaceId: 'classroom',
+      timeoutMs: 15000,
+    });
+    const launch = (input = command(), h = host(), p = provider) =>
+      admitClassroomCommand(p, principal, { start: input }, h);
+    const runFor = (id: string, control: Parameters<typeof controlClassroomTurn>[3]) =>
+      admitClassroomCommand(provider, principal, { instanceId: id, control }, host());
+    beforeEach(() => {
+      model.mockReset().mockResolvedValue({
+        model: { provider: 'test.provider', modelId: 'offline' },
+        providerId: 'test',
+        apiKey: 'offline',
+      });
+      stream.mockReset();
+    });
+
+    it('runs only the winner once, using server tools and a shared receipt', async () => {
+      const input = command();
+      let directors = 0,
+        children = 0;
+      stream.mockImplementation((_params, source) => {
+        const director = source === 'pi-chat-director';
+        const delegate = director && ++directors === 1;
+        const search = !director && ++children === 1;
+        return {
+          fullStream: (async function* () {
+            if (director || search)
+              yield {
+                type: 'tool-call',
+                toolCallId: randomUUID(),
+                toolName: search ? 'web_search' : delegate ? 'call_agent' : 'cue_user',
+                input: search
+                  ? { query: 'classroom query' }
+                  : delegate
+                    ? { agentId: 'default-1', instruction: 'Explain' }
+                    : {},
+              };
+            else yield { type: 'text-delta', text: 'The explanation' };
+            yield {
+              type: 'finish',
+              finishReason: director || search ? 'tool-calls' : 'stop',
+              totalUsage: { inputTokens: 0, outputTokens: 0 },
+            };
+          })(),
+          usage: new Promise(() => {}),
+        };
+      });
+      searchWeb.mockResolvedValue({
+        sources: [
+          {
+            url: 'https://example.org/a',
+            title: 'unplayed title',
+            content: 'private excerpt',
+            score: 1,
+          },
+        ],
+      });
+      const { receipt, run } = await launch(input);
+      expect(receipt).toEqual({ id: expect.any(String), seq: 1, duplicate: false });
+      expect(stream).not.toHaveBeenCalled();
+      expect(model).toHaveBeenCalledWith({
+        workspaceId: 'classroom',
+        stage: 'chat-adapter',
+        requireToolCalling: true,
+      });
+      const pending = run!();
+      expect(run!()).toBe(pending);
+      await pending;
+      expect(searchWeb).toHaveBeenCalledTimes(1);
+      expect(await tail()).toMatchObject({ state: { status: 'generated' } });
+      const rows = await db.query(
+        'SELECT r.data FROM runtime_records r JOIN runtime_sessions s ON s.id=r.session_id WHERE s.stage_id=$1',
+        [stageId],
+      );
+      expect(JSON.stringify(rows.rows)).toContain('The explanation');
+      expect(JSON.stringify(rows.rows)).not.toMatch(
+        /private excerpt|unplayed title|classroom query|test-key/,
+      );
+      expect(await launch(input)).toEqual({ receipt: { ...receipt, duplicate: true } });
+      expect(model).toHaveBeenCalledTimes(1);
+      expect(directors).toBe(2);
+      expect(children).toBe(2);
+    });
+
+    it('refuses missing configuration before replacing A and accepts the repaired retry once', async () => {
+      const { a, scope } = await start();
+      const before = await inspectTurn(provider, scope);
+      const b = replace();
+      model.mockRejectedValueOnce(Error('slot unavailable'));
+      await expect(runFor(a.id, b)).rejects.toThrow('slot unavailable');
+      expect(await inspectTurn(provider, scope)).toEqual(before);
+      expect((await a.append(text(), new AbortController().signal)).status).toBe('committed');
+      expect((await runFor(a.id, b)).run).toBeDefined();
+      expect((await runFor(a.id, b)).run).toBeUndefined();
+      expect(model).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['stop', 'replace', 'resume'] as const)(
+      'a late failure cannot interrupt a %s',
+      async (action) => {
+        const { receipt, run } = await launch();
+        const scope = { stageId, instanceId: receipt.id, learnerKey: principal.ownerId };
+        const base = { controllerId: 'page', turnSeq: 0, controlSeq: 0, commandId: randomUUID() };
+        if (action === 'stop')
+          expect(
+            (await runFor(receipt.id, { ...base, type: 'stop', position: null })).run,
+          ).toBeUndefined();
+        if (action === 'replace') await runFor(receipt.id, replace());
+        if (action === 'resume') {
+          await provider.withTransaction(async (tx) => interrupt(tx, await lockedTurn(tx, scope)));
+          await runFor(receipt.id, {
+            ...base,
+            type: 'continue',
+            controlSeq: (await inspectTurn(provider, scope)).controlSeq,
+          });
+        }
+        const current = await inspectTurn(provider, scope);
+        await expect(run!()).rejects.toThrow(Unavailable);
+        expect(await inspectTurn(provider, scope)).toEqual(current);
+        expect(stream).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['model', 'access', 'shutdown', 'expiry'] as const)(
+      'interrupts its own execution on %s',
+      async (reason) => {
+        const controller = new AbortController();
+        const { run } = await launch(command(), host(controller.signal));
+        if (reason === 'access') list = async () => [];
+        if (reason === 'shutdown') controller.abort(Error('host shutdown'));
+        if (reason === 'expiry')
+          await db.query(
+            `UPDATE runtime_records r SET data=jsonb_set(r.data,'{payload,state,activeAt}','0')
+        FROM runtime_sessions s WHERE s.id=r.session_id AND s.stage_id=$1`,
+            [stageId],
+          );
+        stream.mockImplementation(() => {
+          throw Error('model unavailable');
+        });
+        await expect(run!()).rejects.toThrow();
+        expect(await tail()).toMatchObject({
+          type: 'interrupted',
+          state: { status: 'interrupted' },
+        });
+        if (reason === 'model') expect(stream).toHaveBeenCalled();
+        else expect(stream).not.toHaveBeenCalled();
+      },
+    );
+
+    it('retains the shutdown reason if marking interruption fails', async () => {
+      const controller = new AbortController();
+      const p = { ...provider };
+      const { run } = await launch(command(), host(controller.signal), p);
+      const cause = Error('host stopped');
+      controller.abort(cause);
+      p.withTransaction = vi.fn().mockRejectedValue(Error('storage offline'));
+      await expect(run!()).rejects.toBe(cause);
+      expect(p.withTransaction).toHaveBeenCalledOnce();
+    });
+  });
 });

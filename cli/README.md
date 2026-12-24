@@ -39,7 +39,9 @@ openmaic runs confirm <id>                         # the outline waits for you
   show up as they happen.
 - `runs list` shows the generations that are in progress, waiting for their
   outline, or paused. Any other is still shown by its id: `runs show <id>`.
-- The requirement is text. Local files are never sent.
+- `--file <path>` uploads a file to the library and teaches from it;
+  `--material <id>` teaches from one that is there. Both may be repeated. The
+  generation waits until they are processed. No other local file is sent.
 
 ### Conversations
 
@@ -73,7 +75,32 @@ openmaic sessions delete <id> --yes
   `send --course <id>` says that the message is about that course.
 - A deleted conversation cannot be opened again. Its courses stay. Without
   `--yes`, `sessions delete` prints its title and exits with 2.
-- A message is text. Local files are never sent.
+- `new` and `send` take `--file <path>` and `--material <id>` as `generate` does,
+  to attach files to the message.
+
+### Materials
+
+The files of the library: documents, images, audio and video to teach from.
+
+```bash
+openmaic materials upload "lesson 1.pdf"       # prints its id
+openmaic materials list                        # the newest first
+openmaic materials show <id>                   # whether it is processed, or why not
+openmaic materials download <id> copy.pdf      # never over an existing file
+openmaic materials rename <id> "Tides"
+openmaic materials retry <id>                  # after a failure or a stop
+openmaic materials stop <id>
+openmaic materials delete <id> --yes
+```
+
+- An upload goes on by itself when the runtime restarts. One that was interrupted
+  by Ctrl-C or an error is not taken up again: upload the file anew. What was
+  sent is not in `materials list`; it is removed after a day at the latest, or
+  with the `materials delete` command that the interrupted one prints.
+- A material is processed in the runtime after its upload; nothing waits for
+  that but the generation or the agent that uses it.
+- Deleting a material leaves the courses made from it. The agent cannot read it
+  any more.
 
 ### Courses and folders
 
@@ -132,6 +159,10 @@ else:
 | `sessions list` | One `SessionList` with all conversations, without `nextCursor` |
 | `sessions show` | The `SessionSnapshot` |
 | `sessions follow`, and `--follow` after the receipt | Each `SessionEvent` but `message_update`, whose text `message_end` has, then `{ "type": "snapshot", "snapshot": … }` with the state it ended in |
+| `materials upload`, `rename`, `retry`, `stop`, `delete` | The `CommandReceipt` |
+| `materials list` | One `MaterialList` with all materials, without `nextCursor` |
+| `materials show` | The `MaterialSnapshot` |
+| `materials download` | `{ id, file, bytes }` |
 | `courses list` | One `CourseList` with all courses, without `nextCursor` |
 | `courses show`, `folders list` | The `CourseSnapshot`, the `FolderList` |
 | The other `courses` and `folders` commands | The `CommandReceipt` |
@@ -147,7 +178,7 @@ as the runtime answered it.
 | --- | --- |
 | 0 | Done. Following: the course was completed, or the agent is done |
 | 1 | Unexpected error, or `serve` could not start the runtime |
-| 2 | Wrong usage, or `courses delete` or `sessions delete` without `--yes` |
+| 2 | Wrong usage, a local file that cannot be read or written, or `courses delete`, `materials delete` or `sessions delete` without `--yes` |
 | 3 | No usable runtime: none is running, it did not come back, it refused the token, the connection file is unsafe or unreadable, or its contract does not fit this CLI |
 | 4 | The runtime refused the request, for example an unknown id, an outline that changed or a folder name that is taken |
 | 5 | The generation followed paused on a failure, or ended without finishing its course. The agent followed failed or was stopped, or the conversation was deleted |

@@ -16,6 +16,7 @@ import { parseEnv } from 'node:util';
 import type { ConnectionFile } from '../runtime/contract/generated/sdk';
 
 import { CliError, EXIT } from './errors';
+import { checkAccess } from './windows';
 
 /** The checkout this CLI is part of, and the directory its runtime runs in. */
 export const CHECKOUT = fileURLToPath(new URL('..', import.meta.url));
@@ -57,12 +58,13 @@ export function connectionFilePath(env: Env, checkout = CHECKOUT): string {
   return path.resolve(checkout, configured?.trim() || 'data/runtime/connection.json');
 }
 
+let checked: string | undefined;
+
 export function readConnectionFile(file: string): RuntimeTarget {
   let text: string;
   try {
     const fd = openSync(file, 'r');
     try {
-      // Windows has no such mode bits.
       if (process.platform !== 'win32' && fstatSync(fd).mode & 0o077) {
         throw new CliError(
           EXIT.connection,
@@ -71,6 +73,18 @@ export function readConnectionFile(file: string): RuntimeTarget {
         );
       }
       text = readFileSync(fd, 'utf8');
+      // Windows has an access list instead. Reading it starts a program, so do it once per token.
+      if (process.platform === 'win32' && text !== checked) {
+        try {
+          checkAccess(file);
+        } catch (error) {
+          throw new CliError(
+            EXIT.connection,
+            `${file} holds a secret token.\n${(error as Error).message}`,
+          );
+        }
+        checked = text;
+      }
     } finally {
       closeSync(fd);
     }

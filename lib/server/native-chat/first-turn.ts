@@ -32,9 +32,11 @@ export async function acceptFirstTurn(
   const { stageId, learnerKey, commandId, question } = input;
   const command = { stageId, learnerKey, commandId, question };
   const controllerId = input.controllerId ?? commandId;
+  // A course discussion opens without a learner message. Never invent one.
+  const discussion = admission?.selection?.discussionActionId !== undefined;
   if (
     ![commandId, controllerId].every((id) => /^[A-Za-z0-9_.:-]{1,128}$/.test(id)) ||
-    !question.trim() ||
+    (discussion ? question !== '' : !question.trim()) ||
     !Number.isSafeInteger(leaseMs) ||
     leaseMs < 1 ||
     leaseMs > 2147483647

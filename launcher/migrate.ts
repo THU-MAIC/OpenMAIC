@@ -9,6 +9,7 @@ import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { APP_SCHEMA_STORES } from '@/lib/persistence/schema-stores';
+import { platform } from './postgres/platform';
 
 class Refusal extends Error {
   name = 'LocalMigrationRefusal';
@@ -56,7 +57,7 @@ async function verify(db: Queryable, complete: boolean) {
 // Only called with the application URL returned by openInstance.
 export async function migrateLocal(databaseUrl: string) {
   const target = new URL(databaseUrl);
-  if (!target.searchParams.get('host')?.startsWith('/') || target.pathname !== '/openmaic')
+  if (!platform.isManaged(target) || target.pathname !== '/openmaic')
     throw new Refusal('Expected a managed PostgreSQL socket.');
   const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 20_000 });
   let stage = 'preflight';
