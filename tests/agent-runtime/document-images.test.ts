@@ -204,6 +204,39 @@ describe('ownerDocumentOutcome', () => {
     );
   });
 
+  it('reads no text from a picture answered with only a reference to itself', async () => {
+    const png = await sharp({
+      create: { width: 4, height: 2, channels: 3, background: { r: 0, g: 128, b: 255 } },
+    })
+      .png()
+      .toBuffer();
+    const read = (mimeType: string, text: string, images: Record<string, string> = {}) => {
+      const answered = parsedPdfToDocumentArtifact(
+        extractMinerUResult({ md_content: text, images }),
+        { buffer: Buffer.alloc(0), mimeType, config: { providerId: 'mineru' } },
+      );
+      return ownerDocumentOutcome(answered, provider);
+    };
+    const reference = '![](images/a.png)';
+    const images = { 'a.png': `data:image/png;base64,${png.toString('base64')}` };
+
+    const photo = await read('image/jpeg', `\n${reference}\n\n${reference} \n`, images);
+    expect(photo).toMatchObject({ text: '', imageRefs: [], stats: { chars: 0, imageCount: 1 } });
+    // A picture the service names but does not send leaves no `[image]` behind either.
+    expect((await read('image/jpeg', reference)).text).toBe('');
+
+    // Text beside the reference, a caption in it, and any document stay as they were.
+    expect((await read('image/png', `Fig. 1\n\n${reference}`, images)).text).toBe(
+      'Fig. 1\n\n![](openmaic-derivative:img-1)',
+    );
+    expect((await read('image/png', '![Fig. 1](images/a.png)', images)).text).toBe(
+      '![Fig. 1](openmaic-derivative:img-1)',
+    );
+    expect((await read('application/pdf', reference, images)).text).toBe(
+      '![](openmaic-derivative:img-1)',
+    );
+  });
+
   describe('images a MinerU gateway answers as URLs', () => {
     afterEach(() => {
       vi.restoreAllMocks();

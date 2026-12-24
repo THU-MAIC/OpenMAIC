@@ -305,7 +305,7 @@ export async function ownerDocumentOutcome(
     ...(notDownloaded > 0 ? [`${notDownloaded} document image(s) could not be downloaded`] : []),
   ];
   let rewritten = { text: base.text, refs: [] as ImageReference[] };
-  if (provider.id !== 'plain-text') {
+  if (base.text && provider.id !== 'plain-text') {
     try {
       rewritten = await runDocumentImageWorker({
         kind: 'rewrite',
