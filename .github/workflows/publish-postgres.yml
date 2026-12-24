@@ -1,6 +1,6 @@
 name: Publish PostgreSQL packages
 
-# Builds, tests and rehearses the four @openmaic/pg16-* packages. Publishing needs all of:
+# Builds, tests and rehearses the @openmaic/pg16-* packages. Publishing needs all of:
 #   - a manual run on `main` with `dry_run` unchecked. Merges, tags and pull requests never publish.
 #   - a reviewer's approval in the `release-postgres` environment. It must already exist with
 #     required reviewers and allow only `main`. GitHub creates a missing environment with no

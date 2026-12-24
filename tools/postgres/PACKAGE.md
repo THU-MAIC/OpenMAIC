@@ -3,7 +3,8 @@
 A minimal native build of [PostgreSQL](https://www.postgresql.org/) 16.16 for
 [OpenMAIC](https://github.com/THU-MAIC/OpenMAIC) databases on one computer. It contains
 `postgres`, `initdb` and `pg_ctl`, without TLS, ICU or client tools. It is not a general
-PostgreSQL distribution. Do not expose this server to a network.
+PostgreSQL distribution. Do not expose this server to a network. The programs are not signed
+with a certificate.
 
 It is built from the unmodified official source. A complete PostgreSQL 16 server on the same
 platform can open its data directories. One module we do not use is left out, so direct

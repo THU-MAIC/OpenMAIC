@@ -15,13 +15,15 @@ import { delimiter, join } from 'node:path';
 import { load } from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { checkPublished, inspect, plan, release } from '../../tools/postgres/release.mjs';
-import { manifest } from '../../tools/postgres/targets.mjs';
+import { PLATFORMS, VERSION, manifest } from '../../tools/postgres/targets.mjs';
 
 interface Job {
   if?: string;
   needs?: string | string[];
   environment?: string;
   permissions?: Record<string, string>;
+  outputs?: Record<string, string>;
+  strategy?: { matrix: { include: { platform: string }[] } };
   steps?: { uses?: string; run?: string }[];
 }
 interface Workflow {
@@ -106,6 +108,12 @@ jq -r "$4" "${bin}/$file"
     }
   });
 
+  it('builds every package of the release', () => {
+    const { build } = (load(source('postgres-artifacts')) as Workflow).jobs;
+    expect(build.strategy?.matrix.include.map(({ platform }) => platform)).toEqual(PLATFORMS);
+    expect(Object.keys(build.outputs ?? {})).toEqual(PLATFORMS);
+  });
+
   it('pins every action to a commit', () => {
     for (const name of ['publish-postgres', 'postgres-artifacts', 'postgres-windows']) {
       for (const [, action] of source(name).matchAll(/uses: (\S+)/g)) {
@@ -155,7 +163,7 @@ describe.skipIf(process.platform === 'win32')('release archives', () => {
     const [archive, , digest] = pack();
     expect(inspect(archive, platform, digest)).toMatchObject({
       sha256: digest,
-      version: '16.16.0',
+      version: VERSION,
     });
     expect(() => inspect(archive, platform, sha('other'))).toThrow('archive digest');
     expect(() => inspect(archive, 'linux-arm64', digest)).toThrow();

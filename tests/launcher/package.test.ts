@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { bundledBin } from '@/launcher/postgres/package';
 import packageJson from '@/package.json';
-import { PLATFORMS, VERSION, packageName } from '@/tools/postgres/targets.mjs';
+import { PLATFORMS, packageName } from '@/tools/postgres/targets.mjs';
 import { onWindows } from './system';
 
 let project: string;
@@ -44,9 +44,18 @@ const refusal = (system = here) => {
   throw new Error('Accepted');
 };
 
+// The last release on npm. The next one, VERSION, adds win32-x64. The change that installs it
+// uses VERSION and PLATFORMS here again.
+const published = {
+  version: '16.16.0',
+  platforms: PLATFORMS.filter((platform) => platform !== 'win32-x64'),
+};
+
 it('locks one exact version of every published build', () => {
   expect(packageJson.optionalDependencies).toEqual(
-    Object.fromEntries(PLATFORMS.map((platform) => [packageName(platform), VERSION])),
+    Object.fromEntries(
+      published.platforms.map((platform) => [packageName(platform), published.version]),
+    ),
   );
 });
 

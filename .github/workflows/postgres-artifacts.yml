@@ -16,11 +16,15 @@ jobs:
     name: PostgreSQL 16 (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
     outputs:
       darwin-arm64: ${{ steps.record.outputs.darwin-arm64 }}
       darwin-x64: ${{ steps.record.outputs.darwin-x64 }}
       linux-arm64: ${{ steps.record.outputs.linux-arm64 }}
       linux-x64: ${{ steps.record.outputs.linux-x64 }}
+      win32-x64: ${{ steps.record.outputs.win32-x64 }}
     strategy:
       fail-fast: false
       matrix:
@@ -29,6 +33,7 @@ jobs:
           - { platform: darwin-x64, runner: macos-15-intel }
           - { platform: linux-arm64, runner: ubuntu-24.04-arm }
           - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: win32-x64, runner: windows-2022 }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -57,7 +62,7 @@ jobs:
           TARGET: ${{ matrix.platform }}
         run: |
           cd "$RUNNER_TEMP/pg-build"
-          digest=$(shasum -a 256 postgres.tgz | cut -d ' ' -f 1)
+          digest=$(openssl dgst -sha256 -r postgres.tgz | cut -d ' ' -f 1)
           echo "$TARGET=$digest" >> "$GITHUB_OUTPUT"
           {
             echo "Archive bytes: $(wc -c < postgres.tgz)"
@@ -77,4 +82,6 @@ jobs:
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
       - run: pnpm install --frozen-lockfile
       - name: Verify the installed archive and run database contracts
+        env:
+          PG_TEST_ACCOUNT: '1' # the runner is discarded, so the Windows checks may create an account
         run: bash tools/postgres/verify.sh "$RUNNER_TEMP/pg-build"
