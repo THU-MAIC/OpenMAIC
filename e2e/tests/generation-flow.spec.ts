@@ -325,8 +325,8 @@ test.describe('Generation runs', () => {
     await startFromHome(page);
     const retry = page.getByTestId('generation-retry');
     await expect(retry).toBeVisible({ timeout: 15_000 });
-    // The classic sentence for a provider that is unavailable.
-    await expect(page.getByText(/temporarily unavailable|暂时不可用/i)).toBeVisible();
+    // The sentence of `UPSTREAM_ERROR`.
+    await expect(page.getByText(/model service had a problem|模型服务出错了/i)).toBeVisible();
     await retry.click();
     await new GenerationPreviewPage(page).waitForRedirectToClassroom();
     expect(run.retries).toHaveLength(1);
