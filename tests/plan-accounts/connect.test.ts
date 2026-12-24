@@ -388,6 +388,25 @@ describe('connecting a token plan with an account', () => {
     expect(await savedKey()).toBeUndefined();
   });
 
+  it('keeps a credential that was saved when a later step fails', async () => {
+    const { start } = await connect();
+    const query = pool.query.bind(pool);
+    let step = 'waiting';
+    vi.spyOn(pool, 'query').mockImplementation(async (text, params) => {
+      if (step === 'saved' && text.startsWith('SELECT config')) {
+        step = 'failed';
+        throw new Error('connection lost');
+      }
+      if (/(INSERT INTO|UPDATE) workspace_model_config/.test(text)) step = 'saved';
+      return query(text, params);
+    });
+    await callback(start, { code: 'good-code' });
+    expect(step).toBe('failed');
+    expect(await attempt(start.attemptId)).toBe('connected');
+    expect(await savedKey()).toBe('demo-token-1');
+    expect(provider.revoked).toEqual([]);
+  });
+
   it('keeps the models already chosen unless the user agreed to replace them', async () => {
     await change({ kind: 'provider', id: 'mine', preset: 'deepseek', apiKey: 'sk-mine' });
     await change({ kind: 'slots', set: { llm: 'mine:deepseek-v4-pro' } });

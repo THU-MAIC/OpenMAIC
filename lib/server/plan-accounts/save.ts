@@ -9,6 +9,7 @@ import {
   type TokenPlanAccount,
   type TokenPlanPreset,
 } from '@/lib/config/token-plan-presets';
+import { createLogger } from '@/lib/logger';
 import type { ApplyResult } from '@/lib/model-settings/client';
 import { connectTokenPlan, type PlanApplyMode } from '@/lib/model-settings/token-plan';
 import {
@@ -26,6 +27,8 @@ import {
 } from '@/lib/server/model-config/settings';
 
 import { revokeToken } from './oauth';
+
+const log = createLogger('PlanAccounts');
 
 type Pool = Parameters<typeof saveWorkspaceModelConfig>[0];
 export type AccountPlan = TokenPlanPreset & { account: TokenPlanAccount };
@@ -54,6 +57,7 @@ export async function savePlanCredential(
     const stored = await readWorkspaceModelConfig(pool, ownerId);
     return { stored, view: modelSettingsView(stored) };
   };
+  let saved = false;
   const apply = async (
     change: ModelSettingsChange,
     basis?: ModelSettingsView,
@@ -65,6 +69,7 @@ export async function savePlanCredential(
       }
       const next = await applyModelSettingsChange(stored?.config ?? null, change);
       await saveWorkspaceModelConfig(pool, ownerId, next, stored?.revision ?? null);
+      saved = true;
       revokeReplacedCredentials(stored, next);
       return { ok: true, view: (await read()).view };
     } catch (error) {
@@ -81,7 +86,15 @@ export async function savePlanCredential(
     const { view } = await read();
     const preset = view.presets.find((entry) => entry.id === tokenPlanPresetId(plan.id));
     if (!preset) throw new Error(`The plan ${plan.id} is not offered to this workspace`);
-    const result = await connectTokenPlan(apply, view, preset, credential, mode);
+    let result;
+    try {
+      result = await connectTokenPlan(apply, view, preset, credential, mode);
+    } catch (error) {
+      // Written already, so it is in use: the caller must not take it for unsaved.
+      if (!saved) throw error;
+      log.error(`${plan.name} is connected, but its models could not all be set:`, error);
+      return;
+    }
     if (result.status === 'done') return;
     if (result.reason === 'conflict' && attempt < SAVE_ATTEMPTS) continue;
     // The credential is saved; the models left unset are for the user to pick.
