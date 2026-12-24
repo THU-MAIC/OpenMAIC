@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// register() is driven for the owner-level extraction runner: it starts
+// The Runtime's boot is driven for the owner-level extraction runner: it starts
 // wherever uploads are served, and shutdown waits for it before closing the pool. Every
 // other startup step is stubbed.
 const runtime = vi.hoisted(() => ({ configured: true, persistence: true }));
@@ -101,7 +101,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** register(), with the shutdown it installs for SIGTERM. */
+/** The Runtime's boot, with the shutdown it installs for SIGTERM. */
 async function boot(): Promise<() => Promise<void>> {
   let onTerm: (() => void) | undefined;
   vi.spyOn(process, 'once').mockImplementation(((signal: string, listener: () => void) => {
@@ -109,8 +109,8 @@ async function boot(): Promise<() => Promise<void>> {
     return process;
   }) as never);
   const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-  const { register } = await import('@/instrumentation');
-  await register();
+  const { registerNode } = await import('@/lib/server/instrumentation-node');
+  await registerNode('standalone');
   return async () => {
     onTerm!();
     // Next.js asks to exit after closing its server; the hold defers that

@@ -129,7 +129,6 @@ export function answerHeaders(response: Response): Headers {
  */
 export async function callRuntime(call: RuntimeCall): Promise<Response> {
   const endpoint = runtimeEndpoint();
-  if (!endpoint) throw new RuntimeUnavailableError();
   const { method } = OPERATIONS[call.operationId];
   const headers = hookHeaders(call);
   for (const [name, value] of Object.entries(call.headers ?? {})) {

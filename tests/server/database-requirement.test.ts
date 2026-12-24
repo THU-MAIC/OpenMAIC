@@ -5,8 +5,8 @@ import {
   requireDatabaseUrl,
 } from '@/lib/server/database-requirement';
 
-// register() is exercised for its database requirement only.
-// register() starts the background workers. Real ones keep polling the
+// The Runtime's boot is exercised for its database requirement only.
+// The Runtime's boot starts the background workers. Real ones keep polling the
 // database after the file's tests end and log into a closing worker.
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
   startLearningLifecycle: vi.fn(),
@@ -86,9 +86,9 @@ describe('the database requirement', () => {
 
   it('exits the server at boot without DATABASE_URL, before anything starts', async () => {
     vi.stubEnv('DATABASE_URL', '');
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await expect(register()).rejects.toThrow(/DATABASE_URL is not set/);
+    await expect(registerNode('standalone')).rejects.toThrow(/DATABASE_URL is not set/);
 
     expect(exit).toHaveBeenCalledOnce();
     expect(exit).toHaveBeenCalledWith(1);
@@ -102,9 +102,9 @@ describe('the database requirement', () => {
 
   it('boots with DATABASE_URL set', async () => {
     vi.stubEnv('DATABASE_URL', 'postgres://boot/openmaic');
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await expect(register()).resolves.toBeUndefined();
+    await expect(registerNode('standalone')).resolves.toBeUndefined();
 
     expect(exit).not.toHaveBeenCalled();
     expect(startAssetCollectorSchedule).toHaveBeenCalledOnce();

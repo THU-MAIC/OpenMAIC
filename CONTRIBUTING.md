@@ -76,8 +76,11 @@ and keeps its data.
 used by "Export as HTML") once at startup. It is not rebuilt on change: after
 editing the player, run `pnpm build:standalone-player` before exporting again.
 
-`pnpm runtime` and `pnpm openmaic serve` build the Runtime again when its sources
-changed since the last start. Restart them after an edit.
+`pnpm dev` starts the Runtime next to the dev server. The pages and routes of the web
+server reload after an edit; the Runtime (`runtime/`, and what it runs of `lib/`: the
+background workers, course generation and the agent) keeps the code it started with.
+Restart `pnpm dev` after editing that: it builds the Runtime again when its sources
+changed, as `pnpm runtime` and `pnpm openmaic serve` do.
 
 ## Development Workflow
 

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * The web server and the Runtime in a container each, as
- * `docker compose --profile runtime` starts them: generate a course through the
- * web server, then stop the Runtime in the middle of a second one, which has to
- * hand it back, and start it again to finish it. Only the model is a fake.
+ * The web server and the Runtime as `docker compose` starts them, in one
+ * container, or with `runtime` as `docker compose --profile runtime` does, in
+ * one each: generate a course through the web server, then stop the Runtime in
+ * the middle of a second one, which has to hand it back, and start it again to
+ * finish it. In one container, also kill it in the middle of a third one: the
+ * container restarts by itself. Only the model is a fake.
  *
- *     node scripts/smoke-test-runtime-compose.mjs <image>
+ *     node scripts/smoke-test-runtime-compose.mjs <image> [runtime]
  *
  * Needs Docker and nothing installed. It works in a directory and a Compose
  * project of its own and removes both.
@@ -21,8 +23,10 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const image = process.argv[2];
-assert.ok(image, 'Usage: node scripts/smoke-test-runtime-compose.mjs <image>');
+const [image, profile] = process.argv.slice(2);
+assert.ok(image, 'Usage: node scripts/smoke-test-runtime-compose.mjs <image> [runtime]');
+/** The service whose container the Runtime is in. */
+const host = profile ?? 'openmaic';
 
 // Node runs the TypeScript below as it is, but wants the extension of an import.
 registerHooks({
@@ -43,11 +47,15 @@ const directory = mkdtempSync(path.join(tmpdir(), 'openmaic-compose-'));
 const started = Date.now();
 const say = (text) => console.log(`${((Date.now() - started) / 1000).toFixed(0)} s: ${text}`);
 const compose = (...args) =>
-  execFileSync('docker', ['compose', '-p', 'openmaic-smoke', '--profile', 'runtime', ...args], {
-    cwd: directory,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+  execFileSync(
+    'docker',
+    ['compose', '-p', 'openmaic-smoke', ...(profile ? ['--profile', profile] : []), ...args],
+    {
+      cwd: directory,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'inherit'],
+    },
+  );
 
 /** Ask again until `probe` answers something. */
 async function until(what, seconds, probe) {
@@ -79,9 +87,12 @@ try {
   const write = (file, lines) => writeFileSync(path.join(directory, file), `${lines.join('\n')}\n`);
   write('.env.local', [
     'ALLOW_LOCAL_NETWORKS=true',
-    'OPENMAIC_RUNTIME_MODE=external',
-    'OPENMAIC_RUNTIME_URL=http://runtime:4000',
-    `OPENMAIC_RUNTIME_SERVICE_KEY=${randomBytes(48).toString('base64')}`,
+    ...(profile
+      ? [
+          'OPENMAIC_RUNTIME_URL=http://runtime:4000',
+          `OPENMAIC_RUNTIME_SERVICE_KEY=${randomBytes(48).toString('base64')}`,
+        ]
+      : []),
   ]);
   write('openmaic.yml', [
     'providers:',
@@ -120,26 +131,40 @@ try {
   await completed(await start('first'));
   say('generated a course');
 
-  const second = await start('second');
-  await until('the Runtime works on the second course', 30, async () =>
-    compose('logs', 'runtime').includes(`claimed ${second}`),
-  );
-  await delay(1000);
-  compose('stop', 'runtime');
+  const working = async (idempotencyKey) => {
+    const id = await start(idempotencyKey);
+    await until(`the Runtime works on ${id}`, 30, async () =>
+      compose('logs', host).includes(`claimed ${id}`),
+    );
+    await delay(1000);
+    return id;
+  };
+  const second = await working('second');
+  compose('stop', host);
   const [stopped] = compose('ps', '--all', '--format', '{{.Service}} {{.ExitCode}}')
     .split('\n')
-    .filter((line) => line.startsWith('runtime '));
+    .filter((line) => line.startsWith(`${host} `));
   // 137 would be the end of the grace period.
-  assert.equal(stopped, 'runtime 143');
-  assert.match(compose('logs', 'runtime'), new RegExp(`${second}: interrupted`));
-  assert.equal(compose('exec', '-T', 'openmaic', 'ls', 'data/runtime').trim(), '');
-  say('the Runtime stopped, handed the second course back and removed its connection file');
+  assert.equal(stopped, profile ? 'runtime 143' : 'openmaic 0');
+  assert.match(compose('logs', host), new RegExp(`${second}: interrupted`));
+  if (profile) {
+    assert.equal(compose('exec', '-T', 'openmaic', 'ls', 'data/runtime').trim(), '');
+  }
+  say('the Runtime stopped and handed the second course back');
 
-  compose('start', 'runtime');
+  compose('start', host);
   await completed(second);
   say('started again and finished it');
 
-  assert.doesNotMatch(compose('logs', 'openmaic'), /GenerationRunner/);
+  if (profile) {
+    assert.doesNotMatch(compose('logs', 'openmaic'), /GenerationRunner/);
+  } else {
+    const third = await working('third');
+    compose('exec', '-T', host, 'pkill', '-KILL', '-f', 'runtime/run.mjs');
+    await completed(third);
+    assert.match(compose('logs', host), /The Runtime exited \(SIGKILL\)/);
+    say('killed the Runtime: the container restarted and finished the third course');
+  }
   assert.deepEqual(model.unexpected, []);
 } catch (error) {
   // First, so that nothing below can hide it.

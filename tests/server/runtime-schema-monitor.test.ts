@@ -64,7 +64,7 @@ vi.mock('@/lib/server/agent-runtime/event-notify-bus', () => ({
 }));
 vi.mock('@/lib/server/boot-failure', () => ({ exitOnRuntimeSchemaRefusal: runtime.exit }));
 
-import { register } from '@/instrumentation';
+import { registerNode } from '@/lib/server/instrumentation-node';
 
 let shutdownComplete: ReturnType<typeof Promise.withResolvers<void>>;
 let exit: ReturnType<typeof vi.spyOn>;
@@ -120,7 +120,7 @@ it.each([undefined, 'false'])(
   'monitors and retires generation and persistence with the agent flag %s',
   async (flag) => {
     vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', flag);
-    await register();
+    await registerNode('standalone');
     expect(runtime.generationStart).toHaveBeenCalledOnce();
     expect(runtime.agentStart).not.toHaveBeenCalled();
     expect(runtime.monitorStart).toHaveBeenCalledOnce();
@@ -150,7 +150,7 @@ it('shares one drain and exit when the process monitor and Agent both refuse the
     return release.promise;
   });
   try {
-    await register();
+    await registerNode('standalone');
     expect(runtime.agentStart).toHaveBeenCalledOnce();
     expect(runtime.monitorStart).toHaveBeenCalledOnce();
     const error = Object.assign(new Error('newer database'), { name: 'SchemaVersionAheadError' });
@@ -170,7 +170,7 @@ it('shares one drain and exit when the process monitor and Agent both refuse the
 });
 
 it('stops monitoring before persistence closes on ordinary shutdown', async () => {
-  await register();
+  await registerNode('standalone');
   const terminate = runtime.terminate!;
   runtime.terminate = undefined;
   await signalAndExit(terminate, 143);
@@ -189,7 +189,7 @@ it('keeps monitoring while the runner drains, so a schema refusal then hands ses
     draining.resolve();
     return release.promise;
   });
-  await register();
+  await registerNode('standalone');
   const terminate = runtime.terminate!;
   runtime.terminate = undefined;
   try {
@@ -215,7 +215,7 @@ it('still exits with code 1 when the retirement cannot report the schema refusal
   vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
   const failure = new Error('stderr is gone');
   runtime.exit.mockRejectedValueOnce(failure);
-  await register();
+  await registerNode('standalone');
   const terminate = runtime.terminate!;
   runtime.terminate = undefined;
   // A signal's hold defers the exit Next.js asks for.
@@ -235,7 +235,7 @@ it('still exits with code 1 when the retirement cannot report the schema refusal
 
 it('hands running sessions off before draining when the process monitor refuses the schema', async () => {
   vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
-  await register();
+  await registerNode('standalone');
   const error = Object.assign(new Error('newer database'), { name: 'SchemaVersionAheadError' });
   await runtime.refuse(error);
   expect(runtime.agentHandOff).toHaveBeenCalledOnce();
@@ -258,7 +258,7 @@ it.each([
       draining.resolve();
       return release.promise;
     });
-    await register();
+    await registerNode('standalone');
     const handler = signal === 'SIGTERM' ? runtime.terminate : runtime.interrupt;
     // This registration exits here: afterEach must not signal it again.
     runtime.terminate = undefined;
@@ -291,7 +291,7 @@ it('leaves the exit to a schema-refusal retirement under way when a signal arriv
     draining.resolve();
     return release.promise;
   });
-  await register();
+  await registerNode('standalone');
   const terminate = runtime.terminate!;
   runtime.terminate = undefined;
   const error = Object.assign(new Error('newer database'), { name: 'SchemaVersionAheadError' });
@@ -319,7 +319,7 @@ it('stops generation and sandbox maintenance from claiming while a busy material
     return release.promise;
   });
   try {
-    await register();
+    await registerNode('standalone');
     const retirement = runtime.refuse(
       Object.assign(new Error('schema refusal'), { name: 'SchemaVersionAheadError' }),
     );
@@ -347,7 +347,7 @@ it.each(['SchemaVersionAheadError', 'SchemaMigrationChecksumError'])(
       await release.promise;
       shutdownComplete.resolve();
     });
-    await register();
+    await registerNode('standalone');
     vi.useFakeTimers();
     const error = Object.assign(new Error('database incompatible'), { name });
     const retirement = runtime.refuse(error);
@@ -392,7 +392,7 @@ it("still exits for a schema refusal whose deadline passes while a signal's hold
   runtime.exit.mockImplementationOnce(async () => {
     process.exit(1);
   });
-  await register();
+  await registerNode('standalone');
   const terminate = runtime.terminate!;
   runtime.terminate = undefined;
   vi.useFakeTimers();
@@ -430,7 +430,7 @@ it("leaves the exit to a schema refusal that follows a signal's hold when the sh
   runtime.exit.mockImplementationOnce(async () => {
     process.exit(1);
   });
-  await register();
+  await registerNode('standalone');
   const terminate = runtime.terminate!;
   runtime.terminate = undefined;
   vi.useFakeTimers();
@@ -461,7 +461,7 @@ it("leaves the exit to a schema refusal that follows a signal's hold when the sh
 
 it('lets a schema refusal exit even when a signal arrives while it is exiting', async () => {
   vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
-  await register();
+  await registerNode('standalone');
   const terminate = runtime.terminate!;
   runtime.terminate = undefined;
   // The signal lands while the refusal is being reported, before its exit.
@@ -478,7 +478,7 @@ it('lets a schema refusal exit even when a signal arrives while it is exiting', 
 });
 
 it('clears the retirement deadline when the normal drain completes', async () => {
-  await register();
+  await registerNode('standalone');
   vi.useFakeTimers();
   await runtime.refuse(
     Object.assign(new Error('schema refusal'), { name: 'SchemaVersionAheadError' }),
@@ -493,7 +493,7 @@ it('clears the retirement deadline when the normal drain completes', async () =>
 it('still exits for the original schema refusal if a cleanup step fails', async () => {
   const failure = new Error('checkpoint cleanup failed');
   runtime.checkpointStop.mockRejectedValueOnce(failure);
-  await register();
+  await registerNode('standalone');
   vi.useFakeTimers();
   const error = Object.assign(new Error('schema refusal'), { name: 'SchemaVersionAheadError' });
   try {

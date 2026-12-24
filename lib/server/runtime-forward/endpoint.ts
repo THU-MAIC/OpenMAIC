@@ -1,13 +1,7 @@
 /**
  * Where the web server reaches the Runtime, and the service key it calls it
- * with.
- *
- * - `OPENMAIC_RUNTIME_MODE=external`: `OPENMAIC_RUNTIME_URL` and
- *   `OPENMAIC_RUNTIME_SERVICE_KEY`, checked at startup.
- * - Otherwise the Runtime this process started itself
- *   (`runtime/embedded.ts`), which announces its address and key here.
- *
- * Every request goes over HTTP in both modes.
+ * with. The launcher sets both (`launcher/start.mjs`), or the operator who runs
+ * the Runtime separately. Checked at startup.
  */
 import { readServiceKey, SERVICE_KEY_ENV } from '@/runtime/server/service-key';
 
@@ -20,20 +14,17 @@ export interface RuntimeEndpoint {
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-export function isRuntimeExternal(env: Env = process.env): boolean {
-  return env.OPENMAIC_RUNTIME_MODE?.trim() === 'external';
-}
-
-/** The configured Runtime of external mode. Throws, saying what to set, when it is incomplete. */
-export function readExternalEndpoint(env: Env = process.env): RuntimeEndpoint {
+/** Throws, saying what to set, when it is incomplete. */
+export function runtimeEndpoint(env: Env = process.env): RuntimeEndpoint {
   const url = env[RUNTIME_URL_ENV]?.trim();
   const serviceKey = readServiceKey(env);
-  const missing = [...(url ? [] : [RUNTIME_URL_ENV]), ...(serviceKey ? [] : [SERVICE_KEY_ENV])];
   if (!url || !serviceKey) {
+    const missing = [...(url ? [] : [RUNTIME_URL_ENV]), ...(serviceKey ? [] : [SERVICE_KEY_ENV])];
     throw new Error(
-      `OPENMAIC_RUNTIME_MODE=external needs ${missing.join(' and ')}. Give \`pnpm runtime\` a ` +
-        `fixed OPENMAIC_RUNTIME_PORT, set ${RUNTIME_URL_ENV} to its address (for example ` +
-        `http://127.0.0.1:4000), and set the same ${SERVICE_KEY_ENV} on both ` +
+      `The web server needs ${missing.join(' and ')}. \`pnpm dev\`, \`pnpm start\` and the Docker ` +
+        'image start a Runtime next to it and set both. To run the Runtime separately, give ' +
+        `\`pnpm runtime\` a fixed OPENMAIC_RUNTIME_PORT, set ${RUNTIME_URL_ENV} to its address ` +
+        `(for example http://127.0.0.1:4000), and set the same ${SERVICE_KEY_ENV} on both ` +
         '(for example from `openssl rand -base64 48`).',
     );
   }
@@ -55,23 +46,4 @@ export function readExternalEndpoint(env: Env = process.env): RuntimeEndpoint {
     );
   }
   return { url: parsed.href.replace(/\/+$/, ''), serviceKey };
-}
-
-// On globalThis: Next evaluates this module once for the instrumentation hook
-// and again for the route bundles, and both must see the one Runtime.
-const EMBEDDED_KEY = Symbol.for('openmaic.runtime.embedded-endpoint');
-const state = globalThis as typeof globalThis & { [EMBEDDED_KEY]?: RuntimeEndpoint };
-
-/** Transitional: the Runtime in this process (`runtime/embedded.ts`). */
-export function setEmbeddedEndpoint(endpoint: RuntimeEndpoint | undefined): void {
-  state[EMBEDDED_KEY] = endpoint;
-}
-
-export function embeddedEndpoint(): RuntimeEndpoint | undefined {
-  return state[EMBEDDED_KEY];
-}
-
-/** Undefined when the Runtime of this process is not (or no longer) there. */
-export function runtimeEndpoint(): RuntimeEndpoint | undefined {
-  return isRuntimeExternal() ? readExternalEndpoint() : embeddedEndpoint();
 }

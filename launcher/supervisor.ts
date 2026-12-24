@@ -1,14 +1,13 @@
-import { fork, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { createConnection } from 'node:net';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
 import { openInstance } from './postgres/instance';
 import { currentBundle } from '../runtime/bundle.mjs';
 import { check, exists, privatePath, read, type Options } from './postgres/files';
 import { platform } from './postgres/platform';
+import { drain, processGroup } from './processes.mjs';
 
 interface Launch extends Options {
   mode: 'create' | 'open';
@@ -16,7 +15,6 @@ interface Launch extends Options {
   webDirectory: string;
   webPort: number;
   appEnv?: NodeJS.ProcessEnv;
-  embedded?: boolean;
   beforeStart?: () => void;
   onOpen?: () => void;
   startupMs?: number;
@@ -32,7 +30,6 @@ export interface Ready {
 }
 
 const host = '127.0.0.1';
-const preload = pathToFileURL(join(__dirname, 'lifetime.mjs')).href;
 const project = resolve(__dirname, '..');
 const gateway = join(project, 'scripts/sandbox-preview-gateway.mjs');
 
@@ -117,18 +114,6 @@ async function capabilities(url: string, owner: string, signal: AbortSignal, tok
   return data.contractVersion as string;
 }
 
-async function drain(child: ChildProcess, timeout: number) {
-  if (child.connected) child.disconnect();
-  const deadline = Date.now() + timeout;
-  while (child.pid && child.exitCode === null && child.signalCode === null) {
-    if (Date.now() > deadline) {
-      child.unref();
-      throw new Error(`PID ${child.pid} did not exit. Check it before restarting.`);
-    }
-    await delay(50);
-  }
-}
-
 // Foreground, managed-only entry. No discovery or automatic database selection.
 export async function supervise(options: Launch, ready: (info: Ready) => void) {
   const { home, owner, webPort, webDirectory } = options;
@@ -137,65 +122,45 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
   const webUrl = `http://${host}:${webPort}`;
   const dir = join(home, 'processes');
   const timeout = options.shutdownMs ?? 45000;
-  const children: ChildProcess[] = [];
-  const abort = new AbortController();
-  const requestStop = () => abort.abort('stop');
-  const fail = (reason: string) => abort.abort(new Error(reason));
+  const group = processGroup();
+  const { signal, fail, wait } = group;
   // The website compiles for its first request, which takes minutes on a slow computer.
   const startup = setTimeout(() => fail('Startup timed out.'), options.startupMs ?? 300000);
   let database: Awaited<ReturnType<typeof openInstance>> | undefined;
   let phase = 'Runtime build';
   // `launcher/child.ts`, from the build of the Runtime.
   let entry: string;
-  process.on('SIGINT', requestStop);
-  process.on('SIGTERM', requestStop);
-  process.on('SIGHUP', requestStop);
-  process.on('disconnect', requestStop);
-
-  async function wait(test: () => boolean) {
-    while (!test()) {
-      abort.signal.throwIfAborted();
-      await delay(50);
-    }
-    abort.signal.throwIfAborted();
-  }
 
   const serving = (port: number) =>
     wait(() => fs.readdirSync(dir).some((f) => f.startsWith(`port-${port}-`)));
 
   function launch(role: 'migrate' | 'runtime' | 'web' | 'preview gateway', env: NodeJS.ProcessEnv) {
-    abort.signal.throwIfAborted();
     const web = role === 'web';
     const own = role === 'migrate' || role === 'runtime';
     const file = web ? require.resolve('next/dist/bin/next') : own ? entry : gateway;
     const args = web ? [options.web, '-H', host, '-p', String(webPort)] : own ? [role] : [];
-    const child = fork(file, args, {
+    const child = group.start(role, file, args, {
+      finishes: role === 'migrate',
       cwd: webDirectory,
-      ...platform.background,
       // Their logs, on stderr: the standard output of `serve` is its result.
       stdio: ['ignore', 2, 2, 'ipc'],
       // The bundle's errors then name the source file and line.
       execArgv: own ? ['--enable-source-maps'] : [],
-      env: { ...env, OPENMAIC_ENTRY: file, NODE_OPTIONS: '--import=' + preload },
+      // Not the invoking user's options.
+      env: { ...env, NODE_OPTIONS: undefined },
     });
-    children.push(child);
     const result: { url?: string; applied?: number } = {};
-    child.on('error', () => fail(`Cannot start ${role}.`));
     child.on('message', (message: { reason?: string; url?: string; applied?: number }) => {
       if (!own) return;
       if (message.reason) fail(message.reason);
       else Object.assign(result, message);
-    });
-    child.once('exit', (code) => {
-      if (role !== 'migrate' || code !== 0)
-        fail(`${role} exited (${code}). Check configuration and port availability.`);
     });
     return { child, result };
   }
 
   try {
     entry = join(await currentBundle(), 'managed.mjs');
-    abort.signal.throwIfAborted();
+    signal.throwIfAborted();
     phase = 'PostgreSQL';
     database = await openInstance(options, options.mode, async () => {
       options.beforeStart?.();
@@ -241,47 +206,37 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
         ...preview.settings,
       }),
     };
-    const startWeb = async (url?: string) => {
-      phase = 'web server and forwarding';
-      check(!(await listening(webPort)), `Web port ${webPort} is occupied.`);
-      launch('web', {
-        ...shared,
-        OPENMAIC_RUNTIME_MODE: url ? 'external' : 'embedded',
-        OPENMAIC_RUNTIME_URL: url,
-        NEXT_TELEMETRY_DISABLED: '1',
-        NEXT_EXIT_TIMEOUT_MS: '35000',
-      });
-      await serving(webPort);
-    };
-    function readRuntime() {
-      privatePath(connectionFile);
-      try {
-        return JSON.parse(read(connectionFile));
-      } catch {
-        throw new Error('Invalid Runtime connection file.');
-      }
+    const runtime = launch('runtime', shared);
+    await wait(() => !!runtime.result.url);
+    privatePath(connectionFile);
+    let connection;
+    try {
+      connection = JSON.parse(read(connectionFile));
+    } catch {
+      throw new Error('Invalid Runtime connection file.');
     }
-    const runtime = options.embedded ? undefined : launch('runtime', shared);
-    if (runtime) await wait(() => !!runtime.result.url);
-    else {
-      await startWeb();
-      await wait(() => exists(connectionFile) && exists(join(dir, 'pid-' + readRuntime().pid)));
-    }
-    const { url, token, pid } = readRuntime();
+    const { url, token, pid } = connection;
     check(
-      Number.isSafeInteger(pid) &&
-        typeof url === 'string' &&
-        (!runtime || (pid === runtime.child.pid && url === runtime.result.url)) &&
+      pid === runtime.child.pid &&
+        url === runtime.result.url &&
         /^http:\/\/127\.0\.0\.1:\d+$/.test(url) &&
         exists(join(dir, `port-${new URL(url).port}-${pid}`)) &&
         token,
       'Invalid Runtime connection file.',
     );
-    const contract = await capabilities(url + '/v1/capabilities', owner, abort.signal, token);
+    const contract = await capabilities(url + '/v1/capabilities', owner, signal, token);
 
-    if (runtime) await startWeb(url);
+    phase = 'web server and forwarding';
+    check(!(await listening(webPort)), `Web port ${webPort} is occupied.`);
+    launch('web', {
+      ...shared,
+      OPENMAIC_RUNTIME_URL: url,
+      NEXT_TELEMETRY_DISABLED: '1',
+      NEXT_EXIT_TIMEOUT_MS: '35000',
+    });
+    await serving(webPort);
     check(
-      (await capabilities(webUrl + '/api/v1/capabilities', owner, abort.signal)) === contract,
+      (await capabilities(webUrl + '/api/v1/capabilities', owner, signal)) === contract,
       'Runtime contract mismatch.',
     );
     if (preview) {
@@ -303,18 +258,14 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
       });
       await serving(preview.port);
     }
-    abort.signal.throwIfAborted();
+    signal.throwIfAborted();
     clearTimeout(startup);
     phase = 'running services';
     ready({ url, pid, webUrl, connectionFile, applied });
-    await new Promise<void>((done) => {
-      if (abort.signal.aborted) done();
-      else abort.signal.addEventListener('abort', () => done(), { once: true });
-    });
-    abort.signal.throwIfAborted();
+    await group.stopped();
   } catch (e) {
-    if (abort.signal.reason !== 'stop') {
-      const reason = abort.signal.reason ?? e;
+    if (signal.reason !== 'stop') {
+      const reason = signal.reason ?? e;
       const message = reason instanceof Error ? reason.message : 'Startup failed.';
       throw new Error(database ? `Local ${phase}: ${message}` : message);
     }
@@ -323,7 +274,7 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
     try {
       if (database) {
         let failure;
-        for (const child of children.reverse()) {
+        for (const child of group.children.reverse()) {
           try {
             await drain(child, timeout);
           } catch (e) {
@@ -335,10 +286,7 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
         await database.stop();
       }
     } finally {
-      process.off('SIGINT', requestStop);
-      process.off('SIGTERM', requestStop);
-      process.off('SIGHUP', requestStop);
-      process.off('disconnect', requestStop);
+      group.release();
     }
   }
 }

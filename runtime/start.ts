@@ -106,7 +106,8 @@ export interface StartRuntimeOptions {
   workers?: boolean;
   /**
    * What to do when the connection file cannot be made private to this account:
-   * `required` (the default) refuses to start, `optional` goes on without it.
+   * `required` refuses to start, `optional` goes on without it. By default it is
+   * optional next to a web server, whose pages work without the file.
    */
   localClients?: 'required' | 'optional';
   env?: RuntimeEnv;
@@ -208,6 +209,9 @@ export function resolveRuntimeConfiguration(options: StartRuntimeOptions = {}): 
 }
 
 export async function startRuntime(options: StartRuntimeOptions = {}): Promise<RuntimeHandle> {
+  // Set by launcher/processes.mjs, which starts the web server as well.
+  const launched = !!process.env.OPENMAIC_ENTRY;
+  const { localClients = launched ? 'optional' : 'required' } = options;
   const { listen: config, extensions } = resolveRuntimeConfiguration(options);
 
   if (options.workers !== false) {
@@ -256,7 +260,7 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
       contractVersion: CONTRACT_VERSION,
       startedAt: new Date().toISOString(),
     },
-    { requirePrivate: options.localClients !== 'optional' },
+    { requirePrivate: localClients === 'required' },
   ).catch(async (error: unknown) => {
     await listener.close();
     if (error instanceof ConnectionFileNotPrivateError) {
@@ -270,6 +274,9 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
       (isLoopbackAddress(address.address) ? '' : ` (bound to ${address.address})`) +
       `; connection file ${config.connectionFile}`,
   );
+
+  // The launcher gives the web server this address.
+  if (launched) process.send?.({ url });
 
   let closing: Promise<void> | undefined;
   const close = (): Promise<void> =>

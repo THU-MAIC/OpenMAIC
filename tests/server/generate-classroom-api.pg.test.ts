@@ -32,7 +32,7 @@ import type { LlmStage } from '@/lib/server/model-routes';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
 
-import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
+import { startTestRuntime } from '../helpers/web-runtime';
 import { uploadMaterial } from './materials/_upload';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
@@ -168,7 +168,7 @@ const MODEL_CONFIG = {
 describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
-  let runtime: Awaited<ReturnType<typeof startTestEmbeddedRuntime>>;
+  let runtime: Awaited<ReturnType<typeof startTestRuntime>>;
   const previousEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
     ASSET_S3_BUCKET: process.env.ASSET_S3_BUCKET,
@@ -185,7 +185,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
     process.env.ASSET_S3_BUCKET = '';
     resetGenerationRunSchemaForTests();
     await getServerPersistenceProvider(databaseUrl, () => pool);
-    runtime = await startTestEmbeddedRuntime();
+    runtime = await startTestRuntime();
   });
 
   beforeEach(() => {

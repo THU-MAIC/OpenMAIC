@@ -21,8 +21,6 @@ export function running(pid: number, absent = ['ESRCH']) {
 export interface Platform {
   /** For PostgreSQL's programs. They get nothing else from the caller. */
   env: NodeJS.ProcessEnv;
-  /** Start an application process. On macOS and Linux, Ctrl-C then only reaches the launcher. */
-  background: { detached?: boolean; windowsHide?: boolean };
   /** Shown before a database is created. */
   patience: string;
   program(name: string): string;
@@ -44,7 +42,6 @@ export interface Platform {
 const posixEnv = { NODE_ENV, PATH: '/usr/bin:/bin', LC_ALL: 'C' };
 const posix: Platform = {
   env: posixEnv,
-  background: { detached: true },
   patience: '',
   program: (name) => name,
   isPrivate: (stat, mode) => stat.uid === process.getuid?.() && (stat.mode & 0o7777) === mode,
@@ -66,9 +63,6 @@ const posix: Platform = {
 
 const windows: Platform = {
   env: windowsEnv,
-  // It shares the launcher's console, and Ctrl-C, because it writes its log there. A detached
-  // process has no console, so its children would open windows.
-  background: { windowsHide: true },
   // Antivirus software checks each of the thousand files of a new database.
   patience: ' The first start on Windows can take a minute or two.',
   program: (name) => name + '.exe',

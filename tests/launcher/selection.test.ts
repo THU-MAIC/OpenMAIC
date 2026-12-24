@@ -129,7 +129,6 @@ it('never takes a production-only database for a missing one', () => {
 });
 
 it.each([
-  { OPENMAIC_RUNTIME_MODE: 'external' },
   { OPENMAIC_RUNTIME_URL: 'http://127.0.0.1:4000' },
   { PERSISTENCE_SHARED_OWNER_ID: 'team' },
   { OWNER_SINGLE_USER: 'false' },

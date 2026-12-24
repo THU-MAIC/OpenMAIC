@@ -31,7 +31,6 @@ import {
 } from '@/lib/server/generation/run/store';
 import { hasAgentEventWakeupSubscriber } from '@/lib/server/agent-runtime/event-notify-bus';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
-import { setEmbeddedEndpoint } from '@/lib/server/runtime-forward/endpoint';
 import { Value } from 'typebox/value';
 
 import { uploadMaterial } from '../../server/materials/_upload';
@@ -416,7 +415,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       const cookie = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
       const client = kernel.as(`anon:${cookie}`);
       const { resource } = await client.startGeneration({ idempotencyKey: 'start', body });
-      setEmbeddedEndpoint({ url: kernel.connection.url, serviceKey: SERVICE_KEY });
+      vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
+      vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
       const { DELETE } = await import('@/app/api/generation-runs/[id]/route');
       const discard = (key?: string) =>
         DELETE(

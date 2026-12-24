@@ -1,8 +1,8 @@
 /**
  * The web app as a client of the Runtime, with nothing mocked but the model
  * behind its HTTP API: the production build, PostgreSQL, real event streams,
- * and the `openmaic` command following the same course. Once with the Runtime
- * in the web server's process, once with `pnpm runtime` next to it.
+ * and the `openmaic` command following the same course. Once with `pnpm start`
+ * starting the Runtime too, once with `pnpm runtime` next to it.
  *
  * Each mode starts servers of its own, so this needs the production build and
  * DATABASE_URL (CI has both; locally run `pnpm build` first).
@@ -87,8 +87,8 @@ async function until(program: Program, ready: () => Promise<boolean>): Promise<v
   }
 }
 
-for (const mode of ['embedded', 'external'] as const) {
-  test.describe(`with the Runtime ${mode === 'embedded' ? 'in the web server' : 'as a process of its own'}`, () => {
+for (const mode of ['together', 'separate'] as const) {
+  test.describe(`with the Runtime and the web server started ${mode === 'together' ? 'together' : 'separately'}`, () => {
     test.describe.configure({ mode: 'serial', timeout: 120_000 });
     test.skip(!built || !DATABASE_URL, 'needs the production build and DATABASE_URL');
 
@@ -135,17 +135,16 @@ for (const mode of ['embedded', 'external'] as const) {
         ALLOW_LOCAL_NETWORKS: 'true',
         // The browser and the command line act as the same owner.
         OWNER_SINGLE_USER: 'true',
-        ...(mode === 'external'
+        ...(mode === 'separate'
           ? {
-              OPENMAIC_RUNTIME_MODE: 'external',
               OPENMAIC_RUNTIME_PORT: String(runtimePort),
               OPENMAIC_RUNTIME_URL: `http://127.0.0.1:${runtimePort}`,
               OPENMAIC_RUNTIME_SERVICE_KEY: randomBytes(32).toString('base64url'),
             }
           : {}),
       };
-      if (mode === 'external') await startRuntime();
-      web = run(['node_modules/next/dist/bin/next', 'start', '-p', String(webPort)], env);
+      if (mode === 'separate') await startRuntime();
+      web = run(['launcher/next.mjs', 'start', '-p', String(webPort)], env);
       await until(web, async () => (await fetch(`${origin}/api/v1/capabilities`)).ok);
     });
 
@@ -337,7 +336,7 @@ for (const mode of ['embedded', 'external'] as const) {
       );
     });
 
-    if (mode === 'external') {
+    if (mode === 'separate') {
       test('answers 503 while the Runtime is away and goes on when it is back', async ({
         page,
       }) => {
@@ -368,7 +367,7 @@ for (const mode of ['embedded', 'external'] as const) {
         };
         const stopping = Date.now();
         web.child.kill('SIGTERM');
-        await web.exited;
+        expect(await web.exited).toBe(0);
         expect(Date.now() - stopping).toBeLessThan(20_000);
         expect(fs.existsSync(connectionFile())).toBe(false);
         expect(web.output()).not.toContain(token);

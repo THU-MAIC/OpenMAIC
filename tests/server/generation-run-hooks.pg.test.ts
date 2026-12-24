@@ -40,7 +40,7 @@ import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
 
-import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
+import { startTestRuntime } from '../helpers/web-runtime';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generation_run_hooks_test';
@@ -200,7 +200,7 @@ const MODEL_CONFIG = {
 describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
-  let runtime: Awaited<ReturnType<typeof startTestEmbeddedRuntime>>;
+  let runtime: Awaited<ReturnType<typeof startTestRuntime>>;
   const previousEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
     ASSET_S3_BUCKET: process.env.ASSET_S3_BUCKET,
@@ -217,7 +217,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     process.env.ASSET_S3_BUCKET = '';
     resetGenerationRunSchemaForTests();
     await getServerPersistenceProvider(databaseUrl, () => pool);
-    runtime = await startTestEmbeddedRuntime();
+    runtime = await startTestRuntime();
   });
 
   beforeEach(() => {

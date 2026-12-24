@@ -5,8 +5,8 @@
  * means the same on Windows), replaced atomically, and removed when the
  * process that wrote it exits.
  *
- * Several runtimes may use one file: a web server next to `pnpm runtime`, or
- * several web servers on one data directory. All of them serve the same
+ * Several runtimes may use one file, each next to a web server on one data
+ * directory for example. All of them serve the same
  * database, so it does not matter which one the file names, only that it is
  * one that runs ({@link holdConnectionFile}).
  */

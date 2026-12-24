@@ -70,7 +70,7 @@ describe('when the access list cannot be changed', () => {
     logged.mockRestore();
   });
 
-  it('stops the standalone Runtime, not the one inside the web server', async () => {
+  it('stops the Runtime, but not one the web server needs', async () => {
     failing.on = true;
     const options = { workers: false, env: { OPENMAIC_RUNTIME_CONNECTION_FILE: connection } };
     await expect(startRuntime(options)).rejects.toMatchObject({

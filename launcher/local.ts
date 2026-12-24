@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join } from 'node:path';
 import { parseArgs, parseEnv } from 'node:util';
 import { connectionFilePath, localPaths, readConnectionFile } from '../cli/target';
@@ -7,6 +6,7 @@ import { restrictToCurrentAccount } from '../lib/server/private-path';
 import { UNUSED_HOME } from './postgres/files';
 import { bundledBin } from './postgres/package';
 import { platform } from './postgres/platform';
+import { loadSettings } from './settings.mjs';
 import { supervise, type Ready } from './supervisor';
 
 /** `start` is `next start`, which only Next's settings configure. `serve` also runs without it. */
@@ -106,27 +106,8 @@ export function configuration(root: string, command: Command, systemRoot = '/') 
     }
   }
 
-  // Use this checkout's own Next loader, including its expansion rules. Do not
-  // leak its mutations to an ordinary Next invocation or to the invoking CLI.
-  const load = createRequire(require.resolve('next/package.json'));
-  const next = load('@next/env');
-  // It keeps what it read, and an ordinary `next start` in this process has to read for itself.
-  delete load.cache[load.resolve('@next/env')];
-  process.env = { ...original, NODE_ENV: mode };
-  let env: NodeJS.ProcessEnv;
   const source = present.join(', ') || 'the environment';
-  try {
-    const { combinedEnv } = next.loadEnvConfig(
-      root,
-      command === 'dev',
-      { error: () => configError(source) },
-      true,
-    );
-    env = { ...combinedEnv };
-    delete env.__NEXT_PROCESSED_ENV;
-  } finally {
-    process.env = original;
-  }
+  const env = loadSettings(root, command === 'dev', () => configError(source));
   if (external(env.DATABASE_URL, source)) {
     if (command === 'serve')
       throw new Error(
@@ -163,8 +144,7 @@ function personal(env: NodeJS.ProcessEnv) {
     env.OPENMAIC_RUNTIME_URL ||
     env.OPENMAIC_RUNTIME_SERVICE_KEY ||
     env.OPENMAIC_RUNTIME_HOST ||
-    env.OPENMAIC_RUNTIME_PORT ||
-    (env.OPENMAIC_RUNTIME_MODE && env.OPENMAIC_RUNTIME_MODE.trim() !== 'embedded')
+    env.OPENMAIC_RUNTIME_PORT
   )
     return false;
   const single = env.OWNER_SINGLE_USER?.trim().toLowerCase();
@@ -276,8 +256,6 @@ export async function launchLocal(command: Command, args: string[], ready: (info
   checkDiscovery(env);
   if (web === 'start' && !exists(join(root, '.next/BUILD_ID')))
     throw new Error('Build the website first with pnpm build, then start again.');
-  if (web === 'start' && env.OPENMAIC_RUNTIME_MODE?.trim() === 'embedded')
-    throw new Error('Embedded mode is only available with pnpm dev. Unset OPENMAIC_RUNTIME_MODE.');
   if (command === 'serve' && !process.connected) return true;
   for (const dir of [dirname(dirname(home)), dirname(home), home]) {
     try {
@@ -304,7 +282,6 @@ export async function launchLocal(command: Command, args: string[], ready: (info
         webPort,
         appEnv: env,
         externalSecret: env.OPENMAIC_SECRET_KEY,
-        embedded: env.OPENMAIC_RUNTIME_MODE?.trim() === 'embedded',
         beforeStart() {
           const current = configuration(root, command);
           if (

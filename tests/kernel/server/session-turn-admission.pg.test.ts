@@ -30,7 +30,6 @@ import {
   type SessionTurnDecision,
 } from '@/lib/server/generation-run-hooks';
 import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
-import { setEmbeddedEndpoint } from '@/lib/server/runtime-forward/endpoint';
 
 import { bootKernel, SERVICE_KEY, type Kernel } from './_kernel';
 
@@ -65,10 +64,11 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('authorizeSessionTurn', () => {
   beforeAll(async () => {
     kernel = await bootKernel('openmaic_session_admission_test');
     await getAgentSessionMaterialStore();
-    setEmbeddedEndpoint({ url: kernel.connection.url, serviceKey: SERVICE_KEY });
   }, 60_000);
   beforeEach(() => {
     vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
+    vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
+    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
     asked = [];
   });
   afterEach(() => {
@@ -76,7 +76,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('authorizeSessionTurn', () => {
     resetGenerationRunHooksForTests();
   });
   afterAll(async () => {
-    setEmbeddedEndpoint(undefined);
     await kernel?.close();
   });
 
