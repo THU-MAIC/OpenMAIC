@@ -13,9 +13,10 @@ import { useResolvedSlideMedia, type ResolvedSlideMediaEntry } from '../use-reso
 import { retryMediaTask } from '@/lib/media/media-orchestrator';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { createLogger } from '@/lib/logger';
-import { mediaFailureNoticeKey } from '@/lib/media/media-failure';
+import { isStorageFullFailure, mediaFailureNoticeKey } from '@/lib/media/media-failure';
 import { mediaResolutionCanRetry, type MediaResolution } from '@/lib/media/resolve-media-ref';
 import { SCREEN_ELEMENT_ID_PREFIX } from '../element-dom';
+import { ManageStorageLink } from '@/components/workbench/ManageStorageLink';
 
 const log = createLogger('RendererScreenCanvas');
 
@@ -108,6 +109,7 @@ export function PlaybackVideoContent({
           <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
             <ShieldAlert className="h-3 w-3 shrink-0" />
             <span>{t(failureNotice)}</span>
+            {isStorageFullFailure(task?.errorCode) ? <ManageStorageLink /> : null}
           </div>
         ) : null}
         {canRetry ? (
@@ -250,6 +252,7 @@ export function PlaybackImageContent({
           <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
             <ShieldAlert className="h-3 w-3 shrink-0" />
             <span>{t(failureNotice)}</span>
+            {isStorageFullFailure(task?.errorCode) ? <ManageStorageLink /> : null}
           </div>
         ) : null}
         {canRetry ? (

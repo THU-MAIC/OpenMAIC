@@ -12,6 +12,7 @@ import { ModelConfigurationError } from '@/lib/server/model-config/llm';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
+import { AssetStorageFullError } from '@/lib/server/store-generated-asset';
 
 function providerError(statusCode: number, body?: unknown) {
   return new APICallError({
@@ -235,5 +236,19 @@ describe('run failure codes', () => {
     expect(isActionableNarrationFailure(providerError(503))).toBe(false);
     expect(isActionableNarrationFailure(new StepRefusal('no-content', 'empty'))).toBe(false);
     expect(isActionableNarrationFailure(new Error('socket hang up'))).toBe(false);
+  });
+
+  it('reports a full asset pool with the quota code and 507, by its declared code', () => {
+    const full = { errorCode: 'ASSET_QUOTA_EXCEEDED', statusCode: 507 };
+    expect(runFailureCode(new AssetStorageFullError())).toEqual(full);
+    // Another module realm fails `instanceof`; the code still names it.
+    expect(
+      runFailureCode(Object.assign(new Error('full'), { code: 'ASSET_STORAGE_FULL' })),
+    ).toEqual(full);
+    // Any other code on a plain error stays an internal error.
+    expect(runFailureCode(Object.assign(new Error('other'), { code: 'ETC' }))).toEqual({
+      errorCode: 'INTERNAL_ERROR',
+    });
+    expect(isActionableNarrationFailure(new AssetStorageFullError())).toBe(false);
   });
 });

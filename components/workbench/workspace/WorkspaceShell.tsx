@@ -130,6 +130,7 @@ import {
   type WorkspacePanes,
 } from '@/lib/workbench/workspace-panes';
 import { useWorkspacePaneNavigation } from '@/lib/workbench/use-workspace-pane-navigation';
+import { KNOWLEDGE_BASE_REQUEST_EVENT } from '@/lib/workbench/knowledge-base-request';
 import { readCourseTabsMemory, writeCourseTabsMemory } from '@/lib/workbench/workspace-course-tabs';
 import {
   forgetWorkspaceSession,
@@ -876,6 +877,16 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     [goTo, panes],
   );
 
+  // A quota message inside a slide (a failed media element's notice) links to
+  // the knowledge base. That notice is rendered inside the scene and has no
+  // `openView` to call, so it asks, and the shell opens the view itself: the
+  // editor around the slide is not reloaded.
+  useEffect(() => {
+    const open = () => openView(WORKSPACE_LIBRARY_VIEW);
+    window.addEventListener(KNOWLEDGE_BASE_REQUEST_EVENT, open);
+    return () => window.removeEventListener(KNOWLEDGE_BASE_REQUEST_EVENT, open);
+  }, [openView]);
+
   // ── Global search (⌘K / Ctrl K, or the rail's Search) ───────────────
   const [searchOpen, setSearchOpen] = useState(false);
   /**
@@ -1068,17 +1079,19 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   );
 
   /**
-   * A course was deleted from My courses. `deleteCourse` already removed the
-   * row optimistically and rolls the list back (plus toast) on failure; the
-   * shell's part is the classroom pane: on success the course's tab closes,
-   * handing the pane to its neighbour, or shutting the pane entirely when it
-   * was the last tab. A background tab just disappears; a course that was not
-   * open at all never touches the pane.
+   * A course was deleted, from My courses or from the knowledge base's storage
+   * panel. `deleteCourse` already removed the row optimistically and rolls the
+   * list back (plus toast) on failure; the shell's part is the classroom pane:
+   * on success the course's tab closes, handing the pane to its neighbour, or
+   * shutting the pane entirely when it was the last tab. A background tab just
+   * disappears; a course that was not open at all never touches the pane.
+   * Answers whether the course is gone.
    */
   const handleCourseDeleted = useCallback(
     async (courseId: string) => {
       const deleted = await courses.deleteCourse(courseId);
       if (deleted) closeCourse(courseId);
+      return deleted;
     },
     [closeCourse, courses],
   );
@@ -2482,6 +2495,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
           <MaterialLibraryPage
             onChatWithMaterial={chatWithMaterial}
             onLeave={leaveView}
+            onDeleteCourse={handleCourseDeleted}
             locate={locatedMaterial}
           />
         ) : render.view === WORKSPACE_COURSES_VIEW ? (

@@ -22,6 +22,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ChevronDown,
   ChevronRight,
@@ -74,6 +75,7 @@ import {
   type MaterialLibraryTree,
 } from '@/lib/workbench/use-material-library-tree';
 import { validateFolderName } from '@/lib/utils/folder-name-validation';
+import { StoragePanel, StoragePopover } from './StoragePanel';
 import {
   DeleteDialog,
   LibraryItemMenu,
@@ -330,77 +332,180 @@ const USAGE_TRACK = 'ml-[26px] h-1.5 overflow-hidden rounded-full bg-[color:var(
 
 /**
  * A bar's fill. Anything stored shows at least a sliver, so a small library
- * does not read as an empty one; a nearly full one turns to the failure colour.
+ * does not read as an empty one. The knowledge base allowance turns to the
+ * failure colour at 90% by itself; the pool cell passes the tone its state
+ * picked, so that its bar and its text always agree.
  */
-function UsageFill({ share, used }: { readonly share: number; readonly used: number }) {
+const FILL_COLOR = {
+  normal: 'bg-[color:var(--ws-accent)]',
+  near: 'bg-[color:var(--ws-warn)]',
+  full: 'bg-[color:var(--ws-fail)]',
+} as const;
+
+function UsageFill({
+  share,
+  used,
+  tone = share >= 0.9 ? 'full' : 'normal',
+}: {
+  readonly share: number;
+  readonly used: number;
+  readonly tone?: keyof typeof FILL_COLOR;
+}) {
   return (
     <div
-      className={cn(
-        'h-full rounded-full transition-[width] duration-300',
-        share >= 0.9 ? 'bg-[color:var(--ws-fail)]' : 'bg-[color:var(--ws-accent)]',
-      )}
+      className={cn('h-full rounded-full transition-[width] duration-300', FILL_COLOR[tone])}
       style={{ width: used > 0 ? `max(${share * 100}%, 6px)` : '0%' }}
     />
   );
 }
 
+/** Where the owner's pool usage stands against its quota. */
+type PoolState = 'normal' | 'near' | 'full' | 'at-limit';
+
+/** The share of the quota at which the cell starts to warn, and at which it turns to the failure colour. */
+const POOL_WARN_SHARE = 0.8;
+const POOL_FULL_SHARE = 0.9;
+
+function poolStateOf(used: number, quota: number | null): PoolState {
+  if (quota === null || quota <= 0) return 'normal';
+  if (used >= quota) return 'at-limit';
+  if (used >= quota * POOL_FULL_SHARE) return 'full';
+  if (used >= quota * POOL_WARN_SHARE) return 'near';
+  return 'normal';
+}
+
+/** What the cell says under its usage line in each warning state, and in which colour. */
+const POOL_STATUS = {
+  near: {
+    tone: 'near' as const,
+    text: 'workspace.knowledgeBase.usage.nearLimit',
+    action: 'workspace.knowledgeBase.usage.viewUsage',
+    Icon: AlertTriangle,
+  },
+  full: {
+    tone: 'full' as const,
+    text: 'workspace.knowledgeBase.usage.full',
+    action: 'workspace.knowledgeBase.usage.manageStorage',
+    Icon: AlertTriangle,
+  },
+  'at-limit': {
+    tone: 'full' as const,
+    text: 'workspace.knowledgeBase.usage.atLimit',
+    action: 'workspace.knowledgeBase.usage.manageStorage',
+    Icon: Info,
+  },
+} as const;
+
+const STATUS_INK = {
+  near: 'text-[color:var(--ws-warn-ink)]',
+  full: 'text-[color:var(--ws-fail-ink)]',
+} as const;
+
 /**
- * The pool quota, which the usage above does not cover (RFC #1716 §8): every
- * file the owner keeps in storage -- uploads, extracted text and images, course
- * media -- counted separately. Without a pool quota only the usage is shown,
- * and nothing when the server sends no pool usage.
+ * The pool, which the usage above does not cover (RFC #1716 §8): every file
+ * the owner keeps in storage -- uploads, extracted text and images, course
+ * media -- counted separately. The cell is the entry to the storage panel,
+ * where the owner sees what holds the bytes and deletes a course to free them
+ * (#2634; #2632 hid the cell until such a panel existed).
+ *
+ * One thin bar, in three states. Each warning state also says so in words,
+ * because colour alone is not a state for a screen reader or for a reader who
+ * cannot tell the colours apart. Without a pool quota the cell shows the usage
+ * and never warns; without pool usage from the server it is not shown.
  */
-function _FileStorage({
+function FileStorage({
   limits,
   locale,
   t,
+  onDeleteCourse,
+  onChanged,
 }: {
   readonly limits: LibraryLimits;
   readonly locale: string;
   readonly t: Translate;
+  readonly onDeleteCourse: (courseId: string) => Promise<boolean>;
+  /** A course was deleted from the storage panel, so these limits are stale. */
+  readonly onChanged: () => void;
 }) {
+  const [open, setOpen] = useState(false);
   if (!Number.isFinite(limits.assetUsedBytes)) return null;
-  const used = formatMaterialBytes(limits.assetUsedBytes, locale);
+  const used = limits.assetUsedBytes;
   const quota = limits.assetQuotaBytes;
+  const usedText = formatMaterialBytes(used, locale);
   const text = quota
     ? t('workspace.knowledgeBase.usage.fileStorage', {
-        used,
+        used: usedText,
         max: formatMaterialBytes(quota, locale),
       })
-    : t('workspace.knowledgeBase.usage.fileStorageUnlimited', { used });
-  const share = quota ? Math.min(1, Math.max(0, limits.assetUsedBytes / quota)) : 0;
+    : t('workspace.knowledgeBase.usage.fileStorageUnlimited', { used: usedText });
+  const share = quota ? Math.min(1, Math.max(0, used / quota)) : 0;
+  const state = poolStateOf(used, quota);
+  const status = state === 'normal' ? null : POOL_STATUS[state];
   return (
-    <div
-      className={cn(
-        USAGE_CELL,
-        'border-t border-[color:var(--ws-line-soft)] sm:border-l sm:border-t-0',
-      )}
-    >
-      <span className="flex min-w-0 items-start gap-2.5">
-        <Database className={USAGE_ICON} strokeWidth={1.75} aria-hidden="true" />
-        <span
+    <StoragePopover
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <button
+          type="button"
           data-testid="kb-file-storage"
-          className="min-w-0 text-[12px] leading-5 text-[color:var(--ws-ink-mute)]"
+          className={cn(
+            USAGE_CELL,
+            'border-t border-[color:var(--ws-line-soft)] text-left transition-colors hover:bg-[color:var(--ws-tint)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ws-accent)] focus-visible:ring-inset sm:border-l sm:border-t-0',
+          )}
         >
-          {text}
-        </span>
-      </span>
-      {/* Without a quota there is nothing to fill; the room stays, so the cells line up. */}
-      {quota ? (
-        <div
-          role="progressbar"
-          aria-label={text}
-          aria-valuemin={0}
-          aria-valuemax={quota}
-          aria-valuenow={limits.assetUsedBytes}
-          className={USAGE_TRACK}
-        >
-          <UsageFill share={share} used={limits.assetUsedBytes} />
-        </div>
-      ) : (
-        <div className="h-1.5" aria-hidden="true" />
-      )}
-    </div>
+          <span className="flex min-w-0 items-start gap-2.5">
+            <Database className={USAGE_ICON} strokeWidth={1.75} aria-hidden="true" />
+            <span className="min-w-0 text-[12px] leading-5 text-[color:var(--ws-ink-mute)]">
+              {text}
+            </span>
+          </span>
+          {status ? (
+            <span
+              data-testid="kb-file-storage-status"
+              className={cn(
+                'flex min-w-0 items-start gap-1.5 pl-[26px] text-[12px] leading-[18px]',
+                STATUS_INK[status.tone],
+              )}
+            >
+              <status.Icon
+                className="mt-px size-3.5 shrink-0"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span>
+                {t(status.text)}{' '}
+                <span className="whitespace-nowrap underline underline-offset-2">
+                  {t(status.action)}
+                </span>
+              </span>
+            </span>
+          ) : null}
+          {/* Without a quota there is nothing to fill; the room stays, so the cells line up. */}
+          {quota ? (
+            <span
+              role="progressbar"
+              aria-label={text}
+              aria-valuemin={0}
+              aria-valuemax={quota}
+              aria-valuenow={used}
+              className={USAGE_TRACK}
+            >
+              <UsageFill share={share} used={used} tone={status ? status.tone : 'normal'} />
+            </span>
+          ) : (
+            <span className="h-1.5" aria-hidden="true" />
+          )}
+        </button>
+      }
+    >
+      <StoragePanel
+        limits={limits}
+        onDeleteCourse={onDeleteCourse}
+        onChanged={onChanged}
+        onManageMaterials={() => setOpen(false)}
+      />
+    </StoragePopover>
   );
 }
 
@@ -523,12 +628,15 @@ const LAYOUT = {
 export function MaterialLibraryPage({
   onChatWithMaterial,
   onLeave,
+  onDeleteCourse,
   locate = null,
 }: {
   /** Start a conversation with this source staged (the shell decides where). */
   readonly onChatWithMaterial: (material: WorkbenchMaterial) => void;
   /** Leave the page for what it covers (the compact header's way back). */
   readonly onLeave: () => void;
+  /** Delete a course from the storage panel: the workspace's own delete, which also closes its tab. */
+  readonly onDeleteCourse: (courseId: string) => Promise<boolean>;
   /**
    * A source to open the page on (the workspace search picked it): the page
    * searches for its name and brings its row into view, marked. A new `key`
@@ -1648,12 +1756,22 @@ export function MaterialLibraryPage({
         </header>
 
         {tree.limits ? (
-          // Single-panel storage meter: the knowledge base allowance only.
-          // FileStorage (the per-owner asset pool) is intentionally hidden
-          // until a user-facing management or cleanup interface exists.
-          // See THU-MAIC/OpenMAIC#2578.
-          <section className="overflow-hidden rounded-xl border border-[color:var(--ws-line)] bg-[color:var(--ws-surface)] shadow-[var(--ws-lift-sm)]">
+          // One panel, two measures side by side: the knowledge base's own
+          // allowance, and the file storage counted apart from it.
+          <section
+            className={cn(
+              'grid overflow-hidden rounded-xl border border-[color:var(--ws-line)] bg-[color:var(--ws-surface)] shadow-[var(--ws-lift-sm)]',
+              Number.isFinite(tree.limits.assetUsedBytes) && 'sm:grid-cols-2',
+            )}
+          >
             <Usage limits={tree.limits} locale={locale} t={t} />
+            <FileStorage
+              limits={tree.limits}
+              locale={locale}
+              t={t}
+              onDeleteCourse={onDeleteCourse}
+              onChanged={() => tree.reload()}
+            />
           </section>
         ) : null}
 

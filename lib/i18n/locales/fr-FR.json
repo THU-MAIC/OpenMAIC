@@ -1315,7 +1315,8 @@
     "runLoadFailed": "Impossible de charger cette génération",
     "runLoadRetrying": "Nouvelle tentative…",
     "mediaGenerationFailed": "Échec de la génération du média",
-    "mediaGenerationDisabled": "Génération désactivée"
+    "mediaGenerationDisabled": "Génération désactivée",
+    "storageFull": "L'espace de stockage est plein : les médias du cours n'ont pas pu être enregistrés. Libérez de l'espace, puis réessayez."
   },
   "settings": {
     "title": "Paramètres",
@@ -2509,8 +2510,31 @@
       },
       "usage": {
         "summary": "{{used}} utilisés sur {{max}} · {{count}} fichiers sur {{maxCount}}",
-        "fileStorage": "Stockage de fichiers séparé : {{used}} utilisés sur {{max}} (contenu analysé et médias de cours inclus)",
-        "fileStorageUnlimited": "Stockage de fichiers séparé : {{used}} utilisés (contenu analysé et médias de cours inclus)"
+        "fileStorage": "Stockage de fichiers séparé : {{used}} utilisés sur {{max}}",
+        "fileStorageUnlimited": "Stockage de fichiers séparé : {{used}} utilisés",
+        "nearLimit": "Le stockage se remplit.",
+        "viewUsage": "Voir l'utilisation",
+        "full": "Le stockage est presque plein. Les nouveaux envois et les médias générés pourraient ne plus tenir.",
+        "atLimit": "Le stockage est plein. Les nouveaux envois et les médias générés ne peuvent pas être enregistrés.",
+        "manageStorage": "Gérer le stockage"
+      },
+      "storage": {
+        "title": "Stockage",
+        "summary": "{{used}} utilisés sur {{max}} · {{left}} restants",
+        "summaryUnlimited": "{{used}} utilisés",
+        "loadFailed": "Impossible de lire l'utilisation du stockage.",
+        "coursesLabel": "Cours · du plus gourmand au plus léger",
+        "courseMedia": "{{count}} médias",
+        "moreCourses": "Autres cours : {{count}} · {{bytes}}",
+        "noCourses": "Aucun cours n'occupe encore de stockage.",
+        "materialsLabel": "Ressources de la base de connaissances",
+        "materialsRow": "Fichiers : {{count}} · contenu analysé inclus",
+        "manageMaterials": "Gérer dans la base de connaissances",
+        "otherLabel": "Autre",
+        "unassigned": "Autres contenus dans l'espace de stockage",
+        "unassignedHint": "Surtout du contenu encore en cours de génération. Ce qu'aucun cours n'enregistre est libéré automatiquement. Un cours que cette liste ne montre pas peut aussi en occuper une partie, et cela ne peut pas être supprimé d'ici.",
+        "foot": "La suppression d'un cours ou d'un support libère son espace immédiatement. Cette action est irréversible.",
+        "deleteCourse": "Supprimer {{name}}"
       },
       "empty": {
         "title": "Votre base de connaissances est vide",

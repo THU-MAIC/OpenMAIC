@@ -561,6 +561,24 @@ describe('POST /api/materials', () => {
     expectNothingDeleted();
   });
 
+  it('answers 507 too when the refusal comes from another copy of the storage package', async () => {
+    // Reproduced on a full pool (#2634): under the server the store comes from
+    // a second copy of the package, whose class fails `instanceof`, and this
+    // upload answered 500 "material upload failed". The code is the part of
+    // the contract that crosses that boundary.
+    mocks.allocateOwnerMaterialBytes.mockRejectedValue(
+      Object.assign(new Error('@openmaic/storage: asset quota exceeded for this principal'), {
+        code: 'ASSET_QUOTA_EXCEEDED',
+      }),
+    );
+    const response = await post(Buffer.from('hello'));
+    expect(response.status).toBe(507);
+    await expect(response.json()).resolves.toMatchObject({ errorCode: 'ASSET_QUOTA_EXCEEDED' });
+    expect(mocks.publishOwnerMaterialUpload).not.toHaveBeenCalled();
+    expect(mocks.abandonOwnerMaterial).toHaveBeenCalled();
+    expectNothingDeleted();
+  });
+
   it('abandons the reservation and deletes nothing when the publication fails', async () => {
     // Including a publication that may have committed before its answer was
     // lost: the abandon only matches a row still uploading.

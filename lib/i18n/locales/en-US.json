@@ -1315,7 +1315,8 @@
     "runLoadFailed": "Couldn't load this generation",
     "runLoadRetrying": "Trying again…",
     "mediaGenerationFailed": "Media generation failed",
-    "mediaGenerationDisabled": "Generation disabled"
+    "mediaGenerationDisabled": "Generation disabled",
+    "storageFull": "Storage is full, so the course's media could not be saved. Free up space, then try again."
   },
   "settings": {
     "title": "Settings",
@@ -2509,8 +2510,31 @@
       },
       "usage": {
         "summary": "Used {{used}} of {{max}} · {{count}} of {{maxCount}} files",
-        "fileStorage": "File storage, counted separately: {{used}} of {{max}} (includes parsed content and course media)",
-        "fileStorageUnlimited": "File storage, counted separately: {{used}} used (includes parsed content and course media)"
+        "fileStorage": "File storage, counted separately: {{used}} of {{max}}",
+        "fileStorageUnlimited": "File storage, counted separately: {{used}} used",
+        "nearLimit": "Storage is filling up.",
+        "viewUsage": "View usage",
+        "full": "Storage is almost full. New uploads and generated media may not fit.",
+        "atLimit": "Storage is full. New uploads and generated media cannot be saved.",
+        "manageStorage": "Manage storage"
+      },
+      "storage": {
+        "title": "Storage",
+        "summary": "{{used}} of {{max}} used · {{left}} left",
+        "summaryUnlimited": "{{used}} used",
+        "loadFailed": "Could not read the storage usage.",
+        "coursesLabel": "Courses · largest first",
+        "courseMedia": "{{count}} media",
+        "moreCourses": "More courses: {{count}} · {{bytes}}",
+        "noCourses": "No course holds storage yet.",
+        "materialsLabel": "Knowledge base materials",
+        "materialsRow": "Files: {{count}} · parsed content included",
+        "manageMaterials": "Manage in knowledge base",
+        "otherLabel": "Other",
+        "unassigned": "Other content in the pool",
+        "unassignedHint": "Mostly content that is still being generated. What no course saves is released automatically. A course that this list does not show can also hold some of it, and it cannot be deleted from here.",
+        "foot": "Deleting a course or a material frees its space at once. This cannot be undone.",
+        "deleteCourse": "Delete {{name}}"
       },
       "empty": {
         "title": "Your knowledge base is empty",

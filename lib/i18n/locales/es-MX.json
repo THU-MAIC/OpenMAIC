@@ -1315,7 +1315,8 @@
     "runLoadFailed": "No se pudo cargar esta generación",
     "runLoadRetrying": "Reintentando…",
     "mediaGenerationFailed": "Falló la generación de medios",
-    "mediaGenerationDisabled": "Generación desactivada"
+    "mediaGenerationDisabled": "Generación desactivada",
+    "storageFull": "El almacenamiento está lleno, por lo que no se pudieron guardar los medios del curso. Libera espacio e inténtalo de nuevo."
   },
   "settings": {
     "title": "Configuración",
@@ -2509,8 +2510,31 @@
       },
       "usage": {
         "summary": "{{used}} usados de {{max}} · {{count}} de {{maxCount}} archivos",
-        "fileStorage": "Almacenamiento de archivos aparte: {{used}} usados de {{max}} (incluye contenido analizado y medios de cursos)",
-        "fileStorageUnlimited": "Almacenamiento de archivos aparte: {{used}} usados (incluye contenido analizado y medios de cursos)"
+        "fileStorage": "Almacenamiento de archivos aparte: {{used}} usados de {{max}}",
+        "fileStorageUnlimited": "Almacenamiento de archivos aparte: {{used}} usados",
+        "nearLimit": "El almacenamiento se está llenando.",
+        "viewUsage": "Ver uso",
+        "full": "El almacenamiento está casi lleno. Es posible que no quepan nuevas subidas ni medios generados.",
+        "atLimit": "El almacenamiento está lleno. No se pueden guardar nuevas subidas ni medios generados.",
+        "manageStorage": "Administrar almacenamiento"
+      },
+      "storage": {
+        "title": "Almacenamiento",
+        "summary": "{{used}} usados de {{max}} · quedan {{left}}",
+        "summaryUnlimited": "{{used}} usados",
+        "loadFailed": "No se pudo leer el uso del almacenamiento.",
+        "coursesLabel": "Cursos · de mayor a menor",
+        "courseMedia": "{{count}} medios",
+        "moreCourses": "Más cursos: {{count}} · {{bytes}}",
+        "noCourses": "Ningún curso ocupa almacenamiento todavía.",
+        "materialsLabel": "Materiales de la base de conocimientos",
+        "materialsRow": "Archivos: {{count}} · incluye contenido analizado",
+        "manageMaterials": "Administrar en la base de conocimientos",
+        "otherLabel": "Otros",
+        "unassigned": "Otros contenidos en el almacenamiento",
+        "unassignedHint": "En su mayoría, contenido que aún se está generando. Lo que ningún curso guarda se libera automáticamente. Un curso que esta lista no muestra también puede ocupar una parte, y no se puede eliminar desde aquí.",
+        "foot": "Al eliminar un curso o un material, su espacio se libera de inmediato. Esto no se puede deshacer.",
+        "deleteCourse": "Eliminar {{name}}"
       },
       "empty": {
         "title": "Tu base de conocimientos está vacía",

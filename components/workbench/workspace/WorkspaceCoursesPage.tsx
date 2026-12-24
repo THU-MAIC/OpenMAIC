@@ -168,8 +168,8 @@ export function WorkspaceCoursesPage({
   readonly courseRuns: ReadonlyMap<string, RunSnapshot>;
   readonly pendingRuns: readonly RunSnapshot[];
   readonly onOpenCourse: (courseId: string) => void;
-  /** The shell deletes the course AND closes its classroom tab on success. */
-  readonly onDeleteCourse: (courseId: string) => Promise<void> | void;
+  /** The shell deletes the course AND closes its classroom tab on success; its answer is not read here. */
+  readonly onDeleteCourse: (courseId: string) => Promise<unknown> | void;
   /** Discard a run whose course does not exist yet. */
   readonly onDiscardRun?: (runId: string) => Promise<void> | void;
   /** The empty library's way to a first course: the home composer. */
@@ -662,7 +662,9 @@ export function WorkspaceCoursesPage({
           edit?.moveCourseId === course.id
         }
         onStartRename={() => startEdit('course', course.id, course.name)}
-        onDelete={() => onDeleteCourse(course.id)}
+        onDelete={async () => {
+          await onDeleteCourse(course.id);
+        }}
         pinned={pinned.has(entry.id)}
         onTogglePin={() => togglePin(entry.id)}
         dragProps={cardDragProps(entry.id)}

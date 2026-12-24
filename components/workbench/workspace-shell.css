@@ -126,6 +126,16 @@
   --ws-live: #10b981; /* emerald-500, as v2 */
   --ws-fail: #f43f5e; /* rose-500,   as v2 */
 
+  /* A third status colour, for a meter that is not failing yet: amber. Each
+     bright step fills a bar or an icon; its `-ink` twin is the same hue at the
+     step that clears AA as 12px text, measured against the raised card in both
+     themes (light: amber-700 4.9:1, rose-600 4.6:1; dark: amber-400 11:1,
+     rose-400 6.9:1). The bright steps do not: rose-500 is 3.6:1 and amber-500
+     2.1:1 on the light card. */
+  --ws-warn: #f59e0b; /* amber-500 */
+  --ws-warn-ink: #b45309; /* amber-700 */
+  --ws-fail-ink: #e11d48; /* rose-600 */
+
   --ws-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 
   /* Layered, not blurred. A contact shadow seats the card, then two wider and
@@ -184,6 +194,9 @@
   --ws-accent: #a78bfa; /* violet-400 reads on slate-950 */
   --ws-accent-thread: rgba(167, 139, 250, 0.36);
   --ws-accent-wash: rgba(167, 139, 250, 0.1);
+
+  --ws-warn-ink: #fbbf24; /* amber-400 */
+  --ws-fail-ink: #fb7185; /* rose-400 */
 
   --ws-lift:
     0 1px 1px rgba(0, 0, 0, 0.3), 0 4px 10px -3px rgba(0, 0, 0, 0.32),

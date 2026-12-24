@@ -192,4 +192,27 @@ describe('what a paused run says', () => {
       ),
     ).toBeUndefined();
   });
+
+  it('says a full asset pool the same at every step, before the step’s own sentence', () => {
+    const full = { key: 'generation.storageFull' };
+    // The step's own sentence is wrong here: the material was parsed, its images did not fit.
+    expect(at('material-analysis', { errorCode: 'ASSET_QUOTA_EXCEEDED', statusCode: 507 })).toEqual(
+      full,
+    );
+    expect(at('scene:0:content', { errorCode: 'ASSET_QUOTA_EXCEEDED', statusCode: 507 })).toEqual(
+      full,
+    );
+    expect(at('scene:0:narration', { errorCode: 'ASSET_QUOTA_EXCEEDED' })).toEqual(full);
+    expect(sceneFailureText({ errorCode: 'ASSET_QUOTA_EXCEEDED', statusCode: 507 })).toEqual(full);
+    expect(
+      pendingSceneFailureText(
+        { errorCode: 'ASSET_QUOTA_EXCEEDED', step: 'scene:0:narration', outlineId: 'o1' },
+        'o1',
+      ),
+    ).toEqual(full);
+    // The step's sentence is kept for every other code.
+    expect(at('material-analysis', { errorCode: 'INTERNAL_ERROR' })).toEqual({
+      key: 'generation.courseMaterialParseFailed',
+    });
+  });
 });

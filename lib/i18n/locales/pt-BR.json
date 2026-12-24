@@ -1315,7 +1315,8 @@
     "runLoadFailed": "Não foi possível carregar esta geração",
     "runLoadRetrying": "Tentando novamente…",
     "mediaGenerationFailed": "Falha ao gerar a mídia",
-    "mediaGenerationDisabled": "Geração desativada"
+    "mediaGenerationDisabled": "Geração desativada",
+    "storageFull": "O armazenamento está cheio, então a mídia do curso não pôde ser salva. Libere espaço e tente novamente."
   },
   "settings": {
     "title": "Configurações",
@@ -2509,8 +2510,31 @@
       },
       "usage": {
         "summary": "{{used}} usados de {{max}} · {{count}} de {{maxCount}} arquivos",
-        "fileStorage": "Armazenamento de arquivos à parte: {{used}} usados de {{max}} (inclui conteúdo analisado e mídias de cursos)",
-        "fileStorageUnlimited": "Armazenamento de arquivos à parte: {{used}} usados (inclui conteúdo analisado e mídias de cursos)"
+        "fileStorage": "Armazenamento de arquivos à parte: {{used}} usados de {{max}}",
+        "fileStorageUnlimited": "Armazenamento de arquivos à parte: {{used}} usados",
+        "nearLimit": "O armazenamento está enchendo.",
+        "viewUsage": "Ver uso",
+        "full": "O armazenamento está quase cheio. Novos envios e mídias geradas podem não caber.",
+        "atLimit": "O armazenamento está cheio. Novos envios e mídias geradas não podem ser salvos.",
+        "manageStorage": "Gerenciar armazenamento"
+      },
+      "storage": {
+        "title": "Armazenamento",
+        "summary": "{{used}} usados de {{max}} · {{left}} restantes",
+        "summaryUnlimited": "{{used}} usados",
+        "loadFailed": "Não foi possível ler o uso do armazenamento.",
+        "coursesLabel": "Cursos · maiores primeiro",
+        "courseMedia": "{{count}} mídias",
+        "moreCourses": "Mais cursos: {{count}} · {{bytes}}",
+        "noCourses": "Nenhum curso ocupa armazenamento ainda.",
+        "materialsLabel": "Materiais da base de conhecimento",
+        "materialsRow": "Arquivos: {{count}} · inclui conteúdo analisado",
+        "manageMaterials": "Gerenciar na base de conhecimento",
+        "otherLabel": "Outros",
+        "unassigned": "Outros conteúdos no armazenamento",
+        "unassignedHint": "Na maioria, conteúdo que ainda está sendo gerado. O que nenhum curso salva é liberado automaticamente. Um curso que esta lista não mostra também pode ocupar uma parte, e isso não pode ser excluído daqui.",
+        "foot": "Excluir um curso ou um material libera o espaço dele imediatamente. Isso não pode ser desfeito.",
+        "deleteCourse": "Excluir {{name}}"
       },
       "empty": {
         "title": "Sua base de conhecimento está vazia",
