@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Token Plan: Olive can be connected by signing in to your account, without an API key, and then serves chat, images, video, speech, transcription, document parsing, web search and page reading from the credits of your subscription. Settings → Token Plan shows the credits left for the week and the extra ones, and says when the connection has expired. Disconnecting revokes it.
+- Token Plan: an Olive subscription and extra credits can be bought in Settings → Token Plan by scanning a WeChat Pay or Alipay code with a phone. What is on sale, the prices and the agreements come from Olive, which also takes the payment. OpenMAIC stores no orders.
 - A source checkout no longer needs a database set up first. On macOS, Linux (glibc) and Windows (x64), `pnpm install` brings PostgreSQL 16, and `pnpm dev`, `pnpm start` and `openmaic serve` use it when `DATABASE_URL` is not set. The start prints where the data is; the README explains how to back it up and how to use a database of your own. With a `DATABASE_URL`, and in the Docker image, nothing changes. Alpine Linux and Windows on ARM still need a `DATABASE_URL` or Docker.
 
 ### Behavior Changes

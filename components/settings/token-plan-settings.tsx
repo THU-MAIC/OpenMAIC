@@ -92,6 +92,7 @@ import { CARD_CAPABILITIES, PlanCapabilities, planModels } from './plan-capabili
 import { isBalanceOnly, PlanQuotaCard, QuotaSummary, usePlanQuotas } from './plan-quota';
 import { ChatGPTPlanAccount } from './chatgpt-plan-account';
 import { PlanAccountSignIn } from './plan-account-sign-in';
+import { AccountPlanQuota } from './plan-purchase';
 import { REGISTRY_INFO } from './service-display';
 import { formatContextWindow } from './utils';
 
@@ -798,7 +799,8 @@ export function TokenPlanSettings({
     </form>
   );
 
-  const accountForm = (plan: TokenPlanPreset, reconnect: boolean) => {
+  /** Sign in to a plan's account; `reconnect` says why it has to be done again. */
+  const accountForm = (plan: TokenPlanPreset, reconnect?: string) => {
     const name = presetDisplayName(plan);
     if (signIn.pending?.plan === plan.id) {
       return (
@@ -812,7 +814,7 @@ export function TokenPlanSettings({
     }
     return (
       <div className="space-y-3">
-        {reconnect && <p className="text-sm">{t(`${PA}.expiredHint`, { name })}</p>}
+        {reconnect && <p className="text-sm">{reconnect}</p>}
         <Button
           type="button"
           size="sm"
@@ -964,27 +966,48 @@ export function TokenPlanSettings({
         {!provider && !canConnect && <ServerOnlyNotice noUserKeys={!view.allowUserKeys} />}
         {canConnect && (
           <PlanConnectionCard name={name} credentialHint>
-            {plan.account ? accountForm(plan, false) : keyForm(plan, false)}
+            {plan.account ? accountForm(plan) : keyForm(plan, false)}
           </PlanConnectionCard>
         )}
-        {expired && <PlanConnectionCard>{accountForm(plan, true)}</PlanConnectionCard>}
-
-        {provider && own && provider.key?.set && !expired && (
-          <PlanQuotaCard
-            name={name}
-            entry={quotas.entries[provider.id]}
-            onRefresh={() => void quotas.refresh(provider.id)}
-            accountUrl={accountUrl}
-          />
+        {expired && (
+          <PlanConnectionCard>
+            {accountForm(plan, t(`${PA}.expiredHint`, { name }))}
+          </PlanConnectionCard>
         )}
 
-        <PlanCapabilities
-          view={view}
-          plan={plan}
-          provider={provider}
-          name={name}
-          serviceName={serviceName}
-        />
+        {provider &&
+          own &&
+          provider.key?.set &&
+          !expired &&
+          (plan.account ? (
+            <AccountPlanQuota
+              key={provider.id}
+              provider={provider.id}
+              name={name}
+              entry={quotas.entries[provider.id]}
+              onRefresh={() => void quotas.refresh(provider.id)}
+              accountUrl={accountUrl}
+              reconnect={accountForm(plan, t('settings.planPurchase.reconnect'))}
+            />
+          ) : (
+            <PlanQuotaCard
+              name={name}
+              entry={quotas.entries[provider.id]}
+              onRefresh={() => void quotas.refresh(provider.id)}
+              accountUrl={accountUrl}
+            />
+          ))}
+
+        {/* Without a subscription none of it works yet. */}
+        {quota?.status !== 'no-subscription' && (
+          <PlanCapabilities
+            view={view}
+            plan={plan}
+            provider={provider}
+            name={name}
+            serviceName={serviceName}
+          />
+        )}
 
         {/* Models & default routing: the plan's default per capability and
             stage, and the models it offers; changed on the generation bar and
