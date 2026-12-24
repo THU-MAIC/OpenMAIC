@@ -8,7 +8,7 @@ import type { ServerResponse } from 'node:http';
 import { Value } from 'typebox/value';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { operations } from '@/runtime/contract';
+import { hostErrorCode, operations } from '@/runtime/contract';
 import {
   createRuntimeClient,
   encodePrincipal,
@@ -222,7 +222,7 @@ describe('a command request', () => {
   it('keeps its own headers when a refusal brings some', async () => {
     const base = await serve({
       startGeneration: async () =>
-        refuse(429, 'QUOTA', 'Later', { 'retry-after': '9', 'content-length': '2' }),
+        refuse(429, hostErrorCode('QUOTA'), 'Later', { 'retry-after': '9', 'content-length': '2' }),
     });
     const response = await post(base, JSON.stringify({ requirement: 'Teach' }));
     expect(response.headers.get('retry-after')).toBe('9');
@@ -537,7 +537,7 @@ describe('project study transport', () => {
   });
 
   it('never dispatches a command with a missing key or a mismatched payload', async () => {
-    const handler = vi.fn(async () => refuse(409, 'UNEXPECTED', 'Unexpected invocation'));
+    const handler = vi.fn(async () => refuse(409, 'INTERNAL_ERROR', 'Unexpected invocation'));
     const baseUrl = await serve({
       evaluatePblStudy: handler,
       openPblStudy: handler,

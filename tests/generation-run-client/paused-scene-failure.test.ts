@@ -48,19 +48,20 @@ describe('the provider quota guidance of a paused run, in the classroom', () => 
     // it keeps the generic text.
     expect(pendingSceneFailureText(failure, 'o2')).toBeUndefined();
     // Once scene 1 is there, scene 3's card says why it failed.
-    expect(pendingSceneFailureText(failure, 'o4')).toEqual({ key: 'generation.quotaExhausted' });
+    expect(pendingSceneFailureText(failure, 'o4')).toEqual({
+      key: 'errors.PROVIDER_QUOTA_EXHAUSTED',
+    });
     expect(pendingSceneFailureText(failure, undefined)).toBeUndefined();
     expect(pendingSceneFailureText(null, 'o4')).toBeUndefined();
   });
 
-  it('is only the provider quota’s', () => {
-    expect(
-      pendingSceneFailureText({ errorCode: 'RATE_LIMITED', outlineId: 'o4' }, 'o4'),
-    ).toBeUndefined();
-    // A host's own quota code is worded by the host.
-    expect(
-      pendingSceneFailureText({ errorCode: 'QUOTA_EXHAUSTED', outlineId: 'o4' }, 'o4'),
-    ).toBeUndefined();
+  it('says any other failure by its code, a host’s included', () => {
+    for (const code of ['RATE_LIMITED', 'QUOTA_EXHAUSTED']) {
+      expect(pendingSceneFailureText({ errorCode: code, outlineId: 'o4' }, 'o4')).toEqual({
+        code,
+        general: 'generation.sceneGenerateFailed',
+      });
+    }
   });
 
   it('names no scene for a run that proceeds or stopped outside the scenes', () => {

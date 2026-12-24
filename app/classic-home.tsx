@@ -63,11 +63,7 @@ import {
   courseGenerationUsable,
   requireModelCapabilities,
 } from '@/lib/model-settings/capabilities';
-import {
-  RunApiError,
-  discardGenerationRun,
-  runApiErrorText,
-} from '@/lib/generation-run-client/api';
+import { discardGenerationRun, runErrorText } from '@/lib/generation-run-client/api';
 import { RunStartRefusedError, startClassicRun } from '@/lib/generation-run-client/start';
 import {
   useCourseMaterials,
@@ -407,7 +403,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       await loadClassrooms();
     } catch (err) {
       log.error('Failed to delete classroom:', err);
-      toast.error('Failed to delete classroom');
+      toast.error(t('classroom.deleteFailed'));
     }
   };
 
@@ -632,10 +628,10 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     try {
       // Nothing is started from settings that could not be read.
       const capabilities = await requireModelCapabilities();
-      if (!capabilities) throw new Error(t('generation.modelSettingsUnavailable'));
+      if (!capabilities) throw new RunStartRefusedError('generation.modelSettingsUnavailable');
       // Nor from a material that went meanwhile: its chip shows it removed.
       if (materialIds.length > 0 && !(await courseMaterials.verify())) {
-        throw new Error(t('toolbar.materialUnavailable'));
+        throw new RunStartRefusedError('toolbar.materialUnavailable');
       }
       const run = await startClassicRun({
         requirement: form.requirement,
@@ -647,13 +643,11 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       router.push(`/generation-preview?run=${encodeURIComponent(run.id)}`);
     } catch (err) {
       log.error('Error starting generation:', err);
-      if (err instanceof RunStartRefusedError) {
-        setError(t(err.reason, err.values));
-      } else if (err instanceof RunApiError) {
-        setError(runApiErrorText(err, t));
-      } else {
-        setError(err instanceof Error ? err.message : t('upload.generateFailed'));
-      }
+      setError(
+        err instanceof RunStartRefusedError
+          ? t(err.reason, err.values)
+          : runErrorText(err, t, 'upload.generateFailed'),
+      );
     } finally {
       // Unfreeze the set once prep settles (navigation unmounts this page, so
       // this is normally a no-op on the way out).

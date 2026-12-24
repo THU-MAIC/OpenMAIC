@@ -7,19 +7,27 @@ import { ModelAuthorizationError } from '@/lib/server/model-config/model-authori
 import { audioFailureKind, AudioProviderError } from '@/lib/audio/provider-error';
 import {
   isUpstreamQuotaExhausted,
+  isUpstreamUnreachable,
   providerActionRequired,
   upstreamHttpStatus,
 } from '@/lib/server/llm-error-response';
 import { ModelConfigurationError } from '@/lib/server/model-config/llm';
 import { WebSearchConfigError } from '@/lib/server/web-search-config';
 
+import {
+  hostErrorCode,
+  type ErrorCode,
+  type HostErrorCode,
+} from '@/runtime/contract/schema/error-codes';
+
 import { StepRefusal } from '../steps/context';
+import { StepTimeoutError } from './deadline';
 
 /** Public codes include adapter-owned actionable failures; never raw provider bodies. */
 export type RunFailureErrorCode = RunFailureCode['errorCode'];
 
 export interface RunFailureCode {
-  errorCode: string;
+  errorCode: ErrorCode | HostErrorCode;
   /** Overrides a wrapper message with the adapter-authored recovery instruction. */
   message?: string;
   /** The translation of an adapter-authored recovery message, when available. */
@@ -33,9 +41,17 @@ export interface RunFailureCode {
   statusCode?: number;
 }
 
+/** The provider's own refusals the user can do something about, by HTTP status. */
+const PROVIDER_REFUSALS: Partial<Record<number, ErrorCode>> = {
+  401: 'PROVIDER_AUTH_FAILED',
+  403: 'PROVIDER_AUTH_FAILED',
+  404: 'PROVIDER_NOT_FOUND',
+  429: 'RATE_LIMITED',
+};
+
 export function runFailureCode(error: unknown): RunFailureCode {
   if (error instanceof AudioProviderError && error.audioFailureKind === 'voice-incompatible')
-    return { errorCode: error.code, statusCode: error.httpStatus };
+    return { errorCode: hostErrorCode(error.code), statusCode: error.httpStatus };
   if (error instanceof ModelAuthorizationError)
     return { errorCode: error.code, statusCode: error.httpStatus };
   if (error instanceof ModelConfigurationError || error instanceof WebSearchConfigError) {
@@ -61,8 +77,16 @@ export function runFailureCode(error: unknown): RunFailureCode {
       ...(status !== undefined ? { statusCode: status } : {}),
     };
   }
+  // A model that never answered in time is the same to the user as one that
+  // cannot be reached.
+  if (error instanceof StepTimeoutError || isUpstreamUnreachable(error)) {
+    return {
+      errorCode: 'PROVIDER_UNREACHABLE',
+      ...(status !== undefined ? { statusCode: status } : {}),
+    };
+  }
   if (status !== undefined) {
-    return { errorCode: status === 429 ? 'RATE_LIMITED' : 'UPSTREAM_ERROR', statusCode: status };
+    return { errorCode: PROVIDER_REFUSALS[status] ?? 'UPSTREAM_ERROR', statusCode: status };
   }
   return { errorCode: 'INTERNAL_ERROR' };
 }

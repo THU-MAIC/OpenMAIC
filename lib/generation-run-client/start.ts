@@ -15,7 +15,10 @@ import { startGenerationRun, type StartRunInput } from './api';
 /** A start refused before anything was submitted; `reason` is the translation key that says why. */
 export class RunStartRefusedError extends Error {
   constructor(
-    readonly reason: 'generation.customAgentsUnavailable',
+    readonly reason:
+      | 'generation.customAgentsUnavailable'
+      | 'generation.modelSettingsUnavailable'
+      | 'toolbar.materialUnavailable',
     readonly values: Record<string, string | number> = {},
   ) {
     super(reason);

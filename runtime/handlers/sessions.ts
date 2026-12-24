@@ -7,7 +7,12 @@
  */
 import { AgentSessionQuestionClosedError, DocumentNotFoundError } from '@openmaic/storage';
 
-import { DEFAULT_SESSION_PAGE, SESSION_PROMPT_PREVIEW, type OperationId } from '@/runtime/contract';
+import {
+  DEFAULT_SESSION_PAGE,
+  hostErrorCode,
+  SESSION_PROMPT_PREVIEW,
+  type OperationId,
+} from '@/runtime/contract';
 import { json, refuse, type ErrorResult, type OperationHandler } from '@/runtime/server/handler';
 import { isAgentRuntimeConfigured } from '@/lib/config/feature-flags';
 import { supportedLocaleOf } from '@/lib/i18n/types';
@@ -58,7 +63,7 @@ const served =
 function refusalOf(error: unknown): ErrorResult | undefined {
   if (error instanceof SessionNotFoundError) return notFound();
   if (error instanceof SessionTurnRefusedError) {
-    return refuse(error.status, error.code, error.message, headersOf(error.headers));
+    return refuse(error.status, hostErrorCode(error.code), error.message, headersOf(error.headers));
   }
   if (error instanceof SessionNotActiveError) {
     return refuse(409, 'SESSION_NOT_ACTIVE', error.message);

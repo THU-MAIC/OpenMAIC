@@ -645,7 +645,7 @@ describe('agent TTS failure classification', () => {
     },
     {
       label: 'upstream auth status',
-      reason: 'UPSTREAM_ERROR',
+      reason: 'PROVIDER_AUTH_FAILED',
       makeError: () => Object.assign(new Error(RAW_PROVIDER_BODY), { statusCode: 401 }),
     },
     {

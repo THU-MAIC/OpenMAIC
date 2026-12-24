@@ -76,6 +76,7 @@ import {
 } from '@/lib/server/generation-run-hooks/runtime';
 import type { GeneratedAgentConfig, Scene, Stage } from '@/lib/types/stage';
 import { lazyBoundedMap } from '@/lib/utils/concurrency';
+import { hostErrorCode } from '@/runtime/contract/schema/error-codes';
 
 import {
   appendRunScene,
@@ -306,7 +307,7 @@ function failureCodeOf(error: unknown): RunFailureCode {
   const host = classifyHostFailure(error);
   if (host) {
     return {
-      errorCode: host.errorCode,
+      errorCode: hostErrorCode(host.errorCode),
       ...(host.statusCode !== undefined ? { statusCode: host.statusCode } : {}),
     };
   }

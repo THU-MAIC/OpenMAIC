@@ -5,7 +5,13 @@
  */
 import type { Static, TSchema } from 'typebox';
 
-import type { ErrorBody, OperationId, operations } from '@/runtime/contract';
+import type {
+  ErrorBody,
+  ErrorCode,
+  HostErrorCode,
+  OperationId,
+  operations,
+} from '@/runtime/contract';
 
 import type { AuthenticatedCaller } from './auth';
 
@@ -108,7 +114,7 @@ export function json<Id extends OperationId>(
 
 export function refuse(
   status: number,
-  code: string,
+  code: ErrorCode | HostErrorCode,
   message: string,
   headers?: ErrorResult['headers'],
 ): ErrorResult {
