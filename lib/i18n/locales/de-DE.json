@@ -3166,6 +3166,7 @@
       "saveFirst": "Speichere oder verwirf zuerst deine Dateiänderungen.",
       "sameVersion": "Für diese Version liegt ein offizielles Testergebnis vor. Speichere eine Codeänderung, um erneut zu testen.",
       "retest": "Erneut testen",
+      "requestDiagnosis": "Programmierassistenten um Hilfe bitten",
       "requestRepair": "Programmierassistenten um Korrektur bitten",
       "retryRepair": "Korrektur erneut versuchen",
       "repairStale": "Die Korrektur wurde bereits bearbeitet oder der gespeicherte Code hat sich geändert. Prüfe den aktuellen Teststatus.",

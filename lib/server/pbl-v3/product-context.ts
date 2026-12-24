@@ -112,10 +112,21 @@ export function teachingProductContext(input: {
   const opening =
     four && workspace && workspace.state.status !== 'completed' && !stageOpened(workspace.state);
   const implementation = four && stage.kind === 'produce' && stage.writes === 'code';
-  const testingGuidance =
-    workspace?.applicationEvidenceCase && !collected?.tests
-      ? 'Ask the learner to perform the required action in the application and review its result before running formal tests. The saved version must pass before recap.'
-      : 'Run the formal tests here after the implementation summary. The saved version must pass before recap.';
+  const evidenceCase = implementation && workspace?.applicationEvidenceCase;
+  const failed = collected?.tests?.status === 'failed';
+  const rechecking = evidenceCase && failed && actions?.includes('evaluate');
+  const appOnly = rechecking && singleFailedCheck(collected.tests);
+  function testingGuidance() {
+    if (appOnly)
+      return 'Check the latest application result. If it is still running, wait. With a new result the learner can retest without editing code.';
+    if (rechecking)
+      return 'Other checks also failed. Diagnose those failures first, then obtain a result in the application for the current files and retest.';
+    if (failed)
+      return 'Review the failed checks with the learner. Diagnose the cause and repair confirmed defects before inviting a retest when available.';
+    if (evidenceCase && !collected?.tests)
+      return 'Ask the learner to perform the required action in the application and review its result before running formal tests. The saved version must pass before recap.';
+    return 'Run the formal tests here after the implementation summary. The saved version must pass before recap.';
+  }
   const closingQuiz = four && stage.kind === 'mentor_say';
   const step = stageStep(stage, four);
   const stageIndex = workspace?.state.position.stageIndex ?? milestone?.stages.indexOf(stage) ?? -1;
@@ -133,6 +144,8 @@ export function teachingProductContext(input: {
     nextMilestone,
     finishing,
     four,
+    implementation &&
+      !!(collected?.tests || workspace?.state.milestones[milestoneIndex]?.evaluationIds.length),
   );
   const taskDrawerLink = `[${visibleLabels.task}](${TASK_DRAWER_LINK})`;
   return {
@@ -274,7 +287,7 @@ export function teachingProductContext(input: {
                       : closingQuiz
                         ? 'After the recap, submit the quiz. Review any mistakes here and try again. All answers must be correct to complete this milestone.'
                         : implementation
-                          ? testingGuidance
+                          ? testingGuidance()
                           : stage.kind === 'mentor_say'
                             ? 'It appears as soon as your reply opening this step has reached the learner.'
                             : stage.kind === 'produce'
@@ -306,14 +319,9 @@ export function teachingProductContext(input: {
             tests: collected.tests
               ? {
                   status: collected.tests.status,
-                  ...(implementation &&
-                    workspace?.applicationEvidenceCase &&
-                    singleFailedCheck(collected.tests) &&
-                    collected.tests.status === 'failed' &&
-                    actions?.includes('evaluate') && {
-                      applicationEvidence:
-                        'The application check has not passed. Ask the learner to retry the task in the app or wait for the current run to finish. With a new result they can retest without editing the code.',
-                    }),
+                  ...(appOnly && {
+                    applicationCheckHint: milestone?.publicTestFeedback?.[appOnly.id],
+                  }),
                   ...(!implementation && { feedback: collected.tests.publicFeedback }),
                 }
               : null,

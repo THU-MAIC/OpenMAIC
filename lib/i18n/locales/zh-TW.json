@@ -3166,6 +3166,7 @@
       "saveFirst": "請先儲存或捨棄檔案草稿。",
       "sameVersion": "這個版本已有正式測試結果。儲存不同的程式碼後，即可重新測試。",
       "retest": "重新測試",
+      "requestDiagnosis": "請編碼助手協助排查",
       "requestRepair": "請程式設計助手修復",
       "retryRepair": "重試修復",
       "repairStale": "這次修復已處理，或已儲存的程式碼已變更。請查看目前的測試狀態。",

@@ -59,8 +59,13 @@ import { FileText, CheckCircle2 } from 'lucide-react';
 import { LearningPanels } from './learning-panels';
 import { LearningConversation } from './conversation';
 import { WorkspaceFrame } from './workspace-frame';
-import { singleFailedCheck } from '@/lib/pbl/v3/learner-actions';
-import { displayedTestResult, recordedTestVerdict, TestEvaluation } from './test-evaluation';
+import {
+  applicationRetryCheck,
+  displayedTestResult,
+  recordedTestVerdict,
+  testHelpLabel,
+  TestEvaluation,
+} from './test-evaluation';
 import { TeachingRunNotice } from './teaching-run-notice';
 import { PendingAction } from './pending-action';
 import { TaskDock } from './task-dock';
@@ -655,7 +660,7 @@ function PBLV3WorkspaceContent({
             setError({
               testId: test.id,
               message: t(`pblV3.testResult.hints.${hint[result.result.evidence]}`, {
-                check: singleFailedCheck(test)?.label ?? '',
+                check: applicationRetryCheck(result.view)?.label ?? '',
               }),
             });
         }
@@ -1432,11 +1437,7 @@ function PBLV3WorkspaceContent({
                   if (repair) void command(repair.type, { evaluationId: repair.evaluationId });
                 }}
               >
-                {t(
-                  view.repairAction.type === 'retry'
-                    ? 'pblV3.testResult.retryRepair'
-                    : 'pblV3.testResult.requestRepair',
-                )}
+                {t(testHelpLabel(view))}
               </button>
             )}
           </div>

@@ -1589,12 +1589,13 @@ it.each(['passed', 'failed'] as const)(
 it('offers a same-source evidence retry without inviting a code edit or advancing', async () => {
   const view = fourStageStudy(2, {
     actions: ['chat', 'evaluate'],
-    requiresApplicationEvidence: true,
+    applicationEvidence: { caseId: 'first-evidence', hint: 'Wait for **both replies**.' },
   });
   await mount(view);
   const drawer = await openTaskDrawer();
   expect(drawer.textContent).toContain('pblV3.testResult.hints.evidenceRequired');
   view.testedVersion = 'current';
+  view.repairAction = { type: 'repair', evaluationId: 'failed' };
   view.state.collected.first.tests = {
     id: 'failed',
     status: 'failed',
@@ -1606,6 +1607,8 @@ it('offers a same-source evidence retry without inviting a code edit or advancin
   } as NonNullable<LearningView['state']['collected'][string]['tests']>;
   await publish({ ...view, revision: 2 });
   expect(drawer.textContent).toContain('pblV3.testResult.hints.evidenceRetry Reply quality');
+  expect(drawer.textContent).toContain('Wait for both replies.');
+  expect(drawer.textContent).toContain('pblV3.testResult.requestDiagnosis');
   expect(drawer.textContent).not.toContain('pblV3.testResult.sameVersion');
   expect(exit()).toBeNull();
   const run = drawer.querySelector<HTMLButtonElement>('[data-testid="pbl-run-tests"]')!;
@@ -1625,13 +1628,17 @@ it('offers a same-source evidence retry without inviting a code edit or advancin
   const notice = () =>
     container.querySelector('[data-testid="pbl-workspace-status"]')?.textContent ?? '';
   expect(notice()).toContain('pblV3.testResult.hints.evidenceRetry Reply quality');
+  await publish({ ...view, revision: 5, repairAction: { type: 'retry', evaluationId: 'failed' } });
+  expect(drawer.textContent).toContain('pblV3.testResult.requestDiagnosis');
+  expect(drawer.textContent).not.toContain('pblV3.testResult.hints.repairInterrupted');
   const passed = structuredClone(view);
+  delete passed.repairAction;
   passed.state.collected.first.tests = {
     ...view.state.collected.first.tests,
     id: 'passed',
     status: 'passed',
   };
-  await publish({ ...passed, revision: 5, actions: ['chat', 'next'] });
+  await publish({ ...passed, revision: 6, actions: ['chat', 'next'] });
   expect(notice()).not.toContain('pblV3.testResult.hints.evidenceRetry');
 });
 

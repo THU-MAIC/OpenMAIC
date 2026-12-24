@@ -15,6 +15,7 @@ import { continueActionLabel, TASK_DRAWER_LINK } from '@/lib/pbl/v3/presentation
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { CompanionAnchor } from './companion-placement';
 import { companionActivity } from './companion-activity';
+import { applicationRetryCheck, testHelpLabel } from './test-evaluation';
 import { CompanionIndicator, CompactCompanionIndicator } from './companion-indicator';
 import { useSettingsStore } from '@/lib/store/settings';
 import { Companion, CompactCompanion } from './companion';
@@ -175,7 +176,7 @@ export function CompanionLayer({
     const repair = view.repairAction;
     if (repair?.type === 'retry')
       return {
-        label: t('pblV3.testResult.retryRepair'),
+        label: t(testHelpLabel(view)),
         run: () => void command(repair.type, { evaluationId: repair.evaluationId }),
         disabled: disabled || !!view.evaluation,
       };
@@ -186,7 +187,14 @@ export function CompanionLayer({
       return { label: t('pblV3.retryResponse'), run: () => void command('retry'), disabled };
   }
   const fallback: ComponentProps<typeof CompanionIndicator>['fallback'] = view.repairingTest
-    ? { kind: 'repairing', label: t('pblV3.assistant.repairing') }
+    ? {
+        kind: 'repairing',
+        label: t(
+          applicationRetryCheck(view)
+            ? 'pblV3.pendingActions.working'
+            : 'pblV3.assistant.repairing',
+        ),
+      }
     : view.repairAction
       ? { kind: 'failed', label: t('pblV3.testResult.failed') }
       : view.planApprovalHash && blockedReason !== 'unsaved'

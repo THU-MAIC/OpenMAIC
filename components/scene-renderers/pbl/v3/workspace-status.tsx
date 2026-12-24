@@ -20,6 +20,7 @@ import { environmentNotice, environmentNoticeKeys } from '@/lib/pbl/v3/environme
 import type { LearningView } from '@/lib/pbl/v3/types';
 import { DismissibleDetails } from './dismissible-details';
 import { pendingActionKey } from './pending-action';
+import { applicationRetryCheck, testHelpLabel } from './test-evaluation';
 import { StatusNotice } from './status-notice';
 
 type Notice = Pick<ComponentProps<typeof StatusNotice>, 'title' | 'icon' | 'tone' | 'action'> & {
@@ -91,7 +92,11 @@ export function WorkspaceStatus({
           : error,
       alert: true,
       action: retryCommand && {
-        label: t(retryLabels[failedCommandType ?? ''] ?? 'pblV3.statusDetails.retryOperation'),
+        label: t(
+          failedCommandType === 'repair' && view
+            ? testHelpLabel(view)
+            : (retryLabels[failedCommandType ?? ''] ?? 'pblV3.statusDetails.retryOperation'),
+        ),
         ...retryCommand,
       },
     });
@@ -222,9 +227,12 @@ export function WorkspaceStatus({
       icon: Radio,
       tone: streamStatus === 'unavailable' || streamStatus === 'retrying' ? 'warning' : 'info',
     });
-  const working = pendingAction
-    ? t(pendingAction === 'checkpoint' ? 'pblV3.ide.saving' : pendingActionKey(pendingAction))
-    : '';
+  const working =
+    pendingAction === 'repair' && view && applicationRetryCheck(view)
+      ? t('pblV3.pendingActions.working')
+      : pendingAction
+        ? t(pendingAction === 'checkpoint' ? 'pblV3.ide.saving' : pendingActionKey(pendingAction))
+        : '';
   const alerts = notices
     .filter((notice) => notice.alert)
     .map((notice) => `${notice.title} ${notice.message}`)

@@ -3166,6 +3166,7 @@
       "saveFirst": "Primero guarda o descarta los cambios del archivo.",
       "sameVersion": "Esta versión ya cuenta con un resultado oficial. Guarda un cambio en el código para volver a ejecutar las pruebas.",
       "retest": "Volver a probar",
+      "requestDiagnosis": "Pedir al asistente de código que investigue",
       "requestRepair": "Pedir una corrección al asistente de programación",
       "retryRepair": "Reintentar la corrección",
       "repairStale": "La corrección ya se atendió o el código guardado cambió. Revisa el estado actual de las pruebas.",

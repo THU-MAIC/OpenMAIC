@@ -208,8 +208,11 @@ and recovery still come from the existing backend.
   `<milestone>-evidence` case with the public success line `PASS <milestone>-evidence`.
   The case checks a completed run against the current files. The initial suite
   preserves all diagnostics. If that case returned a mismatched result, a retry
-  on identical files checks it first. While evidence is missing, the runner
-  stops there and keeps the original verdict. Once ready, the remaining checks
+  on identical files checks it first. A missing result, a pending run and a
+  completed reply that falls short can all fail this check. In each case the
+  runner keeps the previous verdict. When this is the only failure, the learner
+  and coder see the course's public hint for the check, if provided. The coder
+  should diagnose the result before editing files. Once ready, the remaining checks
   run in the same snapshot and the host verifies the complete receipt as usual.
 - In a plan or code step the click accepts the version that is saved: the host reads
   the files, checks them (`assertArtifactExit`), records that version and saves a

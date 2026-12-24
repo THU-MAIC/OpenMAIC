@@ -50,6 +50,7 @@ export function visibleProductLabels(
   nextMilestone = false,
   finishing = false,
   fourStage = false,
+  retest = false,
 ) {
   const p = (locales[locale] ?? locales['en-US']!).pblV3;
   const steps: Record<string, string> = p.journey.steps;
@@ -58,7 +59,7 @@ export function visibleProductLabels(
     projectFiles: p.files,
     task: p.journey.taskTitle,
     submitDecision: p.submitDecision,
-    runTests: p.runTests,
+    runTests: retest ? p.testResult.retest : p.runTests,
     submitQuiz: p.submitQuiz,
     resubmit: p.resubmit,
     build: p.build,

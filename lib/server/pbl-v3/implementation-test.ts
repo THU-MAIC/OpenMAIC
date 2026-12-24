@@ -36,7 +36,7 @@ export function testedVersion(
 
 /** Only the learner’s explicit repair action or retry authorizes this turn. */
 export const REPAIR_INPUT =
-  'The learner requested help repairing this recorded formal test failure. Read the public diagnostics and current source, repair the affected code, then tell the learner what changed and invite them to run the formal tests again.';
+  'The learner requested help with this recorded formal test failure. Read the public diagnostics and current source. Repair confirmed defects and explain any changes. If only a fresh application result is needed, guide the learner without editing files. The learner runs the tests again.';
 
 export function staleRepair() {
   return sandboxConflict('The failed test or its saved code changed.', 'PBL_REPAIR_STALE');

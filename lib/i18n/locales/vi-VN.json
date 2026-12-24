@@ -3166,6 +3166,7 @@
       "saveFirst": "Hãy lưu hoặc hủy các thay đổi trong tệp trước.",
       "sameVersion": "Phiên bản này đã có kết quả kiểm thử chính thức. Hãy sửa và lưu mã để kiểm thử lại.",
       "retest": "Kiểm thử lại",
+      "requestDiagnosis": "Nhờ trợ lý lập trình tìm nguyên nhân",
       "requestRepair": "Yêu cầu trợ lý lập trình sửa mã",
       "retryRepair": "Thử sửa lại",
       "repairStale": "Yêu cầu sửa đã được xử lý hoặc mã đã lưu đã thay đổi. Hãy xem trạng thái kiểm thử hiện tại.",

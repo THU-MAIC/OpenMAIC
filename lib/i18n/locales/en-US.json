@@ -3166,6 +3166,7 @@
       "saveFirst": "Save or discard your file edits first.",
       "sameVersion": "This version has a formal result. Save a code change to run the tests again.",
       "retest": "Retest",
+      "requestDiagnosis": "Ask the coding assistant to investigate",
       "requestRepair": "Ask the coding assistant to fix this",
       "retryRepair": "Retry repair",
       "repairStale": "This repair was already handled or the saved code changed. Check the current test status.",

@@ -3,12 +3,28 @@ import { CircleAlert, CheckCircle2, ListChecks, LoaderCircle, XCircle } from 'lu
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import { singleFailedCheck } from '@/lib/pbl/v3/learner-actions';
+import { renderedNarrationText } from '@/lib/pbl/v3/narration-speech';
 import { continueActionLabel } from '@/lib/pbl/v3/presentation';
 
 export function displayedTestResult(view: LearningView) {
   if (view.testedVersion === 'unavailable') return view.lastTestResult;
   if (view.testedVersion === 'changed') return null;
   return view.state.collected[view.state.position.milestoneId ?? '']?.tests;
+}
+
+export function applicationRetryCheck(view: LearningView) {
+  if (!view.applicationEvidence || !view.actions.includes('evaluate')) return;
+  const result = displayedTestResult(view);
+  const check = result?.status === 'failed' && singleFailedCheck(result);
+  if (check && check.id === view.applicationEvidence.caseId && check.reason === 'output')
+    return check;
+}
+
+export function testHelpLabel(view: LearningView) {
+  if (applicationRetryCheck(view)) return 'pblV3.testResult.requestDiagnosis';
+  return view.repairAction?.type === 'retry'
+    ? 'pblV3.testResult.retryRepair'
+    : 'pblV3.testResult.requestRepair';
 }
 
 export function recordedTestVerdict(
@@ -95,17 +111,17 @@ export function TestEvaluation({
       ? recordedTestVerdict(result, t, view.testedVersion)
       : undefined;
   const building = view.evaluation?.purpose === 'compile';
-  const appCheck = view.requiresApplicationEvidence && view.actions.includes('evaluate');
-  const failedCheck = appCheck && phase === 'failed' ? singleFailedCheck(result) : undefined;
+  const appCheck = view.applicationEvidence && view.actions.includes('evaluate');
+  const failedCheck = phase === 'failed' ? applicationRetryCheck(view) : undefined;
   const hint =
     result && view.testedVersion === 'unavailable' && !active && !view.evaluation
       ? 'versionUnavailable'
-      : phase === 'failed' && view.repairingTest
-        ? 'repairing'
-        : phase === 'failed' && view.repairAction?.type === 'retry'
-          ? 'repairInterrupted'
-          : failedCheck
-            ? 'evidenceRetry'
+      : failedCheck
+        ? 'evidenceRetry'
+        : phase === 'failed' && view.repairingTest
+          ? 'repairing'
+          : phase === 'failed' && view.repairAction?.type === 'retry'
+            ? 'repairInterrupted'
             : appCheck && (phase === 'idle' || phase === 'changed')
               ? 'evidenceRequired'
               : phase;
@@ -171,6 +187,11 @@ export function TestEvaluation({
                   check.passed
                     ? 'pblV3.testResult.casePassed'
                     : `pblV3.testResult.reasons.${check.reason ?? 'output'}`,
+                )}
+                {check === failedCheck && view.applicationEvidence?.hint && (
+                  <span className="mt-1 block">
+                    {renderedNarrationText(view.applicationEvidence.hint)}
+                  </span>
                 )}
               </span>
             </li>

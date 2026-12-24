@@ -96,7 +96,7 @@ export interface LearningView {
   /** Observation of the saved files against this milestone's last formal receipt. */
   testedVersion?: 'current' | 'changed' | 'unavailable';
   /** The installed suite checks a run made inside the application. */
-  requiresApplicationEvidence?: true;
+  applicationEvidence?: { caseId: string; hint?: string };
   /** Last formal receipt for display when the current version cannot be verified. */
   lastTestResult?: Pick<
     EvaluationResult,

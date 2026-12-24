@@ -2181,7 +2181,12 @@ export async function learningView(
     ...(activity.canSubmitDecisionDuringReply ? { canSubmitDecisionDuringReply: true } : {}),
     ...(activity.repairingTest ? { repairingTest: true } : {}),
     ...(version && { testedVersion: version }),
-    ...(evidenceCase && { requiresApplicationEvidence: true }),
+    ...(evidenceCase && {
+      applicationEvidence: {
+        caseId: evidenceCase,
+        hint: milestone.publicTestFeedback?.[evidenceCase],
+      },
+    }),
     ...(lastTestResult && { lastTestResult }),
     ...(repairAction && { repairAction }),
     messages: messages

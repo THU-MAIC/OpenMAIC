@@ -3166,6 +3166,7 @@
       "saveFirst": "Enregistrez ou annulez d’abord vos modifications.",
       "sameVersion": "Cette version a déjà un résultat de test officiel. Modifiez le code et enregistrez-le pour relancer les tests.",
       "retest": "Relancer les tests",
+      "requestDiagnosis": "Demander un diagnostic à l’assistant de code",
       "requestRepair": "Demander une correction à l’assistant de programmation",
       "retryRepair": "Réessayer la correction",
       "repairStale": "La correction a déjà été traitée ou le code enregistré a changé. Vérifiez l’état du test.",

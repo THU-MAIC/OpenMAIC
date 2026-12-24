@@ -550,6 +550,71 @@ describe('four-stage teaching requests', () => {
     );
   });
 
+  it('guides the coder through an application retry without prescribing a file edit', () => {
+    const input = turn(
+      structuredClone(four),
+      { ...step('test repair'), index: 2 },
+      { opened: true, uiLocale: 'zh-CN' },
+    );
+    const id = `${input.milestone.id}-evidence`;
+    input.workspace.applicationEvidenceCase = id;
+    input.milestone.publicTestFeedback = { [id]: 'Run the comparison and wait for the report.' };
+    const receipt = input.collected.tests!;
+    input.workspace.state.milestones[0]!.evaluationIds.push(receipt.id);
+    receipt.codeArtifactId = 'saved';
+    input.collected.code = {
+      id: receipt.codeArtifactId,
+      kind: 'code',
+      value: 'greeting.py',
+      revision: 1,
+      milestoneId: input.milestone.id,
+      workspaceRevisionId: receipt.revision.id,
+    };
+    const checks = [
+      { id, label: 'Report', reason: 'output' as 'output' | 'timeout', passed: false },
+    ];
+    receipt.publicDiagnostics = {
+      kind: 'assertion',
+      summary: 'Failed',
+      reportGenerated: false,
+      caseResults: checks,
+    };
+    const context = () => live(input).productContext;
+    expect(prompt(input)).toContain('"runTests":"重新测试"');
+    expect(context().current.exit.waitingFor).toContain('retest without editing code');
+    expect(context().current.recorded.tests.applicationCheckHint).toBe(
+      input.milestone.publicTestFeedback[id],
+    );
+    expect(prompt(input)).toContain('Never suggest or make an unrelated edit');
+    expect(tail(input)).not.toContain('A public test failed.');
+    input.repairEvaluationId = input.collected.tests!.id;
+    expect(prompt(input)).toContain(
+      'A failed application check alone does not establish a code defect',
+    );
+    checks.push({ id: 'configuration', label: 'Configuration', reason: 'output', passed: false });
+    expect(context().current.exit.waitingFor).toContain('Other checks also failed');
+    expect(context().current.exit.waitingFor).not.toContain('retest without editing code');
+    expect(context().current.recorded.tests.applicationCheckHint).toBeUndefined();
+    checks.shift();
+    expect(context().current.controls.runTests).toBe(false);
+    expect(context().current.exit.waitingFor).toContain('Review the failed checks');
+    checks[0] = { id, label: 'Report', reason: 'timeout', passed: false };
+    expect(context().current.controls.runTests).toBe(false);
+    expect(context().current.recorded.tests.applicationCheckHint).toBeUndefined();
+    expect(context().current.exit.waitingFor).not.toContain('retest without editing code');
+    input.collected.tests = null;
+    input.repairEvaluationId = undefined;
+    expect(prompt(input)).toContain('"runTests":"重新测试"');
+  });
+
+  it('keeps the separate testing step on an earlier journey even with an application check', () => {
+    const input = turn(sevenStageExample, step('code'), { opened: true });
+    input.workspace.applicationEvidenceCase = `${input.milestone.id}-evidence`;
+    expect(live(input).productContext.current.controls.runTests).toBe(false);
+    expect(tail(input)).not.toContain('retest without editing code');
+    expect(prompt(input)).toContain('When testing is a separate step');
+  });
+
   it('delivers the accepted plan and submitted choices to the coder even for a sparse native declaration', () => {
     const input = turn(four, { ...step('code'), index: 2 });
     if (input.stage.kind !== 'produce') throw new Error('missing coder');

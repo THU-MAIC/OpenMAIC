@@ -2940,7 +2940,7 @@ print('PASS greeting-evidence' if value == Path('greeting.py').read_text() else 
         const { id } = (await study.send('evaluate')) as { id: string };
         return { evaluationId: id };
       };
-      expect((await view()).requiresApplicationEvidence).toBe(true);
+      expect((await view()).applicationEvidence?.caseId).toBe('greeting-evidence');
       await study.send('collect', await evaluate());
       const old = await collectedFor(study.id);
       expect(old.tests?.status).toBe('failed');
