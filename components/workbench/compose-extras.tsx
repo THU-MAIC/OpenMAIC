@@ -23,9 +23,9 @@ import { cn } from '@/lib/utils/cn';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   uploadWorkbenchMaterial,
-  useWorkbenchStore,
   WorkbenchMaterialUploadError,
   type WorkbenchMaterial,
+  type ChatNode,
 } from '@/lib/workbench/session-store';
 import { skillTitle, useAgentSkills, type AgentSkillInfo } from '@/lib/workbench/agent-skills';
 import {
@@ -53,12 +53,14 @@ import {
 } from '@/lib/workbench/composer-attachments';
 import { slashQuery } from '@/lib/workbench/composer-skills';
 import {
-  fetchMaterialExtractionState,
+  extractionOf,
   parseLibraryMaterial,
   type MaterialExtractionState,
+  searchMaterialLibrary,
 } from '@/lib/workbench/material-library-client';
+import { useFollowedMaterials } from '@/lib/workbench/use-followed-materials';
+import { watchOwnerNotifications } from '@/lib/owner-notifications-client';
 import {
-  fetchMaterialMentionListing,
   materialMentionCandidates,
   type MaterialMentionCandidate,
 } from '@/lib/workbench/material-mention';
@@ -425,9 +427,6 @@ export function useMaterialUploadsEnabled(): boolean {
   return useMaterialUploadsGate() === 'on';
 }
 
-/** How often a staged material being parsed is read again. */
-const MATERIAL_PARSE_POLL_MS = 1500;
-
 interface AttachmentBucket {
   current: readonly ComposerAttachment[];
   notice: ComposerAttachmentNotice | null;
@@ -581,7 +580,7 @@ export function useComposerMaterials(
 
   // ── Extraction ──────────────────────────────────────────────────────
   // A staged upload is parsed by the server in the background: its card
-  // follows the parse, read again every POLL while it runs.
+  // follows the parse.
   const [extraction, setExtraction] = useState<Record<string, ComposerMaterialExtraction>>({});
   const materials = useMemo(
     () =>
@@ -590,51 +589,29 @@ export function useComposerMaterials(
         .map((entry) => entry.material),
     [attachments],
   );
-  // Extraction belongs to the library material. Poll each pending id once
-  // across all drafts, even when its card is off screen.
-  const parsingIds = new Set<string>();
+  // Extraction belongs to the library material: every one that is not done is
+  // followed, across all drafts, even when its card is off screen. A failed one
+  // too: it may be parsed again from here or from the knowledge base.
+  const parsingIds: string[] = [];
   for (const bucket of buckets.has(owner) ? buckets.values() : [...buckets.values(), list]) {
     for (const entry of bucket.current) {
       if (entry.status !== 'staged') continue;
       const { materialId, extractionStatus } = entry.material;
       const status = extraction[materialId]?.status ?? extractionStatus;
-      if (status === 'pending' || status === 'running') parsingIds.add(materialId);
+      if (status === 'pending' || status === 'running' || status === 'failed') {
+        parsingIds.push(materialId);
+      }
     }
   }
-  const parsingKey = [...parsingIds].join(',');
-  useEffect(() => {
-    if (!parsingKey) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void Promise.all(
-        parsingKey.split(',').map(async (materialId) => {
-          try {
-            const state = await fetchMaterialExtractionState(materialId, controller.signal);
-            return [materialId, state] as const;
-          } catch {
-            // A failed read is tried again on the next tick.
-            return [materialId, undefined] as const;
-          }
-        }),
-      ).then((answers) => {
-        if (controller.signal.aborted) return;
-        setExtraction((current) => {
-          const next = { ...current };
-          for (const [materialId, state] of answers) {
-            if (state === undefined) continue;
-            // Gone from the library: there is no file left to parse.
-            next[materialId] = state ?? { status: 'failed', reasonCode: 'source_unavailable' };
-          }
-          return next;
-        });
-      });
-    }, MATERIAL_PARSE_POLL_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-    // `extraction` changes with every answer, which re-arms the next tick.
-  }, [parsingKey, extraction]);
+  useFollowedMaterials(parsingIds, (materialId, material) =>
+    setExtraction((current) => ({
+      ...current,
+      [materialId]: material
+        ? extractionOf(material)
+        : // Gone from the library: there is no file left to parse.
+          { status: 'failed', reasonCode: 'source_unavailable' },
+    })),
+  );
 
   const retryExtraction = (materialId: string) => {
     setExtraction((current) => ({ ...current, [materialId]: { status: 'pending' } }));
@@ -951,44 +928,63 @@ export function VoiceButton({
   );
 }
 
+/** The ids of the materials that the messages of a conversation carry. */
+const attachedIn = (chat: readonly ChatNode[] = []) =>
+  new Set(chat.flatMap((node) => node.materials ?? []).flatMap((sent) => sent.materialId ?? []));
+
 /**
  * The knowledge base's sources for the `@` menu while it is open, matching
- * the typed query (debounced), marked for this conversation and for what is
- * already staged. `undefined` while materials are not offered at all, so the
- * menu stays the classroom picker. A material change of this run
- * (`materialLibraryRevision`) refetches.
+ * the typed query (debounced), marked for the conversation in `chat` and for
+ * what is already staged. `undefined` while materials are not offered at all,
+ * so the menu stays the classroom picker. Read again when the library changes;
+ * empty when it cannot be reached.
  */
 export function useMaterialMentions(input: {
   open: boolean;
   enabled: boolean;
   query: string;
-  sessionId: string | null;
+  chat?: readonly ChatNode[];
   staged: readonly WorkbenchMaterial[];
 }): MaterialMentionCandidate[] | undefined {
-  const { open, enabled, query, sessionId, staged } = input;
-  const revision = useWorkbenchStore((state) => state.materialLibraryRevision);
+  const { open, enabled, query, chat, staged } = input;
   const [listing, setListing] = useState<{
     query: string;
-    sessionId: string | null;
-    materials: Awaited<ReturnType<typeof fetchMaterialMentionListing>>;
+    materials: Awaited<ReturnType<typeof searchMaterialLibrary>>;
   }>();
   useEffect(() => {
     if (!open || !enabled) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void fetchMaterialMentionListing({ query, sessionId, signal: controller.signal }).then(
-        (materials) => {
-          if (!controller.signal.aborted) setListing({ query, sessionId, materials });
-        },
-      );
-    }, 150);
+    let controller: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        controller?.abort();
+        const { signal } = (controller = new AbortController());
+        searchMaterialLibrary(query, signal)
+          .catch(() => [])
+          .then((materials) => {
+            if (!signal.aborted) setListing({ query, materials });
+          });
+      }, 150);
+    };
+    read();
+    const notifications = watchOwnerNotifications({
+      onCaughtUp: read,
+      onChange: ({ type }) => {
+        if (type === 'material' || type === 'material-folder') read();
+      },
+    });
     return () => {
       clearTimeout(timer);
-      controller.abort();
+      controller?.abort();
+      notifications.close();
     };
-  }, [open, enabled, query, sessionId, revision]);
+  }, [open, enabled, query]);
+  const attachedIds = useMemo(() => attachedIn(chat), [chat]);
   if (!enabled) return undefined;
-  const listed =
-    listing?.query === query && listing.sessionId === sessionId ? listing.materials : [];
-  return materialMentionCandidates(listed, new Set(staged.map((material) => material.materialId)));
+  return materialMentionCandidates(
+    listing?.query === query ? listing.materials : [],
+    attachedIds,
+    new Set(staged.map((material) => material.materialId)),
+  );
 }

@@ -304,7 +304,6 @@ export function ProLaunchPanel({
     open: mentionMenuOpen,
     enabled: materials.enabled,
     query: mentionQuery,
-    sessionId: null,
     staged: materials.materials,
   });
   const untitledCourse = t('workspace.untitledCourse');

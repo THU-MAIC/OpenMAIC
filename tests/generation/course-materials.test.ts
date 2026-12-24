@@ -23,19 +23,32 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
 }));
 
 const api = vi.hoisted(() => ({
-  uploadMaterial: vi.fn(),
-  fetchOwnerMaterial: vi.fn(),
-  retryMaterialExtraction: vi.fn(),
-  deleteMaterial: vi.fn(),
+  uploadMaterialFile: vi.fn(),
+  fetchMaterialSnapshot: vi.fn(),
+  parseLibraryMaterial: vi.fn(),
   fetchMaterialPolicy: vi.fn(),
 }));
 vi.mock('@/lib/generation-run-client/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/generation-run-client/api')>()),
-  ...api,
+  fetchMaterialPolicy: api.fetchMaterialPolicy,
+}));
+vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: api.uploadMaterialFile }));
+vi.mock('@/lib/workbench/material-library-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/workbench/material-library-client')>()),
+  fetchMaterialSnapshot: api.fetchMaterialSnapshot,
+  parseLibraryMaterial: api.parseLibraryMaterial,
+}));
+const library = vi.hoisted(() => ({ changed: (_id: string): void => undefined }));
+vi.mock('@/lib/owner-notifications-client', () => ({
+  watchOwnerNotifications: (listen: { onChange: (resource: object) => void }) => {
+    library.changed = (id) => listen.onChange({ type: 'material', id });
+    return { live: () => true, close: () => undefined };
+  },
 }));
 
 import { CourseMaterialChip } from '@/components/generation/generation-toolbar';
-import { RunApiError, type MaterialPolicy } from '@/lib/generation-run-client/api';
+import type { MaterialPolicy } from '@/lib/generation-run-client/api';
+import { RuntimeApiError, type MaterialSnapshot } from '@/runtime/contract/generated/sdk';
 import {
   combinedTruncation,
   policyRefusal,
@@ -128,40 +141,31 @@ describe('the material chip', () => {
   it('shows what a course leaves out of a ready material', () => {
     const markup = chip(
       entry({
-        extraction: {
-          status: 'ready',
-          truncated: { textChars: 49_000, images: { total: 30, max: 20 } },
-        },
+        content: { textChars: 60_000, imageCount: 30 },
       }),
     );
     expect(markup).toContain('Ready');
-    expect(markup).toContain('using first 49000 characters');
+    expect(markup).toMatch(/using first 49\d{3} characters/);
     expect(markup).toContain('30 images found');
   });
 
   it('says when the parsing service was unavailable and the file was parsed locally', () => {
     const notice = 'Parsed locally; scanned pages and formulas may be missing';
-    expect(chip(entry({ extraction: { status: 'ready' } }))).not.toContain(notice);
-    expect(
-      chip(
-        entry({
-          extraction: {
-            status: 'ready',
-            fallback: { service: 'mineru', reasonCode: 'service_unreachable' },
-          },
-        }),
-      ),
-    ).toContain(notice);
+    expect(chip(entry({ content: { imageCount: 0 } }))).not.toContain(notice);
+    expect(chip(entry({ content: { imageCount: 0, parsedLocally: true } }))).toContain(notice);
   });
 
   it('shows a failure with its reason, Retry and Remove', () => {
     const markup = chip(
       entry({
         status: 'failed',
-        failure: { stage: 'extraction', text: 'document extraction failed (unpdf: no text)' },
+        failure: {
+          stage: 'extraction',
+          key: 'workspace.knowledgeBase.failure.file_unreadable.description',
+        },
       }),
     );
-    expect(markup).toContain('Failed · document extraction failed (unpdf: no text)');
+    expect(markup).toContain('Failed · File damaged or protected. Upload another copy');
     expect(markup).toContain('text-destructive');
     expect(markup).toContain('aria-label="Retry"');
     expect(markup).toContain('aria-label="Remove file"');
@@ -191,7 +195,7 @@ describe('the material chip', () => {
 
 describe('what the materials leave out together', () => {
   const ready = (id: string, textChars: number, imageCount = 0) =>
-    entry({ id, name: `${id}.pdf`, extraction: { status: 'ready', textChars, imageCount } });
+    entry({ id, name: `${id}.pdf`, content: { textChars, imageCount } });
 
   it('is nothing for one material (its chip says it) or when they fit', () => {
     expect(combinedTruncation([ready('a', 90_000)])).toBeNull();
@@ -251,7 +255,7 @@ describe('the composer materials', () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     for (const mock of Object.values(api)) mock.mockReset();
     api.fetchMaterialPolicy.mockResolvedValue(POLICY);
-    api.deleteMaterial.mockResolvedValue(undefined);
+    api.parseLibraryMaterial.mockResolvedValue(undefined);
     root = createRoot(document.createElement('div'));
     await act(async () => root.render(createElement(Probe)));
   });
@@ -268,40 +272,47 @@ describe('the composer materials', () => {
     });
   };
 
-  it('uploads on attach, polls the extraction, and is ready for Generate', async () => {
-    api.uploadMaterial.mockImplementation(async (_file, { onProgress }) => {
-      onProgress(0.5);
-      return {
-        materialId: 'mat_1',
-        bytes: 4,
-        mediaKind: 'document',
-        extraction: { status: 'extracting' },
-      };
+  const stored = (
+    processing: MaterialSnapshot['processing'],
+    more: Partial<MaterialSnapshot> = {},
+  ) => ({ id: 'mat_1', bytes: 4, mimeType: 'application/pdf', processing, images: [], ...more });
+  /** Attach a file that the server answers with this. */
+  const attach = async (material: ReturnType<typeof stored>) => {
+    api.uploadMaterialFile.mockResolvedValueOnce(material);
+    await act(async () => {
+      expect(await probe.current!.add([pdf()])).toBeNull();
     });
-    api.fetchOwnerMaterial.mockResolvedValue({
-      materialId: 'mat_1',
-      bytes: 4,
-      mediaKind: 'document',
-      extraction: { status: 'ready', textChars: 4 },
+    await flush();
+  };
+  const only = () => probe.current!.materials[0]!;
+
+  it('uploads on attach, follows the extraction, and is ready for Generate', async () => {
+    api.uploadMaterialFile.mockImplementationOnce(async (_file, { onProgress }) => {
+      onProgress(0.5);
+      return stored('pending');
     });
     await act(async () => {
       expect(await probe.current!.add([pdf()])).toBeNull();
     });
     await flush();
-    expect(probe.current!.materials[0]).toMatchObject({
-      status: 'extracting',
-      materialId: 'mat_1',
-    });
+    expect(only()).toMatchObject({ status: 'extracting', materialId: 'mat_1' });
     expect(probe.current!.allReady).toBe(false);
-    await flush(1600);
-    expect(probe.current!.materials[0]).toMatchObject({ status: 'ready' });
+    api.fetchMaterialSnapshot.mockResolvedValue(stored('done', { textChars: 4 }));
+    await act(async () => library.changed('mat_other'));
+    expect(api.fetchMaterialSnapshot).not.toHaveBeenCalled();
+    await act(async () => library.changed('mat_1'));
+    expect(only()).toMatchObject({ status: 'ready', content: { textChars: 4, imageCount: 0 } });
     expect(probe.current!.allReady).toBe(true);
-    expect(probe.current!.handOff()).toEqual(['mat_1']);
-    // Handed to a run: leaving the composer does not delete it.
-    await act(async () => root.unmount());
-    expect(api.deleteMaterial).not.toHaveBeenCalled();
-    root = createRoot(document.createElement('div'));
-    await act(async () => root.render(createElement(Probe)));
+    expect(probe.current!.readyIds()).toEqual(['mat_1']);
+  });
+
+  it('does not count the frames of a video, which a course is not given', async () => {
+    const images = [{ id: 'f1', mimeType: 'image/jpeg', bytes: 1 }];
+    await attach(stored('done', { images }));
+    expect(only().content).toMatchObject({ imageCount: 1 });
+    api.fetchMaterialSnapshot.mockResolvedValue(stored('done', { mimeType: 'video/mp4', images }));
+    await act(async () => library.changed('mat_1'));
+    expect(only()).toMatchObject({ mediaKind: 'media', content: { imageCount: 0 } });
   });
 
   it('refuses what the policy refuses, uploading nothing', async () => {
@@ -312,59 +323,64 @@ describe('the composer materials', () => {
         ]),
       ).toMatchObject({ key: 'upload.materialTooLarge' });
     });
-    expect(api.uploadMaterial).not.toHaveBeenCalled();
+    expect(api.uploadMaterialFile).not.toHaveBeenCalled();
     expect(probe.current!.materials).toEqual([]);
   });
 
-  it('retries a failed upload and a failed extraction, and retains what it removes', async () => {
-    api.uploadMaterial.mockRejectedValueOnce(
-      new RunApiError(500, undefined, undefined, 'upload.materialUploadFailed', {
-        name: 'notes.pdf',
-      }),
-    );
+  it('retries a failed upload and a failed extraction', async () => {
+    api.uploadMaterialFile.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await act(async () => {
       await probe.current!.add([pdf()]);
     });
     await flush();
-    expect(probe.current!.materials[0]).toMatchObject({
+    expect(only()).toMatchObject({
       status: 'failed',
-      failure: { stage: 'upload', key: 'upload.materialUploadFailed' },
+      failure: {
+        stage: 'upload',
+        key: 'upload.materialUploadFailed',
+        values: { name: 'notes.pdf' },
+      },
     });
 
-    api.uploadMaterial.mockResolvedValueOnce({
-      materialId: 'mat_2',
-      bytes: 4,
-      mediaKind: 'document',
-      extraction: { status: 'failed', error: 'no text' },
-    });
-    await act(async () => probe.current!.retry(probe.current!.materials[0]!.id));
+    api.uploadMaterialFile.mockResolvedValueOnce(stored('failed'));
+    await act(async () => probe.current!.retry(only().id));
     await flush();
-    expect(probe.current!.materials[0]).toMatchObject({
-      status: 'failed',
-      materialId: 'mat_2',
-      failure: { stage: 'extraction', text: 'no text' },
-    });
+    expect(only()).toMatchObject({ status: 'failed', failure: { stage: 'extraction' } });
 
-    api.retryMaterialExtraction.mockResolvedValueOnce({
-      materialId: 'mat_2',
-      bytes: 4,
-      mediaKind: 'document',
-      extraction: { status: 'extracting' },
-    });
-    await act(async () => probe.current!.retry(probe.current!.materials[0]!.id));
-    await flush();
-    expect(api.retryMaterialExtraction).toHaveBeenCalledWith('mat_2');
-    expect(probe.current!.materials[0]).toMatchObject({ status: 'extracting' });
+    await act(async () => probe.current!.retry(only().id));
+    expect(api.parseLibraryMaterial).toHaveBeenCalledWith('mat_1');
+    expect(only()).toMatchObject({ status: 'extracting' });
 
-    await act(async () => probe.current!.remove(probe.current!.materials[0]!.id));
-    expect(api.deleteMaterial).not.toHaveBeenCalled();
+    await act(async () => library.changed('none'));
+    api.parseLibraryMaterial.mockRejectedValueOnce(new RuntimeApiError(500, 'INTERNAL', 'raw'));
+    api.fetchMaterialSnapshot.mockResolvedValue(stored('failed'));
+    await act(async () => library.changed('mat_1'));
+    await act(async () => probe.current!.retry(only().id));
+    expect(only().failure).toEqual({ stage: 'extraction', key: 'toolbar.materialFailed' });
+
+    await act(async () => probe.current!.remove(only().id));
     expect(probe.current!.materials).toEqual([]);
     expect(probe.current!.allReady).toBe(true);
   });
 
   it.each([
+    [413, 'upload.fileTooLarge'],
+    [415, 'upload.unsupportedMaterialFormat'],
+    [429, 'upload.materialQuotaExceeded'],
+    [507, 'upload.materialQuotaExceeded'],
+    [500, 'upload.materialUploadFailed'],
+  ])('says a %i of the upload in the words the reader needs', async (status, key) => {
+    api.uploadMaterialFile.mockRejectedValueOnce(new RuntimeApiError(status, 'X', 'raw'));
+    await act(async () => {
+      await probe.current!.add([pdf()]);
+    });
+    await flush();
+    expect(only().failure).toEqual({ stage: 'upload', key, values: { name: 'notes.pdf' } });
+  });
+
+  it.each([
     [
-      { reasonCode: 'service_unreachable', error: 'fixed text', errorCode: 'EXTRACTION_FAILED' },
+      { reasonCode: 'service_unreachable' },
       { key: 'workspace.knowledgeBase.failure.service_unreachable.description' },
     ],
     [
@@ -374,63 +390,27 @@ describe('the composer materials', () => {
         values: { firstPage: 3, lastPage: 4 },
       },
     ],
-    [{ error: 'fixed text', errorCode: 'EXTRACTION_FAILED' }, { key: 'toolbar.materialFailed' }],
-    [{ error: 'Ask your team owner.', errorCode: 'PLAN_LIMIT' }, { text: 'Ask your team owner.' }],
-  ])('explains the failure %j in the words the reader needs', async (extraction, failure) => {
-    api.uploadMaterial.mockResolvedValueOnce({
-      materialId: 'mat_1',
-      bytes: 4,
-      mediaKind: 'document',
-      extraction: { status: 'failed', ...extraction },
-    });
-    await act(async () => {
-      await probe.current!.add([pdf()]);
-    });
-    await flush();
-    expect(probe.current!.materials[0]!.failure).toMatchObject({
-      stage: 'extraction',
-      ...failure,
-    });
+    [{ reasonCode: 'of_a_later_version' }, { key: 'toolbar.materialFailed' }],
+    [{}, { key: 'toolbar.materialFailed' }],
+  ])('explains the failure %j, never in the words of the server', async (reason, failure) => {
+    await attach(stored('failed', { failure: { message: 'raw server text', ...reason } }));
+    expect(only().failure).toMatchObject({ stage: 'extraction', ...failure });
+    expect(JSON.stringify(only().failure)).not.toContain('raw');
   });
 
-  it('does not delete a successful response arriving after removal of the selection', async () => {
-    let finish!: (value: Awaited<ReturnType<typeof api.uploadMaterial>>) => void;
-    api.uploadMaterial.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    await act(async () => {
-      await probe.current!.add([pdf()]);
-    });
-    await flush();
-    await act(async () => probe.current!.remove(probe.current!.materials[0]!.id));
-    await act(async () =>
-      finish({
-        materialId: 'late-success',
-        bytes: 4,
-        mediaKind: 'document',
-        extraction: { status: 'ready' },
-      }),
-    );
-    expect(probe.current!.materials).toEqual([]);
-    expect(api.deleteMaterial).not.toHaveBeenCalled();
-  });
-
-  it('retains successful uploads when the composer goes away', async () => {
-    api.uploadMaterial.mockResolvedValue({
-      materialId: 'mat_3',
-      bytes: 4,
-      mediaKind: 'document',
-      extraction: { status: 'extracting' },
+  it('stops the upload of a file that is removed, and of all when the composer goes away', async () => {
+    const signals: AbortSignal[] = [];
+    api.uploadMaterialFile.mockImplementation((_file, { signal }) => {
+      signals.push(signal);
+      return new Promise(() => undefined);
     });
     await act(async () => {
-      await probe.current!.add([pdf()]);
+      await probe.current!.add([pdf(), new File(['x'], 'b.txt', { type: 'text/plain' })]);
     });
-    await flush();
+    await act(async () => probe.current!.remove(only().id));
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
     await act(async () => root.unmount());
-    expect(api.deleteMaterial).not.toHaveBeenCalled();
+    expect(signals[1]!.aborted).toBe(true);
     root = createRoot(document.createElement('div'));
     await act(async () => root.render(createElement(Probe)));
   });
@@ -453,100 +433,53 @@ describe('the composer materials', () => {
     expect(await adding).toMatchObject({ key: 'upload.materialTooLarge' });
     expect(probe.current!.materials).toEqual([]);
     expect(probe.current!.allReady).toBe(true);
-    expect(api.uploadMaterial).not.toHaveBeenCalled();
+    expect(api.uploadMaterialFile).not.toHaveBeenCalled();
   });
 
-  it('follows an extraction that was already restarted when its Retry answers 409', async () => {
-    api.uploadMaterial.mockResolvedValue({
-      materialId: 'mat_4',
-      bytes: 4,
-      mediaKind: 'document',
-      extraction: { status: 'failed', error: 'no text' },
-    });
-    await act(async () => {
-      await probe.current!.add([pdf()]);
-    });
-    await flush();
-    api.retryMaterialExtraction.mockRejectedValue(
-      new RunApiError(409, 'INVALID_REQUEST', 'extracting', 'upload.materialUploadFailed'),
-    );
-    api.fetchOwnerMaterial.mockResolvedValue({
-      materialId: 'mat_4',
-      bytes: 4,
-      mediaKind: 'document',
-      extraction: { status: 'ready', textChars: 4 },
-    });
-    await act(async () => probe.current!.retry(probe.current!.materials[0]!.id));
-    await flush();
-    expect(probe.current!.materials[0]).toMatchObject({ status: 'extracting' });
-    await flush(1600);
-    expect(probe.current!.materials[0]).toMatchObject({ status: 'ready' });
-  });
+  it('reads its materials every 30 seconds, and Generate checks they still exist', async () => {
+    await attach(stored('pending'));
+    api.fetchMaterialSnapshot.mockResolvedValue(stored('done'));
+    await flush(30_000);
+    expect(only()).toMatchObject({ status: 'ready' });
 
-  it('reads its materials back while open (keeping them in use), and Generate checks they still exist', async () => {
-    api.uploadMaterial.mockResolvedValue({
-      materialId: 'mat_6',
-      bytes: 4,
-      mediaKind: 'document',
-      extraction: { status: 'ready' },
-    });
-    await act(async () => {
-      await probe.current!.add([pdf()]);
-    });
-    await flush();
-    api.fetchOwnerMaterial.mockResolvedValue({
-      materialId: 'mat_6',
-      bytes: 4,
-      mediaKind: 'document',
-      extraction: { status: 'ready' },
-    });
-    await flush(10 * 60 * 1000);
-    expect(api.fetchOwnerMaterial).toHaveBeenCalledWith('mat_6');
-    expect(probe.current!.materials[0]).toMatchObject({ status: 'ready' });
-
-    // Handed to a run, then found gone: the start is refused and the chip says so.
-    expect(probe.current!.handOff()).toEqual(['mat_6']);
-    api.fetchOwnerMaterial.mockResolvedValue(null);
+    // Gone meanwhile: the start is refused and the chip says so.
+    api.fetchMaterialSnapshot.mockResolvedValue(null);
     let present: boolean | undefined;
     await act(async () => {
       present = await probe.current!.verify();
     });
     expect(present).toBe(false);
-    expect(probe.current!.materials[0]).toMatchObject({
+    expect(only()).toMatchObject({
       status: 'failed',
       failure: { key: 'toolbar.materialUnavailable' },
     });
     expect(probe.current!.allReady).toBe(false);
+
+    // Its Retry uploads it again, and the material that is gone is forgotten.
+    api.uploadMaterialFile.mockReturnValueOnce(new Promise(() => undefined));
+    await act(async () => probe.current!.retry(only().id));
+    await flush(30_000);
+    expect(only()).toMatchObject({ status: 'uploading' });
   });
 
-  it('keeps its materials when the page goes into the back/forward cache, and reconciles them on return', async () => {
-    api.uploadMaterial.mockResolvedValue({
-      materialId: 'mat_5',
-      bytes: 4,
-      mediaKind: 'document',
-      extraction: { status: 'ready' },
+  it('keeps an upload going when the page goes into the back/forward cache', async () => {
+    let signal!: AbortSignal;
+    api.uploadMaterialFile.mockImplementation((_file, options) => {
+      signal = options.signal;
+      return new Promise(() => undefined);
     });
     await act(async () => {
       await probe.current!.add([pdf()]);
     });
-    await flush();
-    const page = (type: string, persisted: boolean) => {
-      const event = new Event(type) as PageTransitionEvent;
-      Object.defineProperty(event, 'persisted', { value: persisted });
-      return event;
-    };
-    await act(async () => void window.dispatchEvent(page('pagehide', true)));
-    expect(api.deleteMaterial).not.toHaveBeenCalled();
-    // Swept while the page was away.
-    api.fetchOwnerMaterial.mockResolvedValue(null);
-    await act(async () => void window.dispatchEvent(page('pageshow', true)));
-    await flush();
-    expect(probe.current!.materials[0]).toMatchObject({
-      status: 'failed',
-      failure: { key: 'toolbar.materialUnavailable' },
-    });
-    // A real unload also leaves successful uploads in the library.
-    await act(async () => void window.dispatchEvent(page('pagehide', false)));
-    expect(api.deleteMaterial).not.toHaveBeenCalled();
+    const hide = (persisted: boolean) =>
+      act(async () => {
+        const event = new Event('pagehide');
+        Object.defineProperty(event, 'persisted', { value: persisted });
+        window.dispatchEvent(event);
+      });
+    await hide(true);
+    expect(signal.aborted).toBe(false);
+    await hide(false);
+    expect(signal.aborted).toBe(true);
   });
 });

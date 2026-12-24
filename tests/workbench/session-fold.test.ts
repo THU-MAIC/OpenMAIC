@@ -43,7 +43,6 @@ const blankFold: WorkbenchFold = {
   pages: {},
   chat: [],
   libraryRevision: 0,
-  materialLibraryRevision: 0,
   stageLinkStageIds: [],
   touchedStageIds: [],
   runCourseStageIds: [],
@@ -446,7 +445,7 @@ describe('lifecycle events', () => {
     expect(state.stageId).toBeNull();
   });
 
-  it('library_changed of the material library counts on its own counter, never the course tree’s', () => {
+  it('library_changed of the material library never counts as a change of the course tree', () => {
     let state = foldAll([ev('session_start', { prompt: 'p' })]);
     state = foldEvent(
       state,
@@ -461,15 +460,12 @@ describe('lifecycle events', () => {
         folderId: null,
       }),
     );
-    expect(state.materialLibraryRevision).toBe(2);
     expect(state.libraryRevision).toBe(0);
     expect(state.stageLinkStageIds).toEqual([]);
-    // A course write leaves the material counter alone.
     state = foldEvent(
       state,
       ev('library_changed', { change: 'stage_created', stageId: 'stage-day-1', title: 'Day 1' }),
     );
-    expect(state.materialLibraryRevision).toBe(2);
     expect(state.libraryRevision).toBe(1);
     expect(contentOf(state).map((n) => n.kind)).toEqual(['user']);
   });

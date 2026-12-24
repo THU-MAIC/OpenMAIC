@@ -6,6 +6,17 @@ import type { ComponentProps } from 'react';
 import type { ComposerMaterials } from '@/components/workbench/compose-extras';
 import { refusedUpload, storedMaterial } from './_material-upload';
 
+const library = vi.hoisted(() => ({ changed: (_id: string): void => undefined }));
+vi.mock('@/lib/owner-notifications-client', () => ({
+  watchOwnerNotifications: (listen: {
+    onCaughtUp: () => void;
+    onChange: (resource: object) => void;
+  }) => {
+    queueMicrotask(listen.onCaughtUp);
+    library.changed = (id) => listen.onChange({ type: 'material', id });
+    return { live: () => true, close: () => undefined };
+  },
+}));
 const upload = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }));
 
@@ -383,25 +394,29 @@ describe('composer material progress and recovery', () => {
     dispose = mounted.dispose;
     await until(mounted.act, () => expect(mounted.sink.current?.enabled).toBe(true));
     await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
-    await until(mounted.act, () => expect(mounted.sink.current?.materials).toHaveLength(1));
+    await until(mounted.act, () => expect(reads).toBe(1));
+    await mounted.act(async () => library.changed('another'));
+    expect(reads).toBe(1);
+    await mounted.act(async () => library.changed(id));
     await until(mounted.act, () =>
       expect(mounted.sink.current?.extraction[id]).toEqual({
         status: 'failed',
         reasonCode: 'no_text_extracted',
       }),
     );
-    // A failure stops the polling until the teacher asks again.
     expect(reads).toBe(2);
 
     // A parse failure does not hold the message.
     expect(mounted.sink.current?.sendBlock).toBeNull();
 
     await mounted.act(async () => mounted.sink.current?.retryExtraction(id));
+    expect(mounted.sink.current?.extraction[id]).toEqual({ status: 'pending' });
+    await mounted.act(async () => library.changed(id));
     await until(mounted.act, () =>
       expect(mounted.sink.current?.extraction[id]).toEqual({ status: 'done' }),
     );
     expect(reparses).toBe(1);
     expect(reads).toBe(3);
     expect(mounted.errorSpy).not.toHaveBeenCalled();
-  }, 15_000);
+  });
 });

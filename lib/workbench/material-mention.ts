@@ -10,19 +10,17 @@
  *
  * Offered: the owner's SOURCES, newest first, matching the typed query. A
  * source's images and keyframes are not rows of their own: attaching the
- * source reaches them. Uploads still in progress are never listed (the
- * library lists ready materials only). Each row says whether this
+ * source reaches them. Uploads still in progress are never listed. Each row says whether this
  * conversation already has the material, or whether it is already staged
  * for this message -- staging it twice is a no-op.
  *
- * Pure apart from the fetch, so the rules are testable without a DOM.
+ * Pure, so the rules are testable without a DOM.
  */
-import {
-  extractionReasonCodeOf,
-  extractionReasonValuesOf,
-  type MaterialExtractionReasonCode,
-  type MaterialExtractionReasonValues,
+import type {
+  MaterialExtractionReasonCode,
+  MaterialExtractionReasonValues,
 } from '@/lib/types/material-extraction-failure';
+import type { searchMaterialLibrary } from './material-library-client';
 import type { WorkbenchMaterial } from './session-store';
 
 /** How many knowledge-base rows the menu paints at once. */
@@ -54,48 +52,24 @@ export interface MaterialMentionCandidate {
   readonly staged: boolean;
 }
 
-/** One material as `GET /api/materials/library` returns it. */
-interface LibraryListing {
-  materialId: string;
-  name: string;
-  folderName?: string;
-  mime?: string;
-  bytes: number;
-  extraction?: { status?: string; reasonCode?: unknown; reasonValues?: unknown };
-  attached?: boolean;
-}
-
-function extractionStatusOf(value: unknown): ExtractionStatus {
-  return value === 'pending' ||
-    value === 'running' ||
-    value === 'done' ||
-    value === 'failed' ||
-    value === 'idle'
-    ? value
-    : 'idle';
-}
-
-/** The library's answer as menu rows, staged ones marked. */
+/** The library's materials as menu rows, those attached and staged marked. */
 export function materialMentionCandidates(
-  listed: readonly LibraryListing[],
+  listed: Awaited<ReturnType<typeof searchMaterialLibrary>>,
+  attachedIds: ReadonlySet<string>,
   stagedIds: ReadonlySet<string>,
 ): MaterialMentionCandidate[] {
-  return listed.slice(0, MATERIAL_MENTION_LIMIT).map((material) => {
-    const reasonCode = extractionReasonCodeOf(material.extraction?.reasonCode);
-    const reasonValues = extractionReasonValuesOf(reasonCode, material.extraction?.reasonValues);
-    return {
-      materialId: material.materialId,
-      name: material.name,
-      ...(material.folderName ? { folderName: material.folderName } : {}),
-      ...(material.mime ? { mimeType: material.mime } : {}),
-      bytes: material.bytes,
-      extractionStatus: extractionStatusOf(material.extraction?.status),
-      reasonCode,
-      ...(reasonValues ? { reasonValues } : {}),
-      attached: material.attached === true,
-      staged: stagedIds.has(material.materialId),
-    };
-  });
+  return listed.slice(0, MATERIAL_MENTION_LIMIT).map((material) => ({
+    materialId: material.materialId,
+    name: material.name,
+    ...(material.folderName ? { folderName: material.folderName } : {}),
+    mimeType: material.mime,
+    bytes: material.bytes,
+    extractionStatus: material.extraction.status,
+    reasonCode: material.extraction.reasonCode,
+    reasonValues: material.extraction.reasonValues,
+    attached: attachedIds.has(material.materialId),
+    staged: stagedIds.has(material.materialId),
+  }));
 }
 
 /** The pill a pick stages: the same shape a finished upload stages. */
@@ -107,33 +81,4 @@ export function stagedMaterialOf(candidate: MaterialMentionCandidate): Workbench
     ...(candidate.mimeType ? { mimeType: candidate.mimeType } : {}),
     extractionStatus: candidate.extractionStatus,
   };
-}
-
-/**
- * Fetch the sources matching `query`, marked for `sessionId` when there is
- * one. Resolves to `[]` when the library cannot be reached: the menu then
- * offers classrooms only, as it did before.
- */
-export async function fetchMaterialMentionListing(input: {
-  query: string;
-  sessionId?: string | null;
-  signal?: AbortSignal;
-}): Promise<LibraryListing[]> {
-  const params = new URLSearchParams({
-    sources: '1',
-    limit: String(MATERIAL_MENTION_LIMIT),
-    limits: '0',
-  });
-  if (input.query.trim()) params.set('query', input.query.trim());
-  if (input.sessionId) params.set('sessionId', input.sessionId);
-  try {
-    const response = await fetch(`/api/materials/library?${params}`, {
-      ...(input.signal ? { signal: input.signal } : {}),
-    });
-    if (!response.ok) return [];
-    const body = (await response.json()) as { materials?: unknown };
-    return Array.isArray(body.materials) ? (body.materials as LibraryListing[]) : [];
-  } catch {
-    return [];
-  }
 }

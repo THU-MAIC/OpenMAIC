@@ -10,7 +10,7 @@ import { useAgentRegistry, whenAgentRegistryLoaded } from '@/lib/orchestration/r
 import { useSettingsStore } from '@/lib/store/settings';
 import { useUserProfileStore } from '@/lib/store/user-profile';
 
-import { RunApiError, startGenerationRun, type StartRunInput } from './api';
+import { startGenerationRun, type StartRunInput } from './api';
 
 /** A start refused before anything was submitted; `reason` is the translation key that says why. */
 export class RunStartRefusedError extends Error {
@@ -99,9 +99,4 @@ export async function startClassicRun(input: {
     // open.
     outlineReview: settings.reviewOutlineEnabled ? 'wait' : 'countdown',
   });
-}
-
-/** A start the server answered with a refusal (a 4xx): no run exists for it. */
-export function startDefinitelyRefused(error: unknown): boolean {
-  return error instanceof RunApiError && error.status >= 400 && error.status < 500;
 }

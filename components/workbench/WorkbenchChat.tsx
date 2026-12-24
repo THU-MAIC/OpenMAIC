@@ -976,7 +976,7 @@ export function WorkbenchChat({
     open: mentionMenuOpen,
     enabled: materials.enabled,
     query: mentionQuery ?? '',
-    sessionId: draftConversation ? null : sessionId,
+    chat: draftConversation ? undefined : chat,
     staged: materials.materials,
   });
   const pickMaterialMention = useCallback(

@@ -48,35 +48,41 @@ export class MockApi {
   }
 
   /**
-   * The owner's material library (`/api/materials/**`) and the material
-   * policy: an upload answers `extracting`, and a material is `ready` after
-   * `pollsUntilReady` reads (or `failed` with the reason code `failWith`).
+   * The owner's material library (`/api/v1/materials/**`) and the material
+   * policy: an uploaded material is `running` until it was read
+   * `pollsUntilReady` times, and then `done`, or `failed` with the reason code
+   * `failWith`. The notification stream ends each time it caught up, so the
+   * page joins it again every second and reads its materials.
    */
   async mockMaterials(options: { pollsUntilReady?: number; failWith?: string } = {}) {
     const materials = new Map<
       string,
-      { name: string; mime: string; bytes: number; polls: number }
+      { name: string; mimeType: string; bytes: number; uploaded: boolean; polls: number }
     >();
     const deleted: string[] = [];
-    const view = (id: string) => {
-      const material = materials.get(id)!;
-      const settled = material.polls >= (options.pollsUntilReady ?? 2);
+    const snapshot = (id: string) => {
+      const { uploaded, polls, ...material } = materials.get(id)!;
+      const settled = uploaded && polls >= (options.pollsUntilReady ?? 2);
       return {
-        materialId: id,
+        id,
+        seq: 1,
+        ...material,
         originalName: material.name,
-        bytes: material.bytes,
-        mime: material.mime,
-        mediaKind: 'document',
-        extraction: !settled
-          ? { status: 'extracting' }
+        folderId: null,
+        createdAt: 1,
+        images: [],
+        ...(uploaded ? {} : { upload: { partBytes: 8 * 1024 * 1024, expiresAt: 1, parts: [] } }),
+        ...(!settled
+          ? { processing: uploaded ? 'running' : 'idle' }
           : options.failWith
             ? {
-                status: 'failed',
-                error: 'The file could not be processed',
-                errorCode: 'EXTRACTION_FAILED',
-                reasonCode: options.failWith,
+                processing: 'failed',
+                failure: {
+                  message: 'The file could not be processed',
+                  reasonCode: options.failWith,
+                },
               }
-            : { status: 'ready', textChars: 1200, pageCount: 3, imageCount: 0 },
+            : { processing: 'done', textChars: 1200, pageCount: 3 }),
       };
     };
     await this.page.route('**/api/generate-classroom/capabilities', (route) =>
@@ -96,28 +102,40 @@ export class MockApi {
         },
       }),
     );
-    await this.page.route('**/api/materials**', async (route) => {
+    await this.page.route('**/api/v1/notifications**', (route) =>
+      route.fulfill({ contentType: 'text/event-stream', body: CAUGHT_UP }),
+    );
+    await this.page.route('**/api/v1/materials**', async (route) => {
       const request = route.request();
-      const path = new URL(request.url()).pathname;
-      if (path === '/api/materials' && request.method() === 'POST') {
-        const id = `mat_${Array.from({ length: 26 }, () => 'abcdefghjkmnpqrstvwxyz0123456789'[Math.floor(Math.random() * 32)]).join('')}`;
-        materials.set(id, {
-          name: decodeURIComponent(request.headers()['x-material-filename'] ?? 'file'),
-          mime: request.headers()['content-type'] ?? 'application/octet-stream',
-          bytes: request.postDataBuffer()?.byteLength ?? 0,
-          polls: 0,
+      const [, , , , id = '', action] = new URL(request.url()).pathname.split('/');
+      const accepted = (accepted: string) =>
+        route.fulfill({
+          status: 202,
+          json: { accepted: true, resource: { type: 'material', id: accepted } },
         });
-        return route.fulfill({ status: 201, json: view(id) });
+      if (!id && request.method() === 'POST') {
+        const { name, mimeType, bytes } = request.postDataJSON();
+        const created = `mat_${crypto.randomUUID()}`;
+        materials.set(created, { name, mimeType, bytes, uploaded: false, polls: 0 });
+        return accepted(created);
       }
-      const id = path.split('/')[3] ?? '';
-      if (!materials.has(id)) return route.fulfill({ status: 404, body: 'Not found' });
-      if (request.method() === 'DELETE') {
+      const material = materials.get(id);
+      if (!material) {
+        const error = { code: 'NOT_FOUND', message: 'Not found' };
+        return route.fulfill({ status: 404, json: { error } });
+      }
+      if (action === 'parts') {
+        return route.fulfill({ json: { number: 1, bytes: material.bytes, sha256: '' } });
+      }
+      if (action === 'complete') material.uploaded = true;
+      if (action === 'delete') {
         materials.delete(id);
         deleted.push(id);
-        return route.fulfill({ json: { materialId: id, deleted: true } });
       }
-      materials.get(id)!.polls += 1;
-      return route.fulfill({ json: { material: view(id) } });
+      if (action !== 'snapshot') return accepted(id);
+      const json = snapshot(id);
+      if (material.uploaded) material.polls += 1;
+      return route.fulfill({ json });
     });
     return { materials, deleted };
   }
@@ -127,6 +145,9 @@ export class MockApi {
     return this.mockGenerationRun(options);
   }
 }
+
+/** A notification stream that ends once it caught up, to be joined again a second later. */
+const CAUGHT_UP = `retry: 1000\nevent: caught_up\ndata: ${JSON.stringify({ type: 'caught_up', from: 0, seq: 1 })}\n\n`;
 
 type RunEventFrame = { seq: number; type: string; data: Record<string, unknown> };
 
@@ -299,8 +320,9 @@ export class MockGenerationRun {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname.replace('/api/v1', '');
-    // The course library is the server's own, with the courses a spec seeded.
-    if (/^\/(courses|folders)(\/|$)/.test(path)) return route.fallback();
+    // The course library is the server's own, with the courses a spec seeded;
+    // materials are its own too, or `mockMaterials`'.
+    if (/^\/(courses|folders|materials)(\/|$)/.test(path)) return route.fallback();
     const method = request.method();
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -354,9 +376,7 @@ export class MockGenerationRun {
       return json({ generations: this.active() ? [this.snapshot()] : [], limits });
     }
     if (path === '/notifications') {
-      return sse(
-        `retry: 1000\nevent: caught_up\ndata: ${JSON.stringify({ type: 'caught_up', from: 0, seq: 1 })}\n\n`,
-      );
+      return sse(CAUGHT_UP);
     }
     if (!path.startsWith(`/generations/${this.id}/`)) {
       return json({ error: { code: 'NOT_FOUND', message: 'Not found' } }, 404);

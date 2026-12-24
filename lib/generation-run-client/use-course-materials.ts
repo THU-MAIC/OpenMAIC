@@ -14,29 +14,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { nanoid } from 'nanoid';
 
-import { buildDocumentBundle } from '@/lib/document/bundle';
+import { buildDocumentBundle, bundleTruncation } from '@/lib/document/bundle';
 import {
   courseMaterialFingerprint,
   dedupeCourseMaterialFiles,
 } from '@/lib/document/course-materials';
-import { MAX_VISION_IMAGES } from '@/lib/constants/generation';
 import type { SelectedCourseMaterial } from '@/lib/types/generation';
+import { extractionFailureDescription } from '@/lib/types/material-extraction-failure';
 import {
-  extractionFailureDescription,
-  extractionReasonCodeOf,
-} from '@/lib/types/material-extraction-failure';
+  extractionOf,
+  fetchMaterialSnapshot,
+  parseLibraryMaterial,
+} from '@/lib/workbench/material-library-client';
+import { uploadMaterialFile } from '@/lib/workbench/material-upload';
+import { useFollowedMaterials } from '@/lib/workbench/use-followed-materials';
+import { RuntimeApiError, type MaterialSnapshot } from '@/runtime/contract/generated/sdk';
 
 import {
   fetchMaterialPolicy,
   formatBytes,
-  fetchOwnerMaterial,
   materialMime,
-  retryMaterialExtraction,
   RunApiError,
-  uploadMaterial,
-  type MaterialExtractionView,
   type MaterialPolicy,
-  type OwnerMaterialView,
 } from './api';
 
 export type CourseMaterialStatus = 'uploading' | 'extracting' | 'ready' | 'failed';
@@ -58,28 +57,35 @@ export interface CourseMaterialEntry extends SelectedCourseMaterial {
   mime?: string;
   /** Audio and video are transcribed; everything else is parsed. */
   mediaKind: 'document' | 'media';
-  /** The extraction as the server last reported it. */
-  extraction?: MaterialExtractionView;
+  /** What was read from it, once it is ready. */
+  content?: Pick<MaterialSnapshot, 'textChars' | 'pageCount' | 'parsedLocally'> & {
+    imageCount: number;
+  };
   /** Why it failed, and where: a failed upload is uploaded again on Retry. */
   failure?: CourseMaterialMessage & { stage: 'upload' | 'extraction' };
 }
 
-/** How often an extracting material is polled. */
-const POLL_MS = 1500;
 /** Uploads at once. */
 const MAX_CONCURRENT_UPLOADS = 3;
-/**
- * How often an open, visible composer reconciles its selected materials,
- * including explicit library deletions made elsewhere.
- */
-const KEEPALIVE_MS = 10 * 60 * 1000;
+const mediaKindOf = (mime: string) =>
+  mime.startsWith('audio/') || mime.startsWith('video/') ? 'media' : 'document';
 
-function kindOfFile(file: File): 'document' | 'media' {
-  const mime = materialMime(file);
-  return mime.startsWith('audio/') || mime.startsWith('video/') ? 'media' : 'document';
+const kindOfFile = (file: File) => mediaKindOf(materialMime(file));
+
+/** What a refused upload is told as; anything else did not get through. */
+const UPLOAD_REFUSALS: Readonly<Record<number, string>> = {
+  413: 'upload.fileTooLarge',
+  415: 'upload.unsupportedMaterialFormat',
+  429: 'upload.materialQuotaExceeded',
+  507: 'upload.materialQuotaExceeded',
+};
+
+function uploadFailure(error: unknown, name: string): CourseMaterialMessage {
+  const refusal = error instanceof RuntimeApiError ? UPLOAD_REFUSALS[error.status] : undefined;
+  return { key: refusal ?? 'upload.materialUploadFailed', values: { name } };
 }
 
-function uploadFailure(error: unknown): CourseMaterialMessage {
+function policyFailure(error: unknown): CourseMaterialMessage {
   if (error instanceof RunApiError) {
     return error.serverMessage
       ? { text: error.serverMessage }
@@ -88,84 +94,76 @@ function uploadFailure(error: unknown): CourseMaterialMessage {
   return { text: error instanceof Error ? error.message : String(error) };
 }
 
-/** Why an extraction failed, in the reader's language; a host's own refusal in its words. */
-function extractionFailure(extraction: MaterialExtractionView | undefined): CourseMaterialMessage {
-  const reasonCode = extractionReasonCodeOf(extraction?.reasonCode);
-  if (reasonCode) {
-    const { key, values } = extractionFailureDescription(reasonCode, extraction?.reasonValues);
-    return { key: `workspace.knowledgeBase.failure.${reasonCode}.${key}`, values };
-  }
-  return extraction?.error && extraction.errorCode !== 'EXTRACTION_FAILED'
-    ? { text: extraction.error }
-    : { key: 'toolbar.materialFailed' };
+/** Why an extraction failed, in the reader's language. */
+function extractionFailure(material: MaterialSnapshot): CourseMaterialMessage {
+  const { reasonCode, reasonValues } = extractionOf(material);
+  if (!reasonCode) return { key: 'toolbar.materialFailed' };
+  const { key, values } = extractionFailureDescription(reasonCode, reasonValues);
+  return { key: `workspace.knowledgeBase.failure.${reasonCode}.${key}`, values };
 }
 
-/** The entry as the server reports its material. */
-function fromServer(entry: CourseMaterialEntry, view: OwnerMaterialView): CourseMaterialEntry {
-  const extraction = view.extraction;
-  const status: CourseMaterialStatus =
-    extraction?.status === 'ready'
-      ? 'ready'
-      : extraction?.status === 'failed'
-        ? 'failed'
-        : 'extracting';
+/** The entry as the server knows its material; `null`: it is no longer in the library. */
+function fromServer(
+  entry: CourseMaterialEntry,
+  material: MaterialSnapshot | null,
+): CourseMaterialEntry {
+  if (!material) {
+    const failure = { stage: 'upload', key: 'toolbar.materialUnavailable' } as const;
+    return { ...entry, status: 'failed', failure };
+  }
+  const { id, mimeType, processing, textChars, pageCount, parsedLocally, images } = material;
+  const mediaKind = mediaKindOf(mimeType);
   return {
     ...entry,
-    status,
+    status: processing === 'done' ? 'ready' : processing === 'failed' ? 'failed' : 'extracting',
     progress: 1,
-    materialId: view.materialId,
-    ...(view.mime ? { mime: view.mime } : {}),
-    mediaKind: view.mediaKind,
-    ...(extraction ? { extraction } : {}),
+    materialId: id,
+    mime: mimeType,
+    mediaKind,
+    // A course is not given the frames of a video.
+    content: {
+      textChars,
+      pageCount,
+      parsedLocally,
+      imageCount: mediaKind === 'media' ? 0 : images.length,
+    },
     failure:
-      status === 'failed'
-        ? {
-            stage: 'extraction',
-            ...extractionFailure(extraction),
-          }
-        : undefined,
+      processing === 'failed' ? { stage: 'extraction', ...extractionFailure(material) } : undefined,
   };
+}
+
+/** What a course made from these alone leaves out: the bundle the run builds of them. */
+export function truncationOf(
+  entries: readonly CourseMaterialEntry[],
+): ReturnType<typeof bundleTruncation> {
+  const bundle = buildDocumentBundle(
+    entries.map(({ id, name, size, mime, content }, order) => ({
+      source: { id, name, size, ...(mime ? { mimeType: mime } : {}), order },
+      // Only the lengths count: the text itself stays on the server.
+      text: '',
+      rawTextLength: content?.textChars ?? 0,
+      pageCount: content?.pageCount,
+      images: [],
+    })),
+  );
+  const totalImageCount = entries.reduce((sum, { content }) => sum + (content?.imageCount ?? 0), 0);
+  return bundleTruncation({ ...bundle, totalImageCount });
 }
 
 /**
  * What the ready materials leave out together, in the order given, when it is
- * more than any one of them leaves out alone: the bundle the run builds, from
- * what each extraction reported (its text length, pages and images).
+ * more than any one of them leaves out alone.
  */
 export function combinedTruncation(
   entries: readonly CourseMaterialEntry[],
-): MaterialExtractionView['truncated'] | null {
-  const ready = entries.filter((entry) => entry.status === 'ready' && entry.extraction);
+): ReturnType<typeof bundleTruncation> | null {
+  const ready = entries.filter((entry) => entry.status === 'ready');
   if (ready.length < 2) return null;
-  const bundle = buildDocumentBundle(
-    ready.map((entry, order) => ({
-      source: {
-        id: entry.id,
-        name: entry.name,
-        size: entry.size,
-        ...(entry.mime ? { mimeType: entry.mime } : {}),
-        order,
-      },
-      // Only the lengths count: the text itself stays on the server.
-      text: '',
-      rawTextLength: entry.extraction!.textChars ?? 0,
-      ...(entry.extraction!.pageCount !== undefined
-        ? { pageCount: entry.extraction!.pageCount }
-        : {}),
-      images: [],
-    })),
-  );
-  const imageTotal = ready.reduce((sum, entry) => sum + (entry.extraction!.imageCount ?? 0), 0);
-  const truncated = {
-    ...(bundle.totalRawTextLength > bundle.textContentBudget &&
-    !ready.some((entry) => entry.extraction!.truncated?.textChars !== undefined)
-      ? { textChars: bundle.textContentBudget }
-      : {}),
-    ...(imageTotal > MAX_VISION_IMAGES &&
-    !ready.some((entry) => entry.extraction!.truncated?.images)
-      ? { images: { total: imageTotal, max: MAX_VISION_IMAGES } }
-      : {}),
-  };
+  const truncated = truncationOf(ready);
+  for (const alone of ready.map((entry) => truncationOf([entry]))) {
+    if (alone.textChars !== undefined) delete truncated.textChars;
+    if (alone.images) delete truncated.images;
+  }
   return Object.keys(truncated).length > 0 ? truncated : null;
 }
 
@@ -216,10 +214,8 @@ export interface CourseMaterials {
   retry(id: string): void;
   /** Whether every attached material is ready (true when there are none). */
   allReady: boolean;
-  /** Hand the ready materials to a run; their server ids, in order. */
-  handOff(): string[];
-  /** Take back what {@link handOff} handed, when the run did not start. */
-  takeBack(materialIds: readonly string[]): void;
+  /** The server ids of the ready materials, in order. */
+  readyIds(): string[];
   /**
    * Read the selected materials back from the server; false when one has
    * been explicitly deleted, which its chip then shows as removed.
@@ -234,7 +230,6 @@ export function useCourseMaterials(locale: string): CourseMaterials {
   const uploads = useRef(new Map<string, AbortController>());
   const queue = useRef<string[]>([]);
   const files = useRef(new Map<string, File>());
-  const handedOff = useRef(new Set<string>());
   const policy = useRef<Promise<MaterialPolicy> | null>(null);
 
   const update = useCallback(
@@ -252,24 +247,19 @@ export function useCourseMaterials(locale: string): CourseMaterials {
       if (!file) continue;
       const abort = new AbortController();
       uploads.current.set(id, abort);
-      void uploadMaterial(file, {
-        locale,
+      void uploadMaterialFile(file, {
+        mimeType: materialMime(file),
         signal: abort.signal,
         onProgress: (sent) => update(id, (entry) => ({ ...entry, progress: sent })),
       })
-        .then((view) => {
-          if (abort.signal.aborted || !files.current.has(id)) {
-            // Removed while its answer was on the way.
-            return;
-          }
-          update(id, (entry) => fromServer(entry, view));
-        })
+        // One removed while its answer was on the way is not on the list any more.
+        .then((material) => update(id, (entry) => fromServer(entry, material)))
         .catch((error: unknown) => {
           if (abort.signal.aborted) return;
           update(id, (entry) => ({
             ...entry,
             status: 'failed',
-            failure: { stage: 'upload', ...uploadFailure(error) },
+            failure: { stage: 'upload', ...uploadFailure(error, file.name) },
           }));
         })
         .finally(() => {
@@ -277,7 +267,7 @@ export function useCourseMaterials(locale: string): CourseMaterials {
           pump();
         });
     }
-  }, [update, locale]);
+  }, [update]);
 
   const add = useCallback(
     async (incoming: File[]): Promise<CourseMaterialMessage | null> => {
@@ -326,7 +316,7 @@ export function useCourseMaterials(locale: string): CourseMaterials {
         refusal = policyRefusal(await policy.current, before, fresh, locale);
       } catch (error) {
         withdraw();
-        return uploadFailure(error);
+        return policyFailure(error);
       }
       if (refusal) {
         withdraw();
@@ -357,134 +347,74 @@ export function useCourseMaterials(locale: string): CourseMaterials {
       const entry = latest.current.find((item) => item.id === id);
       if (!entry || entry.status !== 'failed') return;
       if (entry.failure?.stage === 'upload' || !entry.materialId) {
-        update(id, (item) => ({ ...item, status: 'uploading', progress: 0, failure: undefined }));
+        update(id, ({ materialId: _gone, failure: _failure, ...item }) => ({
+          ...item,
+          status: 'uploading',
+          progress: 0,
+        }));
         queue.current.push(id);
         pump();
         return;
       }
       update(id, (item) => ({ ...item, status: 'extracting', failure: undefined }));
-      void retryMaterialExtraction(entry.materialId)
-        .then((view) => update(id, (item) => fromServer(item, view)))
-        .catch((error: unknown) => {
-          // Already restarted (another tab, a run's Retry): the poll follows it.
-          if (error instanceof RunApiError && error.status === 409) return;
-          update(id, (item) => ({
-            ...item,
-            status: 'failed',
-            failure: { stage: 'extraction', ...uploadFailure(error) },
-          }));
-        });
+      parseLibraryMaterial(entry.materialId).catch(() =>
+        update(id, (item) => ({
+          ...item,
+          status: 'failed',
+          failure: { stage: 'extraction', key: 'toolbar.materialFailed' },
+        })),
+      );
     },
     [pump, update],
   );
 
-  // Extracting materials are polled until they settle.
-  const extractingIds = materials
-    .filter((entry) => entry.status === 'extracting' && entry.materialId)
-    .map((entry) => `${entry.id}:${entry.materialId}`)
-    .join(',');
-  useEffect(() => {
-    if (!extractingIds) return;
-    let stopped = false;
-    const timer = setInterval(() => {
-      for (const entry of latest.current) {
-        if (entry.status !== 'extracting' || !entry.materialId) continue;
-        const materialId = entry.materialId;
-        void fetchOwnerMaterial(materialId)
-          .then((view) => {
-            if (stopped) return;
-            update(entry.id, (item) =>
-              item.materialId !== materialId || item.status !== 'extracting'
-                ? item
-                : view
-                  ? fromServer(item, view)
-                  : {
-                      ...item,
-                      status: 'failed',
-                      failure: { stage: 'upload', key: 'toolbar.materialUnavailable' },
-                    },
-            );
-          })
-          // A failed poll is tried again at the next tick.
-          .catch(() => undefined);
-      }
-    }, POLL_MS);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
-  }, [extractingIds, update]);
-
-  /** Read the materials back (keeping them in use); false when one has gone. */
-  const reconcile = useCallback(
-    async ({ handedOffToo = false }: { handedOffToo?: boolean } = {}): Promise<boolean> => {
-      const checks = latest.current.flatMap((entry) => {
-        const materialId = entry.materialId;
-        if (!materialId || (!handedOffToo && handedOff.current.has(materialId))) return [];
-        return [
-          fetchOwnerMaterial(materialId).then((view) => {
-            update(entry.id, (item) =>
-              item.materialId !== materialId
-                ? item
-                : view
-                  ? fromServer(item, view)
-                  : {
-                      ...item,
-                      status: 'failed',
-                      failure: { stage: 'upload', key: 'toolbar.materialUnavailable' },
-                    },
-            );
-            return view !== null;
-          }),
-        ];
-      });
-      const present = await Promise.all(checks);
-      return present.every(Boolean);
-    },
-    [update],
+  useFollowedMaterials(
+    materials.flatMap((entry) => entry.materialId ?? []),
+    (materialId, material) =>
+      setMaterials((prev) =>
+        prev.map((entry) =>
+          entry.materialId === materialId ? fromServer(entry, material) : entry,
+        ),
+      ),
   );
 
-  // An open composer keeps its materials in use while it is visible.
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void reconcile().catch(() => undefined);
-    }, KEEPALIVE_MS);
-    return () => clearInterval(timer);
-  }, [reconcile]);
+  /** Read the materials back; false when one has gone. */
+  const verify = useCallback(async (): Promise<boolean> => {
+    const present = await Promise.all(
+      latest.current.map(async ({ id, materialId }) => {
+        if (!materialId) return true;
+        const material = await fetchMaterialSnapshot(materialId);
+        update(id, (entry) => fromServer(entry, material));
+        return material !== null;
+      }),
+    );
+    return present.every(Boolean);
+  }, [update]);
 
   // Leaving the composer aborts unfinished transfers, but successful uploads
   // remain in the owner's library.
   useEffect(() => {
-    const releaseAll = () => {
-      for (const abort of uploads.current.values()) abort.abort();
-    };
+    const running = uploads.current;
+    const abortAll = () => running.forEach((abort) => abort.abort());
     const onPageHide = (event: PageTransitionEvent) => {
-      if (!event.persisted) releaseAll();
-    };
-    // Back from the cache: the materials may have changed (or gone) meanwhile.
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) void reconcile().catch(() => undefined);
+      if (!event.persisted) abortAll();
     };
     window.addEventListener('pagehide', onPageHide);
-    window.addEventListener('pageshow', onPageShow);
     return () => {
       window.removeEventListener('pagehide', onPageHide);
-      window.removeEventListener('pageshow', onPageShow);
-      releaseAll();
+      abortAll();
     };
-  }, [reconcile]);
-
-  const handOff = useCallback(() => {
-    const ids = [...latest.current]
-      .sort((a, b) => a.order - b.order)
-      .flatMap((entry) => (entry.status === 'ready' && entry.materialId ? [entry.materialId] : []));
-    for (const id of ids) handedOff.current.add(id);
-    return ids;
   }, []);
 
-  const takeBack = useCallback((materialIds: readonly string[]) => {
-    for (const id of materialIds) handedOff.current.delete(id);
-  }, []);
+  const readyIds = useCallback(
+    () =>
+      [...latest.current]
+        .sort((a, b) => a.order - b.order)
+        .flatMap((entry) =>
+          entry.status === 'ready' && entry.materialId ? [entry.materialId] : [],
+        ),
+    [],
+  );
 
   const allReady = useMemo(() => materials.every((entry) => entry.status === 'ready'), [materials]);
 
@@ -494,8 +424,7 @@ export function useCourseMaterials(locale: string): CourseMaterials {
     remove,
     retry,
     allReady,
-    handOff,
-    takeBack,
-    verify: () => reconcile({ handedOffToo: true }),
+    readyIds,
+    verify,
   };
 }

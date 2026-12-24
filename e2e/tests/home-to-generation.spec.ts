@@ -157,11 +157,11 @@ test.describe('Course materials in the composer', () => {
     // Check the stored upload after removal and a completed browser request,
     // rather than merely checking that its chip disappeared.
     const retained = await page.evaluate(async (materialId) => {
-      const response = await fetch(`/api/materials/${materialId}`);
+      const response = await fetch(`/api/v1/materials/${materialId}/snapshot`);
       return { status: response.status, body: await response.json() };
     }, id);
     expect(retained.status).toBe(200);
-    expect(retained.body.material.materialId).toBe(id);
+    expect(retained.body.id).toBe(id);
     expect(library.materials.has(id)).toBe(true);
     expect(library.deleted).toEqual([]);
   });
