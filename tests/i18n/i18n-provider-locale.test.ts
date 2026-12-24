@@ -13,7 +13,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
 import enUS from '@/lib/i18n/locales/en-US.json';
 import i18n from '@/lib/i18n/config';
-import { I18nOverridesProvider, I18nProvider, useI18n } from '@/lib/hooks/use-i18n';
+import {
+  I18nOverridesProvider,
+  I18nProvider,
+  useI18n,
+  useOptionalI18n,
+} from '@/lib/hooks/use-i18n';
 import { getClientTranslation, type Locale } from '@/lib/i18n';
 import { errorText, HOST_ERRORS_NAMESPACE, type ErrorSentences } from '@/lib/i18n/error-text';
 
@@ -286,6 +291,31 @@ describe('the sentences of a host', () => {
       expect(container.textContent).toBe(i18n.getFixedT('de-DE')('upload.generateFailed')),
     );
     expect(container.textContent).not.toBe(enUS.upload.generateFailed);
+  });
+});
+
+describe('useOptionalI18n', () => {
+  // A scene's thumbnail: the app draws it inside the provider, a test on its own.
+  function Thumbnail() {
+    const i18n = useOptionalI18n();
+    return createElement('span', {}, i18n?.t('generation.sceneTypeQuiz') ?? '');
+  }
+  const thumbnail = () =>
+    app({ initialLocale: 'en-US', initialResources: enUS }, createElement(Thumbnail));
+
+  it('translates inside the provider, as useI18n does', () => {
+    expect(renderToString(thumbnail())).toBe('<span>Quiz</span>');
+  });
+
+  it('gives undefined outside it, where useI18n throws', () => {
+    expect(renderToString(createElement(Thumbnail))).toBe('<span></span>');
+    function Asking() {
+      useI18n();
+      return null;
+    }
+    expect(() => renderToString(createElement(Asking))).toThrow(
+      'useI18n must be used within I18nProvider',
+    );
   });
 });
 

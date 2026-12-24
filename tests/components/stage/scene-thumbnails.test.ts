@@ -41,6 +41,16 @@ vi.mock('@/components/slide-renderer/SlideThumbnail', async () => {
   };
 });
 
+// A tag's name comes from the app's translations where they reach the thumbnail
+// — every surface of the app draws it inside them — and is left out where they
+// do not: a thumbnail rendered on its own. Only `namedThumbnail` turns them on.
+const translations = vi.hoisted(() => ({ on: false }));
+vi.mock('@/lib/hooks/use-i18n', () => ({
+  useI18n: () => ({ t: (key: string) => key }),
+  useOptionalI18n: () =>
+    translations.on ? { locale: 'en-US', setLocale: () => {}, t: (key: string) => key } : undefined,
+}));
+
 function render(node: ReactNode): HTMLElement {
   const host = document.createElement('div');
   host.innerHTML = renderToStaticMarkup(node);
@@ -53,6 +63,29 @@ function thumbnail(scene: Scene, frame: object = {}): HTMLElement {
 }
 
 const tile = (host: HTMLElement) => host.querySelector('[data-testid="scene-thumbnail"]')!;
+
+/** A scene's thumbnail, rendered inside the app's translations: what a tag is named by. */
+function namedThumbnail(scene: Scene, frame: object = {}): HTMLElement {
+  translations.on = true;
+  try {
+    return thumbnail(scene, frame);
+  } finally {
+    translations.on = false;
+  }
+}
+
+/** A tag: the rounded pill with a page type's mark in it — the first thing in it. */
+const hasMark = (span: Element) => span.firstElementChild?.tagName.toLowerCase() === 'svg';
+
+/** Every tag in a thumbnail, in order: a mockup's, then the page's where the tile has both. */
+const tagsWithMark = (host: HTMLElement) =>
+  [...host.querySelectorAll<HTMLElement>('span.rounded-full')].filter(hasMark);
+
+/** The tag at the top of a quiz's or a project's page (a quiz's sits in the tag's own row). */
+const pageTag = (host: HTMLElement) =>
+  host.querySelector<HTMLElement>(
+    'div[aria-hidden="true"] > span.rounded-full, div[aria-hidden="true"] > div > span.rounded-full',
+  )!;
 
 describe('scene thumbnail slots', () => {
   it('has a slot for every scene type the contract lists', () => {
@@ -261,16 +294,90 @@ describe('the quiz slot', () => {
   });
 
   it('is text-free when compact: the generic mockup', () => {
-    const host = thumbnail(quizScene([question()]), { compact: true });
+    expect(thumbnail(quizScene([question()]), { compact: true }).textContent).toBe('');
+    // Named as the page is, the mockup a compact tile gets carries no name.
+    expect(namedThumbnail(quizScene([question()]), { compact: true }).textContent).toBe('');
+  });
 
-    expect(host.textContent).toBe('');
+  it('names the type on the mockup too, in a tile wide enough to set it', () => {
+    const tags = tagsWithMark(namedThumbnail(quizScene([])));
+
+    expect(tags).toHaveLength(1);
+    expect(tags[0].textContent).toBe('generation.sceneTypeQuiz');
+    // Under 120 CSS pixels wide the name would crowd the tile: it waits for a wider one.
+    expect(tags[0].lastElementChild!.className).toContain('hidden');
+    expect(tags[0].lastElementChild!.className).toContain('@min-[120px]:inline');
+  });
+
+  it('is a page of its own: a tag, violet paper and the question card’s edge, light in either theme', () => {
+    const page = thumbnail(quizScene([question()])).querySelector<HTMLElement>(
+      'div[aria-hidden="true"]',
+    )!;
+
+    // Drawn as the slides' covers are, it passed for one in a rail: the paper
+    // and the tag are what tell it apart before a word is read. A slide's cover
+    // is white or the slide's own colour, and carries no tag.
+    expect(page.className).toContain('radial-gradient(');
+    // The covers the library renders keep their own colours in the dark theme; so does this page.
+    expect(page.className).not.toContain('dark:');
+    expect(page.firstElementChild!.className).toContain('left-0');
+    expect(
+      page.querySelector(':scope > div > span.rounded-full svg.lucide-list-checks'),
+    ).not.toBeNull();
+  });
+
+  it('names the page a quiz on its tag, in the reader’s language', () => {
+    // The course generator's own name for the page type, through the app's
+    // translations: the cover adds no copy of its own.
+    const host = namedThumbnail(quizScene([question()]));
+    const tags = tagsWithMark(host);
+
+    // The mockup a tile under 120px wide gets holds the name back for a wider one; the page's tag wears it.
+    expect(tags).toHaveLength(2);
+    expect(tags[0].lastElementChild!.className).toContain('@min-[120px]:inline');
+    expect(pageTag(host)).toBe(tags[1]);
+    expect(tags[1].textContent).toBe('generation.sceneTypeQuiz');
+    expect(tags[1].lastElementChild!.className).not.toContain('hidden');
+    expect(tags[1].querySelector('svg.lucide-list-checks')).not.toBeNull();
+  });
+
+  it('keeps the tag to its mark where the app’s translations do not reach it', () => {
+    const tag = pageTag(thumbnail(quizScene([question()])));
+
+    expect(tag.querySelector('svg.lucide-list-checks')).not.toBeNull();
+    expect(tag.textContent).toBe('');
+  });
+
+  it('sets each option on a white row of its own, keyed by a filled mark', () => {
+    const rows = [
+      ...thumbnail(quizScene([question()])).querySelectorAll<HTMLElement>(
+        '[aria-hidden="true"] .grid-cols-2 > div',
+      ),
+    ];
+
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.className).toContain('bg-white');
+      // A page too short for its rows is to cut one, not to squeeze it.
+      expect(row.className).toContain('flex-none');
+      expect(row.firstElementChild!.className).toContain('linear-gradient(135deg,#7c3aed');
+    }
+  });
+
+  it('puts a caret in the field a written answer goes into', () => {
+    const field = thumbnail(
+      quizScene([question({ type: 'short_answer', options: undefined })]),
+    ).querySelector('.border-dashed')!;
+
+    expect(field.querySelector('span.absolute')).not.toBeNull();
   });
 
   it('is a picture of the page: text to read, with nothing to answer with', () => {
     const host = thumbnail(quizScene([question()]));
 
     expect(host.querySelector('input, button, iframe, [contenteditable]')).toBeNull();
-    expect(host.querySelector('[aria-hidden="true"]')!.textContent).toContain(
+    // The page, not a mark in it: the tag's icon is hidden from readers too.
+    expect(host.querySelector('div[aria-hidden="true"]')!.textContent).toContain(
       QUIZ_QUESTION.question,
     );
   });
@@ -420,9 +527,63 @@ describe('the pbl slot', () => {
   });
 
   it('is text-free when compact: the generic mockup', () => {
-    const host = thumbnail(SCENE_FIXTURES.pbl, { compact: true });
+    expect(thumbnail(SCENE_FIXTURES.pbl, { compact: true }).textContent).toBe('');
+    // Named as the page is, the mockup a compact tile gets carries no name.
+    expect(namedThumbnail(SCENE_FIXTURES.pbl, { compact: true }).textContent).toBe('');
+  });
 
-    expect(host.textContent).toBe('');
+  it('names the type on the mockup too, in a tile wide enough to set it', () => {
+    const tags = tagsWithMark(
+      namedThumbnail(pblScene({ projectV3: { id: 'greeting-python', version: '1' } }, '  ')),
+    );
+
+    expect(tags).toHaveLength(1);
+    expect(tags[0].textContent).toBe('generation.pblSubtypeProject');
+    expect(tags[0].lastElementChild!.className).toContain('hidden');
+    expect(tags[0].lastElementChild!.className).toContain('@min-[120px]:inline');
+  });
+
+  it('is a page of its own: a tag on the opening page’s paper, a grid under a glow, light in either theme', () => {
+    const page = thumbnail(SCENE_FIXTURES.pbl).querySelector<HTMLElement>(
+      'div[aria-hidden="true"]',
+    )!;
+
+    expect(page.className).toContain('radial-gradient(');
+    expect(page.className).toContain('[background-size:18px_18px,18px_18px,auto,auto]');
+    // The covers the library renders keep their own colours in the dark theme; so does this page.
+    expect(page.className).not.toContain('dark:');
+    expect(page.querySelector(':scope > span.rounded-full svg.lucide-sparkles')).not.toBeNull();
+  });
+
+  it('names the page a project on its tag, in the reader’s language', () => {
+    const host = namedThumbnail(SCENE_FIXTURES.pbl);
+
+    expect(pageTag(host).textContent).toBe('generation.pblSubtypeProject');
+    expect(pageTag(host).querySelector('svg.lucide-sparkles')).not.toBeNull();
+  });
+
+  it('keeps the tag to its mark where the app’s translations do not reach it', () => {
+    const tag = pageTag(thumbnail(SCENE_FIXTURES.pbl));
+
+    expect(tag.querySelector('svg.lucide-sparkles')).not.toBeNull();
+    expect(tag.textContent).toBe('');
+  });
+
+  it('shows the launch button and three stations beside it, the first reached', () => {
+    const foot = thumbnail(SCENE_FIXTURES.pbl).querySelector<HTMLElement>(
+      'div[aria-hidden="true"] > div:last-child',
+    )!;
+
+    expect(foot.children).toHaveLength(2);
+    expect(foot.firstElementChild!.className).toContain('linear-gradient(135deg,#7c3aed');
+    const stations = [...foot.lastElementChild!.children].filter((station) =>
+      station.className.includes('rounded-[3px]'),
+    );
+    expect(stations).toHaveLength(3);
+    expect(stations[0].className).toContain('linear-gradient(135deg,#7c3aed');
+    expect(stations[0].querySelector('svg.lucide-check')).not.toBeNull();
+    expect(stations[1].className).not.toContain('linear-gradient(135deg,#7c3aed');
+    expect(stations[1].querySelector('svg')).toBeNull();
   });
 
   it('is a picture of the project: plain text, and never the workspace', () => {
