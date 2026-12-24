@@ -66,7 +66,6 @@ beforeEach(() => {
         return Response.json({ id: 'ses-new', stageId: 'stage-1', status: 'succeeded' });
       }
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
-      if (url.startsWith('/api/materials/library')) return Response.json({ materials: [] });
       throw new Error(`unexpected fetch ${url}`);
     }),
   );

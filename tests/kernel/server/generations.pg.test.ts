@@ -30,10 +30,11 @@ import {
   readGenerationRunEvents,
 } from '@/lib/server/generation/run/store';
 import { hasAgentEventWakeupSubscriber } from '@/lib/server/agent-runtime/event-notify-bus';
-import { setMaterialByteStoreForTests } from '@/lib/server/materials/bytes';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { setEmbeddedEndpoint } from '@/lib/server/runtime-forward/endpoint';
 import { Value } from 'typebox/value';
+
+import { uploadMaterial } from '../../server/materials/_upload';
 
 import {
   bootKernel,
@@ -250,45 +251,19 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
     });
 
     it('repeats a start whose material is gone since', async () => {
-      const bytes = new Map<string, Buffer>();
-      setMaterialByteStoreForTests({
-        put: async (key, content) => {
-          bytes.set(key, Buffer.from(await new Response(content as BodyInit).arrayBuffer()));
-        },
-        get: async (key) => bytes.get(key)!,
-        delete: async (key) => void bytes.delete(key),
-        deletePrefix: async () => undefined,
-        list: async () => [],
+      const account = owner();
+      const materialId = await uploadMaterial(account, 'notes.md', '# Notes');
+      const client = kernel.as(account);
+      const input = { ...body, materialIds: [materialId] };
+      const first = await client.startGeneration({ idempotencyKey: 'k', body: input });
+      await kernel.pool.query('DELETE FROM owner_material WHERE id = $1', [materialId]);
+      expect(await client.startGeneration({ idempotencyKey: 'k', body: input })).toEqual({
+        ...first,
+        duplicate: true,
       });
-      try {
-        const cookie = '5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b';
-        const { POST } = await import('@/app/api/materials/route');
-        const uploaded = await POST(
-          new NextRequest('http://localhost/api/materials', {
-            method: 'POST',
-            headers: {
-              cookie: `anonymous_id=${cookie}`,
-              'content-type': 'text/markdown',
-              'x-material-filename': 'notes.md',
-            },
-            body: '# Notes',
-          }),
-        );
-        const { materialId } = (await uploaded.json()) as { materialId: string };
-        const client = kernel.as(`anon:${cookie}`);
-        const input = { ...body, materialIds: [materialId] };
-        const first = await client.startGeneration({ idempotencyKey: 'k', body: input });
-        await kernel.pool.query('DELETE FROM owner_material WHERE id = $1', [materialId]);
-        expect(await client.startGeneration({ idempotencyKey: 'k', body: input })).toEqual({
-          ...first,
-          duplicate: true,
-        });
-        expect(
-          await refusal(client.startGeneration({ idempotencyKey: 'k2', body: input })),
-        ).toMatchObject({ status: 400, code: 'INVALID_REQUEST' });
-      } finally {
-        setMaterialByteStoreForTests(null);
-      }
+      expect(
+        await refusal(client.startGeneration({ idempotencyKey: 'k2', body: input })),
+      ).toMatchObject({ status: 400, code: 'INVALID_REQUEST' });
     });
 
     it('does not use a key up on a refused start', async () => {

@@ -36,11 +36,8 @@ import {
   retryGenerationRun,
 } from '@/lib/server/generation/run/store';
 import type { GenerationRunInput } from '@/lib/server/generation/run/types';
-import { setMaterialByteStoreForTests } from '@/lib/server/materials/bytes';
-import { runNextOwnerMaterialExtraction } from '@/lib/server/materials/extraction';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import type { SceneOutline } from '@/lib/types/generation';
-import type { ParsedPdfContent } from '@/lib/types/pdf';
 import type { Scene } from '@/lib/types/stage';
 
 import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
@@ -204,7 +201,6 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
   let runtime: Awaited<ReturnType<typeof startTestEmbeddedRuntime>>;
-  const bytes = new Map<string, Buffer>();
   const previousEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
     ASSET_S3_BUCKET: process.env.ASSET_S3_BUCKET,
@@ -222,17 +218,6 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     resetGenerationRunSchemaForTests();
     await getServerPersistenceProvider(databaseUrl, () => pool);
     runtime = await startTestEmbeddedRuntime();
-    setMaterialByteStoreForTests({
-      put: async (key, body) => {
-        bytes.set(key, Buffer.from(await new Response(body as BodyInit).arrayBuffer()));
-      },
-      get: async (key) => bytes.get(key)!,
-      delete: async (key) => void bytes.delete(key),
-      deletePrefix: async (prefix: string) => {
-        for (const key of [...bytes.keys()]) if (key.startsWith(prefix)) bytes.delete(key);
-      },
-      list: async () => [],
-    });
   });
 
   beforeEach(() => {
@@ -250,7 +235,6 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     await runtime.close();
     await stopAgentEventNotifyBus();
     setDeploymentConfigForTests();
-    setMaterialByteStoreForTests(null);
     for (const [name, value] of Object.entries(previousEnv)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -663,76 +647,5 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
       ['scene-appended', anonymous, account],
       ['completed', anonymous, account],
     ]);
-  });
-
-  it("runs a material's background extraction in the host's context, or fails it", async () => {
-    const { executions } = host({
-      classifyFailure: (error) =>
-        error instanceof QuotaError
-          ? { errorCode: 'QUOTA_EXHAUSTED', retryable: false }
-          : undefined,
-    });
-    // An upload from before uploads shared one format (the shared format's
-    // executions: owner-material-extraction.pg.test.ts).
-    const { registerOwnerMaterial, finalizeOwnerMaterial } =
-      await import('@/lib/persistence/owner-materials');
-    const { getMaterialByteStore } = await import('@/lib/server/materials/bytes');
-    const upload = async (id: string) => {
-      const ossKey = `materials/${id}`;
-      await registerOwnerMaterial(
-        pool,
-        { id, ownerId: OWNER, kind: 'source', mime: 'text/markdown', bytes: 10, ossKey },
-        { maxCount: 100, maxTotalBytes: 1_000_000 },
-      );
-      await getMaterialByteStore().put(ossKey, Buffer.from(id), 'text/markdown');
-      await finalizeOwnerMaterial(pool, id, id.length, `sha-${id}`, { extract: true });
-      return id;
-    };
-    const inScope: Array<GenerationExecutionContext | undefined> = [];
-    let analyze = async (): Promise<ParsedPdfContent> => {
-      inScope.push(scope.getStore());
-      return { text: 'extracted', images: [], metadata: { pageCount: 1 } } as ParsedPdfContent;
-    };
-    const extractNext = () =>
-      runNextOwnerMaterialExtraction('extractor', {
-        leaseTtlMs: 60_000,
-        heartbeatIntervalMs: 1000,
-        perOwnerLimit: 10,
-        services: async () => ({ document: null, documentStatus: 'unassigned' }),
-        analyze: () => analyze(),
-      });
-    const extraction = async (materialId: string) => {
-      const row = await pool.query<{ extraction: Record<string, unknown> }>(
-        'SELECT extraction FROM owner_material WHERE id = $1',
-        [materialId],
-      );
-      return row.rows[0]!.extraction;
-    };
-
-    const ready = await upload('ready');
-    expect(await extractNext()).toBe(true);
-    expect(await extraction(ready)).toMatchObject({ status: 'ready' });
-    expect(executions).toEqual([
-      {
-        kind: 'material-extraction',
-        materialId: ready,
-        origin: 'home',
-        ownerId: OWNER,
-        currentOwnerId: OWNER,
-      },
-    ]);
-    expect(inScope).toEqual([executions[0]]);
-
-    // A host failure inside the extraction fails it with the host's code.
-    analyze = async () => {
-      throw new QuotaError();
-    };
-    const failed = await upload('failed');
-    expect(await extractNext()).toBe(true);
-    expect(await extraction(failed)).toMatchObject({
-      status: 'failed',
-      errorCode: 'QUOTA_EXHAUSTED',
-      retryable: false,
-    });
   });
 });

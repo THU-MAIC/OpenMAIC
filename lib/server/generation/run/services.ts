@@ -70,7 +70,7 @@ import {
 } from '@/lib/server/generation/steps/scene-content';
 import { readCourseMaterial } from '@/lib/server/materials/course-materials';
 import { imagesAreInline, inlineRemoteImages } from '@/lib/server/materials/inline-images';
-import { awaitOwnerMaterialExtractions } from '@/lib/server/materials/extraction';
+import { awaitOwnerMaterialExtractions } from '@/lib/server/materials/await-extraction';
 import {
   resolveMediaSlot,
   WorkspaceEndpointError,
@@ -375,7 +375,7 @@ export const defaultRunStepServices: RunStepServices = {
     );
     const parts: ParsedDocumentPart[] = [];
     // The run gives this step no deadline of its own: the downloads of
-    // linked images below (all materials together) get the extraction's
+    // images an older result only links to (all materials together) get this
     // budget, past which the images not downloaded are left out.
     const linkedImagesDeadline = new AbortController();
     const linkedImagesTimer = setTimeout(

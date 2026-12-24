@@ -25,7 +25,25 @@ Follow the same generation flow as [generate-flow.md](generate-flow.md) with the
 
 ### Capabilities in Live Demo Mode
 
-Optional features (web search, image and video generation, TTS) follow the Live Demo server's configuration; there are no request flags for them. To see which features a job is configured to attempt and which file types it can use, query `GET /api/generate-classroom/capabilities` on the Live Demo base URL (with the auth header). Upload local files with `POST /api/materials` and pass the returned ids as `materialIds`, then delete them after the job finishes, exactly as in [generate-flow.md](generate-flow.md). Send the same `Authorization` header on every request of the flow (uploads, submission, polls, deletions). The Live Demo instance may update on a different schedule than the local codebase: if the capabilities endpoint answers `404`, the instance predates this contract.
+Optional features (web search, image and video generation, TTS) follow the Live Demo server's configuration; there are no request flags for them. To see which features a job is configured to attempt and which file types it can use, query `GET /api/generate-classroom/capabilities` on the Live Demo base URL (with the auth header). Send the same `Authorization` header on every request of the flow (uploads, submission, polls, deletions). The Live Demo instance may update on a different schedule than the local codebase: if the capabilities endpoint answers `404`, the instance predates this contract.
+
+### Generation From Local Files in Live Demo Mode
+
+Upload files as described here, not as in [generate-flow.md](generate-flow.md). Everything else about local files (confirm before reading them, submit their ids as `materialIds`, no URLs) is the same.
+
+1. Upload each file as the raw request body (not multipart):
+
+   ```bash
+   curl -sS -H 'Authorization: Bearer <access-code>' \
+     -H 'Content-Type: application/pdf' \
+     -H 'X-Material-Filename: lecture-notes.pdf' \
+     --data-binary @/path/to/lecture-notes.pdf \
+     {url}/api/materials
+   ```
+
+   `{url}` is the base URL above. `Content-Type` is the file's MIME type; percent-encode the file name if it is not ASCII. The answer is `201` with the `materialId` to submit. `413` means the file is too large (`maxBytes` gives the limit), `415` that its type is not supported, `429` that the material library is full.
+2. Optionally, poll `GET /api/materials/{materialId}` until `material.extraction.status` is `ready` (it is `extracting` before). `failed` comes with the reason in `error`; `POST /api/materials/{materialId}/extraction` tries again.
+3. After the job reaches `succeeded`, or `failed` with no Retry planned, delete the uploads you no longer need with `DELETE /api/materials/{materialId}`. Do not delete them earlier: the job reads the files when it runs.
 
 ## Quota
 

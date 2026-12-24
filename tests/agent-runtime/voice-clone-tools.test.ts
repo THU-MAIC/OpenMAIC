@@ -52,9 +52,6 @@ vi.mock('@/lib/server/provider-config', async (importOriginal) => {
   return {
     ...actual,
     enabledServerTTSProviderIds: mocks.enabledServerTTSProviderIds,
-    // The enabled server TTS providers are the operator-configured ones.
-    isServerConfiguredProvider: (section: string, id: string) =>
-      section === 'tts' && (mocks.enabledServerTTSProviderIds() as string[]).includes(id),
     resolveTTSApiKey: mocks.resolveTTSApiKey,
     resolveTTSBaseUrl: mocks.resolveTTSBaseUrl,
   };

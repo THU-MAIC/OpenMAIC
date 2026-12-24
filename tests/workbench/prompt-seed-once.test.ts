@@ -55,7 +55,6 @@ beforeEach(() => {
         return sessionReceipt(`ses-${creates}`);
       }
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
-      if (url.startsWith('/api/materials/library')) return Response.json({ materials: [] });
       throw new Error(`unexpected fetch ${url}`);
     }),
   );

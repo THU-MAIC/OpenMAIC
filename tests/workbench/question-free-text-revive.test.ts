@@ -71,7 +71,6 @@ beforeEach(() => {
         return answers.shift() ?? sessionReceipt('ses-q');
       }
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
-      if (url.startsWith('/api/materials/library')) return Response.json({ materials: [] });
       return Response.json({});
     }),
   );

@@ -30,7 +30,7 @@ import {
 } from '@/lib/persistence/owner-claims';
 import { guideCourseIdFor } from '@/lib/persistence/guide-course-id';
 import { bindLegacyImport } from '@/lib/persistence/legacy-import-bindings';
-import { reassignMaterialFolders, registerOwnerMaterial } from '@/lib/persistence/owner-materials';
+import { reassignMaterialFolders } from '@/lib/persistence/owner-materials';
 import {
   canonicalizeOwner,
   canonicalizeStoredOwner,
@@ -43,6 +43,7 @@ import {
 } from '@/lib/persistence/server-provider';
 import { createOwnerAgent } from '@/lib/server/agents/store';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { registerOwnerMaterial } from './_owner-materials';
 
 export interface ClaimScenarioPool extends TransactionSource {
   query<TRow = Record<string, unknown>>(

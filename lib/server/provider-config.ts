@@ -335,7 +335,6 @@ function collectDisabledProviders(
 // ---------------------------------------------------------------------------
 
 const DEFAULT_FILENAME = 'server-providers.yml';
-const ALIDOCMIND_PROVIDER_ID = 'alidocmind';
 let config: ServerConfig | undefined;
 
 export function deprecatedProviderSettings(
@@ -406,24 +405,6 @@ export function legacyForceOffSettings(): {
     };
   });
 }
-/**
- * Server-owned AliDocMind AK/SK, if this deployment manages the provider.
- * Returns undefined when AliDocMind is not server-configured (client must
- * supply its own credentials).
- */
-export function resolveManagedAliDocMindCredentials():
-  | { accessKeyId: string; accessKeySecret: string; baseUrl?: string }
-  | undefined {
-  const entry = getConfig().pdf[ALIDOCMIND_PROVIDER_ID];
-  if (entry?.accessKeyId && entry?.accessKeySecret) {
-    return {
-      accessKeyId: entry.accessKeyId,
-      accessKeySecret: entry.accessKeySecret,
-      baseUrl: entry.baseUrl,
-    };
-  }
-  return undefined;
-}
 
 function getConfig(): ServerConfig {
   // server-providers.yml is retired; its `enabled: false` entries still apply
@@ -466,11 +447,6 @@ function serverEntry(
 ): ServerProviderEntry | undefined {
   const entries = getConfig()[section];
   return Object.hasOwn(entries, providerId) ? entries[providerId] : undefined;
-}
-
-/** Whether the operator configured this provider in the given section. */
-export function isServerConfiguredProvider(section: ProviderSection, providerId: string): boolean {
-  return serverEntry(section, providerId) !== undefined;
 }
 
 /** Whether the operator force-disabled this provider in the given capability section (server precedence). */

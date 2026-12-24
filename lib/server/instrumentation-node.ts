@@ -90,7 +90,7 @@ export async function registerNode(
       // closing their shared pool. A busy extractor must not delay other stops.
       const draining = [
         ['Material extraction runner', workers.extractionRunner],
-        ['Material extractor', workers.materialExtractor],
+        ['Material clean-up', workers.materialCleanup],
         ['Agent runner', workers.agentRunner],
         ['Generation runner', workers.generationRunner],
         ['Render queue runner', workers.renderQueueRunner],

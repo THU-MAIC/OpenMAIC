@@ -17,12 +17,6 @@ export function getMediaExtractorProviders(): MediaExtractorProvider[] {
   return Object.values(MEDIA_EXTRACTOR_PROVIDERS);
 }
 
-export function getMediaExtractorProvider(
-  providerId: MediaExtractorProviderId,
-): MediaExtractorProvider | undefined {
-  return MEDIA_EXTRACTOR_PROVIDERS[providerId];
-}
-
 export async function selectMediaExtractorProvider(options: {
   mimeType: string;
   preferredProviderId?: MediaExtractorProviderId;

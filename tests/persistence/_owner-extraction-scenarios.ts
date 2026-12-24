@@ -9,18 +9,19 @@
  * owner materials directly, and drives the service with counting fake
  * extractors. Leases are decided by an injected clock, not by waiting.
  */
+import { publicExtractionFailure } from '@/lib/persistence/material-extraction-format';
 import { OwnerMaterialBytesUnavailableError } from '@/lib/server/materials/owner-material-bytes';
 import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
 import { selfHostedMinerUFailure } from '@/lib/pdf/pdf-providers';
 import { parseMinerUPdfChunks } from '@/lib/pdf/mineru-chunks';
 import { PDFDocument } from 'pdf-lib';
-import { runClaimedOwnerMaterialExtraction } from '@/lib/server/materials/extraction';
 import { setMaterialByteStoreForTests } from '@/lib/server/materials/bytes';
 import { defaultRunStepServices } from '@/lib/server/generation/run/services';
 import {
   configureGenerationRunHooks,
   resetGenerationRunHooksForTests,
 } from '@/lib/server/generation-run-hooks/registry';
+import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { createLogger } from '@/lib/logger';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -52,16 +53,7 @@ import {
   type OwnerExtractionClaim,
   type OwnerExtractionResult,
 } from '@/lib/persistence/owner-material-extraction';
-import {
-  allocateOwnerMaterialBytes,
-  ensureOwnerMaterialSchema,
-  publicMaterial,
-  publishOwnerMaterialUpload,
-  registerOwnerMaterial,
-  finalizeOwnerMaterial,
-  claimOwnerMaterialExtraction,
-  getOwnerMaterial,
-} from '@/lib/persistence/owner-materials';
+import { ensureOwnerMaterialSchema } from '@/lib/persistence/owner-materials';
 import {
   getServerPersistenceProvider,
   type ServerPersistenceProvider,
@@ -74,6 +66,12 @@ import {
   startOwnerExtractionRunner,
   type OwnerExtractionDependencies,
 } from '@/lib/server/material-extraction/owner-extraction';
+import {
+  allocateOwnerMaterialBytes,
+  publishOwnerMaterialUpload,
+  registerOwnerMaterial,
+  getOwnerMaterial,
+} from './_owner-materials';
 
 export interface ExtractionScenarioPool {
   query<TRow = Record<string, unknown>>(
@@ -414,7 +412,6 @@ export async function uploadQueuesExtractionScenario(h: ExtractionHarness): Prom
   const published = await upload('src-up');
   if (published === 'refused') throw new Error('the upload was refused');
   expect(published.extraction).toEqual({ status: 'pending' });
-  expect(publicMaterial(published).extraction).toEqual({ status: 'extracting' });
   expect(await stateOf(h, 'src-up')).toMatchObject({
     status: 'pending',
     extraction_claims: 0,
@@ -1112,7 +1109,7 @@ export async function resultLimitScenario(h: ExtractionHarness): Promise<void> {
   ]);
 }
 
-/** Bootstrap reruns; the upload's insert and the public view keep their shape. */
+/** Bootstrap reruns, and a new row starts with no claim and no result. */
 export async function schemaCompatibilityScenario(h: ExtractionHarness): Promise<void> {
   await ensureOwnerMaterialSchema(h.pool as never);
   await ensureOwnerMaterialSchema(h.pool as never);
@@ -1125,31 +1122,6 @@ export async function schemaCompatibilityScenario(h: ExtractionHarness): Promise
     extraction_claims: 0,
     extraction_token: null,
     extraction_result: null,
-  });
-  await ensure(h, 'src-view');
-  await drain(h);
-  const { listOwnerLibrary } = await import('@/lib/persistence/session-material-links');
-  const [view] = (await listOwnerLibrary(h.pool as never, ACCOUNT)).map(publicMaterial);
-  expect(Object.keys(view).sort()).toEqual(
-    [
-      'bytes',
-      'createdAt',
-      'extraction',
-      'kind',
-      'materialId',
-      'mediaKind',
-      'mime',
-      'originalName',
-    ].sort(),
-  );
-  // The same names and counts whichever format the extraction is stored in.
-  expect(view.extraction).toEqual({
-    status: 'ready',
-    textChars: 25,
-    pageCount: 2,
-    imageCount: 0,
-    extractor: 'test-doc',
-    updatedAt: h.clock.now,
   });
 }
 
@@ -2048,12 +2020,9 @@ export async function serviceFallbackScenario(h: ExtractionHarness): Promise<voi
     extractor: { id: 'unpdf' },
     fallback: { service: 'mineru', reasonCode: 'service_unreachable' },
   });
-  expect(publicMaterial(parsed).extraction).toMatchObject({
-    status: 'ready',
-    extractor: 'unpdf',
-    fallback: { service: 'mineru', reasonCode: 'service_unreachable' },
-  });
-  expect(JSON.stringify(publicMaterial(parsed))).not.toContain('private upstream body');
+  expect(JSON.stringify([parsed.extraction, parsed.extractionResult])).not.toContain(
+    'private upstream body',
+  );
 
   // A key the service refuses is told apart, and never logged.
   service.mockRejectedValue(
@@ -2082,8 +2051,8 @@ export async function serviceFallbackScenario(h: ExtractionHarness): Promise<voi
   });
   const scan = await run('fallback-scan');
   expect(scan.extractionResult).toBeNull();
-  expect(publicMaterial(scan).extraction).toMatchObject({
-    status: 'failed',
+  expect(scan.extraction).toMatchObject({ status: 'failed' });
+  expect(publicExtractionFailure(scan.extraction!)).toMatchObject({
     reasonCode: 'service_credentials',
     error: expect.stringContaining('refused the configured key'),
   });
@@ -2137,27 +2106,24 @@ export async function hostExecutionScenario(h: ExtractionHarness): Promise<void>
       configuredProviderIds: undefined,
       services: { document: { providerId: 'mineru', origin: 'configuration' } as never },
     });
-    const upload = async (id: string, bytes: string, origin: 'home' | 'library') => {
+    const upload = async (id: string, bytes: string) => {
       await seedSource(h, id, { bytes: Buffer.from(bytes) });
-      await h.pool.query('UPDATE owner_material SET extraction = $2::jsonb WHERE id = $1', [
-        id,
-        JSON.stringify({ status: 'pending', ...(origin === 'home' ? { origin } : {}) }),
-      ]);
+      await ensure(h, id);
       expect(await runNextOwnerExtraction(deps)).toBe(true);
       return (await getOwnerMaterial(h.pool as never, ACCOUNT, id))!;
     };
-    const context = (materialId: string, origin: string) => ({
+    const context = (materialId: string) => ({
       kind: 'material-extraction',
       materialId,
-      origin,
+      origin: 'library',
       ownerId: ACCOUNT,
       currentOwnerId: ACCOUNT,
     });
 
     // The service failed and the built-in parser stood in: one execution.
-    expect((await upload('host-home', 'a', 'home')).extractionResult!.fallback).toBeDefined();
-    await upload('host-library', 'b', 'library');
-    expect(contexts).toEqual([context('host-home', 'home'), context('host-library', 'library')]);
+    expect((await upload('host-first', 'a')).extractionResult!.fallback).toBeDefined();
+    await upload('host-second', 'b');
+    expect(contexts).toEqual([context('host-first'), context('host-second')]);
     expect(h.documentExtract).toHaveBeenCalledTimes(2);
 
     // A finished extraction by the extractor that would run first is reused.
@@ -2165,13 +2131,13 @@ export async function hostExecutionScenario(h: ExtractionHarness): Promise<void>
     await seedSource(h, 'host-reused', { bytes: Buffer.from('a') });
     await ensure(h, 'host-reused');
     expect(await runNextOwnerExtraction(local)).toBe(true);
-    expect((await stateOf(h, 'host-reused')).extraction_result!.reusedFrom).toBe('host-home');
+    expect((await stateOf(h, 'host-reused')).extraction_result!.reusedFrom).toBe('host-first');
     expect(contexts).toHaveLength(2);
     expect(h.documentExtract).toHaveBeenCalledTimes(2);
 
     refuse = true;
-    const refused = await upload('host-refused', 'c', 'home');
-    expect(publicMaterial(refused).extraction).toEqual({
+    const refused = await upload('host-refused', 'c');
+    expect(refused.extraction).toEqual({
       status: 'failed',
       errorCode: 'QUOTA_EXHAUSTED',
       error: 'No quota left on this plan',
@@ -2180,11 +2146,24 @@ export async function hostExecutionScenario(h: ExtractionHarness): Promise<void>
     expect((await stateOf(h, 'host-refused')).extraction_claims).toBe(1);
     expect(h.documentExtract).toHaveBeenCalledTimes(2);
 
-    // Trying again keeps where it came from.
     refuse = false;
     await ensure(h, 'host-refused');
     expect(await runNextOwnerExtraction(deps)).toBe(true);
-    expect(contexts.at(-1)).toEqual(context('host-refused', 'home'));
+    expect(contexts.at(-1)).toEqual(context('host-refused'));
+
+    // A model the deployment does not authorize is not for the host to classify.
+    const unauthorized = new ModelAuthorizationError();
+    await seedSource(h, 'unauthorized', { mime: 'video/mp4', bytes: Buffer.from('d') });
+    await ensure(h, 'unauthorized');
+    const media = mediaProvider(vi.fn().mockRejectedValue(unauthorized));
+    expect(await runNextOwnerExtraction(h.deps({ mediaProviders: () => [media] }))).toBe(true);
+    expect((await getOwnerMaterial(h.pool as never, ACCOUNT, 'unauthorized'))!.extraction).toEqual({
+      status: 'failed',
+      errorCode: 'PROVIDER_DISABLED',
+      httpStatus: 403,
+      error: unauthorized.message,
+      retryable: false,
+    });
   } finally {
     resetGenerationRunHooksForTests();
     vi.restoreAllMocks();
@@ -2242,7 +2221,6 @@ export async function courseMaterialScenario(h: ExtractionHarness): Promise<void
     put: unused,
     delete: unused,
     deletePrefix: unused,
-    list: unused,
   });
   try {
     const ids = ['earlier', 'lesson', 'talk'];
@@ -2399,53 +2377,6 @@ export async function failedPagesScenario(h: ExtractionHarness): Promise<void> {
     ),
   ).toMatchObject({ status: 'done', reason_code: null });
   expect(h.documentExtract).toHaveBeenCalledTimes(1);
-
-  // The classic worker publishes the same safe fields in its existing JSON shape.
-  const id = 'classic-pages-failed';
-  await registerOwnerMaterial(
-    h.provider.pool,
-    {
-      id,
-      ownerId: ACCOUNT,
-      kind: 'source',
-      mime: 'application/pdf',
-      bytes: bytes.length,
-      originalName: 'pages.pdf',
-      ossKey: `objects/${id}`,
-    },
-    { maxCount: 100, maxTotalBytes: 1_000_000_000 },
-  );
-  await finalizeOwnerMaterial(h.provider.pool, id, bytes.length, 'classic-digest', {
-    extract: true,
-  });
-  const claim = await claimOwnerMaterialExtraction(h.provider.pool, 'worker', {
-    leaseTtlMs: TTL,
-    perOwnerLimit: 10,
-  });
-  expect(claim?.material.id).toBe(id);
-  const put = vi.fn();
-  await runClaimedOwnerMaterialExtraction(claim!, {
-    heartbeatIntervalMs: 60_000,
-    services: async () => ({ document: null }),
-    analyze: parse,
-    byteStore: {
-      get: async () => bytes,
-      put,
-      delete: vi.fn(),
-      deletePrefix: vi.fn(),
-      list: async () => [],
-    },
-  });
-  const classic = await getOwnerMaterial(h.provider.pool, ACCOUNT, id);
-  expect(classic?.extraction).toMatchObject({
-    status: 'failed',
-    errorCode: 'EXTRACTION_FAILED',
-    retryable: false,
-    reasonCode: 'pages_failed',
-    reasonValues: { firstPage: 3, lastPage: 4 },
-  });
-  expect(classic?.extraction?.error).toContain('PDF pages 3–4');
-  expect(put).not.toHaveBeenCalled();
 }
 
 /** Public failure reasons survive only a terminal, current claim. */
@@ -2570,9 +2501,6 @@ export async function chapterRecognitionScenario(
   const { extractMinerUResult } = await import('@/lib/pdf/mineru-parser');
   const { getChapterSource, withChapterSource } = await import('@/lib/document/chapter-source');
   const { parsedPdfToDocumentArtifact } = await import('@/lib/document/pdf-compat');
-  const { readMaterialExtractionResult } = await import('@/lib/server/materials/extraction');
-  const recognition = await import('@/lib/server/material-extraction/chapters');
-  const recognize = vi.spyOn(recognition, 'recognizeMaterialChapters');
   const chapters = [
     { title: 'First', startPage: 1, sections: [{ title: 'Section', startPage: 2 }] },
   ];
@@ -2690,56 +2618,7 @@ export async function chapterRecognitionScenario(
       }
     }
     expect(fallback).not.toHaveBeenCalled();
-
-    // Classic uploads keep their entire budget for parsing and image inlining.
-    recognize.mockClear();
-    call.mockClear();
-    const classicId = `classic-${id}`;
-    await registerOwnerMaterial(
-      h.provider.pool,
-      {
-        id: classicId,
-        ownerId: ACCOUNT,
-        kind: 'source',
-        mime: 'application/pdf',
-        bytes: 4,
-        originalName: 'book.pdf',
-        ossKey: `objects/${classicId}`,
-      },
-      { maxCount: 100, maxTotalBytes: 1_000_000_000 },
-    );
-    await finalizeOwnerMaterial(h.provider.pool, classicId, 4, `digest-${mode}`, { extract: true });
-    const current = await claimOwnerMaterialExtraction(h.provider.pool, 'worker', {
-      leaseTtlMs: TTL,
-      perOwnerLimit: 10,
-    });
-    expect(current?.material.id).toBe(classicId);
-    const saved = new Map<string, Buffer>();
-    const byteStore = {
-      get: async (key: string) => saved.get(key) ?? Buffer.from('book'),
-      put: vi.fn(async (key: string, data: Buffer) => {
-        saved.set(key, data);
-      }),
-      delete: vi.fn(),
-      deletePrefix: vi.fn(),
-      list: async () => [],
-    };
-    await runClaimedOwnerMaterialExtraction(current!, {
-      heartbeatIntervalMs: 60_000,
-      services: async () => ({ document: null }),
-      analyze: async () => parsed(),
-      byteStore,
-    });
-    const storedClassic = await getOwnerMaterial(h.provider.pool, ACCOUNT, classicId);
-    expect(recognize).not.toHaveBeenCalled();
-    expect(call).not.toHaveBeenCalled();
-    expect(storedClassic?.extraction?.status).toBe('ready');
-    const result = await readMaterialExtractionResult(storedClassic!, byteStore);
-    expect(result).not.toHaveProperty('chapters');
-    expect(JSON.stringify(result)).not.toContain('frontPages');
-    expect(result.text).toContain('Book text');
   } finally {
-    recognize.mockRestore();
     call.mockRestore();
     resolve.mockRestore();
     workspace.mockRestore();

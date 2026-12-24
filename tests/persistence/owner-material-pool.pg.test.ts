@@ -13,13 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { withMaterialRoots } from '@/lib/persistence/material-roots';
 import { registerClaimParticipant, claimOwner } from '@/lib/persistence/owner-claims';
-import {
-  abandonOwnerMaterial,
-  allocateOwnerMaterialBytes,
-  finalizeOwnerMaterial,
-  publishOwnerMaterialUpload,
-  registerOwnerMaterial,
-} from '@/lib/persistence/owner-materials';
+import {} from '@/lib/persistence/owner-materials';
 import { isOwnerRetiredError } from '@/lib/persistence/owner-merges';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { setMaterialByteStoreForTests } from '@/lib/server/materials/bytes';
@@ -32,6 +26,12 @@ import {
   bootExtractionHarness,
   type ExtractionHarness,
 } from './_owner-extraction-scenarios';
+import {
+  allocateOwnerMaterialBytes,
+  finalizeOwnerMaterial,
+  publishOwnerMaterialUpload,
+  registerOwnerMaterial,
+} from './_owner-materials';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 
@@ -205,11 +205,6 @@ describe.skipIf(!contractUrl)('owner material pool uploads on PostgreSQL', () =>
       ['mat-queued'],
     );
     expect(roots.rows).toEqual([]);
-
-    // The route's cleanup follows the claim to where the reservation is now.
-    await abandonOwnerMaterial(h.provider, ANON, 'mat-queued');
-    const left = await pool!.query('SELECT 1 FROM owner_material WHERE id = $1', ['mat-queued']);
-    expect(left.rows).toEqual([]);
   });
 
   it('holds the owner fence across the reader’s re-read and pool read, so a claim waits', async () => {
@@ -218,9 +213,6 @@ describe.skipIf(!contractUrl)('owner material pool uploads on PostgreSQL', () =>
     setMaterialByteStoreForTests({
       deletePrefix: async () => {
         throw new Error('Unexpected deletePrefix in this byte-store fixture');
-      },
-      list: async () => {
-        throw new Error('Unexpected list in this byte-store fixture');
       },
       put: async () => undefined,
       get: async (key) => {
@@ -300,9 +292,6 @@ describe.skipIf(!contractUrl)('owner material pool uploads on PostgreSQL', () =>
       deletePrefix: async (prefix) => {
         for (const key of objects.keys()) if (key.startsWith(prefix)) objects.delete(key);
       },
-      list: async () => {
-        throw new Error('Unexpected list in this byte-store fixture');
-      },
       put: async (key, body) => void objects.set(key, Buffer.from(body as Uint8Array)),
       get: async (key) => {
         const value = objects.get(key);
@@ -339,8 +328,7 @@ describe.skipIf(!contractUrl)('owner material pool uploads on PostgreSQL', () =>
     let firstPid = 0;
     let secondPid = 0;
     hooked.hook = {
-      match:
-        /SELECT owner_id, status, deleted_at, asset_id, [\s\S]* AS classic FROM owner_material WHERE id = \$1/,
+      match: /SELECT owner_id, status, deleted_at, asset_id FROM owner_material WHERE id = \$1/,
       async run(client) {
         firstPid = await backendPid(client);
         second = migrateOwnerMaterialsToPool({ pauseMs: 0 });

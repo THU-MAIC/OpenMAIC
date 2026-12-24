@@ -233,8 +233,8 @@ export const PROVIDER_SUPPORTED_MIME_TYPES: Record<string, readonly string[]> = 
 
 // ─── Media (audio/video) provider capability matrix ──────────────────────────
 // Kept separate from PROVIDER_SUPPORTED_MIME_TYPES (which the drift-guard pins
-// to the document extractor registry). Media flows through extractMedia() and
-// yields a MediaArtifact rather than a DocumentArtifact.
+// to the document extractor registry). Media extractors
+// yield a MediaArtifact rather than a DocumentArtifact.
 
 /**
  * AliDocMind audio/video support per the official contract:

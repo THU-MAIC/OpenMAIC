@@ -84,7 +84,6 @@ const PROVIDER_NEUTRAL_FILES = [
   'lib/server/generation/steps/image.ts',
   'lib/server/generation/steps/video.ts',
   'lib/server/generation/steps/research.ts',
-  'lib/server/generation/steps/material-analysis.ts',
   'lib/audio/voice-registration-client.ts',
   'lib/server/agent-runtime/fetch-url.ts',
   'lib/web-search/index.ts',
@@ -215,7 +214,7 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
       ['browser-native-tts', 2],
       ['browser-native', 3],
       ['comfyui', 2],
-      ['alidocmind', 6],
+      ['alidocmind', 2],
     ],
   ),
   ...groupedDebt(
@@ -240,16 +239,6 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
     'app/api/generate/voice/route.ts',
     'Temporary: local-only voice deletion status remains in the neutral route.',
     [['local', 2]],
-  ),
-  ...groupedDebt(
-    'lib/server/generation/steps/material-analysis.ts',
-    'Temporary: managed document-provider configuration and fallback policy remain in material analysis.',
-    [
-      ['alidocmind', 6],
-      ['mineru', 15],
-      ['ffmpeg', 2],
-      ['local', 2],
-    ],
   ),
   ...groupedDebt(
     'lib/document/extractors/media-registry.ts',

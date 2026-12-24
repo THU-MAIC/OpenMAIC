@@ -7,13 +7,13 @@
  *   Its text names a derivative as `material:<id>`; a course numbers its
  *   images, so those references become the image's number.
  * - One from before uploads shared that format is one stored object, read as
- *   it always was (`./extraction.ts`).
+ *   it always was (`./classic-result.ts`).
  */
 import sharp from 'sharp';
 
 import { materialMediaKind, type OwnerMaterialRecord } from '@/lib/persistence/owner-materials';
 
-import { readMaterialExtractionResult, type MaterialExtractionResult } from './extraction';
+import { readMaterialExtractionResult, type MaterialExtractionResult } from './classic-result';
 import { readOwnerMaterialBytes } from './owner-material-bytes';
 import { readOwnerMaterialText } from './owner-material-text';
 

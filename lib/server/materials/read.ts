@@ -1,4 +1,6 @@
 /** What a client reads of the owner's materials and of the folders they are filed in. */
+import type { Queryable } from '@openmaic/storage/document/pg';
+
 import type {
   MaterialFolder,
   MaterialList,
@@ -9,7 +11,9 @@ import {
   libraryExtractionStatus,
   publicExtractionFailure,
 } from '@/lib/persistence/material-extraction-format';
-import { listMaterialFolders } from '@/lib/persistence/material-library';
+import { resolveAssetQuotaBytes } from '@/lib/persistence/asset-quota';
+import { listMaterialFolders, ownerLibraryUsage } from '@/lib/persistence/material-library';
+import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import {
   MATERIAL_FOLDER_RESOURCE,
   readResourceRevisions,
@@ -20,9 +24,9 @@ import {
   listOwnerLibrary,
   type OwnerMaterialEntry,
 } from '@/lib/persistence/session-material-links';
+import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
 import { MATERIAL_PART_BYTES } from '@/runtime/contract/schema/materials';
 
-import { libraryLimits } from './library-view';
 import { uploadExpiresAt, uploadParts } from './uploads';
 
 const database = async () =>
@@ -62,6 +66,27 @@ function itemOf(source: OwnerMaterialEntry): MaterialListItem {
       ...(reasonValues ? { reasonValues: { ...reasonValues } } : {}),
       message: error,
     },
+  };
+}
+
+/** The limits upload admission applies to the owner, and what the owner uses of them. */
+async function libraryLimits(
+  queryable: Queryable,
+  ownerId: string,
+): Promise<MaterialList['limits']> {
+  const usage = await ownerLibraryUsage(queryable, ownerId, assetPrincipalForOwner(ownerId).key);
+  return {
+    documentMaxBytes: Math.min(
+      agentRuntimeConfig.maxDocumentBytes,
+      agentRuntimeConfig.maxUploadBytes,
+    ),
+    mediaMaxBytes: agentRuntimeConfig.maxUploadBytes,
+    maxCount: agentRuntimeConfig.maxMaterialsPerOwner,
+    maxTotalBytes: agentRuntimeConfig.maxMaterialBytesPerOwner,
+    usedCount: usage.usedCount,
+    usedBytes: usage.usedBytes,
+    assetQuotaBytes: resolveAssetQuotaBytes() ?? null,
+    assetUsedBytes: usage.assetUsedBytes,
   };
 }
 
