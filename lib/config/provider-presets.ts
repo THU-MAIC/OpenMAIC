@@ -116,6 +116,8 @@ const MODALITY_CAPABILITY: Record<TokenPlanModality, SlotCapability> = {
   webFetch: 'webFetch',
 };
 
+export const OPENAI_COMPATIBLE_IMAGE_PRESET_ID = 'openai-compatible-image';
+
 function singlePresets(): ProviderPreset[] {
   const presets: ProviderPreset[] = [];
   for (const [capability, registry] of Object.entries(REGISTRIES) as [
@@ -142,6 +144,15 @@ function singlePresets(): ProviderPreset[] {
     name: 'OpenAI-compatible endpoint',
     kind: 'single',
     capabilities: { chat: { registryId: 'openai' } },
+    requiresBaseUrl: true,
+    trustsModelCatalogue: false,
+    apiKeyOptional: true,
+  });
+  presets.push({
+    id: OPENAI_COMPATIBLE_IMAGE_PRESET_ID,
+    name: 'OpenAI-compatible image endpoint',
+    kind: 'single',
+    capabilities: { image: { registryId: 'openai-image' } },
     requiresBaseUrl: true,
     trustsModelCatalogue: false,
     apiKeyOptional: true,

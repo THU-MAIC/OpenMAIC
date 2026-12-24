@@ -4,7 +4,11 @@ import { Type, type Static } from 'typebox';
 
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
 import { generateImage } from '@/lib/server/media/image-registry';
-import { managedMediaProviderFetch, mediaProviderFetch } from '@/lib/server/media-provider-fetch';
+import {
+  managedMediaProviderFetch,
+  mediaProviderFetch,
+  publicMediaProviderFetch,
+} from '@/lib/server/media-provider-fetch';
 import { serverMediaConnection, type MediaConnection } from '@/lib/server/model-config/media';
 import type {
   ImageGenerationConfig,
@@ -204,9 +208,18 @@ function slotImageProvider(ownerId: string | undefined) {
         providerId,
         apiKey: resolved.apiKey ?? '',
         ...(resolved.baseUrl ? { baseUrl: resolved.baseUrl } : {}),
-        // A slot without a model uses the provider's first catalogue model.
-        model: resolved.modelId ?? IMAGE_PROVIDERS[providerId]?.models?.[0]?.id,
-        fetchImpl: resolved.managed ? managedMediaProviderFetch : mediaProviderFetch,
+        // A slot without a model uses the provider's first catalogue model
+        // unless its preset distrusts the built-in catalogue.
+        model:
+          resolved.modelId ??
+          (resolved.trustsModelCatalogue === false
+            ? undefined
+            : IMAGE_PROVIDERS[providerId]?.models?.[0]?.id),
+        fetchImpl: resolved.managed
+          ? managedMediaProviderFetch
+          : resolved.userEndpoint
+            ? publicMediaProviderFetch
+            : mediaProviderFetch,
       };
     },
   };
@@ -229,8 +242,16 @@ function slotImageConfig(
     providerId,
     apiKey: connection.apiKey ?? '',
     ...(connection.baseUrl ? { baseUrl: connection.baseUrl } : {}),
-    model: connection.modelId ?? IMAGE_PROVIDERS[providerId]?.models?.[0]?.id,
-    fetchImpl: connection.managed ? managedMediaProviderFetch : mediaProviderFetch,
+    model:
+      connection.modelId ??
+      (connection.trustsModelCatalogue === false
+        ? undefined
+        : IMAGE_PROVIDERS[providerId]?.models?.[0]?.id),
+    fetchImpl: connection.managed
+      ? managedMediaProviderFetch
+      : connection.userEndpoint
+        ? publicMediaProviderFetch
+        : mediaProviderFetch,
   };
 }
 
