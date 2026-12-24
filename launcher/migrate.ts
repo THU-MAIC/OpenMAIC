@@ -58,7 +58,7 @@ export async function migrateLocal(databaseUrl: string) {
   const target = new URL(databaseUrl);
   if (!target.searchParams.get('host')?.startsWith('/') || target.pathname !== '/openmaic')
     throw new Refusal('Expected a managed PostgreSQL socket.');
-  const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 5000 });
+  const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 20_000 });
   let stage = 'preflight';
   try {
     return await withSchemaBootstrapLock(pool as unknown as ConnectableQueryable, async (db) => {

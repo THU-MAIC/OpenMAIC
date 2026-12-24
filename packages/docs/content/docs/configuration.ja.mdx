@@ -11,7 +11,7 @@ OpenMAIC には 3 つの設定ソースがあり、それぞれが 1 つの役�
 | Web アプリのモデル設定 | ワークスペースのユーザー | ユーザー自身のプロバイダーと、`openmaic.yml` がロックしていないスロットの割り当て。データベースに保存 | 即時 |
 | 環境変数（`.env.local`、コンテナの Secret） | 運用者 | `openmaic.yml` が参照するシークレットと、その他すべてのサーバーオプション | 起動時 |
 
-`DATABASE_URL` is required; other environment variables are optional (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
+Environment variables are optional on your own computer; a deployment needs `DATABASE_URL` (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
 
 1.6.0 以降はモデル設定または `openmaic.yml` でプロバイダーとスロットを設定してください。 [旧設定からの移行](#旧設定からの移行)
 

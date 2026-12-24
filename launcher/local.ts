@@ -2,21 +2,23 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join } from 'node:path';
 import { parseArgs, parseEnv } from 'node:util';
-import { connectionFilePath, localPaths } from '../cli/target';
-import { DATABASE_URL_REQUIRED_MESSAGE } from '../lib/server/database-requirement';
-import type { Ready } from './supervisor';
+import { connectionFilePath, localPaths, readConnectionFile } from '../cli/target';
+import { UNUSED_HOME } from './postgres/files';
+import { bundledBin } from './postgres/package';
+import { supervise, type Ready } from './supervisor';
 
-type Web = 'dev' | 'start';
+/** `start` is `next start`, which only Next's settings configure. `serve` also runs without it. */
+type Command = 'dev' | 'start' | 'serve';
 type Paths = ReturnType<typeof localPaths>;
 const exists = (file: string) => !!fs.lstatSync(file, { throwIfNoEntry: false });
 const mismatch =
   'Local database records do not match. Restore the original checkout and database directory.';
 const old =
-  'Found existing OpenMAIC files or settings. Restore DATABASE_URL and retry, or add --init-local to create a separate empty database.';
+  'Found data or settings of an earlier database. Restore DATABASE_URL, or add --init-local to start with an empty one.';
 const busy =
   'This local database is already in use. Use the original terminal or stop it with Ctrl-C.';
 
-// Only an explicit process setting can select executable code. Never search PATH or dotenv.
+// OPENMAIC_PG_BIN replaces the bundled programs. Never search PATH or dotenv for them.
 export function resolveBin(directory?: string) {
   if (!directory || !isAbsolute(directory)) return;
   try {
@@ -35,19 +37,56 @@ function configError(file: string): never {
   throw new Error('Check DATABASE_URL and settings in ' + file + ' before starting.');
 }
 
+/** Whether a database is configured. The application judges its URL, as it always did. */
 function external(value: string | undefined, source: string) {
   if (value === undefined) return false;
-  const url = URL.parse(value);
-  if (!url || !['postgres:', 'postgresql:'].includes(url.protocol)) configError(source);
+  if (!value.trim()) throw new Error('DATABASE_URL is blank in ' + source + '. Set or remove it.');
   return true;
 }
 
-export function configuration(root: string, web: Web, systemRoot = '/') {
-  if (exists(join(systemRoot, '.dockerenv')) || exists(join(systemRoot, 'run/.containerenv')))
-    return;
+/** Whether a settings file keeps a database URL commented out, other than the example's. */
+function mentionsDatabase(root: string, file: string) {
+  const urls = (name: string) =>
+    exists(join(root, name))
+      ? [
+          ...fs
+            .readFileSync(join(root, name), 'utf8')
+            .matchAll(/^\s*#[\s#]*(?:export\s+)?DATABASE_URL\s*=\s*(\S+)/gm),
+        ].map((match) => match[1])
+      : [];
+  const example = urls('.env.example');
+  return urls(file).some((url) => !example.includes(url));
+}
+
+/** Clears what a crashed Runtime left behind: a connection file naming a process that is gone. */
+export function clearDiscovery(file: string) {
+  if (!exists(file)) return;
+  let gone = false;
+  try {
+    const { pid } = readConnectionFile(file);
+    if (Number.isInteger(pid) && pid > 0) process.kill(pid, 0);
+  } catch (error) {
+    gone = (error as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+  if (!gone)
+    throw new Error(
+      'OpenMAIC already runs here with another database. Stop it first, or delete ' +
+        file +
+        ' if it is not running.',
+    );
+  fs.rmSync(file, { force: true });
+}
+
+export function configuration(root: string, command: Command, systemRoot = '/') {
   const original = process.env;
+  if (
+    exists(join(systemRoot, '.dockerenv')) ||
+    exists(join(systemRoot, 'run/.containerenv')) ||
+    original.KUBERNETES_SERVICE_HOST
+  )
+    return;
   if (external(original.DATABASE_URL, 'the environment')) return;
-  const mode = web === 'dev' ? 'development' : 'production';
+  const mode = command === 'dev' ? 'development' : 'production';
   const files = ['.env.' + mode + '.local', '.env.local', '.env.' + mode, '.env'];
   const present = files.filter((file) => exists(join(root, file)));
   for (const name of present) {
@@ -55,9 +94,9 @@ export function configuration(root: string, web: Web, systemRoot = '/') {
       const file = join(root, name);
       if (!fs.statSync(file).isFile()) configError(name);
       if (
-        web === 'start' &&
+        command === 'serve' &&
         name === '.env.local' &&
-        external(parseEnv(fs.readFileSync(file, 'utf8')).DATABASE_URL, name)
+        parseEnv(fs.readFileSync(file, 'utf8')).DATABASE_URL?.trim()
       )
         return;
     } catch {
@@ -67,14 +106,17 @@ export function configuration(root: string, web: Web, systemRoot = '/') {
 
   // Use this checkout's own Next loader, including its expansion rules. Do not
   // leak its mutations to an ordinary Next invocation or to the invoking CLI.
-  const next = createRequire(require.resolve('next/package.json'))('@next/env');
+  const load = createRequire(require.resolve('next/package.json'));
+  const next = load('@next/env');
+  // It keeps what it read, and an ordinary `next start` in this process has to read for itself.
+  delete load.cache[load.resolve('@next/env')];
   process.env = { ...original, NODE_ENV: mode };
   let env: NodeJS.ProcessEnv;
   const source = present.join(', ') || 'the environment';
   try {
     const { combinedEnv } = next.loadEnvConfig(
       root,
-      web === 'dev',
+      command === 'dev',
       { error: () => configError(source) },
       true,
     );
@@ -84,7 +126,7 @@ export function configuration(root: string, web: Web, systemRoot = '/') {
     process.env = original;
   }
   if (external(env.DATABASE_URL, source)) {
-    if (web === 'start')
+    if (command === 'serve')
       throw new Error(
         'Next and serve have different database settings. Set DATABASE_URL in the environment or .env.local.',
       );
@@ -93,11 +135,16 @@ export function configuration(root: string, web: Web, systemRoot = '/') {
   if (!personal(env)) return;
   const owner = env.OWNER_SINGLE_USER_ID?.trim() || 'local';
   if (!/^[A-Za-z0-9._-]{1,128}$/.test(owner)) configError(source);
+  // Settings files alone say nothing: the setup steps create .env.local for the API keys.
   const trace =
-    present.length > 0 ||
-    ['.env.development', '.env.development.local', '.env.production', '.env.production.local'].some(
-      (name) => exists(join(root, name)),
-    ) ||
+    [
+      '.env',
+      '.env.local',
+      '.env.development',
+      '.env.development.local',
+      '.env.production',
+      '.env.production.local',
+    ].some((name) => mentionsDatabase(root, name)) ||
     [
       'OPENMAIC_DB_PORT',
       'OPENMAIC_RUNTIME_CONNECTION_FILE',
@@ -136,13 +183,7 @@ function record(paths: Paths, owner: string) {
   return JSON.stringify({ format: 1, home: paths.home, owner, systemId });
 }
 
-export function selection(
-  paths: Paths,
-  owner: string,
-  trace: boolean,
-  init: boolean,
-  locked = false,
-) {
+export function selection(paths: Paths, owner: string, trace: boolean, init: boolean) {
   const { home, checkout, binding } = paths;
   const data = join(checkout, 'data');
   for (const dir of [data, dirname(binding)]) if (exists(dir)) directory(dir);
@@ -163,8 +204,9 @@ export function selection(
   }
   if (exists(home)) {
     directory(home);
-    if (!locked || fs.readdirSync(home).some((name) => name !== 'manager.lock'))
-      throw new Error(mismatch);
+    // Another start may be creating it right now. The lock tells that from an interrupted one.
+    const started = [...UNUSED_HOME, 'initializing', 'socket'];
+    if (fs.readdirSync(home).some((name) => !started.includes(name))) throw new Error(mismatch);
   }
   if (!init && (trace || exists(data))) throw new Error(old);
   return 'create';
@@ -178,27 +220,46 @@ function bind(paths: Paths, owner: string) {
   fs.writeFileSync(paths.binding, record(paths, owner), { flag: 'wx', mode: 0o600, flush: true });
 }
 
-export async function launchLocal(web: Web, args: string[], ready: (info: Ready) => void) {
+function programs() {
+  const configured = process.env.OPENMAIC_PG_BIN;
+  if (!configured) return bundledBin();
+  const bin = resolveBin(configured);
+  if (!bin) throw new Error('OPENMAIC_PG_BIN is not a PostgreSQL 16 bin directory.');
+  return bin;
+}
+
+function webPortOf(args: string[], env: NodeJS.ProcessEnv) {
+  let port: string | undefined;
+  try {
+    ({ port } = parseArgs({
+      args,
+      options: { 'init-local': { type: 'boolean' }, port: { type: 'string', short: 'p' } },
+    }).values);
+  } catch {
+    throw new Error('The local database only takes --port. Set DATABASE_URL to use other options.');
+  }
+  const value = Number(port ?? env.PORT ?? 3000);
+  if (!Number.isInteger(value) || value < 1 || value > 65535)
+    throw new Error('Choose a web port between 1 and 65535.');
+  return value;
+}
+
+export async function launchLocal(command: Command, args: string[], ready: (info: Ready) => void) {
+  const web = command === 'dev' ? 'dev' : 'start';
   const init = args.includes('--init-local');
   const root = fs.realpathSync(process.cwd());
-  const settings = configuration(root, web);
+  const settings = configuration(root, command);
   if (!settings) {
     if (init) throw new Error('Remove --init-local to use the configured deployment.');
     return false;
   }
-  const bin = resolveBin(process.env.OPENMAIC_PG_BIN);
-  if (!bin) {
-    if (init) throw new Error(DATABASE_URL_REQUIRED_MESSAGE);
-    return false;
-  }
   const { env, owner, trace } = settings;
-  const { values } = parseArgs({
-    args,
-    options: { 'init-local': { type: 'boolean' }, port: { type: 'string', short: 'p' } },
-  });
-  const webPort = Number(values.port ?? env.PORT ?? 3000);
-  if (!Number.isInteger(webPort) || webPort < 1 || webPort > 65535)
-    throw new Error('Choose a web port between 1 and 65535.');
+  const bin = programs();
+  if (process.getuid?.() === 0)
+    throw new Error(
+      'The local database cannot run as root. Use another account, or set DATABASE_URL.',
+    );
+  const webPort = webPortOf(args, env);
   const paths = localPaths(root);
   const { home } = paths;
   const mode = selection(paths, owner, trace, init);
@@ -209,18 +270,14 @@ export async function launchLocal(web: Web, args: string[], ready: (info: Ready)
       throw new Error(
         'Unset OPENMAIC_RUNTIME_CONNECTION_FILE to use the local database, or restore DATABASE_URL.',
       );
-    if (exists(file))
-      throw new Error(
-        'Another Runtime connection file exists. Stop that Runtime and check its connection file.',
-      );
+    clearDiscovery(file);
   };
   checkDiscovery(env);
   if (web === 'start' && !exists(join(root, '.next/BUILD_ID')))
-    throw new Error('Build the website first with pnpm build, then run openmaic serve again.');
+    throw new Error('Build the website first with pnpm build, then start again.');
   if (web === 'start' && env.OPENMAIC_RUNTIME_MODE?.trim() === 'embedded')
     throw new Error('Embedded mode is only available with pnpm dev. Unset OPENMAIC_RUNTIME_MODE.');
-  const { supervise } = await import('./supervisor');
-  if (web === 'start' && !process.connected) return true;
+  if (command === 'serve' && !process.connected) return true;
   for (const dir of [dirname(dirname(home)), dirname(home), home]) {
     try {
       fs.mkdirSync(dir, { mode: 0o700 });
@@ -246,11 +303,11 @@ export async function launchLocal(web: Web, args: string[], ready: (info: Ready)
         externalSecret: env.OPENMAIC_SECRET_KEY,
         embedded: env.OPENMAIC_RUNTIME_MODE?.trim() === 'embedded',
         beforeStart() {
-          const current = configuration(root, web);
+          const current = configuration(root, command);
           if (
             !current ||
             current.owner !== owner ||
-            selection(paths, owner, current.trace, init, true) !== mode
+            selection(paths, owner, current.trace, init) !== mode
           )
             throw new Error(mismatch);
           checkDiscovery(current.env);

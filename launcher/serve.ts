@@ -3,7 +3,7 @@ import { launchLocal } from './local';
 
 async function main() {
   if (!process.connected) throw new Error('Start this command through openmaic serve.');
-  const handled = await launchLocal('start', process.argv.slice(2), (result) =>
+  const handled = await launchLocal('serve', process.argv.slice(2), (result) =>
     process.send?.(result),
   );
   if (!handled && process.connected) process.send?.({ fallback: true });

@@ -84,17 +84,19 @@ OpenMAIC always stores courses on the server. The
 OpenMAIC app and PostgreSQL. The persistence HTTP server is embedded in the app
 at `/api/persistence`; there is no standalone persistence service.
 
-**`DATABASE_URL` is required.** Without it the server does not start: it prints
+**A deployment needs `DATABASE_URL`.** Without it the server does not start: it prints
 `[boot] Invalid server configuration; the server will not start: DATABASE_URL is
-not set. ...` with the fix and exits with code `1`. Outside Compose, build
-normally and run with a `DATABASE_URL`:
+not set. ...` with the fix and exits with code `1`. (`pnpm dev`, `pnpm start` and
+`openmaic serve` instead use a [bundled database](https://github.com/THU-MAIC/OpenMAIC#your-data)
+for one person on this computer, unless an identity mode, an `ACCESS_CODE` or a
+separate Runtime is configured.) Outside Compose, build normally and run with a `DATABASE_URL`:
 
 ```bash
 pnpm build
 DATABASE_URL=postgres://openmaic:password@localhost:5432/openmaic pnpm start
 ```
 
-For local development, `pnpm db:up` starts a separate development database
+To develop with a PostgreSQL server, `pnpm db:up` starts a separate development database
 (the Compose `postgres` service definition under its own project and volume,
 `openmaic-dev-db`, shared by every checkout on this machine) and publishes it on `127.0.0.1` (port `OPENMAIC_DB_PORT`, default `5432`); the
 matching `DATABASE_URL` is commented in `.env.example`, and `pnpm db:down` stops

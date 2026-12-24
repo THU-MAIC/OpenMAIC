@@ -570,6 +570,19 @@ importers:
       vue-to-react:
         specifier: ^1.0.0
         version: 1.0.0
+    optionalDependencies:
+      '@openmaic/pg16-darwin-arm64':
+        specifier: 16.16.0
+        version: 16.16.0
+      '@openmaic/pg16-darwin-x64':
+        specifier: 16.16.0
+        version: 16.16.0
+      '@openmaic/pg16-linux-arm64':
+        specifier: 16.16.0
+        version: 16.16.0
+      '@openmaic/pg16-linux-x64':
+        specifier: 16.16.0
+        version: 16.16.0
 
   packages/@openmaic/dsl:
     devDependencies:
@@ -3523,6 +3536,26 @@ packages:
 
   '@open-draft/until@2.1.0':
     resolution: {integrity: sha512-U69T3ItWHvLwGg5eJ0n3I62nWuE6ilHlmz7zM0npLBRvPRd7e6NYmg54vvRtP5mZG7kZqZCFVdsTWo7BPtBujg==}
+
+  '@openmaic/pg16-darwin-arm64@16.16.0':
+    resolution: {integrity: sha512-4jFriUD85G7yiH3UmrjDVJ4En3gZft5SYNBDLjPfVUbd3BmLWIL/YFAdppRS8kPobSVPbR4g22Nl5xrffyv9EQ==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@openmaic/pg16-darwin-x64@16.16.0':
+    resolution: {integrity: sha512-CWq1d/mJqYts8QATI1bcfFpI1B7EeJUFNao9T9/1DjjjcP6wJBH4/g8x2PYptKFY+im8sgqx4lD6t/Hct2KjMQ==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@openmaic/pg16-linux-arm64@16.16.0':
+    resolution: {integrity: sha512-4LFAJkVk4ow4bFlUmbmDW2lpqxJEUxKcMm504GgXg/E9DoIjrkMBmygR04TidiB8HJ8RbjCW3VvquYaUQCg6hQ==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@openmaic/pg16-linux-x64@16.16.0':
+    resolution: {integrity: sha512-p2MwS0EXsNKRIWtsV+KESQS3oU75IRj+7XHy3Ga7viRLsKtQrkDi+mf+1mrBwvlmXuwP0pr1US9qipiUbR0ewA==}
+    cpu: [x64]
+    os: [linux]
 
   '@opentelemetry/api@1.9.0':
     resolution: {integrity: sha512-3giAOQvZiH5F9bMlMiv8+GSPMeqg0dbaeo58/0SlA9sxSqZhnUtxzX9/2FzyhS9sWQf5S0GJE0AKBrFqjpeYcg==}
@@ -15064,6 +15097,18 @@ snapshots:
       outvariant: 1.4.3
 
   '@open-draft/until@2.1.0': {}
+
+  '@openmaic/pg16-darwin-arm64@16.16.0':
+    optional: true
+
+  '@openmaic/pg16-darwin-x64@16.16.0':
+    optional: true
+
+  '@openmaic/pg16-linux-arm64@16.16.0':
+    optional: true
+
+  '@openmaic/pg16-linux-x64@16.16.0':
+    optional: true
 
   '@opentelemetry/api@1.9.0': {}
 

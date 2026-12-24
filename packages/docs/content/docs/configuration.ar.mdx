@@ -11,7 +11,7 @@ description: النماذج والمزودون (openmaic.yml وإعدادات ا
 | إعدادات النماذج في تطبيق الويب | مستخدمو مساحة العمل | مزودوهم الخاصون، وتعيينات كل خانة لا يقفلها `openmaic.yml`، وتُحفظ في قاعدة البيانات | فورًا |
 | متغيرات البيئة (`.env.local`، أو Secret الحاوية) | المشغّل | الأسرار التي يشير إليها `openmaic.yml`، وكل خيارات الخادم الأخرى | عند بدء التشغيل |
 
-`DATABASE_URL` is required; other environment variables are optional (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
+Environment variables are optional on your own computer; a deployment needs `DATABASE_URL` (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
 
 بدءًا من الإصدار 1.6.0، اضبط المزوّدين والخانات من إعدادات النماذج أو في `openmaic.yml`. [الانتقال من الإعدادات القديمة](#الانتقال-من-الإعدادات-القديمة)
 

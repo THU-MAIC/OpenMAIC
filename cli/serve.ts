@@ -105,13 +105,6 @@ export async function serve(
   signal: AbortSignal,
   init = false,
 ): Promise<number> {
-  const external =
-    env.DATABASE_URL && /^postgres(ql)?:/i.test(env.DATABASE_URL) && URL.canParse(env.DATABASE_URL);
-  if (init || (env.OPENMAIC_PG_BIN && !external)) {
-    const result = await managed(out, env, init);
-    if (result !== undefined) return result;
-    signal.throwIfAborted();
-  }
   const file = connectionFilePath(env);
   if (existsSync(join(CHECKOUT, 'data/runtime/local.json'))) {
     const { connection } = localPaths();
@@ -129,6 +122,13 @@ export async function serve(
       `A runtime is already running at ${url}`,
     );
     return 0;
+  }
+
+  // Without a configured database, this checkout's own one, and the website with it.
+  if (init || !env.DATABASE_URL?.trim()) {
+    const result = await managed(out, env, init);
+    if (result !== undefined) return result;
+    signal.throwIfAborted();
   }
 
   const child = spawn(process.execPath, RUNTIME_ARGS, {

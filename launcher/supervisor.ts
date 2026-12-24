@@ -112,7 +112,7 @@ async function capabilities(url: string, owner: string, signal: AbortSignal, tok
   const response = await fetch(url, {
     headers: token ? { authorization: 'Bearer ' + token } : {},
     redirect: 'error',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+    signal,
   });
   check(response.ok, `Readiness failed (HTTP ${response.status}).`);
   const data = await response.json();
@@ -150,13 +150,15 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
   const abort = new AbortController();
   const requestStop = () => abort.abort('stop');
   const fail = (reason: string) => abort.abort(new Error(reason));
-  const startup = setTimeout(() => fail('Startup timed out.'), options.startupMs ?? 120000);
+  // The website compiles for its first request, which takes minutes on a slow computer.
+  const startup = setTimeout(() => fail('Startup timed out.'), options.startupMs ?? 300000);
   let database: Awaited<ReturnType<typeof openInstance>> | undefined;
   let phase = 'Runtime build';
   // `launcher/child.ts`, from the build of the Runtime.
   let entry: string;
   process.on('SIGINT', requestStop);
   process.on('SIGTERM', requestStop);
+  process.on('SIGHUP', requestStop);
   process.on('disconnect', requestStop);
 
   async function wait(test: () => boolean) {
@@ -179,8 +181,10 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
     const child = fork(file, args, {
       cwd: webDirectory,
       detached: true,
-      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-      execArgv: [],
+      // Their logs, on stderr: the standard output of `serve` is its result.
+      stdio: ['ignore', 2, 2, 'ipc'],
+      // The bundle's errors then name the source file and line.
+      execArgv: own ? ['--enable-source-maps'] : [],
       env: { ...env, OPENMAIC_ENTRY: file, NODE_OPTIONS: '--import=' + preload },
     });
     children.push(child);
@@ -320,9 +324,8 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
   } catch (e) {
     if (abort.signal.reason !== 'stop') {
       const reason = abort.signal.reason ?? e;
-      throw new Error(
-        `Local ${phase}: ${reason instanceof Error ? reason.message : 'startup failed'}. Check ${home} and restore a cold backup into a new directory if needed.`,
-      );
+      const message = reason instanceof Error ? reason.message : 'Startup failed.';
+      throw new Error(database ? `Local ${phase}: ${message}` : message);
     }
   } finally {
     clearTimeout(startup);
@@ -343,6 +346,7 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
     } finally {
       process.off('SIGINT', requestStop);
       process.off('SIGTERM', requestStop);
+      process.off('SIGHUP', requestStop);
       process.off('disconnect', requestStop);
     }
   }

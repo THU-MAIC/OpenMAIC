@@ -55,15 +55,7 @@ See [Configuration](./configuration.mdx) for complete provider, image/video gene
 
 ## Run
 
-Courses are stored in PostgreSQL, and the server refuses to start without `DATABASE_URL`. Start a local development database (a separate PostgreSQL in Docker on `127.0.0.1:5432`, shared by every checkout on this machine; set `OPENMAIC_DB_PORT` for another port) and set `DATABASE_URL` in `.env.local`:
-
-```bash
-pnpm db:up
-```
-
-```bash title=".env.local"
-DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
-```
+There is no database to install on macOS and Linux (glibc): the first start creates one for this checkout and prints where it is. On Windows and Alpine Linux, or to use a database of your own, set `DATABASE_URL` in `.env.local` first; `pnpm db:up` starts a development database in Docker. See [Your data](https://github.com/THU-MAIC/OpenMAIC#your-data) for backups.
 
 Start the development server:
 
@@ -71,7 +63,7 @@ Start the development server:
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). You should see the OpenMAIC classroom generator. Enter a topic or upload learning material, then click Generate; the AI teachers will build a complete, multi-scene classroom. Supported material formats depend on the selected parser and typically include PDF, Office documents, Markdown/plain text, images, and some audio/video formats. Consult the parser's supported formats for the exact range.
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). You should see the OpenMAIC classroom generator. Enter a topic or upload learning material, then click Generate; the AI teachers will build a complete, multi-scene classroom. Supported material formats depend on the selected parser and typically include PDF, Office documents, Markdown/plain text, images, and some audio/video formats. Consult the parser's supported formats for the exact range.
 
 ## Export a classroom
 
@@ -90,7 +82,7 @@ The exported HTML file needs a web browser with JavaScript. On a phone, open it 
 
 ```bash
 pnpm build
-DATABASE_URL=postgres://... pnpm start
+pnpm start
 ```
 
 Or deploy with Docker or on your own server—see the [Deployment guide](./deployment.mdx).

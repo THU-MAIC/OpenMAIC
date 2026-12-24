@@ -87,7 +87,7 @@ Run it under a process manager (systemd, pm2, a container) that keeps it running
 
 | Setting | Docker Compose | Docker image or `pnpm start` |
 | --- | --- | --- |
-| `DATABASE_URL` | set for the bundled PostgreSQL | required; the server exits at startup without it |
+| `DATABASE_URL` | set for the bundled PostgreSQL | required for the image; without it `pnpm start` uses the bundled database |
 | Identity mode | single user (`OWNER_SINGLE_USER=true` in `docker-compose.defaults.env`) | one anonymous owner per browser unless you choose one |
 | `OPENMAIC_SECRET_KEY` | optional: a generated secret is kept in the `openmaic-data` volume | required for several instances, or without a persistent `data/` directory |
 | Data directory | the `openmaic-data` volume at `/app/data` | a persistent `data/` directory in the working directory, shared by every instance |
@@ -150,7 +150,7 @@ With Docker Compose, put `OPENMAIC_RUNTIME_MODE=external`, `OPENMAIC_RUNTIME_URL
 
 ## Server-side persistence (PostgreSQL)
 
-OpenMAIC stores courses, chat history, learner progress and generated media in PostgreSQL, and **`DATABASE_URL` is required**: without it the server prints `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` with the fix and exits with code `1`. The persistence HTTP API is embedded in OpenMAIC; no separate persistence service is required.
+OpenMAIC stores courses, chat history, learner progress and generated media in PostgreSQL, and **a deployment needs `DATABASE_URL`**: without it the server prints `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` with the fix and exits with code `1`. On your own computer, `pnpm dev`, `pnpm start` and `openmaic serve` use a [bundled database](https://github.com/THU-MAIC/OpenMAIC#your-data) instead. The persistence HTTP API is embedded in OpenMAIC; no separate persistence service is required.
 
 `docker compose up` starts PostgreSQL next to the app and sets `DATABASE_URL` for it. For local development, `pnpm db:up` starts a separate development database from the same service definition (its own Compose project and volume, `openmaic-dev-db`, shared by every checkout on this machine, so it never touches the stack's database), published on `127.0.0.1` (port `OPENMAIC_DB_PORT`, default `5432`); `pnpm db:down` stops it again. Then set the connection in `.env.local`:
 

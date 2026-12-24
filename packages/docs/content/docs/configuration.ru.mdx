@@ -11,7 +11,7 @@ description: Модели и провайдеры (openmaic.yml и настро�
 | Настройки моделей в веб-приложении | Пользователи рабочего пространства | Их собственные провайдеры и назначения для всех слотов, которые `openmaic.yml` не закрепляет; хранятся в базе данных | Сразу |
 | Переменные окружения (`.env.local`, секрет контейнера) | Администратор | Секреты, на которые ссылается `openmaic.yml`, и все остальные серверные опции | При запуске |
 
-`DATABASE_URL` is required; other environment variables are optional (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
+Environment variables are optional on your own computer; a deployment needs `DATABASE_URL` (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
 
 С версии 1.6.0 настройте провайдеров и слоты в настройках моделей или в `openmaic.yml`. [Миграция со старой конфигурации](#миграция-со-старой-конфигурации)
 

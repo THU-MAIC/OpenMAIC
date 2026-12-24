@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Running from source now needs Node.js 24 or later (it was 22.19). Install Node 24, then run `pnpm install` and rebuild. The Docker images already contain it. Remove `--experimental-async-context-frame` from any custom start command or `NODE_OPTIONS`: it is the default in Node 24, which refuses to start with the flag. Node 24 also refuses TLS connections to servers whose certificate uses an RSA key shorter than 2048 bits, which can affect a self-hosted model endpoint, database or object store with an old certificate; reissue the certificate with a longer key.
 
+### Added
+
+- A source checkout no longer needs a database set up first. On macOS and Linux (glibc), `pnpm install` brings PostgreSQL 16, and `pnpm dev`, `pnpm start` and `openmaic serve` use it when `DATABASE_URL` is not set. The start prints where the data is; the README explains how to back it up and how to use a database of your own. With a `DATABASE_URL`, and in the Docker image, nothing changes. Windows and Alpine Linux still need a `DATABASE_URL` or Docker.
+
 ### Behavior Changes
 
 - Materials: the built-in PDF and PPTX parsers run in a process of their own, one file at a time, so the server keeps answering while a large file is read. A file that needs more than 1.5 GB of memory or 5 minutes now fails with “File too complex” instead of taking the server's memory; `OPENMAIC_LOCAL_PARSER_MEMORY_MB`, `OPENMAIC_LOCAL_PARSER_TIMEOUT_SECONDS`, `OPENMAIC_LOCAL_PARSER_HEAP_MB` and `OPENMAIC_LOCAL_PARSER_CONCURRENCY` change the limits. A parsing service gets at most 30 minutes for one knowledge base file.

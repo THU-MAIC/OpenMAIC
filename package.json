@@ -16,9 +16,9 @@
     "gen:video-export-katex": "node scripts/generate-video-export-katex.mjs",
     "gen:video-export-noto-cjk": "node scripts/generate-video-export-noto-cjk.mjs",
     "gen:video-export-noto-script-fonts": "node scripts/generate-video-export-noto-script-fonts.mjs",
-    "dev": "node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-local-parser.mjs && node scripts/build-standalone-player.mjs && node launcher/dev.mjs",
+    "dev": "node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-local-parser.mjs && node scripts/build-standalone-player.mjs && node launcher/next.mjs dev",
     "build": "node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-local-parser.mjs && node scripts/build-standalone-player.mjs && node scripts/build-runtime.mjs && next build",
-    "start": "next start",
+    "start": "node launcher/next.mjs start",
     "runtime": "node --enable-source-maps --env-file-if-exists=.env.local runtime/run.mjs",
     "openmaic": "node cli/openmaic.mjs",
     "db:up": "docker compose -p openmaic-dev-db -f docker-compose.db.yml up -d --wait postgres",
@@ -231,6 +231,12 @@
     "typescript": "^5",
     "vitest": "^4.1.8",
     "vue-to-react": "^1.0.0"
+  },
+  "optionalDependencies": {
+    "@openmaic/pg16-darwin-arm64": "16.16.0",
+    "@openmaic/pg16-darwin-x64": "16.16.0",
+    "@openmaic/pg16-linux-arm64": "16.16.0",
+    "@openmaic/pg16-linux-x64": "16.16.0"
   },
   "pnpm": {
     "overrides": {

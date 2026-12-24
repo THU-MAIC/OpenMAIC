@@ -17,7 +17,8 @@ import {
 } from './files';
 
 const port = 5467;
-const socketRoot = join(fs.realpathSync('/tmp'), 'oma-pg-');
+// Looked up on use: Windows, which has no /tmp, loads this file before it reads the settings.
+const socketRoot = () => join(fs.realpathSync('/tmp'), 'oma-pg-');
 const run = promisify(execFile);
 
 export function version(bin: string) {
@@ -27,7 +28,7 @@ export function version(bin: string) {
 
 export async function init(bin: string, root: string, ctype: string) {
   const dir = join(root, 'pg');
-  await run(
+  const created = run(
     join(bin, 'initdb'),
     [
       '-D',
@@ -45,6 +46,14 @@ export async function init(bin: string, root: string, ctype: string) {
     ],
     { env: cleanEnv },
   );
+  await created.catch(({ message, stderr = '' }: Error & { stderr?: string }) => {
+    // Its own last word, not the command line and the progress before it.
+    const reason = stderr
+      .trim()
+      .split('\n')
+      .findLast((line) => /error|fatal/i.test(line));
+    throw new Error('Cannot create the database. ' + (reason ?? message.split('\n')[0]));
+  });
   fs.writeFileSync(
     join(dir, 'pg_hba.conf'),
     [
@@ -78,8 +87,9 @@ function record(home: string) {
   const path = join(home, 'socket');
   privatePath(path);
   const socket = read(path);
+  const root = socketRoot();
   check(
-    socket.startsWith(socketRoot) && /^[a-zA-Z0-9]{6}$/.test(socket.slice(socketRoot.length)),
+    socket.startsWith(root) && /^[a-zA-Z0-9]{6}$/.test(socket.slice(root.length)),
     'Unknown socket path.',
   );
   return socket;
@@ -127,8 +137,9 @@ async function admin<T>(server: Running, action: (client: Client) => Promise<T>)
     database: 'postgres',
     ssl: false,
     options: '-c search_path=pg_catalog',
-    connectionTimeoutMillis: 3000,
-    query_timeout: 5000,
+    // Generous for a busy computer: a server that is not there refuses at once.
+    connectionTimeoutMillis: 20_000,
+    query_timeout: 20_000,
   });
   try {
     await client.connect();
@@ -187,6 +198,17 @@ export async function stop(options: Options, server: Running) {
   fs.unlinkSync(join(options.home, 'socket'));
 }
 
+/** Remove what a failed first start made, unless a server may still be using it. */
+export function discard(options: Options, stage: string) {
+  if (exists(join(stage, 'pg/postmaster.pid'))) return;
+  const path = join(options.home, 'socket');
+  if (exists(path)) {
+    fs.rmSync(record(options.home), { recursive: true, force: true });
+    fs.unlinkSync(path);
+  }
+  fs.rmSync(stage, { recursive: true, force: true });
+}
+
 export async function retire(options: Options, cluster: Cluster) {
   const path = join(cluster.root, 'pg/postmaster.pid');
   if (!exists(path)) return;
@@ -228,7 +250,7 @@ export async function start(options: Options, cluster: Cluster, create = false) 
   const path = join(home, 'socket');
   const log = join(home, 'server.log');
   if (exists(log)) privatePath(log);
-  const socket = fs.mkdtempSync(socketRoot);
+  const socket = fs.mkdtempSync(socketRoot());
   privatePath(socket, true);
   write(path + '.new', socket);
   fs.renameSync(path + '.new', path);

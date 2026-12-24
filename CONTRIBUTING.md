@@ -44,7 +44,7 @@ To avoid duplicate effort, please **comment on an issue** to claim it before you
 
 - [Node.js](https://nodejs.org/) >= 24
 - [pnpm](https://pnpm.io/) (latest)
-- [Docker](https://docs.docker.com/get-docker/) for the local PostgreSQL database (`pnpm db:up`), or any PostgreSQL 16 you can point `DATABASE_URL` at
+- On Windows and Alpine Linux: [Docker](https://docs.docker.com/get-docker/) for a local PostgreSQL database (`pnpm db:up`), or any PostgreSQL 16 you can point `DATABASE_URL` at. On macOS and other Linux systems `pnpm install` brings a database
 - A copy of `.env.local` — see [`.env.example`](.env.example) for reference
 
 ## Getting Started
@@ -61,19 +61,16 @@ pnpm install
 cp .env.example .env.local
 # Edit .env.local with your API keys
 
-# Start the local development database (a separate PostgreSQL on 127.0.0.1:5432,
-# shared by every checkout on this machine;
-# set OPENMAIC_DB_PORT for another port). Then uncomment the local
-# DATABASE_URL line in .env.local and use the same port:
-#   DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
-pnpm db:up
-
-# Start the development server (it refuses to start without DATABASE_URL)
+# Start the development server. Without DATABASE_URL it uses a database of its own
+# for this checkout, and prints where that is.
 pnpm dev
 ```
 
-`pnpm db:down` stops the development database and keeps its data. The E2E
-suite (`pnpm test:e2e`) also needs `DATABASE_URL`.
+The E2E suite (`pnpm test:e2e`) needs a `DATABASE_URL`. `pnpm db:up` starts a
+separate PostgreSQL in Docker on `127.0.0.1:5432`, shared by every checkout on this
+machine (set `OPENMAIC_DB_PORT` for another port). Uncomment the local
+`DATABASE_URL` line in `.env.local` and use the same port. `pnpm db:down` stops it
+and keeps its data.
 
 `pnpm dev` also builds the standalone HTML player (`lib/standalone-player`,
 used by "Export as HTML") once at startup. It is not rebuilt on change: after

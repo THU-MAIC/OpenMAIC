@@ -2,11 +2,14 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { localPaths } from '@/cli/target';
-import { resolveBin, selection } from '@/launcher/local';
+import { clearDiscovery, resolveBin, selection } from '@/launcher/local';
 import { managedPreview } from '@/launcher/supervisor';
 import packageJson from '@/package.json';
+
+// Every selection starts a process.
+vi.setConfig({ testTimeout: 30_000 });
 
 let user: string;
 let root: string;
@@ -17,7 +20,7 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(user, { recursive: true, force: true }));
 
 // Each selection gets its own Next dotenv cache and home, just like a CLI invocation.
-function select(env: Record<string, string | undefined> = {}, web = 'dev') {
+function select(env: Record<string, string | undefined> = {}, command = 'dev') {
   const child = spawnSync(
     process.execPath,
     [
@@ -27,7 +30,7 @@ function select(env: Record<string, string | undefined> = {}, web = 'dev') {
       `
     const {configuration}=require('./launcher/local.ts')
     try {
-      const result=configuration(process.env.CHECKOUT,process.env.WEB,process.env.HOME)
+      const result=configuration(process.env.CHECKOUT,process.env.COMMAND,process.env.HOME)
       console.log(!result?'external':result.trace?'confirm':'create')
     } catch(e) {console.log(e.message)}
   `,
@@ -37,8 +40,8 @@ function select(env: Record<string, string | undefined> = {}, web = 'dev') {
         PATH: process.env.PATH,
         HOME: user,
         CHECKOUT: root,
-        WEB: web,
-        NODE_ENV: web === 'dev' ? 'development' : 'production',
+        COMMAND: command,
+        NODE_ENV: command === 'dev' ? 'development' : 'production',
         ...env,
       },
       encoding: 'utf8',
@@ -55,9 +58,9 @@ it('leaves an untouched checkout eligible and ignores tracked examples', () => {
   expect(select()).toBe('create');
   expect(selection(localPaths(root, user), 'local', false, false)).toBe('create');
   expect(packageJson.scripts.dev).toMatch(
-    /sync-interactive-assets.*prepare-code-editor.*build-standalone-player.*launcher\/dev.mjs/,
+    /sync-interactive-assets.*prepare-code-editor.*build-standalone-player.*launcher\/next.mjs dev/,
   );
-  expect(packageJson.scripts.start).toBe('next start');
+  expect(packageJson.scripts.start).toBe('node launcher/next.mjs start');
   expect(packageJson.scripts.runtime).not.toContain('launcher');
 });
 
@@ -67,7 +70,7 @@ it.each(['.dockerenv', 'run/.containerenv'])(
     fs.mkdirSync(join(user, 'run'));
     fs.writeFileSync(join(user, file), '');
     expect(select()).toBe('external');
-    expect(select({}, 'start')).toBe('external');
+    for (const command of ['start', 'serve']) expect(select({}, command)).toBe('external');
   },
 );
 
@@ -79,14 +82,46 @@ it('uses the shell first and respects Next development overrides and expansion',
   );
   expect(select({ HOST_FOR_TEST: 'localhost' })).toBe('external');
   expect(select({ DATABASE_URL: 'postgresql://localhost/test' }, 'start')).toBe('external');
-  expect(select({}, 'start')).toContain('.env.local');
-  expect(select({ DATABASE_URL: '  ' })).toContain('environment');
+  // What the URL says is for the application to judge, as before.
+  for (const command of ['start', 'serve']) expect(select({}, command)).toBe('external');
+  expect(select({ DATABASE_URL: '  ' })).toContain('blank in the environment');
   fs.writeFileSync(join(root, '.env.local'), 'DATABASE_URL=postgres://localhost/original');
   expect(select({}, 'start')).toBe('external');
 });
-it('never accepts a production-only database as a new local instance', () => {
+it('leaves the settings files to Next when a database is configured in them', () => {
+  fs.writeFileSync(join(root, '.env.local'), 'DATABASE_URL=postgres://localhost/own\nEXTRA=1');
+  // As `pnpm start` does: Next reads them in the process that looked at them first.
+  // Nothing of the bundled database is loaded for it: Windows has no /tmp.
+  const child = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '-e',
+      `
+    const fs=require('node:fs')
+    const {realpathSync}=fs
+    fs.realpathSync=(path,...rest)=>{
+      if(path==='/tmp') throw new Error('no /tmp')
+      return realpathSync(path,...rest)
+    }
+    const {configuration}=require('./launcher/local.ts')
+    if(configuration(process.env.CHECKOUT,'start',process.env.HOME)) throw new Error('managed')
+    require(require.resolve('@next/env',{paths:[require.resolve('next')]})).loadEnvConfig(process.env.CHECKOUT,false)
+    console.log(process.env.DATABASE_URL,process.env.EXTRA)
+  `,
+    ],
+    {
+      env: { PATH: process.env.PATH, HOME: user, CHECKOUT: root, NODE_ENV: 'production' },
+      encoding: 'utf8',
+    },
+  );
+  expect(child.stdout.trim(), child.stderr).toBe('postgres://localhost/own 1');
+});
+it('never takes a production-only database for a missing one', () => {
   fs.writeFileSync(join(root, '.env.production'), 'DATABASE_URL=postgres://localhost/original');
-  expect(select({}, 'start')).toContain('different database settings');
+  expect(select({}, 'start')).toBe('external');
+  expect(select({}, 'serve')).toContain('different database settings');
   fs.mkdirSync(join(root, '.env.local'));
   expect(select()).toContain('.env.local');
 });
@@ -98,16 +133,23 @@ it.each([
   { OWNER_SINGLE_USER: 'false' },
   { OWNER_SINGLE_USER_ID: 'team' },
   { ACCESS_CODE: 'secret-value' },
+  { KUBERNETES_SERVICE_HOST: '10.0.0.1' },
 ])('leaves an explicitly configured deployment on the existing path %#', (env) => {
   expect(select(env)).toBe('external');
 });
 
-it('recognizes settings, comments, a custom discovery path and old database port without probing', () => {
+it('starts for a checkout that only has the API keys of the setup steps', () => {
+  const example = '# DATABASE_URL=postgres://localhost/example\n';
+  fs.writeFileSync(join(root, '.env.example'), example);
+  fs.writeFileSync(join(root, '.env.local'), example + 'OPENAI_API_KEY=secret-value');
+  for (const command of ['dev', 'start', 'serve']) expect(select({}, command)).toBe('create');
+});
+
+it('recognizes a database URL in a comment, a custom discovery path and the old port without probing', () => {
   expect(select({ OPENMAIC_DB_PORT: '5512' })).toBe('confirm');
   expect(select({ OPENMAIC_RUNTIME_CONNECTION_FILE: 'elsewhere' })).toBe('confirm');
   fs.writeFileSync(join(root, '.env.local'), '# DATABASE_URL=postgres://secret-value');
-  expect(select()).toBe('confirm');
-  expect(select({}, 'start')).toBe('confirm');
+  for (const command of ['dev', 'start', 'serve']) expect(select({}, command)).toBe('confirm');
 });
 
 it('leaves an operator preview gateway alone and otherwise picks a port beside the web port', () => {
@@ -131,13 +173,41 @@ it('preserves old data and lets an explicit choice bypass only the first-use pro
   const key = join(root, 'data/instance-secret.key');
   fs.writeFileSync(key, 'old-key');
   expect(choose(true)).toBe('create');
+  // A first start that failed, or is under way: the instance lock tells.
   fs.mkdirSync(join(paths.home, 'initializing'), { recursive: true });
+  fs.writeFileSync(join(paths.home, 'manager.lock'), '');
+  expect(choose(true)).toBe('create');
+  fs.mkdirSync(join(paths.home, 'instance'));
   expect(() => choose(true)).toThrow('do not match');
   expect(fs.readFileSync(key, 'utf8')).toBe('old-key');
   fs.rmSync(paths.home, { recursive: true });
   fs.writeFileSync(paths.binding, '{}', { mode: 0o600 });
   expect(() => choose(true)).toThrow('do not match');
 });
+it('clears the connection file of a crashed Runtime, never that of one still running', () => {
+  const file = join(root, 'connection.json');
+  const write = (pid: number) =>
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ version: 1, url: 'http://127.0.0.1:1', token: 'secret-value', pid }),
+      { mode: 0o600 },
+    );
+  clearDiscovery(file);
+  write(process.pid);
+  expect(() => clearDiscovery(file)).toThrow('Stop it first');
+  // Nothing tells whose file this is.
+  for (const pid of [0, -1, 1.5]) {
+    write(pid);
+    expect(() => clearDiscovery(file)).toThrow('Stop it first');
+  }
+  fs.writeFileSync(file, 'secret-value');
+  expect(() => clearDiscovery(file)).toThrow(/^(?!.*secret-value)/);
+  expect(fs.existsSync(file)).toBe(true);
+  write(spawnSync(process.execPath, ['-e', '']).pid);
+  clearDiscovery(file);
+  expect(fs.existsSync(file)).toBe(false);
+});
+
 it('does not follow an old data link or look for executables in PATH', () => {
   fs.symlinkSync(user, join(root, 'data'));
   expect(() => selection(localPaths(root, user), 'local', false, true)).toThrow('links');

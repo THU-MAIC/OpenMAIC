@@ -12,6 +12,9 @@ export interface Options {
   externalSecret?: string;
 }
 
+/** What a home holds before its first cluster is complete. */
+export const UNUSED_HOME = ['manager.lock', 'server.log'];
+
 export const cleanEnv: NodeJS.ProcessEnv = {
   NODE_ENV: process.env.NODE_ENV,
   PATH: '/usr/bin:/bin',
@@ -55,7 +58,7 @@ export function space(dir: string, extra = 0) {
   const { bavail, bsize } = fs.statfsSync(dir);
   check(
     bavail * bsize >= extra + 64 * 1024 * 1024,
-    `Not enough disk space at ${dir}. Free space before retrying.`,
+    `Not enough disk space at ${dir}. Free some and try again.`,
   );
 }
 
@@ -186,7 +189,9 @@ export function acquire(options: Options) {
     db.exec('PRAGMA busy_timeout=200; PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE');
     check(
       !exists(join(home, 'initializing')),
-      'Interrupted initialization. Inspect the staging directory before restoring into a new home.',
+      exists(join(home, 'instance'))
+        ? 'Interrupted initialization. Inspect the staging directory before restoring into a new home.'
+        : `Interrupted initialization: the first start did not finish. Delete ${home} and try again.`,
     );
     return () => db.close();
   } catch (e) {
@@ -197,7 +202,7 @@ export function acquire(options: Options) {
 
 export function failure(options: Options, e: unknown) {
   const message = e instanceof Error ? e.message : String(e);
-  return new Error(
-    `Local PostgreSQL (${options.home}): ${message} Check disk space and active processes. Keep existing files and restore a cold backup into a new directory if needed.`,
-  );
+  if (/ENOSPC|No space left on device/.test(message))
+    return new Error(`Disk full (ENOSPC) at ${options.home}. Free some space and try again.`);
+  return new Error(message.includes(options.home) ? message : `${message} (${options.home})`);
 }
