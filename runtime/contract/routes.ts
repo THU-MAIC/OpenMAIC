@@ -14,6 +14,7 @@
 import { Type, type TObject, type TSchema } from 'typebox';
 
 import { pblWorkspaceOperations, pblWorkspaceSchemas } from './pbl-workspace';
+import { pblExtrasOperations, pblExtrasSchemas } from './pbl-extras';
 import { pblStudyOperations } from './pbl-operations';
 import {
   PblScene,
@@ -184,6 +185,7 @@ export const namedSchemas = {
   ResourceChanged,
   NotificationFrame,
   ConnectionFile,
+  ...pblExtrasSchemas,
   ...pblWorkspaceSchemas,
   PblScene,
   ProjectReference,
@@ -272,6 +274,7 @@ const receipt = (description: string) =>
   }) as const satisfies OperationResponse;
 
 export const operations = {
+  ...pblExtrasOperations,
   ...pblStudyOperations,
   ...pblWorkspaceOperations,
   getCapabilities: {

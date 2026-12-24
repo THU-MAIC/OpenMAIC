@@ -61,6 +61,7 @@ export const RUNTIME_FEATURES = [
   'courses',
   'folders',
   'sessions',
+  'pbl-studies',
   'materials',
   'notifications',
 ] as const;

@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.13.0';
+export const CONTRACT_VERSION = '0.14.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -30,7 +30,8 @@ export type ResourceRef = {
     | 'session'
     | 'material'
     | 'material-folder'
-    | 'pbl_study';
+    | 'pbl_study'
+    | 'pbl_package';
   id: string;
 };
 
@@ -91,7 +92,7 @@ export type Capabilities = {
   contractVersion: string;
   /** The OpenMAIC release the runtime runs. */
   runtimeVersion: string;
-  /** Enabled features. Known names: generations, courses, folders, sessions, materials, notifications. Ignore unknown ones. */
+  /** Enabled features. Known names: generations, courses, folders, sessions, pbl-studies, materials, notifications. Ignore unknown ones. */
   features: string[];
   /** The principal of the request, and how it was authenticated. */
   principal: CallerPrincipal;
@@ -787,6 +788,30 @@ export type ConnectionFile = {
   startedAt: string;
 };
 
+export type PblPackage = {
+  entry: {
+    id: string;
+    version: string;
+    checksum: string;
+    root: string;
+    entrypoint: 'project.json';
+    files: Record<
+      string,
+      {
+        size: number;
+        sha256: string;
+      }
+    >;
+  };
+  files: Record<string, string>;
+};
+
+export type PblPackageRef = {
+  id: string;
+  version: string;
+  packageId: string;
+};
+
 export type PblApplicationObservation = {
   observedAt: string;
   state: 'stopped' | 'starting' | 'running' | 'failed' | 'unknown';
@@ -1216,6 +1241,34 @@ export interface OperationInfo {
 }
 
 export const OPERATIONS = {
+  recordPblActivity: {
+    method: 'POST',
+    path: '/v1/pbl-studies/activity',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  completePblOnboarding: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/onboarding',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  installPblPackages: {
+    method: 'POST',
+    path: '/v1/pbl-studies/packages/install',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  exportPblPackages: {
+    method: 'POST',
+    path: '/v1/pbl-studies/packages/export',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
   listPblSamples: {
     method: 'GET',
     path: '/v1/pbl-studies/samples',
@@ -1790,6 +1843,37 @@ export const OPERATIONS = {
 } as const satisfies Record<string, OperationInfo>;
 
 export type OperationId = keyof typeof OPERATIONS;
+
+export type RecordPblActivityInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: PblScene;
+};
+
+export type CompletePblOnboardingInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type InstallPblPackagesInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    projects: PblPackage[];
+    /** One archive-local reference per project scene, in scene order. */
+    refs: PblPackageRef[];
+  };
+};
+
+export type ExportPblPackagesInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    courseId: string;
+    refs: ProjectReference[];
+  };
+};
 
 export type ListPblSamplesInput = Record<string, never>;
 
@@ -2458,6 +2542,83 @@ export type StreamNotificationsInput = {
 };
 
 export interface RuntimeClient {
+  /** POST /v1/pbl-studies/activity: Record learner activity without starting a study. */
+  recordPblActivity(
+    input: RecordPblActivityInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: {
+      recorded: boolean;
+    };
+  }>;
+  /** POST /v1/pbl-studies/{id}/onboarding: Acknowledge the study introduction. */
+  completePblOnboarding(
+    input: CompletePblOnboardingInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: {
+      onboardingCompleted: true;
+    };
+  }>;
+  /** POST /v1/pbl-studies/packages/install: Install the templates bound to project scenes. */
+  installPblPackages(
+    input: InstallPblPackagesInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: {
+      references: ProjectReference[];
+    };
+  }>;
+  /** POST /v1/pbl-studies/packages/export: Export distinct project templates and their reference indexes. */
+  exportPblPackages(
+    input: ExportPblPackagesInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: {
+      projects: PblPackage[];
+      projectIndexes: number[];
+    };
+  }>;
   /** GET /v1/pbl-studies/samples: List installed programming samples. */
   listPblSamples(
     input?: ListPblSamplesInput,

@@ -14,6 +14,7 @@ export const ResourceType = Type.Union(
     Type.Literal('material'),
     Type.Literal('material-folder'),
     Type.Literal('pbl_study'),
+    Type.Literal('pbl_package'),
   ],
   { description: 'The kind of resource a reference or notification names.' },
 );
