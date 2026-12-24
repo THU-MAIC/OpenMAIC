@@ -50,7 +50,7 @@ describe('document slot migration', () => {
     vi.stubEnv('PDF_MINERU_BASE_URL', 'https://mineru.example');
     vi.stubEnv('ALIDOCMIND_ACCESS_KEY_ID', 'legacy-id');
     vi.stubEnv('ALIDOCMIND_ACCESS_KEY_SECRET', 'legacy-secret');
-    expect((await documentServices()).documentStatus).toBe('unassigned');
+    expect((await documentServices()).document).toBeNull();
   });
 
   it('leaves the slot unassigned without the variable each service needs', async () => {
@@ -59,7 +59,6 @@ describe('document slot migration', () => {
     vi.stubEnv('PDF_MINERU_CLOUD_BASE_URL', 'https://mineru.net/api/v4');
     const services = await documentServices();
     expect(services.document).toBeNull();
-    expect(services.documentStatus).toBe('unassigned');
   });
 
   it('accepts a keyless self-hosted MiniCPM-OCR from openmaic.yml', async () => {
@@ -76,7 +75,6 @@ describe('document slot migration', () => {
       ].join('\n'),
     );
     const services = await documentServices();
-    expect(services.documentStatus).toBe('configured');
     expect(services.document).toMatchObject({
       providerId: 'minicpm-ocr',
       baseUrl: 'http://ocr.internal/api',
@@ -100,7 +98,6 @@ describe('document slot migration', () => {
       ].join('\n'),
     );
     const services = await documentServices();
-    expect(services.documentStatus).toBe('configured');
     expect(services.document).toMatchObject({
       providerId: 'mineru',
       baseUrl: 'https://mineru.yml.example',

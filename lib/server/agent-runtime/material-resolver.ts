@@ -126,40 +126,6 @@ export async function listSessionScopeMaterials(sessionId: string): Promise<Reso
   ];
 }
 
-/**
- * One page of what the session reaches in session scope, in the order of
- * {@link listSessionScopeMaterials}: its own rows newest first, then the
- * materials its links reach. `before` is the last id of the previous page,
- * of either kind; an id the session does not reach answers an empty page, as
- * the session rows' own paging does. The links are listed only once the
- * session's rows run out on a page.
- */
-export async function listSessionScopePage(
-  sessionId: string,
-  options: { limit?: number; before?: string } = {},
-): Promise<ResolvedMaterial[]> {
-  const limit = Math.min(Math.max(Math.trunc(options.limit ?? 50), 1), 200);
-  const { before } = options;
-  const linkedPage = (entries: OwnerMaterialEntry[]) =>
-    entries.map((entry) => ({ origin: 'owner' as const, entry }));
-  if (before === undefined || (await getSessionMaterial(sessionId, before))) {
-    const records = await listSessionMaterials(sessionId, {
-      limit,
-      ...(before === undefined ? {} : { before }),
-    });
-    const page: ResolvedMaterial[] = records.map((record) => ({
-      origin: 'session' as const,
-      record,
-    }));
-    if (records.length === limit) return page;
-    const linked = await listLinkedOwnerMaterials(await pool(), sessionId);
-    return [...page, ...linkedPage(linked.slice(0, limit - records.length))];
-  }
-  const linked = await listLinkedOwnerMaterials(await pool(), sessionId);
-  const cursor = linked.findIndex((entry) => entry.id === before);
-  return cursor < 0 ? [] : linkedPage(linked.slice(cursor + 1, cursor + 1 + limit));
-}
-
 /** Whether a material's own bytes are an image: an uploaded picture, a figure or a keyframe. */
 export function isImageMaterial(material: ResolvedMaterial): boolean {
   if (material.origin === 'owner') return material.entry.mime?.startsWith('image/') ?? false;

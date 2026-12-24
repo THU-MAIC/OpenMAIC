@@ -124,6 +124,13 @@ const SHIPPED: readonly (readonly [
     '527518fcf52b08ca2991cc9e4cb0b9c9469505f8ccbab75b299881c57170c870',
   ],
   [
+    'owner-material',
+    7,
+    'requeue_unfinished',
+    true,
+    '967130042f86e29681bca56a01923141af82f5391950bf1b93ee48071f25c3dd',
+  ],
+  [
     'asset',
     1,
     'baseline',

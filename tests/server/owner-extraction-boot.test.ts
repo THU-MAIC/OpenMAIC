@@ -38,8 +38,8 @@ vi.mock('@/lib/server/legacy-classroom-import', () => ({
 vi.mock('@/lib/server/generation/run/runner', () => ({
   startGenerationRunner: () => ({ stop: async () => undefined }),
 }));
-vi.mock('@/lib/server/materials/extraction', () => ({
-  startOwnerMaterialExtractor: () => ({ stop: async () => undefined }),
+vi.mock('@/lib/server/materials/cleanup', () => ({
+  startMaterialCleanup: () => ({ stop: async () => undefined }),
 }));
 vi.mock('@/lib/server/materials/migrate-to-pool', () => ({
   migrateOwnerMaterialsToPool: async () => ({ scanned: 0 }),

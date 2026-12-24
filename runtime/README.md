@@ -386,10 +386,9 @@ Material folders are not the course folders.
   built-in parser stood in for it. An older material may lack them.
 - **`seq`** is raised by the database with every change a reader sees, whoever
   makes it. A folder from before they were counted starts at 0.
-- **Content** is sent by the Runtime itself, whole and without ranges, with the
-  headers of the library's download route: images, audio and video can be shown
-  in place, anything else is a download. An image found in a material has an id
-  of its own and is read as the content of that id.
+- **Content** is sent by the Runtime itself, whole and without ranges: images,
+  audio and video can be shown in place, anything else is a download. An image
+  found in a material has an id of its own and is read as the content of that id.
 
 ### Generation runs in the contract
 

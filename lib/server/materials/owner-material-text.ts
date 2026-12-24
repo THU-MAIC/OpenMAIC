@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { MaterialChapter } from '@/lib/types/material-chapters';
 import type { OwnerMaterialExtraction } from '@/lib/persistence/owner-materials';
-import { readMaterialExtractionResult } from './extraction';
+import { readMaterialExtractionResult } from './classic-result';
 /**
  * Read a source's extracted text: the latest successful extraction, with the
  * revision it was published at.

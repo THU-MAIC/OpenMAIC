@@ -24,7 +24,7 @@ import { readResourceRevisions } from '@/lib/persistence/resource-revisions';
 import { CommandKeyReusedError } from '@/lib/persistence/runtime-commands';
 import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import { awaitOwnerMaterialExtractions } from '@/lib/server/materials/extraction';
+import { awaitOwnerMaterialExtractions } from '@/lib/server/materials/await-extraction';
 import {
   completeMaterialUploadOnce,
   createMaterialFolderOnce,
@@ -50,15 +50,11 @@ import {
 } from '../../persistence/_material-library-scenarios';
 import { rootsOf } from '../../persistence/_owner-extraction-scenarios';
 
+import { as } from './_upload';
+
+export { as };
 export { ACCOUNT, bootLibraryHarness } from '../../persistence/_material-library-scenarios';
 export type { LibraryHarness };
-
-export const as = (ownerId: string): OwnerPrincipal => ({
-  ownerId,
-  kind: ownerId.startsWith('anon:') ? 'anonymous' : 'user',
-  roles: new Set(),
-  assurance: 'verified',
-});
 
 const account = as(ACCOUNT);
 let keys = 0;
@@ -490,18 +486,15 @@ export async function revisionScenario(h: LibraryHarness): Promise<void> {
   );
   expect(await processMaterialOnce(account, key(), id)).toMatchObject({ seq: started + 3 });
 
-  // An older format's extraction stops, and starts again, in its own queue.
+  // One that failed in the older format starts again like any other.
   await h.pool.query(
-    `UPDATE owner_material SET asset_id = NULL, extraction_worker = 'w:1',
-            extraction = '{"status":"extracting","origin":"home"}' WHERE id = $1`,
-    [id],
+    `UPDATE owner_material SET asset_id = NULL, extraction = $2::jsonb WHERE id = $1`,
+    [id, JSON.stringify({ status: 'failed', errorCode: 'EXTRACTION_FAILED', error: 'private' })],
   );
-  await stopMaterialProcessingOnce(account, key(), id);
-  expect(
-    await rows(h, 'SELECT extraction, extraction_worker FROM owner_material WHERE id = $1', [id]),
-  ).toEqual([{ extraction: { status: 'idle', origin: 'home' }, extraction_worker: null }]);
   await processMaterialOnce(account, key(), id);
-  expect((await readMaterialSnapshot(ACCOUNT, id))!.processing).toBe('running');
+  expect(await rows(h, 'SELECT extraction FROM owner_material WHERE id = $1', [id])).toEqual([
+    { extraction: { status: 'pending' } },
+  ]);
 
   const renamed = await renameMaterialOnce(account, key(), id, ' Moon ');
   expect(await readMaterialSnapshot(ACCOUNT, id)).toMatchObject({

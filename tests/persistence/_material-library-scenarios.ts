@@ -28,11 +28,7 @@ import { FOLDER_COUNT_LIMIT } from '@/lib/utils/folder-name-validation';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
-import {
-  allocateOwnerMaterialBytes,
-  publishOwnerMaterialUpload,
-  registerOwnerMaterial,
-} from '@/lib/persistence/owner-materials';
+
 import { removeDeletedOriginals } from '@/lib/server/materials/migrate-to-pool';
 import { setMaterialByteStoreForTests } from '@/lib/server/materials/bytes';
 import { readOwnerMaterialText } from '@/lib/server/materials/owner-material-text';
@@ -86,6 +82,11 @@ import {
   type ExtractionHarness,
   type ExtractionScenarioPool,
 } from './_owner-extraction-scenarios';
+import {
+  allocateOwnerMaterialBytes,
+  publishOwnerMaterialUpload,
+  registerOwnerMaterial,
+} from './_owner-materials';
 
 export { ACCOUNT, ANON, OTHER, type ExtractionHarness, type ExtractionScenarioPool };
 
@@ -108,9 +109,6 @@ export async function bootLibraryHarness(
   setMaterialByteStoreForTests({
     deletePrefix: async (prefix) => {
       for (const key of objects.keys()) if (key.startsWith(prefix)) objects.delete(key);
-    },
-    list: async () => {
-      throw new Error('Unexpected list in this byte-store fixture');
     },
     put: async (key, body) => void objects.set(key, Buffer.from(body as Uint8Array)),
     get: async (key) => {
@@ -2140,9 +2138,6 @@ export async function deleteLegacyScenario(h: LibraryHarness): Promise<void> {
   setMaterialByteStoreForTests({
     deletePrefix: async (prefix) => {
       for (const key of h.objects.keys()) if (key.startsWith(prefix)) h.objects.delete(key);
-    },
-    list: async () => {
-      throw new Error('Unexpected list in this byte-store fixture');
     },
     put: async (key, bytes) => void h.objects.set(key, Buffer.from(bytes as Uint8Array)),
     get: async (key) => {

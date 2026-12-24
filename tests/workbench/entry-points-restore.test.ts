@@ -121,7 +121,7 @@ describe('entry point 2 — the composer attach control', () => {
 
   it('renders when the runtime says the upload path is live', async () => {
     // The probe resolves to this branch's runtime `enabled` field — the same
-    // value that gates `POST /api/materials`, the upload action's precondition.
+    // value the upload action requires.
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Response.json({ enabled: true, runtimeEnabled: true })),

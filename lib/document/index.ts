@@ -1,12 +1,10 @@
 export { extractDocument } from './extract';
-export { extractMedia } from './extract-media';
 export {
   getDocumentExtractorProvider,
   getDocumentExtractorProviders,
   selectDocumentExtractorProvider,
 } from './extractors/registry';
 export {
-  getMediaExtractorProvider,
   getMediaExtractorProviders,
   selectMediaExtractorProvider,
 } from './extractors/media-registry';

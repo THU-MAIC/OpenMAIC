@@ -78,7 +78,7 @@ export type GenerationRunAgents =
  */
 export interface GenerationRunInput {
   requirement: string;
-  /** Owner-library uploads (`POST /api/materials`), in order. */
+  /** Files of the owner's knowledge base, in order. */
   materialIds: string[];
   interactive: boolean;
   taskEngine: boolean;

@@ -1,5 +1,4 @@
 import { deleteMaterialObjects } from './bytes';
-import { CLASSIC_EXTRACTION_SQL } from '@/lib/persistence/material-extraction-format';
 /**
  * Move owner materials uploaded before the asset pool into it.
  *
@@ -24,6 +23,9 @@ import { CLASSIC_EXTRACTION_SQL } from '@/lib/persistence/material-extraction-fo
  * whose pointer committed but whose object outlived a failed delete (or a
  * crash) still has its `oss_key`, so the next pass picks it up again and goes
  * straight to step 4; the delete is idempotent.
+ *
+ * A source whose extraction finished in the older format stays where it is: its
+ * result is an object beside the original.
  *
  * A deleted source is never migrated, and this pass does not select it.
  * Its old object is removed right after the deletion commits; when that
@@ -212,19 +214,16 @@ export async function migrateOwnerMaterialsToPool(
           status: string;
           deleted_at: unknown;
           asset_id: string | null;
-          classic: boolean;
-        }>(
-          `SELECT owner_id, status, deleted_at, asset_id, COALESCE(${CLASSIC_EXTRACTION_SQL}, false) AS classic FROM owner_material WHERE id = $1`,
-          [row.id],
-        );
+        }>(`SELECT owner_id, status, deleted_at, asset_id FROM owner_material WHERE id = $1`, [
+          row.id,
+        ]);
         const locked = current.rows[0];
         if (
           !locked ||
           locked.owner_id !== ownerId ||
           locked.status !== 'ready' ||
           locked.deleted_at !== null ||
-          locked.asset_id !== null ||
-          locked.classic
+          locked.asset_id !== null
         ) {
           return false;
         }
@@ -247,7 +246,7 @@ export async function migrateOwnerMaterialsToPool(
     const batch = await provider.pool.query<CandidateRow>(
       `SELECT id, owner_id, mime, sha256, oss_key, asset_id
          FROM owner_material
-        WHERE kind = 'source' AND NOT COALESCE(${CLASSIC_EXTRACTION_SQL}, false) AND status = 'ready' AND deleted_at IS NULL
+        WHERE kind = 'source' AND extraction->>'status' IS DISTINCT FROM 'ready' AND status = 'ready' AND deleted_at IS NULL
           AND oss_key <> '' AND id > $1
         ORDER BY id
         LIMIT $2`,

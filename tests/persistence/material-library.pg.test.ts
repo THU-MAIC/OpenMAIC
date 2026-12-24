@@ -9,20 +9,15 @@
 import { randomUUID } from 'node:crypto';
 
 import { Pool } from 'pg';
-import { NextRequest } from 'next/server';
-import { PATCH as renameRoute } from '@/app/api/materials/[id]/route';
-import { POST as createFolderRoute } from '@/app/api/materials/folders/route';
-
-vi.mock('@/lib/server/identity/resolve', async () =>
-  (await import('../helpers/owner-resolution-mock')).ownerResolveModule(() => 'user:alice'),
-);
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { claimOwner, resetClaimParticipantsForTests } from '@/lib/persistence/owner-claims';
+import { isLockContention } from '@/lib/persistence/owner-merges';
 import * as documentImages from '@/lib/server/material-extraction/document-images';
 import { readOwnerMaterialText } from '@/lib/server/materials/owner-material-text';
 import {
   createMaterialFolder,
+  renameMaterial,
   renameMaterialFolder,
   deleteMaterialFolder,
   moveMaterials,
@@ -739,7 +734,7 @@ describe.skipIf(!contractUrl)('material library on PostgreSQL', { timeout: 20_00
   });
 
   it.each(['source row', 'folder creation'] as const)(
-    'answers 503 and rolls back when the %s lock times out after the owner fence',
+    'refuses and rolls back when the %s lock times out after the owner fence',
     async (kind) => {
       const h = await boot({ OPENMAIC_AGENT_RUNTIME_ENABLED: 'true' });
       await seedSource(h, 'locked-source');
@@ -762,23 +757,22 @@ describe.skipIf(!contractUrl)('material library on PostgreSQL', { timeout: 20_00
             `material-folders:${ACCOUNT}:create`,
           ]);
         }
-        const req = new NextRequest(
-          'http://localhost/api/materials/' + (kind === 'source row' ? 'locked-source' : 'folders'),
-          {
-            method: kind === 'source row' ? 'PATCH' : 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ name: 'Must roll back' }),
-          },
-        );
         const pending =
           kind === 'source row'
-            ? renameRoute(req, { params: Promise.resolve({ id: 'locked-source' }) })
-            : createFolderRoute(req);
+            ? renameMaterial(h.provider, {
+                ownerId: ACCOUNT,
+                materialId: 'locked-source',
+                name: 'Must roll back',
+                fence: 'request',
+              })
+            : createMaterialFolder(h.provider, {
+                ownerId: ACCOUNT,
+                name: 'Must roll back',
+                fence: 'request',
+              });
+        pending.catch(() => undefined);
         await untilSomeoneWaits();
-        const response = await withinBudget(pending);
-        expect(response.status).toBe(503);
-        expect(response.headers.get('Retry-After')).toBe('2');
-        expect(await response.json()).toMatchObject({ error: { code: 'OWNER_BUSY' } });
+        expect(isLockContention(await withinBudget(pending.catch((error) => error)))).toBe(true);
         expect(await sourceName()).toEqual(original);
         expect(
           (await h.pool.query("SELECT id FROM material_folders WHERE name = 'Must roll back'"))

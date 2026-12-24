@@ -16,7 +16,6 @@ import {
 import {
   createMaterialId,
   type AgentSessionMaterial,
-  type AgentSessionMeta,
   type ListAgentSessionMaterialsOptions,
 } from '@openmaic/storage';
 import {
@@ -181,58 +180,6 @@ export async function createWebMaterial(
   }
 }
 
-/** A user-uploaded source file, persisted through the same seams as a fetch. */
-export interface CreateSourceMaterialInput {
-  /** Display name of the uploaded file (the `x-material-filename` header). */
-  filename: string;
-  /** Canonical MIME type of the uploaded bytes. */
-  mimeType: string;
-  /** The uploaded bytes. */
-  bytes: Buffer;
-}
-
-/**
- * Persist a user-uploaded file as a session material: the raw bytes go into
- * the byte store under the session's own prefix and the material row records
- * its object key in the compatibility `rawAssetId` column. The kind is `source`,
- * the same vocabulary the reference uses for uploads: source records carry no
- * readable text by design (the agent reads extraction or image derivatives
- * instead), so `textChars` stays 0 and only `rawAssetId` is recorded. A
- * confirmed material-row failure removes the just-stored asset; ambiguous
- * database outcomes are verified before cleanup, exactly like the web path.
- */
-export async function createSourceMaterial(
-  sessionId: string,
-  input: CreateSourceMaterialInput,
-): Promise<AgentSessionMaterial> {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) throw new Error('Agent runtime requires DATABASE_URL');
-  const id = createMaterialId();
-  const body = Buffer.from(input.bytes);
-  const rawObjectKey = sessionMaterialKey(sessionId, id, rawObjectName(input.mimeType));
-  const byteStore = getMaterialByteStore();
-  const store = await getAgentSessionMaterialStore();
-  await byteStore.put(rawObjectKey, body, input.mimeType);
-  try {
-    return await store.createMaterial(sessionId, {
-      id,
-      kind: 'source',
-      title: input.filename,
-      rawAssetId: rawObjectKey,
-      textChars: 0,
-    });
-  } catch (error) {
-    // Same ambiguous-commit discipline as createWebMaterial: only remove the
-    // asset when the row is confirmed absent.
-    const committed = await store.getMaterial(sessionId, id).catch(() => undefined);
-    if (committed) return committed;
-    if (committed === null) {
-      await byteStore.delete(rawObjectKey).catch(() => undefined);
-    }
-    throw error;
-  }
-}
-
 /**
  * Attach owner-library sources to a session when a message is sent (RFC #1716
  * §4): by id, through `agent_session_material_links`. Nothing is copied and no
@@ -270,37 +217,6 @@ export async function bindOwnerMaterialsIn(
     ...(record.mime ? { mime: record.mime } : {}),
     bytes: record.bytes,
   }));
-}
-
-/**
- * The HTTP-visible projection of one material row — the same shape the
- * `list_materials` agent tool exposes. Object keys stay off the wire.
- */
-export function publicMaterialView(record: AgentSessionMaterial): Record<string, unknown> {
-  return {
-    materialId: record.id,
-    kind: record.kind,
-    ...(record.title ? { title: record.title } : {}),
-    ...(record.sourceUrl ? { sourceUrl: record.sourceUrl } : {}),
-    textChars: record.textChars,
-    extraction: record.extraction,
-    createdAt: record.createdAt,
-  };
-}
-
-/**
- * Resolve a session the owner may reach, or `null` — the materials routes'
- * ownership gate. Materials are session-scoped, so an HTTP client must name
- * the session it means; the session's own owner row is the authorization, and
- * a foreign or missing session answers the same `null` (no existence oracle).
- */
-export async function resolveOwnedSession(
-  sessionId: string,
-  ownerId: string,
-): Promise<AgentSessionMeta | null> {
-  const store = await getAgentSessionStore();
-  const session = await store.getSession(sessionId);
-  return session && session.ownerId === ownerId ? session : null;
 }
 
 /** Newest-first session material listing with keyset paging. */
