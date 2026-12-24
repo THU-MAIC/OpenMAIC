@@ -17,7 +17,7 @@ export function ProjectTerminal({
     send: (
       body: { action: 'input'; data: string } | { action: 'resize'; cols: number; rows: number },
     ) => Promise<unknown>;
-    eventsUrl: string;
+    stream: (signal: AbortSignal) => Promise<Response>;
   };
 }) {
   const { t } = useTranslation();
@@ -66,14 +66,12 @@ export function ProjectTerminal({
         term.dispose();
       };
       term.writeln(t('sandbox.connecting'));
-      const response = await fetch(
-        customTransport?.eventsUrl ??
-          `${sandboxBase}/${environmentId}/terminals/${terminalId}/events`,
-        {
-          headers: { 'X-OpenMAIC-Sandbox': '1' },
-          signal: controller.signal,
-        },
-      );
+      const response = customTransport
+        ? await customTransport.stream(controller.signal)
+        : await fetch(`${sandboxBase}/${environmentId}/terminals/${terminalId}/events`, {
+            headers: { 'X-OpenMAIC-Sandbox': '1' },
+            signal: controller.signal,
+          });
       if (!response.ok || !response.body) throw new Error(t('sandbox.terminalConnectFailed'));
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -88,8 +86,10 @@ export function ProjectTerminal({
           while ((end = pending.indexOf('\n\n')) >= 0) {
             const packet = pending.slice(0, end);
             pending = pending.slice(end + 2);
-            if (!packet.startsWith('data: ')) continue;
-            const event = JSON.parse(packet.slice(6));
+            // Runtime frames have an event line. The sandbox sends bare data.
+            const data = packet.split('\n').find((line) => line.startsWith('data: '));
+            if (!data) continue;
+            const event = JSON.parse(data.slice(6));
             if (event.type === 'ready') term.writeln(t('sandbox.terminalConnected'));
             if (event.type === 'output') {
               const bytes = Uint8Array.from(atob(event.base64), (c) => c.charCodeAt(0));

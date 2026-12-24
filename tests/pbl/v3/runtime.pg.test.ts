@@ -13915,6 +13915,101 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(restored.archive_discard?.checkpointRevision).toBe(0);
   });
 
+  it('recovers a formal assessment after losing the browser response and restarting the Runtime', async () => {
+    const { startRuntime } = await import('@/runtime/start');
+    const { sendStudyAction } = await import('@/lib/pbl/v3/study-actions');
+    const { ensureRuntimeCommandSchema } = await import('@/lib/persistence/runtime-commands');
+    const { loseStudyResponse, studyCli } = await import('./study-clients');
+    await ensureRuntimeCommandSchema(pool);
+    const { id } = await freshStudy();
+    releaseStudyEnvironments(id);
+    await advanceTo(id, 4);
+    const { revision, stage_id: stageId, state } = await store.get(id, principal.ownerId);
+    const documents = new PgDocumentStore<
+      import('@/lib/types/stage').Scene,
+      import('@/lib/types/stage').Stage
+    >(pool, { withTransaction: (fn) => store.transaction(fn) });
+    await documents.saveDocument({
+      stage: { id: stageId, name: 'Programming project', createdAt: 1, updatedAt: 1 },
+      scenes: [],
+    });
+    await claimStageMeta(pool, stageId, principal.ownerId);
+
+    const key = randomUUID();
+    const serviceKey = 's'.repeat(40);
+    const env = {
+      OPENMAIC_RUNTIME_CONNECTION_FILE: join(mocked.root, 'connection.json'),
+      OPENMAIC_RUNTIME_SERVICE_KEY: serviceKey,
+    };
+    const { OWNER_SINGLE_USER, OWNER_SINGLE_USER_ID } = process.env;
+    vi.stubEnv('OWNER_SINGLE_USER', 'true');
+    vi.stubEnv('OWNER_SINGLE_USER_ID', principal.ownerId);
+    const provider = E2BCompatibleSandboxProvider.prototype;
+    const dispatch = vi.spyOn(provider, 'startCommand');
+    const interrupted = vi
+      .spyOn(provider, 'readCommand')
+      .mockRejectedValueOnce(new Error('Interrupted after dispatch'));
+    onTestFinished(() => {
+      interrupted.mockRestore();
+      dispatch.mockRestore();
+      vi.stubEnv('OWNER_SINGLE_USER', OWNER_SINGLE_USER);
+      vi.stubEnv('OWNER_SINGLE_USER_ID', OWNER_SINGLE_USER_ID);
+    });
+
+    const first = await startRuntime({ workers: false, env });
+    let seq;
+    try {
+      seq = await loseStudyResponse(
+        { url: first.url, serviceKey },
+        '/' + id + '/evaluate',
+        key,
+        () =>
+          sendStudyAction({
+            studyId: id,
+            id: key,
+            revision,
+            type: 'evaluate',
+            uiLocale: 'en-US',
+            payload: {},
+          }),
+      );
+    } finally {
+      await first.close();
+    }
+
+    const second = await startRuntime({ workers: false, env });
+    onTestFinished(() => second.close());
+    const scores = async () =>
+      (
+        await pool.query(
+          `SELECT 1 FROM pbl_v3_events WHERE study_id=$1 AND event->>'type'='evaluation.recorded'
+       AND event->'evaluation'->>'id'=$2`,
+          [id, key],
+        )
+      ).rowCount;
+    // Run the restarted worker before either client reconnects.
+    expect(await scores()).toBe(0);
+    await maintainLearningEnvironments();
+    expect(await scores()).toBe(1);
+    const result = await studyCli(second.connectionFile, 'show', id);
+    expect(result.view.state.collected.greeting.tests).toMatchObject({ id: key, status: 'passed' });
+    const retry = await studyCli(
+      second.connectionFile,
+      'evaluate',
+      id,
+      '--revision',
+      String(revision),
+      '--locale',
+      'en-US',
+      '--key',
+      key,
+    );
+    expect(retry).toMatchObject({ idempotencyKey: key, duplicate: true, seq });
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(await scores()).toBe(1);
+    expect((await store.get(id, principal.ownerId)).state.position).toEqual(state.position);
+  }, 30_000);
+
   it('does not destroy a workspace if the durable discard record cannot be saved', async () => {
     const fresh = await freshStudy();
     await ageStudy(fresh.id);

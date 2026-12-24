@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { studyCommand, studyReceipt, studySnapshot } from './study-fixture';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { onTestFinished, afterEach, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   t: (key: string, values?: Record<string, unknown>) =>
     key === 'pblV3.testResult.count' ? `${values?.passed}/${values?.total} passed` : key,
   stream: 'connected',
+  reconnect: vi.fn(),
   renderCompanion: false,
   renderTranscript: false,
   useRealNarration: false,
@@ -42,7 +44,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/activity-provider', () => ({
 vi.mock('@/components/scene-renderers/pbl/v3/use-learning-stream', () => ({
   useLearningStream: (_id: string, receive: typeof mocks.receive) => {
     mocks.receive = receive;
-    return { status: mocks.stream };
+    return { status: mocks.stream, reconnect: mocks.reconnect };
   },
 }));
 vi.mock('@/components/scene-renderers/pbl/v3/workspace-frame', () => ({
@@ -214,13 +216,14 @@ async function mount(
   commandType = 'next',
 ) {
   commands = [];
+  mocks.reconnect.mockClear();
   const response = (value: unknown, status = 200) =>
     new Response(JSON.stringify(value), { status });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       if (url === '/api/agent/skills') return response([]);
-      if (url.startsWith('/api/pbl/v3/report?'))
+      if (url.endsWith('/report'))
         return response({
           studyId: view.id,
           project: { title: 'Project' },
@@ -228,33 +231,34 @@ async function mount(
           evidence: [],
           conversations: [],
         });
-      if (!init?.body) return response(view);
-      const body = JSON.parse(String(init.body));
-      if (url === '/api/pbl/v3/application') {
+      if (!init?.body) return studySnapshot(view);
+      const command = studyCommand(url, init);
+      if (url.includes('/application/')) {
         const observedAt = new Date().toISOString();
         const preview = {
           url: 'https://preview.example/__openmaic_preview#example',
           expiresAt: Date.now() + 300_000,
         };
-        if (body.action === 'frontend') return response({ state: 'stopped', observedAt, preview });
-        return response({
+        if (command.type === 'frontend')
+          return studyReceipt(view, init, { state: 'stopped', observedAt, preview });
+        return studyReceipt(view, init, {
           state: 'running',
           runId: 'd80a1cf5-b40c-4e9c-a0e2-fbd65630b2cc',
           observedAt,
           httpStatus: 200,
           sourceChanged: false,
-          ...(body.action !== 'status' && !view.application?.standaloneFrontend && { preview }),
+          ...(command.type !== 'status' && !view.application?.standaloneFrontend && { preview }),
         });
       }
-      if (body.action === 'open') return response(view);
-      commands.push(body.command);
-      if (body.command.type === commandType) await hold;
-      if (body.command.type === commandType && refuse)
+      if (url.endsWith('/pbl-studies')) return studyReceipt(view, init);
+      commands.push(command);
+      if (command.type === commandType) await hold;
+      if (command.type === commandType && refuse)
         return response(
           { error: { code: 'SANDBOX_CONFLICT', reason: refuse, message: 'Refused.' } },
           409,
         );
-      return response({ view });
+      return studyReceipt(view, init);
     }),
   );
   container = document.createElement('div');
@@ -468,16 +472,16 @@ it('keeps compact advancement in place and recovers a refused opening in all thr
   await mount(first);
   const received: { type: string; id: string }[] = [];
   vi.mocked(fetch).mockImplementation(async (_url, init) => {
-    if (!init?.body) return Response.json(planner);
-    const { command } = JSON.parse(String(init.body));
+    if (!init?.body) return studySnapshot(received.length > 2 ? queued : planner);
+    const command = studyCommand(_url, init);
     received.push(command);
-    if (command.type === 'next') return Response.json({ view: planner });
+    if (command.type === 'next') return studyReceipt(planner, init);
     if (received.length === 2)
       return Response.json(
         { error: { reason: 'STUDY_BUSY', code: 'SANDBOX_CONFLICT' } },
         { status: 409 },
       );
-    return Response.json({ view: queued });
+    return studyReceipt(queued, init);
   });
   const button = (id: string) =>
     container.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
@@ -510,11 +514,11 @@ it.each(['next', 'begin'])(
     await mount(first);
     const received: string[] = [];
     vi.mocked(fetch).mockImplementation(async (_url, init) => {
-      if (!init?.body) return Response.json(queued);
-      const { command } = JSON.parse(String(init.body));
+      if (!init?.body) return studySnapshot(received.at(-1) === lost ? queued : planner);
+      const command = studyCommand(_url, init);
       received.push(command.type);
       if (command.type === lost) throw new TypeError('Connection lost after commit');
-      return Response.json({ view: planner });
+      return studyReceipt(planner, init);
     });
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-continue"]')!.click(),
@@ -537,9 +541,16 @@ it('retries an unstarted planner opening from the toolbar with the refreshed rev
   const refreshed = { ...planner, revision: planner.revision + 1 };
   const attempts: { id: string; revision: number }[] = [];
   vi.mocked(fetch).mockImplementation(async (_url, init) => {
-    if (!init?.body) return Response.json(refreshed);
-    const { command } = JSON.parse(String(init.body));
-    if (command.type === 'next') return Response.json({ view: planner });
+    if (!init?.body)
+      return studySnapshot(
+        attempts.length === 0
+          ? planner
+          : attempts.length === 1
+            ? refreshed
+            : { ...queued, revision: refreshed.revision + 1 },
+      );
+    const command = studyCommand(_url, init);
+    if (command.type === 'next') return studyReceipt(planner, init);
     expect(command.type).toBe('begin');
     attempts.push(command);
     if (attempts.length === 1)
@@ -547,7 +558,7 @@ it('retries an unstarted planner opening from the toolbar with the refreshed rev
         { error: { code: 'SANDBOX_CONFLICT', reason: 'STUDY_BUSY' } },
         { status: 409 },
       );
-    return Response.json({ view: { ...queued, revision: refreshed.revision + 1 } });
+    return studyReceipt({ ...queued, revision: refreshed.revision + 1 }, init);
   });
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-continue"]')!.click(),
@@ -1399,8 +1410,8 @@ it.each([
   if (outcome === 'different study') after.id = 'different-study';
   const received: Array<{ id: string; type: string; chosen: string; revision: number }> = [];
   vi.mocked(fetch).mockImplementation(async (_url, init) => {
-    if (!init?.body) return new Response(JSON.stringify(after));
-    received.push(JSON.parse(String(init.body)).command);
+    if (!init?.body) return studySnapshot(after);
+    received.push(studyCommand(_url, init));
     if (received.length === 1 || outcome === 'second conflict') {
       return new Response(
         JSON.stringify({ error: { code: 'SANDBOX_CONFLICT', reason: 'PROGRESS_CHANGED' } }),
@@ -1409,7 +1420,7 @@ it.each([
     }
     if (received.length === 2 && outcome === 'receipt lost')
       throw new TypeError('Connection closed');
-    return new Response(JSON.stringify({ view: after }));
+    return studyReceipt(after, init);
   });
   const toggle = container.querySelector<HTMLButtonElement>('[data-pbl-tour="task-trigger"]')!;
   await act(async () => toggle.click());
@@ -1966,10 +1977,10 @@ async function requestTeachingRetry(
   const first = Promise.withResolvers<void>();
   const repeated = Promise.withResolvers<void>();
   vi.mocked(fetch).mockImplementation(async (_url, init) => {
-    if (!init?.body) return Response.json(snapshot);
-    const body = JSON.parse(String(init.body));
-    if (body.action === 'open') return Response.json(snapshot);
-    commands.push(body.command);
+    if (!init?.body) return studySnapshot(snapshot);
+    if (String(_url).endsWith('/pbl-studies')) return studyReceipt(snapshot, init);
+    const command = studyCommand(_url, init);
+    commands.push(command);
     if (commands.length === 1) {
       await first.promise;
       if (firstResponse === 'lost') throw new TypeError('Connection lost after commit');
@@ -1978,13 +1989,14 @@ async function requestTeachingRetry(
           { error: { code: 'SANDBOX_CONFLICT', reason: 'PROGRESS_CHANGED' } },
           { status: 409 },
         );
-    } else if (body.command.id === commands[0].id) {
+    } else if (command.id === commands[0].id) {
       await repeated.promise;
     }
-    return Response.json({
-      view: snapshot,
-      result: firstResponse === 'already started' ? { alreadyStarted: true } : undefined,
-    });
+    return studyReceipt(
+      snapshot,
+      init,
+      firstResponse === 'already started' ? { alreadyStarted: true } : undefined,
+    );
   });
   const commandButton = () =>
     container.querySelector<HTMLButtonElement>('[data-status-action="command"]');
@@ -2318,9 +2330,8 @@ it('keeps the coder build out of student test controls until a recovery action i
   });
   expect(button('pbl-run-tests')?.ariaLabel).toBe('pblV3.testResult.retryCollect');
   await act(async () => button('pbl-run-tests')!.click());
-  expect(commands).toEqual([
-    expect.objectContaining({ type: 'collect', evaluationId: 'coder-build' }),
-  ]);
+  expect(commands).toEqual([]);
+  expect(mocks.reconnect).toHaveBeenCalledOnce();
 });
 
 it.each(['repair', 'retry'] as const)(
@@ -2468,39 +2479,27 @@ it('recovers the existing test result from the compact avatar without starting a
   expect(run().disabled).toBe(false);
   expect(run().getAttribute('aria-label')).toBe('pblV3.testResult.retryCollect');
   await act(async () => run().click());
-  expect(commands).toEqual([
-    expect.objectContaining({ type: 'collect', evaluationId: 'formal-1' }),
-  ]);
+  expect(commands).toEqual([]);
+  expect(mocks.reconnect).toHaveBeenCalledOnce();
 });
 
-it('retries a failed collection only once per click and still collects the next completed run', async () => {
+it('waits for the worker verdict without collecting or resubmitting the test from the browser', async () => {
   mocks.renderCompanion = true;
   const view = fourStageStudy(2, {
     explainBoard: { whiteboard: null, lastSeq: null },
     actions: ['edit', 'chat'],
     evaluation: { id: 'formal-1', state: 'exited', stdout: '', stderr: '' },
   });
-  await mount(view, 'COLLECT_UNAVAILABLE', undefined, 'collect');
-  const retry = () =>
+  await mount(view);
+  const run = () =>
     container.querySelector<HTMLButtonElement>(
       '[data-testid="pbl-companion"] [data-testid="pbl-run-tests"]',
     )!;
-  const attempts = () => commands.map(({ type, evaluationId }) => [type, evaluationId]);
-  expect(attempts()).toEqual([['collect', 'formal-1']]);
-  expect(retry().getAttribute('aria-label')).toBe('pblV3.testResult.retryCollect');
-  await act(async () => retry().click());
-  expect(attempts()).toEqual([
-    ['collect', 'formal-1'],
-    ['collect', 'formal-1'],
-  ]);
-  expect(retry().disabled).toBe(false);
-  view.evaluation = { ...view.evaluation!, id: 'formal-2' };
-  await publish({ ...view, revision: 2 });
-  expect(attempts()).toEqual([
-    ['collect', 'formal-1'],
-    ['collect', 'formal-1'],
-    ['collect', 'formal-2'],
-  ]);
+  expect(run().disabled).toBe(true);
+  expect(run().getAttribute('aria-label')).toBe('pblV3.testResult.collecting');
+  await publish({ ...view, revision: 2, evaluation: null, actions: ['evaluate'] });
+  expect(run().disabled).toBe(false);
+  expect(commands).toEqual([]);
 });
 
 function stoppedReplyView(text: string) {
@@ -3367,11 +3366,11 @@ it('reuses the first question and its reading cutoff when the receipt is lost', 
     await clickPlayback('[data-stop]');
     let observed = view;
     vi.mocked(fetch).mockImplementation(async (_url, init) => {
-      if (!init?.body) return Response.json(observed);
-      const { command } = JSON.parse(String(init.body));
+      if (!init?.body) return studySnapshot(observed);
+      const command = studyCommand(_url, init);
       commands.push(command);
       if (commands.length === 1) throw new TypeError('Connection lost');
-      return Response.json({ view: observed });
+      return studyReceipt(observed, init);
     });
     const field = await typeQuestion('A new example, please.');
     await clickPlayback('[aria-label="pblV3.send"]');

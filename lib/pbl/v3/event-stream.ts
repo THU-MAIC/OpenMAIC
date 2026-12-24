@@ -1,3 +1,6 @@
+import { SandboxRequestError } from '@/components/sandbox/client';
+import { studyClient } from '@/lib/pbl/study-client';
+import type { PblStudyFrame } from '@/runtime/contract/generated/sdk';
 import type { LearningView } from './types';
 import type { LearningWorkbench } from './workbench';
 
@@ -9,7 +12,7 @@ export interface LearningSnapshot {
 /** Subscription recovery only; this never limits or cancels Agent execution. */
 export const LEARNING_STREAM_IDLE_MS = 90_000;
 
-/** Fetch keeps the sandbox's deliberate-client header; native EventSource cannot. */
+/** Watch both complete frames and progress transferring a large replacement. */
 export async function readLearningStream(
   studyId: string,
   signal: AbortSignal,
@@ -34,12 +37,10 @@ export async function readLearningStream(
   });
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   const read = async () => {
-    const response = await fetch(`/api/pbl/v3/events?id=${encodeURIComponent(studyId)}`, {
-      headers: { 'x-openmaic-sandbox': '1', accept: 'text/event-stream' },
-      cache: 'no-store',
-      priority: 'low',
-      signal: connection.signal,
-    });
+    const response = await studyClient.streamPblStudyEvents(
+      { id: studyId },
+      { signal: connection.signal },
+    );
     if (connection.signal.aborted) {
       void response.body?.cancel().catch(() => {});
       return;
@@ -59,34 +60,30 @@ export async function readLearningStream(
       while ((boundary = pending.indexOf('\n\n')) >= 0) {
         const frame = pending.slice(0, boundary);
         pending = pending.slice(boundary + 2);
-        let event = '',
-          data = '';
-        for (const line of frame.split('\n')) {
-          if (line.startsWith('event:')) event = line.slice(6).trim();
-          if (line.startsWith('data:')) data += line.slice(5).trimStart();
-        }
-        if (event === 'unavailable') throw new LearningStreamError(404);
-        if (event === 'retry') throw new LearningStreamError(503);
-        if (event === 'learning') {
-          const snapshot = JSON.parse(data) as LearningSnapshot;
-          if (snapshot.view.id !== studyId) throw new Error('Unexpected learning session.');
+        const data = frame
+          .split('\n')
+          .filter((line) => line.startsWith('data: '))
+          .map((line) => line.slice(6))
+          .join('\n');
+        if (!data) continue;
+        const event = JSON.parse(data) as PblStudyFrame;
+        if (event.type === 'snapshot') {
+          if (event.view.id !== studyId) throw new Error('Unexpected learning session.');
           if (connection.signal.aborted) return;
           confirm();
           receivedSnapshot = true;
-          receive(snapshot);
-        } else if (event === 'observed') {
-          if (JSON.parse(data).id !== studyId) throw new Error('Unexpected learning session.');
+          receive({
+            view: event.view as LearningView,
+            workbench: (event.workbench ?? null) as LearningWorkbench | null,
+          });
+        } else if (event.type === 'observed') {
           // Confirmation of an unchanged projection cannot replace the initial snapshot.
           if (receivedSnapshot) confirm();
         }
       }
       // A large snapshot can take longer than the idle window to transfer.
       // Count its incoming data, but never transport-only comments such as ': ping'.
-      if (
-        value?.byteLength &&
-        pending.startsWith('event: learning\n') &&
-        pending.includes('\ndata:')
-      )
+      if (value?.byteLength && pending.includes('event: snapshot\n') && pending.includes('\ndata:'))
         confirm();
     }
   };
@@ -94,6 +91,9 @@ export async function readLearningStream(
   try {
     // Also settles if a transport implementation ignores cancellation.
     await Promise.race([read(), aborted]);
+  } catch (error) {
+    if (error instanceof SandboxRequestError) throw new LearningStreamError(error.status);
+    throw error;
   } finally {
     clearTimeout(timer!);
     signal.removeEventListener('abort', cancel);

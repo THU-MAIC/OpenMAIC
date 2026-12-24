@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { readPblJson } from '@/lib/pbl/v3/response';
-import { pblRequest } from '@/components/scene-renderers/pbl/v3/request';
+import { studyClient } from '@/lib/pbl/study-client';
 import { SandboxRequestError } from '@/components/sandbox/client';
 
 it.each([524, 502, 200])(
@@ -34,10 +34,14 @@ it('never replays a mutation after a lost response', async () => {
   vi.stubGlobal('fetch', fetch);
   try {
     await expect(
-      pblRequest('/api/pbl/v3', { command: { id: 'stable-command', type: 'quiz' } }),
+      studyClient.quizPblStudy({
+        id: 'study',
+        idempotencyKey: 'stable-command',
+        body: { revision: 2, answers: [0] },
+      }),
     ).rejects.toBeInstanceOf(SandboxRequestError);
     expect(fetch).toHaveBeenCalledOnce();
-    expect(JSON.parse(fetch.mock.calls[0][1].body).command.id).toBe('stable-command');
+    expect(fetch.mock.calls[0][1].headers.get('idempotency-key')).toBe('stable-command');
   } finally {
     vi.unstubAllGlobals();
   }

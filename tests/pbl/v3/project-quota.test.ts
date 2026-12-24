@@ -4,14 +4,8 @@ import JSZip from 'jszip';
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
 
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/server/identity/with-owner', () => ({
-  withRequestOwner: async (
-    _request: Request,
-    handle: (principal: { ownerId: string }, headers: Headers) => Promise<Response>,
-  ) => handle({ ownerId: 'quota-owner' }, new Headers()),
-}));
-
-import { POST } from '@/app/api/pbl/v3/packages/route';
+import { ensureRuntimeCommandSchema } from '@/lib/persistence/runtime-commands';
+import { serveProjectPackages } from './package-runtime';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { packageBuiltin } from '@/lib/server/pbl-v3/project-package';
@@ -37,7 +31,11 @@ it('preserves storage-full errors from real allocation through the package route
     end: async () => {},
   };
   try {
-    await getServerPersistenceProvider(process.env.DATABASE_URL!, () => pool as never);
+    const provider = await getServerPersistenceProvider(
+      process.env.DATABASE_URL!,
+      () => pool as never,
+    );
+    await ensureRuntimeCommandSchema(provider.pool);
     const bundle = packageBuiltin(installedProject({ id: 'greeting-python', version: '1.0.0' }));
     const zip = new JSZip();
     for (const [path, text] of Object.entries(bundle.files))
@@ -69,11 +67,7 @@ it('preserves storage-full errors from real allocation through the package route
         },
       ],
     };
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const response = await POST(new Request('http://localhost/api/pbl/v3/packages', init));
-      expect(response.status).toBe(507);
-      return response;
-    });
+    serveProjectPackages('quota-owner');
     await expect(installClassroomProjects(archive, manifest)).rejects.toMatchObject({
       code: 'ASSET_QUOTA_EXCEEDED',
       status: 507,

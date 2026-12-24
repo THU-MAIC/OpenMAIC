@@ -31,6 +31,10 @@ import { bindPackageReferences } from '@/lib/server/pbl-v3/project-resolver';
 import { MAX_COMMAND_BYTES } from '@/lib/sandbox/types';
 import { enumerateAssetManifest, validatePBLContent, isPBLV3Reference } from '@openmaic/dsl';
 
+function packageResponse(result: unknown) {
+  return Response.json({ result }, { status: 202 });
+}
+
 const source = (id = 'greeting-python-lab') =>
   installedProject({ id, version: id === 'greeting-python' ? '1.0.0' : '1.1.0' });
 function revised(change: (files: Record<string, string>) => void) {
@@ -109,7 +113,7 @@ describe('self-contained PBL project packages', () => {
       const m = manifest();
       const fetcher = vi
         .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(Response.json({ projects: [bundle] }));
+        .mockResolvedValue(packageResponse({ projects: [bundle] }));
       try {
         await attachClassroomProjects('example', m, new Map());
         expect(m.requiredCapabilities!.includes(ASSESSMENT_WORKSPACE_CAPABILITY)).toBe(
@@ -151,7 +155,7 @@ describe('self-contained PBL project packages', () => {
       };
     const fetcher = vi
       .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(Response.json({ projects: [bundle] }));
+      .mockResolvedValue(packageResponse({ projects: [bundle] }));
     try {
       await attachClassroomProjects('java-course', m, new Map());
       expect(m.requiredCapabilities).toContain('pbl-v3-java-application@1');
@@ -233,7 +237,7 @@ describe('self-contained PBL project packages', () => {
       const m = manifest();
       const fetcher = vi
         .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(Response.json({ projects: [bundle] }));
+        .mockResolvedValue(packageResponse({ projects: [bundle] }));
       try {
         await attachClassroomProjects('choice-course', m, new Map());
         expect(m.requiredCapabilities).toContain(DECISION_CONTEXT_CAPABILITY);
@@ -295,7 +299,7 @@ describe('self-contained PBL project packages', () => {
       const m = manifest();
       const fetcher = vi
         .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(Response.json({ projects: [bundle] }));
+        .mockResolvedValue(packageResponse({ projects: [bundle] }));
       try {
         const files = new Map<string, Blob>();
         await attachClassroomProjects('installed-course', m, files);
@@ -385,8 +389,8 @@ describe('self-contained PBL project packages', () => {
     const m = manifest();
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const input = JSON.parse(init!.body as string);
-      return Response.json(
-        input.action === 'install'
+      return packageResponse(
+        String(_url) === '/api/v1/pbl-studies/packages/install'
           ? {
               references: [
                 { ...source().ref, assetId: 'installed', checksum: bundle.entry.checksum },
@@ -880,8 +884,8 @@ describe('self-contained PBL project packages', () => {
       files = new Map<string, Blob>();
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const input = JSON.parse(init!.body as string);
-      if (input.action === 'install')
-        return Response.json({
+      if (String(_url) === '/api/v1/pbl-studies/packages/install')
+        return packageResponse({
           references: [
             {
               id: bundle.entry.id,
@@ -891,7 +895,7 @@ describe('self-contained PBL project packages', () => {
             },
           ],
         });
-      return Response.json({ projects: input.refs.map(() => bundle) });
+      return packageResponse({ projects: input.refs.map(() => bundle) });
     });
     try {
       await attachClassroomProjects('original', m, files);
@@ -923,15 +927,15 @@ describe('self-contained PBL project packages', () => {
     const m = manifest();
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const input = JSON.parse(init!.body as string);
-      if (input.action === 'install') {
+      if (String(_url) === '/api/v1/pbl-studies/packages/install') {
         expect(input.projects).toEqual([bundle]);
-        return Response.json({
+        return packageResponse({
           references: [
             { ...source().ref, assetId: 'installed-template', checksum: bundle.entry.checksum },
           ],
         });
       }
-      return Response.json({ projects: input.refs.map(() => bundle) });
+      return packageResponse({ projects: input.refs.map(() => bundle) });
     });
     try {
       await attachClassroomProjects('original', m, new Map());

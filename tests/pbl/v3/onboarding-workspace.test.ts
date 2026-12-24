@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { studyCommand, studyReceipt, studySnapshot } from './study-fixture';
 import 'fake-indexeddb/auto';
 import { act, createElement, StrictMode, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -93,6 +94,7 @@ let commandFailure: string | undefined;
 let receipt: 'success' | 'failure' | 'pending';
 let writes: number;
 const returned = vi.fn();
+const applicationResponse = (result: unknown) => Response.json({ result }, { status: 202 });
 const response = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 const guide = () => host.querySelector<HTMLButtonElement>('[data-testid="guide"]');
 const loading = () => host.querySelector('[data-testid="loading"]');
@@ -200,7 +202,9 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
-      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (!init?.body) return studySnapshot(view);
+      if (url.endsWith('/pbl-studies')) return studyReceipt(view, init);
+      const command = studyCommand(url, init);
       if (url.endsWith('/onboarding')) {
         writes++;
         if (receipt === 'pending')
@@ -209,27 +213,24 @@ beforeEach(() => {
           });
         if (receipt === 'failure') return response({ error: 'Receipt unavailable' }, 503);
         view.onboardingCompleted = true;
-        return response({ onboardingCompleted: true });
+        return studyReceipt(view, init, { onboardingCompleted: true });
       }
-      if (body.command) {
-        commands.push(body.command);
-        if (body.command.type === commandFailure) return response({ error: 'Try again' }, 503);
-        if (body.command.type === 'prepare') {
-          await new Promise<void>((resolve) => {
-            finishRequest = resolve;
-          });
-          view.environment = { state: 'running', ready: true };
-          view.revision++;
-        }
-        if (body.command.type === 'begin') {
-          view.needsOpening = false;
-          view.busy = true;
-          view.roleRun = { status: 'running', failure: null, canRetry: false };
-          view.revision++;
-        }
-        return response({ view });
+      commands.push(command);
+      if (command.type === commandFailure) return response({ error: 'Try again' }, 503);
+      if (command.type === 'prepare') {
+        await new Promise<void>((resolve) => {
+          finishRequest = resolve;
+        });
+        view.environment = { state: 'running', ready: true };
+        view.revision++;
       }
-      return response(view);
+      if (command.type === 'begin') {
+        view.needsOpening = false;
+        view.busy = true;
+        view.roleRun = { status: 'running', failure: null, canRetry: false };
+        view.revision++;
+      }
+      return studyReceipt(view, init);
     }),
   );
 });
@@ -609,7 +610,7 @@ it.each([false, true])(
     const fetch = globalThis.fetch;
     let launch!: (response: Response) => void;
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
-      url === '/api/pbl/v3/application'
+      url.includes('/application/')
         ? new Promise<Response>((resolve) => {
             launch = resolve;
           })
@@ -629,7 +630,7 @@ it.each([false, true])(
     expectWaiting();
     await act(async () =>
       launch(
-        response({
+        applicationResponse({
           state: 'running',
           runId: 'intro-app',
           preview: {
@@ -673,9 +674,9 @@ it('keeps return, retry and manual replay reachable if the first frame never bec
   view.application = { title: 'Todo list', description: 'Add and delete tasks' };
   const fetch = globalThis.fetch;
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
-    url === '/api/pbl/v3/application'
+    url.includes('/application/')
       ? Promise.resolve(
-          response({
+          applicationResponse({
             state: 'running',
             runId: 'intro-app',
             preview: {
@@ -735,8 +736,8 @@ it('releases the initial launch overlay so a failed standalone application can b
   } as LearningView['application'];
   const fetch = globalThis.fetch;
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
-    url === '/api/pbl/v3/application'
-      ? Promise.resolve(response({ state: 'failed' }))
+    url.includes('/application/')
+      ? Promise.resolve(applicationResponse({ state: 'failed' }))
       : fetch(url, init),
   );
   await render(false);
@@ -781,7 +782,7 @@ it('returns the overview on activation and restores the opened card if Start sub
   let releaseStart!: () => void;
   let hold = true;
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (hold && init?.body && JSON.parse(String(init.body)).command?.type === 'begin') {
+    if (hold && init?.body && url.endsWith('/begin')) {
       hold = false;
       await new Promise<void>((resolve) => {
         releaseStart = resolve;
@@ -824,7 +825,7 @@ it('starts the requested opening while a process-served preview is still startin
   const fetch = globalThis.fetch;
   let resolvePreview!: (response: Response) => void;
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    if (url === '/api/pbl/v3/application')
+    if (url.includes('/application/'))
       return new Promise<Response>((resolve) => {
         resolvePreview = resolve;
       });
@@ -838,7 +839,7 @@ it('starts the requested opening while a process-served preview is still startin
   expect(start()).toBeUndefined();
   await act(async () => {
     resolvePreview(
-      response({
+      applicationResponse({
         state: 'running',
         runId: 'intro-app',
         preview: { url: 'https://preview.example/initial', expiresAt: Date.now() + 120_000 },
@@ -861,8 +862,8 @@ it.each(['released', 'left project', 'progress changed'] as const)(
     const attempts: string[] = [];
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       const body = init?.body?.toString();
-      if (body && JSON.parse(body).command?.type === 'begin') {
-        attempts.push(body);
+      if (body && url.endsWith('/begin')) {
+        attempts.push(JSON.stringify(studyCommand(url, init!)));
         if (attempts.length === 1) {
           const reason = outcome === 'progress changed' ? 'PROGRESS_CHANGED' : 'STUDY_BUSY';
           return response({ error: { code: 'SANDBOX_CONFLICT', reason } }, 409);
@@ -1043,9 +1044,7 @@ it('opens once per entry under StrictMode and permits retry after a failed open'
   const opens = () =>
     vi
       .mocked(fetch)
-      .mock.calls.filter(
-        ([, init]) => init?.body && JSON.parse(String(init.body)).action === 'open',
-      );
+      .mock.calls.filter(([url, init]) => init?.body && String(url).endsWith('/pbl-studies'));
   vi.mocked(fetch).mockRejectedValueOnce(new Error('Open failed'));
   await enter();
   expect(opens()).toHaveLength(1);
@@ -1364,10 +1363,10 @@ it.each(['preview retry', 'external recovery'])(
     const fetch = globalThis.fetch;
     let appRequests = 0;
     vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-      if (url !== '/api/pbl/v3/application') return fetch(url, init);
+      if (!url.includes('/application/')) return fetch(url, init);
       appRequests++;
       return Promise.resolve(
-        response({
+        applicationResponse({
           state: 'running',
           runId: 'restored-app',
           preview: {
@@ -1433,7 +1432,9 @@ it('preserves a separate refresh error when another caller restores the environm
   const fetch = globalThis.fetch;
   const refreshError = 'Could not fetch the workspace revision';
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
-    url.startsWith('/api/pbl/v3?id=') ? Promise.reject(new Error(refreshError)) : fetch(url, init),
+    url.startsWith('/api/v1/pbl-studies/') && init?.method === 'GET'
+      ? Promise.reject(new Error(refreshError))
+      : fetch(url, init),
   );
   await click(host.querySelector<HTMLButtonElement>('[aria-label="pblV3.refresh"]'));
   view.environment = { state: 'running', ready: true };

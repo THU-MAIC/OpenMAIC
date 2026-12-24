@@ -253,10 +253,8 @@ it('reads a missing version, ignores a late read after a stage change, and avoid
   await ui.render(later, { seq: 25 });
   expect(ui.contents()).toEqual([oldTitle, temporary]);
   expect(reads[0].url).toContain('boardSession=current&seq=25');
-  expect(fetch).toHaveBeenCalledWith(
-    reads[0].url,
-    expect.objectContaining({ headers: { 'x-openmaic-sandbox': '1' } }),
-  );
+  const headers = vi.mocked(fetch).mock.calls[0]![1]!.headers;
+  expect(new Headers(headers).get('x-openmaic-sandbox')).toBe('1');
   await act(async () =>
     reads[0].resolve(Response.json({ whiteboard: sheet(temporary), lastSeq: 25, pages: [] })),
   );

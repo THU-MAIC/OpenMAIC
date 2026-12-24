@@ -1,4 +1,5 @@
 'use client';
+import { studyClient } from '@/lib/pbl/study-client';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { History, Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -71,18 +72,10 @@ export function ConversationHistory({
     setPending(true);
     setFailed(false);
     try {
-      const params = new URLSearchParams({
-        id,
-        sessionId: selected.sessionId,
-        through: String(selected.through),
-      });
-      if (before !== undefined) params.set('before', String(before));
-      const response = await fetch(`/api/pbl/v3/history?${params}`, {
-        headers: { 'x-openmaic-sandbox': '1' },
-        signal: controller.signal,
-      });
-      if (!response.ok) throw new Error('History is unavailable');
-      const page = (await response.json()) as Page;
+      const page = (await studyClient.getPblHistory(
+        { id, sessionId: selected.sessionId, through: selected.through, before },
+        { signal: controller.signal },
+      )) as Page;
       if (!controller.signal.aborted)
         setPages((older) => (before === undefined ? [page] : [page, ...older]));
     } catch {

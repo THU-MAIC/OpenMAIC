@@ -16,6 +16,8 @@ vi.mock('@/lib/server/identity/with-owner', () => ({
     ),
 }));
 
+import { ensureRuntimeCommandSchema } from '@/lib/persistence/runtime-commands';
+import { serveProjectPackages } from './package-runtime';
 import { POST } from '@/app/api/pbl/v3/packages/route';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
@@ -60,11 +62,13 @@ it('round-trips a classroom with a project for an anonymous owner while the sand
     }),
     end: async () => {},
   };
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
-    POST(new Request('http://localhost/api/pbl/v3/packages', init)),
-  );
+  serveProjectPackages(owner.id);
   try {
-    await getServerPersistenceProvider(process.env.DATABASE_URL!, () => pool as never);
+    const provider = await getServerPersistenceProvider(
+      process.env.DATABASE_URL!,
+      () => pool as never,
+    );
+    await ensureRuntimeCommandSchema(provider.pool);
     const bundle = packageBuiltin(installedProject({ id: 'greeting-python', version: '1.0.0' }));
     const zip = new JSZip();
     for (const [path, text] of Object.entries(bundle.files))
