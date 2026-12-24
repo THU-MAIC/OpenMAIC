@@ -7,7 +7,11 @@
 import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { MODEL_SLOTS, type SlotId } from '@/lib/config/model-slots';
-import type { ApiErrorCode } from '@/lib/server/api-response';
+import {
+  hostErrorCode,
+  type ErrorCode,
+  type HostErrorCode,
+} from '@/runtime/contract/schema/error-codes';
 import { resolveAgentsForOwner, UnknownAgentsError } from '@/lib/server/agents/registry';
 import {
   ClassroomMaterialsRejectedError,
@@ -46,7 +50,7 @@ export const GENERATION_MODEL_SLOTS: readonly SlotId[] = [
 
 /** A start refused for a reason the caller can act on; the message is caller-facing. */
 export interface StartRefusal {
-  code: ApiErrorCode;
+  code: ErrorCode | HostErrorCode;
   status: number;
   message: string;
   /** Headers the refusal carries (a host's refusal may set them). */
@@ -70,7 +74,7 @@ export function startRefusal(error: unknown): StartRefusal | null {
   // The host's own refusal, with its own code.
   if (error instanceof GenerationStartRefusedError) {
     return {
-      code: error.code as ApiErrorCode,
+      code: hostErrorCode(error.code),
       status: error.status,
       message: error.message,
       headers: error.headers,

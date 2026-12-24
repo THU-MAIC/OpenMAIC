@@ -7,6 +7,7 @@ import {
   isActionableNarrationFailure,
   runFailureCode,
 } from '@/lib/server/generation/run/failure-code';
+import { StepTimeoutError } from '@/lib/server/generation/run/deadline';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { ModelConfigurationError } from '@/lib/server/model-config/llm';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
@@ -182,10 +183,13 @@ describe('run failure codes', () => {
       errorCode: 'UPSTREAM_ERROR',
       statusCode: 503,
     });
-    expect(runFailureCode(providerError(401))).toEqual({
-      errorCode: 'UPSTREAM_ERROR',
-      statusCode: 401,
-    });
+    for (const [status, errorCode] of [
+      [401, 'PROVIDER_AUTH_FAILED'],
+      [403, 'PROVIDER_AUTH_FAILED'],
+      [404, 'PROVIDER_NOT_FOUND'],
+    ] as const) {
+      expect(runFailureCode(providerError(status))).toEqual({ errorCode, statusCode: status });
+    }
     expect(runFailureCode(new StepRefusal('no-content', 'nothing usable'))).toEqual({
       errorCode: 'GENERATION_FAILED',
     });
@@ -193,6 +197,26 @@ describe('run failure codes', () => {
       errorCode: 'MISSING_API_KEY',
     });
     expect(runFailureCode(new Error('socket hang up'))).toEqual({ errorCode: 'INTERNAL_ERROR' });
+  });
+
+  it('tells a model service that never answered from one that answered with an error', () => {
+    const unanswered = new APICallError({
+      message: 'Cannot connect to API: other side closed',
+      url: 'https://provider.example/v1/chat',
+      requestBodyValues: {},
+    });
+    const retried = new RetryError({
+      message: 'retry attempts exhausted',
+      reason: 'maxRetriesExceeded',
+      errors: [providerError(503), unanswered],
+    });
+    for (const error of [unanswered, new Error('outline failed', { cause: retried })]) {
+      expect(runFailureCode(error)).toMatchObject({ errorCode: 'PROVIDER_UNREACHABLE' });
+    }
+    expect(runFailureCode(new StepTimeoutError('outline', 1000))).toEqual({
+      errorCode: 'PROVIDER_UNREACHABLE',
+      statusCode: 504,
+    });
   });
 
   it('flags only actionable narration failures to pause the run', () => {

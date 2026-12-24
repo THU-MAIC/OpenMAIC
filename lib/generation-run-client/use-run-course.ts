@@ -23,7 +23,7 @@ import { createLogger } from '@/lib/logger';
 import { getClientTranslation } from '@/lib/i18n';
 import type { SceneOutline } from '@/lib/types/generation';
 
-import { RunApiError } from './api';
+import { RunApiError, runErrorText } from './api';
 import { retryPausedRun, retryRunMedia } from './commands';
 import { applyRunMedia, registerRunMediaRetry } from './run-media';
 import { courseFenced, mergeServerScenes, RunCourseSceneSync } from './run-course';
@@ -256,11 +256,12 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
         useStageStore.setState({ failedOutlines: [], generationStatus: 'generating' });
       } catch (error) {
         log.warn('Retrying the run failed:', error);
-        if (error instanceof RunApiError && error.errorCode === 'ACTIVE_RUN_LIMIT') {
-          // A paused run does not count against the limit; its Retry does.
-          toast.error(getClientTranslation('generation.activeRunLimit'));
-        } else if (error instanceof RunApiError && error.errorCode === 'RUN_STATE_CONFLICT') {
+        if (error instanceof RunApiError && error.errorCode === 'RUN_STATE_CONFLICT') {
           toast.info(getClientTranslation('generation.runChangedElsewhere'));
+        } else {
+          // Such as ACTIVE_RUN_LIMIT: a paused run does not count against the
+          // limit; its Retry does.
+          toast.error(runErrorText(error, getClientTranslation, 'generation.sceneGenerateFailed'));
         }
       }
       await refresh();

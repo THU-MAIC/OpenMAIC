@@ -84,7 +84,11 @@ import {
 } from '@/lib/server/model-config/runtime';
 import { LLM_STAGES, type LlmStage } from '@/lib/server/model-routes';
 import { getParallelSceneConcurrency } from '@/lib/server/provider-config';
-import { resolveModel, type ResolvedModel } from '@/lib/server/resolve-model';
+import type { SlotResolvedModel } from '@/lib/server/model-config/llm';
+import { resolveModel } from '@/lib/server/resolve-model';
+import { hidingConnections, type CallConnection } from '@/lib/server/connection-text';
+import { registryDefaultBaseUrl } from '@/lib/config/provider-presets';
+import type { SlotCapability } from '@/lib/config/model-slots';
 import { storeGeneratedAsset } from '@/lib/server/store-generated-asset';
 import { resolveWebSearchConnection } from '@/lib/server/web-search-config';
 
@@ -245,8 +249,25 @@ function narrationMimeType(format: string): string | undefined {
   return mimeType?.startsWith('audio/') ? mimeType : undefined;
 }
 
+/** A connection with the address it goes to when it names none: the provider's own. */
+function addressed(
+  capability: SlotCapability,
+  providerId: string,
+  connection: CallConnection,
+): CallConnection {
+  const baseUrl = connection.baseUrl ?? registryDefaultBaseUrl(capability, providerId);
+  return { ...connection, baseUrl };
+}
+
+/** What a call with this model may reach: the slot's model, and the fallback a retry goes to. */
+function connectionsOf({ resolution }: SlotResolvedModel): CallConnection[] {
+  return [resolution, resolution.fallback].flatMap((target) =>
+    target ? [addressed('chat', target.registryId, target)] : [],
+  );
+}
+
 /** The model of `stage` for the owner the run works for now (a claim may have moved it). */
-async function stageModel(ownerId: string, stage: LlmStage): Promise<ResolvedModel> {
+async function stageModel(ownerId: string, stage: LlmStage): Promise<SlotResolvedModel> {
   return resolveModel({ stage, workspaceId: await backgroundWorkspaceId(ownerId) });
 }
 
@@ -458,7 +479,7 @@ export const defaultRunStepServices: RunStepServices = {
     const capabilities = await resolveServerGenerationCapabilities(workspaceId);
     if (!capabilities.webSearch) return null;
     const config = await resolveWebSearchConnection(workspaceId);
-    let rewriteModel: ResolvedModel | undefined;
+    let rewriteModel: SlotResolvedModel | undefined;
     try {
       rewriteModel = await stageModel(ownerId, 'web-search-query-rewrite');
     } catch (error) {
@@ -467,24 +488,27 @@ export const defaultRunStepServices: RunStepServices = {
         error,
       );
     }
-    return research({ ...input, config, rewriteModel }, ctx);
+    // A rewrite that fails is only logged: what this throws is the search's.
+    return hidingConnections([addressed('webSearch', config.providerId, config)], () =>
+      research({ ...input, config, rewriteModel }, ctx),
+    );
   },
 
   async outline(ownerId, input, ctx) {
-    return generateOutlines(
-      { ...input, model: await stageModel(ownerId, 'scene-outlines-stream') },
-      {
-        ...ctx,
-        workspaceId: await backgroundWorkspaceId(ownerId),
-        resolveVisionImages: ownerVisionImages(ownerId, ctx.log),
-      },
+    const model = await stageModel(ownerId, 'scene-outlines-stream');
+    const workspaceId = await backgroundWorkspaceId(ownerId);
+    return hidingConnections(connectionsOf(model), () =>
+      generateOutlines(
+        { ...input, model },
+        { ...ctx, workspaceId, resolveVisionImages: ownerVisionImages(ownerId, ctx.log) },
+      ),
     );
   },
 
   async agentProfiles(ownerId, input, ctx) {
-    return generateAgentProfiles(
-      { ...input, model: await stageModel(ownerId, 'agent-profiles') },
-      ctx,
+    const model = await stageModel(ownerId, 'agent-profiles');
+    return hidingConnections(connectionsOf(model), () =>
+      generateAgentProfiles({ ...input, model }, ctx),
     );
   },
 
@@ -498,22 +522,21 @@ export const defaultRunStepServices: RunStepServices = {
     const stage = (LLM_STAGES as readonly string[]).includes(typed)
       ? (typed as LlmStage)
       : 'scene-content';
-    return generateSceneContent(
-      {
-        ...input,
-        ...(input.imageMapping
-          ? { imageMapping: await storedImageMapping(ownerId, input.outline, input.imageMapping) }
-          : {}),
-        model: await stageModel(ownerId, stage),
-      },
-      { ...ctx, resolveVisionImages: ownerVisionImages(ownerId, ctx.log) },
+    const imageMapping =
+      input.imageMapping && (await storedImageMapping(ownerId, input.outline, input.imageMapping));
+    const model = await stageModel(ownerId, stage);
+    return hidingConnections(connectionsOf(model), () =>
+      generateSceneContent(
+        { ...input, ...(imageMapping ? { imageMapping } : {}), model },
+        { ...ctx, resolveVisionImages: ownerVisionImages(ownerId, ctx.log) },
+      ),
     );
   },
 
   async sceneActions(ownerId, input, ctx) {
-    return generateSceneActions(
-      { ...input, model: await stageModel(ownerId, 'scene-actions') },
-      ctx,
+    const model = await stageModel(ownerId, 'scene-actions');
+    return hidingConnections(connectionsOf(model), () =>
+      generateSceneActions({ ...input, model }, ctx),
     );
   },
 
@@ -537,16 +560,20 @@ export const defaultRunStepServices: RunStepServices = {
   },
 
   async narrateClip(ownerId, input, ctx) {
-    const narration = await synthesizeNarration(
-      {
-        text: input.text,
-        audioId: input.audioId,
-        connection: input.target.connection,
-        requestedVoice: input.voice,
-        speed: input.speed,
-        ...(input.providerOptions ? { providerOptions: input.providerOptions } : {}),
-      },
-      ctx,
+    const { connection } = input.target;
+    const connections = [addressed('tts', connection.providerId, connection)];
+    const narration = await hidingConnections(connections, () =>
+      synthesizeNarration(
+        {
+          text: input.text,
+          audioId: input.audioId,
+          connection,
+          requestedVoice: input.voice,
+          speed: input.speed,
+          ...(input.providerOptions ? { providerOptions: input.providerOptions } : {}),
+        },
+        ctx,
+      ),
     );
     // The clip's real media type (mp3 is audio/mpeg), so it is served inline.
     const mimeType = narrationMimeType(narration.format);

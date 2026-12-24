@@ -24,7 +24,7 @@
     "db:up": "docker compose -p openmaic-dev-db -f docker-compose.db.yml up -d --wait postgres",
     "db:down": "docker compose -p openmaic-dev-db -f docker-compose.db.yml stop postgres",
     "lint": "eslint",
-    "check:i18n-keys": "node scripts/check-i18n-keys.mjs",
+    "check:i18n-keys": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-i18n-keys.mjs",
     "check:node-engine": "node scripts/check-node-engine-contract.mjs",
     "check:package-versions": "node scripts/check-package-version-bumps.mjs",
     "check:runtime-contract": "node --import tsx runtime/contract/build.ts --check",

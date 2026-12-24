@@ -12,6 +12,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, ClosedCaption, Ellipsis, Play, Pause } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { TechnicalDetails } from '@/components/technical-details';
 import { SceneRenderer } from '@/components/stage/scene-renderer';
 import { SceneProvider } from '@/lib/contexts/scene-context';
 import { Whiteboard } from '@/components/whiteboard';
@@ -36,6 +37,7 @@ interface CanvasAreaProps extends CanvasToolbarProps {
   readonly isPendingScene?: boolean;
   readonly isGenerationFailed?: boolean;
   readonly generationFailureMessage?: string;
+  readonly generationFailureDetail?: { errorCode?: string; message?: string };
   /** The pending scene will never be produced (its generation was interrupted). */
   readonly isGenerationInterrupted?: boolean;
   readonly onRetryGeneration?: () => void;
@@ -78,6 +80,7 @@ export function CanvasArea({
   isPendingScene,
   isGenerationFailed,
   generationFailureMessage,
+  generationFailureDetail,
   isGenerationInterrupted,
   onRetryGeneration,
   elementPickActive,
@@ -257,7 +260,7 @@ export function CanvasArea({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.4, ease: 'easeOut' }}
-                className="absolute inset-0 z-[105] flex flex-col items-center justify-center bg-white dark:bg-gray-800"
+                className="absolute inset-0 z-[105] flex flex-col items-center justify-center-safe overflow-y-auto bg-white dark:bg-gray-800"
               >
                 {isGenerationFailed || isGenerationInterrupted ? (
                   <div className="flex flex-col items-center gap-3">
@@ -281,6 +284,14 @@ export function CanvasArea({
                         ? t('stage.generationInterrupted')
                         : (generationFailureMessage ?? t('stage.generationFailed'))}
                     </span>
+                    {!isGenerationInterrupted && (
+                      <div className="w-full max-w-md px-4">
+                        <TechnicalDetails
+                          code={generationFailureDetail?.errorCode}
+                          message={generationFailureDetail?.message}
+                        />
+                      </div>
+                    )}
                     {onRetryGeneration && !isGenerationInterrupted && (
                       <button
                         onClick={onRetryGeneration}

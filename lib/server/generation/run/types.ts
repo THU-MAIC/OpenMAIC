@@ -147,7 +147,7 @@ export interface GenerationRunFailure {
   message: string;
   /**
    * The error code the classic route answered the same failure with
-   * (`RATE_LIMITED`, `UPSTREAM_ERROR`, `GENERATION_FAILED`, `MISSING_API_KEY`,
+   * (`RATE_LIMITED`, `PROVIDER_AUTH_FAILED`, `GENERATION_FAILED`, `MISSING_API_KEY`,
    * `INTERNAL_ERROR`, ...), so a client can say it the way it always did.
    */
   errorCode?: string;

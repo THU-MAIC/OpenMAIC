@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { ERROR_CODES } from '../runtime/contract/schema/error-codes.ts';
+
 const LOCALES_DIR = path.join(process.cwd(), 'lib', 'i18n', 'locales');
 const SOURCE_LOCALE = 'en-US.json';
 
@@ -68,6 +70,20 @@ function main() {
 
   const sourceKeys = new Set(readLocaleKeys(path.join(LOCALES_DIR, SOURCE_LOCALE)));
   const reports = [];
+
+  // The sentences of the error codes: one for each code that says it has one.
+  const wordedCodes = Object.keys(ERROR_CODES).filter((code) => ERROR_CODES[code] === 'copy');
+  const errorKeys = [...sourceKeys].filter((key) => key.startsWith('errors.'));
+  const expectedKeys = new Set(wordedCodes.map((code) => `errors.${code}`));
+  const missingCopy = [...expectedKeys].filter((key) => !sourceKeys.has(key));
+  const unknownCopy = errorKeys.filter((key) => !expectedKeys.has(key));
+  if (missingCopy.length > 0 || unknownCopy.length > 0) {
+    reports.push({
+      file: `${SOURCE_LOCALE}, compared with runtime/contract/schema/error-codes.ts`,
+      missing: missingCopy,
+      extra: unknownCopy,
+    });
+  }
 
   for (const localeFile of localeFiles) {
     if (localeFile === SOURCE_LOCALE) continue;

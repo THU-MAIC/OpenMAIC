@@ -10,7 +10,7 @@
  *     `authorizeStart` hook may refuse it last, with its own status and code.
  */
 import { type NextRequest } from 'next/server';
-import { apiSuccess } from '@/lib/server/api-response';
+import { apiSuccess, type ApiErrorCode } from '@/lib/server/api-response';
 import { buildRequestOrigin } from '@/lib/server/classroom-storage';
 import {
   classroomJobView,
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
       const refusal = startRefusal(error);
       if (refusal) {
         const response = ownerApiError(
-          refusal.code,
+          refusal.code as ApiErrorCode,
           refusal.status,
           refusal.message,
           responseHeaders,

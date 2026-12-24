@@ -136,7 +136,7 @@ describe('a paused run’s failure, in its classroom', () => {
     run.generatingOutlines = [outline(4)];
     await renderClassroom();
 
-    expect(run.stageProps?.generationFailureMessage).toBe('generation.quotaExhausted');
+    expect(run.stageProps?.generationFailureMessage).toBe('errors.PROVIDER_QUOTA_EXHAUSTED');
   });
 
   it('shows the adapter’s recovery instruction on the paused scene', async () => {
@@ -159,7 +159,7 @@ describe('a paused run’s failure, in its classroom', () => {
 
     // The same run's guidance follows the pending card once the earlier scene is filled.
     await act(async () => useStageStore.setState({ generatingOutlines: [outline(4)] }));
-    expect(run.stageProps?.generationFailureMessage).toBe('generation.quotaExhausted');
+    expect(run.stageProps?.generationFailureMessage).toBe('errors.PROVIDER_QUOTA_EXHAUSTED');
   });
 
   it('uses the loaded course outlines when the run has no outline snapshot', async () => {
@@ -168,12 +168,10 @@ describe('a paused run’s failure, in its classroom', () => {
     run.generatingOutlines = [outline(4)];
     await renderClassroom();
 
-    expect(run.stageProps?.generationFailureMessage).toBe('generation.quotaExhausted');
+    expect(run.stageProps?.generationFailureMessage).toBe('errors.PROVIDER_QUOTA_EXHAUSTED');
   });
 
   it.each<[string, Partial<NonNullable<RunView['error']>>]>([
-    ['an ordinary failure', { errorCode: 'RATE_LIMITED', statusCode: 429 }],
-    ['the host’s own quota code', { errorCode: 'QUOTA_EXHAUSTED' }],
     ['a stop outside the scenes', { step: 'agents' }],
   ])('gives the stage nothing for %s', async (_case, patch) => {
     run.view = pausedRun(patch);
@@ -187,7 +185,7 @@ describe('a paused run’s failure, in its classroom', () => {
     run.view = pausedRun();
     run.generatingOutlines = [outline(4)];
     const view = await renderClassroom();
-    expect(run.stageProps?.generationFailureMessage).toBe('generation.quotaExhausted');
+    expect(run.stageProps?.generationFailureMessage).toBe('errors.PROVIDER_QUOTA_EXHAUSTED');
 
     run.view = { ...run.view, state: 'generating', error: null };
     await view.rerender();
@@ -203,7 +201,7 @@ describe('a paused run’s failure, in its classroom', () => {
     [
       'provider quota guidance',
       { errorCode: 'PROVIDER_QUOTA_EXHAUSTED', message: 'insufficient balance' },
-      'generation.quotaExhausted',
+      'errors.PROVIDER_QUOTA_EXHAUSTED',
     ],
     [
       'provider action message',

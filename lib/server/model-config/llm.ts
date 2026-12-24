@@ -231,7 +231,7 @@ export async function resolveStageModel({
   stage,
   workspaceId,
   requireToolCalling = false,
-}: StageModelOptions): Promise<ResolvedModel> {
+}: StageModelOptions): Promise<SlotResolvedModel> {
   const resolution = await lookupStage(stage, workspaceId);
   if (resolution.status === 'assigned') return slotLanguageModel(resolution, requireToolCalling);
   if (resolution.status === 'disabled') throw new SlotDisabledError(resolution.slot);
