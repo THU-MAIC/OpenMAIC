@@ -15,6 +15,7 @@ import {
   type MaterialFolder,
   type MaterialLimits,
   type MaterialListItem,
+  type MaterialSnapshot,
   type MaterialProcessing,
 } from '@/runtime/contract/generated/sdk';
 import { opensInline } from '@/lib/document/inline-types';
@@ -156,7 +157,7 @@ export interface MaterialExtractionState {
   readonly reasonValues?: MaterialExtractionReasonValues;
 }
 
-function extractionOf({ processing, failure }: MaterialListItem): MaterialExtractionState {
+export function extractionOf({ processing, failure }: MaterialListItem): MaterialExtractionState {
   const reasonCode = extractionReasonCodeOf(failure?.reasonCode);
   const reasonValues = extractionReasonValuesOf(reasonCode, failure?.reasonValues);
   return {
@@ -283,13 +284,10 @@ export function formatMaterialBytes(bytes: number, locale: string): string {
   return `${number} ${units[unit]}`;
 }
 
-/** One of the owner's sources' extraction, read again; `null` once the source is gone. */
-export async function fetchMaterialExtractionState(
-  materialId: string,
-  signal?: AbortSignal,
-): Promise<MaterialExtractionState | null> {
+/** One of the owner's materials; `null` once it is gone. */
+export async function fetchMaterialSnapshot(id: string): Promise<MaterialSnapshot | null> {
   try {
-    return extractionOf(await runtime.getMaterialSnapshot({ id: materialId }, { signal }));
+    return await runtime.getMaterialSnapshot({ id });
   } catch (error) {
     if (error instanceof RuntimeApiError && error.status === 404) return null;
     throw error;

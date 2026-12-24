@@ -20,7 +20,7 @@ import {
   setComposerText,
 } from './_composer-driver';
 import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
-import { storedMaterial } from './_material-upload';
+import { libraryAnswer, storedMaterial } from './_material-upload';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -908,20 +908,9 @@ describe('a request still on its way when the teacher switches conversation', ()
     const served = globalThis.fetch;
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
-        String(input).startsWith('/api/materials/library?')
-          ? Response.json({
-              materials: [
-                {
-                  materialId: 'B-doc',
-                  name: 'b-notes.pdf',
-                  bytes: 3,
-                  mime: 'application/pdf',
-                  extraction: { status: 'done' },
-                },
-              ],
-            })
-          : served(input, init),
+      vi.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) =>
+          libraryAnswer(String(input), 'B-doc', 'b-notes.pdf') ?? served(input, init),
       ),
     );
   });

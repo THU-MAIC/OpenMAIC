@@ -12,6 +12,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ locale: 'en-US', t: (key: string) => key }),
 }));
+const library = vi.hoisted(() => ({ changed: (_id: string): void => undefined }));
+vi.mock('@/lib/owner-notifications-client', () => ({
+  watchOwnerNotifications: (listen: {
+    onCaughtUp: () => void;
+    onChange: (resource: object) => void;
+  }) => {
+    queueMicrotask(listen.onCaughtUp);
+    library.changed = (id) => listen.onChange({ type: 'material', id });
+    return { live: () => true, close: () => undefined };
+  },
+}));
 const upload = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }));
 
@@ -149,9 +160,11 @@ describe('the drop highlight', () => {
 
 describe('local previews', () => {
   let urls = 0;
+  let processing = '';
 
   beforeEach(() => {
     urls = 0;
+    processing = 'running';
     URL.createObjectURL = vi.fn(() => `blob:preview-${++urls}`);
     URL.revokeObjectURL = vi.fn();
     upload.mockReset();
@@ -160,6 +173,7 @@ describe('local previews', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url === '/api/agent/runtime') return Response.json({ enabled: true });
+        if (url === '/api/v1/materials/photo/snapshot') return Response.json({ processing });
         return new Response('not found', { status: 404 });
       }),
     );
@@ -182,7 +196,7 @@ describe('local previews', () => {
   }
   const image = () => new File(['png'], 'shot.png', { type: 'image/png' });
 
-  it('polls hidden drafts and keeps previews and notices with their owner', async () => {
+  it('follows hidden drafts and keeps previews and notices with their owner', async () => {
     const sink = await mountHook();
     const a = {};
     const b = {};
@@ -198,14 +212,8 @@ describe('local previews', () => {
     expect(sink.current!.attachments).toEqual([]);
     expect(sink.current!.notice).toBeNull();
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
-    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ processing: 'done' }));
-    await act(async () => {
-      await vi.waitFor(
-        () =>
-          expect(fetch).toHaveBeenCalledWith('/api/v1/materials/photo/snapshot', expect.anything()),
-        { timeout: 3000 },
-      );
-    });
+    processing = 'done';
+    await act(async () => library.changed('photo'));
     expect(sink.current!.attachments).toEqual([]);
     await sink.show(a);
     expect(sink.current!.extraction.photo.status).toBe('done');

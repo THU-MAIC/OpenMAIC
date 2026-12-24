@@ -54,6 +54,7 @@ import {
 } from '@/lib/document/bundle';
 import {
   combinedTruncation,
+  truncationOf,
   type CourseMaterialEntry,
   type CourseMaterialMessage,
 } from '@/lib/generation-run-client/use-course-materials';
@@ -581,12 +582,13 @@ export function CourseMaterialChip({
   const failed = material.status === 'failed';
   const percent = Math.round(material.progress * 100);
   const failureText = failed ? materialMessageText(t, material.failure) : '';
-  const { fallback, truncated } =
-    (material.status === 'ready' ? material.extraction : undefined) ?? {};
-  const notices = [
-    ...(fallback ? [t('workspace.knowledgeBase.parsedLocally')] : []),
-    ...(truncated ? truncationNotices(t, truncated) : []),
-  ];
+  const notices =
+    material.status === 'ready'
+      ? [
+          ...(material.content?.parsedLocally ? [t('workspace.knowledgeBase.parsedLocally')] : []),
+          ...truncationNotices(t, truncationOf([material])),
+        ]
+      : [];
   const iconButton = cn(
     'size-6 shrink-0 rounded-md inline-flex items-center justify-center text-muted-foreground/70 transition-colors',
     'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary',

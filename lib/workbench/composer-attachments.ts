@@ -10,6 +10,7 @@
  * Pure functions only: `useComposerMaterials` owns the list and the uploads,
  * and these decide what each event does to it.
  */
+import { materialContentUrl } from './material-library-client';
 import type { WorkbenchMaterial } from './session-store';
 import { MAX_COMPOSER_MATERIALS } from './material-upload-scheduling';
 
@@ -174,19 +175,11 @@ export function isPreviewableImage(mime: string | undefined): boolean {
   return !!mime && PREVIEWABLE_IMAGE_TYPES.has(mime.toLowerCase());
 }
 
-/**
- * The original of a library material, as the browser can show it: images are
- * served inline by `GET /api/materials/[id]/original`.
- */
-export function materialOriginalUrl(materialId: string): string {
-  return `/api/materials/${encodeURIComponent(materialId)}/original`;
-}
-
 /** Where a card's thumbnail comes from: the local copy, else the library's original. */
 export function attachmentImageSrc(entry: ComposerAttachment): string | undefined {
   if (entry.previewUrl) return entry.previewUrl;
   if (entry.status === 'staged' && isPreviewableImage(entry.mime)) {
-    return materialOriginalUrl(entry.material.materialId);
+    return materialContentUrl(entry.material.materialId);
   }
   return undefined;
 }
