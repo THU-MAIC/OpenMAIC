@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/server/courses/access', () => ({
+  authorizeCourseRead: async () => ({ owned: true }),
+}));
 const mocks = vi.hoisted(() => ({ find: vi.fn(), create: vi.fn() }));
 vi.mock('@/lib/server/sandbox/settings', () => ({ resolvedSandboxConfig: vi.fn() }));
 vi.mock('@/lib/server/sandbox/store', () => ({ SandboxStore: { open: vi.fn() } }));
@@ -35,7 +38,7 @@ it('refuses a new study while sandboxes are disabled, before creating any owners
   await expect(openStudy(anonymous, 'classroom', 'scene')).rejects.toMatchObject({
     code: 'SANDBOX_DISABLED',
   });
-  // The original entry uses the caller as both learner and author. Denial must precede any write.
+  // A disabled sandbox must prevent any write, even on an owned course.
   expect(mocks.find).toHaveBeenCalledWith('anonymous-a', 'classroom', 'scene', 'anonymous-a');
   expect(mocks.create).not.toHaveBeenCalled();
   expect(getOwnerScopedDocumentStore).not.toHaveBeenCalled();

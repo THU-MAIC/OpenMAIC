@@ -15,7 +15,7 @@ import { completedProjectFiles } from './completed-files';
 import { canViewProjectReport } from './stage-progress';
 import { latestFileChanges } from './file-changes';
 import {
-  openStudy,
+  openStudyFromScene,
   resetStudy,
   commandStudy,
   digest,
@@ -24,9 +24,9 @@ import {
   type LearningCommand,
 } from './runtime';
 import { LearningStore } from './store';
+import { studyScene } from './study-scene';
 import { touchEnvironment, assertEnvironmentReady } from './environment';
 import { assertProjectSource } from './workspace-files';
-import { resolveProject } from './project-resolver';
 import { projectHeroDetails } from './project-hero';
 import { pblWhiteboardEnabled } from './whiteboard-config';
 import { studyExplainBoard } from './whiteboard';
@@ -34,36 +34,16 @@ import { installedProject } from './catalog';
 import { applyStudyCommand, type StudyAdmission } from './commands';
 import { authorizeProjectCourse, authorizeStudy } from './study-access';
 
-export async function projectOverview(
-  principal: OwnerPrincipal,
-  stageId: string,
-  sceneId: string,
-  authorId?: string,
-) {
-  const studies = await LearningStore.open(principal);
-  const existing = authorId
-    ? await studies.findForScene(principal.ownerId, stageId, sceneId, authorId)
-    : await studies.findForScene(principal.ownerId, stageId, sceneId);
-  let project;
-  if (existing) project = projectFor(existing);
-  else {
-    const documents = await getOwnerScopedDocumentStore(principal);
-    const scene = await documents.getScene(stageId, sceneId);
-    const content = scene?.content as { type?: string; projectV3?: unknown } | undefined;
-    if (content?.type !== 'pbl' || !isPBLV3Reference(content.projectV3))
-      throw new SandboxError(
-        'PBL_NOT_FOUND',
-        404,
-        'The classroom does not contain this learning project.',
-      );
-    project = await resolveProject(
-      authorId ?? principal.ownerId,
-      stageId,
-      content.projectV3,
-      undefined,
-      sceneId,
-    );
-  }
+async function requireStudyScene(principal: OwnerPrincipal, stageId: string, sceneId: string) {
+  const store = await LearningStore.open(principal);
+  const authorId = await authorizeProjectCourse(store.pool, principal, stageId);
+  return studyScene(store, principal, stageId, sceneId, authorId);
+}
+
+export async function projectOverview(principal: OwnerPrincipal, stageId: string, sceneId: string) {
+  const entry = await requireStudyScene(principal, stageId, sceneId);
+  const existing = await entry.findStudy();
+  const project = existing ? projectFor(existing) : await entry.loadProject();
   return {
     hero: projectHeroDetails(project.definition),
     projectChecksum: project.ref.checksum,
@@ -191,15 +171,14 @@ export async function openStudyOnce(
   sceneId: string,
   key: string,
 ) {
-  const store = await LearningStore.open();
-  const authorId = await authorizeProjectCourse(store.pool, principal, courseId);
+  const entry = await requireStudyScene(principal, courseId, sceneId);
   const admission: StudyAdmission = {
     principal,
     courseId,
     command: { type: 'pbl_study', action: 'open', key, request: { courseId, sceneId } },
   };
-  const { receipt } = await applyStudyCommand(store, admission, () =>
-    openStudy(principal, courseId, sceneId, admission, authorId),
+  const { receipt } = await applyStudyCommand(entry.store, admission, () =>
+    openStudyFromScene(entry, admission),
   );
   if (receipt.duplicate) await authorizeStudy(principal, receipt.id);
   return receipt;

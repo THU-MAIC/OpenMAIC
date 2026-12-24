@@ -41,19 +41,15 @@ import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import { hashRequest } from '@/lib/persistence/runtime-commands';
 import { studyTransaction, type StudyAdmission } from './commands';
 import { authorizeStudyWorker } from './study-access';
+import { findStudyScene, type StudyScene } from './study-scene';
 import { SandboxService } from '@/lib/server/sandbox/service';
 import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
 import { MAX_ASSESSMENT_SCRIPT_BYTES, MAX_COMMAND_BYTES } from '@/lib/sandbox/types';
 import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
-import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { isAgentRuntimeConfigured } from '@/lib/config/feature-flags';
 import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 import { milestoneOverview, stageStep } from '@/lib/pbl/v3/presentation';
-import {
-  isPBLV3Reference,
-  type LearningView,
-  type TeachingTurnReference,
-} from '@/lib/pbl/v3/types';
+import type { LearningView, TeachingTurnReference } from '@/lib/pbl/v3/types';
 import {
   agentRoleSchema,
   isFourStageMilestone,
@@ -89,7 +85,6 @@ import {
   REPAIR_INPUT,
 } from './implementation-test';
 import { installedProject } from './catalog';
-import { resolveProject } from './project-resolver';
 import { LearningStore, type Study, type RoleBinding } from './store';
 import { canViewProjectReport, isFinalProjectRecap } from './stage-progress';
 import { assertArtifactExit, recordStageArtifact } from './stage-exit';
@@ -419,15 +414,19 @@ export async function resetStudy(
   }
   return { reset: true };
 }
-export async function openStudy(
-  principal: OwnerPrincipal,
-  stageId: string,
-  sceneId: string,
-  admission?: StudyAdmission,
-  authorId = principal.ownerId,
-) {
-  const studies = await LearningStore.open(principal);
-  const existing = await studies.findForScene(principal.ownerId, stageId, sceneId, authorId);
+export async function openStudy(principal: OwnerPrincipal, stageId: string, sceneId: string) {
+  const entry = await findStudyScene(principal, stageId, sceneId);
+  if (!entry) {
+    // Keep the original web error order when sandboxes are disabled.
+    await SandboxService.forOwner(principal);
+    throw new SandboxError('PBL_NOT_FOUND', 404, 'Learning session is unavailable.');
+  }
+  return openStudyFromScene(entry);
+}
+
+export async function openStudyFromScene(entry: StudyScene, admission?: StudyAdmission) {
+  const { principal, stageId, sceneId } = entry;
+  const existing = await entry.findStudy();
   // Completing an already-delivered recap and reading a finished work both use
   // the accepted implementation archive, including when reopening the classroom.
   if (
@@ -440,20 +439,11 @@ export async function openStudy(
     return existing;
   await SandboxService.forOwner(principal);
   if (existing) return existing;
-  const documents = await getOwnerScopedDocumentStore(principal);
-  const scene = await documents.getScene(stageId, sceneId);
-  const content = scene?.content as unknown as { type?: string; projectV3?: unknown };
-  if (content?.type !== 'pbl' || !isPBLV3Reference(content.projectV3))
-    throw new SandboxError(
-      'PBL_NOT_FOUND',
-      404,
-      'The classroom does not contain this learning project.',
-    );
-  const project = await resolveProject(authorId, stageId, content.projectV3, undefined, sceneId);
-  return studies.create(
+  const project = await entry.loadProject();
+  return entry.store.create(
     {
       ownerId: principal.ownerId,
-      authorId,
+      authorId: entry.authorId,
       stageId,
       sceneId,
       projectId: project.ref.id,

@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/server/courses/access', () => ({
+  authorizeCourseRead: async () => ({ owned: true }),
+}));
 const calls = vi.hoisted(() => ({
   recordActivity: vi.fn(async () => {}),
   waitForExclusive: vi.fn(async () => {

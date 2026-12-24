@@ -563,6 +563,13 @@ export class LearningStore {
       admission,
       async (db) => {
         const authorId = input.authorId ?? input.ownerId;
+        // Runtime admissions already recheck access in studyTransaction. The
+        // legacy web entry has no command key, but must enforce the same grant.
+        if (!admission && authorId !== input.ownerId) {
+          const learner = this.principal ?? principalFromStoredOwner(input.ownerId);
+          if ((await authorizeProjectCourse(db, learner, input.stageId)) !== authorId)
+            throw projectUnavailable();
+        }
         const ref = input.projectRef;
         let publication = '';
         if (ref?.assetId) {

@@ -4,8 +4,7 @@ import { publicProjects } from '@/lib/server/pbl-v3/catalog';
 import { conversationPage } from '@/lib/server/pbl-v3/conversation-page';
 import { learningFrames, studySnapshot } from '@/lib/server/pbl-v3/event-stream';
 import { learningView } from '@/lib/server/pbl-v3/runtime';
-import { LearningStore } from '@/lib/server/pbl-v3/store';
-import { authorizeProjectCourse, authorizeStudy } from '@/lib/server/pbl-v3/study-access';
+import { authorizeStudy } from '@/lib/server/pbl-v3/study-access';
 import {
   createSample,
   openStudyOnce,
@@ -104,9 +103,7 @@ export const pblStudyHandlers = {
       pblRefusal,
     ),
   getPblProject: pblRead<'getPblProject'>(async ({ caller, query: { courseId, sceneId } }) => {
-    const store = await LearningStore.open();
-    const authorId = await authorizeProjectCourse(store.pool, caller.principal, courseId);
-    const project = await projectOverview(caller.principal, courseId, sceneId, authorId);
+    const project = await projectOverview(caller.principal, courseId, sceneId);
     return json(200, { ...project, hero: { ...project.hero, gains: project.hero.gains?.slice() } });
   }),
   openPblStudy: async ({ caller, body, idempotencyKey: key }) =>

@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Value } from 'typebox/value';
 import { beforeAll, afterAll, afterEach, describe, it, expect, vi } from 'vitest';
+import { GET as preview, POST as open } from '@/app/api/pbl/v3/route';
+import { POST as activity } from '@/app/api/pbl/v3/activity/route';
+import * as identity from '@/lib/server/identity/with-owner';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { principalFromStoredOwner } from '@/lib/server/identity/stored-owner';
 import { applyStudyCommand, studyTransaction } from '@/lib/server/pbl-v3/commands';
@@ -173,6 +176,90 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
     await expect(client.cancelPblStudy(cancel)).rejects.toMatchObject({ status: 404 });
     await client.deleteCourse({ id: body.courseId, idempotencyKey: randomUUID() });
     await expect(client.resetPblStudy(reset)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('shares the same learner study across the web and Runtime while a course grant is valid', async () => {
+    const author = kernel.as('web-author');
+    const learner = kernel.as('web-learner');
+    const body = await sample(author);
+    const input = { body, idempotencyKey: randomUUID() };
+    const own = await author.openPblStudy(input);
+    const principal = {
+      ...principalFromStoredOwner('web-learner'),
+      assurance: 'verified' as const,
+    };
+    const owner = vi
+      .spyOn(identity, 'withRequestOwner')
+      .mockImplementation(async (_, handle) => handle(principal, new Headers()));
+    const scene = { stageId: body.courseId, sceneId: body.sceneId };
+    const url = 'http://localhost/api/pbl/v3';
+    const headers = {
+      'x-openmaic-sandbox': '1',
+      'content-type': 'application/json',
+      origin: 'http://localhost',
+    };
+    const webPreview = () =>
+      preview(new Request(url + '?project=1&' + new URLSearchParams(scene), { headers }));
+    const webOpen = () =>
+      open(
+        new Request(url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ action: 'open', ...scene }),
+        }),
+      );
+    const webActivity = () =>
+      activity(
+        new Request(url + '/activity', { method: 'POST', headers, body: JSON.stringify(scene) }),
+      );
+    let listed = true;
+    resetPersistenceHooksForTests();
+    configurePersistenceHooks({
+      name: 'test-host',
+      library: {
+        name: 'shared',
+        list: async ({ principal }) =>
+          listed && principal.assurance === 'verified' ? [body.courseId] : [],
+      },
+    });
+    try {
+      expect(await (await webPreview()).json()).toMatchObject({ started: false, studyId: null });
+      expect(await (await webActivity()).json()).toEqual({ recorded: false });
+      const create = LearningStore.prototype.create;
+      const revoke = vi.spyOn(LearningStore.prototype, 'create').mockImplementationOnce(function (
+        this: LearningStore,
+        ...args
+      ) {
+        listed = false;
+        return create.apply(this, args);
+      });
+      try {
+        expect((await webOpen()).status).toBe(404);
+        expect(revoke).toHaveBeenCalledOnce();
+      } finally {
+        revoke.mockRestore();
+      }
+      listed = true;
+      expect(await learner.getPblProject(body)).toMatchObject({ started: false });
+      const view = await (await webOpen()).json();
+      expect(view.id).toBeDefined();
+      expect(view.id).not.toBe(own.resource.id);
+      expect(await learner.openPblStudy(input)).toMatchObject({ resource: { id: view.id } });
+      expect(await (await webPreview()).json()).toMatchObject({ started: true, studyId: view.id });
+      expect(await (await webOpen()).json()).toMatchObject({ id: view.id });
+      expect(await (await webActivity()).json()).toEqual({ recorded: true });
+      listed = false;
+      expect((await webPreview()).status).toBe(404);
+      expect((await webOpen()).status).toBe(404);
+      expect(await (await webActivity()).json()).toEqual({ recorded: false });
+      await expect(learner.openPblStudy(input)).rejects.toMatchObject({ status: 404 });
+      await expect(
+        learner.openPblStudy({ ...input, body: { ...body, sceneId: 'other' } }),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(await author.getPblProject(body)).toMatchObject({ studyId: own.resource.id });
+    } finally {
+      owner.mockRestore();
+    }
   });
 
   it('separates progress on a shared course and rechecks its grant on reads, actions and retries', async () => {

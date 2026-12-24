@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { DSL_VERSION, type PBLV3Reference } from '@openmaic/dsl';
 import { DocumentVersionError } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';
@@ -18,6 +18,10 @@ import {
 import { startOrchestration } from '@/lib/pbl/v3/domain/orchestration/transition';
 import { LearningStore } from '@/lib/server/pbl-v3/store';
 import { sceneBinding } from '@/lib/server/pbl-v3/publication-study';
+import {
+  configurePersistenceHooks,
+  resetPersistenceHooksForTests,
+} from '@/lib/server/persistence-hooks/registry';
 import * as verification from '@/lib/server/pbl-v3/generation/verify';
 import { CourseGeneratingError } from '@/lib/server/generation/run/store';
 import {
@@ -352,6 +356,15 @@ describe('private project author drafts', () => {
   it('keeps a shared learner on their original project when the author changes the assessment', async () => {
     const stageId = 'shared-study';
     const learner = 'user:learner';
+    resetPersistenceHooksForTests();
+    onTestFinished(() => resetPersistenceHooksForTests());
+    configurePersistenceHooks({
+      name: 'shared-project',
+      library: {
+        name: 'shared',
+        list: async ({ principal }) => (principal.ownerId === learner ? [stageId] : []),
+      },
+    });
     await courses.createDocument(course(stageId));
     const studies = await LearningStore.open();
     const first = await (await preparePublication(stageId, 1, source))();
