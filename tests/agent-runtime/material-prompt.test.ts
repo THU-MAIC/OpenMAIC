@@ -54,6 +54,7 @@ function entry(overrides: Partial<OwnerMaterialEntry>): ResolvedMaterial {
       extractionError: null,
       extractionResult: null,
       lineage: null,
+      rev: 1,
       ...overrides,
     },
   };

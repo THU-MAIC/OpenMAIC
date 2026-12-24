@@ -665,6 +665,7 @@ describe('web_search runner registration', () => {
         extractionError: null,
         extractionResult: null,
         lineage: null,
+        rev: 1,
       },
     });
     mocks.resolvedMaterials.mockResolvedValue([owner('idle')]);

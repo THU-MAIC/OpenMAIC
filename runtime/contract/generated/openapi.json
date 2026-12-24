@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.12.0",
+    "version": "0.13.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -27,7 +27,7 @@
                         "type": "object",
                         "required": ["ref", "title", "language"],
                         "properties": {
-                          "ref": { "$ref": "#/components/schemas/ProjectReference" },
+                          "ref": { "$ref": "#/components/schemas/SampleReference" },
                           "title": { "type": "string" },
                           "language": { "type": "string" }
                         }
@@ -93,7 +93,7 @@
                 "required": ["id"],
                 "properties": {
                   "id": { "type": "string", "pattern": "^pbl-[a-f0-9-]{36}$" },
-                  "project": { "$ref": "#/components/schemas/ProjectReference" }
+                  "project": { "$ref": "#/components/schemas/SampleReference" }
                 },
                 "additionalProperties": false
               }
@@ -5679,12 +5679,977 @@
         }
       }
     },
+    "/v1/materials": {
+      "get": {
+        "operationId": "listMaterials",
+        "tags": ["materials"],
+        "summary": "The files of the owner’s library, newest first, in pages",
+        "description": "Without the uploads that are not complete and the images found in the files. `limits` says what an upload is held to.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many materials a page holds.",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 100 }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the page before. Opaque.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "folderId",
+            "in": "query",
+            "required": false,
+            "description": "Only what is in this folder; `unfiled`: in no folder.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "description": "Only what has this text in its name, its file’s name or its type.",
+            "schema": { "type": "string", "maxLength": 200 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of materials",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/MaterialList" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "registerMaterial",
+        "tags": ["materials"],
+        "summary": "Register a file to upload",
+        "description": "The receipt names the new material, which counts towards the limits from now on. Then send the parts and complete it; its snapshot has the size of a part and the time the upload is given up. 413 INVALID_SIZE for a file larger than its type may be; 415 UNSUPPORTED_TYPE; 429 MATERIAL_QUOTA_EXCEEDED; 404 FOLDER_NOT_FOUND.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RegisterMaterialBody" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; the receipt names the new material",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "415": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/materials/{id}/parts/{number}": {
+      "put": {
+        "operationId": "putMaterialPart",
+        "tags": ["materials"],
+        "summary": "Send one part of a file",
+        "description": "In any order. Part `number`, from 1, holds the bytes from `(number - 1) * partBytes`; sent again, it takes the place of the one before. 400 INVALID_PART for a part the file does not have, or that has another size; 507 ASSET_QUOTA_EXCEEDED; 404 once the upload is complete or given up.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,5}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 8388608 bytes.",
+          "required": true,
+          "content": { "application/octet-stream": {} }
+        },
+        "responses": {
+          "200": {
+            "description": "What was stored",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/MaterialPart" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "507": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/materials/{id}/complete": {
+      "post": {
+        "operationId": "completeMaterial",
+        "tags": ["materials"],
+        "summary": "Complete an upload, and process the file",
+        "description": "409 UPLOAD_INCOMPLETE while parts are missing: the snapshot lists those received. 409 CONTENT_MISMATCH when the file does not have the `sha256` it was registered with or does not look like its type: compare the parts and send the wrong ones again. 507 ASSET_QUOTA_EXCEEDED.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "507": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/materials/{id}/snapshot": {
+      "get": {
+        "operationId": "getMaterialSnapshot",
+        "tags": ["materials"],
+        "summary": "The current state of a material or of its upload",
+        "description": "Every read and command answers 404 alike for a material that does not exist, was deleted or is another owner’s.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The snapshot",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/MaterialSnapshot" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/materials/{id}/content": {
+      "get": {
+        "operationId": "getMaterialContent",
+        "tags": ["materials"],
+        "summary": "The uploaded file, or an image found in one",
+        "description": "The whole file; there are no ranges. Images, audio and video can be shown in place; anything else is a download of type `application/octet-stream`. 503 CONTENT_UNAVAILABLE when the stored file cannot be read.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "The file", "content": { "*/*": {} } },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/materials/{id}/rename": {
+      "post": {
+        "operationId": "renameMaterial",
+        "tags": ["materials"],
+        "summary": "Rename a material",
+        "description": "This and the commands below answer 409 UPLOAD_INCOMPLETE during an upload.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RenameMaterialBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/materials/{id}/move": {
+      "post": {
+        "operationId": "moveMaterial",
+        "tags": ["materials"],
+        "summary": "File a material in a folder, or in none",
+        "description": "404 FOLDER_NOT_FOUND when the owner has no such material folder.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/MoveMaterialBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/materials/{id}/process": {
+      "post": {
+        "operationId": "processMaterial",
+        "tags": ["materials"],
+        "summary": "Process a material that was not, or whose processing failed or was stopped",
+        "description": "One that was processed stays as it is. 409 ALREADY_PROCESSING.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/materials/{id}/stop-processing": {
+      "post": {
+        "operationId": "stopMaterialProcessing",
+        "tags": ["materials"],
+        "summary": "Stop processing a material",
+        "description": "409 NOT_PROCESSING. A generation that waits for the material fails; start it again once the material is processed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/materials/{id}/delete": {
+      "post": {
+        "operationId": "deleteMaterial",
+        "tags": ["materials"],
+        "summary": "Delete a material, or give up its upload",
+        "description": "The images found in it go too.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/material-folders": {
+      "get": {
+        "operationId": "listMaterialFolders",
+        "tags": ["materials"],
+        "summary": "The folders of the owner’s materials, by name",
+        "description": "All of them in one answer, without pages. They are not the course folders.",
+        "responses": {
+          "200": {
+            "description": "The folders",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/MaterialFolderList" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createMaterialFolder",
+        "tags": ["materials"],
+        "summary": "Create a material folder",
+        "description": "The receipt names the new folder. Refuses a name as creating a course folder does.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/FolderNameBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; the receipt names the new folder",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/material-folders/{id}/rename": {
+      "post": {
+        "operationId": "renameMaterialFolder",
+        "tags": ["materials"],
+        "summary": "Rename a material folder",
+        "description": "Refuses a name as creating a course folder does.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/FolderNameBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/material-folders/{id}/delete": {
+      "post": {
+        "operationId": "deleteMaterialFolder",
+        "tags": ["materials"],
+        "summary": "Delete a material folder and keep its materials",
+        "description": "The materials in it are in no folder afterwards.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
     "/v1/notifications": {
       "get": {
         "operationId": "streamNotifications",
         "tags": ["notifications"],
         "summary": "Which resources of the owner changed, and their latest sequence numbers",
-        "description": "Server-sent events, one stream per client. It names the owner’s generations, courses, folders and conversations; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: courses, folders and conversations the owner had before it first opened this stream are not named until they change. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
+        "description": "Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials and material folders; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
         "parameters": [
           {
             "name": "afterSeq",
@@ -5779,6 +6744,8 @@
               { "type": "string", "const": "course" },
               { "type": "string", "const": "folder" },
               { "type": "string", "const": "session" },
+              { "type": "string", "const": "material" },
+              { "type": "string", "const": "material-folder" },
               { "type": "string", "const": "pbl_study" }
             ],
             "description": "The kind of resource a reference or notification names."
@@ -5940,7 +6907,7 @@
           "features": {
             "type": "array",
             "items": { "type": "string" },
-            "description": "Enabled features. Known names: generations, courses, folders, sessions, notifications. Ignore unknown ones."
+            "description": "Enabled features. Known names: generations, courses, folders, sessions, materials, notifications. Ignore unknown ones."
           },
           "principal": { "$ref": "#/components/schemas/CallerPrincipal" }
         }
@@ -7049,6 +8016,272 @@
           { "$ref": "#/components/schemas/SessionEvent" }
         ]
       },
+      "MaterialProcessing": {
+        "anyOf": [
+          { "type": "string", "const": "idle" },
+          { "type": "string", "const": "pending" },
+          { "type": "string", "const": "running" },
+          { "type": "string", "const": "done" },
+          { "type": "string", "const": "failed" }
+        ],
+        "description": "Whether its text and images were read. `idle`: nobody asked for it."
+      },
+      "MaterialFailure": {
+        "type": "object",
+        "required": ["message"],
+        "properties": {
+          "reasonCode": {
+            "type": "string",
+            "description": "Stable, such as `password_protected`. Absent when unknown."
+          },
+          "reasonValues": {
+            "type": "object",
+            "patternProperties": { "^.*$": { "type": "number" } },
+            "description": "Counts that explain the reason, such as `pages` and `maxPages`."
+          },
+          "message": { "type": "string", "description": "For people; never parse it." }
+        }
+      },
+      "MaterialListItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "seq",
+          "name",
+          "originalName",
+          "mimeType",
+          "bytes",
+          "folderId",
+          "createdAt",
+          "processing"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[^\\u0000]+$" },
+          "seq": { "type": "integer", "minimum": 0 },
+          "name": {
+            "type": "string",
+            "description": "The name it was given, or the file’s until then."
+          },
+          "originalName": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The name of the uploaded file."
+          },
+          "mimeType": { "type": "string" },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "folderId": {
+            "anyOf": [{ "type": "string", "pattern": "^[^\\u0000]+$" }, { "type": "null" }],
+            "description": "null: in no material folder."
+          },
+          "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "processing": { "$ref": "#/components/schemas/MaterialProcessing" },
+          "failure": { "$ref": "#/components/schemas/MaterialFailure" }
+        }
+      },
+      "MaterialLimits": {
+        "type": "object",
+        "required": [
+          "documentMaxBytes",
+          "mediaMaxBytes",
+          "maxCount",
+          "maxTotalBytes",
+          "usedCount",
+          "usedBytes",
+          "assetQuotaBytes",
+          "assetUsedBytes"
+        ],
+        "properties": {
+          "documentMaxBytes": {
+            "type": "integer",
+            "description": "The largest document or image."
+          },
+          "mediaMaxBytes": { "type": "integer", "description": "The largest audio or video file." },
+          "maxCount": { "type": "integer", "description": "The most materials an owner may have." },
+          "maxTotalBytes": {
+            "type": "integer",
+            "description": "The most bytes they may have together."
+          },
+          "usedCount": { "type": "integer" },
+          "usedBytes": { "type": "integer", "minimum": 0 },
+          "assetQuotaBytes": {
+            "anyOf": [{ "type": "integer" }, { "type": "null" }],
+            "description": "What all of the owner’s stored files may take; null for no limit."
+          },
+          "assetUsedBytes": { "type": "integer", "minimum": 0 }
+        },
+        "description": "What an upload is held to, and how much of it the owner uses."
+      },
+      "MaterialList": {
+        "type": "object",
+        "required": ["materials", "limits"],
+        "properties": {
+          "materials": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MaterialListItem" }
+          },
+          "limits": { "$ref": "#/components/schemas/MaterialLimits" },
+          "nextCursor": {
+            "type": "string",
+            "description": "Pass it as `cursor` for the next page. Absent on the last one."
+          }
+        }
+      },
+      "MaterialPart": {
+        "type": "object",
+        "required": ["number", "bytes", "sha256"],
+        "properties": {
+          "number": { "type": "integer", "minimum": 1 },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "description": "Of the part, in lower-case hexadecimal." }
+        }
+      },
+      "MaterialImage": {
+        "type": "object",
+        "required": ["id", "mimeType", "bytes"],
+        "properties": {
+          "id": { "type": "string", "description": "Read the image as the content of this id." },
+          "mimeType": { "type": "string" },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "pageNumber": { "type": "integer", "description": "The page it is on, from 1." },
+          "timeMs": { "type": "number", "description": "Where in the video it was taken." }
+        }
+      },
+      "MaterialSnapshot": {
+        "type": "object",
+        "required": [
+          "id",
+          "seq",
+          "name",
+          "originalName",
+          "mimeType",
+          "bytes",
+          "folderId",
+          "createdAt",
+          "processing",
+          "images"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[^\\u0000]+$" },
+          "seq": { "type": "integer", "minimum": 0 },
+          "name": {
+            "type": "string",
+            "description": "The name it was given, or the file’s until then."
+          },
+          "originalName": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The name of the uploaded file."
+          },
+          "mimeType": { "type": "string" },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "folderId": {
+            "anyOf": [{ "type": "string", "pattern": "^[^\\u0000]+$" }, { "type": "null" }],
+            "description": "null: in no material folder."
+          },
+          "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "processing": { "$ref": "#/components/schemas/MaterialProcessing" },
+          "failure": { "$ref": "#/components/schemas/MaterialFailure" },
+          "images": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MaterialImage" },
+            "description": "The images found in it."
+          },
+          "upload": {
+            "type": "object",
+            "required": ["partBytes", "expiresAt", "parts"],
+            "properties": {
+              "partBytes": {
+                "type": "integer",
+                "description": "The size of every part but the last, which holds the rest."
+              },
+              "expiresAt": {
+                "type": "number",
+                "description": "When the upload is given up, in milliseconds since 1970."
+              },
+              "parts": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/MaterialPart" },
+                "description": "The parts received, in order."
+              }
+            },
+            "description": "Only until the upload is complete."
+          }
+        }
+      },
+      "RegisterMaterialBody": {
+        "type": "object",
+        "required": ["name", "bytes"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "\\S",
+            "maxLength": 512,
+            "description": "The file’s name."
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The size of the whole file."
+          },
+          "mimeType": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Left out, the file’s name decides."
+          },
+          "folderId": {
+            "anyOf": [{ "type": "string", "pattern": "^[^\\u0000]+$" }, { "type": "null" }],
+            "description": "null: in no material folder."
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "description": "Of the whole file: checked when the upload completes."
+          }
+        }
+      },
+      "RenameMaterialBody": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "\\S",
+            "maxLength": 255,
+            "description": "Surrounding space is dropped."
+          }
+        }
+      },
+      "MoveMaterialBody": {
+        "type": "object",
+        "required": ["folderId"],
+        "properties": {
+          "folderId": {
+            "anyOf": [{ "type": "string", "pattern": "^[^\\u0000]+$" }, { "type": "null" }],
+            "description": "null: in no material folder."
+          }
+        }
+      },
+      "MaterialFolder": {
+        "type": "object",
+        "required": ["id", "seq", "name", "materialCount", "createdAt", "updatedAt"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[^\\u0000]+$" },
+          "seq": { "type": "integer", "minimum": 0 },
+          "name": { "type": "string" },
+          "materialCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The materials in it now. It is not part of what `seq` counts: when it changes, the stream names the material that was added, moved or deleted, not the folder."
+          },
+          "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "updatedAt": { "type": "number", "description": "Milliseconds since 1970." }
+        }
+      },
+      "MaterialFolderList": {
+        "type": "object",
+        "required": ["folders"],
+        "properties": {
+          "folders": { "type": "array", "items": { "$ref": "#/components/schemas/MaterialFolder" } }
+        }
+      },
       "ResourceChanged": {
         "type": "object",
         "required": ["type", "seq", "resource", "resourceSeq"],
@@ -7160,7 +8393,18 @@
           "assetId": { "type": "string", "minLength": 1 },
           "checksum": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "packageId": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
-        }
+        },
+        "dependentRequired": { "assetId": ["checksum"], "checksum": ["assetId"] },
+        "not": { "required": ["assetId", "packageId"] }
+      },
+      "SampleReference": {
+        "type": "object",
+        "required": ["id", "version"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]{1,80}$" },
+          "version": { "type": "string", "pattern": "^[a-zA-Z0-9.-]{1,40}$" }
+        },
+        "additionalProperties": false
       },
       "PblProject": {
         "type": "object",

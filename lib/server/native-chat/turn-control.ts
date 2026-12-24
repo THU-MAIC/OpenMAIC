@@ -1,3 +1,4 @@
+import type { Admission } from './admission';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Queryable } from '@openmaic/storage/runtime/pg';
@@ -20,7 +21,12 @@ import {
 } from './turn-log';
 import { outputWriter } from './turn-writer';
 
-type Command = { commandId: string; controllerId: string; turnSeq: number; controlSeq: number } & (
+export type Command = {
+  commandId: string;
+  controllerId: string;
+  turnSeq: number;
+  controlSeq: number;
+} & (
   | { type: 'continue' }
   | { type: 'progress' | 'leave' | 'stop'; position: Position | null }
   | { type: 'replace'; position: Position | null; question: string }
@@ -87,6 +93,7 @@ export async function controlTurn(
   provider: Provider,
   input: Scope,
   intent: Command,
+  admission?: Admission,
 ): Promise<Receipt> {
   const { instanceId, learnerKey, stageId } = input;
   const scope = { instanceId, learnerKey, stageId };
@@ -100,7 +107,9 @@ export async function controlTurn(
     throw new Unavailable();
   const { turnSeq, controlSeq } = command;
   // Authorize the page on first acceptance. A retry from another page only reads the receipt.
+  const selected = admission && type === 'replace' ? { selection: admission.selection } : {};
   const request = {
+    ...selected,
     courseId: stageId,
     turnSeq,
     controlSeq,
@@ -146,6 +155,13 @@ export async function controlTurn(
           // cannot publish whiteboard effects.
           if (resume && state.pendingTools.length) throw new Unavailable();
           const executionId = randomUUID();
+          if (admission) {
+            const selection = resume
+              ? ((await at(tx, scope, turn.id, state.turnSeq)).payload as { selection?: unknown })
+                  .selection
+              : admission.selection;
+            await admission.start(tx, executionId, selection);
+          }
           await provider.reserveGeneration?.(tx, executionId);
           turn.state = initialState(
             scope,
@@ -162,9 +178,10 @@ export async function controlTurn(
             turn.state.position = state.position;
           }
         } else if (type === 'stop' || type === 'leave') state.status = 'stopped';
-        const saved = await appendLocked(tx, turn, randomUUID(), { type, command });
+        const saved = await appendLocked(tx, turn, randomUUID(), { type, command, ...selected });
         return { id: instanceId, seq: saved.seq };
       },
+      admission?.principal,
     );
     if (!start || receipt.duplicate) return receipt;
     return {

@@ -50,3 +50,23 @@ export async function putSessionTurnAttributes(
 export async function deleteSessionTurnAttributes(tx: Queryable, sessionId: string): Promise<void> {
   await tx.query('DELETE FROM agent_session_turn_attributes WHERE session_id = $1', [sessionId]);
 }
+
+/**
+ * The attributes of the newest message of a conversation; empty when it has
+ * none. A row that is not of that message is ignored: messages the host is not
+ * asked about write none.
+ */
+export async function readSessionTurnAttributes(
+  sessionId: string,
+): Promise<Readonly<Record<string, string>>> {
+  const { getServerPersistenceProvider } = await import('./server-provider');
+  const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
+  const { rows } = await pool.query<{ attributes: Record<string, string> }>(
+    `SELECT attributes FROM agent_session_turn_attributes AS kept
+      WHERE session_id = $1 AND message_seq = COALESCE(
+        (SELECT max(seq) FROM agent_session_events
+          WHERE session_id = kept.session_id AND type = 'user_message'), 0)`,
+    [sessionId],
+  );
+  return rows[0]?.attributes ?? {};
+}

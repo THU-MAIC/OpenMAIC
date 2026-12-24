@@ -12,7 +12,7 @@ import {
   PblStudy,
   PblStudyFrame,
   PblStudyReceipt,
-  ProjectReference,
+  SampleReference,
   StudyId,
   studyBodies,
 } from './schema/pbl-studies';
@@ -61,7 +61,7 @@ export const pblStudyOperations = {
     'List installed programming samples',
     Type.Object({
       samples: Type.Array(
-        Type.Object({ ref: ProjectReference, title: Type.String(), language: Type.String() }),
+        Type.Object({ ref: SampleReference, title: Type.String(), language: Type.String() }),
       ),
     }),
   ),
@@ -73,7 +73,7 @@ export const pblStudyOperations = {
     body: Type.Object(
       {
         id: Type.String({ pattern: '^pbl-[a-f0-9-]{36}$' }),
-        project: Type.Optional(ProjectReference),
+        project: Type.Optional(SampleReference),
       },
       { additionalProperties: false },
     ),

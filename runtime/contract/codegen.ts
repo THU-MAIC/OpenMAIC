@@ -102,6 +102,8 @@ export function buildOpenApi(): JsonSchema {
         description: response.description,
         content: { 'application/json': { schema: withRefs(plain(response.schema)) } },
       };
+    } else if (response.kind === 'bytes') {
+      responses['200'] = { description: response.description, content: { '*/*': {} } };
     } else {
       responses['200'] = {
         description: `${response.description}. Each frame's \`data\` is one of the schemas below, as JSON.`,
@@ -115,20 +117,24 @@ export function buildOpenApi(): JsonSchema {
       };
     }
     const params = parameters(operation);
+    const content =
+      operation.method === 'PUT'
+        ? { 'application/octet-stream': {} }
+        : operation.body && { 'application/json': { schema: withRefs(plain(operation.body)) } };
     (paths[operation.path] ??= {})[operation.method.toLowerCase()] = {
       operationId,
       tags: [operation.tag],
       summary: operation.summary,
       ...(operation.description ? { description: operation.description } : {}),
       ...(params.length ? { parameters: params } : {}),
-      ...(operation.body
+      ...(content
         ? {
             requestBody: {
               ...(operation.maxBodyBytes
                 ? { description: `At most ${operation.maxBodyBytes} bytes.` }
                 : {}),
               required: true,
-              content: { 'application/json': { schema: withRefs(plain(operation.body)) } },
+              content,
             },
           }
         : {}),
@@ -243,6 +249,7 @@ function inputType(operation: OperationDefinition): { type: string; optional: bo
     optional = false;
     fields.push(`  body: ${printType(plain(operation.body))};`);
   }
+  if (operation.method === 'PUT') fields.push('  body: BodyInit;');
   return { type: fields.length ? `{\n${fields.join('\n')}\n}` : 'Record<string, never>', optional };
 }
 
@@ -285,14 +292,13 @@ export function buildSdk(): string {
     OperationDefinition,
   ][]) {
     const query = operation.query ? Object.keys(plain(operation.query).properties as object) : [];
-    const stream = operation.response.kind === 'sse';
+    const answer = operation.response.kind;
     operationsInfo.push(
-      `  ${operationId}: { method: ${literal(operation.method)}, path: ${literal(operation.path)}, query: ${JSON.stringify(query)}, command: ${!!operation.command}, stream: ${stream} },`,
+      `  ${operationId}: { method: ${literal(operation.method)}, path: ${literal(operation.path)}, query: ${JSON.stringify(query)}, command: ${!!operation.command}, answer: ${literal(answer)} },`,
     );
     const input = inputType(operation);
-    const output = stream
-      ? 'Response'
-      : printType(plain((operation.response as { schema: unknown }).schema));
+    const output =
+      operation.response.kind === 'json' ? printType(plain(operation.response.schema)) : 'Response';
     const inputName = `${operationId[0]!.toUpperCase()}${operationId.slice(1)}Input`;
     operationTypes.push(`export type ${inputName} = ${input.type};`, '');
     const frames =
@@ -305,11 +311,11 @@ export function buildSdk(): string {
   }
   parts.push(
     'export interface OperationInfo {',
-    "  method: 'GET' | 'POST';",
+    "  method: 'GET' | 'POST' | 'PUT';",
     '  path: string;',
     '  query: readonly string[];',
     '  command: boolean;',
-    '  stream: boolean;',
+    "  answer: 'json' | 'sse' | 'bytes';",
     '}',
     '',
     'export const OPERATIONS = {',

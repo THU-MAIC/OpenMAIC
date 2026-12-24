@@ -36,6 +36,18 @@ export function resolveCourseAccess(input: {
   return meta.outcome === 'absent' ? 'viewer' : 'unknown';
 }
 
+/**
+ * Owner edits are locked while a background generation run produces the course
+ * (`courseGenerating`) or a live Workbench agent is writing it (`agentBuilding`).
+ * Same fence both paths use, so Workbench generation cannot leave Edit open.
+ */
+export function isCourseWriteLocked(input: {
+  readonly courseGenerating: boolean;
+  readonly agentBuilding: boolean;
+}): boolean {
+  return input.courseGenerating === true || input.agentBuilding === true;
+}
+
 export function isCourseReadOnly(input: {
   readonly access: CourseAccess;
   readonly generating: boolean;
