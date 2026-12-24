@@ -192,6 +192,8 @@ export interface ImageGenerationConfig {
   baseUrl?: string;
   /** Optional model ID override (uses provider default if omitted) */
   model?: string;
+  /** True when the preset marks API keys as optional (e.g. custom OpenAI-compatible image). */
+  apiKeyOptional?: boolean;
   /** False when the registry catalogue does not describe this endpoint's models. */
   trustsModelCatalogue?: false;
   /** Transport for provider requests (see {@link MediaProviderFetch}). */
@@ -380,6 +382,8 @@ export interface VideoGenerationConfig {
   baseUrl?: string;
   /** Optional model ID override (uses provider default if omitted) */
   model?: string;
+  /** True when the preset marks API keys as optional (e.g. custom OpenAI-compatible image). */
+  apiKeyOptional?: boolean;
   /** False when the registry catalogue does not describe this endpoint's models. */
   trustsModelCatalogue?: false;
   /** Transport for provider requests (see {@link MediaProviderFetch}). */

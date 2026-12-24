@@ -580,4 +580,51 @@ describe('generate_image tool', () => {
       expect.any(Error),
     );
   });
+
+  it('allows keyless custom openai-compatible-image connections when apiKeyOptional is true', async () => {
+    const pool = createFakeAssetStore();
+    const generateConfiguredImage = vi.fn().mockResolvedValue({
+      base64: Buffer.from('custom-image-bytes').toString('base64'),
+      width: 1344,
+      height: 768,
+    });
+    const tool = buildGenerateImageTool({
+      sessionId: 'session-owner',
+      ownerId: 'user:test-owner',
+      imageConnection: {
+        providerId: 'openai-image',
+        serviceId: 'my-flux',
+        modelId: 'flux-schnell',
+        baseUrl: 'https://images.example.com/v1',
+        managed: false,
+        userEndpoint: true,
+        apiKeyOptional: true,
+        trustsModelCatalogue: false,
+        origin: 'configuration',
+      },
+      generateConfiguredImage,
+      persistGeneratedImage: (input) => defaultPersistGeneratedImage(input, pool.store),
+    });
+
+    const result = (await tool.execute(
+      'call-keyless',
+      { stageId: 'stage-owner', prompt: 'A solar system diagram', aspectRatio: '16:9' },
+      undefined,
+    )) as { isError?: boolean; details: Record<string, unknown> };
+
+    expect(result.isError).toBeUndefined();
+    expect(generateConfiguredImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: 'openai-image',
+        apiKey: '',
+        apiKeyOptional: true,
+        trustsModelCatalogue: false,
+        baseUrl: 'https://images.example.com/v1',
+        model: 'flux-schnell',
+      }),
+      expect.objectContaining({
+        aspectRatio: '16:9',
+      }),
+    );
+  });
 });

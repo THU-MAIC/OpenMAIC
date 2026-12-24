@@ -215,6 +215,7 @@ function slotImageProvider(ownerId: string | undefined) {
           (resolved.trustsModelCatalogue === false
             ? undefined
             : IMAGE_PROVIDERS[providerId]?.models?.[0]?.id),
+        ...(resolved.apiKeyOptional ? { apiKeyOptional: true } : {}),
         ...(resolved.trustsModelCatalogue === false
           ? { trustsModelCatalogue: false as const }
           : {}),
@@ -250,6 +251,7 @@ function slotImageConfig(
       (connection.trustsModelCatalogue === false
         ? undefined
         : IMAGE_PROVIDERS[providerId]?.models?.[0]?.id),
+    ...(connection.apiKeyOptional ? { apiKeyOptional: true } : {}),
     ...(connection.trustsModelCatalogue === false ? { trustsModelCatalogue: false as const } : {}),
     fetchImpl: connection.managed
       ? managedMediaProviderFetch
@@ -380,7 +382,7 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
         );
       }
       const providerConfig = await resolveProviderConfig(providerId);
-      if (provider.requiresApiKey && !providerConfig.apiKey) {
+      if (provider.requiresApiKey && !providerConfig.apiKeyOptional && !providerConfig.apiKey) {
         log.warn(
           `[${toolCallId}] Image generation unavailable: no API key configured for provider ${providerId}`,
         );
