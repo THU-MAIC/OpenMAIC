@@ -22,10 +22,13 @@ description: 開源版 OpenMAIC 的內建模型與 provider 清單。
 | `xiaomi-intl` | 小米 MiMo Token Plan（海外） | 對話、TTS、ASR |
 | `kimi-coding-plan` | Kimi 程式設計方案 | 對話、網路搜尋、網頁擷取 |
 | `deepseek-token-plan` | DeepSeek | 對話、TTS、ASR、文件解析、網路搜尋、網頁擷取 |
+| `olive` | Olive | 對話、圖像、影片、TTS、ASR、文件解析、網路搜尋 |
 
 在**設定 → Token Plan** 中連接 Kimi Coding Plan，會同時推薦對話、網路搜尋和網頁擷取，共用方案金鑰和 `https://api.kimi.com/coding/v1`。如果網頁擷取僅使用隱含的內建預設值，連接會直接指定 Kimi，不顯示衝突確認，即使選擇保留目前設定也是如此。工作區的明確選擇（包括 `null`）以及部署設定的非內建讀取器或 `null` 仍按現有衝突選項處理。中斷連接會移除方案的指定值，恢復伺服器預設值（未設定讀取器時為內建讀取器），不會恢復先前工作區的明確選擇。鎖定的欄位保持不變，未宣告網頁擷取的方案不會修改該欄位。
 
 在**設定 → Token Plan** 中連接 DeepSeek，會同時推薦對話（預設 `deepseek-flash`）、TTS（`deepseek-tts`）、ASR（`deepseek-asr`）、文件解析（`deepseek-ocr`）、網路搜尋和網頁擷取，共用一把 DeepSeek API 金鑰和 `https://api.deepseek.com/v1`。圖片和影片不在涵蓋範圍內。它與 `deepseek` 範本是同一個按量計費帳號和位址；方案使用獨立的 `deepseek-token-plan` 範本，中斷連接只會移除方案自己的供應商和指定值，不影響另外設定的 `deepseek` 供應商。
+
+Olive 透過登入帳號連接，不用金鑰：在**設定 → Token Plan** 中選擇 Olive，並在它的頁面上同意連接。用 `localhost` 開啟 OpenMAIC 時，瀏覽器會自動返回；用其他位址開啟時，需要在 Olive 頁面輸入一組短碼。七項能力都使用你的 Olive 訂閱點數，設定頁會顯示剩餘點數。它沒有可以寫進 `openmaic.yml` 的 API 金鑰。解除連接時，也會在 Olive 一側撤銷這次連接。
 
 首次設定精靈會將網頁擷取保留為內建讀取器；只有透過 Token Plan 設定頁面連接方案，才會套用方案的擷取建議設定。
 
@@ -226,6 +229,11 @@ These IDs belong to the plan endpoint, independently of the direct provider cata
 
 | Preset | Modality | Model IDs |
 | --- | --- | --- |
+| `olive` | llm | `olive-chat` |
+| `olive` | image | `olive-image` |
+| `olive` | video | `olive-video` |
+| `olive` | tts | `olive-tts` |
+| `olive` | asr | `olive-asr` |
 | `tokendance` | llm | `deepseek-v4.1-flash`, `deepseek-v4-pro`, `glm-5.3`, `kimi-k3`, `qwen3.8-max`, `seed-2.1-pro`, `minimax-m3` |
 | `tokendance` | image | `seedream-5.0-lite`, `seedream-5.0-pro` |
 | `tokendance` | video | `minimax-h3`, `minimax-h3-max` |

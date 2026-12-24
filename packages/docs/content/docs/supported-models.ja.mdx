@@ -22,10 +22,13 @@ description: オープンソース版 OpenMAIC の組み込みモデルと provi
 | `xiaomi-intl` | Xiaomi MiMo Token Plan（海外） | チャット、TTS、ASR |
 | `kimi-coding-plan` | Kimi コーディングプラン | チャット、Web 検索、Webページ取得 |
 | `deepseek-token-plan` | DeepSeek | チャット、TTS、ASR、ドキュメント解析、Web 検索、Webページ取得 |
+| `olive` | Olive | チャット、画像、動画、TTS、ASR、ドキュメント解析、Web 検索 |
 
 **設定 → Token Plan** で Kimi Coding Plan を接続すると、プランのキーと `https://api.kimi.com/coding/v1` を共有するチャット、ウェブ検索、ウェブ取得が推奨されます。ウェブ取得が暗黙の内蔵リーダーの既定値のみを使っている場合、現在の設定を保持する場合も、競合の確認なしで Kimi が直接割り当てられます。ワークスペースの明示的な選択（`null` を含む）と、デプロイ設定の内蔵以外のリーダーまたは `null` には既存の競合時の選択肢が適用されます。切断するとプランの割り当てが削除され、サーバーの既定値（リーダー未設定時は内蔵リーダー）に戻りますが、以前のワークスペースの明示的な選択は復元されません。ロックされたスロットは変更されません。ウェブ取得を宣言しないプランは、このスロットを変更しません。
 
 **設定 → Token Plan** で DeepSeek を接続すると、1 つの DeepSeek API キーと `https://api.deepseek.com/v1` を共有するチャット（既定は `deepseek-flash`）、TTS（`deepseek-tts`）、ASR（`deepseek-asr`）、ドキュメント解析（`deepseek-ocr`）、ウェブ検索、ウェブ取得がまとめて推奨されます。画像と動画は対象外です。`deepseek` プリセットと同じ従量課金のアカウントとエンドポイントですが、プランは専用の `deepseek-token-plan` プリセットを使うため、切断してもプラン自身のプロバイダーと割り当てだけが削除され、別に設定した `deepseek` プロバイダーはそのまま残ります。
+
+Olive はキーではなくログインで接続します。**設定 → Token Plan** で Olive を選び、Olive のページで接続を許可してください。OpenMAIC を `localhost` で開いている場合はブラウザが自動で戻り、それ以外のアドレスでは Olive のページで短いコードを入力します。7 つの機能はすべて Olive サブスクリプションのクレジットを使い、残りは設定ページに表示されます。`openmaic.yml` に書く API キーはありません。接続を解除すると、Olive 側の接続も取り消されます。
 
 初回設定ウィザードではウェブ取得に内蔵リーダーを維持し、Token Plan 設定ページからプランを接続した場合にのみ、その取得の推奨設定が適用されます。
 
@@ -216,6 +219,11 @@ These IDs belong to the plan endpoint, independently of the direct provider cata
 
 | Preset | Modality | Model IDs |
 | --- | --- | --- |
+| `olive` | llm | `olive-chat` |
+| `olive` | image | `olive-image` |
+| `olive` | video | `olive-video` |
+| `olive` | tts | `olive-tts` |
+| `olive` | asr | `olive-asr` |
 | `tokendance` | llm | `deepseek-v4.1-flash`, `deepseek-v4-pro`, `glm-5.3`, `kimi-k3`, `qwen3.8-max`, `seed-2.1-pro`, `minimax-m3` |
 | `tokendance` | image | `seedream-5.0-lite`, `seedream-5.0-pro` |
 | `tokendance` | video | `minimax-h3`, `minimax-h3-max` |
