@@ -63,7 +63,20 @@ export function ImageSettings(props: ServicePanelProps) {
     if (!entry.provider) return;
     const current = entry.provider.models ?? customModels.map((model) => model.id);
     const next = current.filter((id) => id !== modelId);
-    await saveServiceProvider(view, apply, entry, { models: next.length ? next : null }, t);
+    const nextView = await saveServiceProvider(
+      view,
+      apply,
+      entry,
+      { models: next.length ? next : null },
+      t,
+    );
+    if (nextView && use.inUse && use.modelId === modelId && use.slot && !use.slot.locked) {
+      const nextSlot = nextView.slots.find((slot) => slot.slot === 'image') ?? use.slot;
+      const change = next.length
+        ? modelChange(nextSlot, modelRef(entry.id, next[0]))
+        : { kind: 'slots' as const, clear: ['image'] };
+      reportApply(await apply(change, nextView), t);
+    }
   };
 
   // ComfyUI workflow list state
