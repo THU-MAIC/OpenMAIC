@@ -45,19 +45,20 @@ describe('standalone classroom navigation', () => {
     [(id: string) => `/studio/lesson/${id}?from=library`, '/studio/lesson/abc?from=library'],
   ] as const)('keeps native link actions on the classroom route %s', (classroomHref, expected) => {
     const openCourse = vi.fn();
-    const { container, unmount } = mount(
-      createElement(WorkbenchCourseNavigationProvider, {
-        navigation: {
-          activeCourseId: null,
-          courseOptions: [],
-          lookupCourse: () => null,
-          openCourse,
-        },
-        children: createElement(TextBlock, {
-          text: `[Plants](${window.location.origin}/classroom/abc)`,
-          excludeCourseCards: new Set(['abc']),
-        }),
+    const providerProps = {
+      navigation: {
+        activeCourseId: null,
+        courseOptions: [],
+        lookupCourse: () => null,
+        openCourse,
+      },
+      children: createElement(TextBlock, {
+        text: `[Plants](${window.location.origin}/classroom/abc)`,
+        excludeCourseCards: new Set(['abc']),
       }),
+    };
+    const { container, unmount } = mount(
+      createElement(WorkbenchCourseNavigationProvider, providerProps),
       { classroomHref },
     );
     const link = container.querySelector<HTMLAnchorElement>('a[data-variant="inline"]')!;
