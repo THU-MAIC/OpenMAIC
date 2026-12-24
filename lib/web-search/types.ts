@@ -18,7 +18,8 @@ export type WebSearchProviderId =
   | 'kimi'
   | 'minimax'
   | 'doubao'
-  | 'searxng';
+  | 'searxng'
+  | 'olive';
 
 /**
  * Baidu sub-source toggles

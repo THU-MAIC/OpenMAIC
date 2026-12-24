@@ -20,6 +20,7 @@ import { searchWithFirecrawl } from './firecrawl';
 import { searchWithJina } from './jina';
 import { searchWithKimi } from './kimi';
 import { searchWithMiniMax } from './minimax';
+import { searchWithOlive } from './olive';
 import { searchWithSearxng } from './searxng';
 import { searchWithTavily } from './tavily';
 import type { WebSearchProviderId } from './types';
@@ -82,6 +83,7 @@ export const WEB_SEARCH_REGISTRY: Readonly<Record<WebSearchProviderId, WebSearch
   jina: standardAdapter(searchWithJina),
   kimi: standardAdapter(searchWithKimi),
   minimax: standardAdapter(searchWithMiniMax),
+  olive: standardAdapter(searchWithOlive),
   searxng: ({ query, maxResults, baseUrl, signal }) =>
     searchWithSearxng({
       query,

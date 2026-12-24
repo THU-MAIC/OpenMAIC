@@ -28,6 +28,7 @@
  * - https://mimo.mi.com/static/docs/api/chat/openai-api.md
  */
 
+import { OLIVE_API_BASE_URL } from '@/lib/config/olive';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAzure } from '@ai-sdk/azure';
 import { createAnthropic } from '@ai-sdk/anthropic';
@@ -1527,6 +1528,25 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     ],
   },
 
+  olive: {
+    id: 'olive',
+    name: 'Olive',
+    type: 'openai',
+    defaultBaseUrl: OLIVE_API_BASE_URL,
+    requiresApiKey: true,
+    replaysReasoning: true,
+    icon: '/logos/olive.svg',
+    models: [
+      {
+        id: 'olive-chat',
+        name: 'Olive Chat',
+        contextWindow: 1048576,
+        outputWindow: 393216,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+    ],
+  },
+
   tokendance: {
     id: 'tokendance',
     name: 'TokenDance',
@@ -2571,7 +2591,7 @@ export function getModel(config: ModelConfig): ModelWithInfo {
                 stripReasoningContentInRequestBody(body);
               } else {
                 restoreReasoningContentInRequestBody(body);
-                if (deepseekAdapter) {
+                if (deepseekAdapter || PROVIDERS[providerId]?.replaysReasoning) {
                   for (const message of body.messages ?? []) {
                     if (message?.role === 'assistant' && message.reasoning_content === undefined) {
                       message.reasoning_content = '';

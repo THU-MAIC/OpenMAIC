@@ -93,6 +93,7 @@ export type BuiltInTTSProviderId =
   | 'minimax-tts'
   | 'xiaomi-tts'
   | 'deepseek-tts'
+  | 'olive-tts'
   | 'google-tts'
   | 'lemonade-tts'
   | 'browser-native-tts';

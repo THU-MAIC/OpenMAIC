@@ -2,6 +2,7 @@
  * Web Search Provider Constants
  */
 
+import { OLIVE_API_BASE_URL } from '@/lib/config/olive';
 import { FIRECRAWL_DEFAULT_BASE_URL, FIRECRAWL_OFFICIAL_BASE_URLS } from './firecrawl-endpoint';
 import { JINA_OFFICIAL_BASE_URLS, JINA_SEARCH_DEFAULT_BASE_URL } from './jina-endpoint';
 import type { WebSearchProviderId, WebSearchProviderConfig } from './types';
@@ -140,6 +141,14 @@ export const WEB_SEARCH_PROVIDERS: Record<WebSearchProviderId, WebSearchProvider
     defaultBaseUrl: 'https://api.deepseek.com/v1',
     endpointPath: '/tools/search',
     icon: '/logos/deepseek.svg',
+  },
+  olive: {
+    id: 'olive',
+    name: 'Olive',
+    requiresApiKey: true,
+    defaultBaseUrl: OLIVE_API_BASE_URL,
+    endpointPath: '/tools/search',
+    icon: '/logos/olive.svg',
   },
 };
 

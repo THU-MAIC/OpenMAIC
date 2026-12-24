@@ -3,6 +3,7 @@
  * Separated from pdf-providers.ts to avoid importing sharp in client components
  */
 
+import { OLIVE_API_BASE_URL } from '@/lib/config/olive';
 import type { PDFProviderId, PDFProviderConfig } from './types';
 
 export const MINERU_CLOUD_DEFAULT_BASE = 'https://mineru.net/api/v4';
@@ -78,6 +79,15 @@ export const PDF_PROVIDERS: Record<PDFProviderId, PDFProviderConfig> = {
     features: ['text', 'images', 'tables', 'formulas', 'layout-analysis', 'ocr'],
     displayEndpoint: `${DEEPSEEK_OCR_DEFAULT_BASE}/tools/ocr`,
     legacyEnv: { prefix: 'PDF_DEEPSEEK_OCR', baseUrlOptional: true },
+  },
+
+  'olive-document': {
+    id: 'olive-document',
+    name: 'Olive',
+    requiresApiKey: true,
+    baseUrl: OLIVE_API_BASE_URL,
+    icon: '/logos/olive.svg',
+    features: ['text', 'images', 'tables', 'formulas', 'layout-analysis', 'ocr'],
   },
 };
 

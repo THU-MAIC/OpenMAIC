@@ -492,6 +492,13 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   [getModelMetadataKey('lemonade', 'gpt-oss-20b')]: lemonadeToggleBudget,
   [getModelMetadataKey('lemonade', 'GPT-OSS-20B-GGUF')]: lemonadeToggleBudget,
 
+  // Thinks by default; `none` turns it off.
+  [getModelMetadataKey('olive', 'olive-chat')]: {
+    ...effortCapability('openai', ['none', 'low', 'medium', 'high'], 'high'),
+    defaultMode: 'enabled',
+    defaultEnabled: true,
+  },
+
   // TokenDance 网关（OpenAI 兼容，/gateway/v1）：套餐目录统一透传网关的
   // reasoning_effort 字段（low/medium/high）——包括网关自有的 cogevol 系列
   // 和跨厂商模型（各家原生思考传输不经网关透传，统一走网关字段；与火山

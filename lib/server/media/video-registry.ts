@@ -41,6 +41,10 @@ import {
   testHappyHorseConnectivity,
 } from '@/lib/media/adapters/happyhorse-adapter';
 import {
+  generateWithOliveVideo,
+  testOliveVideoConnectivity,
+} from '@/lib/media/adapters/olive-video-adapter';
+import {
   generateWithOpenRouterVideo,
   testOpenRouterVideoConnectivity,
 } from '@/lib/media/adapters/openrouter-video-adapter';
@@ -90,6 +94,10 @@ export const VIDEO_REGISTRY: Record<VideoProviderId, VideoRegistryEntry> = {
   happyhorse: {
     catalog: VIDEO_PROVIDERS.happyhorse,
     adapter: { generate: generateWithHappyHorse, testConnectivity: testHappyHorseConnectivity },
+  },
+  'olive-video': {
+    catalog: VIDEO_PROVIDERS['olive-video'],
+    adapter: { generate: generateWithOliveVideo, testConnectivity: testOliveVideoConnectivity },
   },
   'openrouter-video': {
     catalog: VIDEO_PROVIDERS['openrouter-video'],

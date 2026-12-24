@@ -39,9 +39,9 @@ function createPdfBackedDocumentExtractor(id: PDFProviderId): DocumentExtractorP
         onWaiting: input.config.onWaiting,
       };
       let parsed;
-      if (id === 'alidocmind' || id === 'deepseek-ocr') {
-        // AliDocMind and DeepSeek OCR handle every type they accept (PDF,
-        // Office documents, images) through one flow.
+      if (id === 'alidocmind' || id === 'deepseek-ocr' || id === 'olive-document') {
+        // These handle every type they accept (PDF, Office documents, images)
+        // through one flow.
         parsed = await parsePDF(config, input.buffer, {
           fileName: input.fileName,
           mimeType: input.mimeType,

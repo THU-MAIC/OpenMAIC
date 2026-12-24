@@ -271,7 +271,8 @@ export type VideoProviderId =
   | 'minimax-video'
   | 'grok-video'
   | 'openrouter-video'
-  | 'happyhorse';
+  | 'happyhorse'
+  | 'olive-video';
 // Add new video providers below (uncomment and modify):
 // | 'runway'
 // | 'pika'
