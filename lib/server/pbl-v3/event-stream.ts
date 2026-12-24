@@ -60,7 +60,9 @@ type Projection =
 export function studySnapshot(view: LearningView) {
   const { environment, roleRun, repairAction } = view;
   let control;
-  if (!view.busy && !view.evaluation && view.state.status !== 'completed') {
+  // Preparation retires a stale execution only after confirmed workspace loss.
+  const canRecover = !view.evaluation || environment?.state === 'destroyed';
+  if (!view.busy && canRecover && view.state.status !== 'completed') {
     if (!environment?.ready) {
       if (!environment?.releasing) control = 'prepare';
     } else if (view.needsOpening || view.canReconnectOpening) control = 'begin';

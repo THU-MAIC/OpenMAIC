@@ -40,6 +40,7 @@ import { writeSessionGrant } from '@/lib/server/sandbox/store';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import { hashRequest } from '@/lib/persistence/runtime-commands';
 import { studyTransaction, type StudyAdmission } from './commands';
+import { authorizeStudyWorker } from './study-access';
 import { SandboxService } from '@/lib/server/sandbox/service';
 import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
 import { MAX_ASSESSMENT_SCRIPT_BYTES, MAX_COMMAND_BYTES } from '@/lib/sandbox/types';
@@ -892,14 +893,41 @@ export async function commandStudy(
       if (receipt.result !== null) return receipt.result;
       if (receipt.stage_key !== stageKey(row))
         throw sandboxConflict('This unfinished request belongs to an earlier learning stage.');
-      // Remote operation retries below reuse the original environment / command ID.
-    } else {
-      if (row.revision !== command.revision && !alreadyStarted && !collecting && !replacement)
-        throw sandboxConflict('Progress changed. Refresh before submitting.', 'PROGRESS_CHANGED');
     }
+    // Older versions also left empty rows for refused actions. Only operations
+    // that reserved a workspace change or an execution can resume across revisions.
+    const resuming =
+      receipt &&
+      (command.type === 'prepare' ||
+        command.type === 'save' ||
+        ((command.type === 'compile' || command.type === 'evaluate') &&
+          row.evaluation?.id === command.id));
+    if (
+      !resuming &&
+      row.revision !== command.revision &&
+      !alreadyStarted &&
+      !collecting &&
+      !replacement
+    )
+      throw sandboxConflict('Progress changed. Refresh before submitting.', 'PROGRESS_CHANGED');
     if (row.state.status === 'completed' && !['prepare', 'checkpoint'].includes(command.type))
       throw sandboxConflict('This project is completed.');
-    if (alreadyStarted) return { alreadyStarted: true };
+    // Under the study lock, write the legacy receipt in the transaction that
+    // changes the study. Only reserve it early when committing intent before I/O.
+    const originalStage = stageKey(row);
+    const recordCommand = async (db: PoolClient, value?: unknown) => {
+      await db.query(
+        `INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,$4,$5)
+         ON CONFLICT(study_id,id) DO UPDATE SET result=EXCLUDED.result`,
+        [id, command.id, hash, value === undefined ? null : JSON.stringify(value), originalStage],
+      );
+    };
+    if (alreadyStarted)
+      return apply(async (db) => {
+        const result = { alreadyStarted: true };
+        await recordCommand(db, result);
+        return result;
+      });
     if (command.resumeOpening && !paused)
       throw sandboxConflict('There is no paused opening to resume.');
     const activity = await teachingActivity(store, row);
@@ -935,12 +963,33 @@ export async function commandStudy(
     let artifactEvidence: Record<string, unknown> | undefined;
     // Only an explicit next command authorizes the following opening. A read,
     // a quiz result, the initial start and a paused opening never queue it.
-    const enterNext =
+    let enterNext =
       admission &&
       command.type === 'next' &&
-      row.environment_id &&
+      !!row.environment_id &&
       !isFinalProjectRecap(definition, row.state.position, stage) &&
       isAgentRuntimeConfigured();
+    // A frozen recap can advance without a live workspace. All other steps
+    // check readiness below before they can advance.
+    if (enterNext && compact && stage.kind === 'mentor_say') {
+      const environmentId = requireEnvironment(row);
+      // A failed health probe cannot authorize an opening or block the
+      // archived transition. Preparation will reconcile before allocating.
+      const env = environmentReleaseCommitted(row, environmentId)
+        ? null
+        : await SandboxService.forOwner(principal)
+            .then((service) => service.reconcile(environmentId, false))
+            .catch(() => null);
+      enterNext = env?.state === 'running' && env.workspaceReady;
+    }
+    if (
+      row.project_author &&
+      row.project_author !== row.owner_id &&
+      (enterNext ||
+        ['begin', 'chat', 'retry', 'repair', 'compile', 'evaluate'].includes(command.type))
+    ) {
+      await authorizeStudyWorker(store.pool, row.owner_id, row.stage_id);
+    }
     if (enterNext) await assertWorkspaceModelsAuthorized(principal.ownerId, ['agent']);
     const persist = async (db: PoolClient) => {
       if (enterNext && transition.state.status !== 'completed') {
@@ -955,11 +1004,7 @@ export async function commandStudy(
         }
       }
       row = await store.commit(db, row, transition);
-      await db.query('UPDATE pbl_v3_commands SET result=$3 WHERE study_id=$1 AND id=$2', [
-        id,
-        command.id,
-        JSON.stringify(result),
-      ]);
+      await recordCommand(db, result);
     };
     if (
       compact &&
@@ -972,11 +1017,6 @@ export async function commandStudy(
       const final = isFinalProjectRecap(definition, row.state.position, stage);
       return apply(async (db) => {
         await assertTeachingIdle(db, store, row);
-        if (!receipt)
-          await db.query(
-            'INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,NULL,$4)',
-            [id, command.id, hash, stageKey(row)],
-          );
         if (quiz) {
           if (quiz.passed) {
             const language = await responseLanguage(db, id);
@@ -1133,11 +1173,7 @@ export async function commandStudy(
           command.uiLocale,
         );
         result = { sessionId };
-        await db.query(
-          'INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,$4,$5)',
-          [id, command.id, hash, JSON.stringify(result), stageKey(row)],
-        );
-        await store.commit(db, row, transition);
+        await persist(db);
         return result;
       });
     }
@@ -1155,10 +1191,6 @@ export async function commandStudy(
       await assertWorkspaceModelsAuthorized(principal.ownerId, ['agent']);
       return apply(async (db) => {
         await fenceOwnerWrite(db, row.owner_id);
-        await db.query(
-          'INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,NULL,$4) ON CONFLICT DO NOTHING',
-          [id, command.id, hash, stageKey(row)],
-        );
         if (replacement) {
           // Admission, lease retirement, the new input and its receipt are atomic.
           // A late click must never interrupt a newer input, role or retry.
@@ -1307,12 +1339,6 @@ export async function commandStudy(
         return result;
       });
     }
-    // Persist remote intent before crossing the network. An uncertain operation remains recoverable.
-    if (!receipt)
-      await store.pool.query(
-        'INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,NULL,$4)',
-        [id, command.id, hash, stageKey(row)],
-      );
     if (command.type === 'prepare') {
       const previousId = row.environment_id;
       if (
@@ -1330,14 +1356,17 @@ export async function commandStudy(
             'The environment is not confirmed missing. Refresh or retry preparation.',
           );
         // Store allocation identity before network I/O. Reloads and lost acknowledgements reuse it.
+        const reserveAllocation = () =>
+          store.transaction(async (db) => {
+            await recordCommand(db);
+            return store.commit(db, row, { state: row.state, events: [] });
+          });
         if (!row.environment_recovery || row.environment_recovery.requestId === previousId) {
           row.environment_recovery = {
             ...row.environment_recovery,
             requestId: previousId ? randomUUID() : row.id,
           };
-          row = await store.transaction((db) =>
-            store.commit(db, row, { state: row.state, events: [] }),
-          );
+          row = await reserveAllocation();
         }
         let env = await service.create(
           row.environment_recovery!.requestId,
@@ -1350,9 +1379,7 @@ export async function commandStudy(
           // loop indefinitely if replacements themselves keep expiring.
           const requestId = randomUUID();
           row.environment_recovery = { ...row.environment_recovery, requestId };
-          row = await store.transaction((db) =>
-            store.commit(db, row, { state: row.state, events: [] }),
-          );
+          row = await reserveAllocation();
           if (replacements >= 1)
             throw sandboxConflict(
               'The replacement expired before preparation completed. Retry preparation.',
@@ -1438,9 +1465,10 @@ export async function commandStudy(
         command.text,
         command.expectedHash,
         async () => {
-          row = await store.transaction((db) =>
-            store.commit(db, row, invalidateWorkspace(row, command.path)),
-          );
+          row = await store.transaction(async (db) => {
+            await recordCommand(db);
+            return store.commit(db, row, invalidateWorkspace(row, command.path));
+          });
         },
       );
       if (changed)
@@ -1473,7 +1501,7 @@ export async function commandStudy(
       transition = transitions.recordQuiz(definition, row.state, gradeStudyQuiz(row, command));
     } else if (command.type === 'compile') {
       check('edit');
-      result = await startBuild(store, row, service, command.id, undefined, admission);
+      result = await startBuild(store, row, service, command.id, recordCommand, admission);
       transition = { state: row.state, events: [] };
     } else if (command.type === 'evaluate') {
       check('evaluate');
@@ -1556,6 +1584,7 @@ export async function commandStudy(
           'PBL_COMMAND_SIZE',
         );
       row = await apply(async (db) => {
+        await recordCommand(db);
         if (compact) await assertTeachingIdle(db, store, row);
         return store.commit(db, row, testedWorkspace);
       });

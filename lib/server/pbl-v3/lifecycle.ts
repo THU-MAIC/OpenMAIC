@@ -42,9 +42,13 @@ async function activeStudyTurns(store: LearningStore, id: string, ownerId: strin
   );
 }
 
-async function maintenanceStudy(store: LearningStore, id: string, ownerId: string) {
+async function maintenanceStudy(
+  store: LearningStore,
+  id: string,
+  ownerId: string,
+): Promise<{ row: Study; access: 'readable' | 'unlisted' | 'deleted' }> {
   try {
-    return { row: await store.get(id, ownerId), withdrawn: false };
+    return { row: await store.get(id, ownerId), access: 'readable' };
   } catch (error) {
     if (
       !(
@@ -55,14 +59,15 @@ async function maintenanceStudy(store: LearningStore, id: string, ownerId: strin
       throw error;
     // A deleted course or revoked share still has a workspace to release.
     // Load only its own cleanup state, never the withdrawn package.
-    const { rows } = await store.pool.query<Study>(
-      `SELECT s.* FROM pbl_v3_studies s JOIN stage_meta m ON m.stage_id=s.stage_id
+    const { rows } = await store.pool.query<Study & { deleted: boolean }>(
+      `SELECT s.*,m.deleted_at IS NOT NULL AS deleted
+       FROM pbl_v3_studies s JOIN stage_meta m ON m.stage_id=s.stage_id
        WHERE s.id=$1 AND s.owner_id=$2 AND NOT s.is_reset AND
          (m.deleted_at IS NOT NULL OR (m.owner_id<>s.owner_id AND $3))`,
       [id, ownerId, error.code === 'PBL_NOT_FOUND'],
     );
     if (!rows[0]) throw error;
-    return { row: rows[0], withdrawn: true };
+    return { row: rows[0], access: rows[0].deleted ? 'deleted' : 'unlisted' };
   }
 }
 
@@ -301,7 +306,8 @@ export async function maintainStudy(
   }
   const maintain = async () => {
     const loaded = await maintenanceStudy(store, id, ownerId);
-    const { withdrawn } = loaded;
+    // Withdrawn from the worker's view does not imply the course was deleted.
+    const withdrawn = loaded.access !== 'readable';
     let { row } = loaded;
     const environmentId =
       pendingEnvironmentId ?? row.environment_id ?? row.environment_recovery?.requestId;
@@ -353,7 +359,7 @@ export async function maintainStudy(
           operation = 'renew';
           if (!archiveGraceExpired(row, await store.now()))
             await renewForMaintenance(store, service, id, environmentId);
-          // A withdrawn course still protects its current writers until the inactivity
+          // A course the worker cannot read still protects its writers until the inactivity
           // deadline. Renew their provider lease before skipping package-dependent work.
           if (
             withdrawn &&
@@ -498,9 +504,8 @@ export async function maintainStudy(
               }
             }
             operation = 'release';
-            if (withdrawn) {
-              // Keep the last checkpoint and teaching state. All writer cleanup above
-              // still applies, but a withdrawn course cannot supply a final archive.
+            if (loaded.access === 'deleted') {
+              // Keep the last checkpoint of a deleted course.
               if (idle && (await store.claimIdleRelease(row))) await service.destroy(environmentId);
               return;
             }
@@ -537,12 +542,21 @@ export async function maintainStudy(
             }
             let stage: CheckpointStage = 'archive';
             try {
-              await saveStudyCheckpoint(service, row);
+              if (loaded.access === 'unlisted') {
+                // A share missing from the worker's library may still be visible
+                // on the next signed-in request. Archive only the learner's own
+                // workspace. Do not open the author's package or certify progress.
+                const previous = await service.checkpoint(environmentId);
+                await service.saveWorkspace(environmentId, previous?.revision ?? 0);
+                row.workspace_dirty_at = null;
+              } else {
+                await saveStudyCheckpoint(service, row);
+              }
               stage = 'recovery';
               // Persist recovery position BEFORE deletion. A lost delete acknowledgement is retried by identity.
               await store.saveEnvironmentRecovery(row);
             } catch (error) {
-              const latest = await store.get(id, ownerId);
+              const { row: latest } = await maintenanceStudy(store, id, ownerId);
               if (
                 latest.last_used_at.getTime() !== row.last_used_at.getTime() ||
                 (row.idle_turn_cleanup && !latest.idle_turn_cleanup)

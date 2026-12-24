@@ -51,7 +51,7 @@ export async function workbenchView(
   id: string,
   options: { passive?: boolean } = {},
 ): Promise<LearningWorkbench> {
-  const store = await LearningStore.open(),
+  const store = await LearningStore.open(principal),
     row = await store.get(id, principal.ownerId),
     service = await SandboxService.forOwner(principal);
   assertEnvironmentReady(
@@ -155,7 +155,7 @@ export async function workbenchCommand(
     typeof command.environmentId !== 'string'
   )
     throw sandboxInvalid('A request ID, environment and revision are required.');
-  const store = await LearningStore.open();
+  const store = await LearningStore.open(principal);
   let row = await store.get(id, principal.ownerId);
   const service = await SandboxService.forOwner(principal);
   if (row.environment_id !== command.environmentId)

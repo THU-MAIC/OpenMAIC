@@ -5,6 +5,7 @@ import type { Queryable } from '@openmaic/storage/document/pg';
 
 import { SandboxError } from '@/lib/sandbox/errors';
 import { authorizeCourseRead } from '@/lib/server/courses/access';
+import { principalFromStoredOwner } from '@/lib/server/identity/stored-owner';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
 import { LearningStore } from './store';
@@ -31,6 +32,20 @@ export async function authorizeProjectCourse(
   } catch (error) {
     if (error instanceof DocumentNotFoundError) throw unavailable();
     throw error;
+  }
+}
+
+/** A worker must be able to recheck a share without borrowing request credentials. */
+export async function authorizeStudyWorker(db: Queryable, ownerId: string, stageId: string) {
+  try {
+    await authorizeCourseRead(db, principalFromStoredOwner(ownerId), stageId);
+  } catch (error) {
+    if (!(error instanceof DocumentNotFoundError)) throw error;
+    throw new SandboxError(
+      'PBL_BACKGROUND_ACCESS_REQUIRED',
+      403,
+      'This course must be available to the learner for background study.',
+    );
   }
 }
 
