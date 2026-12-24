@@ -407,9 +407,9 @@ const PG_NOTIFY_PAYLOAD_MAX_BYTES = 8000;
  * PostgreSQL delivers this only at commit and folds identical channel+payload
  * NOTIFY calls within one transaction, naturally coalescing event bursts.
  *
- * Volatile signals (no event row, no owner counter slot) reuse this same
- * channel with the same payload route — same lossy semantics. There is
- * intentionally no separate API for them until a real consumer exists.
+ * Volatile signals (no event row) reuse this same channel with the same
+ * payload route — same lossy semantics. There is intentionally no separate API
+ * for them until a real consumer exists.
  */
 export async function notifyDurableAgentEvent(
   db: NotifyDb,

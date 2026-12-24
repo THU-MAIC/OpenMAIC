@@ -25,7 +25,7 @@
  * |   100 | `document-folders`| `document_folders`, `document_stages.folder_id`, the folders' `resource_revisions` |
  * |   200 | `courses`         | `stage_meta` (and the retired `document_stages.owner_id`) |
  * |   300 | `owner-materials` | `material_folders`, `owner_material` (folder conflicts as course folders') |
- * |   400 | `agent-sessions`  | `agent_sessions`, the owner session-event projection   |
+ * |   400 | `agent-sessions`  | `agent_sessions`                                       |
  * |   500 | `user-skills`     | `agent_user_skill`                                     |
  * |   600 | `runtime`         | `runtime_sessions` (records follow their session)      |
  * |   700 | `assets`          | `asset_entries.principal`                              |
@@ -43,15 +43,13 @@
  * `document_stages` row), then document rows, then asset entries last, where
  * the collector and the document write lock them too. Folders run before
  * courses because they read ownership before it moves (a course's folder is
- * resolved against the owner that filed it). The package's session merge
- * locks sessions before the projection counters, as an event append does. A
- * host participant that locks core rows should take an order after the core
- * tables it reads; one that touches only its own tables can take any order
- * (1000 and up is left free for hosts). This is what the tests show: no
- * deadlock between a claim and the fenced writers, including a claim parked
- * mid-way; the collector is not fenced, and a pass racing a claim over the
- * same entries can still make PostgreSQL abort one side (answered as a
- * retryable `OWNER_BUSY`).
+ * resolved against the owner that filed it). A host participant that locks
+ * core rows should take an order after the core tables it reads; one that
+ * touches only its own tables can take any order (1000 and up is left free for
+ * hosts). This is what the tests show: no deadlock between a claim and the
+ * fenced writers, including a claim parked mid-way; the collector is not
+ * fenced, and a pass racing a claim over the same entries can still make
+ * PostgreSQL abort one side (answered as a retryable `OWNER_BUSY`).
  *
  * ## Rules
  *

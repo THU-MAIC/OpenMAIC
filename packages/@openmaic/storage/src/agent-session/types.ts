@@ -1,11 +1,10 @@
 /**
  * Durable contracts for background agent sessions.
  *
- * The four interfaces deliberately separate lifecycle coordination, the
- * per-session event stream, the append-only entry tree, and the sparse
- * per-owner projection. Hosts commonly use one backend for all four, but the
- * split prevents a control-plane reader from accidentally gaining lease-bound
- * write authority and lets projection damage be repaired independently.
+ * The three interfaces deliberately separate lifecycle coordination, the
+ * per-session event stream, and the append-only entry tree. Hosts commonly use
+ * one backend for all three, but the split prevents a control-plane reader from
+ * accidentally gaining lease-bound write authority.
  */
 
 export const AGENT_SESSION_STATUSES = [
@@ -464,8 +463,8 @@ export interface AgentSessionStore {
     options?: PostAgentUserMessageOptions,
   ): Promise<PostAgentUserMessageResult>;
   /**
-   * Re-key package-owned session data and owner projection history. Hosts
-   * remain responsible for merging product tables outside this package.
+   * Re-key package-owned session data. Hosts remain responsible for merging
+   * product tables outside this package.
    */
   mergeOwner(fromOwnerId: string, toOwnerId: string): Promise<number>;
 }
@@ -594,69 +593,6 @@ export interface AgentSessionEntryTree {
   ): Promise<AgentSessionEntryTreeHandle>;
 }
 
-export const OWNER_SESSION_EVENT_TYPES = [
-  'session_created',
-  'session_status',
-  'session_deleted',
-  'session_cancel_requested',
-  'session_title',
-] as const;
-
-export type OwnerSessionEventType = (typeof OWNER_SESSION_EVENT_TYPES)[number];
-
-interface OwnerSessionEventBase {
-  sessionId: string;
-  ts: number;
-}
-
-export type NewOwnerSessionEvent =
-  | (OwnerSessionEventBase & {
-      type: 'session_created' | 'session_status';
-      status: AgentSessionStatus;
-      attempt: number;
-      /**
-       * Whether the session awaits an answer in the recorded status (see
-       * {@link AgentSessionMeta.awaitingAnswer}). The projection derives it
-       * itself when the event is appended; a caller-supplied value is ignored.
-       */
-      awaitingAnswer?: true;
-    })
-  | (OwnerSessionEventBase & { type: 'session_deleted' | 'session_cancel_requested' })
-  | (OwnerSessionEventBase & { type: 'session_title'; title: string | null });
-
-export type PersistedOwnerSessionEvent = NewOwnerSessionEvent & {
-  /** Decimal bigint text avoids rounding a replay cursor in JavaScript. */
-  id: string;
-  ownerId: string;
-};
-
-export interface OwnerSessionEventProjection {
-  /**
-   * Append inside the caller's business transaction through a SAVEPOINT.
-   * Any projection error is logged and returns null: derived navigation data
-   * must never veto the authoritative lifecycle write. A client repairs a
-   * missing summary through periodic full-list reconciliation, so hosts must
-   * retain that reconciliation path whenever they enable this projection.
-   */
-  append(event: NewOwnerSessionEvent, transaction: AgentSessionTransaction): Promise<bigint | null>;
-  readAfter(
-    ownerId: string,
-    afterId: bigint,
-    limit?: number,
-  ): Promise<PersistedOwnerSessionEvent[]>;
-  /** Reads the durable counter, not max(id), because event rows may be pruned. */
-  readMaxId(ownerId: string): Promise<bigint>;
-  /**
-   * Returns a replacement identity when the host's resolver retires this owner.
-   * Unlike the reference's direct `owner_merges` table read, this package has
-   * no retirement table — the host resolver is the source of truth, so it is
-   * invoked inside a short transaction because the hook contract assumes
-   * transactional execution (its advisory locks are transaction-scoped). A host
-   * whose resolver is a plain read-only lookup sees a single-statement read.
-   */
-  readRetirement(ownerId: string): Promise<string | null>;
-}
-
 /** The minimal transaction surface exposed to hooks without a driver dependency. */
 export interface AgentSessionTransaction {
   query<TRow extends Record<string, unknown> = Record<string, unknown>>(
@@ -675,8 +611,8 @@ export interface AgentSessionHooks {
   /**
    * Which sessions record their summary changes as `session_updated` events in
    * their own log, with the newest one's seq in `summary_seq`. None when
-   * omitted. Unlike the owner projection, the append is part of the business
-   * write: if it fails, the write fails.
+   * omitted. The append is part of the business write: if it fails, the write
+   * fails.
    */
   recordsSessionSummary?: (sessionId: string) => boolean;
   resolveFinalOwner?: (transaction: AgentSessionTransaction, ownerId: string) => Promise<string>;
@@ -728,20 +664,8 @@ export interface AgentSessionHooks {
     },
   ) => Promise<void> | void;
   /**
-   * Runs after an owner projection row is staged, before COMMIT, inside the
-   * projection's SAVEPOINT: PG emits a queued NOTIFY only when the outer
-   * business transaction commits, and a failed projection rolls the
-   * notification back with it. A throwing hook fails the projection (logged,
-   * non-fatal — the business write still commits) exactly like the
-   * reference's in-savepoint notify.
-   */
-  onOwnerEventAppended?: (
-    transaction: AgentSessionTransaction,
-    event: PersistedOwnerSessionEvent,
-  ) => Promise<void> | void;
-  /**
-   * Runs inside the cancel transaction after the session row update and its
-   * owner projection, before COMMIT. The reference sends the same
+   * Runs inside the cancel transaction after the session row update, before
+   * COMMIT. The reference sends the same
    * `{kind:'session'}` wakeup from `requestCancel` so a running session's
    * runner (and its per-session SSE reader) aborts the instant the cancel
    * becomes durable instead of waiting for the fallback poll.

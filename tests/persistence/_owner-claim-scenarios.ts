@@ -270,8 +270,6 @@ export async function rowsUnder(pool: ClaimScenarioPool, owner: string) {
     materials: await count('owner_material WHERE owner_id = $1'),
     materialFolders: await count('material_folders WHERE owner_id = $1'),
     sessions: await count('agent_sessions WHERE owner_id = $1'),
-    sessionEvents: await count('agent_owner_session_events WHERE owner_id = $1'),
-    sessionEventCounters: await count('agent_owner_session_event_counters WHERE owner_id = $1'),
     skills: await count('agent_user_skill WHERE owner_id = $1'),
     runtime: await count('runtime_sessions WHERE learner_key = $1'),
     assets: await count('asset_entries WHERE principal = $1', assetPrincipalForOwner(owner).key),
@@ -307,8 +305,6 @@ const NOTHING = {
   materials: 0,
   materialFolders: 0,
   sessions: 0,
-  sessionEvents: 0,
-  sessionEventCounters: 0,
   skills: 0,
   runtime: 0,
   assets: 0,
@@ -364,7 +360,6 @@ export async function fullClaimScenario(h: ClaimHarness): Promise<void> {
     folders: 2,
     materials: 1,
     sessions: 1,
-    sessionEventCounters: 1,
     skills: 2,
     customAgents: 2,
     legacyDocumentOwners: 2,
@@ -429,7 +424,6 @@ export async function fullClaimScenario(h: ClaimHarness): Promise<void> {
   expect((await h.sessions.listSessionsByOwner(ACCOUNT)).map((s) => s.id)).toEqual([
     seeded.sessionId,
   ]);
-  expect(await h.sessions.readMaxId(ACCOUNT)).toBeGreaterThan(BigInt(0));
   const skills = await h.skills.list(ACCOUNT);
   // The claimed my-notes yields its handle to the account's, and skips
   // my-notes-2, which the claimed library already holds.
@@ -601,8 +595,8 @@ export async function forwardingScenario(h: ClaimHarness): Promise<void> {
     withTransaction: h.provider.withTransaction,
     resolveFinalOwner: forwardOwnerWrite,
   });
-  await expect(forwardedSessions.readRetirement(ANON)).resolves.toBe(ACCOUNT);
-  await expect(forwardedSessions.readRetirement(ACCOUNT)).resolves.toBeNull();
+  const session = await forwardedSessions.createSession({ ownerId: ANON, prompt: 'Later' });
+  expect(session.ownerId).toBe(ACCOUNT);
   await expect(canonicalizeStoredOwner(ANON)).resolves.toBe(ACCOUNT);
 
   const { getBackgroundDocumentStore } =

@@ -13,7 +13,7 @@ import {
   AgentSessionLeaseLostError,
   AGENT_SESSION_LIFECYCLE,
 } from '../src/agent-session/types.js';
-import type { AgentSessionAutomaticTitleStore, AgentSessionTitleStore } from '../src/index.js';
+import type { AgentSessionTitleStore } from '../src/index.js';
 import { runAgentSessionConcurrencyContract } from './agent-session-concurrency-contract.js';
 import { runAgentSessionAutomaticTitleContract } from './agent-session-automatic-title-contract.js';
 import { makeAgentSessionInput, runAgentSessionStoreContract } from './agent-session-contract.js';
@@ -144,7 +144,7 @@ describe('PgAgentSessionStore with PGlite', () => {
     }
   });
 
-  test('sanitizes descriptive TEXT in manual titles and their owner projection', async () => {
+  test('sanitizes descriptive TEXT in manual titles', async () => {
     await store.createSession(makeAgentSessionInput({ titleState: 'pending' }));
     await store.claimAutomaticSessionTitle('session-1', 'owner-a');
     for (const [title, expected] of textCases) {
@@ -152,33 +152,20 @@ describe('PgAgentSessionStore with PGlite', () => {
         expected,
       );
       expect((await store.getSession('session-1'))?.title).toBe(expected);
-      expect((await store.readAfter('owner-a', BigInt(0))).at(-1)).toMatchObject({
-        type: 'session_title',
-        title: expected,
-      });
     }
     expect(await store.setManualSessionTitle('session-1', 'owner-a', '\u0000')).not.toHaveProperty(
       'title',
     );
-    expect((await store.readAfter('owner-a', BigInt(0))).at(-1)).toMatchObject({
-      type: 'session_title',
-      title: null,
-    });
     expect(await store.setAutomaticSessionTitle('session-1', 'owner-a', 'Late title')).toBeNull();
   });
 
-  test('sanitizes descriptive TEXT in automatic titles and their owner projection', async () => {
+  test('sanitizes descriptive TEXT in automatic titles', async () => {
     for (const [index, [title, expected]] of textCases.entries()) {
       const id = `text-session-${index}`;
       await store.createSession(makeAgentSessionInput({ id, titleState: 'pending' }));
       expect(await store.claimAutomaticSessionTitle(id, 'owner-a')).not.toBeNull();
       expect((await store.setAutomaticSessionTitle(id, 'owner-a', title))?.title).toBe(expected);
       expect((await store.getSession(id))?.title).toBe(expected);
-      expect((await store.readAfter('owner-a', BigInt(0))).at(-1)).toMatchObject({
-        type: 'session_title',
-        sessionId: id,
-        title: expected,
-      });
     }
   });
 
@@ -208,9 +195,7 @@ describe('PgAgentSessionStore with PGlite', () => {
   test('keeps the automatic title reservation when descriptive TEXT sanitizes to blank', async () => {
     await store.createSession(makeAgentSessionInput({ titleState: 'pending' }));
     await store.claimAutomaticSessionTitle('session-1', 'owner-a');
-    const before = await store.readMaxId('owner-a');
     expect(await store.setAutomaticSessionTitle('session-1', 'owner-a', ' \u0000\n')).toBeNull();
-    expect(await store.readMaxId('owner-a')).toBe(before);
     expect(
       (await store.setAutomaticSessionTitle('session-1', 'owner-a', 'Valid title'))?.title,
     ).toBe('Valid title');
@@ -348,49 +333,6 @@ describe('PgAgentSessionStore with PGlite', () => {
     );
     expect(await store.getSession('session-1')).not.toHaveProperty('title');
     expect((await store.listSessionsByOwner('owner-a'))[0]).not.toHaveProperty('title');
-  });
-
-  test('projects manual title changes, including clear, through owner replay', async () => {
-    await store.createSession(makeAgentSessionInput());
-    const titles: AgentSessionTitleStore = store;
-
-    await titles.setManualSessionTitle('session-1', 'owner-a', 'Focused question');
-    await titles.setManualSessionTitle('session-1', 'owner-a', null);
-
-    await expect(store.readAfter('owner-a', BigInt(1))).resolves.toMatchObject([
-      { type: 'session_title', sessionId: 'session-1', title: 'Focused question' },
-      { type: 'session_title', sessionId: 'session-1', title: null },
-    ]);
-    const stored = await db.query<{ data: unknown }>(
-      `SELECT data FROM agent_owner_session_events
-       WHERE owner_id = 'owner-a' AND type = 'session_title' ORDER BY id`,
-    );
-    expect(stored.rows).toEqual([
-      { data: { title: 'Focused question' } },
-      { data: { title: null } },
-    ]);
-  });
-
-  test('keeps a manual title when its owner projection fails', async () => {
-    const logged: unknown[] = [];
-    const titles = new PgAgentSessionStore(db, {
-      ...optionsFor(db),
-      logger: { error: (...args) => logged.push(args) },
-    });
-    await titles.createSession(makeAgentSessionInput());
-    await db.query(
-      `ALTER TABLE agent_owner_session_events
-       ADD CONSTRAINT reject_title_projection CHECK (type <> 'session_title')`,
-    );
-
-    await expect(
-      titles.setManualSessionTitle('session-1', 'owner-a', 'Still committed'),
-    ).resolves.toMatchObject({ title: 'Still committed' });
-    await expect(titles.getSession('session-1')).resolves.toMatchObject({
-      title: 'Still committed',
-    });
-    expect(await titles.readMaxId('owner-a')).toBe(BigInt(1));
-    expect(logged).toHaveLength(1);
   });
 
   test('does not set a title for another owner session', async () => {
@@ -594,73 +536,6 @@ describe('PgAgentSessionStore with PGlite', () => {
     ).resolves.toMatchObject({ rows: [{ convalidated: true }] });
   });
 
-  test('projects nullable manual and automatic titles through JSON data and replay', async () => {
-    const ownerEvents: Array<{ type: string; title?: string | null }> = [];
-    const hooked = new PgAgentSessionStore(db, {
-      ...optionsFor(db),
-      onOwnerEventAppended: async (_tx, event) => {
-        ownerEvents.push({
-          type: event.type,
-          ...('title' in event ? { title: event.title } : {}),
-        });
-      },
-    });
-    const automatic: AgentSessionAutomaticTitleStore = hooked;
-    const manual: AgentSessionTitleStore = hooked;
-    await hooked.createSession(makeAgentSessionInput({ titleState: 'pending' }));
-    await automatic.claimAutomaticSessionTitle('session-1', 'owner-a');
-    await automatic.setAutomaticSessionTitle('session-1', 'owner-a', 'Generated title');
-    await manual.setManualSessionTitle('session-1', 'owner-a', null);
-
-    expect(ownerEvents).toEqual([
-      { type: 'session_created' },
-      { type: 'session_title', title: 'Generated title' },
-      { type: 'session_title', title: null },
-    ]);
-    await expect(hooked.readAfter('owner-a', BigInt(1))).resolves.toMatchObject([
-      { type: 'session_title', sessionId: 'session-1', title: 'Generated title' },
-      { type: 'session_title', sessionId: 'session-1', title: null },
-    ]);
-    const stored = await db.query<{ data: unknown }>(
-      `SELECT data FROM agent_owner_session_events
-       WHERE owner_id = 'owner-a' AND type = 'session_title' ORDER BY id`,
-    );
-    expect(stored.rows).toEqual([
-      { data: { title: 'Generated title' } },
-      { data: { title: null } },
-    ]);
-  });
-
-  test('keeps manual and automatic title writes when their projections fail', async () => {
-    const logged: unknown[] = [];
-    const titles = new PgAgentSessionStore(db, {
-      ...optionsFor(db),
-      logger: { error: (...args) => logged.push(args) },
-    });
-    await titles.createSession(makeAgentSessionInput({ titleState: 'pending' }));
-    await titles.createSession(
-      makeAgentSessionInput({ id: 'session-2', stageId: 'stage-2', titleState: 'pending' }),
-    );
-    await db.query(
-      `ALTER TABLE agent_owner_session_events
-       ADD CONSTRAINT reject_title_projection CHECK (type <> 'session_title')`,
-    );
-
-    await titles.claimAutomaticSessionTitle('session-1', 'owner-a');
-    await expect(
-      titles.setAutomaticSessionTitle('session-1', 'owner-a', 'Generated title'),
-    ).resolves.toMatchObject({ title: 'Generated title' });
-    await expect(
-      titles.setManualSessionTitle('session-2', 'owner-a', 'Manual title'),
-    ).resolves.toMatchObject({ title: 'Manual title' });
-    await expect(titles.listSessionsByOwner('owner-a')).resolves.toMatchObject([
-      { id: 'session-1', title: 'Generated title' },
-      { id: 'session-2', title: 'Manual title' },
-    ]);
-    expect(await titles.readMaxId('owner-a')).toBe(BigInt(2));
-    expect(logged).toHaveLength(2);
-  });
-
   test('requires a correctly pinned transaction hook', () => {
     expect(() => new PgAgentSessionStore(db, {} as PgAgentSessionStoreOptions)).toThrow(
       /withTransaction.*fresh.*connection.*transaction/i,
@@ -709,25 +584,6 @@ describe('PgAgentSessionStore with PGlite', () => {
     expect(observed).toEqual(['resolve:0', 'created:owner-a-final']);
   });
 
-  test('swallows a projection failure without rolling back the business mutation', async () => {
-    const logged: unknown[] = [];
-    const brokenProjection = new PgAgentSessionStore(db, {
-      ...optionsFor(db),
-      logger: { error: (...args) => logged.push(args) },
-    });
-    await db.query(
-      `ALTER TABLE agent_owner_session_events
-       ADD CONSTRAINT reject_projection CHECK (type <> 'session_created')`,
-    );
-
-    await expect(brokenProjection.createSession(makeAgentSessionInput())).resolves.toMatchObject({
-      id: 'session-1',
-    });
-    expect(await brokenProjection.getSession('session-1')).not.toBeNull();
-    expect(await brokenProjection.readMaxId('owner-a')).toBe(BigInt(0));
-    expect(logged).toHaveLength(1);
-  });
-
   test('lets a throwing onUserMessagePosted veto the message and its requeue', async () => {
     const hooked = new PgAgentSessionStore(db, {
       ...optionsFor(db),
@@ -744,7 +600,6 @@ describe('PgAgentSessionStore with PGlite', () => {
     );
     expect(await hooked.listUserMessages('session-1')).toEqual([]);
     expect(await hooked.getSession('session-1')).toMatchObject({ status: 'succeeded' });
-    expect(await hooked.readMaxId('owner-a')).toBe(BigInt(1));
   });
 
   test('treats a resolver-collapsed merge target as a no-op self-merge', async () => {
@@ -755,32 +610,13 @@ describe('PgAgentSessionStore with PGlite', () => {
     await hooked.createSession(makeAgentSessionInput());
     await hooked.createSession(makeAgentSessionInput({ id: 'session-2', stageId: 'stage-2' }));
     // toOwnerId resolves back onto fromOwnerId: the merge must be a no-op
-    // instead of re-keying sessions to themselves and renumbering the owner's
-    // own projection above its high-water mark.
+    // instead of re-keying sessions to themselves.
     expect(await hooked.mergeOwner('owner-a', 'owner-b')).toBe(0);
     expect((await hooked.listSessionsByOwner('owner-a')).map((session) => session.id)).toEqual([
       'session-1',
       'session-2',
     ]);
     expect(await hooked.listSessionsByOwner('owner-b')).toEqual([]);
-    expect(await hooked.readMaxId('owner-a')).toBe(BigInt(2));
-    expect((await hooked.readAfter('owner-a', BigInt(0))).map((event) => event.id)).toEqual([
-      '1',
-      '2',
-    ]);
-  });
-
-  test('reads retirement through the host resolver inside a transaction', async () => {
-    const hooked = new PgAgentSessionStore(db, {
-      ...optionsFor(db),
-      resolveFinalOwner: async (_tx, ownerId) =>
-        ownerId === 'retired-owner' ? 'current-owner' : ownerId,
-    });
-    await hooked.createSession(
-      makeAgentSessionInput({ id: 'session-1', ownerId: 'current-owner' }),
-    );
-    expect(await hooked.readRetirement('current-owner')).toBeNull();
-    expect(await hooked.readRetirement('retired-owner')).toBe('current-owner');
   });
 
   test('preserves an empty-string leaf target instead of collapsing it to null', async () => {
@@ -1068,42 +904,16 @@ describe('PgAgentSessionStore with PGlite', () => {
     expect(await hooked.lastEventSeq('session-1')).toBe(0);
   });
 
-  test('onOwnerEventAppended and onCancelRequested fire on their transactions', async () => {
-    const ownerEvents: string[] = [];
+  test('onCancelRequested fires on the cancel transaction', async () => {
     const cancels: string[] = [];
     const hooked = new PgAgentSessionStore(db, {
       ...optionsFor(db),
-      onOwnerEventAppended: async (_tx, event) => {
-        ownerEvents.push(`${event.type}:${event.ownerId}:${event.sessionId}:${event.id}`);
-      },
       onCancelRequested: async (_tx, sessionId) => {
         cancels.push(sessionId);
       },
     });
     await hooked.createSession(makeAgentSessionInput());
-    expect(ownerEvents).toEqual(['session_created:owner-a:session-1:1']);
-
     await hooked.requestCancel('session-1');
     expect(cancels).toEqual(['session-1']);
-    expect(ownerEvents).toEqual([
-      'session_created:owner-a:session-1:1',
-      'session_cancel_requested:owner-a:session-1:2',
-    ]);
-  });
-
-  test('onOwnerEventAppended rolls back with a failed projection, keeping the business write', async () => {
-    const hooked = new PgAgentSessionStore(db, {
-      ...optionsFor(db),
-      onOwnerEventAppended: async () => {
-        throw new Error('owner notify failed');
-      },
-    });
-    // The projection failure is logged and non-fatal: the session creation
-    // commits, the owner projection (and its queued NOTIFY) rolls back.
-    await expect(hooked.createSession(makeAgentSessionInput())).resolves.toMatchObject({
-      id: 'session-1',
-    });
-    expect(await hooked.getSession('session-1')).not.toBeNull();
-    expect(await hooked.readMaxId('owner-a')).toBe(BigInt(0));
   });
 });

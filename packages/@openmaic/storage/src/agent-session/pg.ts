@@ -41,11 +41,8 @@ import {
   type CreateAgentSessionInput,
   type FinishAgentSessionPatch,
   type NewAgentSessionEvent,
-  type NewOwnerSessionEvent,
-  type OwnerSessionEventProjection,
   type PersistedAgentSessionEvent,
   type RunnerWorkerHeartbeat,
-  type PersistedOwnerSessionEvent,
   type PostAgentUserMessageInput,
   type PostAgentUserMessageOptions,
   type PostAgentUserMessageResult,
@@ -57,7 +54,9 @@ export interface AgentSessionTableNames {
   sessions: string;
   events: string;
   entries: string;
+  /** Still installed with the rows it has; the store no longer reads or writes it. */
   ownerEventCounters: string;
+  /** Still installed with the rows it has; the store no longer reads or writes it. */
   ownerEvents: string;
   urls: string;
   workers: string;
@@ -80,10 +79,6 @@ const OWNER_EVENT_TYPE_CONSTRAINT_V2_SENTINEL = '__OPENMAIC_OWNER_EVENT_TYPE_KNO
 const TITLE_STATE_CONSTRAINT = 'agent_sessions_title_state_known';
 const TITLE_STATE_CONSTRAINT_SENTINEL = '__OPENMAIC_SESSION_TITLE_STATE_KNOWN__';
 
-export interface AgentSessionLogger {
-  error(message: string, context: Record<string, unknown>, error: unknown): void;
-}
-
 export interface PgAgentSessionStoreOptions extends AgentSessionHooks {
   /**
    * Checks out a fresh connection, begins a transaction, pins every callback
@@ -91,7 +86,6 @@ export interface PgAgentSessionStoreOptions extends AgentSessionHooks {
    */
   withTransaction: WithTransaction;
   tableNames?: Partial<AgentSessionTableNames>;
-  logger?: AgentSessionLogger;
   /** Test seams; production callers normally use the defaults. */
   createId?: () => string;
   now?: () => number;
@@ -651,8 +645,6 @@ function questionAnswerOf(value: unknown): AgentSessionQuestionAnswer | undefine
   };
 }
 
-let savepointSerial = 0;
-
 export class PgAgentSessionStore
   implements
     AgentSessionStore,
@@ -661,20 +653,17 @@ export class PgAgentSessionStore
     AgentSessionAutomaticTitleStore,
     AgentSessionEventLog,
     AgentSessionEntryTree,
-    OwnerSessionEventProjection,
     AgentSessionUrlStore
 {
   private readonly queryable: Queryable;
   private readonly transactionHook: WithTransaction;
   private readonly tables: AgentSessionTableNames;
-  private readonly logger: AgentSessionLogger;
   private readonly createId: () => string;
   private readonly clock: () => number;
   private readonly resolveOwnerHook: NonNullable<AgentSessionHooks['resolveFinalOwner']>;
   private readonly createdHook?: AgentSessionHooks['onSessionCreated'];
   private readonly messageHook?: AgentSessionHooks['onUserMessagePosted'];
   private readonly sessionEventHook?: AgentSessionHooks['onSessionEventAppended'];
-  private readonly ownerEventHook?: AgentSessionHooks['onOwnerEventAppended'];
   private readonly cancelHook?: AgentSessionHooks['onCancelRequested'];
   private readonly recordsSummary: NonNullable<AgentSessionHooks['recordsSessionSummary']>;
 
@@ -688,18 +677,12 @@ export class PgAgentSessionStore
     this.queryable = queryable;
     this.transactionHook = options.withTransaction;
     this.tables = resolveTableNames(options.tableNames);
-    this.logger =
-      options.logger ??
-      ({
-        error: (message, context, error) => console.error(message, context, error),
-      } satisfies AgentSessionLogger);
     this.createId = options.createId ?? randomUUID;
     this.clock = options.now ?? Date.now;
     this.resolveOwnerHook = options.resolveFinalOwner ?? (async (_tx, ownerId) => ownerId);
     this.createdHook = options.onSessionCreated;
     this.messageHook = options.onUserMessagePosted;
     this.sessionEventHook = options.onSessionEventAppended;
-    this.ownerEventHook = options.onOwnerEventAppended;
     this.cancelHook = options.onCancelRequested;
     this.recordsSummary = options.recordsSessionSummary ?? (() => false);
   }
@@ -756,16 +739,6 @@ export class PgAgentSessionStore
       );
       const meta = sessionMeta(result.rows[0]!);
       await this.createdHook?.(tx, meta);
-      await this.appendProjection(
-        {
-          type: 'session_created',
-          sessionId: id,
-          ts: this.clock(),
-          status: meta.status,
-          attempt: 0,
-        },
-        tx,
-      );
       await this.recordSummary(tx, id);
       return meta;
     });
@@ -801,10 +774,6 @@ export class PgAgentSessionStore
       const row = result.rows[0];
       if (!row) return null;
       const meta = sessionMeta(row);
-      await this.appendProjection(
-        { type: 'session_title', sessionId, title: meta.title ?? null, ts: meta.updatedAt },
-        tx,
-      );
       await this.recordSummary(tx, sessionId);
       return meta;
     });
@@ -877,10 +846,6 @@ export class PgAgentSessionStore
       const row = result.rows[0];
       if (!row) return null;
       const meta = sessionMeta(row);
-      await this.appendProjection(
-        { type: 'session_title', sessionId, title: meta.title ?? null, ts: meta.updatedAt },
-        tx,
-      );
       await this.recordSummary(tx, sessionId);
       return meta;
     });
@@ -895,7 +860,6 @@ export class PgAgentSessionStore
         [sessionId, ownerId],
       );
       if (!result.rows[0]) return false;
-      await this.appendProjection({ type: 'session_deleted', sessionId, ts: this.clock() }, tx);
       await this.recordSummary(tx, sessionId);
       return true;
     });
@@ -994,16 +958,6 @@ export class PgAgentSessionStore
         );
         const row = updated.rows[0];
         if (!row) return null;
-        await this.appendProjection(
-          {
-            type: 'session_status',
-            sessionId: candidate.id,
-            ts: now,
-            status: 'running',
-            attempt: Number(row.attempt),
-          },
-          tx,
-        );
         await this.recordSummary(tx, candidate.id);
         const seq = await tx.query<{ max: number | string | null }>(
           `SELECT max(seq) AS max FROM ${this.table('events')} WHERE session_id = $1`,
@@ -1086,9 +1040,9 @@ export class PgAgentSessionStore
    * Terminal bookkeeping for a cancel-requested session the claim scan just
    * encountered, mirroring what the runner's own cancel path does: the row
    * settles as `cancelled` with the attempt reset and the cancel request
-   * cleared, the owner projection records the terminal status, and the event
-   * log receives a `session_end` frame so the stream shows the terminal
-   * transition even though no lease holder ever ran this attempt.
+   * cleared, and the event log receives a `session_end` frame so the stream
+   * shows the terminal transition even though no lease holder ever ran this
+   * attempt.
    */
   private async settleCancelledAtClaim(
     tx: Queryable,
@@ -1107,10 +1061,6 @@ export class PgAgentSessionStore
     );
     const row = result.rows[0];
     if (!row) return;
-    await this.appendProjection(
-      { type: 'session_status', sessionId, ts: now, status: 'cancelled', attempt: 0 },
-      tx,
-    );
     await this.insertEvent(tx, sessionId, {
       ts: now,
       attempt,
@@ -1200,16 +1150,6 @@ export class PgAgentSessionStore
       );
       const row = result.rows[0];
       if (!row) return false;
-      await this.appendProjection(
-        {
-          type: 'session_status',
-          sessionId,
-          ts: this.clock(),
-          status: patch.status,
-          attempt: Number(row.attempt),
-        },
-        tx,
-      );
       await this.recordSummary(tx, sessionId);
       return true;
     });
@@ -1553,10 +1493,6 @@ export class PgAgentSessionStore
            WHERE id = $1 AND deleted_at IS NULL`,
           [sessionId],
         );
-        await this.appendProjection(
-          { type: 'session_status', sessionId, ts: this.clock(), status: 'queued', attempt: 0 },
-          tx,
-        );
       } else if (!live) {
         requeued = await this.requeueIn(tx, sessionId, true);
       }
@@ -1720,16 +1656,6 @@ export class PgAgentSessionStore
     );
     const row = result.rows[0];
     if (!row) return false;
-    await this.appendProjection(
-      {
-        type: 'session_status',
-        sessionId,
-        ts: this.clock(),
-        status: 'queued',
-        attempt: Number(row.attempt),
-      },
-      tx,
-    );
     return true;
   }
 
@@ -1760,7 +1686,6 @@ export class PgAgentSessionStore
         [sessionId, ts, options?.settle === true],
       );
       if (result.rows[0]) {
-        await this.appendProjection({ type: 'session_cancel_requested', sessionId, ts }, tx);
         // The session-route wakeup reaches the running session's runner (and
         // its per-session SSE reader) at COMMIT, so an abort lands within
         // milliseconds instead of on the fallback poll (reference semantics).
@@ -1918,175 +1843,6 @@ export class PgAgentSessionStore
     });
   }
 
-  async append(
-    event: NewOwnerSessionEvent,
-    transaction: AgentSessionTransaction,
-  ): Promise<bigint | null> {
-    return this.appendProjection(event, transaction);
-  }
-
-  private async appendProjection(
-    event: NewOwnerSessionEvent,
-    transaction: AgentSessionTransaction,
-  ): Promise<bigint | null> {
-    const savepoint = `agent_session_projection_${(savepointSerial += 1)}`;
-    try {
-      await transaction.query(`SAVEPOINT ${savepoint}`);
-      const locked = await transaction.query<{
-        owner_id: string;
-        open_question_seq: number | null;
-      }>(
-        `SELECT owner_id, open_question_seq FROM ${this.table('sessions')}
-         WHERE id = $1 FOR UPDATE`,
-        [event.sessionId],
-      );
-      const session = locked.rows[0];
-      if (!session) throw new Error(`cannot project missing session ${event.sessionId}`);
-      await transaction.query(
-        `INSERT INTO ${this.table('ownerEventCounters')} (owner_id, n) VALUES ($1, 0)
-         ON CONFLICT (owner_id) DO NOTHING`,
-        [session.owner_id],
-      );
-      const allocated = await transaction.query<{ n: bigint | string }>(
-        `UPDATE ${this.table('ownerEventCounters')} SET n = n + 1
-         WHERE owner_id = $1 RETURNING n`,
-        [session.owner_id],
-      );
-      const counter = allocated.rows[0];
-      if (!counter) throw new Error(`cannot allocate owner event id for ${session.owner_id}`);
-      const status = 'status' in event ? event.status : null;
-      const attempt = 'attempt' in event ? event.attempt : null;
-      // A status summary carries the store's own awaiting-answer verdict for
-      // the status it records, read under the row lock in the same
-      // transaction. Whatever the caller passed is ignored: the fact belongs
-      // to the event log, not to the writer of the status.
-      const projected: NewOwnerSessionEvent =
-        event.type === 'session_created' || event.type === 'session_status'
-          ? {
-              type: event.type,
-              sessionId: event.sessionId,
-              ts: event.ts,
-              status: event.status,
-              attempt: event.attempt,
-              ...(awaitsAnswer(event.status, session.open_question_seq)
-                ? { awaitingAnswer: true }
-                : {}),
-            }
-          : event;
-      const data =
-        projected.type === 'session_title'
-          ? { title: projected.title }
-          : 'awaitingAnswer' in projected && projected.awaitingAnswer
-            ? { awaitingAnswer: true }
-            : {};
-      await transaction.query(
-        `INSERT INTO ${this.table('ownerEvents')}
-          (owner_id, id, ts, session_id, type, status, attempt, data)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
-        [
-          session.owner_id,
-          String(counter.n),
-          event.ts,
-          event.sessionId,
-          event.type,
-          status,
-          attempt,
-          encodeJson(data, 'owner event data'),
-        ],
-      );
-      // Stays inside the projection SAVEPOINT (reference semantics): a queued
-      // NOTIFY is emitted only when the outer mutation commits, and a failed
-      // projection rolls it back with the owner row.
-      await this.ownerEventHook?.(transaction, {
-        ...projected,
-        id: String(counter.n),
-        ownerId: session.owner_id,
-      });
-      await transaction.query(`RELEASE SAVEPOINT ${savepoint}`);
-      return BigInt(counter.n);
-    } catch (error) {
-      try {
-        await transaction.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-        await transaction.query(`RELEASE SAVEPOINT ${savepoint}`);
-      } catch {
-        // The outer transaction may already be unusable; preserve the projection error for logging.
-      }
-      this.logger.error(
-        'owner session projection failed; committing business mutation for full-list reconciliation',
-        { type: event.type, sessionId: event.sessionId },
-        error,
-      );
-      return null;
-    }
-  }
-
-  async readAfter(
-    ownerId: string,
-    afterId: bigint,
-    limit = 500,
-  ): Promise<PersistedOwnerSessionEvent[]> {
-    const result = await this.queryable.query<{
-      owner_id: string;
-      id: bigint | string;
-      ts: number | string;
-      session_id: string;
-      type: PersistedOwnerSessionEvent['type'];
-      status: AgentSessionMeta['status'] | null;
-      attempt: number | null;
-      data: unknown;
-    }>(
-      `SELECT owner_id, id, ts, session_id, type, status, attempt, data
-       FROM ${this.table('ownerEvents')}
-       WHERE owner_id = $1 AND id > $2 ORDER BY id LIMIT $3`,
-      [ownerId, afterId.toString(), limit],
-    );
-    return result.rows.map((row) => {
-      const base = {
-        id: String(row.id),
-        ownerId: row.owner_id,
-        sessionId: row.session_id,
-        ts: Number(row.ts),
-      };
-      if (row.type === 'session_created' || row.type === 'session_status') {
-        return {
-          ...base,
-          type: row.type,
-          status: row.status!,
-          attempt: Number(row.attempt ?? 0),
-          ...(decodedObject(row.data).awaitingAnswer === true ? { awaitingAnswer: true } : {}),
-        };
-      }
-      if (row.type === 'session_title') {
-        return {
-          ...base,
-          type: row.type,
-          title: decodedObject(row.data).title as string | null,
-        };
-      }
-      return { ...base, type: row.type } as PersistedOwnerSessionEvent;
-    });
-  }
-
-  async readMaxId(ownerId: string): Promise<bigint> {
-    const result = await this.queryable.query<{ n: bigint | string }>(
-      `SELECT n FROM ${this.table('ownerEventCounters')} WHERE owner_id = $1`,
-      [ownerId],
-    );
-    return BigInt(result.rows[0]?.n ?? 0);
-  }
-
-  async readRetirement(ownerId: string): Promise<string | null> {
-    // The host resolver runs inside a transaction because the hook contract
-    // assumes transactional execution (its advisory locks are transaction-
-    // scoped); running it on the shared queryable would release those locks
-    // before the resolver's read. The read itself takes no row locks beyond
-    // what the resolver chooses to take.
-    return this.transaction(async (tx) => {
-      const finalOwner = await this.resolveOwnerHook(tx, ownerId);
-      return finalOwner === ownerId ? null : finalOwner;
-    });
-  }
-
   async mergeOwner(fromOwnerId: string, toOwnerId: string): Promise<number> {
     if (fromOwnerId === toOwnerId) return 0;
     return this.transaction(async (tx) => {
@@ -2094,8 +1850,7 @@ export class PgAgentSessionStore
       // The literal guard above only catches the same-string case. A resolver
       // that collapses the target back onto the source (a merge chain that
       // already collapsed) must also be a no-op: proceeding would re-key
-      // sessions to themselves and renumber the owner's own projection above
-      // its high-water mark.
+      // sessions to themselves.
       if (fromOwnerId === finalTarget) return 0;
       const locked = await tx.query<{ id: string; owner_id: string }>(
         `SELECT id, owner_id FROM ${this.table('sessions')}
@@ -2110,68 +1865,6 @@ export class PgAgentSessionStore
           `UPDATE ${this.table('sessions')} SET owner_id = $2, updated_at = now()
            WHERE owner_id = $1`,
           [fromOwnerId, finalTarget],
-        );
-      }
-      const savepoint = `agent_session_merge_projection_${(savepointSerial += 1)}`;
-      try {
-        await tx.query(`SAVEPOINT ${savepoint}`);
-        const owners = [fromOwnerId, finalTarget].sort();
-        for (const ownerId of owners) {
-          await tx.query(
-            `INSERT INTO ${this.table('ownerEventCounters')} (owner_id, n) VALUES ($1, 0)
-             ON CONFLICT (owner_id) DO NOTHING`,
-            [ownerId],
-          );
-          await tx.query(
-            `SELECT n FROM ${this.table('ownerEventCounters')} WHERE owner_id = $1 FOR UPDATE`,
-            [ownerId],
-          );
-        }
-        await tx.query(
-          `WITH bounds AS (
-             SELECT greatest(
-               coalesce((SELECT max(n) FROM ${this.table('ownerEventCounters')}
-                         WHERE owner_id IN ($1, $2)), 0),
-               coalesce((SELECT max(id) FROM ${this.table('ownerEvents')}
-                         WHERE owner_id IN ($1, $2)), 0)
-             ) AS high
-           ), source_events AS MATERIALIZED (
-             SELECT e.*, row_number() OVER (ORDER BY e.id, e.ts, e.session_id) AS ordinal
-             FROM ${this.table('ownerEvents')} e WHERE e.owner_id = $1
-           )
-           INSERT INTO ${this.table('ownerEvents')}
-             (owner_id, id, ts, session_id, type, status, attempt, data)
-           SELECT $2, bounds.high + source_events.ordinal, source_events.ts,
-                  source_events.session_id, source_events.type, source_events.status,
-                  source_events.attempt, source_events.data
-           FROM source_events CROSS JOIN bounds`,
-          [fromOwnerId, finalTarget],
-        );
-        await tx.query(`DELETE FROM ${this.table('ownerEvents')} WHERE owner_id = $1`, [
-          fromOwnerId,
-        ]);
-        await tx.query(
-          `UPDATE ${this.table('ownerEventCounters')}
-           SET n = greatest(n, coalesce((SELECT max(id) FROM ${this.table('ownerEvents')}
-                                        WHERE owner_id = $1), 0))
-           WHERE owner_id = $1`,
-          [finalTarget],
-        );
-        await tx.query(`DELETE FROM ${this.table('ownerEventCounters')} WHERE owner_id = $1`, [
-          fromOwnerId,
-        ]);
-        await tx.query(`RELEASE SAVEPOINT ${savepoint}`);
-      } catch (error) {
-        try {
-          await tx.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
-          await tx.query(`RELEASE SAVEPOINT ${savepoint}`);
-        } catch {
-          // Preserve the package-owned business merge when only its projection is damaged.
-        }
-        this.logger.error(
-          'owner session projection merge failed; committing session ownership changes',
-          { fromOwnerId, toOwnerId: finalTarget },
-          error,
         );
       }
       return sourceIds.size;
