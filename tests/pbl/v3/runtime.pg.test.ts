@@ -2868,6 +2868,96 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect((await view()).reportAvailable).toBe(true);
     });
 
+    it('rechecks missing application evidence on the same code without repeating the suite', async () => {
+      const report = join(mocked.root, randomUUID());
+      const runs = join(mocked.root, randomUUID());
+      const app = {
+        title: 'Exercise',
+        description: 'Run a comparison.',
+        argv: ['python3', 'greeting.py'],
+        port: 8000,
+        healthPath: '/',
+      };
+      const fixture = {
+        ...project,
+        assessmentWorkspace: 'snapshot' as const,
+        evaluations: {
+          greeting: {
+            cases: [
+              {
+                id: 'implementation',
+                argv: [
+                  'python3',
+                  '-c',
+                  "import sys; open(sys.argv[1],'a').write('x'); print('ok')",
+                  runs,
+                ],
+                stdout: 'ok\n',
+              },
+              {
+                id: 'greeting-evidence',
+                argv: [
+                  'python3',
+                  '-c',
+                  "import sys,os; print('PASS greeting-evidence' if os.path.isfile(sys.argv[1]) else 'NOT_READY')",
+                  report,
+                ],
+                stdout: 'PASS greeting-evidence\n',
+              },
+            ],
+          },
+        },
+      };
+      const selection = vi.spyOn(catalog, 'installedProject').mockReturnValue(fixture);
+      onTestFinished(() => selection.mockRestore());
+      const study = await freshStudy(fourStageStudyProject(fixture));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const view = () => learningView(principal, study.id);
+      await enterStep(study.id, [textResponse('Choose a format.')]);
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: (await view()).decisions[0]!.options[0]!.id,
+        rationale: 'Use the template.',
+      });
+      await study.send('next');
+      await enterStep(study.id, [
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('Saved the plan.'),
+      ]);
+      await study.send('next', { expectedHash: digest(GREETING_PLAN) });
+      await enterStep(study.id, [
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('Saved the implementation.'),
+      ]);
+      await study.send('evaluate');
+      await study.send('collect');
+      const old = await collectedFor(study.id);
+      expect(old.tests?.status).toBe('failed');
+      // Existing failures predate any retry metadata. A matching case alone
+      // cannot unlock a project without an application.
+      expect((await view()).actions).not.toContain('evaluate');
+      selection.mockReturnValue({ ...fixture, application: app });
+      expect((await view()).actions).toContain('evaluate');
+      await study.send('evaluate');
+      await expect(study.send('collect')).resolves.toMatchObject({ evidenceRequired: true });
+      expect(await readFile(runs, 'utf8')).toBe('x');
+      expect(await collectedFor(study.id)).toEqual(old);
+      expect((await view()).actions).not.toContain('next');
+      await writeFile(report, 'complete');
+      await study.send('evaluate');
+      await study.send('collect');
+      expect(await readFile(runs, 'utf8')).toBe('xx');
+      expect((await collectedFor(study.id)).tests).toMatchObject({
+        status: 'passed',
+        codeArtifactId: old.code!.id,
+        revision: { id: old.tests!.revision.id },
+      });
+      expect((await view()).actions).toContain('next');
+      await expect(study.send('evaluate')).rejects.toMatchObject({
+        reason: 'PBL_TEST_ALREADY_RECORDED',
+      });
+    });
+
     it('submits a decision without leaving, accepts the edited plan, repairs and retests in place, then finishes on the quiz', async () => {
       const study = await freshStudy(fourStageStudyProject(project));
       onTestFinished(() => releasePreparationFixtures([study.id]));

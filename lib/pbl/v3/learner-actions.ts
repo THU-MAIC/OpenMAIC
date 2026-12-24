@@ -10,6 +10,7 @@ export function learnerActions(input: {
   evaluation: unknown;
   buildAvailable: boolean;
   decisionStageStarted?: boolean;
+  applicationEvidenceCase?: string;
 }): string[] {
   const { definition, state, stage } = input;
   const actions: string[] = [...allowedStudentActions(definition, state, input)];

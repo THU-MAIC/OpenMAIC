@@ -3189,6 +3189,7 @@
         "not_run": "构建未通过，该项尚未运行"
       },
       "hints": {
+        "evidenceRequired": "请先在作品中完成当前版本的评测，再运行测试。",
         "changed": "可以重新测试这次保存的代码。",
         "versionUnavailable": "工作区就绪后才能核对本次代码版本。",
         "repairInterrupted": "编码助手的这次修复中断了。你可以重试修复，也可以自行修改代码。",

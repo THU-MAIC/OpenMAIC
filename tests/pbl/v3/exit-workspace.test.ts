@@ -1582,6 +1582,26 @@ it.each(['passed', 'failed'] as const)(
   },
 );
 
+it('offers a same-source evidence retry without inviting a code edit or advancing', async () => {
+  const view = fourStageStudy(2, { actions: ['chat', 'evaluate'], testedVersion: 'current' });
+  view.state.collected.first.tests = {
+    id: 'failed',
+    status: 'failed',
+    publicDiagnostics: {
+      caseResults: [{ id: 'first-evidence', label: 'Report', passed: false, reason: 'output' }],
+    },
+  } as NonNullable<LearningView['state']['collected'][string]['tests']>;
+  await mount(view);
+  const drawer = await openTaskDrawer();
+  expect(drawer.textContent).toContain('pblV3.testResult.hints.evidenceRequired');
+  expect(drawer.textContent).not.toContain('pblV3.testResult.sameVersion');
+  expect(exit()).toBeNull();
+  const run = drawer.querySelector<HTMLButtonElement>('[data-testid="pbl-run-tests"]')!;
+  expect(run.disabled).toBe(false);
+  await act(async () => run.click());
+  expect(commands).toEqual([expect.objectContaining({ type: 'evaluate' })]);
+});
+
 it('keeps a file draft on the saved verdict until a different saved version is confirmed', async () => {
   const view = fourStageStudy(2, { actions: ['chat', 'edit', 'next'], testedVersion: 'current' });
   await mount(view);

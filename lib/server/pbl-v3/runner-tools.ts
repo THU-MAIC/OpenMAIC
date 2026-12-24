@@ -48,6 +48,7 @@ import {
   environmentReleaseCommitted,
 } from './environment';
 import { lastImplementationTest, testedVersion, staleRepair } from './implementation-test';
+import { applicationEvidenceCase } from './evaluation';
 import { assertLearningPlan } from './plan';
 import { startBuild, collectBuild } from './compilation';
 import { packagedStageSkill } from './project-package';
@@ -985,6 +986,7 @@ export async function teachingRunnerConfig(input: {
       observedFiles: [...observedFiles].sort(),
       completeFileList,
       buildAvailable: !!project.buildCommand,
+      applicationEvidenceCase: applicationEvidenceCase(project, milestone.id),
       tools: tools.map((tool) => tool.name),
       ...(project.application
         ? {

@@ -3189,6 +3189,7 @@
         "not_run": "建置未通過，該項尚未執行"
       },
       "hints": {
+        "evidenceRequired": "請先在作品中完成目前版本的評測，再執行測試。",
         "changed": "可以重新測試這次儲存的程式碼。",
         "versionUnavailable": "工作區就緒後即可核對本次程式碼版本。",
         "repairInterrupted": "程式設計助手的這次修復中斷了。你可以重試修復，也可以自行修改程式碼。",

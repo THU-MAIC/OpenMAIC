@@ -119,7 +119,10 @@ const actionBarButtonClass =
   'pbl-stage-action flex min-h-10 w-full min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-1 text-center text-xs font-semibold transition-colors disabled:cursor-not-allowed';
 
 const PREVIEW_LAUNCH_WAIT_MS = 90_000;
-type CommandResponse = { view: LearningView; result?: { stale?: boolean; alreadyStarted?: true } };
+type CommandResponse = {
+  view: LearningView;
+  result?: { stale?: boolean; alreadyStarted?: true; evidenceRequired?: true };
+};
 
 /** Opening delivery can advance the revision while a learner is submitting a first-stage decision. */
 function canRetryOpeningDecision(
@@ -636,6 +639,7 @@ function PBLV3WorkspaceContent({
         updateView(result.view, baseline);
         request.settleDelivery?.(!result.result?.alreadyStarted);
         if (result.result?.stale) setError(t('pblV3.testResult.stale'));
+        if (result.result?.evidenceRequired) setError(t('pblV3.testResult.hints.evidenceRequired'));
         retry.current = null;
         if (request.type === 'chat') finishMessage(request.id, true, latestView.current);
         return true;
@@ -1261,7 +1265,7 @@ function PBLV3WorkspaceContent({
     pendingAction !== 'collect'
       ? recordedTestVerdict(recordedResult, t, view.testedVersion)
       : undefined;
-  const versionTested = view?.testedVersion === 'current' && recordedResult?.status !== 'error';
+  const versionTested = view?.testedVersion === 'current' && !view.actions.includes('evaluate');
   const testReason =
     !codeWithTests || view?.evaluation
       ? undefined

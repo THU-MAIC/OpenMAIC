@@ -77,7 +77,12 @@ import {
   executionSnapshot,
   FORMAL_TEST_TIMEOUT_MS,
 } from './compilation';
-import { evaluationCommand, evaluationFor, evaluationOutcome } from './evaluation';
+import {
+  applicationEvidenceCase,
+  evaluationCommand,
+  evaluationFor,
+  evaluationOutcome,
+} from './evaluation';
 import {
   lastImplementationTest,
   testedVersion,
@@ -705,6 +710,17 @@ export async function collectStudyExecution(
     }
     const milestone = currentMilestone(definition, row.state)!;
     const collected = row.state.collected[milestone.id]!;
+    // An unmet application prerequisite is not a new attempt. Preserve the
+    // last receipt and its repair history, including on background collection.
+    if (
+      observed?.state === 'exited' &&
+      observed.exitCode === 0 &&
+      observed.stdout.trim() === `PBL_EVIDENCE_REQUIRED:${evaluation.id}` &&
+      applicationEvidenceCase(project, milestone.id)
+    ) {
+      row.evaluation = null;
+      return { result: { evidenceRequired: true }, transition: unchanged };
+    }
     transition = transitions.recordEvaluation(
       definition,
       row.state,
@@ -905,7 +921,14 @@ export async function commandStudy(
       row = { ...row, ...(await store.recordActivity(id, row.owner_id)) };
     const stage = stageFor(row);
     const compact = isFourStageMilestone(currentMilestone(definition, row.state)!);
-    const decisionAccess = { decisionStageStarted: stageStarted };
+    const evidenceCase =
+      compact && stage.kind === 'produce' && stage.writes === 'code'
+        ? applicationEvidenceCase(project, row.state.position.milestoneId!)
+        : undefined;
+    const decisionAccess = {
+      decisionStageStarted: stageStarted,
+      applicationEvidenceCase: evidenceCase,
+    };
     let allowed = transitions.allowedStudentActions(definition, row.state, decisionAccess);
     const check = (action: Parameters<typeof transitions.assertStudentActionAllowed>[2]) => {
       if (!allowed.includes(action))
@@ -1055,7 +1078,14 @@ export async function commandStudy(
         });
         const current = testedVersion(row, last, implementationSnapshot.fingerprint) === 'current';
         if (repairing && !current) throw staleRepair();
-        if (command.type === 'evaluate' && current && last.status !== 'error')
+        row.state.collected[row.state.position.milestoneId!]!.tests = current ? last : null;
+        allowed = transitions.allowedStudentActions(definition, row.state, decisionAccess);
+        if (
+          command.type === 'evaluate' &&
+          current &&
+          last.status !== 'error' &&
+          !allowed.includes('evaluate')
+        )
           throw sandboxConflict(
             'This saved version already has a test result.',
             'PBL_TEST_ALREADY_RECORDED',
@@ -1065,8 +1095,6 @@ export async function commandStudy(
             'Test the current files before continuing.',
             'PBL_EXIT_TESTS_STALE',
           );
-        row.state.collected[row.state.position.milestoneId!]!.tests = current ? last : null;
-        allowed = transitions.allowedStudentActions(definition, row.state, decisionAccess);
       }
     } else if (command.type === 'repair' || (command.type === 'retry' && command.evaluationId)) {
       throw staleRepair();
@@ -1466,6 +1494,8 @@ export async function commandStudy(
           ),
           command.id,
           isolatedSources ? snapshot.files : undefined,
+          'learner',
+          !row.evaluation && collected.tests?.status === 'failed' ? evidenceCase : undefined,
         );
         row.evaluation ??= {
           id: command.id,
@@ -2034,6 +2064,7 @@ export async function learningView(
     stage,
     evaluation: row.evaluation,
     buildAvailable: !!project.buildCommand,
+    applicationEvidenceCase: applicationEvidenceCase(project, milestone.id),
     decisionStageStarted: !!binding,
   });
   if (version === 'unavailable' && actions.includes('evaluate'))

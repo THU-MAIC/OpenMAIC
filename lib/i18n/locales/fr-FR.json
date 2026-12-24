@@ -3189,6 +3189,7 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
+        "evidenceRequired": "Terminez l’évaluation de cette version dans l’application avant de lancer les tests.",
         "changed": "Vous pouvez relancer les tests sur cette version enregistrée.",
         "versionUnavailable": "Cette version pourra être vérifiée dès que l’espace de travail sera disponible.",
         "repairInterrupted": "L’assistant s’est arrêté avant la fin de la correction. Vous pouvez réessayer ou modifier le code vous-même.",

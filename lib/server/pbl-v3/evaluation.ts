@@ -35,6 +35,17 @@ export interface ProjectEvaluation {
   }[];
 }
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/** Snapshot apps can require a completed run outside the saved source tree.
+ * Existing packages identify this check with a public PASS marker. Other
+ * cases (including private expected output) retain the ordinary test policy. */
+export function applicationEvidenceCase(project: InstalledProject, milestone: string) {
+  const spec = project.evaluations[milestone];
+  if (!project.application || project.assessmentWorkspace !== 'snapshot' || spec?.prepare) return;
+  const id = `${milestone}-evidence`;
+  return spec?.cases.find((c) => c.id === id && c.stdout === `PASS ${id}\n`)?.id;
+}
+
 export function evaluationFor(
   project: InstalledProject,
   milestone: string,
@@ -117,6 +128,7 @@ export function evaluationCommand(
   requestId: string,
   sourceFiles?: Readonly<Record<string, string>>,
   mode: 'author' | 'learner' = 'learner',
+  evidenceCase?: string,
 ) {
   if (spec.decisionInputs?.some((id) => !Object.hasOwn(spec.decisionContext ?? {}, id)))
     throw sandboxConflict('Assessment choices must be bound to formal records before execution.');
@@ -142,6 +154,18 @@ export function evaluationCommand(
       ...(literalArgIndexes?.length ? { literalArgIndexes } : {}),
     })),
   };
+  // Only a retry of a failed live check runs it first. Reuse that observation
+  // in its authored position so a successful retry runs every case exactly once.
+  const evidenceIndex = evidenceCase ? execution.cases.findIndex((c) => c.id === evidenceCase) : -1;
+  if (evidenceIndex >= 0) execution.cases.unshift(...execution.cases.splice(evidenceIndex, 1));
+  const readiness =
+    evidenceIndex < 0
+      ? ''
+      : `
+   if len(results)==1:
+    if reason is not None or observed!=hashlib.sha256(('PASS '+case['id']+'\\n').encode()).hexdigest():
+     print('PBL_EVIDENCE_REQUIRED:'+cfg['requestId']); raise SystemExit(0)
+  results.insert(${evidenceIndex},results.pop(0))`;
   const payload = Buffer.from(JSON.stringify({ spec: execution, requestId }));
   // Optional host choices and source isolation keep existing runner receipts compatible.
   const boundEnvironment = spec.decisionContext !== undefined;
@@ -219,7 +243,7 @@ ${
      reason='execution' if exitCode else ('output' if observed is None else None)
     except subprocess.TimeoutExpired: reason='timeout'
     except (OSError,UnicodeError): reason='environment'
-   results.append({'id':case['id'],'stdoutDigest':observed,'exitCode':exitCode,'reason':reason})
+   results.append({'id':case['id'],'stdoutDigest':observed,'exitCode':exitCode,'reason':reason})${readiness}
  except subprocess.TimeoutExpired: build=False; buildReason='timeout'
  except OSError: build=False; buildReason='environment'
 print('PBL_RESULT:'+cfg['requestId']+':'+json.dumps({'build':build,'buildReason':buildReason,'checks':results,'locations':locations[:8]},separators=(',',':')))

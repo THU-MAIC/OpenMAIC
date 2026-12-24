@@ -3189,6 +3189,7 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
+        "evidenceRequired": "Schließe zuerst die Bewertung dieser Version in der App ab und starte dann die Tests.",
         "changed": "Du kannst die gespeicherte Version erneut testen.",
         "versionUnavailable": "Sobald der Arbeitsbereich bereit ist, kann diese Version geprüft werden.",
         "repairInterrupted": "Der Programmierassistent hat die Korrektur vorzeitig beendet. Du kannst sie erneut versuchen oder den Code selbst ändern.",

@@ -3189,6 +3189,7 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
+        "evidenceRequired": "Complete the assessment in the app for this version before running tests.",
         "changed": "Run the tests to check this saved version.",
         "versionUnavailable": "The workspace must be available to check this version.",
         "repairInterrupted": "The coding assistant stopped before finishing this repair. You can retry or edit the code yourself.",

@@ -3189,6 +3189,7 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
+        "evidenceRequired": "先にアプリで現在のバージョンの評価を完了してから、テストを実行してください。",
         "changed": "保存したバージョンを再テストできます。",
         "versionUnavailable": "ワークスペースの準備ができると、このバージョンを確認できます。",
         "repairInterrupted": "アシスタントによる修正が途中で停止しました。修正を再試行するか、自分でコードを編集できます。",

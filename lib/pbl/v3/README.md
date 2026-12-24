@@ -204,6 +204,13 @@ and recovery still come from the existing backend.
   source unlocks recap. The mentor's opening unlocks the quiz. A full score is shown in the mentor's
   closing message. The learner chooses when to start the next milestone. The final full score
   opens the report invitation directly.
+- An application with snapshot tests and no prepare step can use a standalone
+  `<milestone>-evidence` case with the public success line `PASS <milestone>-evidence`.
+  The case checks a completed run against the current files. The initial suite
+  preserves all diagnostics. If that case returned a mismatched result, a retry
+  on identical files checks it first. While evidence is missing, the runner
+  stops there and keeps the original verdict. Once ready, the remaining checks
+  run in the same snapshot and the host verifies the complete receipt as usual.
 - In a plan or code step the click accepts the version that is saved: the host reads
   the files, checks them (`assertArtifactExit`), records that version and saves a
   checkpoint before advancing. A later change to those files clears the recorded

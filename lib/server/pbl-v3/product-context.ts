@@ -38,6 +38,7 @@ export interface TeachingWorkspaceFacts {
   artifactSaved?: boolean;
   /** The host has bound this milestone's discussion role after project entry. */
   decisionStageStarted?: boolean;
+  applicationEvidenceCase?: string;
   /** This learner question was accepted while the stage opening was paused. */
   pausedOpeningQuestion?: boolean;
   observedFiles: readonly string[];
@@ -85,6 +86,7 @@ export function teachingProductContext(input: {
         evaluation: workspace.evaluation,
         buildAvailable: workspace.buildAvailable,
         decisionStageStarted: workspace.decisionStageStarted,
+        applicationEvidenceCase: workspace.applicationEvidenceCase,
       })
     : null;
   const pausedQuestion = workspace?.pausedOpeningQuestion === true;

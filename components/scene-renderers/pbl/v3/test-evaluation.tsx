@@ -101,7 +101,12 @@ export function TestEvaluation({
         ? 'repairing'
         : phase === 'failed' && view.repairAction?.type === 'retry'
           ? 'repairInterrupted'
-          : phase;
+          : phase === 'failed' &&
+              view.testedVersion === 'current' &&
+              view.actions.includes('evaluate') &&
+              checks?.filter((check) => !check.passed).length === 1
+            ? 'evidenceRequired'
+            : phase;
   const title = building ? t('pblV3.build') : (verdict?.title ?? t(`pblV3.testResult.${phase}`));
   const locations = !active && !view.evaluation ? result?.publicDiagnostics?.locations : undefined;
   const count = verdict?.count;
