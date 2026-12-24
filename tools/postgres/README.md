@@ -102,6 +102,8 @@ an approval in the `release-postgres` environment. The workflow header lists the
 4. If it stops partway, use "Re-run failed jobs" on the same run. A new run has different
    bytes and is refused for a version that is already on npm. Do not move `latest` or
    update the application until all packages are confirmed.
+5. Install the new version in another pull request: update the root `package.json` and its
+   lock file, and `tests/launcher/package.test.ts`. Both name the last published version until then.
 
 ## Updating inputs
 
