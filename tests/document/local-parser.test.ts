@@ -38,7 +38,7 @@ import {
 } from '@/lib/document/local-parser/run';
 
 import { pdfWithImages, textPdf } from '../helpers/pdf';
-import { picture, pptxWithBitmaps, pptxWithMedia } from '../helpers/pptx';
+import { picture, pptxWithBitmaps, pptxWithFormulas, pptxWithMedia } from '../helpers/pptx';
 
 const PROCESS_FILE = join(process.cwd(), 'lib/document/local-parser/dist/process.mjs');
 const TOO_COMPLEX = { reasonCode: 'too_complex', retryable: false };
@@ -199,6 +199,25 @@ describe('the parser process', { timeout: 60_000, retry: 2 }, () => {
       }),
     );
     expect(JSON.stringify(slides)).not.toContain('media:');
+  });
+
+  it('keeps the formulas of a PPTX, alone and within a line of text', async () => {
+    const storeMedia = vi.fn(async () => 'asset');
+    const { slides } = await importPptxLocally(await pptxWithFormulas(), {
+      maxSlides: 80,
+      storeMedia,
+    });
+
+    const { elements } = slides[0]!;
+    expect(elements.map(({ type }) => type)).toEqual(['latex', 'text']);
+    expect(elements[0]).toMatchObject({ latex: expect.stringMatching(/^x\s*=\s*\\sqrt\{y\}$/) });
+    expect(elements[1]).toMatchObject({
+      content: expect.stringMatching(
+        /Ratio [\s\S]*class="katex"[\s\S]*\\frac\{c\}\{d\}[\s\S]* here/,
+      ),
+    });
+    // A formula that cannot be converted would have become a picture.
+    expect(storeMedia).not.toHaveBeenCalled();
   });
 
   it('answers the first slides of a longer PPTX, and stores no media of the others', async () => {

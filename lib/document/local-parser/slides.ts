@@ -6,6 +6,13 @@ import { parseHTML } from 'linkedom/worker';
 /** The importer is written for a browser; this process has no other use for a document. */
 function installDocument(): void {
   const { window, document } = parseHTML('<!doctype html><html><body></body></html>');
+  // Not part of linkedom, and the importer builds the MathML of a formula in a new document.
+  Object.defineProperty(document, 'implementation', {
+    value: {
+      createHTMLDocument: () =>
+        parseHTML('<!doctype html><html><head></head><body></body></html>').document,
+    },
+  });
   Object.assign(globalThis, {
     document,
     DOMParser: window.DOMParser,
