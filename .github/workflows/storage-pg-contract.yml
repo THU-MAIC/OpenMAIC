@@ -139,6 +139,8 @@ jobs:
             tests/kernel/server/courses.pg.test.ts \
             tests/kernel/server/classroom-access.pg.test.ts \
             tests/kernel/server/classroom-read.pg.test.ts \
+            tests/kernel/server/classroom-write.pg.test.ts \
+            tests/kernel/server/classroom-write-errors.pg.test.ts \
             tests/kernel/server/generations.pg.test.ts \
             tests/kernel/server/materials.pg.test.ts \
             tests/kernel/server/notifications.pg.test.ts \
