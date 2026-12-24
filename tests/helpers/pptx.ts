@@ -10,7 +10,7 @@ const dataUrl = (type: string, bytes: Buffer) => `${type};base64,${bytes.toStrin
  * Three slides over one background picture. The first has a picture, the
  * second a shape filled with one, and the third an SVG file and a video.
  */
-export async function pptxWithMedia(): Promise<Buffer> {
+export async function pptxWithMedia(background = picture(5)): Promise<Buffer> {
   const deck = new PptxGenJS();
   const position = { x: 1, y: 1, w: 3, h: 2 };
   const slides = ['One', 'Two', 'Three'].map((title) => {
@@ -31,7 +31,7 @@ export async function pptxWithMedia(): Promise<Buffer> {
   });
   const zip = await JSZip.loadAsync((await deck.write({ outputType: 'nodebuffer' })) as Buffer);
 
-  zip.file('ppt/media/background.png', picture(5));
+  zip.file('ppt/media/background.png', background);
   for (const number of [1, 2, 3]) {
     const relationships = `ppt/slides/_rels/slide${number}.xml.rels`;
     const rels = await zip.file(relationships)!.async('string');

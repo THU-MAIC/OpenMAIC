@@ -237,6 +237,14 @@ describe('the parser process', { timeout: 60_000, retry: 2 }, () => {
     expect(storeMedia).not.toHaveBeenCalled();
   });
 
+  it('refuses a PPTX whose shape fills would make the course too large to save', async () => {
+    const pptx = await pptxWithMedia(picture(5, 21 * 1024 * 1024));
+
+    await expect(
+      importPptxLocally(pptx, { maxSlides: 80, storeMedia: async () => 'asset' }),
+    ).rejects.toMatchObject(TOO_COMPLEX);
+  });
+
   it('stops at the first media file that cannot be stored', async () => {
     const storeMedia = vi.fn(async () => {
       throw new Error('no room');

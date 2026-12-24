@@ -37,7 +37,6 @@ import { MAX_DOCUMENT_IMAGES } from '../extractors/images';
 import type { DocumentBlock } from '../types';
 import {
   LOCAL_PARSE_FILES,
-  MAX_LOCAL_PARSE_TEXT_BYTES,
   type LocalParseJob,
   type LocalParseReport,
   type LocalParseResult,
@@ -341,6 +340,12 @@ export async function parsePptxLocally(
   };
 }
 
+/**
+ * The most media the slides may hold as data URLs. A browser saves a course in
+ * one request of at most 32 MiB, and base64 takes a third more than the bytes.
+ */
+const MAX_EMBEDDED_MEDIA_BYTES = 20 * 1024 * 1024;
+
 export interface SlideMedia {
   kind: 'image' | 'audio' | 'video';
   mimeType: string;
@@ -388,9 +393,9 @@ export async function importPptxLocally(
         const found = typeof value === 'string' && files.get(value);
         if (!found) return value;
         embedded += found.bytes;
-        if (embedded > MAX_LOCAL_PARSE_TEXT_BYTES) {
+        if (embedded > MAX_EMBEDDED_MEDIA_BYTES) {
           throw tooComplex(
-            `The pictures that shapes of this file are filled with take more than ${MAX_LOCAL_PARSE_TEXT_BYTES / 1024 / 1024} MB; split the file`,
+            `The pictures that shapes of this file are filled with take more than ${MAX_EMBEDDED_MEDIA_BYTES / 1024 / 1024} MB; split the file`,
           );
         }
         return `data:${found.mimeType};base64,${(await found.read()).toString('base64')}`;
