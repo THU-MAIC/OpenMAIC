@@ -48,6 +48,8 @@ export interface MaterialMentionCandidate {
   readonly reasonValues?: MaterialExtractionReasonValues;
   /** An image no text was read from, as the library marks it. */
   readonly textless?: true;
+  /** The code a host gave its own failure. */
+  readonly errorCode?: string;
   /** This conversation already has it (attached by an earlier message). */
   readonly attached: boolean;
   /** Already a pill on this message: picking it again changes nothing. */
@@ -70,6 +72,7 @@ export function materialMentionCandidates(
     reasonCode: material.extraction.reasonCode,
     reasonValues: material.extraction.reasonValues,
     ...(material.extraction.textless ? { textless: true as const } : {}),
+    errorCode: material.extraction.errorCode,
     attached: attachedIds.has(material.materialId),
     staged: stagedIds.has(material.materialId),
   }));

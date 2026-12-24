@@ -26,6 +26,7 @@
  * as a `failed` task instead of being paid for again.
  */
 
+import { hostErrorText } from '@/lib/i18n/error-text';
 import { ERROR_CODES } from '@/runtime/contract/schema/error-codes';
 
 /** The store is full. Raised by the asset layer, not by a generation route. */
@@ -84,10 +85,15 @@ export function isStorageFullFailure(errorCode: string | undefined): boolean {
  * `GENERATION_DISABLED` is absent on purpose: a disabled generation setting has
  * its own state in the renderer, painted before any failure is considered.
  */
-export function mediaFailureNoticeKey(errorCode: string | undefined): string | undefined {
-  if (errorCode === 'CONTENT_SENSITIVE') return 'settings.mediaContentSensitive';
-  if (errorCode === ASSET_QUOTA_EXCEEDED) return 'settings.mediaStorageFull';
+export function mediaFailureNotice(
+  t: (key: string, options?: Record<string, unknown>) => string,
+  errorCode: string | undefined,
+): string | undefined {
+  const host = hostErrorText(t, errorCode);
+  if (host) return host;
+  if (errorCode === 'CONTENT_SENSITIVE') return t('settings.mediaContentSensitive');
+  if (errorCode === ASSET_QUOTA_EXCEEDED) return t('settings.mediaStorageFull');
   // A refused key, a used-up quota and the like: the sentence every screen says.
   const codes: Record<string, string> = ERROR_CODES;
-  return errorCode && codes[errorCode] === 'copy' ? `errors.${errorCode}` : undefined;
+  return errorCode && codes[errorCode] === 'copy' ? t(`errors.${errorCode}`) : undefined;
 }

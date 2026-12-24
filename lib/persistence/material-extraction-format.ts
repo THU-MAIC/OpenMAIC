@@ -40,6 +40,11 @@ const CLASSIC_ERROR_REASONS: Record<string, MaterialExtractionReasonCode | undef
   'service-required': 'service_unavailable',
 };
 
+/** Whether the code of a failed extraction is a host's, not one of the extraction itself. */
+export function isHostExtractionCode(errorCode: string): boolean {
+  return !Object.hasOwn(CLASSIC_ERROR_REASONS, errorCode);
+}
+
 /**
  * What anyone but the operator may read of a failed extraction: its reason,
  * and a fixed text for it. The text a parser or a service answered, which
@@ -58,9 +63,7 @@ export function publicExtractionFailure(extraction: OwnerMaterialExtraction): {
       ? CLASSIC_ERROR_REASONS[errorCode]
       : undefined);
   const reasonValues = extractionReasonValuesOf(reasonCode, extraction.reasonValues);
-  const hostMessage = Object.hasOwn(CLASSIC_ERROR_REASONS, errorCode)
-    ? undefined
-    : extraction.error;
+  const hostMessage = isHostExtractionCode(errorCode) ? extraction.error : undefined;
   return {
     ...(reasonCode ? { reasonCode } : {}),
     ...(reasonValues ? { reasonValues } : {}),

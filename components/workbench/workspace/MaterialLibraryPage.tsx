@@ -45,6 +45,7 @@ import {
 } from '@/lib/types/material-extraction-failure';
 import { toast } from 'sonner';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { hostErrorText } from '@/lib/i18n/error-text';
 import { cn } from '@/lib/utils/cn';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -161,20 +162,19 @@ function FolderIcon({ open }: { readonly open?: boolean }) {
 }
 
 /**
- * A known reason's label and explanation; the explanation states the numbers
- * the refusal carried (or the extractor's own limit), and drops a number the
- * service did not say.
+ * A known reason's explanation; it states the numbers the refusal carried (or
+ * the extractor's own limit), and drops a number the service did not say.
  */
-function failureCopyOf(
+function failureExplanation(
+  t: Translate,
   reasonCode: MaterialExtractionReasonCode,
   reasonValues?: MaterialExtractionReasonValues,
-): { label: string; description: string; values?: Record<string, number> } {
+): string {
   const { key, values } = extractionFailureDescription(reasonCode, reasonValues);
-  return {
-    label: `workspace.knowledgeBase.failure.${reasonCode}.label`,
-    description: `workspace.knowledgeBase.failure.${reasonCode}.${key}`,
-    ...(Object.keys(values).length ? { values } : {}),
-  };
+  return t(
+    `workspace.knowledgeBase.failure.${reasonCode}.${key}`,
+    Object.keys(values).length ? values : undefined,
+  );
 }
 
 /** Only known reasons get a user explanation; diagnostic text never enters the row. */
@@ -209,11 +209,17 @@ function StatusLabel({
   /** The smaller chip of a narrow row's details line. */
   readonly compact?: boolean;
 }) {
-  const { status, reasonCode, textless } = material.extraction;
+  const { status, errorCode, textless } = material.extraction;
+  // The host's sentence for its own refusal opens like a reason's explanation;
+  // the chip itself has room for a label only.
+  const host = status === 'failed' ? hostErrorText(t, errorCode) : undefined;
+  const reasonCode = host ? undefined : material.extraction.reasonCode;
+  const label = t(extractionLabelKey(status, reasonCode, textless));
   const failure =
-    status === 'failed' && reasonCode
-      ? failureCopyOf(reasonCode, material.extraction.reasonValues)
-      : undefined;
+    host ??
+    (status === 'failed' && reasonCode
+      ? failureExplanation(t, reasonCode, material.extraction.reasonValues)
+      : undefined);
   const tone =
     STATUS_TONE[
       parsing(status)
@@ -245,14 +251,14 @@ function StatusLabel({
       ) : (
         <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', tone.dot)} />
       )}
-      <span className="truncate">{t(extractionLabelKey(status, reasonCode, textless))}</span>
+      <span className="truncate">{label}</span>
       {failure ? (
         <Popover>
           <PopoverTrigger asChild>
             <button
               type="button"
               data-ws-no-drag=""
-              aria-label={t('workspace.knowledgeBase.failure.more', { reason: t(failure.label) })}
+              aria-label={t('workspace.knowledgeBase.failure.more', { reason: label })}
               className={cn(
                 'inline-flex shrink-0 items-center justify-center rounded-full opacity-80 transition-opacity hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1',
                 compact ? 'size-5' : 'size-6',
@@ -262,11 +268,11 @@ function StatusLabel({
             </button>
           </PopoverTrigger>
           <PopoverContent
-            aria-label={t(failure.label)}
+            aria-label={label}
             className="max-w-[calc(100vw-2rem)] text-sm"
             collisionPadding={16}
           >
-            {t(failure.description, failure.values)}
+            {failure}
           </PopoverContent>
         </Popover>
       ) : null}

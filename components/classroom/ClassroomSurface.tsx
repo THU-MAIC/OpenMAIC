@@ -368,7 +368,9 @@ function ClassroomSurfaceContent({
           ) : (
             <Stage
               classroomId={classroomId}
-              generationFailureMessage={failureText && translateFailureText(failureText, t)}
+              generationFailureMessage={
+                failureText && translateFailureText(failureText, t, runCourse.failure?.errorCode)
+              }
               generationFailureDetail={failureText && (runCourse.failure ?? undefined)}
               onRetryOutline={mayGenerate && runCourse.runId ? runCourse.retryOutline : undefined}
             />

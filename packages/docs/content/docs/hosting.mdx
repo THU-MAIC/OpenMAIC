@@ -1085,7 +1085,7 @@ configureGenerationRunHooks({
 
 | Hook | Called | Contract |
 |---|---|---|
-| `authorizeStart(context)` | Once per start on every route, after the body, required-model, material, agent and run-limit checks, inside the create transaction (`context.tx`), before the run row exists, while the owner's starts are serialized: keep it fast and do no network I/O in it. `context` carries `runId`, `principal`, `ownerId`, `input`, `request` and `origin` (`'generation-runs'` or `'generate-classroom'`). A start through the Runtime (every start in the web app) has the origin `'generation-runs'` and [the headers described below](#what-authorizestart-sees-of-the-request); one repeated with the same `Idempotency-Key` answers the first run and does not ask the hook again. | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`. A refusal answers with that status (400-599), `errorCode: code` and `error: message`, and no run is created. The web app then shows its own general sentence, not `message`; see [What the owner sees of a generation's failure](#what-the-owner-sees-of-a-generations-failure). `attributes` (string values, at most 8 KiB) are stored on the run, never shown to its owner, and handed to the other hooks. A malformed answer or a throw is a `500`. |
+| `authorizeStart(context)` | Once per start on every route, after the body, required-model, material, agent and run-limit checks, inside the create transaction (`context.tx`), before the run row exists, while the owner's starts are serialized: keep it fast and do no network I/O in it. `context` carries `runId`, `principal`, `ownerId`, `input`, `request` and `origin` (`'generation-runs'` or `'generate-classroom'`). A start through the Runtime (every start in the web app) has the origin `'generation-runs'` and [the headers described below](#what-authorizestart-sees-of-the-request); one repeated with the same `Idempotency-Key` answers the first run and does not ask the hook again. | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`. A refusal answers with that status (400-599), `errorCode: code` and `error: message`, and no run is created. The web app shows [the sentence of the code](#what-the-owner-sees-of-a-generations-failure), not `message`. `attributes` (string values, at most 8 KiB) are stored on the run, never shown to its owner, and handed to the other hooks. A malformed answer or a throw is a `500`. |
 | `authorizeSessionTurn(context)` | For every message to the agent of the workbench, before it is posted: one that starts a conversation (`action: 'create'`), one sent to it (`'send'`) and an answer to a question (`'answer'`). Not for stopping, renaming or deleting a conversation. `context` also carries `principal`, `ownerId`, `sessionId?`, `courseId?`, `running` and `headers`. See [Messages to the agent](#messages-to-the-agent). | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`, with a status of 400-499 other than 401. A refusal answers with that status, code and message, and nothing is posted. The web app shows its own sentence, not `message`; see [Messages to the agent](#messages-to-the-agent). A throw, a malformed answer or none within 5 seconds is a `500 TURN_CHECK_FAILED`, with the same effect. |
 | `wrapExecution(context, execute)` | Around every claimed execution of a run: the first claim, a takeover after a lease went stale (`takeover: true`), the claim after an outline confirmation or a Retry, and one for a paused or completed run's media (`kind: 'generation-run'`, with `runId`, `ownerId` as stored, `currentOwnerId` after account claims, `stageId?`, `attributes`). Also around each background extraction of an uploaded material (`kind: 'material-extraction'`, with `materialId` and `origin`: `'library'` for an uploaded file, `'session'` for one attached to a conversation before those were kept in the knowledge base). One extraction is one execution, whatever it tried: a parsing service that failed and the built-in parser that stood in for it are not counted apart. Reusing a stored result of the same file is no execution. An extraction that a passing failure or a restart ended is claimed again, and that is an execution of its own (at most three until the owner tries again). Also around each run of the workbench's agent (`kind: 'agent-session'`) and around the request that names a conversation (`kind: 'session-title'`); see [Runs of the agent](#runs-of-the-agent) for both. **More kinds may be added**: act on the kinds you know and call `execute` for any other. | Call `execute` once and answer what it answers. Throwing before `execute` refuses the execution: the run pauses at its step with the classified failure (its pending media fails instead, for a media-only execution), and the owner's Retry resumes it; an extraction fails; an agent run fails and the message is kept; a conversation has no title for now. |
 | `classifyFailure(error)` | Before the built-in retry and error-code decisions of a run step, the outline stream's retries, the model fallback, a media item, a material extraction and an agent run. The errors a failure wraps (`cause`, `lastError`, `errors`) are asked too. | Answer `{ errorCode, retryable, statusCode? }` for the host's own errors, `undefined` otherwise. `retryable: false` skips the remaining automatic retries (the provider SDK's own retries of a retryable status included) and the fallback model and pauses the run at that step with `errorCode`. An answer also overrides the built-in rule for a provider's explicit quota refusal, which otherwise skips the automatic retries but may still use the fallback model. A media item keeps its Retry; an extraction records `retryable`; an agent run is not tried again by itself. A throwing classifier is ignored. |
@@ -1119,15 +1119,42 @@ included, reach the browser.
 
 The web app chooses its sentence by the error code, in the owner's language. A
 code of the [Runtime's own](https://github.com/THU-MAIC/OpenMAIC/blob/main/runtime/contract/schema/error-codes.ts)
-may have a sentence in the `errors` group of `lib/i18n/locales`; for any other
-code, such as one of `authorizeStart` or `classifyFailure`, it says in general
+may have a sentence in the `errors` group of `lib/i18n/locales`. For a code of
+your own, such as one of `authorizeStart` or `classifyFailure`, you
+[give the sentence](#sentences-for-your-own-codes); without one it says in general
 what failed ("Failed to generate classroom, please try again").
 
-Your own text is not that sentence. When `authorizeStart` refuses, the text is
-in the browser's console. When a run fails, it is under "Technical details" with
-the code, on the generation preview and on the classroom's page for the scene
-that failed. The key and address of the service that the failed step called are
-left out of the technical details.
+The `message` of the hook is not that sentence. When `authorizeStart` refuses, it is
+in the browser's console. When a run fails, the text of its error is under
+"Technical details" with the code, on the generation preview and on the
+classroom's page for the scene that failed. The key and address of the service
+that the failed step called are left out of the technical details.
+
+#### Sentences for your own codes
+
+Pass them to `I18nProvider` in `app/layout.tsx`, by language and code:
+
+```tsx
+<I18nProvider
+  initialLocale={locale}
+  initialResources={resources}
+  errorSentences={{
+    'en-US': { QUOTA_EXHAUSTED: 'Your balance is used up. Top up to continue.' },
+    'fr-FR': { QUOTA_EXHAUSTED: 'Votre solde est épuisé. Rechargez votre compte pour continuer.' },
+  }}
+>
+```
+
+The web app shows them wherever a failure carries the code: a course that does not
+start or stops part-way, a message to the agent that is refused, a run of the agent
+that fails, an image or a video on its slide, and a material that could not be read.
+
+- Say what to do in one or two short sentences. They are plain text, without links
+  or placeholders, and are sent to every browser.
+- A code is capital letters, digits and underscores, and starts with a letter.
+- A language you leave out shows the general sentence, not another language.
+- Your sentence for one of the Runtime's own codes replaces the built-in one in
+  these places.
 
 #### Messages to the agent
 
@@ -1154,10 +1181,10 @@ the hook; two at the same time with one key both ask, and one message is posted.
 
 **What the owner sees.** The web app chooses its sentence by `code`, as for
 [a generation](#what-the-owner-sees-of-a-generations-failure): for a code of your
-own it says in general that the message was not sent, and `message` goes to the
-browser's console. The command line prints `code` and `message`, as plain text:
-line breaks and control characters become spaces, and more than 300 characters
-are cut.
+own it shows [your sentence](#sentences-for-your-own-codes), or says in general
+that the message was not sent. `message` goes to the browser's console. The
+command line prints `code` and `message`, as plain text: line breaks and control
+characters become spaces, and more than 300 characters are cut.
 
 **What the hook does not see.** The text of the message, its files and
 references are not in `context`. `headers` are those of the request without
@@ -1206,8 +1233,9 @@ takes every kind added later for a generation run.
 | `takeover` | The previous holder stopped before it finished. |
 
 - **Refusing a run.** Throw before `execute`. The run ends as failed, and the
-  owner's message stays in the conversation for the next run. The web app says that
-  the run failed and shows the code and the text of your error under "Technical
+  owner's message stays in the conversation for the next run. The web app shows
+  [your sentence for its code](#sentences-for-your-own-codes), or says that the run
+  failed, and shows the code and the text of your error under "Technical
   details"; the command line prints both. A run that failed before it got to the
   message is tried again by itself, up to `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS`
   times, unless `classifyFailure` answers `retryable: false`.

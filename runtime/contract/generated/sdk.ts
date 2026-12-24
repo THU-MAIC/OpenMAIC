@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.15.0';
+export const CONTRACT_VERSION = '0.16.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -831,6 +831,8 @@ export type MaterialFailure = {
   reasonCode?: string;
   /** Counts that explain the reason, such as `pages` and `maxPages`. */
   reasonValues?: Record<string, number>;
+  /** The code this installation gave a failure of its own, such as a refused extraction. */
+  errorCode?: string;
   /** For people; never parse it. */
   message: string;
 };

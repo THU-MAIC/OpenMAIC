@@ -18,7 +18,13 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({
     locale: 'en-US',
     t: (key: string, values?: Record<string, unknown>) =>
-      values ? `${key}${JSON.stringify(values)}` : key,
+      key === 'hostErrors:NO_BALANCE'
+        ? 'Top up to continue.'
+        : typeof values?.defaultValue === 'string'
+          ? values.defaultValue
+          : values
+            ? `${key}${JSON.stringify(values)}`
+            : key,
   }),
 }));
 
@@ -78,6 +84,7 @@ interface Extra {
   extraction?: {
     status: string;
     reasonCode?: string;
+    errorCode?: string;
     reasonValues?: object;
     message?: string;
     parsedLocally?: true;
@@ -1978,6 +1985,25 @@ describe('the library client and formats', () => {
 });
 
 describe('public extraction failure explanations', () => {
+  it('shows the sentence of the host for its own code, and nothing new for a code without one', async () => {
+    library = () =>
+      json({
+        materials: [
+          source('refused', { extraction: { status: 'failed', errorCode: 'NO_BALANCE' } }),
+          source('unknown', { extraction: { status: 'failed', errorCode: 'OTHER' } }),
+        ],
+        limits: LIMITS,
+      });
+    const page = await openPage();
+    const status = page.query('kb-status-refused')!;
+    expect(status.textContent).toBe('workspace.knowledgeBase.status.failed');
+    await act(async () => status.querySelector('button')!.click());
+    await settle();
+    expect(document.querySelector('[role="dialog"]')!.textContent).toBe('Top up to continue.');
+    expect(page.query('kb-status-unknown')!.querySelector('button')).toBeNull();
+    await page.dispose();
+  });
+
   it.each(MATERIAL_EXTRACTION_REASON_CODES)(
     'shows the localized %s explanation in a popover',
     async (reasonCode) => {

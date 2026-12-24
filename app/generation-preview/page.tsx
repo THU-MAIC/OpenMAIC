@@ -339,7 +339,7 @@ function GenerationPreviewContent() {
     commandError ??
     (failureText && view.error
       ? {
-          text: translateFailureText(failureText, t),
+          text: translateFailureText(failureText, t, view.error.errorCode),
           code: view.error.errorCode,
           message: view.error.message,
         }

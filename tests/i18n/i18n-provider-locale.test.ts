@@ -13,7 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import enUS from '@/lib/i18n/locales/en-US.json';
 import i18n from '@/lib/i18n/config';
 import { I18nOverridesProvider, I18nProvider, useI18n } from '@/lib/hooks/use-i18n';
-import type { Locale } from '@/lib/i18n';
+import { getClientTranslation, type Locale } from '@/lib/i18n';
+import { errorText, HOST_ERRORS_NAMESPACE, type ErrorSentences } from '@/lib/i18n/error-text';
 
 // Hold chosen locales' resource loads open, so a switch to a language that has
 // not been loaded yet goes through the asynchronous path; fail others outright.
@@ -67,6 +68,7 @@ function app(
   props: {
     initialLocale: Locale;
     initialResources: Record<string, unknown>;
+    errorSentences?: ErrorSentences;
   },
   children: ReactNode = createElement(Greeting),
 ): ReactNode {
@@ -218,6 +220,46 @@ describe('I18nProvider setLocale', () => {
     expect(container.textContent).not.toContain('Ada님');
     expect(document.documentElement.lang).toBe('de-DE');
     expect(document.cookie).toContain('locale=de-DE');
+  });
+});
+
+describe('the sentences of a host', () => {
+  function Failure() {
+    const { t, setLocale } = useI18n();
+    useEffect(() => {
+      switchTo = setLocale;
+    });
+    return createElement('span', null, errorText(t, 'NO_BALANCE', 'upload.generateFailed'));
+  }
+  const failure = (errorSentences?: ErrorSentences) =>
+    app({ initialLocale: 'en-US', initialResources: enUS, errorSentences }, createElement(Failure));
+
+  afterEach(() => {
+    for (const locale of ['en-US', 'zh-CN']) {
+      i18n.removeResourceBundle(locale, HOST_ERRORS_NAMESPACE);
+    }
+  });
+
+  it('are said in the language of the page, on the server and after a switch', async () => {
+    expect(renderToString(failure())).toContain(enUS.upload.generateFailed);
+    const page = failure({
+      'en-US': { NO_BALANCE: 'Top up to continue.' },
+      'zh-CN': { NO_BALANCE: 'zh: Your balance is too low.' },
+    });
+    expect(renderToString(page)).toContain('Top up to continue.');
+
+    root = createRoot(container);
+    await act(async () => root!.render(page));
+    expect(container.textContent).toBe('Top up to continue.');
+    expect(errorText(getClientTranslation, 'NO_BALANCE', 'x')).toBe('Top up to continue.');
+    await act(async () => switchTo('zh-CN'));
+    await waitFor(() => expect(container.textContent).toBe('zh: Your balance is too low.'));
+    // Not given in this language: the general sentence, not one in another language.
+    await act(async () => switchTo('de-DE'));
+    await waitFor(() =>
+      expect(container.textContent).toBe(i18n.getFixedT('de-DE')('upload.generateFailed')),
+    );
+    expect(container.textContent).not.toBe(enUS.upload.generateFailed);
   });
 });
 

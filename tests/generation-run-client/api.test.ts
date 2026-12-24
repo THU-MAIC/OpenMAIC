@@ -63,7 +63,8 @@ describe('the run calls', () => {
   });
 
   it('say a refusal by its code, and keep what the server wrote for technical details', async () => {
-    const t = (key: string) => (key === 'errors.RUN_STATE_CONFLICT' ? '' : `t:${key}`);
+    const t = (key: string) =>
+      key === 'errors.RUN_STATE_CONFLICT' || key.startsWith('hostErrors:') ? '' : `t:${key}`;
     refused(429, 'ACTIVE_RUN_LIMIT');
     const limit = (await failure(startGenerationRun({} as never)))!;
     expect(limit).toBeInstanceOf(RunApiError);

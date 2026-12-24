@@ -27,6 +27,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { hostErrorText } from '@/lib/i18n/error-text';
 import type { SettingsSection } from '@/lib/types/settings';
 import { PDF_PROVIDERS } from '@/lib/pdf/constants';
 import type { PDFProviderId } from '@/lib/pdf/types';
@@ -534,7 +535,11 @@ function truncationNotices(
 
 function materialMessageText(t: Translate, message: CourseMaterialMessage | undefined): string {
   if (!message) return '';
-  return message.text ?? (message.key ? t(message.key, message.values) : '');
+  return (
+    hostErrorText(t, message.code) ??
+    message.text ??
+    (message.key ? t(message.key, message.values) : '')
+  );
 }
 
 /** A file-type icon for a material, by its kind, MIME type and extension. */
@@ -624,6 +629,7 @@ export function CourseMaterialChip({
               className={cn(
                 'mt-0.5 break-words text-[10px] leading-snug text-destructive',
                 !material.failure?.key?.startsWith('workspace.knowledgeBase.failure.') &&
+                  !hostErrorText(t, material.failure?.code) &&
                   'line-clamp-2',
               )}
               title={failureText || undefined}

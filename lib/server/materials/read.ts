@@ -9,6 +9,7 @@ import type {
 } from '@/runtime/contract';
 import {
   libraryExtractionStatus,
+  isHostExtractionCode,
   publicExtractionFailure,
 } from '@/lib/persistence/material-extraction-format';
 import { resolveAssetQuotaBytes } from '@/lib/persistence/asset-quota';
@@ -58,12 +59,15 @@ function itemOf(source: OwnerMaterialEntry): MaterialListItem {
     };
   }
   if (processing !== 'failed') return item;
-  const { reasonCode, reasonValues, error } = publicExtractionFailure(source.extraction!);
+  const { reasonCode, reasonValues, errorCode, error } = publicExtractionFailure(
+    source.extraction!,
+  );
   return {
     ...item,
     failure: {
       ...(reasonCode ? { reasonCode } : {}),
       ...(reasonValues ? { reasonValues: { ...reasonValues } } : {}),
+      ...(isHostExtractionCode(errorCode) ? { errorCode } : {}),
       message: error,
     },
   };

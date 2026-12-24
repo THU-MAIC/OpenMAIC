@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.15.0",
+    "version": "0.16.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -7331,6 +7331,10 @@
             "type": "object",
             "patternProperties": { "^.*$": { "type": "number" } },
             "description": "Counts that explain the reason, such as `pages` and `maxPages`."
+          },
+          "errorCode": {
+            "type": "string",
+            "description": "The code this installation gave a failure of its own, such as a refused extraction."
           },
           "message": { "type": "string", "description": "For people; never parse it." }
         }

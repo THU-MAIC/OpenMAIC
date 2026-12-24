@@ -13,6 +13,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { type Locale, defaultLocale } from '@/lib/i18n';
 import i18n from '@/lib/i18n/config';
+import { HOST_ERRORS_NAMESPACE, type ErrorSentences } from '@/lib/i18n/error-text';
 import { loadLocaleResource, type TranslationResource } from '@/lib/i18n/load-resource';
 import { LOCALE_COOKIE, localeCookie, matchLocale } from '@/lib/i18n/resolve-locale';
 
@@ -30,6 +31,12 @@ type I18nProviderProps = {
   initialLocale?: Locale;
   /** Its bundle, so the first client render translates exactly like the server. */
   initialResources?: TranslationResource;
+  /**
+   * What a host says of its own error codes, such as a used-up balance: a
+   * sentence by locale and code. A locale or code left out keeps the general
+   * sentence of the screen.
+   */
+  errorSentences?: ErrorSentences;
 };
 
 // Cookie and storage access both throw in sandboxed iframes.
@@ -79,10 +86,14 @@ export function I18nProvider({
   children,
   initialLocale = defaultLocale,
   initialResources,
+  errorSentences,
 }: I18nProviderProps) {
   const [locale, setLocaleState] = useState<Locale>(() => {
     if (initialResources && !i18n.hasResourceBundle(initialLocale, 'translation')) {
       i18n.addResourceBundle(initialLocale, 'translation', initialResources);
+    }
+    for (const [code, sentences] of Object.entries(errorSentences ?? {})) {
+      i18n.addResourceBundle(code, HOST_ERRORS_NAMESPACE, sentences);
     }
     return initialLocale;
   });

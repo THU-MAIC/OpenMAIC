@@ -18,6 +18,8 @@ vi.mock('@/lib/hooks/use-i18n', async () => {
     useI18n: () => ({
       locale: pickerCopy.locale ?? 'en-US',
       t: (key: string, values?: Record<string, unknown>) => {
+        if (key === 'hostErrors:NO_BALANCE') return 'Top up to continue.';
+        if (key.startsWith('hostErrors:')) return '';
         if (!pickerCopy.locale) return values ? `${key}${JSON.stringify(values)}` : key;
         let value: unknown = pickerCopy.locale === 'en-US' ? en : zh;
         for (const part of key.split('.')) value = (value as Record<string, unknown>)[part];
@@ -666,7 +668,8 @@ describe('the @ menu with the knowledge base', () => {
         ...(searchable ? { search: { query: '', onChange: () => undefined } } : {}),
         materials: [
           material('long', { extractionStatus: 'failed', reasonCode: 'media_too_long' }),
-          material('unknown', { extractionStatus: 'failed' }),
+          material('unknown', { extractionStatus: 'failed', errorCode: 'OTHER' }),
+          material('refused', { extractionStatus: 'failed', errorCode: 'NO_BALANCE' }),
         ],
         onPickMaterial: vi.fn(),
       });
@@ -682,6 +685,11 @@ describe('the @ menu with the knowledge base', () => {
           .querySelector('[data-testid="workbench-material-option-unknown"]')!
           .getAttribute('aria-label'),
       ).toContain('workspace.knowledgeBase.status.failed');
+      const refused = mounted.container.querySelector(
+        '[data-testid="workbench-material-option-refused"]',
+      )!;
+      expect(refused.getAttribute('aria-label')).toContain('Top up to continue.');
+      expect(refused.textContent).toContain('workspace.knowledgeBase.status.failed');
       await mounted.dispose();
     },
   );
@@ -717,7 +725,8 @@ describe('the @ menu with the knowledge base', () => {
                 : {}),
             }),
           ),
-          material('unknown', { extractionStatus: 'failed' }),
+          material('unknown', { extractionStatus: 'failed', errorCode: 'OTHER' }),
+          material('refused', { extractionStatus: 'failed', errorCode: 'NO_BALANCE' }),
         ],
         onPickMaterial: vi.fn(),
       });
