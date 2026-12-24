@@ -959,6 +959,7 @@ export async function commandStudy(
     };
     let transition: EngineTransition = { state: row.state, events: [] };
     let result: unknown = { accepted: true };
+    let fileEditEvidence: Record<string, unknown> | undefined;
     // What the learner accepted when leaving a step, saved with that step's position.
     let artifactEvidence: Record<string, unknown> | undefined;
     // Only an explicit next command authorizes the following opening. A read,
@@ -1459,6 +1460,7 @@ export async function commandStudy(
         throw sandboxInvalid('A project file, text and observed file hash are required.');
       assertProjectSource(project, command.path);
       if (command.path === 'PLAN.md') await assertLearningPlan(store, row, command.text);
+      const resumePendingWrite = !!resuming && command.expectedHash !== digest(command.text);
       const changed = await service.compareAndWriteText(
         requireEnvironment(row),
         command.path,
@@ -1470,13 +1472,14 @@ export async function commandStudy(
             return store.commit(db, row, invalidateWorkspace(row, command.path));
           });
         },
+        { resumePendingWrite },
       );
-      if (changed)
-        await recordLearningEvidence(store.pool, row, 'learner', 'file-edit', {
+      if (changed || resumePendingWrite)
+        fileEditEvidence = {
           path: command.path,
           text: command.text,
           previousHash: command.expectedHash,
-        });
+        };
       transition = { state: row.state, events: [] };
     } else if (command.type === 'checkpoint') {
       await saveStudyCheckpoint(service, row);
@@ -1698,6 +1701,8 @@ export async function commandStudy(
     }
     return apply(async (db) => {
       if (compact && command.type === 'next') await assertTeachingIdle(db, store, row);
+      if (fileEditEvidence)
+        await recordLearningEvidence(db, row, 'learner', 'file-edit', fileEditEvidence);
       if (artifactEvidence)
         await recordLearningEvidence(
           db,

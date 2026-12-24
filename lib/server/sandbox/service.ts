@@ -516,6 +516,7 @@ export class SandboxService {
     text: string,
     expectedHash: string,
     beforeWrite?: () => Promise<void>,
+    options?: { resumePendingWrite: boolean },
   ) {
     await this.mutation(id, 'write');
     return this.store.exclusive(id, async (pause) => {
@@ -528,6 +529,8 @@ export class SandboxService {
           );
       };
       const current = await this.readText(id, path);
+      // A pending write may have reached the provider before its acknowledgement was lost.
+      if (options?.resumePendingWrite && current === text) return false;
       assertMatches(current);
       if (current === text) return false;
       if (

@@ -9486,6 +9486,57 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(await service.readText(row.environment_id!, path)).toBe('Another writer');
     expect((await store.get(study.id, principal.ownerId)).revision).toBe(revision);
   });
+  it.each(['original', 'saved', 'newer'])(
+    'retries an interrupted Runtime save with the %s file on disk',
+    async (version) => {
+      const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+      await ensureRuntimeCommandSchema(pool);
+      const { id } = await freshStudy();
+      releaseStudyEnvironments(id);
+      await advanceTo(id, 3);
+      const row = await store.get(id, principal.ownerId);
+      await registerStudyCourse(row.stage_id);
+      const service = await SandboxService.forOwner(principal);
+      const path = 'greeting.py';
+      const read = () => service.readText(row.environment_id!, path);
+      const original = await read();
+      const request = {
+        id: randomUUID(),
+        type: 'save',
+        revision: row.revision,
+        path,
+        text: 'Learner edit',
+        expectedHash: digest(original),
+      };
+      const submit = () => submitStudyAction(principal, id, request);
+      mocked.rejectWrite = version === 'original';
+      mocked.loseWriteAck = !mocked.rejectWrite;
+      try {
+        await expect(submit()).rejects.toThrow(
+          mocked.rejectWrite ? 'Write refused' : 'Write acknowledgement lost',
+        );
+        expect(await read()).toBe(mocked.rejectWrite ? original : request.text);
+        if (version === 'newer') {
+          await writeFile(join(mocked.root, row.environment_id!, path), 'A later edit');
+          await expect(submit()).rejects.toMatchObject({ reason: 'WORKSPACE_FILE_CONFLICT' });
+          expect(await read()).toBe('A later edit');
+          return;
+        }
+        // Leave acknowledgement loss enabled so a second write would fail the retry.
+        mocked.rejectWrite = false;
+        const { receipt } = await submit();
+        expect(await read()).toBe(request.text);
+        expect((await submit()).receipt).toEqual({ ...receipt, duplicate: true });
+        expect((await store.get(id, principal.ownerId)).revision).toBe(receipt.seq);
+        expect(await recordedEdits(id, 3)).toEqual([
+          { actor: 'learner', path, text: request.text },
+        ]);
+      } finally {
+        mocked.rejectWrite = false;
+        mocked.loseWriteAck = false;
+      }
+    },
+  );
   it('invalidates stored evidence before an ambiguous learner edit without losing the written content', async () => {
     const study = await freshStudy();
     // Plan and code accepted, standing at the tests.
