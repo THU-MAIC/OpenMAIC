@@ -22,11 +22,10 @@ const ASPECT_RATIO_SIZES: Record<
   NonNullable<ImageGenerationOptions['aspectRatio']>,
   { width: number; height: number }
 > = {
-  '16:9': { width: 1344, height: 768 },
-  '4:3': { width: 1152, height: 896 },
+  '16:9': { width: 1536, height: 864 },
+  '4:3': { width: 1152, height: 864 },
   '1:1': { width: 1024, height: 1024 },
-  '9:16': { width: 768, height: 1344 },
-  '3:4': { width: 896, height: 1152 },
+  '9:16': { width: 864, height: 1536 },
 };
 
 function normalizeBaseUrl(baseUrl?: string): string {

@@ -189,12 +189,33 @@ describe('openai-image-adapter', () => {
     );
 
     const body = JSON.parse(mockFetch.mock.calls[0][1].body);
-    expect(body.size).toBe('1344x768');
+    expect(body.size).toBe('1536x864');
     expect(result).toEqual({
       url: 'https://cdn.example.com/wide.png',
       base64: undefined,
-      width: 1344,
-      height: 768,
+      width: 1536,
+      height: 864,
+    });
+
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ data: [{ url: 'https://cdn.example.com/4x3.png' }] }),
+    });
+    const fourThree = await generateWithOpenAIImage(
+      {
+        providerId: 'openai-image',
+        apiKey: '',
+        baseUrl: 'https://gateway.example.com/v1',
+        model: 'flux-schnell',
+      },
+      { prompt: '4:3 slide visual', aspectRatio: '4:3' },
+    );
+    expect(JSON.parse(mockFetch.mock.calls[1][1].body).size).toBe('1152x864');
+    expect(fourThree).toEqual({
+      url: 'https://cdn.example.com/4x3.png',
+      base64: undefined,
+      width: 1152,
+      height: 864,
     });
   });
 });
