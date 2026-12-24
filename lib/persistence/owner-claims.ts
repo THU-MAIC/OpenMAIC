@@ -297,13 +297,7 @@ function coreParticipants(provider: ServerPersistenceProvider): ClaimParticipant
         if (!(await tableExists(tx, 'agent_sessions'))) return 0;
         const pinned = tx as unknown as AgentSessionQueryable;
         const store = new PgAgentSessionStore(pinned, { withTransaction: (body) => body(pinned) });
-        const moved = await store.mergeOwner(from, to);
-        // Wake both owners' session-list streams: the account's to show what
-        // arrived, the anonymous one's to notice it was retired. Lossy, and
-        // delivered only on commit.
-        await notifyDurableAgentEvent(tx, { kind: 'owner', ownerId: to });
-        await notifyDurableAgentEvent(tx, { kind: 'owner', ownerId: from });
-        return moved;
+        return store.mergeOwner(from, to);
       },
     },
     {

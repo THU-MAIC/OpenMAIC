@@ -69,9 +69,8 @@ function sessionStore(queryable: Queryable, withTransaction: WithTransaction): P
     // The owner a session write is for, under that owner's identity lock (the
     // transaction's first statement, as the package requires): a retired
     // anonymous owner resolves to the account it was claimed into. This is
-    // what makes `readRetirement` tell a stale owner-events stream to
-    // reconnect, and `postUserMessage` refuse a request that still presents
-    // the retired identity. The owner's own commands refuse a retired
+    // what makes `postUserMessage` refuse a request that still presents the
+    // retired identity. The owner's own commands refuse a retired
     // owner under the same lock before they get here
     // (`lib/server/sessions/commands.ts`).
     resolveFinalOwner: (transaction, ownerId) => forwardOwnerWrite(transaction, ownerId),
@@ -110,8 +109,6 @@ function sessionStore(queryable: Queryable, withTransaction: WithTransaction): P
           await notifyDurableAgentEvent(transaction, { kind: 'owner-resources', ownerId });
       }
     },
-    onOwnerEventAppended: (transaction, event): Promise<void> =>
-      notifyDurableAgentEvent(transaction, { kind: 'owner', ownerId: event.ownerId }),
     onCancelRequested: (transaction, sessionId): Promise<void> =>
       notifyDurableAgentEvent(transaction, { kind: 'session', sessionId }),
   });

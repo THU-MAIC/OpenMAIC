@@ -40,7 +40,6 @@ export const AGENT_EVENT_PROBE_CHANNEL = 'openmaic_agent_event_selfcheck';
 export const AGENT_EVENT_NOTIFY_APPLICATION_NAME = 'openmaic-agent-notify-bus';
 
 export type AgentEventWakeupRoute =
-  | { kind: 'owner'; ownerId: string }
   | { kind: 'session'; sessionId: string }
   | { kind: 'stage'; stageId: string }
   /** A generation run's event log (`lib/server/generation/run/`). */
@@ -104,8 +103,6 @@ const state = (globalWithBus[GLOBAL_KEY] ??= createState());
 
 function routeKey(route: AgentEventWakeupRoute): string {
   switch (route.kind) {
-    case 'owner':
-      return `owner:${route.ownerId}`;
     case 'session':
       return `session:${route.sessionId}`;
     case 'stage':
@@ -121,9 +118,6 @@ function parseRoute(notification: Notification): AgentEventWakeupRoute | null {
   if (notification.channel !== AGENT_EVENT_NOTIFY_CHANNEL || !notification.payload) return null;
   try {
     const value = JSON.parse(notification.payload) as Partial<AgentEventWakeupRoute>;
-    if (value.kind === 'owner' && typeof value.ownerId === 'string' && value.ownerId) {
-      return { kind: 'owner', ownerId: value.ownerId };
-    }
     if (value.kind === 'session' && typeof value.sessionId === 'string' && value.sessionId) {
       return { kind: 'session', sessionId: value.sessionId };
     }

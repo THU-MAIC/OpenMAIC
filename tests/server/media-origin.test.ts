@@ -22,7 +22,7 @@ describe('resolveMediaServingOrigin', () => {
   });
 
   it('prefers the threaded origin over a request origin', () => {
-    const req = new NextRequest('http://app.internal/api/agent/sessions', {
+    const req = new NextRequest('http://app.internal/api/generate-classroom', {
       headers: { 'x-forwarded-host': 'app.public.example', 'x-forwarded-proto': 'https' },
     });
     expect(resolveMediaServingOrigin('https://threaded.example', req)).toBe(
@@ -31,7 +31,7 @@ describe('resolveMediaServingOrigin', () => {
   });
 
   it('uses the incoming request origin when nothing is threaded', () => {
-    const req = new NextRequest('http://app.internal/api/agent/sessions', {
+    const req = new NextRequest('http://app.internal/api/generate-classroom', {
       headers: { 'x-forwarded-host': 'app.public.example', 'x-forwarded-proto': 'https' },
     });
     expect(resolveMediaServingOrigin(undefined, req)).toBe('https://app.public.example');
@@ -52,7 +52,7 @@ describe('resolveMediaServingOrigin', () => {
     process.env.NEXT_PUBLIC_MAIN_SITE_ORIGIN = MAIN_SITE_ORIGIN;
     expect(resolveMediaServingOrigin()).not.toContain('main-site.example');
     expect(resolveMediaServingOrigin()).toBe(LOCAL_MEDIA_ORIGIN);
-    const req = new NextRequest('http://app.internal/api/agent/sessions', {
+    const req = new NextRequest('http://app.internal/api/generate-classroom', {
       headers: { 'x-forwarded-host': 'app.public.example', 'x-forwarded-proto': 'https' },
     });
     expect(resolveMediaServingOrigin(undefined, req)).not.toContain('main-site.example');
