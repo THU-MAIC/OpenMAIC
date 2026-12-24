@@ -99,6 +99,7 @@ describe('server-owned Native turn', () => {
     ]);
     const text = events.filter((e) => e.type === 'text');
     expect(text.map((e) => e.text).join('')).toBe('Start 🙂 here.Second');
+    expect([...new Set(text.map((e) => e.agentId))]).toEqual([teacher.id, assistant.id]);
     const lengths = new Map<string, number>();
     for (const piece of text) {
       const start = lengths.get(piece.messageId) ?? 0;

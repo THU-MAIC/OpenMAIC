@@ -68,5 +68,5 @@ export function attemptEvent(event: AgentLifecycleEvent | AgentToolEvent) {
 export type TurnEvent =
   | ReturnType<typeof attemptEvent>
   | Extract<StatelessEvent, { type: 'agent_start' | 'agent_end' | 'action' | 'cue_user' }>
-  | { type: 'text'; messageId: string; offset: number; text: string }
+  | { type: 'text'; agentId?: string; messageId: string; offset: number; text: string }
   | { type: 'generated'; sessionClosed: boolean; teachingAgentFailedOrEmpty: boolean };

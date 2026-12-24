@@ -45,12 +45,12 @@ type Checkpoint = {
   summarized: number;
   recent: (Source & { text?: string })[];
 };
-type Entry = { version: 1; state: State } & (
+export type Entry = { version: 1; state: State } & (
   | {
       type: 'accepted';
       question: string;
       instanceId: string;
-      selection?: { discussionActionId?: string };
+      selection?: { sceneId: string; discussionActionId?: string };
     }
   | { type: 'replace'; command: { question: string; position: Position | null; turnSeq: number } }
   | { type: 'output'; executionId: string; events: TurnEvent[] }
@@ -61,7 +61,7 @@ function valid(ok: unknown): asserts ok {
   if (!ok) throw new Error('Invalid Native text history');
 }
 
-async function* records(
+export async function* records(
   db: Queryable,
   scope: Scope,
   id: string,

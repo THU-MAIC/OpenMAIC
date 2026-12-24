@@ -160,7 +160,7 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
     }
   }
 
-  const offsets = new Map<string, number>();
+  const speakers = new Map<string, { agentId: string; offset: number }>();
   const send: DirectorOptions['send'] = async (event) => {
     try {
       signal.throwIfAborted();
@@ -170,13 +170,20 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
         case 'whiteboard':
         case 'error':
           throw new Error('Unsupported Native output: ' + event.type);
+        case 'agent_start':
+          speakers.set(event.data.messageId, { agentId: event.data.agentId, offset: 0 });
+          collect(event);
+          await flush();
+          break;
         case 'text_delta': {
           const { messageId, content } = event.data;
           if (!messageId) throw new Error('Missing Native message ID');
-          const offset = offsets.get(messageId) ?? 0;
+          const speaker = speakers.get(messageId);
+          if (!speaker?.agentId) throw new Error('Missing Native speaker');
+          const { agentId, offset } = speaker;
           // UTF-16 offsets are relative to the source message, independent of batching.
-          collect({ type: 'text', messageId, offset, text: content });
-          offsets.set(messageId, offset + content.length);
+          collect({ type: 'text', messageId, agentId, offset, text: content });
+          speaker.offset += content.length;
           if (offset === 0) await flush();
           else await writing;
           break;

@@ -42,6 +42,7 @@ export const AGENT_EVENT_NOTIFY_APPLICATION_NAME = 'openmaic-agent-notify-bus';
 export type AgentEventWakeupRoute =
   | { kind: 'session'; sessionId: string }
   | { kind: 'stage'; stageId: string }
+  | { kind: 'classroom-chat'; id: string }
   /** A generation run's event log (`lib/server/generation/run/`). */
   | { kind: 'generation-run'; runId: string }
   /** What the notifications of one owner name (`lib/server/notifications/`): some of it changed. */
@@ -107,6 +108,8 @@ function routeKey(route: AgentEventWakeupRoute): string {
       return `session:${route.sessionId}`;
     case 'stage':
       return `stage:${route.stageId}`;
+    case 'classroom-chat':
+      return `classroom-chat:${route.id}`;
     case 'generation-run':
       return `generation-run:${route.runId}`;
     case 'owner-resources':
@@ -123,6 +126,9 @@ function parseRoute(notification: Notification): AgentEventWakeupRoute | null {
     }
     if (value.kind === 'stage' && typeof value.stageId === 'string' && value.stageId) {
       return { kind: 'stage', stageId: value.stageId };
+    }
+    if (value.kind === 'classroom-chat' && typeof value.id === 'string' && value.id) {
+      return { kind: 'classroom-chat', id: value.id };
     }
     if (value.kind === 'generation-run' && typeof value.runId === 'string' && value.runId) {
       return { kind: 'generation-run', runId: value.runId };
