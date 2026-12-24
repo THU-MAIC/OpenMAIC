@@ -8,7 +8,8 @@ import { createServer, type AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { check, exists, privatePath, read } from './files';
-import { platform, running, tool } from './platform';
+import { tool } from '../../cli/windows';
+import { platform, running } from './platform';
 import type { Running, Transport } from './transport';
 
 const host = '127.0.0.1';

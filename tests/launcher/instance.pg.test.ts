@@ -1,4 +1,4 @@
-import { execFileSync, fork, spawn } from 'node:child_process';
+import { execFileSync, execSync, fork, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -355,14 +355,17 @@ describe.skipIf(!bin)('managed PostgreSQL 16', { timeout: 30000 }, () => {
   it('rejects loose permissions, redirection, interrupted staging and a full filesystem before starting', async () => {
     if (onWindows) {
       // Everyone, by number: the name depends on the display language.
-      const icacls = (...args: string[]) => execFileSync('icacls', args, { stdio: 'ignore' });
-      for (const target of [home, path('keys/app')]) {
-        icacls(target, '/grant', '*S-1-1-0:R');
-        try {
-          await refused(/Other accounts/);
-        } finally {
-          icacls(target, '/remove:g', '*S-1-1-0');
-        }
+      for (const target of [home, path('checkpoints'), path('keys/app')]) {
+        execFileSync('icacls', [target, '/grant', '*S-1-1-0:R'], { stdio: 'ignore' });
+        const { message } = await openInstance(options()).then(
+          () => new Error('Accepted'),
+          (error: Error) => error,
+        );
+        expect(message).toContain(`can open ${target}.`);
+        const commands = message.match(/^icacls .*$/gm)!;
+        expect(commands).toHaveLength(2);
+        for (const command of commands) execSync(command, { stdio: 'ignore' });
+        await answers();
       }
     } else {
       fs.chmodSync(path('pg'), 0o755);

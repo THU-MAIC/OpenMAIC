@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join } from 'node:path';
 import { parseArgs, parseEnv } from 'node:util';
 import { connectionFilePath, localPaths, readConnectionFile } from '../cli/target';
+import { restrictToCurrentAccount } from '../lib/server/private-path';
 import { UNUSED_HOME } from './postgres/files';
 import { bundledBin } from './postgres/package';
 import { platform } from './postgres/platform';
@@ -281,6 +282,8 @@ export async function launchLocal(command: Command, args: string[], ready: (info
   for (const dir of [dirname(dirname(home)), dirname(home), home]) {
     try {
       fs.mkdirSync(dir, { mode: 0o700 });
+      // Everything in it takes over this access list.
+      if (dir === home) restrictToCurrentAccount(home, 'directory');
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
     }

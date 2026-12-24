@@ -134,6 +134,8 @@ export function inspect(root: string, options: Options) {
   for (const dir of [root, ...['keys', 'pg', 'app-data', 'checkpoints'].map((d) => join(root, d))])
     privatePath(dir, true);
   checkTree(join(root, 'keys'));
+  platform.checkAccess(root);
+  platform.checkAccess(join(root, '*'));
   platform.checkAccess(join(root, 'keys'), { recursive: true });
   for (const file of [
     'instance.json',

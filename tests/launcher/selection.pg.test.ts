@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import { createServer } from 'node:net';
@@ -130,6 +130,14 @@ it.skipIf(!bin)(
       await dev.ready();
       expect(await (await fetch(url + '/api/profile')).text()).toBe(user);
       const binding = fs.readFileSync(paths.binding, 'utf8');
+      if (onWindows) {
+        const saved = join(user, 'acl');
+        execFileSync('icacls', [paths.home, '/save', saved], { stdio: 'ignore' });
+        const acl = fs.readFileSync(saved, 'utf16le');
+        // It takes nothing over from its parent: this account, the system and administrators.
+        expect(acl).toMatch(/D:P/);
+        expect(acl.match(/\(A;/g)).toHaveLength(3);
+      }
       const response = await fetch(url + '/api/v1/courses', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'idempotency-key': 'checkout-course' },

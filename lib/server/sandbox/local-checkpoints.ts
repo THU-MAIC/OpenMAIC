@@ -151,7 +151,10 @@ class LocalCheckpointStore implements AssetByteStore {
       if (!HASH.test(hash)) throw new Error('Invalid checkpoint key');
       try {
         const directory = await this.directory();
-        const file = await open(join(directory, hash), constants.O_RDONLY | constants.O_NOFOLLOW);
+        const path = join(directory, hash);
+        // Only a regular file: `O_NOFOLLOW` does not exist on every system.
+        if (!(await lstat(path)).isFile()) unsafe();
+        const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
         try {
           const stat = await file.stat();
           if (!stat.isFile() || !owned(stat) || stat.nlink !== 1) unsafe();
