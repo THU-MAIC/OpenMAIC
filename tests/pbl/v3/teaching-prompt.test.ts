@@ -541,6 +541,15 @@ describe('four-stage teaching requests', () => {
     expect(prompt(input)).toContain('wait until your turn finishes');
   });
 
+  it('tells the coder about an application prerequisite before the first formal test', () => {
+    const input = turn(four, { ...step('code'), index: 2 });
+    expect(live(input).productContext.current.exit.waitingFor).toContain('Run the formal tests');
+    input.workspace.applicationEvidenceCase = `${input.milestone.id}-evidence`;
+    expect(live(input).productContext.current.exit.waitingFor).toContain(
+      'Complete the assessment in the application',
+    );
+  });
+
   it('delivers the accepted plan and submitted choices to the coder even for a sparse native declaration', () => {
     const input = turn(four, { ...step('code'), index: 2 });
     if (input.stage.kind !== 'produce') throw new Error('missing coder');

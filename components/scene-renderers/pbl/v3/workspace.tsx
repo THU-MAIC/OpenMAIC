@@ -237,7 +237,7 @@ function PBLV3WorkspaceContent({
     requestId: string;
     message: string;
   } | null>(null);
-  const [otherError, setError] = useState(''),
+  const [notice, setError] = useState<string | { testId: string; message: string }>(''),
     [pending, setPending] = useState(false);
   const [preparationFailure, setPreparationFailure] = useState<{
     studyId: string;
@@ -649,7 +649,12 @@ function PBLV3WorkspaceContent({
             unavailable: 'error',
             failed: 'failed',
           } as const;
-          setError(t(`pblV3.testResult.hints.${hint[result.result.evidence]}`));
+          const test = displayedTestResult(result.view);
+          if (test?.status === 'failed')
+            setError({
+              testId: test.id,
+              message: t(`pblV3.testResult.hints.${hint[result.result.evidence]}`),
+            });
         }
         retry.current = null;
         if (request.type === 'chat') finishMessage(request.id, true, latestView.current);
@@ -960,6 +965,13 @@ function PBLV3WorkspaceContent({
             ),
         }
       : undefined;
+  // A different tab can complete the assessment and replace the failed result.
+  const otherError =
+    typeof notice === 'string'
+      ? notice
+      : view?.testedVersion === 'current' && displayedTestResult(view)?.id === notice.testId
+        ? notice.message
+        : '';
   const error = otherError || preparationError || stageFailure?.message || '';
   const blockedReason = prerequisite ?? (view?.busy ? 'busy' : null);
   const disabled = blockedReason !== null;

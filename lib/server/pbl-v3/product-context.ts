@@ -112,6 +112,10 @@ export function teachingProductContext(input: {
   const opening =
     four && workspace && workspace.state.status !== 'completed' && !stageOpened(workspace.state);
   const implementation = four && stage.kind === 'produce' && stage.writes === 'code';
+  const testingGuidance =
+    workspace?.applicationEvidenceCase && !collected?.tests
+      ? 'Complete the assessment in the application before running formal tests. The saved version must pass before recap.'
+      : 'Run the formal tests here after the implementation summary. The saved version must pass before recap.';
   const closingQuiz = four && stage.kind === 'mentor_say';
   const step = stageStep(stage, four);
   const stageIndex = workspace?.state.position.stageIndex ?? milestone?.stages.indexOf(stage) ?? -1;
@@ -270,7 +274,7 @@ export function teachingProductContext(input: {
                       : closingQuiz
                         ? 'After the recap, submit the quiz. Review any mistakes here and try again. All answers must be correct to complete this milestone.'
                         : implementation
-                          ? 'Run the formal tests here after the implementation summary. The saved version must pass before recap.'
+                          ? testingGuidance
                           : stage.kind === 'mentor_say'
                             ? 'It appears as soon as your reply opening this step has reached the learner.'
                             : stage.kind === 'produce'

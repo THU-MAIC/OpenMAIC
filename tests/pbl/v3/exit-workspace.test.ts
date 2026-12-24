@@ -1606,6 +1606,27 @@ it('offers a same-source evidence retry without inviting a code edit or advancin
   expect(run.disabled).toBe(false);
   await act(async () => run.click());
   expect(commands).toEqual([expect.objectContaining({ type: 'evaluate' })]);
+  vi.mocked(fetch).mockResolvedValueOnce(
+    new Response(
+      JSON.stringify({ view: { ...view, revision: 4 }, result: { evidence: 'missing' } }),
+    ),
+  );
+  await publish({
+    ...view,
+    revision: 3,
+    evaluation: { id: 'check', state: 'exited', stdout: '', stderr: '' },
+  });
+  const notice = () =>
+    container.querySelector('[data-testid="pbl-workspace-status"]')?.textContent ?? '';
+  expect(notice()).toContain('pblV3.testResult.hints.evidenceRequired');
+  const passed = structuredClone(view);
+  passed.state.collected.first.tests = {
+    ...view.state.collected.first.tests,
+    id: 'passed',
+    status: 'passed',
+  };
+  await publish({ ...passed, revision: 5, actions: ['chat', 'next'] });
+  expect(notice()).not.toContain('pblV3.testResult.hints.evidenceRequired');
 });
 
 it('keeps a file draft on the saved verdict until a different saved version is confirmed', async () => {
