@@ -1420,6 +1420,12 @@
       "builtin": "内置读取服务",
       "chatgpt-plan": "ChatGPT 套餐"
     },
+    "planAccount": {
+      "connected": "已连接 {{name}}",
+      "notConnected": "未能连接 {{name}}",
+      "cancelled": "已取消连接。",
+      "failed": "连接没有完成，请回到 OpenMAIC 重试。"
+    },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC 已用完你的 ChatGPT 套餐分配给它的额度。请在 ChatGPT 设置中查看用量。 https://chatgpt.com/settings/usage",
       "connectInSettings": "请在「设置 → Token Plan」中连接 ChatGPT 账号，然后重试。",

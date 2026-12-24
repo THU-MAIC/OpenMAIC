@@ -1420,6 +1420,12 @@
       "builtin": "Встроенный сервис чтения",
       "chatgpt-plan": "Подписка ChatGPT"
     },
+    "planAccount": {
+      "connected": "{{name}}: подключено",
+      "notConnected": "{{name}}: не подключено",
+      "cancelled": "Подключение отменено.",
+      "failed": "Не удалось завершить подключение. Повторите попытку в OpenMAIC."
+    },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC исчерпал выделенный ему лимит вашего тарифа ChatGPT. Проверьте расход в настройках ChatGPT. https://chatgpt.com/settings/usage",
       "connectInSettings": "Подключите учётную запись ChatGPT в разделе Token Plan в настройках и попробуйте снова.",

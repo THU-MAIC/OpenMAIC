@@ -1420,6 +1420,12 @@
       "builtin": "Integrierter Leser",
       "chatgpt-plan": "ChatGPT-Abo"
     },
+    "planAccount": {
+      "connected": "{{name}} ist verbunden",
+      "notConnected": "{{name}} ist nicht verbunden",
+      "cancelled": "Die Verbindung wurde abgebrochen.",
+      "failed": "Die Verbindung konnte nicht hergestellt werden. Versuchen Sie es in OpenMAIC erneut."
+    },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC hat sein Nutzungslimit in deinem ChatGPT-Abo erreicht. Prüfe die Nutzung in den ChatGPT-Einstellungen. https://chatgpt.com/settings/usage",
       "connectInSettings": "Verbinde dein ChatGPT-Konto unter Einstellungen → Token-Tarif und versuche es erneut.",

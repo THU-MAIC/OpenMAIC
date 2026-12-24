@@ -1420,6 +1420,12 @@
       "builtin": "Lecteur intégré",
       "chatgpt-plan": "Forfait ChatGPT"
     },
+    "planAccount": {
+      "connected": "{{name}} est connecté",
+      "notConnected": "{{name}} n’est pas connecté",
+      "cancelled": "La connexion a été annulée.",
+      "failed": "La connexion n’a pas pu aboutir. Réessayez dans OpenMAIC."
+    },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC a atteint la limite qui lui est allouée dans votre abonnement ChatGPT. Consultez votre utilisation dans les paramètres de ChatGPT. https://chatgpt.com/settings/usage",
       "connectInSettings": "Connectez votre compte ChatGPT dans Paramètres → Forfait de jetons, puis réessayez.",

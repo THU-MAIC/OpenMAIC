@@ -1420,6 +1420,12 @@
       "builtin": "القارئ المدمج",
       "chatgpt-plan": "خطة ChatGPT"
     },
+    "planAccount": {
+      "connected": "تم الاتصال بـ {{name}}",
+      "notConnected": "لم يتم الاتصال بـ {{name}}",
+      "cancelled": "أُلغي الاتصال.",
+      "failed": "تعذّر إكمال الاتصال. حاول مرة أخرى في OpenMAIC."
+    },
     "chatgptPlan": {
       "usageLimit": "بلغ OpenMAIC الحد المخصص له في خطة ChatGPT لديك. راجع استخدامك في إعدادات ChatGPT. https://chatgpt.com/settings/usage",
       "connectInSettings": "اربط حساب ChatGPT في قسم Token Plan ضمن الإعدادات، ثم أعد المحاولة.",

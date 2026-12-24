@@ -1,6 +1,7 @@
 import type { NextRequest } from 'next/server';
-import { chatGPTPlanRoute, requestLocale } from '@/lib/server/chatgpt-plan/route';
+import { chatGPTPlanRoute } from '@/lib/server/chatgpt-plan/route';
 import { beginChatGPTSignIn } from '@/lib/server/chatgpt-plan/session';
+import { requestLocale } from '@/lib/server/sign-in-page';
 
 export const runtime = 'nodejs';
 
