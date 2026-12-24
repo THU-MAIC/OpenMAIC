@@ -134,7 +134,7 @@ it.each([
   ['sessions new', ['sessions', 'new', 'Explain it'], '/v1/sessions'],
   ['sessions send', ['sessions', 'send', 's1', 'Explain it'], '/v1/sessions/s1/send'],
 ])('%s names library materials and uploads files', async (_, command, url) => {
-  const requests = await runtime();
+  const requests = await runtime({ 'GET /v1/materials/old/snapshot': [200, material('old')] });
   const options = ['--file', file, '--material', 'old', '--file', file];
   expect((await openmaic([...command, ...options])).code).toBe(EXIT.ok);
   const last = requests.at(-1)!;
@@ -169,14 +169,22 @@ it('sends nothing when the files of a course are too large together', async () =
   expect(requests).toEqual([]);
 });
 
-it('counts the materials of a course before it uploads a file', async () => {
-  const requests = await runtime({
-    'GET /v1/materials/m1/snapshot': [200, material('m1', { bytes: 150 * 1024 ** 2 })],
-  });
+it.each([
+  ['too large', [200, material('m1', { bytes: 150 * 1024 ** 2 })], EXIT.usage, 'at most 150.0 MB'],
+  [
+    'not complete',
+    [200, material('m1', { upload: { partBytes: 4, receivedParts: [] } })],
+    EXIT.usage,
+    'not complete',
+  ],
+  ['not there', refusal(404, 'NOT_FOUND'), EXIT.refused, 'material'],
+] as const)('uploads no file beside a material that is %s', async (_, answer, code, problem) => {
+  const at = 'GET /v1/materials/m1/snapshot';
+  const requests = await runtime({ [at]: answer });
   const refused = await openmaic(['generate', 'Teach it', '--material', 'm1', '--file', file]);
-  expect(refused).toMatchObject({ code: EXIT.usage, stdout: '' });
-  expect(refused.stderr).toContain('at most 150.0 MB');
-  expect(requests.map(({ at }) => at)).toEqual(['GET /v1/materials/m1/snapshot']);
+  expect(refused).toMatchObject({ code, stdout: '' });
+  expect(refused.stderr).toContain(problem);
+  expect(requests.map((request) => request.at)).toEqual([at]);
 });
 
 it.each([

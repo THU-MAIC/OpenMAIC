@@ -150,10 +150,12 @@ export async function materialsOf(
     throw usage(`A ${target} takes at most ${most} files and materials together`);
   }
   const files = await Promise.all(paths.map(checkedFile));
-  if (target === 'course' && files.length) {
+  if (files.length) {
     const chosen = await Promise.all(materialIds.map((id) => readMaterial(context.connection, id)));
+    const unfinished = chosen.find(({ upload }) => upload);
+    if (unfinished) throw usage(`The upload of ${plain(unfinished.id)} is not complete`);
     const total = [...chosen, ...files].reduce((sum, { bytes }) => sum + bytes, 0);
-    if (total > MOST_COURSE_BYTES) {
+    if (target === 'course' && total > MOST_COURSE_BYTES) {
       throw usage(
         `The files and materials of a course take at most ${sizeText(MOST_COURSE_BYTES)} together`,
       );
