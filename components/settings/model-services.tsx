@@ -42,6 +42,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { MONO_LOGO_PROVIDERS } from '@/lib/ai/providers';
 import type { SlotCapability } from '@/lib/config/model-slots';
+import { OPENAI_COMPATIBLE_IMAGE_PRESET_ID } from '@/lib/config/provider-presets';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { ApplyChange, ModelSettingsView } from '@/lib/model-settings/client';
 import { serviceEntries, type ServiceEntry } from '@/lib/model-settings/services';
@@ -164,6 +165,11 @@ export function ModelServicesPanel({
     entries[0];
   const select = (id: string) => setSelected((prev) => ({ ...prev, [tab]: id }));
   const canAdd = canAddService(view, capability);
+  const canAddCustomProvider =
+    canAdd &&
+    (capability === 'chat' ||
+      (capability === 'image' &&
+        view.presets.some((preset) => preset.id === OPENAI_COMPATIBLE_IMAGE_PRESET_ID)));
 
   const header = () => {
     if (!entry) return null;
@@ -294,9 +300,7 @@ export function ModelServicesPanel({
             }))}
             selectedProviderId={entry?.id ?? ''}
             onSelect={select}
-            onAddProvider={
-              capability === 'chat' && canAdd ? () => setShowAddProvider(true) : undefined
-            }
+            onAddProvider={canAddCustomProvider ? () => setShowAddProvider(true) : undefined}
           />
         </div>
 
@@ -322,6 +326,7 @@ export function ModelServicesPanel({
         onOpenChange={setShowAddProvider}
         view={view}
         apply={apply}
+        capability={capability === 'image' ? 'image' : 'chat'}
         onAdded={(id) => {
           setShowAddProvider(false);
           select(id);
