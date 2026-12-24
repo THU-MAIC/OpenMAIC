@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.13.0';
+export const CONTRACT_VERSION = '0.14.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -494,6 +494,8 @@ export type SessionQuestion = {
     id: string;
     label: string;
     recommended?: boolean;
+    /** On the recommended option: a client may pick it for a person who does not respond. Absent when that person has to act first. */
+    autoConfirm?: boolean;
   }>;
   /** Several options may be picked. */
   multiSelect?: boolean;

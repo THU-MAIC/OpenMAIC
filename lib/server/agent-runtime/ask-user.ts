@@ -13,7 +13,7 @@ export interface AskUserQuestion {
   question: string;
   /** Supporting material (a proposed plan, say), shown collapsed under the question. */
   details?: string;
-  options?: { id: string; label: string; recommended?: true }[];
+  options?: { id: string; label: string; recommended?: true; autoConfirm?: true }[];
   multiSelect?: boolean;
 }
 
@@ -59,7 +59,13 @@ const AskUserParams = Type.Object({
         recommended: Type.Optional(
           Type.Boolean({
             description:
-              'True on the one option you recommend. The interface may select it for the user when they do not respond within a few seconds, so mark it only when it is a choice you would act on yourself.',
+              'True on the one option you recommend. This only labels it; whether it may be chosen for the user is autoConfirm.',
+          }),
+        ),
+        autoConfirm: Type.Optional(
+          Type.Boolean({
+            description:
+              'Set it on the recommended option, true or false. True when you could carry it out right away with what you already have, such as going ahead with the plan you propose: the interface then selects it for a user who does not respond within a few seconds. False when the option has the user do something first, such as uploading or compressing a file, pasting text or making a recording: nobody has done it yet, so the interface waits for the user.',
           }),
         ),
       }),
@@ -83,7 +89,7 @@ export function buildAskUserTool(deps: AskUserToolDeps): AgentTool<typeof AskUse
     name: 'ask_user',
     label: 'Ask the user',
     description:
-      "Ask the user a question and end the turn. The current run stops, and the user's answer arrives as the next chat message. Use this for a decision the user must own instead of guessing. When one option is a sensible default you would proceed with — for example the plan you are proposing — mark it as recommended: the interface may choose it for a user who does not respond, and the user can still change course in a later message. Do not mark one when you lack information only the user can supply, such as a missing topic or an ambiguous target.",
+      "Ask the user a question and end the turn. The current run stops, and the user's answer arrives as the next chat message. Use this for a decision the user must own instead of guessing. When one option is a sensible default you would proceed with — for example the plan you are proposing — mark it as recommended with autoConfirm true: the interface chooses it for a user who does not respond, and the user can still change course in a later message. An option that needs the user to act first may be recommended, but with autoConfirm false. Do not mark one when you lack information only the user can supply, such as a missing topic or an ambiguous target.",
     parameters: AskUserParams,
     async execute(_id, params: Static<typeof AskUserParams>, signal) {
       if (signal?.aborted) throw new Error('aborted');
@@ -119,7 +125,12 @@ export function buildAskUserTool(deps: AskUserToolDeps): AgentTool<typeof AskUse
               .map((option) => ({
                 id: String(option.id ?? '').trim(),
                 label: String(option.label ?? '').trim(),
-                ...(option.recommended === true ? { recommended: true as const } : {}),
+                ...(option.recommended === true
+                  ? {
+                      recommended: true as const,
+                      ...(option.autoConfirm === true ? { autoConfirm: true as const } : {}),
+                    }
+                  : {}),
               }))
               .filter((option) => option.id && option.label)
           : undefined;

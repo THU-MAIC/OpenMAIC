@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -5937,7 +5937,11 @@
               "properties": {
                 "id": { "type": "string" },
                 "label": { "type": "string" },
-                "recommended": { "type": "boolean" }
+                "recommended": { "type": "boolean" },
+                "autoConfirm": {
+                  "type": "boolean",
+                  "description": "On the recommended option: a client may pick it for a person who does not respond. Absent when that person has to act first."
+                }
               }
             },
             "description": "The choices; a written answer is accepted too. The option `other`, if there is one, only names that written answer and cannot be picked."

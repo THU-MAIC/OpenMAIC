@@ -58,6 +58,38 @@ describe('ask_user recommended option and details', () => {
     });
   });
 
+  it('passes autoConfirm on the recommended option only, and only when it is true', async () => {
+    const { onUserQuestion } = await ask({
+      question: 'Build this plan?',
+      options: [
+        { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
+        { id: 'change', label: 'Change it', autoConfirm: true },
+      ],
+    });
+    expect(onUserQuestion).toHaveBeenCalledWith({
+      question: 'Build this plan?',
+      options: [
+        { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
+        { id: 'change', label: 'Change it' },
+      ],
+    });
+
+    const upload = await ask({
+      question: 'The file is too large. How should we go on?',
+      options: [
+        { id: 'upload', label: 'I will upload it again', recommended: true, autoConfirm: false },
+        { id: 'skip', label: 'Go on without it' },
+      ],
+    });
+    expect(upload.onUserQuestion).toHaveBeenCalledWith({
+      question: 'The file is too large. How should we go on?',
+      options: [
+        { id: 'upload', label: 'I will upload it again', recommended: true },
+        { id: 'skip', label: 'Go on without it' },
+      ],
+    });
+  });
+
   it('drops blank details', async () => {
     const { onUserQuestion } = await ask({ question: 'Ready?', details: '   ' });
     expect(onUserQuestion).toHaveBeenCalledWith({ question: 'Ready?' });
@@ -103,13 +135,13 @@ describe('the chat fold reads the new fields defensively', () => {
       question: 'Build it?',
       details: 'The plan',
       options: [
-        { id: 'go', label: 'Go', recommended: true },
-        { id: 'no', label: 'No', recommended: 'yes' },
+        { id: 'go', label: 'Go', recommended: true, autoConfirm: true },
+        { id: 'no', label: 'No', recommended: 'yes', autoConfirm: 'yes' },
       ],
     });
     expect(node.questionDetails).toBe('The plan');
     expect(node.questionOptions).toEqual([
-      { id: 'go', label: 'Go', recommended: true },
+      { id: 'go', label: 'Go', recommended: true, autoConfirm: true },
       { id: 'no', label: 'No' },
     ]);
   });

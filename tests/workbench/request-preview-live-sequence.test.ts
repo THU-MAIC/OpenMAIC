@@ -60,7 +60,7 @@ const ASKING: WorkbenchEvent = frame(4, 31_200, 'user_question', {
   question: 'Build this plan?',
   details: '1. Light and dark\n2. A quiz',
   options: [
-    { id: 'go', label: 'Go ahead', recommended: true },
+    { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
     { id: 'change', label: 'Change it' },
   ],
 });

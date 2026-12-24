@@ -44,7 +44,7 @@ const RUN_START = frame(1, 30_000, 'session_start', { prompt: 'Make a course' })
 const ASKING = frame(2, 30_500, 'user_question', {
   question: 'Build this plan?',
   options: [
-    { id: 'go', label: 'Go ahead', recommended: true },
+    { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
     { id: 'change', label: 'Change it' },
   ],
 });
