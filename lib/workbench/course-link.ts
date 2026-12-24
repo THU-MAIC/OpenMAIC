@@ -1,11 +1,11 @@
 /**
- * The in-chat course link's pure parts.
+ * In-chat course links and card grouping.
  *
  * NO STATE. A card is always pressable, says only what the course is (name, page
  * count), and the answer to "is it showing?" is the right pane itself.
  *
  * What is left here is the fold's arithmetic and the one bridge from agent prose
- * to a course id — both genuinely pure, both worth testing without a DOM.
+ * to a course id. Absolute links require the browser origin.
  *
  */
 
@@ -40,13 +40,22 @@ export function splitRunCourseCards(
  */
 export function courseIdFromHref(href: string | undefined | null): string | null {
   if (typeof href !== 'string' || href.length === 0) return null;
-  // A scheme or a protocol-relative prefix means "somewhere else".
-  if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) return null;
-  const [pathname, query = ''] = href.split('?');
-  const fromParam = new URLSearchParams(query.split('#')[0]).get(WORKSPACE_COURSE_PARAM);
-  if (fromParam) return fromParam;
-  const match = /^\/classroom\/([^/?#]+)/.exec(pathname);
-  if (!match) return null;
+  const target = href.trim();
+  if (target.startsWith('//') || /[\\\r\n\t]/.test(target)) return null;
+  let local = target;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target)) {
+    if (typeof window === 'undefined' || !/^https?:\/\//i.test(target)) return null;
+    try {
+      const url = new URL(target);
+      if (url.origin !== window.location.origin || url.username || url.password) return null;
+      local = url.pathname + url.search;
+    } catch {
+      return null;
+    }
+  }
+  const [pathname, query] = local.split('#', 1)[0].split('?');
+  const match = /^\/classroom\/([^/]+)\/?$/.exec(pathname);
+  if (!match) return new URLSearchParams(query).get(WORKSPACE_COURSE_PARAM) || null;
   try {
     return decodeURIComponent(match[1]);
   } catch {

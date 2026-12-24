@@ -206,21 +206,36 @@ async function runTool(
 }
 
 describe('create_stage', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('uses a relative classroom path without a valid configured origin', async () => {
+    vi.stubEnv('OPENMAIC_APP_ORIGIN', 'https://user@school.test');
+    const result = await runTool(makeDeps({ store: makeStore() }), 'create_stage', {
+      title: 'Course',
+    });
+    expect(result.details?.url).toBe(`/classroom/${result.details?.stageId}`);
+  });
+
   it('emits courseLink after creating the stage', async () => {
+    vi.stubEnv('OPENMAIC_APP_ORIGIN', 'https://school.test:8443/path/');
     const onStageLink = vi.fn();
     const result = await runTool(makeDeps({ store: makeStore(), onStageLink }), 'create_stage', {
       title: 'Day 1',
     });
     expect(result.isError).toBeUndefined();
+    const url = `https://school.test:8443/classroom/${result.details?.stageId}`;
+    expect(result.details?.url).toBe(url);
+    expect(result.content[0].text).toContain(url);
     expect(onStageLink).toHaveBeenCalledWith(
       expect.objectContaining({
         stageId: result.details?.stageId,
-        url: expect.stringMatching(/^\/classroom\//),
+        url,
       }),
     );
   });
 
   it('mints a server-job document skeleton and returns the classroom url', async () => {
+    vi.stubEnv('OPENMAIC_APP_ORIGIN', undefined);
     const store = makeStore();
     const deps = makeDeps({ store });
     const result = await runTool(deps, 'create_stage', {
@@ -280,6 +295,7 @@ describe('create_stage', () => {
   });
 
   it('replaying the SAME call id is idempotent: same stage id, existing stage returned, nothing re-minted', async () => {
+    vi.stubEnv('OPENMAIC_APP_ORIGIN', 'http://localhost:3000');
     // A crash between saveDocument and the result checkpoint makes the resume
     // path re-issue the same tool call. The stage id derives from
     // (sessionId, callId), so the retry lands on the stage the original minted
@@ -303,6 +319,9 @@ describe('create_stage', () => {
     expect(second.isError).toBeUndefined();
     expect(second.details?.stageId).toBe(first.details?.stageId);
     expect(second.details?.reused).toBe(true);
+    expect(second.content[0].text).toContain(
+      `http://localhost:3000/classroom/${first.details?.stageId}`,
+    );
     expect(second.details?.url).toBe(first.details?.url);
     expect(save).toHaveBeenCalledTimes(1);
     expect(store.docs.size).toBe(1);
