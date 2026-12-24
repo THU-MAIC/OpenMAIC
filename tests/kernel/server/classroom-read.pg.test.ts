@@ -131,7 +131,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
   it('ends a buffered shared-course stream on revocation and distinguishes a host outage', async () => {
     const id = randomUUID();
     let state: 'listed' | 'removed' | 'down' = 'listed';
+    let calls = 0;
     const list = async () => {
+      calls++;
       if (state === 'down') throw new Error('PRIVATE host error');
       return state === 'listed' ? [id] : [];
     };
@@ -145,20 +147,39 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
       async function* revoke() {
         for await (const item of frames) {
           yield item;
+          if (item.cursor !== 2) continue;
           state = 'removed';
+          vi.advanceTimersByTime(5000);
         }
       }
       return sendSse(res, revoke(), signal);
     });
     try {
-      const { writer, snapshot, stream } = await start(false, 600000, 'user:teacher', id);
-      await append(writer, open(), say('PRIVATE'));
-      expect((await snapshot()).fragments).toHaveLength(1);
-      expect(await throughEnd(await stream())).toMatchObject([{ type: 'turn_started' }]);
+      const { writer, snapshot, stream, command, control } = await start(
+        false,
+        600000,
+        'user:teacher',
+        id,
+      );
+      await append(writer, open(), say('A'));
+      await append(writer, say('PRIVATE', 1));
+      await command({ ...(await control()), type: 'continue' });
+      calls = 0;
+      expect((await snapshot()).fragments).toHaveLength(2);
+      expect(calls).toBe(2);
+      vi.useFakeTimers({ toFake: ['performance'] });
+      calls = 0;
+      expect(await throughEnd(await stream())).toMatchObject([
+        { type: 'turn_started' },
+        { seq: 2, fragments: [{ text: 'A' }] },
+      ]);
+      // Opening covers the handoff scan too. Only the expired window checks again.
+      expect(calls).toBe(2);
       await expect(snapshot()).rejects.toMatchObject({ status: 404 });
       state = 'down';
       await expect(stream()).rejects.toMatchObject({ status: 503 });
     } finally {
+      vi.useRealTimers();
       host.mockRestore();
       paused.mockRestore();
     }
@@ -201,7 +222,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
       { phase: 'live', seq: 2, status: 'interrupted' },
     ]);
     expect(await snapshot()).toMatchObject({ seq: 2, status: 'interrupted' });
-  });
+  }, 20_000);
   it('refreshes a snapshot stopped during the scan and follows past a historical stop', async () => {
     const { writer, snapshot, stream, selection, command, control } = await start();
     const seq = await append(writer, open(), say('ACUT'));

@@ -1,7 +1,7 @@
 /**
  * The course read access of a classroom stream on PostgreSQL: one check, and
  * a guard around the real `followFrames` that stops on a refusal, a failure or
- * a timeout, before the next frame and while the stream is silent.
+ * a timeout, at the refresh deadline even while the stream is silent.
  */
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
@@ -39,7 +39,9 @@ describe.skipIf(!url)('classroom access', () => {
   // The host library: lists the course, unlists it, fails, or never answers.
   let host: 'ok' | 'revoked' | 'down' | 'hang' = 'ok';
   let listed = '';
+  let calls = 0;
   const list = async () => {
+    calls++;
     if (host === 'down') throw new Error('secret host detail');
     if (host === 'hang') await new Promise(() => {});
     return host === 'ok' ? [listed] : [];
@@ -63,14 +65,16 @@ describe.skipIf(!url)('classroom access', () => {
 
   const course = async () => {
     listed = randomUUID();
+    calls = 0;
     host = 'ok';
     await storeFor(db, 'user:author').saveDocument(courseDocument(listed));
     return listed;
   };
 
   /** Numbered frames up to `total` over the real followFrames; counts its reads. */
-  function follow(id: string, total: number, outer = new AbortController()) {
-    const access = classroomAccess(db, student, id, outer.signal, FAST);
+  function follow(id: string, total: number, options: Partial<typeof FAST> = FAST) {
+    const outer = new AbortController();
+    const access = classroomAccess(db, student, id, outer.signal, options);
     const reads = { n: 0 };
     let cursor = 0;
     const frames = followFrames<number>(
@@ -109,26 +113,30 @@ describe.skipIf(!url)('classroom access', () => {
     await expect(other.check()).rejects.toBeInstanceOf(DocumentNotFoundError);
   });
 
-  it('a slow consumer gets no frame after the revocation; the stream ends', async () => {
+  it('shares the opening check across two batches and blocks the first frame at five seconds', async () => {
     const id = await course();
-    const { access, frames, reads } = follow(id, 1200);
-    let delivered = 0;
-    let after = 0;
-    const error = await (async () => {
-      for await (const _ of frames) {
-        delivered++;
-        if (host === 'revoked') after++;
-        if (delivered === 50) host = 'revoked';
-        await sleep(1);
+    const { access, frames, reads } = follow(id, 1200, {});
+    vi.useFakeTimers({ toFake: ['performance'] });
+    try {
+      await access.check();
+      host = 'revoked';
+      vi.advanceTimersByTime(4999);
+      for (let i = 1; i <= 600; i++) {
+        expect((await frames.next()).value).toBe(i);
       }
-    })().catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(DocumentNotFoundError);
-    expect(delivered).toBe(50);
-    expect(after).toBe(0);
-    expect(access.signal.aborted).toBe(true);
+      expect(reads.n).toBe(2);
+      expect(calls).toBe(1);
+      vi.advanceTimersByTime(1);
+      await expect(frames.next()).rejects.toBeInstanceOf(DocumentNotFoundError);
+      expect(calls).toBe(2);
+      expect(access.signal.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      await frames.return(undefined);
+    }
     const n = reads.n;
     await sleep(100);
-    expect(reads.n).toBe(n); // followFrames does not keep retrying
+    expect(reads.n).toBe(n);
   });
 
   it.each([
