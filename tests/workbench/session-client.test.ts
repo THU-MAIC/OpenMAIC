@@ -299,6 +299,16 @@ describe('stopping', () => {
   });
 });
 
+it('says whether a message waits for a worker', async () => {
+  const { client, sent } = clientAnswering(
+    () => Response.json(session('s1', { status: 'queued', queueWait: true })),
+    refused(404, 'NOT_FOUND'),
+  );
+  expect(await client.isWaitingForWorker('s1')).toBe(true);
+  await expect(client.isWaitingForWorker('s1')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  expect(sent[0]?.url).toBe('/api/v1/sessions/s1/snapshot');
+});
+
 it('renames, clears a name, and takes a conversation that is gone for deleted', async () => {
   const { client, sent } = clientAnswering(
     accepted,

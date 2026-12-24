@@ -290,6 +290,7 @@ vi.mock('@/components/workbench/workspace/ResizeHandle', () => ({ ResizeHandle: 
 
 import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
 import { WorkspaceShell } from '@/components/workbench/workspace/WorkspaceShell';
+import { useWorkbenchStream } from '@/lib/workbench/use-workbench-session';
 import {
   CHAT_COLLAPSED_STORAGE_KEY,
   CLASSROOM_COLLAPSED_STORAGE_KEY,
@@ -1700,6 +1701,23 @@ describe('the global search', () => {
   });
 });
 
+describe('a conversation that is gone from the server', () => {
+  it.each([
+    ['session=session-1', '/workspace'],
+    ['session=session-1&course=stage-1', '/workspace?course=stage-1'],
+  ])('is left without a way back to it: %s', async (search, left) => {
+    mocks.searchParams = new URLSearchParams(search);
+    mocks.store.sessionId = 'session-1';
+    await render();
+    const gone = vi.mocked(useWorkbenchStream).mock.lastCall![1]!;
+    await act(async () => gone('session-of-before'));
+    expect(mocks.routerReplace).not.toHaveBeenCalled();
+    await act(async () => gone('session-1'));
+    expect(mocks.routerReplace).toHaveBeenLastCalledWith(left);
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+  });
+});
+
 describe('the knowledge base page', () => {
   const libraryShown = () =>
     container?.querySelector('[data-testid="pro-workspace-library"]') !== null;
@@ -1813,6 +1831,16 @@ describe('the knowledge base page', () => {
     await act(async () => (mocks.railProps?.onSessionDeleted as (id: string) => void)('session-1'));
     expect(mocks.routerReplace).toHaveBeenLastCalledWith('/workspace?course=stage-1&view=library');
     expect(mocks.routerPush).toHaveBeenCalledTimes(1);
+    expect(libraryShown()).toBe(true);
+  });
+
+  it('does not close when the conversation under it is gone from the server', async () => {
+    mocks.searchParams = new URLSearchParams('session=session-1');
+    mocks.store.sessionId = 'session-1';
+    await render();
+    await openLibrary();
+    await act(async () => vi.mocked(useWorkbenchStream).mock.lastCall![1]!('session-1'));
+    expect(mocks.routerReplace).toHaveBeenLastCalledWith('/workspace?view=library');
     expect(libraryShown()).toBe(true);
   });
 

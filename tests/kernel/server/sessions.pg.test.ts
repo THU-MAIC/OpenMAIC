@@ -559,6 +559,22 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('sessions over the Runtime entry',
     expect(start.data).toEqual({ prompt: 'Explain tides' });
   });
 
+  it('reads every page of a long log once, and sends all of it', async () => {
+    const client = kernel.as(owner());
+    const id = await create(client);
+    await kernel.pool.query(
+      `INSERT INTO agent_session_events (session_id, seq, ts, attempt, type, data)
+       SELECT $1, n, n, 1, 'trace', '{}' FROM generate_series(3, 1400) AS n`,
+      [id],
+    );
+    const reads = vi.spyOn(await getAgentSessionStore(), 'readEventsAfterForReplay');
+    const log = await events(client, id);
+    expect(log.map(({ seq }) => seq)).toEqual(Array.from({ length: 1400 }, (_, n) => n + 1));
+    // The last read looks for what was written since.
+    expect(reads.mock.calls.map(([, after]) => after)).toEqual([0, 500, 1000, 1400]);
+    reads.mockRestore();
+  });
+
   it('misses nothing while the agent writes and the client keeps losing its connection', async () => {
     const client = kernel.as(owner());
     const id = await create(client);

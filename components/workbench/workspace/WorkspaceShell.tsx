@@ -827,25 +827,37 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   );
 
   /**
-   * The attached chat was deleted from the rail. The URL is the only thing
-   * still holding it open, so it has to move: the session param is dropped —
-   * the course pane, its tabs, and its browser memory are independent and stay.
-   * The rail's own row is already gone optimistically; this runs only after the
-   * server confirmed the delete, so a failed delete never navigates (the row
-   * comes back and the toast explains why).
+   * The conversation exists no longer. If it is the attached one, the URL is
+   * the only thing still holding it open, so it has to move: the session param
+   * is dropped — the course pane, its tabs, and its browser memory are
+   * independent and stay. With no course open, that is home.
    */
-  const handleSessionDeleted = useCallback(
-    (sessionId: string) => {
+  const leaveSession = useCallback(
+    (sessionId: string, mode: 'push' | 'replace') => {
       forgetWorkspaceSession(sessionId);
       let attached = false;
       navigateInBackground((current) => {
         if (current.sessionId !== sessionId) return null;
         attached = true;
         return withSession(current, null);
-      }, 'push');
+      }, mode);
       if (attached) setNewConversationRequested(false);
     },
     [navigateInBackground],
+  );
+  /**
+   * Deleted from the rail, whose own row is already gone optimistically. This
+   * runs only after the server confirmed the delete, so a failed delete never
+   * navigates (the row comes back and the toast explains why).
+   */
+  const handleSessionDeleted = useCallback(
+    (sessionId: string) => leaveSession(sessionId, 'push'),
+    [leaveSession],
+  );
+  /** Deleted elsewhere, or no longer this owner's: Back must not lead to it again. */
+  const handleSessionGone = useCallback(
+    (sessionId: string) => leaveSession(sessionId, 'replace'),
+    [leaveSession],
   );
 
   /** A rail destination (the knowledge base, my courses, a host page) takes the main area. */
@@ -1664,7 +1676,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     [detach],
   );
 
-  useWorkbenchStream(panes.sessionId);
+  useWorkbenchStream(panes.sessionId, handleSessionGone);
 
   /**
    * The empty conversation: a composer with no session behind it yet.

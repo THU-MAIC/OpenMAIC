@@ -58,8 +58,8 @@ function answerEventsWithStreams() {
 }
 
 const sse = (event: WorkbenchEvent & { phase?: string }) =>
-  `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
-const CAUGHT_UP = `event: caught_up\ndata: ${JSON.stringify({ type: 'caught_up' })}\n\n`;
+  `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify({ ...event, seq: event.id })}\n\n`;
+const CAUGHT_UP = `event: caught_up\ndata: ${JSON.stringify({ type: 'caught_up', from: 0, seq: 0 })}\n\n`;
 
 const event = (
   id: number,
@@ -92,7 +92,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   useWorkbenchStore.setState(createInitialSessionState() as never);
-  useQuestionAutoConfirm.setState({ live: [], stopped: [], autoConfirmed: [] });
+  useQuestionAutoConfirm.setState({ live: [], stopped: [] });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();

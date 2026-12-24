@@ -36,8 +36,8 @@ const question = (id: number, phase?: 'live' | 'backlog') =>
     ...(phase ? { phase } : {}),
   })}\n\n`;
 const start = (id: number, phase: 'live' | 'backlog') =>
-  `id: ${id}\nevent: session_start\ndata: ${JSON.stringify({ id, type: 'session_start', ts: 1, attempt: 1, data: {}, phase })}\n\n`;
-const CAUGHT_UP = 'event: caught_up\ndata: {}\n\n';
+  `id: ${id}\nevent: session_start\ndata: ${JSON.stringify({ id, seq: id, type: 'session_start', ts: 1, attempt: 1, data: {}, phase })}\n\n`;
+const CAUGHT_UP = 'event: caught_up\ndata: {"type":"caught_up","from":0,"seq":0}\n\n';
 
 let root: Root;
 let release: () => void;
@@ -46,7 +46,7 @@ let stream: ReadableStreamDefaultController<Uint8Array>;
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
-  useQuestionAutoConfirm.setState({ live: [], stopped: [], autoConfirmed: [] });
+  useQuestionAutoConfirm.setState({ live: [], stopped: [] });
   const container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);

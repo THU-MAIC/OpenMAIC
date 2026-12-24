@@ -223,7 +223,8 @@ not match the schema answers `400` and says where, not what it held.
 frame is read from the database only when the client took the ones before. An
 owner may hold as many streams as `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER`
 allows per process; one more answers `429 TOO_MANY_STREAMS` with
-`Retry-After`. A comment every 25 seconds keeps an idle stream open. When the
+`Retry-After`. A comment every 25 seconds keeps an idle stream open, and one follows a
+backlog, whose end WebKit would otherwise hold back until then. When the
 runtime stops, it ends the open streams at once, and a client goes on from its
 last `seq` when the runtime is back. Other open requests get up to 10 seconds.
 
@@ -358,6 +359,10 @@ part of it: they answer `404`, like a missing one, and are never listed or named
 - **A stream ends** when the owner no longer has the conversation: a deletion
   ends it after the event that says so, a claim of the owner without one. The
   client's next request answers `404`.
+- **The workbench** reads the snapshot for the state, and the log from the start
+  for the transcript (`lib/workbench/session-events.ts`). When its stream drops
+  it goes on from the last event it had. `/api/agent/sessions/{id}/events` stays
+  for pages that were open during an upgrade.
 - **Checks before the transaction.** The models, the skill and the course are
   looked up before it, and their refusal is thrown in it, after the key: a
   repeated key answers its receipt whatever they say by then. Courses follow

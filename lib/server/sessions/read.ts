@@ -195,6 +195,8 @@ export function readSessionFrames(
 ): FrameRead<SessionFrame> {
   let cursor = after;
   let caughtUp = false;
+  /** What the last read had no room to send, so its page is not read twice. */
+  let rest: PersistedAgentSessionEvent[] = [];
   return async (write) => {
     const store = await getAgentSessionStore();
     const send = (event: PersistedAgentSessionEvent) => {
@@ -223,9 +225,15 @@ export function readSessionFrames(
       write({ type: 'gone' });
       return;
     }
+    const sendAll = (events: PersistedAgentSessionEvent[]) => {
+      const refused = events.findIndex((event) => !send(event));
+      rest = refused < 0 ? [] : events.slice(refused);
+      return refused < 0;
+    };
+    if (!sendAll(rest)) return;
     for (;;) {
       const page = await store.readEventsAfterForReplay(id, cursor, PAGE);
-      for (const event of page.events) if (!send(event)) return;
+      if (!sendAll(page.events)) return;
       // The page as it was before updates were left out of it.
       if (page.scanned < PAGE) break;
     }

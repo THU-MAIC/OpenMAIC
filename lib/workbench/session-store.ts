@@ -2,7 +2,7 @@
 
 /**
  * Workbench session store — the browser's fold over a PR1 agent-runtime job's
- * durable event log (`/api/agent/sessions/:id/events`).
+ * durable event log (`/api/v1/sessions/:id/events`).
  *
  * Ported from the spike's `lib/workbench/session-store.ts` and adapted to the
  * PR1 control plane: the event shapes are the runner's (`PersistedEvent` in
@@ -37,6 +37,7 @@ import {
 } from '@/lib/i18n/workbench';
 import { parseElementRefs, type ElementRef } from './element-refs';
 import { parseCourseRefs, type CourseRef } from './course-refs';
+import { questionSeqOf } from './question-answer';
 import { appendCourseSighting, courseSightingsOf } from './run-courses';
 import {
   isWorkbenchMaterialMime,
@@ -253,6 +254,12 @@ export interface ChatNode {
    * see `answerOpenQuestions`.
    */
   questionAnswered?: boolean;
+  /**
+   * Question cards only: the form's countdown sent the recommended option, not
+   * the user. From the answer's own record (`user_message.data.questionAnswer`),
+   * so every browser says the same.
+   */
+  questionAutoConfirmed?: true;
   /**
    * User, assistant and question nodes: the timestamp of the event that drew them. The
    * request preview places the conversation's own moments (the request, the
@@ -557,7 +564,6 @@ export interface WorkbenchState extends WorkbenchSessionState {
   setReplaying: (replaying: boolean) => void;
   /** Atomically closes replay and records its stage-link navigation baseline. */
   finishReplay: () => void;
-  setError: (error: string | null) => void;
   setSessionPrompt: (prompt: string | null) => void;
   /**
    * The rename's optimistic write, and its rollback: the caller sets the new
@@ -884,13 +890,27 @@ function settleStreamingThinking(chat: ChatNode[], ts: number): ChatNode[] {
  * replay agree with the live session: a historical card is already answered
  * when it is first painted, so it never flashes as clickable.
  */
-function answerOpenQuestions(chat: ChatNode[], answerText: unknown): ChatNode[] {
+function answerOpenQuestions(
+  chat: ChatNode[],
+  answerText: unknown,
+  questionAnswer?: unknown,
+): ChatNode[] {
   // A textless user event is an implicit material attachment. It stays queued
   // behind ask_user and must not make the durable question look answered.
   if (!String(answerText ?? '').trim()) return chat;
   if (!chat.some((n) => n.kind === 'question' && !n.questionAnswered)) return chat;
+  const answer = questionAnswer as { questionSeq?: unknown; source?: unknown } | null | undefined;
+  const autoConfirmed = answer?.source === 'auto_confirm' ? answer.questionSeq : undefined;
   return chat.map((n) =>
-    n.kind === 'question' && !n.questionAnswered ? { ...n, questionAnswered: true } : n,
+    n.kind === 'question' && !n.questionAnswered
+      ? {
+          ...n,
+          questionAnswered: true,
+          ...(autoConfirmed !== undefined && questionSeqOf(n.key) === autoConfirmed
+            ? { questionAutoConfirmed: true as const }
+            : {}),
+        }
+      : n,
   );
 }
 
@@ -1281,7 +1301,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       // session-level list of what the conversation is "about".
       const courseRefs = parseCourseRefs(data.courseRefs);
       next.chat = [
-        ...answerOpenQuestions(state.chat, messageText),
+        ...answerOpenQuestions(state.chat, messageText, data.questionAnswer),
         {
           key,
           kind: 'user',
@@ -2142,7 +2162,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set) => ({
       replaying: false,
       replayedStageLinkCount: state.stageLinkStageIds.length,
     })),
-  setError: (error) => set({ error }),
   setSessionPrompt: (sessionPrompt) => set({ sessionPrompt }),
   setSessionTitle: (sessionTitle) =>
     set((state) => ({
