@@ -55,7 +55,7 @@ slots:
 
 ## 執行
 
-在 macOS 和 Linux（glibc）上不需要先安裝資料庫：首次啟動會為這份檢出建立一個，並顯示它的位置。在 Windows 和 Alpine Linux 上，或想用自己的資料庫時，請先在 `.env.local` 中設定 `DATABASE_URL`；`pnpm db:up` 可以用 Docker 啟動一個開發資料庫。備份方法見 [Your data](https://github.com/THU-MAIC/OpenMAIC#your-data)（英文）。
+在 macOS、Linux（glibc）和 Windows（x64）上不需要先安裝資料庫：首次啟動會為這份檢出建立一個，並顯示它的位置。在 Alpine Linux 和 ARM 版 Windows 上，或想用自己的資料庫時，請先在 `.env.local` 中設定 `DATABASE_URL`；`pnpm db:up` 可以用 Docker 啟動一個開發資料庫。備份方法見 [Your data](https://github.com/THU-MAIC/OpenMAIC#your-data)（英文）。
 
 啟動開發伺服器：
 

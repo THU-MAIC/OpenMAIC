@@ -44,19 +44,13 @@ const refusal = (system = here) => {
   throw new Error('Accepted');
 };
 
-// The last release on npm. The next one, VERSION, adds win32-x64. The change that installs it
-// uses VERSION and PLATFORMS here again.
-const published = {
-  version: '16.16.0',
-  platforms: PLATFORMS.filter((platform) => platform !== 'win32-x64'),
-};
-
 it('locks one exact version of every published build', () => {
-  expect(packageJson.optionalDependencies).toEqual(
-    Object.fromEntries(
-      published.platforms.map((platform) => [packageName(platform), published.version]),
-    ),
-  );
+  const { optionalDependencies: locked } = packageJson;
+  expect(Object.keys(locked)).toEqual(PLATFORMS.map(packageName));
+  // Not VERSION: a release raises that before its packages are on npm.
+  const [version, ...others] = new Set(Object.values(locked));
+  expect(version).toMatch(/^16\.\d+\.\d+$/);
+  expect(others).toEqual([]);
 });
 
 it('finds the package of this computer, in a directory with spaces', () => {
@@ -64,7 +58,7 @@ it('finds the package of this computer, in a directory with spaces', () => {
 });
 
 it.each([
-  [{ platform: 'win32', arch: 'x64', musl: false }, 'win32-x64'],
+  [{ platform: 'win32', arch: 'arm64', musl: false }, 'win32-arm64'],
   [{ ...here, musl: true }, 'linux-x64 (musl)'],
 ])('names the alternatives where there is no build (%o)', (system, name) => {
   const message = refusal(system);

@@ -107,7 +107,7 @@ https://github.com/user-attachments/assets/f4a2f1be-6615-4330-aea1-b86ccf42045e
 - **Node.js** >= 24
 - **pnpm** >= 10
 
-不需要先装数据库：macOS 和 Linux（glibc）在 `pnpm install` 时会自动装好。Windows 和 Alpine Linux 请使用[自己的数据库](#你的数据)或 [Docker](#docker-部署)。
+不需要先装数据库：macOS、Linux（glibc）和 Windows（x64）在 `pnpm install` 时会自动装好。Alpine Linux 和 ARM 版 Windows 请使用[自己的数据库](#你的数据)或 [Docker](#docker-部署)。
 
 ### 1. 克隆 & 安装
 
@@ -269,7 +269,14 @@ pnpm build && pnpm start
 以上步骤在 Windows 上同样适用（在 Windows 11 x64 上测试过），只有下面几处不同。命令按 PowerShell 写，系统自带的 Windows PowerShell 5.1 也能用。
 
 - **复制示例文件**：PowerShell 里可以直接用 `cp`，命令提示符（cmd）里请用 `copy`。
-- **数据库**：Windows 暂时没有自带数据库，首次启动前请先准备一个。运行 `pnpm db:up`（需要 [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)），再取消 `.env.local` 中本地 `DATABASE_URL` 的注释。不用 Docker 的话，自行安装 PostgreSQL 16，并在那里设置对应的 `DATABASE_URL`。
+- **数据库**：首次启动时会创建，可能需要一两分钟。数据库程序没有签名，如果被 Windows 拦截，请使用[自己的数据库](#你的数据)。
+- **备份**：停止 OpenMAIC，然后复制同样的两个目录：
+
+  ```powershell
+  mkdir ~\openmaic-backup
+  cp -Recurse ~\.openmaic\local\<id>, data ~\openmaic-backup
+  ```
+
 - **生产环境构建**：依次执行这两条命令：
 
   ```powershell

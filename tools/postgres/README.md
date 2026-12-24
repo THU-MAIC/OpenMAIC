@@ -33,7 +33,6 @@ The digest check still runs.
 
 Run the same commands in Git Bash on Windows 10 version 1903 or later. You need Visual Studio
 2022 with the C++ workload, Strawberry Perl in its default directory, and Python as `python3`.
-`postgres-windows.yml` also runs the launcher on a build of this package.
 
 - `compile.ps1` uses PostgreSQL's own `src/tools/msvc` scripts, because its Meson build does not
   accept release archives. PostgreSQL 17 removed those scripts.
@@ -103,7 +102,7 @@ an approval in the `release-postgres` environment. The workflow header lists the
    bytes and is refused for a version that is already on npm. Do not move `latest` or
    update the application until all packages are confirmed.
 5. Install the new version in another pull request: update the root `package.json` and its
-   lock file, and `tests/launcher/package.test.ts`. Both name the last published version until then.
+   lock file. They name the last published version until then.
 
 ## Updating inputs
 
