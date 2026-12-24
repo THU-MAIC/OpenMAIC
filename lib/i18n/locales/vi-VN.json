@@ -2525,8 +2525,8 @@
         "materialsRow": "Tệp: {{count}} · gồm nội dung đã phân tích",
         "manageMaterials": "Quản lý trong kho kiến thức",
         "otherLabel": "Khác",
-        "unassigned": "Nội dung chưa thuộc về khóa học hay tư liệu nào",
-        "unassignedHint": "Nội dung được tạo ra sẽ nằm ở đây cho đến khi một khóa học lưu nó. Nội dung không được khóa học nào lưu sẽ được tự động giải phóng và không thể xóa thủ công.",
+        "unassigned": "Nội dung khác trong bộ nhớ",
+        "unassignedHint": "Chủ yếu là nội dung vẫn đang được tạo. Nội dung không được khóa học nào lưu sẽ được tự động giải phóng. Một khóa học không có trong danh sách này cũng có thể chiếm một phần, và không thể xóa từ đây.",
         "foot": "Xóa một khóa học hoặc tư liệu sẽ giải phóng ngay chỗ của nó. Không thể hoàn tác.",
         "deleteCourse": "Xóa {{name}}"
       },

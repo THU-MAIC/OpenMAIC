@@ -2525,8 +2525,8 @@
         "materialsRow": "Fichiers : {{count}} · contenu analysé inclus",
         "manageMaterials": "Gérer dans la base de connaissances",
         "otherLabel": "Autre",
-        "unassigned": "Contenu qui n'appartient encore à aucun cours ni support",
-        "unassignedHint": "Le contenu généré attend ici jusqu'à ce qu'un cours l'enregistre. Ce qu'aucun cours n'enregistre est libéré automatiquement. Il ne peut pas être supprimé à la main.",
+        "unassigned": "Autres contenus dans l'espace de stockage",
+        "unassignedHint": "Surtout du contenu encore en cours de génération. Ce qu'aucun cours n'enregistre est libéré automatiquement. Un cours que cette liste ne montre pas peut aussi en occuper une partie, et cela ne peut pas être supprimé d'ici.",
         "foot": "La suppression d'un cours ou d'un support libère son espace immédiatement. Cette action est irréversible.",
         "deleteCourse": "Supprimer {{name}}"
       },

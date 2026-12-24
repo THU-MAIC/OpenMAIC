@@ -2525,8 +2525,8 @@
         "materialsRow": "檔案：{{count}} 個 · 含解析內容",
         "manageMaterials": "在知識庫中管理",
         "otherLabel": "其他",
-        "unassigned": "尚未歸入課程或素材的內容",
-        "unassignedHint": "產生的內容會先放在這裡，等課程儲存後歸入課程。沒有被課程儲存的內容會自動釋放，無法手動刪除。",
+        "unassigned": "儲存空間中的其他內容",
+        "unassignedHint": "主要是仍在產生中的內容。沒有被課程儲存的內容會自動釋放。這裡未列出的課程也可能佔用其中一部分，且無法從這裡刪除。",
         "foot": "刪除課程或素材後會立即釋放空間，且無法復原。",
         "deleteCourse": "刪除{{name}}"
       },

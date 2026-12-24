@@ -2525,8 +2525,8 @@
         "materialsRow": "Dateien: {{count}} · einschließlich analysierter Inhalte",
         "manageMaterials": "In der Wissensbasis verwalten",
         "otherLabel": "Sonstiges",
-        "unassigned": "Inhalte, die noch zu keinem Kurs oder Material gehören",
-        "unassignedHint": "Generierte Inhalte liegen hier, bis ein Kurs sie speichert. Was kein Kurs speichert, wird automatisch freigegeben. Sie können nicht von Hand gelöscht werden.",
+        "unassigned": "Sonstige Inhalte im Speicher",
+        "unassignedHint": "Meist Inhalte, die noch generiert werden. Was kein Kurs speichert, wird automatisch freigegeben. Auch ein Kurs, den diese Liste nicht zeigt, kann einen Teil davon halten. Löschen lässt es sich von hier nicht.",
         "foot": "Beim Löschen eines Kurses oder Materials wird sein Speicher sofort frei. Das lässt sich nicht rückgängig machen.",
         "deleteCourse": "{{name}} löschen"
       },

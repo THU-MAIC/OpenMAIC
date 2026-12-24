@@ -2525,8 +2525,8 @@
         "materialsRow": "Files: {{count}} · parsed content included",
         "manageMaterials": "Manage in knowledge base",
         "otherLabel": "Other",
-        "unassigned": "Content no course or material holds yet",
-        "unassignedHint": "Generated content waits here until a course saves it. What no course saves is released automatically. It cannot be deleted by hand.",
+        "unassigned": "Other content in the pool",
+        "unassignedHint": "Mostly content that is still being generated. What no course saves is released automatically. A course that this list does not show can also hold some of it, and it cannot be deleted from here.",
         "foot": "Deleting a course or a material frees its space at once. This cannot be undone.",
         "deleteCourse": "Delete {{name}}"
       },

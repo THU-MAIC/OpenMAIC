@@ -2525,8 +2525,8 @@
         "materialsRow": "文件：{{count}} 个 · 含解析内容",
         "manageMaterials": "在知识库中管理",
         "otherLabel": "其他",
-        "unassigned": "尚未归入课程或素材的内容",
-        "unassignedHint": "生成的内容会先放在这里，等课程保存后归入课程。没有被课程保存的内容会自动释放，无法手动删除。",
+        "unassigned": "存储空间中的其他内容",
+        "unassignedHint": "主要是仍在生成中的内容。没有被课程保存的内容会自动释放。这里未列出的课程也可能占用其中一部分，且无法从这里删除。",
         "foot": "删除课程或素材后会立即释放空间，且无法撤销。",
         "deleteCourse": "删除{{name}}"
       },

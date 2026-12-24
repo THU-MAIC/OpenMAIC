@@ -2525,8 +2525,8 @@
         "materialsRow": "Arquivos: {{count}} · inclui conteúdo analisado",
         "manageMaterials": "Gerenciar na base de conhecimento",
         "otherLabel": "Outros",
-        "unassigned": "Conteúdo que ainda não pertence a nenhum curso nem material",
-        "unassignedHint": "O conteúdo gerado espera aqui até que um curso o salve. O que nenhum curso salva é liberado automaticamente. Não pode ser excluído manualmente.",
+        "unassigned": "Outros conteúdos no armazenamento",
+        "unassignedHint": "Na maioria, conteúdo que ainda está sendo gerado. O que nenhum curso salva é liberado automaticamente. Um curso que esta lista não mostra também pode ocupar uma parte, e isso não pode ser excluído daqui.",
         "foot": "Excluir um curso ou um material libera o espaço dele imediatamente. Isso não pode ser desfeito.",
         "deleteCourse": "Excluir {{name}}"
       },
