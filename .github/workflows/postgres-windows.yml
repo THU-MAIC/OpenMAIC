@@ -8,6 +8,8 @@ on:
     paths:
       - 'tools/postgres/**'
       - 'launcher/**'
+      - 'runtime/bundle.mjs'
+      - 'scripts/build-runtime.mjs'
       - 'lib/server/sandbox/local-checkpoints.ts'
       - 'tests/launcher/**'
       - '.github/workflows/postgres-windows.yml'
@@ -16,6 +18,8 @@ on:
     paths:
       - 'tools/postgres/**'
       - 'launcher/**'
+      - 'runtime/bundle.mjs'
+      - 'scripts/build-runtime.mjs'
       - 'lib/server/sandbox/local-checkpoints.ts'
       - 'tests/launcher/**'
       - '.github/workflows/postgres-windows.yml'
