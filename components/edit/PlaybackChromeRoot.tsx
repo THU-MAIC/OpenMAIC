@@ -48,8 +48,7 @@ import {
   type CourseEndAction,
   type CourseEndContext,
 } from '@/lib/classroom/course-end';
-import { sessionBuildsCourse, useWorkbenchStore } from '@/lib/workbench/session-store';
-import { producerSessionRunning, useRunningSessions } from '@/lib/workbench/running-sessions';
+import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
 import { onQuizReviewed } from '@/lib/classroom/quiz-reviewed';
 import { loadQuizAttemptState } from '@/lib/quiz/runtime';
 import { useCanvasStore } from '@/lib/store/canvas';
@@ -207,16 +206,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const generationComplete = useStageStore.use.generationComplete();
     const generationInterrupted = useStageStore.use.generationInterrupted();
     // The workspace's agent run is writing this very course: its pages keep landing.
-    // Either the attached conversation's run (course-specific), or — for a course
-    // open beside a different conversation — any run of the conversation that
-    // produces it (session-level; see `lib/workbench/running-sessions.ts`).
-    const attachedRunBuilding = useWorkbenchStore((s) => sessionBuildsCourse(s, stage?.id));
-    const attachedSessionId = useWorkbenchStore((s) => s.sessionId);
-    const outlineProducerRef = useStageStore((s) => s.outlineProducerRef);
-    const producerBuilding = useRunningSessions((s) =>
-      producerSessionRunning(s.ids, outlineProducerRef, attachedSessionId),
-    );
-    const agentBuilding = attachedRunBuilding || producerBuilding;
+    const agentBuilding = useAgentBuildingCourse(stage?.id);
 
     const currentScene = getCurrentScene();
     const coursewareReferenceEnabled = isCoursewareReferenceEnabled();

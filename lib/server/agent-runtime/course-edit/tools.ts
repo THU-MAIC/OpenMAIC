@@ -14,7 +14,7 @@ import type {
   SlideContent,
 } from '@/lib/types/stage';
 import { matchOutlineEntries } from '../course-outline-union';
-import { putSceneBringingCurrent } from '../document-writes';
+import { persistStampedNarration } from '../narration-writeback';
 import {
   createBlankScene,
   elementTextPreview,
@@ -24,7 +24,7 @@ import {
 } from './apply';
 import { validateSlideCanvas } from './element-schema';
 import { containsReadSceneMediaPlaceholder } from './media-byte-omission';
-import type { CourseToolDeps } from '../course-tools';
+import type { CourseDocument, CourseToolDeps } from '../course-tools';
 import { COURSE_STAGE_ID_DESCRIPTION } from '../course-stage';
 import {
   assignMissingActionIds,
@@ -399,6 +399,22 @@ function result(text: string, details: Record<string, unknown>, isError = false)
   return { content: [{ type: 'text' as const, text }], details, ...(isError ? { isError } : {}) };
 }
 
+/** Reload, apply one mutation, save — so a concurrent edit of another page is kept. */
+export async function persistLatestDocument(
+  deps: CourseToolDeps,
+  stageId: string,
+  signal: AbortSignal | undefined,
+  mutate: (doc: CourseDocument) => CourseDocument,
+): Promise<CourseDocument | null> {
+  return runStageMutation(signal, async () => {
+    const latest = await deps.store.loadDocument(stageId);
+    if (!latest) return null;
+    const next = mutate(latest);
+    await deps.store.saveDocument(next);
+    return next;
+  });
+}
+
 function resolveScene(scenes: readonly Scene[], target: { sceneId?: string; order?: number }) {
   return target.sceneId
     ? scenes.find((scene) => scene.id === target.sceneId)
@@ -480,16 +496,15 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           true,
         );
       }
+      let persisted = scene;
       if (summary.changed) {
-        await runStageMutation(signal, () =>
-          putSceneBringingCurrent(deps.store, params.stageId, scene),
-        );
+        persisted = await persistStampedNarration(deps.store, params.stageId, scene, signal);
         deps.onCheckpoint({
           tool: 'generate_tts',
           stageId: params.stageId,
           sceneId: scene.id,
           order: scene.order,
-          title: scene.title,
+          title: persisted.title,
           sceneType: scene.type,
           detail: `narration audio persisted for ${scene.id}`,
         });
@@ -508,7 +523,9 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           ...notes,
         ].join(' '),
         {
+          stageId: params.stageId,
           sceneId: scene.id,
+          ...(summary.changed && persisted.actions ? { sceneActions: persisted.actions } : {}),
           ...summary,
         },
       );
@@ -536,24 +553,28 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
         );
       }
       const scenes = [...doc.scenes].sort((a, b) => a.order - b.order);
-      const outline = doc.outline as AppDocumentOutline | undefined;
       if (params.op === 'retitle') {
         const scene = resolveScene(scenes, params);
         if (!scene || !params.title?.trim())
           return result('retitle needs a page and title.', {}, true);
         const next = { ...scene, title: params.title.trim() } as Scene;
-        const nextOutline = outline?.outlines?.map((entry) =>
-          entry.id === scene.outlineId || entry.order === scene.order
-            ? { ...entry, title: next.title }
-            : entry,
-        );
-        await runStageMutation(signal, () =>
-          deps.store.saveDocument({
-            ...doc,
-            scenes: scenes.map((item) => (item.id === scene.id ? next : item)),
-            outline: nextOutline ? { ...outline, outlines: nextOutline } : doc.outline,
-          }),
-        );
+        const written = await persistLatestDocument(deps, params.stageId, signal, (latest) => {
+          const latestScenes = [...latest.scenes].sort((a, b) => a.order - b.order);
+          const target = resolveScene(latestScenes, params) ?? next;
+          const renamed = { ...target, title: next.title } as Scene;
+          const latestOutline = latest.outline as AppDocumentOutline | undefined;
+          const nextOutline = latestOutline?.outlines?.map((entry) =>
+            entry.id === target.outlineId || entry.order === target.order
+              ? { ...entry, title: renamed.title }
+              : entry,
+          );
+          return {
+            ...latest,
+            scenes: latestScenes.map((item) => (item.id === renamed.id ? renamed : item)),
+            outline: nextOutline ? { ...latestOutline, outlines: nextOutline } : latest.outline,
+          };
+        });
+        if (!written) return result('No course document yet. Call create_stage first.', {}, true);
         deps.onCheckpoint({
           tool: 'edit_deck',
           stageId: params.stageId,
@@ -577,7 +598,6 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           const blocked = await pendingProjectGuard(deps, { stageId: params.stageId, order: at });
           if (blocked) return blocked;
         }
-        const shifted = shiftCourseOrders(scenes, outline, at, 1);
         const blank = createBlankScene({
           id: `scene-${nanoid(12)}`,
           stageId: params.stageId,
@@ -618,14 +638,22 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
             );
           }
         }
-        const pages = [...shifted.scenes, created].sort((a, b) => a.order - b.order);
-        await runStageMutation(signal, () =>
-          deps.store.saveDocument({
-            ...doc,
-            scenes: pages,
-            outline: shifted.outline,
-          }),
-        );
+        const written = await persistLatestDocument(deps, params.stageId, signal, (latest) => {
+          const latestScenes = [...latest.scenes].sort((a, b) => a.order - b.order);
+          const latestShifted = shiftCourseOrders(
+            latestScenes,
+            latest.outline as AppDocumentOutline | undefined,
+            at,
+            1,
+          );
+          return {
+            ...latest,
+            scenes: [...latestShifted.scenes, created].sort((a, b) => a.order - b.order),
+            outline: latestShifted.outline,
+          };
+        });
+        if (!written) return result('No course document yet. Call create_stage first.', {}, true);
+        const pages = written.scenes;
         // The structural check of the active skill runs after every page that
         // lands with its content, whichever tool wrote it.
         const skillCheck =
@@ -657,13 +685,18 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
       if (params.op === 'delete') {
         const scene = resolveScene(scenes, params);
         if (!scene) return result('delete needs an existing page.', {}, true);
-        const next = renumberCourseOrders(
-          scenes.filter((item) => item.id !== scene.id),
-          outline,
-        );
-        await runStageMutation(signal, () =>
-          deps.store.saveDocument({ ...doc, scenes: next.scenes, outline: next.outline }),
-        );
+        const written = await persistLatestDocument(deps, params.stageId, signal, (latest) => {
+          const remaining = [...latest.scenes]
+            .sort((a, b) => a.order - b.order)
+            .filter((item) => item.id !== scene.id);
+          const next = renumberCourseOrders(
+            remaining,
+            latest.outline as AppDocumentOutline | undefined,
+          );
+          return { ...latest, scenes: next.scenes, outline: next.outline };
+        });
+        if (!written) return result('No course document yet. Call create_stage first.', {}, true);
+        const next = { scenes: written.scenes };
         deps.onCheckpoint({
           tool: 'edit_deck',
           stageId: params.stageId,
@@ -672,18 +705,23 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
         return result(`Deleted page "${scene.title}".`, { pageCount: next.scenes.length });
       }
       if (!params.orderedIds?.length) return result('reorder needs orderedIds.', {}, true);
-      const byId = new Map(scenes.map((scene) => [scene.id, scene]));
-      const ordered = params.orderedIds.flatMap((id) => {
-        const scene = byId.get(id);
-        if (!scene) return [];
-        byId.delete(id);
-        return [scene];
+      const written = await persistLatestDocument(deps, params.stageId, signal, (latest) => {
+        const latestById = new Map(latest.scenes.map((item) => [item.id, item]));
+        const latestOrdered = (params.orderedIds ?? []).flatMap((id) => {
+          const item = latestById.get(id);
+          if (!item) return [];
+          latestById.delete(id);
+          return [item];
+        });
+        latestOrdered.push(...latest.scenes.filter((item) => latestById.has(item.id)));
+        const next = renumberCourseOrders(
+          latestOrdered,
+          latest.outline as AppDocumentOutline | undefined,
+        );
+        return { ...latest, scenes: next.scenes, outline: next.outline };
       });
-      ordered.push(...scenes.filter((scene) => byId.has(scene.id)));
-      const next = renumberCourseOrders(ordered, outline);
-      await runStageMutation(signal, () =>
-        deps.store.saveDocument({ ...doc, scenes: next.scenes, outline: next.outline }),
-      );
+      if (!written) return result('No course document yet. Call create_stage first.', {}, true);
+      const next = { scenes: written.scenes };
       deps.onCheckpoint({ tool: 'edit_deck', stageId: params.stageId, detail: 'reordered pages' });
       return result('Reordered pages.', {
         pages: next.scenes.map(({ id, order, title }) => ({ id, order, title })),

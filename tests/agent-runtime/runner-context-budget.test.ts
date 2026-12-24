@@ -83,6 +83,8 @@ vi.mock('@/lib/server/agent-runtime/user-skills', async (importActual) => {
 
 import { runSession } from '@/lib/server/agent-runtime/runner';
 import { listSkills, type LoadedSkill } from '@/lib/server/agent-runtime/skills';
+import { configureGenerationRunHooks } from '@/lib/server/generation-run-hooks';
+import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
 
 const SESSION_ID = 'session-ctx';
 const WORKER_ID = `runner-t:${process.pid}`;
@@ -462,6 +464,47 @@ describe('runner context budget block', () => {
       error.mockRestore();
       warn.mockRestore();
     }
+  });
+
+  it('gives the reason of a host that stopped the summary', async () => {
+    class HostError extends Error {}
+    resetGenerationRunHooksForTests();
+    configureGenerationRunHooks({
+      name: 'host',
+      classifyFailure: (error) =>
+        error instanceof HostError
+          ? { errorCode: 'NO_CREDIT', statusCode: 402, retryable: false }
+          : undefined,
+    });
+    mocks.createCallLlmStreamFn.mockImplementation(
+      (opts: { onError?: (error: unknown) => void }) =>
+        (() => {
+          const error = new HostError('No credit left');
+          opts.onError?.(error);
+          throw error;
+        }) as StreamFn,
+    );
+    const meta = makeMeta();
+    const store = makeStore(meta);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await runOnce(await seedTree(conversation(20, 4_000)), store, meta);
+    } finally {
+      warn.mockRestore();
+      resetGenerationRunHooksForTests();
+    }
+    expect(sessionEnd(store)?.data).toMatchObject({
+      status: 'failed',
+      error: 'No credit left',
+      errorCode: 'NO_CREDIT',
+      statusCode: 402,
+    });
+    expect(store.finishSession).toHaveBeenCalledWith(
+      SESSION_ID,
+      WORKER_ID,
+      expect.objectContaining({ status: 'failed', error: 'No credit left', resetAttempt: true }),
+    );
+    expect(store.requeueForRetry).not.toHaveBeenCalled();
   });
 
   it('blocks without a summary call when one history message is too large to summarize', async () => {

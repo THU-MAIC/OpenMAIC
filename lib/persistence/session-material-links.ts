@@ -84,6 +84,8 @@ export interface OwnerMaterialEntry extends OwnerMaterialRecord {
    * result records it; `null` for a source or when the extractor said nothing.
    */
   lineage: { pageNumber?: number; timeMs?: number } | null;
+  /** Its sequence number: every change a reader sees raises it. */
+  rev: number;
 }
 
 interface RawOwnerMaterialEntryRow extends RawOwnerMaterialRow {
@@ -92,6 +94,7 @@ interface RawOwnerMaterialEntryRow extends RawOwnerMaterialRow {
   extraction_error: string | null;
   extraction_result: unknown;
   derivative_lineage: { pageNumber?: unknown; timeMs?: unknown } | null;
+  rev: string;
 }
 
 /**
@@ -105,6 +108,7 @@ function entryColumns(alias: string): string {
     'folder_id',
     'display_name',
     'extraction_error',
+    'rev',
   ].map((column) => `${alias}.${column}`);
   columns.push(`(SELECT jsonb_build_object('pageNumber', recorded->'pageNumber',
                                          'timeMs', recorded->'timeMs')
@@ -135,6 +139,7 @@ export function ownerMaterialEntryOf(row: RawOwnerMaterialEntryRow): OwnerMateri
     extractionError: row.extraction_error,
     extractionResult: (row.extraction_result ?? null) as OwnerExtractionResult | null,
     lineage: lineageOf(row.derivative_lineage),
+    rev: Number(row.rev),
   };
 }
 
@@ -224,8 +229,6 @@ export async function getSessionOwnerMaterial(
 export interface OwnerMaterialTree {
   source: OwnerMaterialEntry;
   derivatives: OwnerMaterialEntry[];
-  /** The source's sequence number. */
-  rev: number;
   /** The parts received, while the source is being sent in parts. */
   upload: OwnerMaterialUpload | null;
 }
@@ -237,9 +240,9 @@ export async function getOwnerMaterialTree(
   materialId: string,
 ): Promise<OwnerMaterialTree | null> {
   const { rows } = await queryable.query<
-    RawOwnerMaterialEntryRow & { rev: string; upload: OwnerMaterialUpload | null }
+    RawOwnerMaterialEntryRow & { upload: OwnerMaterialUpload | null }
   >(
-    `SELECT ${entryColumns('material')}, material.rev, material.upload
+    `SELECT ${entryColumns('material')}, material.upload
        FROM owner_material AS material
       WHERE material.owner_id = $1 AND material.deleted_at IS NULL
         AND ((material.id = $2 AND material.kind = 'source') OR material.derived_from = $2)
@@ -251,7 +254,6 @@ export async function getOwnerMaterialTree(
   return {
     source: ownerMaterialEntryOf(source),
     derivatives: rows.filter((row) => row !== source).map(ownerMaterialEntryOf),
-    rev: Number(source.rev),
     upload: source.upload,
   };
 }

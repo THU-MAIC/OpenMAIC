@@ -1,3 +1,4 @@
+import type { Admission } from './admission';
 import { randomUUID } from 'node:crypto';
 import { NATIVE_CHAT_PREFIX, NATIVE_CHAT_KIND } from '@/lib/persistence/native-chat-log';
 import {
@@ -21,7 +22,13 @@ interface FirstTurn {
 
 /** Internal, already authorized course scope. A new key starts a new conversation.
  * The server assigns its public id. Only the winning commit receives a writer. */
-export async function acceptFirstTurn(provider: Provider, input: FirstTurn, leaseMs = 30000) {
+export async function acceptFirstTurn(
+  provider: Provider,
+  input: FirstTurn,
+  leaseMs = 30000,
+  admission?: Admission,
+) {
+  const selected = admission ? { selection: admission.selection } : {};
   const { stageId, learnerKey, commandId, question } = input;
   const command = { stageId, learnerKey, commandId, question };
   const controllerId = input.controllerId ?? commandId;
@@ -39,9 +46,10 @@ export async function acceptFirstTurn(provider: Provider, input: FirstTurn, leas
   const receipt = await acceptChatCommand(
     provider,
     command,
-    { action: 'start', key: commandId, request: { courseId: stageId, question } },
+    { action: 'start', key: commandId, request: { courseId: stageId, question, ...selected } },
     async (tx) => {
       await lockCourse(tx, command);
+      await admission?.start(tx, executionId, admission.selection);
       await provider.reserveGeneration?.(tx, executionId);
       const id = randomUUID();
       const sessionId = NATIVE_CHAT_PREFIX + id;
@@ -53,6 +61,7 @@ export async function acceptFirstTurn(provider: Provider, input: FirstTurn, leas
         payload: {
           version: 1,
           type: 'accepted',
+          ...selected,
           instanceId: id,
           commandId,
           question,
@@ -81,6 +90,7 @@ export async function acceptFirstTurn(provider: Provider, input: FirstTurn, leas
       const first = await store.appendRecord(record, { expectedLastSeq: null });
       return { id, seq: first.seq };
     },
+    admission?.principal,
   );
   if (receipt.duplicate) return { ...receipt, duplicate: true as const };
   return {

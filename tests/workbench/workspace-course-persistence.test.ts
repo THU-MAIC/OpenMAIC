@@ -28,6 +28,7 @@ vi.mock('@/lib/store/stage', () => ({
     selector({ scenes: [{ id: 'scene-1' }] }),
 }));
 vi.mock('@/lib/workbench/session-store', () => ({
+  sessionBuildsCourse: () => false,
   useWorkbenchStore: (selector: (state: { setPlaybackOn: () => void }) => unknown) =>
     selector({ setPlaybackOn: vi.fn() }),
 }));

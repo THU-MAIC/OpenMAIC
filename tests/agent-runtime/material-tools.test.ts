@@ -68,6 +68,7 @@ function ownerSource(
     displayName: null,
     extractionError: options.error ?? null,
     lineage: null,
+    rev: 1,
     extractionResult: options.revision
       ? {
           revision: options.revision,

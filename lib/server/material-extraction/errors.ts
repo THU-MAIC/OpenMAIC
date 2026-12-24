@@ -155,6 +155,8 @@ export function isTransientExtractionError(error: unknown): boolean {
   if (/\b(?:http(?: status)?|status(?: code)?)[ :=]*(4\d\d)\b/i.test(message)) return false;
   return (
     name === 'AbortError' ||
-    /\b(?:timeout|timed out|network error|socket hang up|fetch failed)\b/i.test(message)
+    /\b(?:timeout|timed out|network error|socket hang up|fetch failed|connection terminated)\b/i.test(
+      message,
+    )
   );
 }

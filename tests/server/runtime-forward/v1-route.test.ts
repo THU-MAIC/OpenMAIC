@@ -12,7 +12,8 @@ import {
   RuntimeApiError,
   type Principal,
 } from '@/runtime/contract/generated/sdk';
-import { GET, POST } from '@/app/api/v1/[...path]/route';
+import { GET, POST, PUT } from '@/app/api/v1/[...path]/route';
+import { MATERIAL_PART_BYTES } from '@/runtime/contract';
 import { configureOwnerAuthentication } from '@/lib/server/identity';
 import { resetOwnerAuthenticationForTests } from '@/lib/server/identity/registry';
 
@@ -25,6 +26,7 @@ interface Recorded {
   url: string;
   headers: IncomingMessage['headers'];
   body: string;
+  bytes: Buffer;
 }
 
 let server: Server;
@@ -39,9 +41,11 @@ const json = (res: ServerResponse, status: number, body: unknown, headers = {}) 
 
 function listen(onPort = 0): Promise<void> {
   server = createServer(async (req, res) => {
-    let body = '';
-    for await (const chunk of req) body += chunk;
-    received.push({ method: req.method!, url: req.url!, headers: req.headers, body });
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const bytes = Buffer.concat(chunks);
+    const { headers } = req;
+    received.push({ method: req.method!, url: req.url!, headers, body: String(bytes), bytes });
     respond(req, res);
   });
   return new Promise((resolve) =>
@@ -78,7 +82,7 @@ const browser = (path: string, init: RequestInit = {}) => {
     headers,
     ...(init.body instanceof ReadableStream ? { duplex: 'half' } : {}),
   } as RequestInit);
-  return init.method && init.method !== 'GET' ? POST(request) : GET(request);
+  return { GET, POST, PUT }[init.method ?? 'GET']!(request);
 };
 const command = (path: string, body: unknown = {}, headers: Record<string, string> = {}) =>
   browser(path, {
@@ -253,6 +257,26 @@ describe('what a browser can send to the Runtime', () => {
     expect(own.status).toBe(202);
   });
 
+  it('the bytes of a part as they are, up to its size, and nothing else of the request', async () => {
+    const part = (body: BodyInit) =>
+      browser('/materials/m1/parts/2', {
+        method: 'PUT',
+        headers: { ...HOSTILE, 'content-type': 'text/html' },
+        body,
+      });
+    respond = (_req, res) => json(res, 200, { number: 2 });
+    const bytes = new Uint8Array(MATERIAL_PART_BYTES).fill(0xff);
+    expect((await part(bytes)).status).toBe(200);
+    const [request] = received;
+    expect(request).toMatchObject({ method: 'PUT', url: '/v1/materials/m1/parts/2' });
+    expect(request!.bytes.equals(bytes)).toBe(true);
+    expect(request!.headers['content-type']).toBe('application/octet-stream');
+    expect(request!.headers.authorization).toBe(`Bearer ${SERVICE_KEY}`);
+    expect(request!.headers).not.toHaveProperty('x-hop');
+    expect((await part(new Uint8Array(MATERIAL_PART_BYTES + 1))).status).toBe(413);
+    expect(received).toHaveLength(1);
+  });
+
   it('no body beyond the operation’s limit, declared or not', async () => {
     const chunk = new Uint8Array(1024 * 1024).fill(32);
     let pulled = 0;
@@ -341,6 +365,33 @@ describe('what comes back', () => {
     };
     expect((await browser('/generations')).status).toBe(503);
     expect(received).toHaveLength(1);
+  });
+
+  it('a file as it arrives, with the headers it was given', async () => {
+    let upstream!: ServerResponse;
+    respond = (_req, res) => {
+      upstream = res;
+      res.writeHead(200, {
+        'content-type': 'application/octet-stream',
+        'content-disposition': 'attachment; filename="a.pdf"',
+        'cache-control': 'private, no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      res.write(new Uint8Array([0, 255]));
+    };
+    const response = await browser('/materials/m1/content');
+    expect(Object.fromEntries(response.headers)).toMatchObject({
+      'content-type': 'application/octet-stream',
+      'content-disposition': 'attachment; filename="a.pdf"',
+      'cache-control': 'private, no-store',
+      'x-content-type-options': 'nosniff',
+    });
+    const reader = response.body!.getReader();
+    // Before the Runtime has sent the rest: nothing collects the file on the way.
+    expect(Buffer.from((await reader.read()).value!)).toEqual(Buffer.from([0, 255]));
+    upstream.end(new Uint8Array([7]));
+    expect(Buffer.from((await reader.read()).value!)).toEqual(Buffer.from([7]));
+    expect((await reader.read()).done).toBe(true);
   });
 
   it('a stream frame by frame, until the browser leaves', async () => {

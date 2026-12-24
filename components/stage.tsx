@@ -28,6 +28,8 @@ import { enterEditMode } from '@/lib/edit/enter-edit-mode';
 import { isEditorPreloaded, preloadEditor } from '@/lib/edit/preload-editor';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
 import { useWorkbenchPanelState } from '@/lib/workbench/panel-context';
+import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
+import { isCourseWriteLocked } from '@/lib/workbench/course-read-only';
 import { workspaceHref } from '@/lib/workbench/workspace-panes';
 import {
   AgentFixContext,
@@ -97,6 +99,8 @@ export function Stage({
   // completes (the server refuses its edits): the Pro switch shows, disabled,
   // as it does while the browser generates.
   const courseGenerating = useStageStore((s) => s.courseGenerating);
+  const agentBuilding = useAgentBuildingCourse(classroomId ?? stage?.id);
+  const writeLocked = isCourseWriteLocked({ courseGenerating, agentBuilding });
   const canEditOwnedStage = !mobile && isOwner && !readOnly;
 
   // Hosted by the Pro workspace's classroom pane. Ambient rather than a prop
@@ -123,7 +127,7 @@ export function Stage({
   // edit-mode entry that would immediately auto-exit.
   const isEditable =
     canEditOwnedStage &&
-    !courseGenerating &&
+    !writeLocked &&
     isCurrentSceneEditable({
       currentSceneId,
       sceneCount: scenes.length,
@@ -131,12 +135,12 @@ export function Stage({
       hasCurrentScene: !!currentScene,
     });
 
-  // Hosted agent edits are page-scoped; a server generation run still locks
-  // the whole course through courseGenerating below.
+  // Hosted agent edits are page-scoped for later outlines; a generation run
+  // or a live Workbench agent write still locks the whole course.
   const currentStageMatchesHost = !classroomId || stage?.id === classroomId;
   const hostedSceneEditable = isHostedSceneEditable({
     editorEnabled,
-    isOwner: canEditOwnedStage && !courseGenerating,
+    isOwner: canEditOwnedStage && !writeLocked,
     stageMatchesHost: currentStageMatchesHost,
     currentSceneId,
     sceneCount: scenes.length,
@@ -248,7 +252,7 @@ export function Stage({
       hosted &&
       workbenchPanel.visible &&
       (workbenchPanel.learning ||
-        courseGenerating ||
+        writeLocked ||
         (workbenchShowingClassroom && editorPreloadState === 'playback')),
     isEditable: chromeEditable,
     hasCurrentScene: !!currentScene,

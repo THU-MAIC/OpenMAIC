@@ -37,6 +37,23 @@ import {
   startGeneration,
   streamGenerationEvents,
 } from '@/runtime/handlers/generations';
+import {
+  completeMaterial,
+  createMaterialFolder,
+  deleteMaterial,
+  deleteMaterialFolder,
+  getMaterialContent,
+  getMaterialSnapshot,
+  listMaterialFolders,
+  listMaterials,
+  moveMaterial,
+  processMaterial,
+  putMaterialPart,
+  registerMaterial,
+  renameMaterial,
+  renameMaterialFolder,
+  stopMaterialProcessing,
+} from '@/runtime/handlers/materials';
 import { pblStudyHandlers } from '@/runtime/handlers/pbl-studies';
 import { streamNotifications } from '@/runtime/handlers/notifications';
 import {
@@ -134,6 +151,21 @@ const handlers: HandlerTable = {
   cancelSession,
   renameSession,
   deleteSession,
+  listMaterials,
+  registerMaterial,
+  putMaterialPart,
+  completeMaterial,
+  getMaterialSnapshot,
+  getMaterialContent,
+  renameMaterial,
+  moveMaterial,
+  processMaterial,
+  stopMaterialProcessing,
+  deleteMaterial,
+  listMaterialFolders,
+  createMaterialFolder,
+  renameMaterialFolder,
+  deleteMaterialFolder,
   streamNotifications,
 };
 
