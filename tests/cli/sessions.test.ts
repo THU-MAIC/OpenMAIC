@@ -149,7 +149,7 @@ describe('following', () => {
         event(1, 'user_message', {
           text: 'Teach\nphotosynthesis',
           courseRefs: [{ kind: 'course', stageId: 'c0', title: 'Plants' }],
-          materials: [{ name: 'leaf.pdf' }],
+          materials: [{ materialId: 'm1', originalName: 'leaf.pdf' }],
         }),
         // A message that was sent holds the user's words too, and a prompt repeats them.
         event(2, 'session_start', { prompt: 'Teach photosynthesis' }),

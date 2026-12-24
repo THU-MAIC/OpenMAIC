@@ -100,7 +100,9 @@ export class Transcript {
           'user',
           sent(data.text, [
             ...list(data.courseRefs).map(({ title }) => `(course: ${plain(title)})`),
-            ...list(data.materials).map(({ name }) => `(file: ${plain(name)})`),
+            ...list(data.materials).map(
+              ({ originalName, materialId }) => `(file: ${plain(originalName ?? materialId)})`,
+            ),
           ]),
         );
         break;

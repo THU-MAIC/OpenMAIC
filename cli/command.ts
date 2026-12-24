@@ -50,7 +50,9 @@ export function send<Fields extends object, Answer>(
     command: Fields & { idempotencyKey: string },
     options: RequestOptions,
   ) => Promise<Answer>,
+  /** What it is about, if that is not what the command works on. */
+  resource?: Resource,
 ): Promise<Answer> {
   const command = { ...fields, idempotencyKey: randomUUID() };
-  return connection.request((client, options) => operation(client, command, options));
+  return connection.request((client, options) => operation(client, command, options), resource);
 }

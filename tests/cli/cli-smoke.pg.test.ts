@@ -392,6 +392,53 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     expect(await finished(['courses', 'show', id])).toMatchObject(refused('NOT_FOUND'));
   }, 60_000);
 
+  it('uploads files, also across a restart of the runtime, and teaches from one', async () => {
+    const folder = path.join(directory, '我的 课件');
+    fs.mkdirSync(folder);
+    const large = path.join(folder, '第 1 课.pdf');
+    const content = Buffer.alloc(45 * 1024 ** 2, 'tides ');
+    content.write('%PDF-1.7\n');
+    fs.writeFileSync(large, content);
+
+    const uploading = openmaic(['materials', 'upload', large, '--json']);
+    await expect
+      .poll(() => uploading.stderr(), { timeout: 30_000, interval: 5 })
+      .toContain('Sent part 1 of 6');
+    server.child.kill('SIGTERM');
+    await server.exited;
+    server = await serve();
+    expect(await uploading.exited).toBe(0);
+    expect(uploading.stderr()).toContain('Lost the runtime; connecting again...\nConnected again.');
+    const { id } = uploading.lines()[0]!.resource as { id: string };
+    expect((await finished(['materials', 'list'])).lines).toMatchObject([
+      { materials: [{ id, name: '第 1 课.pdf', bytes: content.byteLength }] },
+    ]);
+    const copy = path.join(folder, '副本 1.pdf');
+    expect((await finished(['materials', 'download', id, copy])).code).toBe(0);
+    expect(fs.readFileSync(copy).equals(content)).toBe(true);
+    // Never over a file that is there.
+    expect((await finished(['materials', 'download', id, copy])).code).toBe(2);
+    expect((await finished(['materials', 'rename', id, '潮汐'])).code).toBe(0);
+    expect(await finished(['materials', 'delete', id])).toMatchObject({
+      code: 2,
+      stderr: expect.stringContaining('潮汐 (45.0 MB)'),
+    });
+    expect((await finished(['materials', 'delete', id, '--yes'])).code).toBe(0);
+    expect((await finished(['materials', 'show', id])).code).toBe(4);
+
+    const notes = path.join(folder, '笔记 notes.md');
+    fs.writeFileSync(notes, '# Leaves\n\nLeaves are green.');
+    const { code, lines } = await finished([
+      ...['generate', 'Teach this', '--file', notes, '--follow', '--outline-review', 'auto'],
+    ]);
+    expect(code).toBe(0);
+    const { input } = lines.at(-1)!.snapshot as { input: { materialIds: string[] } };
+    expect(input.materialIds).toHaveLength(1);
+    expect((await finished(['materials', 'show', input.materialIds[0]!])).lines).toMatchObject([
+      { name: '笔记 notes.md', processing: 'done' },
+    ]);
+  }, 120_000);
+
   it('holds a conversation across a restart of the runtime', async () => {
     const asked = await finished(['sessions', 'new', 'Explain leaves', '--follow']);
     expect(asked.code).toBe(6);
