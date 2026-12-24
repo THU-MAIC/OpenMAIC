@@ -8,11 +8,10 @@
  *
  * Pinned here, against a REAL PostgreSQL:
  *
- *  1. `createSession` wakes the owner route (session_created projection);
- *  2. `appendControlEvent` (a message_update stand-in) wakes the session
+ *  1. `appendControlEvent` (a message_update stand-in) wakes the session
  *     route — this is the cadence that carries text/reasoning deltas;
- *  3. `requestCancel` wakes the session route (runner abort path);
- *  4. the wakeup is delivered only at COMMIT: a rolled-back append must NOT
+ *  2. `requestCancel` wakes the session route (runner abort path);
+ *  3. the wakeup is delivered only at COMMIT: a rolled-back append must NOT
  *     wake anyone.
  *
  * The bus/global-state and the storage package are the REAL modules; only the
@@ -62,7 +61,6 @@ describe.skipIf(!contractUrl)('agent event NOTIFY delivery', () => {
   let withTransaction: WithTransaction;
   let notify: typeof import('@/lib/server/agent-runtime/event-notify-bus').notifyDurableAgentEvent;
   let sessionWake: ReturnType<typeof import('vitest').vi.fn<() => void>>;
-  let ownerWake: ReturnType<typeof import('vitest').vi.fn<() => void>>;
   let stopBus: () => Promise<void>;
 
   beforeAll(async () => {
@@ -84,21 +82,23 @@ describe.skipIf(!contractUrl)('agent event NOTIFY delivery', () => {
 
     const { vi } = await import('vitest');
     sessionWake = vi.fn<() => void>();
-    ownerWake = vi.fn<() => void>();
     bus.subscribeAgentEventWakeup({ kind: 'session', sessionId: 'session-notify' }, sessionWake);
-    bus.subscribeAgentEventWakeup({ kind: 'owner', ownerId: 'owner-notify' }, ownerWake);
     notify = bus.notifyDurableAgentEvent;
 
     // Wire the same hooks `lib/server/agent-runtime/store.ts` wires: every
-    // event append / owner projection / cancel queues the lossy NOTIFY in the
-    // append transaction.
+    // event append and cancel queues the lossy NOTIFY in its transaction.
     store = new PgAgentSessionStore(pool, {
       withTransaction,
       tableNames: DEFAULT_AGENT_SESSION_TABLE_NAMES,
       onSessionEventAppended: (tx, event) =>
         notify(tx, { kind: 'session', sessionId: event.sessionId }),
-      onOwnerEventAppended: (tx, event) => notify(tx, { kind: 'owner', ownerId: event.ownerId }),
       onCancelRequested: (tx, sessionId) => notify(tx, { kind: 'session', sessionId }),
+    });
+    await store.createSession({
+      id: 'session-notify',
+      ownerId: 'owner-notify',
+      prompt: 'Build a lesson',
+      stageId: 'stage-1',
     });
   }, 120_000);
 
@@ -122,17 +122,6 @@ describe.skipIf(!contractUrl)('agent event NOTIFY delivery', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }
-
-  it('wakes the owner route on session creation', async () => {
-    await store.createSession({
-      id: 'session-notify',
-      ownerId: 'owner-notify',
-      prompt: 'Build a lesson',
-      stageId: 'stage-1',
-    });
-    await waitForWake(ownerWake, 1);
-    expect(ownerWake).toHaveBeenCalledTimes(1);
-  });
 
   it('wakes the session route on every event append (the delta cadence)', async () => {
     await store.appendControlEvent('session-notify', {

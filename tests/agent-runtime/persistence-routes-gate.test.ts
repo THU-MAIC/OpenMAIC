@@ -144,11 +144,7 @@ import { GET as getStageStatus } from '@/app/api/stages/[id]/status/route';
 import { POST as postGenerationComplete } from '@/app/api/stages/[id]/generation-complete/route';
 import { POST as postPublish } from '@/app/api/stages/[id]/publish/route';
 import { POST as postUnpublish } from '@/app/api/stages/[id]/unpublish/route';
-import { GET as getAgentSessions } from '@/app/api/agent/sessions/route';
-import { GET as getAgentSessionsStatus } from '@/app/api/agent/sessions/status/route';
-import { GET as getAgentSession } from '@/app/api/agent/sessions/[id]/route';
 import { GET as getAgentSkills } from '@/app/api/agent/skills/route';
-import { GET as getOwnerEvents } from '@/app/api/agent/owner-events/route';
 import { GET as getSkillExport } from '@/app/api/skills/[id]/route';
 
 interface RouteCase {
@@ -416,29 +412,8 @@ const ROUTES: RouteCase[] = [
  */
 const AGENT_ONLY_ROUTES: { name: string; call: () => Promise<Response> }[] = [
   {
-    name: 'GET /api/agent/sessions',
-    call: () => getAgentSessions(new NextRequest('http://localhost/api/agent/sessions')),
-  },
-  {
-    name: 'GET /api/agent/sessions/status',
-    call: () =>
-      getAgentSessionsStatus(new NextRequest('http://localhost/api/agent/sessions/status')),
-  },
-  {
-    name: 'GET /api/agent/sessions/[id]',
-    call: () =>
-      getAgentSession(
-        new NextRequest(`http://localhost/api/agent/sessions/${SESSION_ID}`),
-        params(SESSION_ID),
-      ),
-  },
-  {
     name: 'GET /api/agent/skills',
     call: () => getAgentSkills(new NextRequest('http://localhost/api/agent/skills')),
-  },
-  {
-    name: 'GET /api/agent/owner-events',
-    call: () => getOwnerEvents(new NextRequest('http://localhost/api/agent/owner-events')),
   },
   {
     name: 'GET /api/skills/[id]',

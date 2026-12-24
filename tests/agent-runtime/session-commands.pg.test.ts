@@ -1,7 +1,7 @@
 /**
- * The commands on conversations (`lib/server/sessions/commands.ts`) on a real
- * PostgreSQL: each one whole or not at all, and one outcome when several run
- * at once.
+ * The commands on conversations (`lib/server/sessions/keyed-commands.ts`) on a
+ * real PostgreSQL: each one whole or not at all, and one outcome when several
+ * run at once.
  */
 import { randomUUID } from 'node:crypto';
 import { AgentSessionQuestionClosedError } from '@openmaic/storage';
@@ -27,21 +27,25 @@ import {
 import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import {
-  answerQuestion,
-  cancelSession,
-  createSession,
   createSessionIn,
-  deleteSession,
   InvalidAnswerError,
-  renameSession,
-  sendMessage,
   sendMessageIn,
   SessionNotActiveError,
   SessionNotFoundError,
   UnknownSkillError,
   withSessionTransaction,
   type QuestionReply,
+  type SessionMessage,
 } from '@/lib/server/sessions/commands';
+import {
+  answerQuestionOnce,
+  cancelSessionOnce,
+  createSessionOnce,
+  deleteSessionOnce,
+  renameSessionOnce,
+  sendMessageOnce,
+  type SessionStart,
+} from '@/lib/server/sessions/keyed-commands';
 
 import { bootKernel, type Kernel } from '../kernel/server/_kernel';
 
@@ -52,6 +56,21 @@ const visitor = (): OwnerPrincipal => ({
   roles: new Set(),
   assurance: 'unverified-legacy',
 });
+
+// Each with a key of its own, and nothing for a host to read.
+const headers = new Headers();
+const createSession = (owner: OwnerPrincipal, start: SessionStart) =>
+  createSessionOnce(owner, randomUUID(), start, headers);
+const sendMessage = (owner: OwnerPrincipal, id: string, message: SessionMessage) =>
+  sendMessageOnce(owner, randomUUID(), id, message, headers);
+const answerQuestion = (owner: OwnerPrincipal, id: string, reply: QuestionReply) =>
+  answerQuestionOnce(owner, randomUUID(), id, reply, headers);
+const cancelSession = (owner: OwnerPrincipal, id: string) =>
+  cancelSessionOnce(owner, randomUUID(), id);
+const renameSession = (owner: OwnerPrincipal, id: string, title: string | null) =>
+  renameSessionOnce(owner, randomUUID(), id, title);
+const deleteSession = (owner: OwnerPrincipal, id: string) =>
+  deleteSessionOnce(owner, randomUUID(), id);
 
 describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', () => {
   let kernel: Kernel;
@@ -130,19 +149,14 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
 
   it('creates a conversation that is queued with its first message in place', async () => {
     const owner = visitor();
-    const id = await material(owner.ownerId);
-    const meta = await createSession(owner, {
-      prompt: 'Read this',
-      opening: { text: 'Read this', materialIds: [id] },
-    });
+    const materialId = await material(owner.ownerId);
+    const { id } = await createSession(owner, { text: 'Read this', materialIds: [materialId] });
 
-    expect(meta.status).toBe('queued');
-    expect((await log(meta.id)).map(({ type }) => type)).toEqual([
-      'session_updated',
-      'user_message',
-    ]);
-    expect(await links(meta.id)).toEqual([id]);
-    await vi.waitFor(() => expect(mocks.titled).toHaveBeenCalledWith(meta.id, owner.ownerId));
+    const meta = await (await getAgentSessionStore()).getSession(id);
+    expect(meta).toMatchObject({ status: 'queued', prompt: 'Read this', existingCourse: false });
+    expect((await log(id)).map(({ type }) => type)).toEqual(['session_updated', 'user_message']);
+    expect(await links(id)).toEqual([materialId]);
+    await vi.waitFor(() => expect(mocks.titled).toHaveBeenCalledWith(id, owner.ownerId));
   });
 
   it('leaves nothing of a create, whichever of its statements fails', async () => {
@@ -162,7 +176,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
         const failingTx = { ...tx, db };
         return acceptCommandIn(failingTx, { type: 'session', action: 'create', key }, async () => {
           const { id } = await createSessionIn(failingTx, {
-            prompt: 'Read https://example.com/tides',
             opening: { text: 'Read https://example.com/tides', materialIds: [materialId] },
           });
           return { id, seq: 1 };
@@ -220,7 +233,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
       Array.from({ length: 6 }, () =>
         withSessionTransaction(owner, (tx) =>
           acceptCommandIn(tx, { type: 'session', action: 'create', key: 'one' }, async () => ({
-            id: (await createSessionIn(tx, { prompt: 'Tides' })).id,
+            id: (await createSessionIn(tx, { opening: { text: 'Tides' } })).id,
             seq: 1,
           })),
         ),
@@ -233,7 +246,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
 
   it('refuses a skill that is not installed before it writes', async () => {
     const owner = visitor();
-    await expect(createSession(owner, { prompt: 'Tides', skill: 'nope' })).rejects.toThrow(
+    await expect(createSession(owner, { text: 'Tides', skill: 'nope' })).rejects.toThrow(
       UnknownSkillError,
     );
     expect((await traces(owner.ownerId)).sessions).toBe(0);
@@ -242,7 +255,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
   it('refuses the whole command when one material is not the owner’s to use', async () => {
     const owner = visitor();
     const ready = await material(owner.ownerId);
-    const { id } = await createSession(owner, { prompt: 'Tides' });
+    const { id } = await createSession(owner, { text: 'Tides' });
     const before = await traces(owner.ownerId);
     mocks.titled.mockClear();
     for (const bad of [
@@ -251,9 +264,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
       'missing',
     ]) {
       const message = { text: 'Read', materialIds: [ready, bad] };
-      await expect(createSession(owner, { prompt: 'Read', opening: message })).rejects.toThrow(
-        SessionMaterialBindingError,
-      );
+      await expect(createSession(owner, message)).rejects.toThrow(SessionMaterialBindingError);
       await expect(sendMessage(owner, id, message)).rejects.toThrow(SessionMaterialBindingError);
     }
     expect(await traces(owner.ownerId)).toEqual(before);
@@ -262,7 +273,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
 
   it('orders a message against the deletion of its material', async () => {
     const owner = visitor();
-    const { id } = await createSession(owner, { prompt: 'Tides' });
+    const { id } = await createSession(owner, { text: 'Tides' });
     const provider = await getServerPersistenceProvider(process.env.DATABASE_URL!);
     const remove = (materialId: string) =>
       deleteMaterial(provider, { ownerId: owner.ownerId, materialId, fence: 'request' });
@@ -302,7 +313,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
       deleting.release();
     }
     expect(await sending).toBeInstanceOf(SessionMaterialBindingError);
-    expect((await said(id)).map(({ text }) => text)).toEqual(['kept']);
+    expect((await said(id)).map(({ text }) => text)).toEqual(['Tides', 'kept']);
 
     // At once, in whatever order: never one without the other, and no deadlock.
     for (let round = 0; round < 20; round += 1) {
@@ -321,12 +332,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
 
   it('accepts several messages with materials at once', async () => {
     const owner = visitor();
-    const { id } = await createSession(owner, { prompt: 'Tides' });
+    const { id } = await createSession(owner, { text: 'Tides' });
     const materialIds = await Promise.all(Array.from({ length: 8 }, () => material(owner.ownerId)));
     await Promise.all(
       materialIds.map((one, n) => sendMessage(owner, id, { text: `${n}`, materialIds: [one] })),
     );
-    expect(await said(id)).toHaveLength(8);
+    expect((await said(id)).slice(1)).toHaveLength(8);
     expect((await links(id)).sort()).toEqual([...materialIds].sort());
   });
 
@@ -353,19 +364,17 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
     expect((await (await getAgentSessionStore()).getSession(id))?.status).toBe('queued');
   });
 
-  it('refuses an answer to a question a message has closed, but not the message', async () => {
+  it('refuses an answer to a question a message has closed', async () => {
     const owner = visitor();
     const { id, questionSeq } = await ask(owner, {});
-    const questionAnswer = { questionSeq, source: 'free_text' as const };
-    await sendMessage(owner, id, { text: 'Basic', questionAnswer });
+    await sendMessage(owner, id, { text: 'Basic' });
     await expect(
       answerQuestion(owner, id, { questionSeq, source: 'free_text', text: 'Hard' }),
     ).rejects.toThrow(AgentSessionQuestionClosedError);
     await expect(
       answerQuestion(owner, id, { questionSeq: 999, source: 'free_text', text: 'Hard' }),
     ).rejects.toThrow(AgentSessionQuestionClosedError);
-    await sendMessage(owner, id, { text: 'Hard', questionAnswer });
-    expect((await said(id)).map(({ text }) => text)).toEqual(['Basic', 'Hard']);
+    expect((await said(id)).map(({ text }) => text)).toEqual(['Basic']);
   });
 
   it('words an answer as the form does, in the language it is given in', async () => {
@@ -438,7 +447,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
     const owner = visitor();
     const store = await getAgentSessionStore();
     await pool.query(`UPDATE agent_sessions SET status = 'succeeded' WHERE status = 'queued'`);
-    const { id } = await createSession(owner, { prompt: 'Tides' });
+    const { id } = await createSession(owner, { text: 'Tides' });
     await cancelSession(owner, id);
     await cancelSession(owner, id);
     expect(await store.isCancelRequested(id)).toBe(true);
@@ -451,8 +460,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
 
   it('hides what is not the owner’s from every command', async () => {
     const owner = visitor();
-    const { id } = await createSession(owner, { prompt: 'Tides' });
-    const { id: deleted } = await createSession(owner, { prompt: 'Tides' });
+    const { id } = await createSession(owner, { text: 'Tides' });
+    const { id: deleted } = await createSession(owner, { text: 'Tides' });
     await deleteSession(owner, deleted);
     const lesson = `pbl-role-${randomUUID()}`;
     const { ownerId } = owner;
@@ -477,16 +486,17 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
       }
     }
     expect(await traces(ownerId)).toEqual(before);
-    expect(await renameSession(owner, id, 'Spring')).toBe('Spring');
+    await renameSession(owner, id, 'Spring');
+    expect((await (await getAgentSessionStore()).getSession(id))?.title).toBe('Spring');
   });
 
   it('refuses every command of an identity that was claimed into an account', async () => {
     const owner = visitor();
-    const { id } = await createSession(owner, { prompt: 'Tides' });
+    const { id } = await createSession(owner, { text: 'Tides' });
     await claimOwner(owner.ownerId, `user:${randomUUID()}`);
     const before = await traces(owner.ownerId);
     for (const command of [
-      () => createSession(owner, { prompt: 'Tides' }),
+      () => createSession(owner, { text: 'Tides' }),
       () => sendMessage(owner, id, { text: 'a' }),
       () => answerQuestion(owner, id, { questionSeq: 1, source: 'free_text', text: 'a' }),
       () => cancelSession(owner, id),

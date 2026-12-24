@@ -1,5 +1,5 @@
 /**
- * The conversation commands of the Runtime contract: `./commands.ts`, each
+ * The conversation commands of the Runtime contract, from `./commands.ts`, each
  * applied once per idempotency key. The key's record and the change share one
  * transaction (`lib/persistence/runtime-commands.ts`), so every refusal
  * throws, and gives the key back.
@@ -42,7 +42,7 @@ import {
 } from './commands';
 
 /** The first message of a conversation, and what the conversation is started with. */
-export interface SessionStart extends Omit<SessionMessage, 'questionAnswer'> {
+export interface SessionStart extends SessionMessage {
   readonly skill?: string;
   readonly courseId?: string;
 }
@@ -113,14 +113,7 @@ export async function createSessionOnce(
       const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
       await authorizeCourseRead(pool as unknown as Queryable, principal, courseId);
     }
-    return prepareSession(principal, {
-      prompt: opening.text,
-      ...(courseId === undefined ? {} : { stageId: courseId, existingCourse: true }),
-      ...(skill === undefined ? {} : { skill }),
-      ...(opening.locale ? { locale: opening.locale } : {}),
-      // Always in the log, which is all a client reads of the messages.
-      opening,
-    });
+    return prepareSession(principal, { opening, courseId, skill });
   });
   return turnOnce(
     principal,

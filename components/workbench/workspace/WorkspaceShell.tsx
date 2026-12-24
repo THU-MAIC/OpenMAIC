@@ -764,7 +764,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     (sessionId: string) => {
       setHomeRequest({ sessionId, requestKey: null, used: false });
       // Opening the pane is immediate, but the rail still needs a pull fallback
-      // when the owner EventSource is reconnecting or missed session_created.
+      // when the owner's event stream is reconnecting.
       loadSessions();
       setNewConversationRequested(false);
       collapse.expandChat();

@@ -1,11 +1,10 @@
 /**
  * What a host's `authorizeSessionTurn` decides about messages to the agent,
- * through the Runtime entry, the web server in front of it and the older
- * route: that a refused message leaves nothing behind, and that what changes
- * between the host's answer and the write is still decided right.
+ * through the Runtime entry and the web server in front of it: that a refused
+ * message leaves nothing behind, and that what changes between the host's
+ * answer and the write is still decided right.
  */
 import { randomUUID } from 'node:crypto';
-import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/server/model-config/runtime', async (original) => ({
@@ -454,50 +453,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('authorizeSessionTurn', () => {
       expect(asked[0]!.headers.get('x-forwarded-for')).toBe('203.0.113.7');
       expect(asked[0]!.headers.has('cookie')).toBe(false);
       expect(asked[0]!.headers.has('authorization')).toBe(false);
-    });
-
-    it('is asked by the older routes too', async () => {
-      const create = await import('@/app/api/agent/sessions/route');
-      const post = (url: string, body: object) =>
-        new NextRequest(`http://localhost${url}`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(body),
-        });
-      host(() => NO_CREDIT);
-      const before = await traces();
-      const refused = await create.POST(post('/api/agent/sessions', { prompt: SECRET }));
-      expect(refused.status).toBe(402);
-      expect(await refused.json()).toEqual({
-        success: false,
-        errorCode: 'NO_CREDIT',
-        error: 'No credit left',
-      });
-      expect(await traces()).toEqual(before);
-      expect(asked[0]!.headers.has('cookie')).toBe(false);
-
-      // Started with the prompt alone, it has no message event.
-      host(() => ({ allow: true, attributes: { plan: 'trial' } }));
-      const started = await create.POST(post('/api/agent/sessions', { prompt: SECRET }));
-      const { id } = (await started.json()) as { id: string };
-      expect(await attributesOf(id)).toEqual([{ plan: 'trial' }]);
-
-      host(() => NO_CREDIT);
-      const messageRoute = await import('@/app/api/agent/sessions/[id]/messages/route');
-      const answer = await messageRoute.POST(
-        post(`/api/agent/sessions/${id}/messages`, { text: 'More' }),
-        { params: Promise.resolve({ id }) },
-      );
-      expect(answer.status).toBe(402);
-      expect(await messages(id)).toEqual([]);
-
-      // A course opened without a word gives the agent nothing to do.
-      asked = [];
-      const opened = await create.POST(
-        post('/api/agent/sessions', { existingCourse: true, stageId: 'stage-sea' }),
-      );
-      expect(opened.status).toBe(202);
-      expect(asked).toEqual([]);
     });
   });
 

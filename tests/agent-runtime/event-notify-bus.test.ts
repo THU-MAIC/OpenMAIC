@@ -119,7 +119,7 @@ describe('agent event notify bus', () => {
       otherWake,
     );
     const unsubscribeOwner = subscribeAgentEventWakeup(
-      { kind: 'owner', ownerId: 'owner-a' },
+      { kind: 'owner-resources', ownerId: 'owner-a' },
       ownerWake,
     );
 
@@ -147,7 +147,7 @@ describe('agent event notify bus', () => {
 
     client.emitNotification(
       AGENT_EVENT_NOTIFY_CHANNEL,
-      JSON.stringify({ kind: 'owner', ownerId: 'owner-a' }),
+      JSON.stringify({ kind: 'owner-resources', ownerId: 'owner-a' }),
     );
     expect(ownerWake).toHaveBeenCalledOnce();
     unsubscribeOther();

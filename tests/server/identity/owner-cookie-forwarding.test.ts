@@ -45,8 +45,6 @@ const callers = (call: RegExp) => files.filter(({ text }) => call.test(text));
  * fix is almost always to forward.
  */
 const EXEMPT: Record<string, string> = {
-  // Server Action: `requireContextOwner` renews through next/headers itself.
-  [join('lib', 'workbench', 'workspace-actions.ts')]: 'Server Action (renews via next/headers)',
   // Picks the workspace whose model settings a call uses, and returns no
   // response of its own. An owner minted by the request gets no workspace, so
   // nothing depends on it.
@@ -83,7 +81,7 @@ describe('owner resolution cookies are forwarded', () => {
   it('lists no exemption that no longer calls the resolution', () => {
     for (const file of Object.keys(EXEMPT)) {
       const text = readFileSync(join(ROOT, file), 'utf8');
-      expect(text).toMatch(/resolveRequestOwner\(|requireContextOwner\(/);
+      expect(text).toMatch(/resolveRequestOwner\(/);
     }
   });
 });

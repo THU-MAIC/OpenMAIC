@@ -341,7 +341,7 @@ never stop the server.
 
 The workbench is a course-building surface that, once enabled, is the home
 page itself (the classic home is used while it is off). Its collapsible
-navigation rail, conversation pane, and tabbed classroom pane share `/api/agent/*` control-plane routes and an in-process session runner.
+navigation rail, conversation pane, and tabbed classroom pane share the Runtime API (`/api/v1/*`) and an in-process session runner.
 It is off by default. Enable its build-time entry point and the server runtime;
 it uses the same PostgreSQL connection as the rest of the app:
 
@@ -366,8 +366,8 @@ slots:
     api: openai-completions        # or openai-responses
 ```
 
-While the flag is off, the `/api/agent/sessions*` and `/api/agent/owner-events`
-routes answer `404`; the course library and folder routes do not depend on the
+While the flag is off, `/api/v1/sessions/**` answers `501` and the
+`/api/agent/skills` routes answer `404`; the course library and folder routes do not depend on the
 flag (see [Course library and agent runtime](#course-library-and-agent-runtime)). The `agent` slot's
 `api` is `openai-completions` (the default) or `openai-responses`, and it must not set
 `thinking.effort` (the configuration is refused at startup or when saved); it may set
@@ -1141,8 +1141,7 @@ conversation when its owner is claimed into an account, and is removed when the
 conversation is deleted.
 
 Register the hook in the process that serves the commands: the web server, or
-`pnpm runtime` with `OPENMAIC_RUNTIME_MODE=external`. In that mode register it in
-both, because `/api/agent/sessions` is still served by the web server.
+`pnpm runtime` with `OPENMAIC_RUNTIME_MODE=external`.
 
 #### Runs of the agent
 
