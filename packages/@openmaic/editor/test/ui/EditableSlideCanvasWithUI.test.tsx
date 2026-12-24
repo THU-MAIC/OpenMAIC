@@ -449,6 +449,17 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
     );
   });
 
+  it('keeps the image replacement picker outside the toolbar visible without host styles', async () => {
+    renderEditor({
+      initialSelection: { elementIds: ['image-1'], primaryId: 'image-1' },
+    });
+
+    const toolbar = await screen.findByRole('toolbar', { name: 'Image toolbar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Replace image' }));
+    expect(toolbar.contains(screen.getByRole('dialog', { name: 'Replace image' }))).toBe(true);
+    expect(getComputedStyle(toolbar).overflow).toBe('visible');
+  });
+
   it('keeps geometry handles editable and routes canvas changes through transactions', () => {
     const { onTransaction } = renderEditor({
       initialSelection: { elementIds: ['image-1'], primaryId: 'image-1' },
