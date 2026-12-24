@@ -37,7 +37,8 @@ import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import { resolveOwnedSession } from '@/lib/server/agent-runtime/session-materials';
 import { listSessionScopePage } from '@/lib/server/agent-runtime/material-resolver';
 import { sessionScopeMaterialView } from '@/lib/server/materials/library-view';
-import { AssetQuotaExceededError } from '@openmaic/storage';
+
+import { isAssetQuotaExceededError } from '@/lib/persistence/asset-quota';
 
 import {
   abandonOwnerMaterial,
@@ -371,7 +372,7 @@ export async function POST(req: NextRequest) {
         if (extract) wakeOwnerMaterialExtractor();
       } catch (error) {
         await abandon();
-        if (error instanceof AssetQuotaExceededError) {
+        if (isAssetQuotaExceededError(error)) {
           return reject(
             apiError('ASSET_QUOTA_EXCEEDED', 507, 'asset storage quota exceeded'),
             'asset_quota_exceeded',
