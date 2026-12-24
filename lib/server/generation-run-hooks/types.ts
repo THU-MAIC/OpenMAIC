@@ -132,7 +132,8 @@ export type SessionTurnDecision =
 
 /**
  * One claimed execution, as {@link GenerationRunHooks.wrapExecution} is told
- * about it. Discriminated by `kind`.
+ * about it. Discriminated by `kind`, and more kinds may be added: act on the
+ * ones you know, and call `execute` for any other.
  */
 export type GenerationExecutionContext =
   | {
@@ -163,6 +164,36 @@ export type GenerationExecutionContext =
        */
       readonly origin: 'home' | 'library' | 'session';
       /** The owner of the material (a claim moves materials with it). */
+      readonly ownerId: string;
+      readonly currentOwnerId: string;
+    }
+  | {
+      /**
+       * The agent of the workbench working on a conversation, from its claim to
+       * its next stop: its answer, a question to the owner, a failure.
+       */
+      readonly kind: 'agent-session';
+      readonly sessionId: string;
+      /** The owner of the conversation, as stored at the claim. */
+      readonly ownerId: string;
+      readonly currentOwnerId: string;
+      /** The course id the conversation was created with. The agent may not have made that course yet. */
+      readonly stageId: string;
+      /**
+       * What `authorizeSessionTurn` attached to the newest message; empty when
+       * nothing was. A message that joins the run later does not change them.
+       */
+      readonly attributes: GenerationRunAttributes;
+      /** 1 for the first claim after a message; more when the run is tried again. */
+      readonly attempt: number;
+      /** The previous holder stopped before it finished (a crash or a restart). */
+      readonly takeover: boolean;
+    }
+  | {
+      /** The one short model request that names a conversation, outside its runs. */
+      readonly kind: 'session-title';
+      readonly sessionId: string;
+      /** The owner of the conversation, as stored. */
       readonly ownerId: string;
       readonly currentOwnerId: string;
     };
@@ -254,11 +285,15 @@ export interface GenerationRunHooks {
   /**
    * Runs one claimed execution: of a run (every claim: the first, a
    * takeover after a lease went stale, the claim after a Retry or an outline
-   * confirmation, one for a paused or completed run's media) or of a
-   * material's background extraction. Must call `execute` once and answer
+   * confirmation, one for a paused or completed run's media), of a
+   * material's background extraction, of the agent on a conversation, or of
+   * the request that names one. Must call `execute` once and answer
    * what it answers. A throw before `execute` refuses the execution: the
    * run pauses at its step (its pending media fails, for a media-only
-   * execution) with the classified failure, or the extraction fails.
+   * execution) with the classified failure, the extraction fails, or the
+   * agent's run fails and the message stays for the next one, or the
+   * conversation has no title for now. Call `execute`
+   * for a `kind` you do not know.
    */
   readonly wrapExecution?: <T>(
     context: GenerationExecutionContext,
@@ -266,7 +301,8 @@ export interface GenerationRunHooks {
   ) => Promise<T>;
   /**
    * What a failure means, consulted before the built-in retry and failure
-   * code decisions of a step, a media item and a material extraction.
+   * code decisions of a step, a media item, a material extraction and a run
+   * of the agent, which `retryable: false` keeps from being tried again.
    * Answer `undefined` for an error that is not the host's. Must not throw.
    */
   readonly classifyFailure?: (error: unknown) => GenerationFailureClassification | undefined;

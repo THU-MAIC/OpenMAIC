@@ -1,3 +1,6 @@
+import { canonicalizeStoredOwner } from '@/lib/persistence/owner-merges';
+import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
+import { runGenerationExecution } from '@/lib/server/generation-run-hooks/runtime';
 import { backgroundWorkspaceId } from '@/lib/server/model-config/runtime';
 import { createLogger } from '@/lib/logger';
 import {
@@ -38,7 +41,19 @@ async function generateAndCommit(
 ): Promise<void> {
   let title: string | null;
   try {
-    title = await generateConversationTitle(visibleUserText, await backgroundWorkspaceId(ownerId));
+    const wrapped = getGenerationRunHooks().wrapExecution !== undefined;
+    const execution = await runGenerationExecution(
+      {
+        kind: 'session-title',
+        sessionId,
+        ownerId,
+        currentOwnerId: wrapped ? await canonicalizeStoredOwner(ownerId) : ownerId,
+      },
+      async () => generateConversationTitle(visibleUserText, await backgroundWorkspaceId(ownerId)),
+    );
+    // The host refused it: the conversation goes on, named by its prompt.
+    if (!execution.ran) throw execution.error;
+    title = execution.value;
   } catch (error) {
     log.error(`session ${sessionId}: automatic title generation failed`, error);
     return;
