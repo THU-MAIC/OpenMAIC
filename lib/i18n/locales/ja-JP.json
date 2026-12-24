@@ -2050,7 +2050,7 @@
       "routeInvalid": "既定の設定が無効です",
       "stageRoutes": "（ほか {{n}} 段階）",
       "moreModels": "ほか {{n}} 件",
-      "alsoProvides": "同じキーで{{list}}も利用できます。",
+      "alsoProvides": "このプランでは{{list}}も利用できます。",
       "modelsRouting": "モデルと既定のルーティング",
       "viewStats": "統計を見る",
       "creditsTitle": "残りクレジット",

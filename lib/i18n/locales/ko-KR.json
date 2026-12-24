@@ -2050,7 +2050,7 @@
       "routeInvalid": "기본 설정이 잘못됨",
       "stageRoutes": "(단계 {{n}}개 추가)",
       "moreModels": "외 {{n}}개",
-      "alsoProvides": "같은 키로 {{list}}도 제공합니다.",
+      "alsoProvides": "이 플랜은 {{list}}도 제공합니다.",
       "modelsRouting": "모델 및 기본 라우팅",
       "viewStats": "통계 보기",
       "creditsTitle": "남은 크레딧",

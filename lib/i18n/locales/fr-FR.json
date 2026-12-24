@@ -2050,7 +2050,7 @@
       "routeInvalid": "Réglage par défaut invalide",
       "stageRoutes": "(+{{n}} étapes)",
       "moreModels": "+{{n}} autres",
-      "alsoProvides": "La même clé fournit aussi {{list}}.",
+      "alsoProvides": "Ce forfait fournit aussi {{list}}.",
       "modelsRouting": "Modèles et routage par défaut",
       "viewStats": "Voir les statistiques",
       "creditsTitle": "Crédits restants",

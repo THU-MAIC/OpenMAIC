@@ -2050,7 +2050,7 @@
       "routeInvalid": "Configuración predeterminada no válida",
       "stageRoutes": "(+{{n}} etapas)",
       "moreModels": "+{{n}} más",
-      "alsoProvides": "La misma clave también ofrece {{list}}.",
+      "alsoProvides": "Este plan también ofrece {{list}}.",
       "modelsRouting": "Modelos y enrutamiento predeterminado",
       "viewStats": "Ver estadísticas",
       "creditsTitle": "Créditos restantes",

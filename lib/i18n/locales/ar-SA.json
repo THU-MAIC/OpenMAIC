@@ -2050,7 +2050,7 @@
       "routeInvalid": "الإعداد الافتراضي غير صالح",
       "stageRoutes": "(+{{n}} مراحل)",
       "moreModels": "+{{n}} أخرى",
-      "alsoProvides": "يوفّر المفتاح نفسه أيضًا {{list}}.",
+      "alsoProvides": "توفّر هذه الخطة أيضًا {{list}}.",
       "modelsRouting": "النماذج والتوجيه الافتراضي",
       "viewStats": "عرض الإحصاءات",
       "creditsTitle": "الرصيد المتبقي",

@@ -2050,7 +2050,7 @@
       "routeInvalid": "默认设置无效",
       "stageRoutes": "（另有 {{n}} 个环节）",
       "moreModels": "等 {{n}} 个",
-      "alsoProvides": "同一密钥还提供{{list}}。",
+      "alsoProvides": "该套餐还提供{{list}}。",
       "modelsRouting": "模型与默认路由",
       "viewStats": "查看统计",
       "creditsTitle": "剩余积分",

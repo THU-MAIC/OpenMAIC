@@ -2050,7 +2050,7 @@
       "routeInvalid": "Thiết lập mặc định không hợp lệ",
       "stageRoutes": "(+{{n}} bước)",
       "moreModels": "+{{n}} khác",
-      "alsoProvides": "Cùng khóa này còn cung cấp {{list}}.",
+      "alsoProvides": "Gói này còn cung cấp {{list}}.",
       "modelsRouting": "Mô hình và định tuyến mặc định",
       "viewStats": "Xem thống kê",
       "creditsTitle": "Tín dụng còn lại",

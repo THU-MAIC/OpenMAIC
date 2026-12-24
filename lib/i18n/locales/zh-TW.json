@@ -2050,7 +2050,7 @@
       "routeInvalid": "預設設定無效",
       "stageRoutes": "（另有 {{n}} 個環節）",
       "moreModels": "等 {{n}} 個",
-      "alsoProvides": "同一金鑰還提供{{list}}。",
+      "alsoProvides": "此方案還提供{{list}}。",
       "modelsRouting": "模型與預設路由",
       "viewStats": "查看統計",
       "creditsTitle": "剩餘點數",

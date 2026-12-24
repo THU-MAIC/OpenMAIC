@@ -2050,7 +2050,7 @@
       "routeInvalid": "Default setting is invalid",
       "stageRoutes": "(+{{n}} stage routes)",
       "moreModels": "+ {{n}} models",
-      "alsoProvides": "Also provides {{list}} with the same key.",
+      "alsoProvides": "This plan also provides {{list}}.",
       "modelsRouting": "Models & default routing",
       "viewStats": "View stats",
       "creditsTitle": "Credits left",

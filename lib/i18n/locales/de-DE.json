@@ -2050,7 +2050,7 @@
       "routeInvalid": "Standardeinstellung ungültig",
       "stageRoutes": "(+{{n}} Phasen)",
       "moreModels": "+{{n}} weitere",
-      "alsoProvides": "Derselbe Schlüssel bietet auch {{list}}.",
+      "alsoProvides": "Dieser Plan bietet auch {{list}}.",
       "modelsRouting": "Modelle und Standard-Routing",
       "viewStats": "Statistik ansehen",
       "creditsTitle": "Verbleibendes Guthaben",

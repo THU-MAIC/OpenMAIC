@@ -2050,7 +2050,7 @@
       "routeInvalid": "Configuração padrão inválida",
       "stageRoutes": "(+{{n}} etapas)",
       "moreModels": "+{{n}} outros",
-      "alsoProvides": "A mesma chave também oferece {{list}}.",
+      "alsoProvides": "Este plano também oferece {{list}}.",
       "modelsRouting": "Modelos e roteamento padrão",
       "viewStats": "Ver estatísticas",
       "creditsTitle": "Créditos restantes",
