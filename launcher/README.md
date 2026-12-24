@@ -20,8 +20,10 @@ With a configured database (`start.mjs`):
   with 1. It restarts nothing: Docker, a process manager or the user does.
 - SIGINT, SIGTERM or SIGHUP stops both at the same time and exits with 0. The
   launcher disconnects from its processes, which start their ordinary shutdown on
-  that, also on Windows and when the launcher was killed. Each limits its own
-  shutdown (`lib/server/instrumentation-node.ts`); the launcher adds no limit.
+  that, also on Windows. Each limits its own shutdown
+  (`lib/server/instrumentation-node.ts`); the launcher adds no limit.
+- When the launcher itself is killed, both stop too. On macOS and Linux they still
+  shut down in the ordinary way; Windows ends them at once.
 - With `OPENMAIC_RUNTIME_URL` set, the web server runs alone, in the launcher's
   process.
 

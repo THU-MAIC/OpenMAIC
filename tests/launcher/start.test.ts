@@ -149,6 +149,8 @@ it(
     launcher.kill('SIGKILL');
     await exited;
     await expect.poll(() => [web.pid, runtime.pid].some(alive), { timeout: 30_000 }).toBe(false);
+    // Windows ends them together with the launcher, before they can shut down.
+    if (onWindows) return;
     expect(fs.existsSync(file('web-stopped'))).toBe(true);
     expect(fs.existsSync(file('connection.json'))).toBe(false);
   },
