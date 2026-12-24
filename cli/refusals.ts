@@ -4,13 +4,14 @@ import type { RuntimeApiError } from '../runtime/contract/generated/sdk';
 import { plain } from './output';
 
 /** What a command works on. */
-export type Resource = 'generation' | 'course' | 'folder' | 'session';
+export type Resource = 'generation' | 'course' | 'folder' | 'session' | 'study';
 
 export const LIST_COMMAND: Record<Resource, string> = {
   generation: 'openmaic runs list',
   course: 'openmaic courses list',
   folder: 'openmaic folders list',
   session: 'openmaic sessions list',
+  study: 'openmaic studies show <id>',
 };
 
 type Explanation = readonly [problem: string, nextStep?: string];
@@ -23,6 +24,7 @@ const NOT_FOUND: Record<Resource, Explanation> = {
   ],
   folder: ['There is no such folder in this library', `See the ids with: ${LIST_COMMAND.folder}`],
   session: ['There is no such conversation', `See the ids with: ${LIST_COMMAND.session}`],
+  study: ['This study or its course is unavailable to this owner'],
 };
 
 const FOLDER_NAME_TOO_LONG: Explanation = [

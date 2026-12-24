@@ -17,6 +17,7 @@ import { listText, nextStep, Output, outlineText, snapshotText, type Writer } fr
 import { LIST_COMMAND, type Resource } from './refusals';
 import { serve } from './serve';
 import { SESSION_COMMANDS } from './sessions';
+import { STUDY_COMMANDS, STUDY_HELP } from './studies';
 import { localTarget, type Env } from './target';
 
 const HELP = `Usage: openmaic <command> [options]
@@ -62,6 +63,8 @@ const HELP = `Usage: openmaic <command> [options]
   sessions delete <id>         Stop the agent and delete the conversation
       --yes                    Do it. Without it, only show what would be deleted
 
+${STUDY_HELP}
+
   courses list                 All courses of the library, the last changed first
   courses show <id>            A course and its pages
   courses create <name>        Create an empty course and print its id
@@ -78,7 +81,7 @@ const HELP = `Usage: openmaic <command> [options]
   folders delete <id>          Delete a folder. Its courses are not deleted:
                                they stay in the library, in no folder
 
-Whose courses, folders and conversations these are:
+Whose courses, folders, conversations and studies these are:
   Those of this installation. The web app shows the same ones when it runs for a
   single user (OWNER_SINGLE_USER=true, the default under Docker Compose) or for
   one team (PERSISTENCE_SHARED_OWNER_ID). Otherwise each browser has its own:
@@ -250,11 +253,12 @@ const GENERATION_COMMANDS: Record<string, Command> = {
 const COMMANDS: Record<string, Command> = {
   ...GENERATION_COMMANDS,
   ...SESSION_COMMANDS,
+  ...STUDY_COMMANDS,
   ...LIBRARY_COMMANDS,
 };
 
 /** The first words of the commands named by two. */
-const GROUPS = ['runs', 'sessions', 'courses', 'folders'];
+const GROUPS = ['runs', 'sessions', 'studies', 'courses', 'folders'];
 
 const GLOBAL_OPTIONS = {
   json: { type: 'boolean' },

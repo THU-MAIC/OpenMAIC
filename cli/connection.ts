@@ -11,6 +11,7 @@ import {
   readFrames,
   RuntimeApiError,
   type GenerationStreamFrame,
+  type PblStudyFrame,
   type RequestOptions,
   type RuntimeClient,
   type SessionStreamFrame,
@@ -99,7 +100,7 @@ async function connect(
 ): Promise<RuntimeClient> {
   const client = createRuntimeClient({ baseUrl: target.url, token: target.token });
   const { contractVersion, features } = await readCapabilities(client, target, options);
-  const feature = `${resource}s`;
+  const feature = resource === 'study' ? 'pbl-studies' : `${resource}s`;
   const problem =
     contractProblem(contractVersion) ??
     (features.includes(feature)
@@ -153,9 +154,10 @@ export class RuntimeConnection {
 
   /**
    * The frames of a stream after `afterSeq`, across disconnects and restarts,
-   * each event once and in order. Ends only by being left.
+   * each event once and in order. Study streams send replacement snapshots,
+   * including changes to a reply at the same revision.
    */
-  async *frames<Frame extends GenerationStreamFrame | SessionStreamFrame>(
+  async *frames<Frame extends GenerationStreamFrame | SessionStreamFrame | PblStudyFrame>(
     open: (client: RuntimeClient, afterSeq: number, options: RequestOptions) => Promise<Response>,
     afterSeq: number,
   ): AsyncGenerator<Frame, void, void> {
@@ -169,6 +171,8 @@ export class RuntimeConnection {
             cursor = frame.seq;
           } else if ('oldestSeq' in frame) {
             cursor = frame.oldestSeq - 1;
+          } else if (frame.type === 'snapshot' && 'view' in frame) {
+            cursor = frame.seq;
           }
           yield frame;
         }
