@@ -50,11 +50,12 @@ the checkout's data or build directory. It needs write access to the checkout.
 - The standalone Runtime starts configured workers before listening. Its local
   token must authenticate on loopback. Next must then forward capabilities as
   the same owner using its service key. Only the ready callback announces a URL.
-- Stop Next, drain the Runtime, check that every tracked process has exited,
-  then stop PostgreSQL. On management pipe loss each child initiates its own
-  shutdown. PostgreSQL can survive a manager crash. Recovery verifies its
-  identity and checks for other clients before retiring it on the next start.
-  A stalled process leaves evidence for inspection. Never delete a PID file.
+- Stop Next, which gives requests that are still open one second, drain the
+  Runtime, check that every tracked process has exited, then stop PostgreSQL. On
+  management pipe loss each child initiates its own shutdown. PostgreSQL can
+  survive a manager crash. Recovery verifies its identity and checks for other
+  clients before retiring it on the next start. A stalled process leaves evidence
+  for inspection. Never delete a PID file.
 
 ## Coding projects
 
