@@ -31,6 +31,17 @@ export class Unavailable extends Error {
   }
 }
 
+// The turn and its course exist and are accessible, but the current turn state
+// or course material refuses this command. Existing Unavailable checks still apply.
+export class TurnConflict extends Unavailable {}
+
+// Only the bound on a complete encoded record. Other RangeErrors say nothing about size.
+export class NativeRecordTooLarge extends RangeError {
+  constructor() {
+    super('Native record too large');
+  }
+}
+
 type Course = Pick<Scope, 'stageId' | 'learnerKey'>;
 
 export async function lockCourse(tx: Queryable, { stageId }: Course) {
@@ -98,7 +109,7 @@ export function bounded<T extends { payload: { state: State } }>(record: T) {
     Buffer.byteLength(data) + String(Number.MAX_SAFE_INTEGER).length - String(ref).length >
     64 * 1024
   )
-    throw new RangeError('Native record too large');
+    throw new NativeRecordTooLarge();
   return record;
 }
 

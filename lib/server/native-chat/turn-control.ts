@@ -13,6 +13,7 @@ import {
   at,
   initialState,
   lockedTurn,
+  TurnConflict,
   Unavailable,
   type Provider,
   type Scope,
@@ -44,12 +45,13 @@ export function inspectTurn(provider: Provider, scope: Scope) {
 async function validatePosition(tx: Queryable, scope: Scope, turn: Locked, next: Position | null) {
   const { position, turnSeq } = turn.state;
   if (next === null) {
-    if (position) throw new Unavailable();
+    if (position) throw new TurnConflict();
     return;
   }
   const { seq, event, offset } = next;
+  if (![seq, event, offset].every((n) => Number.isSafeInteger(n) && n >= 0))
+    throw new Unavailable();
   if (
-    ![seq, event, offset].every((n) => Number.isSafeInteger(n) && n >= 0) ||
     seq <= turnSeq ||
     seq > turn.seq ||
     (position &&
@@ -57,7 +59,7 @@ async function validatePosition(tx: Queryable, scope: Scope, turn: Locked, next:
         (seq === position.seq &&
           (event < position.event || (event === position.event && offset < position.offset)))))
   )
-    throw new Unavailable();
+    throw new TurnConflict();
   const record = await at(tx, scope, turn.id, seq);
   const payload = record.payload as { type: string; executionId?: string; events?: TurnEvent[] };
   const source = payload.events?.[event];
@@ -72,7 +74,7 @@ async function validatePosition(tx: Queryable, scope: Scope, turn: Locked, next:
       /[\uD800-\uDBFF]/.test(source.text[offset - 1]) &&
       /[\uDC00-\uDFFF]/.test(source.text[offset]))
   )
-    throw new Unavailable();
+    throw new TurnConflict();
 }
 
 class Expired extends Error {
@@ -128,23 +130,23 @@ export async function controlTurn(
         if (turn.expired) throw new Expired(turn.state.executionId);
         const { state } = turn;
         if (command.turnSeq !== state.turnSeq || command.controlSeq !== state.controlSeq)
-          throw new Unavailable();
+          throw new TurnConflict();
         // A new page can ask a fresh question without resuming uncertain work.
         // It cannot attest to playback beyond the previous page's saved cutoff.
         if (controllerId !== state.controllerId && type !== 'continue') {
           if (type !== 'replace' || (state.status !== 'interrupted' && state.status !== 'stopped'))
-            throw new Unavailable();
+            throw new TurnConflict();
         }
         const seq = turn.seq + 1;
         const resume = type === 'continue' && state.status === 'interrupted';
-        if (state.status === 'stopped' && type !== 'replace') throw new Unavailable();
+        if (state.status === 'stopped' && type !== 'replace') throw new TurnConflict();
         if (type !== 'continue') {
           await validatePosition(tx, scope, turn, command.position);
           if (
             (state.status === 'stopped' || controllerId !== state.controllerId) &&
             !isDeepStrictEqual(command.position, state.position)
           )
-            throw new Unavailable();
+            throw new TurnConflict();
           state.position = command.position;
         }
         if (type !== 'progress') state.controlSeq = seq;
@@ -159,7 +161,7 @@ export async function controlTurn(
           // Only a resume may repeat an unfinished attempt. A replacement starts
           // fresh and leaves the prior attempts in the sealed turn. This path
           // cannot publish whiteboard effects.
-          if (resume && state.pendingTools.length) throw new Unavailable();
+          if (resume && state.pendingTools.length) throw new TurnConflict();
           const executionId = randomUUID();
           if (admission) {
             const selection = resume
@@ -205,7 +207,7 @@ export async function controlTurn(
       const turn = await lockedTurn(tx, scope);
       if (turn.expired && turn.state.executionId === error.executionId) await interrupt(tx, turn);
     });
-    throw new Unavailable();
+    throw new TurnConflict();
   }
 }
 

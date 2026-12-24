@@ -15,7 +15,7 @@ import type { TransactionSource } from '@/lib/persistence/owner-transaction';
 import { readOwnerAgents } from '@/lib/server/agents/store';
 import { customAgentConfig } from '@/lib/server/agents/registry';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import { Unavailable, type Provider } from './turn-log';
+import { TurnConflict, Unavailable, type Provider } from './turn-log';
 import type { PreparedTurn } from './execute-turn';
 
 // Stage validation does not check the embedded roster. Validate only the
@@ -84,7 +84,7 @@ function sessionOf(
     (action.prompt !== undefined && typeof action.prompt !== 'string') ||
     (action.agentId !== undefined && !agentIds.includes(action.agentId))
   )
-    throw new Unavailable();
+    throw new TurnConflict();
   return {
     sessionType: 'discussion',
     discussionTopic: action.topic,
@@ -110,28 +110,29 @@ export async function prepareMaterial(
     validateStage: validateAppStage,
   }).loadDocument(stageId);
   if (!document) throw new Unavailable();
+  // The course is readable. A selection that no longer matches it is a conflict.
   const scene = document.scenes.find((s) => s.id === selection.sceneId);
-  if (!scene) throw new Unavailable();
+  if (!scene) throw new TurnConflict();
   const ids = selection.agents.filter((a) => a.source === 'own').map((a) => a.id);
   const own = await readOwnerAgents(pool, ownerId, ids);
   const agents = selection.agents.map(({ source, id }) => {
     if (source === 'course') {
       const roster = document.stage.generatedAgentConfigs;
-      if (!Array.isArray(roster)) throw new Unavailable();
+      if (!Array.isArray(roster)) throw new TurnConflict();
       const matches = roster.filter((a) => a?.id === id);
       if (matches.length !== 1 || !courseAgentSchema.safeParse(matches[0]).success)
-        throw new Unavailable();
+        throw new TurnConflict();
       const agent = matches[0];
       const actions = roleActions(agent.role);
       return { ...agent, allowedActions: [...actions] };
     }
     if (source === 'builtin') {
       const agent = getBuiltInAgent(id);
-      if (!agent) throw new Unavailable();
+      if (!agent) throw new TurnConflict();
       return structuredClone(agent);
     }
     const stored = own.find((a) => a.agent.id === id);
-    if (!stored) throw new Unavailable();
+    if (!stored) throw new TurnConflict();
     const agent = customAgentConfig(stored);
     const actions = roleActions(agent.role);
     return {
@@ -147,13 +148,13 @@ export async function prepareMaterial(
   return {
     material: { selection, document, scene, agents, session },
     async verify(tx: Queryable) {
-      if ((await revision(tx, stageId, true)) !== rev) throw new Unavailable();
+      if ((await revision(tx, stageId, true)) !== rev) throw new TurnConflict();
       if (!ids.length) return;
       const locked = await tx.query(
         'SELECT agent_id FROM owner_agents WHERE owner_id=$1 AND agent_id=ANY($2::text[]) ORDER BY agent_id FOR SHARE',
         [ownerId, ids],
       );
-      if (locked.rows.length !== ids.length) throw new Unavailable();
+      if (locked.rows.length !== ids.length) throw new TurnConflict();
       const current = await readOwnerAgents(tx, ownerId, ids);
       if (
         own.some(
@@ -164,7 +165,7 @@ export async function prepareMaterial(
             ),
         )
       )
-        throw new Unavailable();
+        throw new TurnConflict();
     },
   };
 }
