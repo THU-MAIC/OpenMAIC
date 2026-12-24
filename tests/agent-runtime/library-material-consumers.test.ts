@@ -184,7 +184,7 @@ describe('consumers of a linked library source (PGlite)', { timeout: 20_000 }, (
     );
 
     const store = stageStore();
-    const parsePptx = vi.fn(async () => [slide('s1'), slide('s2')]);
+    const parsePptx = vi.fn(async () => ({ pageCount: 2, slides: [slide('s1'), slide('s2')] }));
     const tool = buildDslCourseToolset({
       stageAccess: async () => ({ kind: 'owned' as const }),
       store,

@@ -29,7 +29,10 @@ import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import type { CourseStore } from '@/lib/server/agent-runtime/course-tools';
 import { patchStageVideoPlaceholder } from '@/lib/server/agent-runtime/generate-video';
+import { buildImportPptxTool, PPTX_MIME } from '@/lib/server/agent-runtime/import-pptx';
 import { storeGeneratedAsset } from '@/lib/server/store-generated-asset';
+
+import { pptxWithMedia } from '../helpers/pptx';
 
 const FIXED_NOW = 1_700_000_000_000;
 
@@ -289,6 +292,41 @@ describe.skipIf(!contractUrl)('workbench tool media through the asset pool', () 
       expect(committed.expires_at).toBeNull();
     }
   });
+
+  it('commits the media of an imported PowerPoint with the pages that name it', async () => {
+    const stageId = 'stage-wb-pptx';
+    await store().saveDocument(documentWith(stageId, 'Imported', []));
+    const bytes = await pptxWithMedia();
+    const tool = buildImportPptxTool({
+      stageAccess: async () => ({ kind: 'owned' as const }),
+      store: store(),
+      ownerId: OWNER,
+      sessionId: 'session-1',
+      onCheckpoint: () => {},
+      resolveMaterial: async () => ({
+        id: 'mat_1',
+        kind: 'source',
+        title: 'deck.pptx',
+        read: async () => ({ bytes, mime: PPTX_MIME }),
+      }),
+    } as unknown as Parameters<typeof buildImportPptxTool>[0]);
+
+    const result = await tool.execute('call-1', { stageId, materialId: 'mat_1' });
+    expect(result.details).toMatchObject({ pages: 3, sourceSlideCount: 3 });
+
+    // The background of all three pages, two pictures, a video and its poster.
+    const entries = await pool.query<{ id: string; mime: string; committed: boolean }>(
+      'SELECT id, mime, committed_at IS NOT NULL AS committed FROM asset_entries ORDER BY id',
+    );
+    expect(entries.rows).toHaveLength(5);
+    expect(entries.rows.every(({ committed }) => committed)).toBe(true);
+    expect(entries.rows.filter(({ mime }) => mime === 'video/mp4')).toHaveLength(1);
+    const named = await references(stageId);
+    expect(new Set(named.map((row) => row.asset_id))).toEqual(
+      new Set(entries.rows.map(({ id }) => id)),
+    );
+    expect(named).toHaveLength(7);
+  }, 60_000);
 
   it('records nothing for the legacy classroom-media path the tools no longer write', async () => {
     // The contrast that makes the change worth making: the same write, with

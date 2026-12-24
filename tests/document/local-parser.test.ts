@@ -5,7 +5,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { createServer, get } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { hostname, tmpdir } from 'node:os';
@@ -31,11 +31,14 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 import {
   cutPdfPages,
+  importPptxLocally,
   parsePdfLocally,
   removeLeftoverParseDirectories,
+  type SlideMedia,
 } from '@/lib/document/local-parser/run';
 
 import { pdfWithImages, textPdf } from '../helpers/pdf';
+import { picture, pptxWithBitmaps, pptxWithMedia } from '../helpers/pptx';
 
 const PROCESS_FILE = join(process.cwd(), 'lib/document/local-parser/dist/process.mjs');
 const TOO_COMPLEX = { reasonCode: 'too_complex', retryable: false };
@@ -156,6 +159,117 @@ describe('the parser process', { timeout: 60_000, retry: 2 }, () => {
     expect(await cutPdfPages(pdf, 3)).toBeNull();
     const cut = await cutPdfPages(pdf, 2);
     expect((await parsePdfLocally(cut!)).metadata?.pageCount).toBe(2);
+  });
+
+  it('answers the slides of a PPTX, and each of its media files once', async () => {
+    const stored: SlideMedia[] = [];
+    const { pageCount, slides } = await importPptxLocally(await pptxWithMedia(), {
+      maxSlides: 80,
+      storeMedia: async (media) => `asset-${stored.push(media)}`,
+    });
+
+    expect(pageCount).toBe(3);
+    expect(stored.map(({ kind, mimeType, bytes }) => [kind, mimeType, bytes[0]])).toEqual([
+      ['image', 'image/png', 5],
+      ['image', 'image/png', 1],
+      ['image', 'image/png', 2],
+      ['video', 'video/mp4', 3],
+      ['image', 'image/png', 4],
+    ]);
+    for (const { background } of slides) {
+      expect(background).toMatchObject({ type: 'image', image: { src: 'asset-1' } });
+    }
+    const [first, second, third] = slides.map(({ elements }) => elements);
+    expect(first).toContainEqual(expect.objectContaining({ type: 'image', src: 'asset-2' }));
+    expect(second).toContainEqual(expect.objectContaining({ type: 'image', src: 'asset-3' }));
+    expect(third).toContainEqual(
+      expect.objectContaining({ type: 'video', src: 'asset-4', poster: 'asset-5', ext: 'mp4' }),
+    );
+    // A course refers to stored media from neither of these.
+    expect(second).toContainEqual(
+      expect.objectContaining({
+        type: 'shape',
+        pattern: `data:image/png;base64,${picture(5).toString('base64')}`,
+      }),
+    );
+    expect(third).toContainEqual(
+      expect.objectContaining({
+        type: 'image',
+        src: expect.stringMatching(/^data:image\/svg\+xml;base64,/),
+      }),
+    );
+    expect(JSON.stringify(slides)).not.toContain('media:');
+  });
+
+  it('answers the first slides of a longer PPTX, and stores no media of the others', async () => {
+    const storeMedia = vi.fn(async () => 'asset');
+    const parsed = await importPptxLocally(await pptxWithBitmaps(3, 100), {
+      maxSlides: 2,
+      storeMedia,
+    });
+
+    expect(parsed.pageCount).toBe(3);
+    expect(parsed.slides).toHaveLength(2);
+    expect(storeMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers a PPTX that is much larger unpacked, one media file at a time', async () => {
+    const pptx = await pptxWithBitmaps(8, 20 * 1024 * 1024);
+    const sizes: number[] = [];
+    const work = importPptxLocally(pptx, {
+      maxSlides: 80,
+      storeMedia: async ({ bytes }) => `asset-${sizes.push(bytes.byteLength)}`,
+    });
+    const slowest = await slowestHealthCheck(work);
+
+    expect((await work).slides).toHaveLength(8);
+    expect(sizes).toEqual(Array(8).fill(20 * 1024 * 1024));
+    expect(slowest).toBeLessThan(200);
+  });
+
+  it('refuses a PPTX with more media than it may hand over', async () => {
+    const storeMedia = vi.fn(async () => 'asset');
+    const pptx = await pptxWithBitmaps(10, 40 * 1024 * 1024);
+
+    await expect(importPptxLocally(pptx, { maxSlides: 80, storeMedia })).rejects.toMatchObject(
+      TOO_COMPLEX,
+    );
+    expect(storeMedia).not.toHaveBeenCalled();
+  });
+
+  it('stops at the first media file that cannot be stored', async () => {
+    const storeMedia = vi.fn(async () => {
+      throw new Error('no room');
+    });
+
+    await expect(
+      importPptxLocally(await pptxWithMedia(), { maxSlides: 80, storeMedia }),
+    ).rejects.toThrow('no room');
+    expect(storeMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops storing when it is cancelled, with its files readable by this user only', async () => {
+    const cancel = new AbortController();
+    const modes: number[] = [];
+    const storeMedia = vi.fn(async () => {
+      const directory = join(tmpdir(), (await parseDirectories())[0]!);
+      for (const path of [directory, join(directory, 'input'), join(directory, 'output')]) {
+        modes.push((await stat(path)).mode & 0o777);
+      }
+      cancel.abort(new Error('deleted'));
+      return 'asset';
+    });
+
+    await expect(
+      importPptxLocally(await pptxWithMedia(), {
+        maxSlides: 80,
+        storeMedia,
+        signal: cancel.signal,
+      }),
+    ).rejects.toThrow('deleted');
+    expect(storeMedia).toHaveBeenCalledTimes(1);
+    // Windows has no such modes: its temporary directory belongs to the user.
+    if (process.platform !== 'win32') expect(modes).toEqual([0o700, 0o600, 0o600]);
   });
 
   it('gets nothing of the server environment it does not need', async () => {

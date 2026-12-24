@@ -11,6 +11,7 @@ import { slideToSlide } from '../serializer/slideSerializer';
 import { prefetchTexmath } from '../serializer/mathSerializer';
 import type { SlideNode } from '../model/Slide';
 import type { MediaMode } from '../serializer/RenderContext';
+import type { MediaUploader } from '../utils/mediaWebConvert';
 
 const PX_TO_PT = 0.75;
 
@@ -50,6 +51,7 @@ export async function toPptxtojsonFormat(
   presentation: PresentationData,
   files: PptxFiles,
   mediaMode: MediaMode = 'base64',
+  uploadMedia?: MediaUploader,
 ): Promise<Output> {
   const size: Size = {
     width: pxToPt(presentation.width),
@@ -66,7 +68,7 @@ export async function toPptxtojsonFormat(
 
   const slides: Slide[] = [];
   for (const slide of presentation.slides) {
-    slides.push(await slideToSlide(presentation, slide, files, mediaMode));
+    slides.push(await slideToSlide(presentation, slide, files, mediaMode, uploadMedia));
   }
   return {
     slides,
