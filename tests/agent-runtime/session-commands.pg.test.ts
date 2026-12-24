@@ -122,7 +122,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
       await rows<Record<string, number>>(
         `SELECT (SELECT count(*)::int FROM agent_sessions WHERE owner_id = $1) AS sessions,
                 (SELECT count(*)::int FROM runtime_commands WHERE owner_id = $1) AS keys,
-                (SELECT count(*)::int FROM agent_owner_session_events WHERE owner_id = $1) AS list_events,
                 (SELECT count(*)::int FROM agent_session_events) AS events,
                 (SELECT count(*)::int FROM agent_session_material_links) AS links,
                 (SELECT count(*)::int FROM agent_session_urls) AS urls`,
@@ -188,43 +187,16 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('session commands on PostgreSQL', 
     };
 
     const before = await traces(owner.ownerId);
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const survived: string[] = [];
     let failing = 1;
     for (; ; failing += 1) {
       const { outcome, statements } = await attempt(`key-${failing}`, failing);
       if (statements.length < failing) break;
-      if (outcome === 'refused') {
-        expect(await traces(owner.ownerId), statements.at(-1)).toEqual(before);
-        expect(mocks.titled).not.toHaveBeenCalled();
-        continue;
-      }
-      // Only the best-effort copy for the list's own stream may fail alone,
-      // and then the conversation is whole.
-      survived.push(statements[failing - 1]!);
-      const [session] = await rows<{ id: string }>(
-        'SELECT id FROM agent_sessions WHERE owner_id = $1',
-        owner.ownerId,
-      );
-      expect(await said(session!.id)).toHaveLength(1);
-      expect(await links(session!.id)).toEqual([materialId]);
-      await pool.query('DELETE FROM agent_sessions WHERE owner_id = $1', [owner.ownerId]);
-      await pool.query('DELETE FROM runtime_commands WHERE owner_id = $1', [owner.ownerId]);
-      await pool.query('DELETE FROM agent_owner_session_events WHERE owner_id = $1', [
-        owner.ownerId,
-      ]);
-      await vi.waitFor(() => expect(mocks.titled).toHaveBeenCalled());
-      mocks.titled.mockClear();
+      expect(outcome, statements.at(-1)).toBe('refused');
+      expect(await traces(owner.ownerId), statements.at(-1)).toEqual(before);
+      expect(mocks.titled).not.toHaveBeenCalled();
     }
-    errors.mockRestore();
 
-    expect(failing).toBeGreaterThan(30);
-    expect(survived.length).toBeGreaterThan(0);
-    for (const statement of survived) {
-      expect(statement).toMatch(
-        /agent_owner_session_event|SELECT owner_id, open_question_seq|pg_notify|RELEASE/,
-      );
-    }
+    expect(failing).toBeGreaterThan(20);
   }, 60_000);
 
   it('creates one conversation for one key, sent several times at once', async () => {

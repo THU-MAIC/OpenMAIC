@@ -116,7 +116,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('authorizeSessionTurn', () => {
       await rows(
         `SELECT (SELECT count(*)::int FROM agent_sessions) AS sessions,
                 (SELECT count(*)::int FROM agent_session_events) AS events,
-                (SELECT count(*)::int FROM agent_owner_session_events) AS list_events,
                 (SELECT count(*)::int FROM runtime_commands) AS keys,
                 (SELECT count(*)::int FROM agent_session_turn_attributes) AS attributes`,
       )
