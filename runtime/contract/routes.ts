@@ -4,10 +4,12 @@
  *
  * Reads are `GET`s. Every change is a command: its own `POST` with its own
  * body schema, an `Idempotency-Key` header, and the shared
- * {@link CommandReceipt} as its answer. A resource's current state is read with
- * its sequence number, from a snapshot or a list; one whose changes are events
- * of their own (`generations`, `sessions`) has a resumable event stream too. The
- * notification stream says only which resource moved on.
+ * {@link CommandReceipt} as its answer. The one other method is `PUT`, which
+ * stores the bytes of its body where its path says, however often it is sent. A
+ * resource's current state is read with its sequence number, from a snapshot or
+ * a list; one whose changes are events of their own (`generations`, `sessions`)
+ * has a resumable event stream too. The notification stream says only which
+ * resource moved on.
  */
 import { Type, type TObject, type TSchema } from 'typebox';
 
@@ -72,6 +74,25 @@ import {
   RenameCourseBody,
 } from './schema/courses';
 import { Folder, FolderId, FolderList, FolderNameBody } from './schema/folders';
+import {
+  ListMaterialsQuery,
+  MATERIAL_PART_BYTES,
+  MaterialFailure,
+  MaterialFolder,
+  MaterialFolderId,
+  MaterialFolderList,
+  MaterialId,
+  MaterialImage,
+  MaterialLimits,
+  MaterialList,
+  MaterialListItem,
+  MaterialPart,
+  MaterialProcessing,
+  MaterialSnapshot,
+  MoveMaterialBody,
+  RegisterMaterialBody,
+  RenameMaterialBody,
+} from './schema/materials';
 import { NotificationFrame, ResourceChanged } from './schema/notifications';
 import {
   AnswerSessionQuestionBody,
@@ -146,6 +167,19 @@ export const namedSchemas = {
   RenameSessionBody,
   SessionEvent,
   SessionStreamFrame,
+  MaterialProcessing,
+  MaterialFailure,
+  MaterialListItem,
+  MaterialLimits,
+  MaterialList,
+  MaterialPart,
+  MaterialImage,
+  MaterialSnapshot,
+  RegisterMaterialBody,
+  RenameMaterialBody,
+  MoveMaterialBody,
+  MaterialFolder,
+  MaterialFolderList,
   ResourceChanged,
   NotificationFrame,
   ConnectionFile,
@@ -167,10 +201,13 @@ export const namedSchemas = {
 
 export type OperationResponse =
   | { kind: 'json'; status: 200 | 202; schema: TSchema; description: string }
-  | { kind: 'sse'; frame: TSchema; description: string };
+  | { kind: 'sse'; frame: TSchema; description: string }
+  /** A file, with the headers of a download. */
+  | { kind: 'bytes'; description: string };
 
 export interface OperationDefinition {
-  method: 'GET' | 'POST';
+  /** The body of a `PUT` is raw bytes; that of any other method is {@link body}. */
+  method: 'GET' | 'POST' | 'PUT';
   /** With `{name}` placeholders, one per property of {@link params}. */
   path: string;
   tag: string;
@@ -179,7 +216,7 @@ export interface OperationDefinition {
   params?: TObject;
   query?: TObject;
   body?: TSchema;
-  /** A larger {@link body} answers 413 without being read to its end. */
+  /** A larger body answers 413 without being read to its end. */
   maxBodyBytes?: number;
   /** A command: requires the `Idempotency-Key` header and answers a receipt. */
   command?: true;
@@ -192,6 +229,8 @@ const GenerationParams = Type.Object({ id: GenerationId });
 const CourseParams = Type.Object({ id: CourseId });
 const FolderParams = Type.Object({ id: FolderId });
 const SessionParams = Type.Object({ id: SessionId });
+const MaterialParams = Type.Object({ id: MaterialId });
+const MaterialFolderParams = Type.Object({ id: MaterialFolderId });
 
 const AfterSeqQuery = Type.Object({
   afterSeq: Type.Optional(
@@ -591,13 +630,202 @@ export const operations = {
     response: receipt('Accepted'),
     errors: [400, 403, 404, 409, 501, 503],
   },
+  listMaterials: {
+    method: 'GET',
+    path: '/v1/materials',
+    tag: 'materials',
+    summary: 'The files of the owner’s library, newest first, in pages',
+    description:
+      'Without the uploads that are not complete and the images found in the files. `limits` says what an upload is held to.',
+    query: ListMaterialsQuery,
+    response: {
+      kind: 'json',
+      status: 200,
+      schema: MaterialList,
+      description: 'A page of materials',
+    },
+    errors: [400],
+  },
+  registerMaterial: {
+    method: 'POST',
+    path: '/v1/materials',
+    tag: 'materials',
+    summary: 'Register a file to upload',
+    description:
+      'The receipt names the new material, which counts towards the limits from now on. Then send the parts and complete it; its snapshot has the size of a part and the time the upload is given up. 413 INVALID_SIZE for a file larger than its type may be; 415 UNSUPPORTED_TYPE; 429 MATERIAL_QUOTA_EXCEEDED; 404 FOLDER_NOT_FOUND.',
+    body: RegisterMaterialBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted; the receipt names the new material'),
+    errors: [400, 403, 404, 409, 413, 415, 429, 503],
+  },
+  putMaterialPart: {
+    method: 'PUT',
+    path: '/v1/materials/{id}/parts/{number}',
+    tag: 'materials',
+    summary: 'Send one part of a file',
+    description:
+      'In any order. Part `number`, from 1, holds the bytes from `(number - 1) * partBytes`; sent again, it takes the place of the one before. 400 INVALID_PART for a part the file does not have, or that has another size; 507 ASSET_QUOTA_EXCEEDED; 404 once the upload is complete or given up.',
+    params: Type.Object({
+      id: MaterialId,
+      number: Type.String({ pattern: '^[1-9][0-9]{0,5}$' }),
+    }),
+    maxBodyBytes: MATERIAL_PART_BYTES,
+    response: { kind: 'json', status: 200, schema: MaterialPart, description: 'What was stored' },
+    errors: [400, 403, 404, 413, 503, 507],
+  },
+  completeMaterial: {
+    method: 'POST',
+    path: '/v1/materials/{id}/complete',
+    tag: 'materials',
+    summary: 'Complete an upload, and process the file',
+    description:
+      '409 UPLOAD_INCOMPLETE while parts are missing: the snapshot lists those received. 409 CONTENT_MISMATCH when the file does not have the `sha256` it was registered with or does not look like its type: compare the parts and send the wrong ones again. 507 ASSET_QUOTA_EXCEEDED.',
+    params: MaterialParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503, 507],
+  },
+  getMaterialSnapshot: {
+    method: 'GET',
+    path: '/v1/materials/{id}/snapshot',
+    tag: 'materials',
+    summary: 'The current state of a material or of its upload',
+    description:
+      'Every read and command answers 404 alike for a material that does not exist, was deleted or is another owner’s.',
+    params: MaterialParams,
+    response: { kind: 'json', status: 200, schema: MaterialSnapshot, description: 'The snapshot' },
+    errors: [404],
+  },
+  getMaterialContent: {
+    method: 'GET',
+    path: '/v1/materials/{id}/content',
+    tag: 'materials',
+    summary: 'The uploaded file, or an image found in one',
+    description:
+      'The whole file; there are no ranges. Images, audio and video can be shown in place; anything else is a download of type `application/octet-stream`. 503 CONTENT_UNAVAILABLE when the stored file cannot be read.',
+    params: MaterialParams,
+    response: { kind: 'bytes', description: 'The file' },
+    errors: [404, 503],
+  },
+  renameMaterial: {
+    method: 'POST',
+    path: '/v1/materials/{id}/rename',
+    tag: 'materials',
+    summary: 'Rename a material',
+    description: 'This and the commands below answer 409 UPLOAD_INCOMPLETE during an upload.',
+    params: MaterialParams,
+    body: RenameMaterialBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  moveMaterial: {
+    method: 'POST',
+    path: '/v1/materials/{id}/move',
+    tag: 'materials',
+    summary: 'File a material in a folder, or in none',
+    description: '404 FOLDER_NOT_FOUND when the owner has no such material folder.',
+    params: MaterialParams,
+    body: MoveMaterialBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  processMaterial: {
+    method: 'POST',
+    path: '/v1/materials/{id}/process',
+    tag: 'materials',
+    summary: 'Process a material that was not, or whose processing failed or was stopped',
+    description: 'One that was processed stays as it is. 409 ALREADY_PROCESSING.',
+    params: MaterialParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
+  stopMaterialProcessing: {
+    method: 'POST',
+    path: '/v1/materials/{id}/stop-processing',
+    tag: 'materials',
+    summary: 'Stop processing a material',
+    description:
+      '409 NOT_PROCESSING. A generation that waits for the material fails; start it again once the material is processed.',
+    params: MaterialParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
+  deleteMaterial: {
+    method: 'POST',
+    path: '/v1/materials/{id}/delete',
+    tag: 'materials',
+    summary: 'Delete a material, or give up its upload',
+    description: 'The images found in it go too.',
+    params: MaterialParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
+  listMaterialFolders: {
+    method: 'GET',
+    path: '/v1/material-folders',
+    tag: 'materials',
+    summary: 'The folders of the owner’s materials, by name',
+    description: 'All of them in one answer, without pages. They are not the course folders.',
+    response: {
+      kind: 'json',
+      status: 200,
+      schema: MaterialFolderList,
+      description: 'The folders',
+    },
+    errors: [],
+  },
+  createMaterialFolder: {
+    method: 'POST',
+    path: '/v1/material-folders',
+    tag: 'materials',
+    summary: 'Create a material folder',
+    description:
+      'The receipt names the new folder. Refuses a name as creating a course folder does.',
+    body: FolderNameBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted; the receipt names the new folder'),
+    errors: [400, 403, 409, 413, 503],
+  },
+  renameMaterialFolder: {
+    method: 'POST',
+    path: '/v1/material-folders/{id}/rename',
+    tag: 'materials',
+    summary: 'Rename a material folder',
+    description: 'Refuses a name as creating a course folder does.',
+    params: MaterialFolderParams,
+    body: FolderNameBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  deleteMaterialFolder: {
+    method: 'POST',
+    path: '/v1/material-folders/{id}/delete',
+    tag: 'materials',
+    summary: 'Delete a material folder and keep its materials',
+    description: 'The materials in it are in no folder afterwards.',
+    params: MaterialFolderParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
   streamNotifications: {
     method: 'GET',
     path: '/v1/notifications',
     tag: 'notifications',
     summary: 'Which resources of the owner changed, and their latest sequence numbers',
     description:
-      'Server-sent events, one stream per client. It names the owner’s generations, courses, folders and conversations; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: courses, folders and conversations the owner had before it first opened this stream are not named until they change. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
+      'Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials and material folders; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
     query: NotificationsQuery,
     response: { kind: 'sse', frame: NotificationFrame, description: 'The notification stream' },
     errors: [400, 403, 429],

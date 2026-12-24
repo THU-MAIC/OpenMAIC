@@ -39,7 +39,8 @@ import {
 } from '@/lib/server/materials/keyed-commands';
 import { readOwnerMaterialBytes } from '@/lib/server/materials/owner-material-bytes';
 import { readMaterialSnapshot } from '@/lib/server/materials/read';
-import { MATERIAL_PART_BYTES, receiveMaterialPart } from '@/lib/server/materials/uploads';
+import { receiveMaterialPart } from '@/lib/server/materials/uploads';
+import { MATERIAL_PART_BYTES } from '@/runtime/contract/schema/materials';
 
 import {
   ACCOUNT,

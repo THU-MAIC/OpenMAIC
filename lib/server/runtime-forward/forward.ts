@@ -38,7 +38,7 @@ export interface RuntimeCall {
   readonly headers?: Readonly<Record<string, string | undefined>>;
   /** The browser's request headers. Used only for what a host's hook reads them for. */
   readonly caller?: Headers;
-  /** JSON. */
+  /** JSON, or the bytes of a `PUT`. */
   readonly body?: BodyInit;
   /** Ends the call, and an open stream, when the browser goes away. */
   readonly signal?: AbortSignal;
@@ -130,12 +130,16 @@ export function answerHeaders(response: Response): Headers {
 export async function callRuntime(call: RuntimeCall): Promise<Response> {
   const endpoint = runtimeEndpoint();
   if (!endpoint) throw new RuntimeUnavailableError();
+  const { method } = OPERATIONS[call.operationId];
   const headers = hookHeaders(call);
   for (const [name, value] of Object.entries(call.headers ?? {})) {
     if (value === undefined) headers.delete(name);
     else headers.set(name, value);
   }
-  if (call.body !== undefined) headers.set('content-type', 'application/json');
+  if (call.body !== undefined) {
+    const type = method === 'PUT' ? 'application/octet-stream' : 'application/json';
+    headers.set('content-type', type);
+  }
   const { ownerId, kind, roles, assurance } = call.principal;
   headers.set('authorization', `Bearer ${endpoint.serviceKey}`);
   headers.set(PRINCIPAL_HEADER, encodePrincipal({ ownerId, kind, roles: [...roles], assurance }));
@@ -143,7 +147,7 @@ export async function callRuntime(call: RuntimeCall): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(operationUrl(endpoint.url, call.operationId, call.input), {
-      method: OPERATIONS[call.operationId].method,
+      method,
       headers,
       body: call.body,
       cache: 'no-store',

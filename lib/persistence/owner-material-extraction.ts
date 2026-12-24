@@ -31,6 +31,8 @@ import type { MaterialChapter } from '@/lib/types/material-chapters';
  *   stops hands it back; a source whose
  *   lease keeps expiring fails once the budget is spent instead of being
  *   claimed forever.
+ * - `extraction_lease_at`: the claim's last heartbeat. On a pending source, the
+ *   time a failed claim may be tried again; null when it may start at once.
  * - `extraction_result`: the latest successful extraction, written in the
  *   same statement that sets `done`, so `done` without a result cannot be
  *   stored. Its `revision` is the token of the claim that published it.
@@ -74,6 +76,14 @@ import { fenceOwnerWrite, forwardOwnerWrite } from './owner-merges';
 
 /** Claims one explicit start may spend, takeovers of an expired lease included. */
 export const MAX_OWNER_EXTRACTION_CLAIMS = 3;
+
+/**
+ * How long a retryable failure waits before the next claim, after the first
+ * and the second claim, so a service or database that is away for a moment
+ * does not use up the budget. Stored as a time on the row, so a restart
+ * neither shortens nor restarts the wait.
+ */
+export const OWNER_EXTRACTION_RETRY_DELAYS_MS = [5_000, 30_000] as const;
 
 export type OwnerExtractionStatus = 'idle' | 'pending' | 'running' | 'done' | 'failed';
 
@@ -315,8 +325,9 @@ export interface ClaimOwnerExtractionOptions {
 }
 
 /**
- * Claim a pending source, or one whose running lease expired. Owners take
- * turns: one with fewer sources running goes first, then the oldest source.
+ * Claim a pending source whose retry time, if any, has come, or one whose
+ * running lease expired. Owners take turns: one with fewer sources running goes
+ * first, then the oldest source.
  *
  * One candidate at a time, `SKIP LOCKED`: a row another transaction holds
  * (a claim of its owner, another worker) is passed over rather than waited
@@ -346,7 +357,8 @@ export async function claimNextOwnerMaterialExtraction(
            LEFT JOIN running ON running.owner_id = waiting.owner_id
           WHERE waiting.kind = 'source' AND waiting.status = 'ready'
             AND waiting.deleted_at IS NULL
-            AND (${STATUS} = 'pending'
+            AND ((${STATUS} = 'pending'
+                AND (extraction_lease_at IS NULL OR extraction_lease_at <= $3::double precision))
               OR (${STATUS} = 'running' AND extraction_lease_at < $1::double precision))
             AND COALESCE(running.sources, 0) < $7::bigint
           ORDER BY COALESCE(running.sources, 0), waiting.created_at, waiting.id
@@ -436,15 +448,17 @@ export async function releaseOwnerMaterialExtractionClaim(
 
 /**
  * Settle a failed claim: back to pending while the budget allows a retryable
- * failure another claim, otherwise failed with its reason. A claim that is no
- * longer current changes nothing and gets `null`.
+ * failure another claim, after {@link OWNER_EXTRACTION_RETRY_DELAYS_MS},
+ * otherwise failed with its reason. A claim that is no longer current changes
+ * nothing and gets `null`.
  */
 export async function settleOwnerMaterialExtractionFailure(
   queryable: Queryable,
-  claim: Pick<OwnerExtractionClaim, 'materialId' | 'token'>,
+  claim: Pick<OwnerExtractionClaim, 'materialId' | 'token' | 'claims'>,
   failure: {
     reason: string;
     retryable: boolean;
+    now: number;
     maxClaims?: number;
     reasonCode?: MaterialExtractionReasonCode;
     reasonValues?: MaterialExtractionReasonValues;
@@ -452,11 +466,17 @@ export async function settleOwnerMaterialExtractionFailure(
   },
 ): Promise<OwnerExtractionStatus | null> {
   const maxClaims = failure.maxClaims ?? MAX_OWNER_EXTRACTION_CLAIMS;
+  const delay =
+    OWNER_EXTRACTION_RETRY_DELAYS_MS[
+      Math.min(claim.claims, OWNER_EXTRACTION_RETRY_DELAYS_MS.length) - 1
+    ];
   const result = await queryable.query<{ status: string }>(
     `UPDATE owner_material
         SET extraction = CASE WHEN $4::boolean AND extraction_claims < $5::int
               THEN ${nextStatus('$6')} ELSE ${nextStatus('$7')} END,
-            extraction_error = $3::text, extraction_token = NULL, extraction_lease_at = NULL
+            extraction_error = $3::text, extraction_token = NULL,
+            extraction_lease_at = CASE WHEN $4::boolean AND extraction_claims < $5::int
+              THEN $8::double precision ELSE NULL END
       WHERE ${CURRENT_CLAIM}
       RETURNING (extraction->>'status') AS status`,
     [
@@ -467,6 +487,7 @@ export async function settleOwnerMaterialExtractionFailure(
       maxClaims,
       statusJson('pending'),
       statusJson('failed', failure.reasonCode, failure.reasonValues, failure.details),
+      failure.now + delay,
     ],
   );
   const status = result.rows[0]?.status;

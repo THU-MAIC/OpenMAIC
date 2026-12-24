@@ -160,6 +160,47 @@ describe('runtime SDK client', () => {
     expect(JSON.parse(init.body as string)).toEqual({ outlineRevision: 2 });
   });
 
+  it('sends the bytes of a part as they are, and answers a file unread', async () => {
+    const file = new Response(new Uint8Array([1, 2]));
+    const fetch = vi.fn(async (url: unknown) =>
+      String(url).endsWith('/content') ? file : Response.json({ number: 2, bytes: 3, sha256: '' }),
+    );
+    const client = createRuntimeClient({ baseUrl: '/api', fetch: fetch as never });
+    const body = new Uint8Array([0, 255, 0]);
+    await expect(client.putMaterialPart({ id: 'm 1', number: '2', body })).resolves.toMatchObject({
+      bytes: 3,
+    });
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/v1/materials/m%201/parts/2');
+    expect(init).toMatchObject({
+      method: 'PUT',
+      headers: { 'content-type': 'application/octet-stream' },
+    });
+    expect(init.body).toBe(body);
+    await expect(client.getMaterialContent({ id: 'm1' })).resolves.toBe(file);
+    expect(file.bodyUsed).toBe(false);
+  });
+
+  it('uses the custom JSON reader only for JSON, never for files or study events', async () => {
+    const json = Response.json({ samples: [] });
+    const file = new Response(new Uint8Array([0, 255]));
+    const events = new Response('data: {}\n\n');
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(json)
+      .mockResolvedValueOnce(file)
+      .mockResolvedValueOnce(events);
+    const readJson = vi.fn((response: Response) => response.json());
+    const client = createRuntimeClient({ baseUrl: '/api', fetch, readJson });
+
+    await expect(client.listPblSamples()).resolves.toEqual({ samples: [] });
+    await expect(client.getMaterialContent({ id: 'm1' })).resolves.toBe(file);
+    await expect(client.streamPblStudyEvents({ id: 'study' })).resolves.toBe(events);
+    expect(readJson).toHaveBeenCalledExactlyOnceWith(json);
+    expect(file.bodyUsed).toBe(false);
+    expect(events.bodyUsed).toBe(false);
+  });
+
   it('puts the cursor in the query and answers the open stream', async () => {
     const stream = new Response('event: caught_up\ndata: {}\n\n', {
       headers: { 'content-type': 'text/event-stream' },
