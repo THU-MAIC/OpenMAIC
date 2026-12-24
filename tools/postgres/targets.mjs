@@ -1,10 +1,9 @@
 import { readdirSync } from 'node:fs';
 
 // The release identity. Bump VERSION for every release: PostgreSQL's own version in
-// the first two numbers, then our packaging revision. All four packages share it.
-export const VERSION = '16.16.0';
-// CI also builds and tests win32-x64, which is not released yet.
-export const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'];
+// the first two numbers, then our packaging revision. All packages share it.
+export const VERSION = '16.16.1';
+export const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64'];
 export const packageName = (platform) => `@openmaic/pg16-${platform}`;
 
 /** Every path below `root`, named and ordered the same way on every platform. */

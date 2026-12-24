@@ -1,5 +1,5 @@
 // Usage: DIGESTS='{"darwin-arm64":"<sha256>",...}' node tools/postgres/release.mjs <artifacts> [--publish]
-// Checks the four accepted archives as one set. Without --publish it stops at npm's dry run.
+// Checks the accepted archives as one set. Without --publish it stops at npm's dry run.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -81,7 +81,7 @@ export function inspect(archive, platform, digest) {
   }
 }
 
-/** Judge all four packages before publishing any. `documents` are registry responses or null. */
+/** Judge all packages before publishing any. `documents` are registry responses or null. */
 export function plan(packages, documents) {
   const problems = [];
   const missing = packages.filter(({ name, version, integrity }, index) => {
@@ -143,7 +143,7 @@ async function confirm(pkg, commit) {
 }
 
 function npmPublish({ archive }, ...extra) {
-  // `candidate` keeps `latest` where it is until a maintainer has accepted all four.
+  // `candidate` keeps `latest` where it is until a maintainer has accepted all of them.
   const args = ['publish', archive, '--access', 'public', '--tag', 'candidate', '--ignore-scripts'];
   return execFileSync('npm', [...args, ...extra], {
     encoding: 'utf8',
@@ -171,7 +171,7 @@ export async function release(packages, publish, registry) {
     console.log(`Published ${pkg.name}@${pkg.version}`);
   }
   for (const pkg of packages) await registry.confirm(pkg);
-  console.log('All four packages are published and match this run.');
+  console.log('All packages are published and match this run.');
 }
 
 async function main(directory, mode) {

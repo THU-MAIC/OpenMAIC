@@ -2,8 +2,8 @@
 
 These scripts build PostgreSQL 16.16 from the [upstream tarball and checksum](https://www.postgresql.org/ftp/source/v16.16/).
 Building from source lets us choose the runtime dependencies, audit the inputs and
-test exactly the bytes we would install. The application does not load these builds yet.
-Pull requests and merges only rehearse a release. See [Releasing](#releasing).
+test exactly the bytes we install. The application uses the versions in the root
+`package.json`. Pull requests and merges only rehearse a release. See [Releasing](#releasing).
 
 The source is unmodified. The package leaves out one module we do not use. See
 [Data directory compatibility](#data-directory-compatibility).
@@ -31,10 +31,9 @@ The digest check still runs.
 
 ### Windows
 
-CI also builds and tests a `win32-x64` package, in `postgres-windows.yml`. It is not released
-yet, and `publish-postgres.yml` does not include it. To build it, run the same commands in Git
-Bash on Windows 10 version 1903 or later. You need Visual Studio 2022 with the C++ workload,
-Strawberry Perl in its default directory, and Python as `python3`.
+Run the same commands in Git Bash on Windows 10 version 1903 or later. You need Visual Studio
+2022 with the C++ workload, Strawberry Perl in its default directory, and Python as `python3`.
+`postgres-windows.yml` also runs the launcher on a build of this package.
 
 - `compile.ps1` uses PostgreSQL's own `src/tools/msvc` scripts, because its Meson build does not
   accept release archives. PostgreSQL 17 removed those scripts.
@@ -90,7 +89,7 @@ accept only these six missing functions.
 
 ## Releasing
 
-`publish-postgres.yml` builds and tests all four packages, checks them as one set and
+`publish-postgres.yml` builds and tests all packages, checks them as one set and
 runs npm's dry run. Publishing takes a manual run on `main` with `dry_run` unchecked and
 an approval in the `release-postgres` environment. The workflow header lists the setup it needs.
 
@@ -99,10 +98,10 @@ an approval in the `release-postgres` environment. The workflow header lists the
 2. After CI passes on `main`, start the workflow, compare the digests in the rehearsal
    summary, and approve the publish job.
 3. The job publishes under the `candidate` tag, then compares each registry copy and its
-   provenance with the archive. It fails unless all four match.
+   provenance with the archive. It fails unless all of them match.
 4. If it stops partway, use "Re-run failed jobs" on the same run. A new run has different
    bytes and is refused for a version that is already on npm. Do not move `latest` or
-   update the application until all four packages are confirmed.
+   update the application until all packages are confirmed.
 
 ## Updating inputs
 
