@@ -29,6 +29,8 @@ type Checks = {
   >;
 };
 type SdkTypes = {
+  PblApplicationObservation: Sdk.PblApplicationObservation;
+  PblTerminalFrame: Sdk.PblTerminalFrame;
   PblScene: Sdk.PblScene;
   ProjectReference: Sdk.ProjectReference;
   PblProject: Sdk.PblProject;

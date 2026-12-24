@@ -411,3 +411,18 @@ it('keeps project reads and commands behind the same-origin browser boundary', a
   expect((await browser(path, { headers })).status).toBe(200);
   expect(received[0]?.url).toBe('/v1' + path);
 });
+
+it('passes the checked page origin to application previews without the browser cookie', async () => {
+  const origin = 'http://web.example';
+  const response = await command(
+    '/pbl-studies/' + BROWSER_ID + '/application/frontend',
+    {},
+    {
+      'x-openmaic-sandbox': '1',
+      origin,
+    },
+  );
+  expect(response.status).toBe(200);
+  expect(received[0]?.headers.origin).toBe(origin);
+  expect(received[0]?.headers.cookie).toBeUndefined();
+});

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -2051,6 +2051,1806 @@
             "description": "The accepted command",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/PblStudyReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/workspace": {
+      "get": {
+        "operationId": "getPblWorkspace",
+        "tags": ["pbl-studies"],
+        "summary": "Inspect the current workspace without extending its lifetime",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace and live processes",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PblWorkspace" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/workspace/terminal": {
+      "get": {
+        "operationId": "streamPblTerminal",
+        "tags": ["pbl-studies"],
+        "summary": "Follow live terminal output",
+        "description": "Terminal output has no replay log or resume cursor.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "environmentId",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "terminalId",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live terminal output and lifecycle events. Each frame's `data` is one of the schemas below, as JSON.",
+            "content": {
+              "text/event-stream": { "schema": { "$ref": "#/components/schemas/PblTerminalFrame" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "pblWorkspaceTerminal",
+        "tags": ["pbl-studies"],
+        "summary": "Start a terminal",
+        "description": "Use a fresh UUID as the Idempotency-Key. A duplicate returns the receipt without replaying the action or returning live output or credentials.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 256000 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "epoch"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": { "$ref": "#/components/schemas/PblTerminal" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/workspace/create": {
+      "post": {
+        "operationId": "pblWorkspaceCreate",
+        "tags": ["pbl-studies"],
+        "summary": "Create a project file",
+        "description": "Use a fresh UUID as the Idempotency-Key. A duplicate returns the receipt without replaying the action or returning live output or credentials.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 256000 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "path"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 },
+                  "path": { "type": "string", "minLength": 1 },
+                  "text": { "type": "string" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": ["changed"],
+                      "properties": { "changed": { "type": "boolean", "const": true } }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/workspace/delete": {
+      "post": {
+        "operationId": "pblWorkspaceDelete",
+        "tags": ["pbl-studies"],
+        "summary": "Delete a project file at its observed hash",
+        "description": "Use a fresh UUID as the Idempotency-Key. A duplicate returns the receipt without replaying the action or returning live output or credentials.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 256000 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "path", "expectedHash"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 },
+                  "path": { "type": "string", "minLength": 1 },
+                  "expectedHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": ["changed"],
+                      "properties": { "changed": { "type": "boolean", "const": true } }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/workspace/rename": {
+      "post": {
+        "operationId": "pblWorkspaceRename",
+        "tags": ["pbl-studies"],
+        "summary": "Rename a project file at its observed hash",
+        "description": "Use a fresh UUID as the Idempotency-Key. A duplicate returns the receipt without replaying the action or returning live output or credentials.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 256000 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "path", "destination", "expectedHash"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 },
+                  "path": { "type": "string", "minLength": 1 },
+                  "destination": { "type": "string", "minLength": 1 },
+                  "expectedHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": ["changed"],
+                      "properties": { "changed": { "type": "boolean", "const": true } }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/workspace/run": {
+      "post": {
+        "operationId": "pblWorkspaceRun",
+        "tags": ["pbl-studies"],
+        "summary": "Run a workspace command",
+        "description": "Use a fresh UUID as the Idempotency-Key. A duplicate returns the receipt without replaying the action or returning live output or credentials.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 256000 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "epoch", "text"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 },
+                  "text": { "type": "string", "minLength": 1, "maxLength": 16000 }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": { "$ref": "#/components/schemas/PblCommandResult" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/workspace/input": {
+      "post": {
+        "operationId": "pblWorkspaceInput",
+        "tags": ["pbl-studies"],
+        "summary": "Send terminal input or resize the terminal",
+        "description": "Use a fresh UUID as the Idempotency-Key. A duplicate returns the receipt without replaying the action or returning live output or credentials.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 256000 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "required": ["revision", "environmentId", "terminalId", "data"],
+                    "properties": {
+                      "revision": { "type": "integer", "minimum": 0 },
+                      "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                      "terminalId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                      "data": { "type": "string", "maxLength": 16384 }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": ["revision", "environmentId", "terminalId", "cols", "rows"],
+                    "properties": {
+                      "revision": { "type": "integer", "minimum": 0 },
+                      "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                      "terminalId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                      "cols": { "type": "integer", "minimum": 1, "maximum": 400 },
+                      "rows": { "type": "integer", "minimum": 1, "maximum": 200 }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": ["accepted"],
+                      "properties": { "accepted": { "type": "boolean", "const": true } }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/workspace/stop": {
+      "post": {
+        "operationId": "pblWorkspaceStop",
+        "tags": ["pbl-studies"],
+        "summary": "Stop processes in the observed workspace generation",
+        "description": "Use a fresh UUID as the Idempotency-Key. A duplicate returns the receipt without replaying the action or returning live output or credentials.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 256000 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "epoch"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": ["stopped"],
+                      "properties": { "stopped": { "type": "boolean", "const": true } }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/application/open": {
+      "post": {
+        "operationId": "pblApplicationOpen",
+        "tags": ["pbl-studies"],
+        "summary": "Open the project application",
+        "description": "Use a fresh UUID as the Idempotency-Key. Repeat that key to observe the same run and obtain a fresh preview when ready, without restarting it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 4096 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "epoch"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 },
+                  "sourceSequence": { "type": "string", "pattern": "^[0-9]{1,20}$" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": { "$ref": "#/components/schemas/PblApplicationObservation" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/application/restart": {
+      "post": {
+        "operationId": "pblApplicationRestart",
+        "tags": ["pbl-studies"],
+        "summary": "Restart the project application",
+        "description": "Use a fresh UUID as the Idempotency-Key. Repeat that key to observe the same run and obtain a fresh preview when ready, without restarting it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 4096 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "epoch"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 },
+                  "sourceSequence": { "type": "string", "pattern": "^[0-9]{1,20}$" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": { "$ref": "#/components/schemas/PblApplicationObservation" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/application/status": {
+      "post": {
+        "operationId": "pblApplicationStatus",
+        "tags": ["pbl-studies"],
+        "summary": "Probe the current project application",
+        "description": "Use a fresh UUID as the Idempotency-Key. A duplicate returns the receipt without replaying the action or returning live output or credentials.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 4096 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "epoch"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 },
+                  "sourceSequence": { "type": "string", "pattern": "^[0-9]{1,20}$" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": { "$ref": "#/components/schemas/PblApplicationObservation" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/application/stop": {
+      "post": {
+        "operationId": "pblApplicationStop",
+        "tags": ["pbl-studies"],
+        "summary": "Stop the observed application run",
+        "description": "Use a fresh UUID as the Idempotency-Key. A duplicate returns the receipt without replaying the action or returning live output or credentials.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 4096 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "epoch", "runId"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 },
+                  "sourceSequence": { "type": "string", "pattern": "^[0-9]{1,20}$" },
+                  "runId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": { "$ref": "#/components/schemas/PblApplicationObservation" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/application/frontend": {
+      "post": {
+        "operationId": "pblApplicationFrontend",
+        "tags": ["pbl-studies"],
+        "summary": "Open the standalone frontend",
+        "description": "Use a fresh UUID as the Idempotency-Key. A duplicate returns the receipt without replaying the action or returning live output or credentials.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 4096 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "epoch"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 },
+                  "sourceSequence": { "type": "string", "pattern": "^[0-9]{1,20}$" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": { "$ref": "#/components/schemas/PblApplicationObservation" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/application/renew": {
+      "post": {
+        "operationId": "pblApplicationRenew",
+        "tags": ["pbl-studies"],
+        "summary": "Renew the current preview grant",
+        "description": "Use a fresh UUID as the Idempotency-Key. A duplicate returns the receipt without replaying the action or returning live output or credentials.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 4096 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["revision", "environmentId", "epoch", "sourceSequence", "runId"],
+                "properties": {
+                  "revision": { "type": "integer", "minimum": 0 },
+                  "environmentId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+                  "epoch": { "type": "integer", "minimum": 0 },
+                  "sourceSequence": { "type": "string", "pattern": "^[0-9]{1,20}$" },
+                  "runId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and any live result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": { "$ref": "#/components/schemas/PblApplicationObservation" }
+                  }
+                }
+              }
             }
           },
           "400": {
@@ -5286,6 +7086,61 @@
           "startedAt": { "type": "string", "format": "date-time" }
         },
         "description": "How a client on this machine reaches the runtime."
+      },
+      "PblApplicationObservation": {
+        "type": "object",
+        "required": ["observedAt", "state"],
+        "properties": {
+          "observedAt": { "type": "string" },
+          "state": {
+            "anyOf": [
+              { "type": "string", "const": "stopped" },
+              { "type": "string", "const": "starting" },
+              { "type": "string", "const": "running" },
+              { "type": "string", "const": "failed" },
+              { "type": "string", "const": "unknown" }
+            ]
+          },
+          "commandState": { "type": "string" },
+          "exitCode": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+          "httpStatus": { "type": "integer" },
+          "sourceChanged": { "type": "boolean" },
+          "runId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+          "cancelledRunId": { "type": "string", "pattern": "^[0-9a-f-]{36}$" },
+          "output": { "type": "string" },
+          "preview": {
+            "type": "object",
+            "required": ["url", "expiresAt"],
+            "properties": { "url": { "type": "string" }, "expiresAt": { "type": "number" } }
+          }
+        }
+      },
+      "PblTerminalFrame": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": {
+                "anyOf": [
+                  { "type": "string", "const": "ready" },
+                  { "type": "string", "const": "exit" },
+                  { "type": "string", "const": "disconnected" }
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["type", "base64"],
+            "properties": {
+              "type": { "type": "string", "const": "output" },
+              "base64": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        ]
       },
       "PblScene": {
         "type": "object",

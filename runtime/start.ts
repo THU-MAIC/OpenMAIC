@@ -38,6 +38,7 @@ import {
   streamGenerationEvents,
 } from '@/runtime/handlers/generations';
 import { pblStudyHandlers } from '@/runtime/handlers/pbl-studies';
+import { pblWorkspaceHandlers } from '@/runtime/handlers/pbl-workspace';
 import { streamNotifications } from '@/runtime/handlers/notifications';
 import {
   answerSessionQuestion,
@@ -105,6 +106,7 @@ export interface RuntimeExtensions {
 
 const handlers: HandlerTable = {
   ...pblStudyHandlers,
+  ...pblWorkspaceHandlers,
   getCapabilities,
   listGenerations,
   startGeneration,

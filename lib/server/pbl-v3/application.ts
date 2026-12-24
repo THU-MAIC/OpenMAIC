@@ -11,6 +11,7 @@ import {
 import { previewConfig } from '@/lib/server/sandbox/preview';
 import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
 import { LearningStore, type Study } from './store';
+import { studyTransaction, type StudyAdmission } from './commands';
 import { projectFor, readFiles, requireEnvironment, stageKey } from './runtime';
 import {
   assertEnvironmentReady,
@@ -209,7 +210,8 @@ const requestBase = z
   })
   .strict();
 const requestSchema = z.discriminatedUnion('action', [
-  requestBase.extend({ action: z.enum(['open', 'restart', 'status', 'stop', 'frontend']) }),
+  requestBase.extend({ action: z.enum(['open', 'restart', 'status', 'frontend']) }),
+  requestBase.extend({ action: z.literal('stop'), runId: z.string().uuid().optional() }),
   requestBase.extend({ action: z.literal('renew'), runId: z.string().uuid() }),
 ]);
 type ApplicationRequest = z.infer<typeof requestSchema> & {
@@ -241,6 +243,7 @@ async function observeCurrentApplication(
   service: SandboxService,
   request: ApplicationRequest,
   issueDocument = false,
+  expectedRunId = request.action === 'renew' ? request.runId : undefined,
 ): Promise<ApplicationObservation> {
   const environmentId = request.environmentId;
   const scope = {
@@ -263,7 +266,7 @@ async function observeCurrentApplication(
   return withLearningWorkspaceAccess(scope, async () => {
     await assertCurrent();
     const run = await lastApplicationRun(store, row);
-    if (request.action === 'renew' && request.runId !== run?.commandId)
+    if (expectedRunId !== undefined && expectedRunId !== run?.commandId)
       throw sandboxConflict('The displayed application has changed.', 'PROGRESS_CHANGED');
     const observation = await inspectApplication(store, row, service, undefined, {
       run,
@@ -308,11 +311,37 @@ async function observeCurrentApplication(
   });
 }
 
+// A retried launch can inspect only the run it originally started or attached
+// to. Keep grants out of receipts and never send the launch to the provider again.
+export async function observeApplicationLaunch(
+  principal: OwnerPrincipal,
+  store: LearningStore,
+  request: ApplicationRequest,
+) {
+  const row = await store.get(request.studyId, principal.ownerId);
+  const { rows } = await store.pool.query<{ command_id: string }>(
+    `SELECT result->>'commandId' AS command_id FROM pbl_v3_commands
+     WHERE study_id=$1 AND id IN ($2,$3)`,
+    [row.id, 'application:' + request.id, 'application-attach:' + request.id],
+  );
+  const commandId = rows[0]?.command_id;
+  if (!commandId) throw sandboxConflict('The running application changed.', 'PROGRESS_CHANGED');
+  return observeCurrentApplication(
+    store,
+    row,
+    await SandboxService.forOwner(principal),
+    request,
+    !projectFor(row).application?.frontendPath,
+    commandId,
+  );
+}
+
 export async function applicationRequest(
   principal: OwnerPrincipal,
   input: unknown,
   sourceSequence?: string,
   pageOrigin?: string,
+  admission?: StudyAdmission,
 ) {
   const parsed = requestSchema.safeParse(input);
   if (!parsed.success)
@@ -320,7 +349,7 @@ export async function applicationRequest(
   if (sourceSequence !== undefined && !/^\d{1,20}$/.test(sourceSequence))
     throw sandboxInvalid('The application source sequence is invalid.');
   const request = { ...parsed.data, sourceSequence, pageOrigin },
-    store = await LearningStore.open();
+    store = await LearningStore.open(principal);
   if (request.action === 'frontend') {
     const row = await store.get(request.studyId, principal.ownerId);
     const application = projectFor(row).application;
@@ -417,6 +446,9 @@ export async function applicationRequest(
         dispatch = await service.prepareApplicationCommand(environmentId, body, request.epoch);
       };
       if (request.action === 'stop') {
+        if (request.runId && (await lastApplicationRun(store, row))?.commandId !== request.runId)
+          throw sandboxConflict('The running application changed.', 'PROGRESS_CHANGED');
+        if (admission) await studyTransaction(store, admission, async () => undefined);
         await service.stopApplications(environmentId);
         return {
           observedAt: new Date().toISOString(),
@@ -445,6 +477,7 @@ export async function applicationRequest(
             receipt.result.sourceSequence !== sourceSequence))
       )
         throw sandboxConflict('Request ID was reused with different input.');
+      if (receipt && admission) return () => observeApplicationLaunch(principal, store, request);
       const previous = await lastApplicationRun(store, row);
       const previousCommand =
         previous && previous.epoch === request.epoch
@@ -482,14 +515,32 @@ export async function applicationRequest(
         await store.markWorkspaceWriter(row);
         // Allocate in the existing receipt under the cross-process study lock.
         // Wall-clock timestamps (even identical ones) never order new launches.
-        await store.pool.query(
-          `INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key)
+        const reserve = (db: Pick<typeof store.pool, 'query'>) =>
+          db.query(
+            `INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key)
                SELECT $1,$2,$3,$4::jsonb || jsonb_build_object(
                  'launchSequence',COALESCE(MAX((result->>'launchSequence')::bigint),0)+1),$5
                FROM pbl_v3_commands WHERE study_id=$1 AND id LIKE 'application:%'`,
-          [row.id, receiptId, hash, JSON.stringify(run), stageKey(row)],
-        );
+            [row.id, receiptId, hash, JSON.stringify(run), stageKey(row)],
+          );
+        if (admission) await studyTransaction(store, admission, reserve);
+        else await reserve(store.pool);
         await launch(run);
+      } else if (admission && previous) {
+        // An open can attach to an earlier launch. This binding must not
+        // count as another launch when resolving lastApplicationRun.
+        await studyTransaction(store, admission, (db) =>
+          db.query(
+            'INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,$4,$5)',
+            [
+              row.id,
+              'application-attach:' + request.id,
+              hash,
+              JSON.stringify({ commandId: previous.commandId }),
+              stageKey(row),
+            ],
+          ),
+        );
       }
       if (receipt && previous?.commandId === receipt.result.commandId) {
         // A committed intent may not have dispatched yet. Fence archive publication again.
@@ -503,7 +554,14 @@ export async function applicationRequest(
             await assertEnvironmentWritable(store, row.id, row.owner_id, environmentId);
             await dispatch!();
           });
-        return observeCurrentApplication(store, row, service, request, !application.frontendPath);
+        return observeCurrentApplication(
+          store,
+          row,
+          service,
+          request,
+          !application.frontendPath,
+          admission ? (dispatch ? request.id : previous?.commandId) : undefined,
+        );
       };
     });
   });

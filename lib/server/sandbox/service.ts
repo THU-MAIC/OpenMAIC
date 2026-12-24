@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createHash, randomUUID } from 'node:crypto';
+import type { WithTransaction } from '@openmaic/storage/document/pg';
 
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import {
@@ -1055,13 +1056,14 @@ export class SandboxService {
     if (terminal.state !== 'running' || terminal.pid === null)
       throw sandboxConflict('Terminal is not running.');
     // Discovery can outlive a learning release decision. Recheck policy after remote reads.
-    await authorize?.();
     if (body.action === 'input') {
       if (typeof body.data !== 'string' || Buffer.byteLength(body.data) > 16_384)
         throw sandboxInvalid('Terminal input is limited to 16 KiB.');
+      await authorize?.();
       await this.provider.terminalInput(env.resource_id, env.id, terminal.pid, body.data);
     } else if (body.action === 'resize') {
       const { cols, rows } = this.terminalSize(body.cols, body.rows);
+      await authorize?.();
       await this.provider.resizeTerminal(env.resource_id, env.id, terminal.pid, cols, rows);
     } else throw sandboxInvalid('Expected terminal input or resize.');
     return { accepted: true };
@@ -1083,7 +1085,7 @@ export class SandboxService {
   }
 
   async terminalStream(id: string, terminalId: string, signal: AbortSignal) {
-    const { env, terminal } = await this.terminalBinding(id, terminalId);
+    const { env, terminal } = await this.terminalBinding(id, terminalId, signal);
     if (terminal.state !== 'running' || terminal.pid === null)
       throw sandboxConflict('Terminal is not running.');
     return this.provider.terminalStream(env.resource_id, env.id, terminal.pid, signal);
@@ -1357,6 +1359,21 @@ export class SandboxService {
   async revokePreviews(id: string) {
     await this.store.revokePreviews(await this.binding(id));
     return { revoked: true };
+  }
+
+  async stopWorkspace(id: string, observedEpoch?: number, transaction?: WithTransaction) {
+    const row = await this.binding(id);
+    const targets = await this.store.revokePreviews(
+      row,
+      observedEpoch ?? row.preview_epoch,
+      transaction,
+    );
+    if (!targets) throw sandboxConflict('Workspace was stopped.', 'WORKSPACE_STOPPED');
+    for (const command of targets.commands)
+      if (['starting', 'running', 'unknown'].includes(command.state))
+        await this.cancelCommand(id, command.id);
+    for (const terminal of targets.terminals)
+      if (terminal.state !== 'closed') await this.closeTerminal(id, terminal.id);
   }
 
   /** Only the authenticated preview gateway calls this; grants are server-issued, not owner input. */

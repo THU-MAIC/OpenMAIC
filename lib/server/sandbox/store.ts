@@ -190,8 +190,8 @@ export class SandboxStore {
     return found.rows[0].result_json;
   }
 
-  async listCommands(row: SandboxRow) {
-    const result = await this.persistence.pool.query<{
+  async listCommands(row: SandboxRow, db: Queryable = this.persistence.pool) {
+    const result = await db.query<{
       id: string;
       state: string;
       exitCode: number | null;
@@ -207,8 +207,8 @@ export class SandboxStore {
     return result.rows;
   }
 
-  async listTerminals(row: SandboxRow) {
-    const result = await this.persistence.pool.query<Pick<TerminalRow, 'id' | 'state'>>(
+  async listTerminals(row: SandboxRow, db: Queryable = this.persistence.pool) {
+    const result = await db.query<Pick<TerminalRow, 'id' | 'state'>>(
       `SELECT id,state FROM sandbox_terminals WHERE environment_id=$1
        ORDER BY (state<>'closed') DESC,id LIMIT 100`,
       [row.id],
@@ -564,13 +564,26 @@ export class SandboxStore {
     });
   }
 
-  async revokePreviews(row: SandboxRow) {
-    await this.persistence.withTransaction(async (tx) => {
+  async revokePreviews(
+    row: SandboxRow,
+    stopEpoch?: number,
+    transaction = this.persistence.withTransaction,
+  ) {
+    return transaction(async (tx) => {
       await fenceOwnerWrite(tx, row.owner_id);
+      await this.assertWorkspaceEpoch(tx, row, stopEpoch);
       await tx.query(
         'UPDATE sandbox_environments SET preview_epoch=preview_epoch+1 WHERE owner_id=$1 AND id=$2',
         [row.owner_id, row.id],
       );
+      // Take the targets before admission to the next epoch can resume. Provider
+      // cancellation runs outside this transaction and never re-lists targets.
+      if (stopEpoch !== undefined) {
+        return {
+          commands: await this.listCommands(row, tx),
+          terminals: await this.listTerminals(row, tx),
+        };
+      }
     });
   }
 

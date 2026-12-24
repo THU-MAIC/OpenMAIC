@@ -39,13 +39,21 @@ export async function authorizeStudy(
   principal: OwnerPrincipal,
   id: string,
   includeReset = false,
-): Promise<{ stageId: string; revision: number }> {
+): Promise<{ stageId: string; revision: number; environmentId: string | null }> {
   const { pool } = await LearningStore.open();
-  const { rows } = await pool.query<{ stage_id: string; revision: number }>(
-    'SELECT stage_id, revision FROM pbl_v3_studies WHERE id=$1 AND owner_id=$2 AND (NOT is_reset OR $3)',
+  const { rows } = await pool.query<{
+    stage_id: string;
+    revision: number;
+    environment_id: string | null;
+  }>(
+    'SELECT stage_id, revision, environment_id FROM pbl_v3_studies WHERE id=$1 AND owner_id=$2 AND (NOT is_reset OR $3)',
     [id, principal.ownerId, includeReset],
   );
   if (!rows[0]) throw unavailable();
   await authorizeProjectCourse(pool, principal, rows[0].stage_id);
-  return { stageId: rows[0].stage_id, revision: rows[0].revision };
+  return {
+    stageId: rows[0].stage_id,
+    revision: rows[0].revision,
+    environmentId: rows[0].environment_id,
+  };
 }
