@@ -119,9 +119,9 @@
      translucent: a popover you can read the list through is not a popover. */
   --ws-raised: #ffffff;
 
-  --ws-accent: #7c3aed; /* violet-600, the product's accent */
-  --ws-accent-thread: rgba(124, 58, 237, 0.32);
-  --ws-accent-wash: rgba(124, 58, 237, 0.08);
+  --ws-accent: var(--om-accent);
+  --ws-accent-thread: color-mix(in srgb, var(--om-accent) 32%, transparent);
+  --ws-accent-wash: color-mix(in srgb, var(--om-accent) 8%, transparent);
 
   --ws-live: #10b981; /* emerald-500, as v2 */
   --ws-fail: #f43f5e; /* rose-500,   as v2 */
@@ -138,7 +138,8 @@
   --ws-lift-focus:
     0 0 0 1px var(--ws-accent-thread), 0 0 0 4px var(--ws-accent-wash),
     0 2px 3px -1px rgba(15, 23, 42, 0.04), 0 8px 16px -4px rgba(15, 23, 42, 0.055),
-    0 22px 40px -14px rgba(15, 23, 42, 0.08), 0 40px 70px -34px rgba(124, 58, 237, 0.14);
+    0 22px 40px -14px rgba(15, 23, 42, 0.08),
+    0 40px 70px -34px color-mix(in srgb, var(--om-accent-solid) 14%, transparent);
   --ws-lift-sm:
     0 1px 1px rgba(15, 23, 42, 0.03), 0 2px 4px -1px rgba(15, 23, 42, 0.035),
     0 6px 12px -6px rgba(15, 23, 42, 0.045);
@@ -181,9 +182,9 @@
 
   --ws-raised: #1e293b; /* slate-800 — one step above the slate-900 canvas */
 
-  --ws-accent: #a78bfa; /* violet-400 reads on slate-950 */
-  --ws-accent-thread: rgba(167, 139, 250, 0.36);
-  --ws-accent-wash: rgba(167, 139, 250, 0.1);
+  --ws-accent: var(--om-accent);
+  --ws-accent-thread: color-mix(in srgb, var(--om-accent) 36%, transparent);
+  --ws-accent-wash: color-mix(in srgb, var(--om-accent) 10%, transparent);
 
   --ws-lift:
     0 1px 1px rgba(0, 0, 0, 0.3), 0 4px 10px -3px rgba(0, 0, 0, 0.32),
@@ -191,7 +192,8 @@
   --ws-lift-focus:
     0 0 0 1px var(--ws-accent-thread), 0 0 0 4px var(--ws-accent-wash),
     0 2px 4px -1px rgba(0, 0, 0, 0.3), 0 10px 20px -5px rgba(0, 0, 0, 0.36),
-    0 26px 48px -16px rgba(0, 0, 0, 0.44), 0 44px 76px -36px rgba(167, 139, 250, 0.2);
+    0 26px 48px -16px rgba(0, 0, 0, 0.44),
+    0 44px 76px -36px color-mix(in srgb, var(--om-accent) 20%, transparent);
   --ws-lift-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 10px -4px rgba(0, 0, 0, 0.34);
   --ws-lift-sm-hover: 0 2px 4px rgba(0, 0, 0, 0.34), 0 8px 16px -6px rgba(0, 0, 0, 0.4);
 
@@ -214,7 +216,11 @@
   background-image:
     /* the pool behind hero + composer — violet-white, so the brand tints the
        light rather than sitting in a swatch somewhere */
-    radial-gradient(58% 34% at 50% 43%, rgba(124, 58, 237, 0.062), rgba(124, 58, 237, 0) 72%),
+    radial-gradient(
+      58% 34% at 50% 43% in srgb,
+      color-mix(in srgb, var(--om-accent-solid) 6.2%, transparent),
+      transparent 72%
+    ),
     /* a white core inside the pool, so the falloff is not one flat cone and
        the composer sits in the brightest part of the canvas */
     radial-gradient(40% 24% at 50% 47%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 74%),
@@ -232,7 +238,11 @@
 
 .dark .ws-canvas {
   background-image:
-    radial-gradient(62% 36% at 50% 43%, rgba(167, 139, 250, 0.075), rgba(167, 139, 250, 0) 70%),
+    radial-gradient(
+      62% 36% at 50% 43% in srgb,
+      color-mix(in srgb, var(--om-accent) 7.5%, transparent),
+      transparent 70%
+    ),
     radial-gradient(36% 22% at 50% 47%, rgba(226, 232, 240, 0.045), rgba(226, 232, 240, 0) 72%),
     var(--ws-grain);
 }
@@ -781,14 +791,14 @@
   width: 46px;
   height: 46px;
   border-radius: 12px;
-  filter: drop-shadow(0 6px 14px rgba(124, 58, 237, 0.22))
+  filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--om-accent-solid) 22%, transparent))
     drop-shadow(0 1px 2px rgba(15, 23, 42, 0.1));
   user-select: none;
   -webkit-user-drag: none;
 }
 
 .dark .ws-hero-mark {
-  filter: drop-shadow(0 6px 18px rgba(167, 139, 250, 0.26))
+  filter: drop-shadow(0 6px 18px color-mix(in srgb, var(--om-accent) 26%, transparent))
     drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
 }
 
@@ -1861,8 +1871,16 @@
 .ws-root .ws-canvas {
   background-color: #f7f7fb;
   background-image:
-    radial-gradient(900px 420px at 50% 18%, rgba(176, 160, 255, 0.16), transparent 70%),
-    radial-gradient(700px 500px at 92% 85%, rgba(214, 196, 255, 0.2), transparent 70%),
+    radial-gradient(
+      900px 420px at 50% 18% in srgb,
+      color-mix(in srgb, var(--om-accent-atmosphere) 16%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      700px 500px at 92% 85% in srgb,
+      color-mix(in srgb, var(--om-accent-atmosphere-2) 20%, transparent),
+      transparent 70%
+    ),
     radial-gradient(600px 400px at 6% 70%, rgba(190, 215, 255, 0.16), transparent 70%);
   background-repeat: no-repeat;
   background-size: auto;
@@ -1872,9 +1890,21 @@
 .dark .ws-root .ws-canvas {
   background-color: #0b1020;
   background-image:
-    radial-gradient(900px 420px at 50% 18%, rgba(139, 92, 246, 0.14), transparent 70%),
-    radial-gradient(700px 500px at 92% 85%, rgba(124, 58, 237, 0.1), transparent 70%),
-    radial-gradient(600px 400px at 6% 70%, rgba(59, 130, 246, 0.08), transparent 70%);
+    radial-gradient(
+      900px 420px at 50% 18% in srgb,
+      color-mix(in srgb, var(--om-accent-2) 14%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      700px 500px at 92% 85% in srgb,
+      color-mix(in srgb, var(--om-accent-solid) 10%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      600px 400px at 6% 70% in srgb,
+      color-mix(in srgb, var(--om-accent-panel-partner) 8%, transparent),
+      transparent 70%
+    );
 }
 
 /* The phone's bar (`WorkspaceMobileBar`) is the top of the same canvas, not a
@@ -1882,8 +1912,16 @@
 .ws-root .ws-mobile-bar {
   background-color: #f7f7fb;
   background-image:
-    radial-gradient(900px 420px at 50% 18%, rgba(176, 160, 255, 0.16), transparent 70%),
-    radial-gradient(700px 500px at 92% 85%, rgba(214, 196, 255, 0.2), transparent 70%),
+    radial-gradient(
+      900px 420px at 50% 18% in srgb,
+      color-mix(in srgb, var(--om-accent-atmosphere) 16%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      700px 500px at 92% 85% in srgb,
+      color-mix(in srgb, var(--om-accent-atmosphere-2) 20%, transparent),
+      transparent 70%
+    ),
     radial-gradient(600px 400px at 6% 70%, rgba(190, 215, 255, 0.16), transparent 70%);
   background-repeat: no-repeat;
   /* The canvas's own pools, laid out over the viewport, so the violet one behind
@@ -1895,9 +1933,21 @@
 .dark .ws-root .ws-mobile-bar {
   background-color: #0b1020;
   background-image:
-    radial-gradient(900px 420px at 50% 18%, rgba(139, 92, 246, 0.14), transparent 70%),
-    radial-gradient(700px 500px at 92% 85%, rgba(124, 58, 237, 0.1), transparent 70%),
-    radial-gradient(600px 400px at 6% 70%, rgba(59, 130, 246, 0.08), transparent 70%);
+    radial-gradient(
+      900px 420px at 50% 18% in srgb,
+      color-mix(in srgb, var(--om-accent-2) 14%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      700px 500px at 92% 85% in srgb,
+      color-mix(in srgb, var(--om-accent-solid) 10%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      600px 400px at 6% 70% in srgb,
+      color-mix(in srgb, var(--om-accent-panel-partner) 8%, transparent),
+      transparent 70%
+    );
 }
 
 /* ── Rail ── */
@@ -1919,7 +1969,7 @@
 }
 
 .ws-root .ws-new:hover {
-  border-color: rgba(124, 58, 237, 0.3);
+  border-color: color-mix(in srgb, var(--om-accent-solid) 30%, transparent);
   transform: none;
 }
 
@@ -1948,7 +1998,7 @@
 }
 
 .ws-nav-item:hover {
-  background: rgba(124, 58, 237, 0.06);
+  background: color-mix(in srgb, var(--om-accent-solid) 6%, transparent);
   color: var(--ws-ink);
 }
 
@@ -1962,7 +2012,7 @@
 }
 
 .ws-rail[data-variant='drawer'] .ws-new:hover {
-  background: rgba(167, 139, 250, 0.08);
+  background: color-mix(in srgb, var(--om-accent) 8%, transparent);
   transform: none;
   box-shadow: none;
 }
@@ -1997,7 +2047,7 @@
 }
 
 .dark .ws-nav-item:hover {
-  background: rgba(167, 139, 250, 0.08);
+  background: color-mix(in srgb, var(--om-accent) 8%, transparent);
 }
 
 .dark .ws-nav-item[aria-current='page'] {
@@ -2046,7 +2096,7 @@
 .ws-avatar {
   overflow: visible;
   color: #fff;
-  background: linear-gradient(135deg, #c4b5fd, #8b5cf6);
+  background: linear-gradient(135deg, var(--om-accent-highlight), var(--om-accent-2));
 }
 
 .ws-avatar img {
@@ -2081,12 +2131,12 @@
 
 .ws-account:hover,
 .ws-account[data-state='open'] {
-  background: rgba(124, 58, 237, 0.07);
+  background: color-mix(in srgb, var(--om-accent-solid) 7%, transparent);
 }
 
 .dark .ws-account:hover,
 .dark .ws-account[data-state='open'] {
-  background: rgba(167, 139, 250, 0.1);
+  background: color-mix(in srgb, var(--om-accent) 10%, transparent);
 }
 
 .ws-account:focus-visible,
@@ -2120,7 +2170,7 @@
 }
 
 .ws-account-mini[data-state='open'] {
-  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--om-accent-solid) 18%, transparent);
 }
 
 .ws-account-signin {
@@ -2133,15 +2183,15 @@
   height: 34px;
   padding: 0 14px;
   border-radius: 10px;
-  background: #7c3aed;
+  background: var(--om-accent-solid);
   color: #fff;
   font-size: 13.5px;
   font-weight: 600;
-  box-shadow: 0 4px 12px -4px rgba(124, 58, 237, 0.6);
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--om-accent-solid) 60%, transparent);
 }
 
 .ws-account-signin:hover {
-  background: #6d28d9;
+  background: var(--om-accent-solid-hover);
 }
 
 .ws-account-more {
@@ -2172,7 +2222,7 @@
 .ws-account-menu {
   border-color: rgba(15, 23, 42, 0.08);
   box-shadow:
-    0 18px 50px -12px rgba(50, 40, 120, 0.22),
+    0 18px 50px -12px color-mix(in srgb, var(--om-accent-menu-shadow) 22%, transparent),
     0 4px 12px rgba(25, 25, 60, 0.06);
 }
 
@@ -2329,12 +2379,16 @@
 }
 
 .ws-account-summary {
-  background: linear-gradient(135deg, #f6f3ff, #eef4ff);
+  background: linear-gradient(135deg, var(--om-accent-panel-start), var(--om-accent-panel-end));
   color: rgb(15 23 42);
 }
 
 .dark .ws-account-summary {
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.16), rgba(59, 130, 246, 0.1));
+  background: linear-gradient(
+    135deg in srgb,
+    color-mix(in srgb, var(--om-accent-2) 16%, transparent),
+    color-mix(in srgb, var(--om-accent-panel-partner) 10%, transparent)
+  );
   color: rgb(241 245 249);
 }
 
@@ -2365,7 +2419,7 @@
 
 .ws-mini-seg-on {
   background: #fff;
-  color: #7c3aed;
+  color: var(--om-accent-solid);
   box-shadow: 0 1px 2px rgba(25, 25, 60, 0.08);
 }
 
@@ -2375,7 +2429,7 @@
 
 .dark .ws-mini-seg-on {
   background: rgba(255, 255, 255, 0.12);
-  color: #c4b5fd;
+  color: var(--om-accent-highlight);
 }
 
 .ws-mini-seg-on svg,
@@ -2437,7 +2491,7 @@
 }
 
 .ws-page-btn:hover:not(:disabled) {
-  border-color: rgba(124, 58, 237, 0.3);
+  border-color: color-mix(in srgb, var(--om-accent-solid) 30%, transparent);
   color: var(--ws-ink);
 }
 
@@ -2529,18 +2583,26 @@
 .ws-course-card:hover:not([aria-disabled='true']) .ws-course-card-thumb {
   transform: translateY(-2px);
   box-shadow:
-    0 6px 24px -8px rgba(60, 50, 140, 0.14),
+    0 6px 24px -8px color-mix(in srgb, var(--om-accent-card-shadow) 14%, transparent),
     0 2px 6px rgba(25, 25, 60, 0.05);
 }
 
 .ws-course-card-blank {
   position: absolute;
   inset: 0;
-  background: linear-gradient(135deg, #f3f0ff, #eef4ff);
+  background: linear-gradient(
+    135deg,
+    var(--om-accent-panel-start-soft),
+    var(--om-accent-panel-end)
+  );
 }
 
 .dark .ws-course-card-blank {
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.12), rgba(59, 130, 246, 0.08));
+  background: linear-gradient(
+    135deg in srgb,
+    color-mix(in srgb, var(--om-accent-2) 12%, transparent),
+    color-mix(in srgb, var(--om-accent-panel-partner) 8%, transparent)
+  );
 }
 
 .ws-course-card-status {
@@ -2611,7 +2673,7 @@
 }
 
 .ws-head-icon:hover:not(:disabled) {
-  background: rgba(124, 58, 237, 0.08);
+  background: color-mix(in srgb, var(--om-accent-solid) 8%, transparent);
   color: var(--ws-ink);
 }
 
@@ -2656,12 +2718,12 @@
 }
 
 .ws-head-chat:hover {
-  background: rgba(124, 58, 237, 0.08);
+  background: color-mix(in srgb, var(--om-accent-solid) 8%, transparent);
   border-color: var(--ws-accent);
 }
 
 .dark .ws-head-chat:hover {
-  background: rgba(167, 139, 250, 0.12);
+  background: color-mix(in srgb, var(--om-accent) 12%, transparent);
 }
 
 .ws-head-chat:focus-visible {
@@ -2694,7 +2756,7 @@
 }
 
 .ws-gh-pill:hover {
-  border-color: rgba(124, 58, 237, 0.3);
+  border-color: color-mix(in srgb, var(--om-accent-solid) 30%, transparent);
   color: var(--ws-ink);
 }
 
@@ -2710,23 +2772,23 @@
 }
 
 .ws-root .ws-composer {
-  border-color: #ddd6ff;
+  border-color: var(--om-accent-border);
   border-radius: 20px;
   background-color: rgba(255, 255, 255, 0.92);
   box-shadow:
-    0 10px 40px -14px rgba(108, 92, 231, 0.3),
+    0 10px 40px -14px color-mix(in srgb, var(--om-accent-shadow) 30%, transparent),
     0 1px 2px rgba(0, 0, 0, 0.03);
 }
 
 .ws-root .ws-composer:hover {
-  border-color: #cfc5ff;
+  border-color: var(--om-accent-border-hover);
 }
 
 .dark .ws-root .ws-composer {
-  border-color: rgba(167, 139, 250, 0.28);
+  border-color: var(--om-accent-border);
   background-color: rgba(15, 23, 42, 0.82);
   box-shadow:
-    0 10px 40px -14px rgba(139, 92, 246, 0.35),
+    0 10px 40px -14px color-mix(in srgb, var(--om-accent-2) 35%, transparent),
     0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
@@ -2944,7 +3006,7 @@
   height: 28px;
   padding: 0 12px;
   border-radius: 8px;
-  background: #7c3aed;
+  background: var(--om-accent-solid);
   font-size: 12.5px;
   font-weight: 500;
   color: #fff;
@@ -2979,7 +3041,7 @@
 .ws-page-btn-primary,
 .dark .ws-page-btn-primary {
   border-color: transparent;
-  background: #7c3aed;
+  background: var(--om-accent-solid);
   color: #fff;
 }
 

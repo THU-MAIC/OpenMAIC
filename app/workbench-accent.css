@@ -1,0 +1,40 @@
+/* Shared product accent roles. Keep these on the root so classroom and
+   workbench surfaces can be themed even when rendered in separate portals. */
+:root {
+  --om-accent: #7c3aed;
+  --om-accent-solid: #7c3aed;
+  --om-accent-solid-hover: #6d28d9;
+  --om-accent-soft: #f3efff;
+  --om-accent-border: #ddd6ff;
+  --om-accent-border-hover: #cfc5ff;
+  --om-accent-ink: #6d28d9;
+  --om-accent-2: #8b5cf6;
+  --om-accent-highlight: #c4b5fd;
+  --om-accent-bubble-ink: var(--om-accent-ink);
+  --om-accent-course-start: #8143ef;
+  --om-accent-course-end: var(--om-accent-solid-hover);
+  --om-accent-course-tint: color-mix(in srgb, var(--om-accent) 6%, transparent);
+  --om-accent-atmosphere: #b0a0ff;
+  --om-accent-atmosphere-2: #d6c4ff;
+  --om-accent-panel-start: #f6f3ff;
+  --om-accent-panel-start-soft: #f3f0ff;
+  --om-accent-panel-end: #eef4ff;
+  --om-accent-panel-partner: #3b82f6;
+  --om-accent-shadow: #6c5ce7;
+  --om-accent-menu-shadow: #322878;
+  --om-accent-card-shadow: #3c328c;
+  --om-accent-scrim: #1e143c;
+  --om-accent-deep: #4c1d95;
+  --om-accent-medal-shadow: #311066;
+  --om-accent-medal-detail: #280a5a;
+}
+.dark {
+  --om-accent: #a78bfa;
+  --om-accent-soft: color-mix(in srgb, var(--om-accent-2) 20%, transparent);
+  --om-accent-border: color-mix(in srgb, var(--om-accent) 28%, transparent);
+  --om-accent-ink: var(--om-accent-highlight);
+  --om-accent-bubble-ink: #ddd6fe;
+  --om-accent-course-start: var(--om-accent-2);
+  --om-accent-course-end: var(--om-accent-solid);
+  --om-accent-course-tint: color-mix(in srgb, var(--om-accent) 9%, transparent);
+}
