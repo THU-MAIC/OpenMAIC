@@ -36,6 +36,8 @@ import { cn } from '@/lib/utils/cn';
 import { ClassroomSurface } from '@/components/classroom/ClassroomSurface';
 import { useStageStore } from '@/lib/store/stage';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
+import { isCourseWriteLocked } from '@/lib/workbench/course-read-only';
 import { WorkbenchPanelProvider } from '@/lib/workbench/panel-context';
 import { AgentFixContext, type AgentFixRequest } from '@/lib/workbench/agent-fix-handoff';
 import { useWorkbenchProEditing } from '@/lib/workbench/use-workbench-pro-edit';
@@ -150,6 +152,8 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
   const scenes = useStageStore((s) => s.scenes);
   const currentSceneId = useStageStore((s) => s.currentSceneId);
   const courseGenerating = useStageStore((s) => s.courseGenerating);
+  const agentBuilding = useAgentBuildingCourse(courseId);
+  const writeLocked = isCourseWriteLocked({ courseGenerating, agentBuilding });
   const setFullscreen = useWorkbenchStore((s) => s.setPlaybackOn);
   const loadedCourseId = useStageStore((s) => s.stage?.id);
   const isOwner = useStageStore((s) => s.isOwner);
@@ -171,7 +175,7 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
     isOwner &&
     !stageReadOnly &&
     !readOnly &&
-    !courseGenerating &&
+    !writeLocked &&
     scenes.length > 0;
   // Full screen does not force learning: it is a size, not a mode.
   const learning = !editingAllowed || preferences[courseId] !== 'editing';
@@ -219,7 +223,7 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
     <ClassroomModeSwitch
       learning={learning}
       editingAllowed={editingAllowed}
-      editingHint={courseGenerating ? t('workspace.editingUnavailableGenerating') : undefined}
+      editingHint={writeLocked ? t('workspace.editingUnavailableGenerating') : undefined}
       onLearn={() => rememberMode('learning')}
       onEdit={() => {
         if (editingAllowed) rememberMode('editing');
