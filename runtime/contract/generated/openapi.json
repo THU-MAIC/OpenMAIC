@@ -2,11 +2,499 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.12.0",
+    "version": "0.13.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
   "paths": {
+    "/v1/pbl-studies/activity": {
+      "post": {
+        "operationId": "recordPblActivity",
+        "tags": ["pbl-studies"],
+        "summary": "Record learner activity without starting a study",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 4096 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/PblScene" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and, on first acceptance, the result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": ["recorded"],
+                      "properties": { "recorded": { "type": "boolean" } }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/{id}/onboarding": {
+      "post": {
+        "operationId": "completePblOnboarding",
+        "tags": ["pbl-studies"],
+        "summary": "Acknowledge the study introduction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[0-9a-f-]{36}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The receipt and, on first acceptance, the result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": ["onboardingCompleted"],
+                      "properties": { "onboardingCompleted": { "type": "boolean", "const": true } }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/packages/install": {
+      "post": {
+        "operationId": "installPblPackages",
+        "tags": ["pbl-studies"],
+        "summary": "Install the templates bound to project scenes",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 33554432 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["projects", "refs"],
+                "properties": {
+                  "projects": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/PblPackage" },
+                    "minItems": 1,
+                    "maxItems": 16
+                  },
+                  "refs": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/PblPackageRef" },
+                    "minItems": 1,
+                    "maxItems": 256,
+                    "description": "One archive-local reference per project scene, in scene order."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and, on first acceptance, the result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": ["references"],
+                      "properties": {
+                        "references": {
+                          "type": "array",
+                          "items": { "$ref": "#/components/schemas/ProjectReference" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pbl-studies/packages/export": {
+      "post": {
+        "operationId": "exportPblPackages",
+        "tags": ["pbl-studies"],
+        "summary": "Export distinct project templates and their reference indexes",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 33554432 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["courseId", "refs"],
+                "properties": {
+                  "courseId": { "type": "string", "minLength": 1 },
+                  "refs": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/ProjectReference" },
+                    "maxItems": 256
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receipt and, on first acceptance, the result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+                  "properties": {
+                    "idempotencyKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+                      "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+                    },
+                    "duplicate": {
+                      "type": "boolean",
+                      "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+                    },
+                    "resource": { "$ref": "#/components/schemas/ResourceRef" },
+                    "seq": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+                    },
+                    "result": {
+                      "type": "object",
+                      "required": ["projects", "projectIndexes"],
+                      "properties": {
+                        "projects": {
+                          "type": "array",
+                          "items": { "$ref": "#/components/schemas/PblPackage" }
+                        },
+                        "projectIndexes": {
+                          "type": "array",
+                          "items": { "type": "integer", "minimum": 0 }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
     "/v1/pbl-studies/samples": {
       "get": {
         "operationId": "listPblSamples",
@@ -5779,7 +6267,8 @@
               { "type": "string", "const": "course" },
               { "type": "string", "const": "folder" },
               { "type": "string", "const": "session" },
-              { "type": "string", "const": "pbl_study" }
+              { "type": "string", "const": "pbl_study" },
+              { "type": "string", "const": "pbl_package" }
             ],
             "description": "The kind of resource a reference or notification names."
           },
@@ -5940,7 +6429,7 @@
           "features": {
             "type": "array",
             "items": { "type": "string" },
-            "description": "Enabled features. Known names: generations, courses, folders, sessions, notifications. Ignore unknown ones."
+            "description": "Enabled features. Known names: generations, courses, folders, sessions, pbl-studies, notifications. Ignore unknown ones."
           },
           "principal": { "$ref": "#/components/schemas/CallerPrincipal" }
         }
@@ -7086,6 +7575,47 @@
           "startedAt": { "type": "string", "format": "date-time" }
         },
         "description": "How a client on this machine reaches the runtime."
+      },
+      "PblPackage": {
+        "type": "object",
+        "required": ["entry", "files"],
+        "properties": {
+          "entry": {
+            "type": "object",
+            "required": ["id", "version", "checksum", "root", "entrypoint", "files"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9-]{1,80}$" },
+              "version": { "type": "string", "pattern": "^[a-zA-Z0-9.-]{1,40}$" },
+              "checksum": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+              "root": { "type": "string" },
+              "entrypoint": { "type": "string", "const": "project.json" },
+              "files": {
+                "type": "object",
+                "patternProperties": {
+                  "^.*$": {
+                    "type": "object",
+                    "required": ["size", "sha256"],
+                    "properties": {
+                      "size": { "type": "integer", "minimum": 0 },
+                      "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "files": { "type": "object", "patternProperties": { "^.*$": { "type": "string" } } }
+        }
+      },
+      "PblPackageRef": {
+        "type": "object",
+        "required": ["id", "version", "packageId"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]{1,80}$" },
+          "version": { "type": "string", "pattern": "^[a-zA-Z0-9.-]{1,40}$" },
+          "packageId": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        },
+        "additionalProperties": false
       },
       "PblApplicationObservation": {
         "type": "object",

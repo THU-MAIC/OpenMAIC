@@ -112,7 +112,7 @@ const SESSION_TURNS: ReadonlySet<OperationId> = new Set<OperationId>([
 function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
   if (!caller) return new Headers();
   if (operationId === 'startGeneration') return callerHeaders(caller);
-  if (!SESSION_TURNS.has(operationId)) return new Headers();
+  if (!SESSION_TURNS.has(operationId) && operationId !== 'installPblPackages') return new Headers();
   const headers = callerHeaders(caller);
   headers.delete('cookie');
   return headers;

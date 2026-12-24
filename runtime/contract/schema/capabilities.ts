@@ -61,6 +61,7 @@ export const RUNTIME_FEATURES = [
   'courses',
   'folders',
   'sessions',
+  'pbl-studies',
   'notifications',
 ] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
