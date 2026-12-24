@@ -18,12 +18,29 @@ import { requireModel } from '../require-model';
 const DEFAULT_MODEL = 'gpt-image-2';
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 
+const ASPECT_RATIO_SIZES: Record<
+  NonNullable<ImageGenerationOptions['aspectRatio']>,
+  { width: number; height: number }
+> = {
+  '16:9': { width: 1344, height: 768 },
+  '4:3': { width: 1152, height: 896 },
+  '1:1': { width: 1024, height: 1024 },
+  '9:16': { width: 768, height: 1344 },
+  '3:4': { width: 896, height: 1152 },
+};
+
 function normalizeBaseUrl(baseUrl?: string): string {
   return (baseUrl || DEFAULT_BASE_URL).replace(/\/$/, '');
 }
 
-function resolveSize(options: ImageGenerationOptions): string {
-  return `${options.width || 1024}x${options.height || 1024}`;
+function resolveDimensions(options: ImageGenerationOptions): { width: number; height: number } {
+  if (options.width || options.height) {
+    return { width: options.width || 1024, height: options.height || 1024 };
+  }
+  if (options.aspectRatio && ASPECT_RATIO_SIZES[options.aspectRatio]) {
+    return ASPECT_RATIO_SIZES[options.aspectRatio];
+  }
+  return { width: 1024, height: 1024 };
 }
 
 function authHeaders(apiKey?: string): Record<string, string> {
@@ -91,8 +108,7 @@ export async function generateWithOpenAIImage(
 ): Promise<ImageGenerationResult> {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   const model = requireModel(config.model, 'OpenAI Image');
-  const width = options.width || 1024;
-  const height = options.height || 1024;
+  const { width, height } = resolveDimensions(options);
 
   const response = await mediaFetchFor(config)(`${baseUrl}/images/generations`, {
     method: 'POST',
@@ -105,7 +121,7 @@ export async function generateWithOpenAIImage(
       model,
       prompt: options.prompt,
       n: 1,
-      size: resolveSize(options),
+      size: `${width}x${height}`,
     }),
   });
 

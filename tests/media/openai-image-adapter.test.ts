@@ -171,4 +171,30 @@ describe('openai-image-adapter', () => {
     });
     expect(result.success).toBe(true);
   });
+
+  it('maps aspectRatio to matching non-square dimensions when width/height are omitted', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ data: [{ url: 'https://cdn.example.com/wide.png' }] }),
+    });
+
+    const result = await generateWithOpenAIImage(
+      {
+        providerId: 'openai-image',
+        apiKey: '',
+        baseUrl: 'https://gateway.example.com/v1',
+        model: 'flux-schnell',
+      },
+      { prompt: 'widescreen landscape', aspectRatio: '16:9' },
+    );
+
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.size).toBe('1344x768');
+    expect(result).toEqual({
+      url: 'https://cdn.example.com/wide.png',
+      base64: undefined,
+      width: 1344,
+      height: 768,
+    });
+  });
 });
