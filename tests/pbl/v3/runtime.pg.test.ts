@@ -13973,9 +13973,69 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     );
   });
 
-  it('collects a completed build without an open browser and makes collection idempotent', async () => {
+  it.each(['unchanged', 'edited', 'early retry'])(
+    'collects a dispatched formal test on restart (%s)',
+    async (scenario) => {
+      const study = await freshStudy();
+      releaseStudyEnvironments(study.id);
+      await advanceTo(study.id, 4);
+      const before = await store.get(study.id, principal.ownerId);
+      const request = { type: 'evaluate', id: randomUUID(), revision: before.revision };
+      // The last maintenance pass ran just before the learner clicked Test.
+      await pool.query(
+        "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE state<>'destroyed'",
+      );
+      const provider = E2BCompatibleSandboxProvider.prototype;
+      const dispatch = vi.spyOn(provider, 'startCommand');
+      const interrupted = vi
+        .spyOn(provider, 'readCommand')
+        .mockRejectedValueOnce(new Error('Interrupted after dispatch'));
+      onTestFinished(() => {
+        interrupted.mockRestore();
+        dispatch.mockRestore();
+      });
+      await expect(commandStudy(principal, study.id, request)).rejects.toThrow(
+        'Interrupted after dispatch',
+      );
+      const retry = () => commandStudy(principal, study.id, request);
+      if (scenario === 'early retry') {
+        await expect(retry()).resolves.toEqual({ id: request.id, pending: true });
+      }
+      if (scenario === 'edited') {
+        await writeFile(join(mocked.root, before.environment_id!, 'greeting.py'), '# changed\n');
+      }
+
+      // Fresh worker state, no client needed to collect the result.
+      await Promise.all([maintainLearningEnvironments(), maintainLearningEnvironments()]);
+      const after = await store.get(study.id, principal.ownerId);
+      expect(after.evaluation).toBeNull();
+      expect(after.state.position).toEqual(before.state.position);
+      if (scenario === 'edited') {
+        expect(after.state.collected.greeting?.tests).toBeNull();
+        await expect(retry()).rejects.toMatchObject({ reason: 'PROGRESS_CHANGED' });
+      } else {
+        expect(after.state.collected.greeting?.tests).toMatchObject({
+          id: request.id,
+          status: 'passed',
+        });
+        await expect(retry()).resolves.toEqual({ id: request.id, collected: true });
+      }
+      await maintainStudy(store, study.id, principal.ownerId);
+      const scores = await pool.query(
+        `SELECT 1 FROM pbl_v3_events WHERE study_id=$1 AND event->>'type'='evaluation.recorded'
+         AND event->'evaluation'->>'id'=$2`,
+        [study.id, request.id],
+      );
+      expect(scores.rowCount).toBe(scenario === 'edited' ? 0 : 1);
+      expect(dispatch).toHaveBeenCalledOnce();
+      expect((await store.get(study.id, principal.ownerId)).state).toEqual(after.state);
+    },
+  );
+
+  async function preparedBuild() {
     const lab = installedProject({ id: 'greeting-python-lab', version: '1.1.0' });
     const fresh = await freshStudy(lab);
+    releaseStudyEnvironments(fresh.id);
     const row = await store.get(fresh.id, principal.ownerId);
     const stageIndex = lab.definition.milestones[0]!.stages.findIndex(
       (stage) => stage.kind === 'produce' && stage.writes === 'code',
@@ -13983,6 +14043,37 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     row.state.position.stageIndex = stageIndex;
     row.state.milestones[0]!.stageIndex = stageIndex;
     await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+    return fresh;
+  }
+  it('keeps an interrupted build receipt bound to the files that actually compiled', async () => {
+    const { id } = await preparedBuild();
+    const before = await store.get(id, principal.ownerId);
+    const request = { type: 'compile', revision: before.revision, id: randomUUID() };
+    const read = vi
+      .spyOn(E2BCompatibleSandboxProvider.prototype, 'readCommand')
+      .mockRejectedValueOnce(new Error('Interrupted after dispatch'));
+    onTestFinished(() => read.mockRestore());
+    const submit = () => commandStudy(principal, id, request);
+    await expect(submit()).rejects.toThrow('Interrupted after dispatch');
+    await maintainStudy(store, id, principal.ownerId);
+    const evidence = async () =>
+      (
+        await pool.query('SELECT result FROM pbl_v3_commands WHERE study_id=$1 AND id=$2', [
+          id,
+          `build:${request.id}`,
+        ])
+      ).rows[0].result;
+    const original = await evidence();
+    expect(original.passed).toBe(true);
+    // A legacy retry must not attach the old exit code to this new, invalid source.
+    await writeFile(join(mocked.root, before.environment_id!, 'src/greeting.py'), 'def invalid(\n');
+    const retry = await submit();
+    await maintainStudy(store, id, principal.ownerId);
+    expect(await evidence()).toEqual(original);
+    expect(retry).toEqual({ id: request.id, collected: true });
+  });
+  it('collects a completed build without an open browser and makes collection idempotent', async () => {
+    const fresh = await preparedBuild();
     await fresh.send('compile');
     const pending = await store.get(fresh.id, principal.ownerId);
     const executionId = pending.evaluation!.id;
@@ -14006,15 +14097,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     ).resolves.toEqual({ collected: true });
   });
   it('does not restart learner inactivity when a browser collects a finished build', async () => {
-    const lab = installedProject({ id: 'greeting-python-lab', version: '1.1.0' });
-    const fresh = await freshStudy(lab);
-    const row = await store.get(fresh.id, principal.ownerId);
-    const stageIndex = lab.definition.milestones[0]!.stages.findIndex(
-      (stage) => stage.kind === 'produce' && stage.writes === 'code',
-    );
-    row.state.position.stageIndex = stageIndex;
-    row.state.milestones[0]!.stageIndex = stageIndex;
-    await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+    const fresh = await preparedBuild();
     await fresh.send('compile');
     const pending = await store.get(fresh.id, principal.ownerId);
     await ageStudy(fresh.id);
