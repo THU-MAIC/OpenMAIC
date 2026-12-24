@@ -52,12 +52,12 @@
    in white, and in a lighter translucent violet on the dark one. */
 .composer-chip[data-surface='bubble'] {
   background: #fff;
-  color: var(--om-accent-bubble-ink);
+  color: var(--om-accent-ink);
 }
 
 .dark .composer-chip[data-surface='bubble'] {
-  background: color-mix(in srgb, var(--om-accent-highlight) 18%, transparent);
-  color: var(--om-accent-bubble-ink);
+  background: color-mix(in srgb, var(--om-accent-ink) 18%, transparent);
+  color: color-mix(in srgb, var(--om-accent-ink) 60%, white);
 }
 
 /* On a solid primary bubble the chip takes the bubble's own pair, reversed, which

@@ -35,6 +35,28 @@ describe('workbench accent tokens', () => {
     expect(root).toMatch(/\.dark\s*\{/);
   });
 
+  it('keeps the public theme surface limited to the eight core roles', () => {
+    const roles = [
+      '--om-accent',
+      '--om-accent-solid',
+      '--om-accent-solid-hover',
+      '--om-accent-soft',
+      '--om-accent-border',
+      '--om-accent-border-hover',
+      '--om-accent-ink',
+      '--om-accent-2',
+    ].sort();
+    const root = read(tokenFile);
+    const declared = [
+      ...new Set(Array.from(root.matchAll(/(--om-[\w-]+)\s*:/g), (m) => m[1])),
+    ].sort();
+    expect(declared).toEqual(roles);
+    for (const file of covered) {
+      const refs = Array.from(read(file).matchAll(/var\((--om-[\w-]+)/g), (m) => m[1]);
+      expect(refs.filter((name) => !roles.includes(name))).toEqual([]);
+    }
+  });
+
   it.each(covered)('keeps violet literals out of %s', (file) => {
     expect(accentLiterals(read(file))).toEqual([]);
   });

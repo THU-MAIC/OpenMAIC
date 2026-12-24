@@ -1873,12 +1873,12 @@
   background-image:
     radial-gradient(
       900px 420px at 50% 18% in srgb,
-      color-mix(in srgb, var(--om-accent-atmosphere) 16%, transparent),
+      color-mix(in srgb, color-mix(in srgb, var(--om-accent-2) 65%, white) 16%, transparent),
       transparent 70%
     ),
     radial-gradient(
       700px 500px at 92% 85% in srgb,
-      color-mix(in srgb, var(--om-accent-atmosphere-2) 20%, transparent),
+      color-mix(in srgb, color-mix(in srgb, var(--om-accent-2) 38%, white) 20%, transparent),
       transparent 70%
     ),
     radial-gradient(600px 400px at 6% 70%, rgba(190, 215, 255, 0.16), transparent 70%);
@@ -1902,7 +1902,7 @@
     ),
     radial-gradient(
       600px 400px at 6% 70% in srgb,
-      color-mix(in srgb, var(--om-accent-panel-partner) 8%, transparent),
+      color-mix(in srgb, var(--om-accent-2) 8%, transparent),
       transparent 70%
     );
 }
@@ -1914,12 +1914,12 @@
   background-image:
     radial-gradient(
       900px 420px at 50% 18% in srgb,
-      color-mix(in srgb, var(--om-accent-atmosphere) 16%, transparent),
+      color-mix(in srgb, color-mix(in srgb, var(--om-accent-2) 65%, white) 16%, transparent),
       transparent 70%
     ),
     radial-gradient(
       700px 500px at 92% 85% in srgb,
-      color-mix(in srgb, var(--om-accent-atmosphere-2) 20%, transparent),
+      color-mix(in srgb, color-mix(in srgb, var(--om-accent-2) 38%, white) 20%, transparent),
       transparent 70%
     ),
     radial-gradient(600px 400px at 6% 70%, rgba(190, 215, 255, 0.16), transparent 70%);
@@ -1945,7 +1945,7 @@
     ),
     radial-gradient(
       600px 400px at 6% 70% in srgb,
-      color-mix(in srgb, var(--om-accent-panel-partner) 8%, transparent),
+      color-mix(in srgb, var(--om-accent-2) 8%, transparent),
       transparent 70%
     );
 }
@@ -2096,7 +2096,11 @@
 .ws-avatar {
   overflow: visible;
   color: #fff;
-  background: linear-gradient(135deg, var(--om-accent-highlight), var(--om-accent-2));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--om-accent-2) 50%, white),
+    var(--om-accent-2)
+  );
 }
 
 .ws-avatar img {
@@ -2222,7 +2226,8 @@
 .ws-account-menu {
   border-color: rgba(15, 23, 42, 0.08);
   box-shadow:
-    0 18px 50px -12px color-mix(in srgb, var(--om-accent-menu-shadow) 22%, transparent),
+    0 18px 50px -12px
+      color-mix(in srgb, color-mix(in srgb, var(--om-accent-solid) 49%, black) 22%, transparent),
     0 4px 12px rgba(25, 25, 60, 0.06);
 }
 
@@ -2379,7 +2384,11 @@
 }
 
 .ws-account-summary {
-  background: linear-gradient(135deg, var(--om-accent-panel-start), var(--om-accent-panel-end));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--om-accent-2) 8%, white),
+    color-mix(in srgb, var(--om-accent-2) 9%, white)
+  );
   color: rgb(15 23 42);
 }
 
@@ -2387,7 +2396,7 @@
   background: linear-gradient(
     135deg in srgb,
     color-mix(in srgb, var(--om-accent-2) 16%, transparent),
-    color-mix(in srgb, var(--om-accent-panel-partner) 10%, transparent)
+    color-mix(in srgb, var(--om-accent-2) 10%, transparent)
   );
   color: rgb(241 245 249);
 }
@@ -2429,7 +2438,7 @@
 
 .dark .ws-mini-seg-on {
   background: rgba(255, 255, 255, 0.12);
-  color: var(--om-accent-highlight);
+  color: color-mix(in srgb, var(--om-accent-2) 50%, white);
 }
 
 .ws-mini-seg-on svg,
@@ -2583,7 +2592,8 @@
 .ws-course-card:hover:not([aria-disabled='true']) .ws-course-card-thumb {
   transform: translateY(-2px);
   box-shadow:
-    0 6px 24px -8px color-mix(in srgb, var(--om-accent-card-shadow) 14%, transparent),
+    0 6px 24px -8px
+      color-mix(in srgb, color-mix(in srgb, var(--om-accent-solid) 58%, black) 14%, transparent),
     0 2px 6px rgba(25, 25, 60, 0.05);
 }
 
@@ -2592,8 +2602,8 @@
   inset: 0;
   background: linear-gradient(
     135deg,
-    var(--om-accent-panel-start-soft),
-    var(--om-accent-panel-end)
+    color-mix(in srgb, var(--om-accent-2) 11%, white),
+    color-mix(in srgb, var(--om-accent-2) 9%, white)
   );
 }
 
@@ -2601,7 +2611,7 @@
   background: linear-gradient(
     135deg in srgb,
     color-mix(in srgb, var(--om-accent-2) 12%, transparent),
-    color-mix(in srgb, var(--om-accent-panel-partner) 8%, transparent)
+    color-mix(in srgb, var(--om-accent-2) 8%, transparent)
   );
 }
 
@@ -2776,7 +2786,7 @@
   border-radius: 20px;
   background-color: rgba(255, 255, 255, 0.92);
   box-shadow:
-    0 10px 40px -14px color-mix(in srgb, var(--om-accent-shadow) 30%, transparent),
+    0 10px 40px -14px color-mix(in srgb, var(--om-accent-2) 30%, transparent),
     0 1px 2px rgba(0, 0, 0, 0.03);
 }
 
