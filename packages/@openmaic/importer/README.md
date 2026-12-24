@@ -98,7 +98,7 @@ func()
 | `ImportPptxOptions` | `{ upload?: OssUpload }` | 选项对象 |
 | `CanvasSlide` | OpenMAIC `Slide` 类型 | 用于消费方做类型注解 |
 
-`importPptx` 内部就是 `parse(buffer, { mediaMode: 'base64' })` + `parsedToSlides(...)`，两者任选其一即可。
+Without `upload`, `importPptx` is equivalent to `parse(buffer, { mediaMode: 'base64' })` + `parsedToSlides(...)`. When `upload` is provided, prefer `importPptx`: it uploads the raw bytes of each picture file directly, bypassing base64, which uses far less memory.
 
 ## 🧩 完整签名
 
@@ -121,7 +121,7 @@ export type OssUpload = (
 export interface ImportPptxOptions {
   /**
    * 上传媒体（图片 / 音频 / 视频）到远程存储并返回公网 URL。
-   * - 提供：所有 base64 图片会先转成 Blob，再调用此函数，URL 写回 slide。
+   * - Provided: `importPptx` calls this function with the raw bytes of the picture file, once per file; the returned URL is written back to the slide.
    * - 不提供：图片保留 base64 data URL；音视频保留临时 `blob:` URL（仅当前 tab 有效）。
    */
   upload?: OssUpload;
@@ -191,6 +191,10 @@ const slides = await parsedToSlides(json, { upload });
 
 视频 `poster` 与图片使用同一上传配置：未提供 `upload` 时保留 base64；提供后等待上传完成，将回调返回的 URL 写入 `poster`。上传失败时保留原始封面，已有远程 URL 不重复上传。回调可对接 OSS 或其他存储服务。
 
+`importPptx` uploads pictures one by one as it reads the slides: for backgrounds, pictures, posters, formula images and pattern fills the filename is `<timestamp>_` plus the file's own name (e.g. `<timestamp>_image3.jpg`, with a `png` extension after transcoding), `dir` is `a2m`, and the same file used in several places is uploaded only once. Images whose pixels must be modified (such as duotone) are still handled by the table below.
+
+`parsedToSlides`, and the audio/video and pixel-modified images inside `importPptx`:
+
 | 元素类型 | 源数据 | filename 示例 | dir |
 |---------|--------|---------------|-----|
 | 背景图片 | base64 → Blob | `background_<timestamp>.png` | `a2m` |
@@ -201,7 +205,7 @@ const slides = await parsedToSlides(json, { upload });
 | 音频 | 直接是 Blob | `audio_<timestamp>.mp3` | `a2m/audio` |
 | 视频 | 直接是 Blob | `video_<timestamp>.mp4` | `a2m/video` |
 
-并发：内部用 6 路并发上传图片，避免一次性打满网络。
+Concurrency: the uploads listed in the table above run at most 6 at a time, to avoid saturating the network.
 
 ## 💥 错误处理
 

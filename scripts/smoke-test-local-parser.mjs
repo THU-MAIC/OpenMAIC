@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Parse one PDF and one PPTX with the parser process of a built server, as the
- * server starts it. Run in the server's directory (the image's /app, or
+ * Parse a PDF and a PPTX, and import a PPTX of 50 MB, with the parser process of
+ * a built server, as the server starts it. Run in the server's directory (the image's /app, or
  * .next/standalone); needs nothing but Node:
  *
  *     docker run --rm -v "$PWD/scripts:/smoke:ro" <image> node /smoke/smoke-test-local-parser.mjs
@@ -11,6 +11,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -73,20 +74,36 @@ function zip(entries) {
   return Buffer.concat([...files, central, end]);
 }
 
-function pptx() {
+/** A presentation of one slide, with `pictures` on it. */
+function pptx(pictures = []) {
   const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const drawing = 'http://schemas.openxmlformats.org/drawingml/2006/main';
   const presentation = 'http://schemas.openxmlformats.org/presentationml/2006/main';
   const namespaces = `xmlns:a="${drawing}" xmlns:r="${office}" xmlns:p="${presentation}"`;
-  const relationships = (target, type) =>
-    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${office}/${type}" Target="${target}"/></Relationships>`;
+  const relationships = (...targets) =>
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${targets
+      .map(
+        ([target, type], index) =>
+          `<Relationship Id="rId${index + 1}" Type="${office}/${type}" Target="${target}"/>`,
+      )
+      .join('')}</Relationships>`;
+  const images = pictures.map(
+    (_, index) =>
+      `<p:pic><p:nvPicPr><p:cNvPr id="${index + 3}" name="Picture"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId${index + 1}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:pic>`,
+  );
   return zip({
     '[Content_Types].xml':
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>',
-    '_rels/.rels': relationships('ppt/presentation.xml', 'officeDocument'),
+    '_rels/.rels': relationships(['ppt/presentation.xml', 'officeDocument']),
     'ppt/presentation.xml': `<p:presentation ${namespaces}><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="5143500"/></p:presentation>`,
-    'ppt/_rels/presentation.xml.rels': relationships('slides/slide1.xml', 'slide'),
-    'ppt/slides/slide1.xml': `<p:sld ${namespaces}><p:cSld><p:spTree><p:nvGrpSpPr/><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Text"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>Hello from a PPTX</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+    'ppt/_rels/presentation.xml.rels': relationships(['slides/slide1.xml', 'slide']),
+    'ppt/slides/slide1.xml': `<p:sld ${namespaces}><p:cSld><p:spTree><p:nvGrpSpPr/><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Text"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>Hello from a PPTX</a:t></a:r></a:p></p:txBody></p:sp>${images.join('')}</p:spTree></p:cSld></p:sld>`,
+    'ppt/slides/_rels/slide1.xml.rels': relationships(
+      ...pictures.map((_, index) => [`../media/image${index + 1}.png`, 'image']),
+    ),
+    ...Object.fromEntries(
+      pictures.map((bytes, index) => [`ppt/media/image${index + 1}.png`, bytes]),
+    ),
   });
 }
 
@@ -119,6 +136,22 @@ for (const derivedImages of [false, true]) {
 const slides = await parse(pptx(), { kind: 'pptx' });
 assert.equal(slides.pageCount, 1);
 assert.match(slides.output, /Hello from a PPTX/);
+
+const pictures = Array.from({ length: 10 }, () => randomBytes(5_000_000));
+const imported = await parse(pptx(pictures), { kind: 'pptx-slides' });
+assert.equal(imported.pageCount, 1);
+assert.deepEqual(
+  imported.media.map(({ mimeType, bytes }) => [mimeType, bytes]),
+  pictures.map((bytes) => ['image/png', bytes.length]),
+);
+const media = Buffer.concat(pictures).toString('latin1');
+assert.ok(imported.output.startsWith(media));
+const { elements } = JSON.parse(imported.output.slice(media.length));
+assert.equal(elements.filter(({ type }) => type === 'image').length, pictures.length);
+
+// What the container used at most, this script's copies of the file included.
+const peak = await readFile('/sys/fs/cgroup/memory.peak', 'utf8').catch(() => null);
+if (peak) console.log(`Peak memory: ${Math.round(Number(peak) / 1024 / 1024)} MB`);
 console.log(
-  `Parsed a PDF and a PPTX on ${process.platform} ${process.arch}, Node ${process.version}`,
+  `Parsed a PDF and a PPTX, and imported a PPTX of 50 MB, on ${process.platform} ${process.arch}, Node ${process.version}`,
 );

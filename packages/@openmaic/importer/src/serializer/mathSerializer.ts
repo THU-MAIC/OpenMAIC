@@ -105,7 +105,7 @@ async function resolveFallbackImage(
   const mediaPath = resolveMediaPath(rel.target);
   const data = ctx.presentation.media.get(mediaPath);
   if (!data) return '';
-  return resolveMediaToUrl(mediaPath, data, ctx.mediaMode, ctx.mediaUrlCache);
+  return resolveMediaToUrl(mediaPath, data, ctx);
 }
 
 /**

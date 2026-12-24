@@ -1,23 +1,15 @@
 import { validateScene, type Slide } from '@openmaic/dsl';
 import JSZip from 'jszip';
-import { Worker } from 'node:worker_threads';
 import { describe, expect, it } from 'vitest';
 import { exportClassroomZip, exportPptx } from '@openmaic/exporter';
+import { importPptxLocally } from '@/lib/document/local-parser/run';
 
 async function importPptx(blob: Blob): Promise<Slide[]> {
-  const buffer = await blob.arrayBuffer();
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(
-      new URL('../../lib/server/agent-runtime/import-pptx-worker.mjs', import.meta.url),
-      {
-        workerData: { buffer },
-      },
-    );
-    worker.once('message', ({ slides, error }: { slides: Slide[]; error?: string }) =>
-      error ? reject(new Error(error)) : resolve(slides),
-    );
-    worker.once('error', reject);
+  const { slides } = await importPptxLocally(new Uint8Array(await blob.arrayBuffer()), {
+    maxSlides: 1,
+    storeMedia: async () => 'asset',
   });
+  return slides;
 }
 
 const slide: Slide = {

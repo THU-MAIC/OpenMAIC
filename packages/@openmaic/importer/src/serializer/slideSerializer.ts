@@ -13,6 +13,7 @@ import { parseTableNode } from '../model/nodes/TableNode';
 import type { PresentationData } from '../model/Presentation';
 import type { PptxFiles } from '../parser/ZipParser';
 import { createRenderContext, type MediaMode } from './RenderContext';
+import type { MediaUploader } from '../utils/mediaWebConvert';
 import { resolveSlideFill } from './backgroundSerializer';
 import { shapeToElement } from './shapeSerializer';
 import { pictureToElement } from './imageSerializer';
@@ -164,9 +165,10 @@ export async function slideToSlide(
   slide: SlideData,
   files: PptxFiles,
   mediaMode: MediaMode = 'base64',
+  uploadMedia?: MediaUploader,
 ): Promise<Slide> {
   // Create render context (resolves slide -> layout -> master -> theme chain)
-  const ctx = createRenderContext(presentation, slide, undefined, mediaMode);
+  const ctx = createRenderContext(presentation, slide, undefined, mediaMode, uploadMedia);
 
   // Render background
   const fill = await resolveSlideFill(ctx);

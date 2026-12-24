@@ -20,12 +20,14 @@ import { Worker } from 'node:worker_threads';
 import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
 import { firstPdfPages, parsePdf, type ParsedPdfImage } from './pdf';
 import { parsePptx } from './pptx';
+import { importSlides } from './slides';
 import {
   LOCAL_PARSE_FILES,
   MAX_LOCAL_PARSE_OUTPUT_BYTES,
   MAX_LOCAL_PARSE_TEXT_BYTES,
   type LocalParseImage,
   type LocalParseJob,
+  type LocalParseMedia,
   type LocalParseReport,
   type LocalParseResult,
   type LocalParseText,
@@ -84,6 +86,7 @@ function tooLarge(maxBytes: number, what: string): MaterialExtractionError {
 class Output {
   readonly texts: LocalParseText[] = [];
   readonly images: LocalParseImage[] = [];
+  readonly media: LocalParseMedia[] = [];
   private readonly descriptor = openSync(file('output'), 'w', 0o600);
   private size = 0;
   private textSize = 0;
@@ -91,7 +94,7 @@ class Output {
   write(bytes: Uint8Array): number {
     this.size += bytes.byteLength;
     if (this.size > MAX_LOCAL_PARSE_OUTPUT_BYTES)
-      throw tooLarge(MAX_LOCAL_PARSE_OUTPUT_BYTES, 'text and images');
+      throw tooLarge(MAX_LOCAL_PARSE_OUTPUT_BYTES, 'text and media');
     for (let at = 0; at < bytes.byteLength; ) at += writeSync(this.descriptor, bytes, at);
     return bytes.byteLength;
   }
@@ -122,12 +125,19 @@ async function parse(job: LocalParseJob, input: Buffer): Promise<LocalParseResul
     const parsed = await parsePptx(input);
     pageCount = parsed.pageCount;
     for (const slide of parsed.slides) output.text(slide.text, slide.pageNumber);
+  } else if (job.kind === 'pptx-slides') {
+    const slides = await importSlides(input, (media, bytes) => {
+      output.media.push({ ...media, bytes: output.write(bytes) });
+    });
+    pageCount = slides.length;
+    slides.forEach((slide, index) => output.text(JSON.stringify(slide), index + 1));
   } else {
     const pages = await firstPdfPages(input, job.maxPages);
     if (pages) output.write(pages);
     cut = pages !== null;
   }
-  return { pageCount, images: output.images, imagesSkipped, texts: output.texts, cut };
+  const { images, media, texts } = output;
+  return { pageCount, images, media, imagesSkipped, texts, cut };
 }
 
 yieldToServer();

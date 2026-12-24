@@ -362,6 +362,7 @@ jobs:
           tests/kernel/server/course-generation.pg.test.ts
           tests/kernel/server/runtime-process.test.ts
           tests/document/local-parser.test.ts
+          tests/persistence/workbench-tool-asset-references.pg.test.ts
 
       - name: Stop openmaic serve with Ctrl-C
         shell: pwsh
@@ -726,10 +727,10 @@ jobs:
 
       # PDF and PPTX files are parsed in a process the server starts; nothing
       # imports it, so only a run shows that the image has all it needs.
-      - name: Parse a PDF and a PPTX in the image
+      - name: Parse a PDF and PPTX files in the image
         if: steps.changes.outputs.changed == 'true'
         run: >-
-          docker run --rm --volume "$PWD/scripts:/smoke:ro" openmaic:ci
+          docker run --rm --memory 4g --volume "$PWD/scripts:/smoke:ro" openmaic:ci
           node /smoke/smoke-test-local-parser.mjs
 
       # `docker compose --profile runtime` runs it in a container of its own.

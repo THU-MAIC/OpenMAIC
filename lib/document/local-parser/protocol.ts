@@ -13,13 +13,15 @@ export type LocalParseJob =
       derivedImages: boolean;
     }
   | { kind: 'pptx' }
+  /** The slides in the course format, one text each, and their media. */
+  | { kind: 'pptx-slides' }
   /** The PDF cut to its first pages, when it has more. */
   | { kind: 'pdf-first-pages'; maxPages: number };
 
 export const LOCAL_PARSE_FILES = {
   job: 'job.json',
   input: 'input',
-  /** The images as data URLs, one after the other, then the texts; or the cut PDF. */
+  /** The images as data URLs or the media, one after the other, then the texts; or the cut PDF. */
   output: 'output',
   /** Written last: a process that ended without it did not finish. */
   report: 'report.json',
@@ -35,6 +37,15 @@ export interface LocalParseImage {
   bytes: number;
 }
 
+/** A picture, sound or video of a presentation. */
+export interface LocalParseMedia {
+  /** What the slides name it by. */
+  ref: string;
+  mimeType: string;
+  /** Its bytes in the output file. */
+  bytes: number;
+}
+
 export interface LocalParseText {
   /** The slide it is from; a PDF's text is one piece. */
   pageNumber?: number;
@@ -45,6 +56,8 @@ export interface LocalParseText {
 export interface LocalParseResult {
   pageCount: number;
   images: LocalParseImage[];
+  /** `pptx-slides` only. */
+  media: LocalParseMedia[];
   /** Images left out over the count limit, or not readable. */
   imagesSkipped: number;
   texts: LocalParseText[];
