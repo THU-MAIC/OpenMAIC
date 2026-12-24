@@ -25,6 +25,7 @@ import {
   PRESENTATION_CAPABILITY,
   DECISION_CONTEXT_CAPABILITY,
   ASSESSMENT_WORKSPACE_CAPABILITY,
+  SUBMISSION_FILE_CAPABILITY,
 } from '@/lib/pbl/v3/package-client';
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
 import { bindPackageReferences } from '@/lib/server/pbl-v3/project-resolver';
@@ -130,6 +131,116 @@ describe('self-contained PBL project packages', () => {
       }
     },
   );
+  describe('submission files', () => {
+    function example(submissionFile?: string, variant = 'normal') {
+      const original = packageBuiltin(
+        variant === 'legacy' ? source() : fourStageStudyProject(source()),
+      );
+      const files = { ...original.files };
+      const descriptor = JSON.parse(files['project.json']);
+      const path = descriptor.runtime.evaluations.greeting;
+      const spec = JSON.parse(files[path]);
+      descriptor.runtime.assessmentWorkspace = variant === 'exclusive' ? 'exclusive' : 'snapshot';
+      if (variant !== 'no app')
+        descriptor.runtime.application = {
+          title: 'Greeting cards',
+          description: 'Save a greeting card.',
+          argv: ['python3', 'src/greeting.py'],
+          port: 8000,
+          healthPath: '/',
+        };
+      const [first, second] = spec.cases;
+      first.id = 'greeting-evidence';
+      first.stdout = 'PASS greeting-evidence\n';
+      second.submissionFile = submissionFile;
+      if (variant === 'stdin') second.stdin = '{}';
+      descriptor.definition.milestones[0].publicTestFeedback = {
+        [variant === 'wrong hint' ? first.id : second.id]: 'Save a card in the application.',
+      };
+      if (variant === 'two files' || variant === 'shared') {
+        first.submissionFile = variant === 'shared' ? submissionFile : 'other.json';
+        descriptor.definition.milestones[0].publicTestFeedback[first.id] = 'Save the preview.';
+      }
+      if (variant === 'starter collision') files['skeleton/Output.json'] = '{}';
+      if (variant === 'root collision') descriptor.runtime.sourceRoots.push('output.json');
+      files[path] = JSON.stringify(spec);
+      files['project.json'] = JSON.stringify(descriptor);
+      return indexProjectFiles(original.entry.id, original.entry.version, files);
+    }
+
+    it.each(['output.json', undefined])(
+      'round-trips only an explicit submission file, independent of case names and output (%s)',
+      async (submissionFile) => {
+        const bundle = example(submissionFile);
+        const m = manifest();
+        const fetcher = vi
+          .spyOn(globalThis, 'fetch')
+          .mockResolvedValueOnce(Response.json({ projects: [bundle] }));
+        try {
+          await attachClassroomProjects('cards', m, new Map());
+          expect(m.requiredCapabilities!.includes(SUBMISSION_FILE_CAPABILITY)).toBe(
+            !!submissionFile,
+          );
+          const zip = await archive(bundle);
+          const [loaded] = await readClassroomProjects(zip, [bundle.entry]);
+          for (const purpose of ['install', 'resolve'] as const) {
+            const { project } = validateProjectPackage(loaded, purpose);
+            const cases = project.evaluations.greeting.cases;
+            expect(cases.map((item) => item.submissionFile)).toEqual([undefined, submissionFile]);
+          }
+          fetcher.mockClear();
+          if (submissionFile) {
+            const missing = structuredClone(m);
+            missing.requiredCapabilities = m.requiredCapabilities!.filter(
+              (id) => id !== SUBMISSION_FILE_CAPABILITY,
+            );
+            await expect(installClassroomProjects(zip, missing)).rejects.toThrow(
+              SUBMISSION_FILE_CAPABILITY,
+            );
+            expect(fetcher).not.toHaveBeenCalled();
+          }
+          fetcher.mockResolvedValueOnce(
+            Response.json({
+              references: [
+                { ...source().ref, assetId: 'installed', checksum: bundle.entry.checksum },
+              ],
+            }),
+          );
+          await installClassroomProjects(zip, m);
+          expect(fetcher).toHaveBeenCalledOnce();
+        } finally {
+          fetcher.mockRestore();
+        }
+      },
+    );
+    it.each(['shared', 'no app'])('accepts an explicit submission with %s', (variant) => {
+      expect(() => validateProjectPackage(example('output.json', variant))).not.toThrow();
+    });
+    it.each([
+      '../out.json',
+      'src/out.json',
+      'src\\out.json',
+      '.out.json',
+      'a b.json',
+      'out.py',
+      'é.json',
+    ])('rejects a non-portable submission filename (%s)', (path) => {
+      expect(() => validateProjectPackage(example(path))).toThrow('Invalid evaluation resource');
+    });
+    it.each([
+      'two files',
+      'stdin',
+      'starter collision',
+      'root collision',
+      'wrong hint',
+      'exclusive',
+      'legacy',
+    ])('rejects unsupported result declarations (%s)', (variant) => {
+      const bundle = example('output.json', variant);
+      expect(() => validateProjectPackage(bundle)).toThrow('submission file');
+      expect(() => validateProjectPackage(bundle, 'resolve')).toThrow('submission file');
+    });
+  });
   it('exports the Java-preview capability and rejects an archive without it before upload', async () => {
     const original = packageBuiltin(source('greeting-java'));
     const files = { ...original.files };

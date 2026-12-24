@@ -47,7 +47,13 @@ import {
   assertEnvironmentReady,
   environmentReleaseCommitted,
 } from './environment';
-import { lastImplementationTest, testedVersion, staleRepair } from './implementation-test';
+import {
+  lastImplementationTest,
+  testedVersion,
+  staleRepair,
+  submissionFor,
+  readSubmissionHash,
+} from './implementation-test';
 import { assertLearningPlan } from './plan';
 import { startBuild, collectBuild } from './compilation';
 import { packagedStageSkill } from './project-package';
@@ -965,6 +971,21 @@ export async function teachingRunnerConfig(input: {
     }
     if (artifactNow() === 'saved') promptInput.resumingOpening = true;
   }
+  const previous = row.state.collected[milestone.id]?.tests;
+  const submission =
+    four &&
+    produces?.writes === 'code' &&
+    submissionFor(project, milestone.id, previous ?? undefined);
+  let submissionChanged = false;
+  if (submission && previous && row.environment_id) {
+    const hash = await service(input.signal)
+      .then((sandbox) =>
+        readSubmissionHash(sandbox, row.environment_id!, submission.path, input.signal),
+      )
+      .catch(() => undefined);
+    assertActive(input.signal);
+    submissionChanged = !!hash && hash !== previous.submissionHash;
+  }
   const currentPromptInput = (): TeachingPromptInput => ({
     ...promptInput,
     communication: { uiLocale, responseLanguage: language },
@@ -976,6 +997,13 @@ export async function teachingRunnerConfig(input: {
       evaluation: observedStudy.evaluation,
       artifactSaved: artifact === 'saved',
       decisionStageStarted: stage.kind === 'dialogue',
+      ...(submission &&
+        previous?.id === observedStudy.state.collected[milestone.id]?.tests?.id && {
+          submissionInput: {
+            hint: submission.hint,
+            changed: submissionChanged,
+          },
+        }),
       pausedOpeningQuestion:
         observedStudy.state.journey === 'four-stage' &&
         !openingTurn &&

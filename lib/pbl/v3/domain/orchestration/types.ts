@@ -72,6 +72,8 @@ export interface RemediationHint {
 
 export interface EvaluationResult {
   id: string;
+  /** The submission observed at dispatch, independent of the code revision. */
+  submissionHash?: string;
   status: 'passed' | 'failed' | 'error';
   evaluator: string;
   milestoneId: string;

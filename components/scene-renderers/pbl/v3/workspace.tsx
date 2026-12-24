@@ -674,6 +674,13 @@ function PBLV3WorkspaceContent({
             requestId: request.id,
             message: (e as Error).message,
           });
+        } else if (
+          request.type === 'evaluate' &&
+          view.submissionInput &&
+          e instanceof SandboxRequestError &&
+          e.reason === 'PBL_TEST_ALREADY_RECORDED'
+        ) {
+          setError(view.submissionInput.hint);
         } else setError((e as Error).message);
         await refresh().catch(() => {});
         if (request.type === 'chat') finishMessage(request.id, false, latestView.current);
@@ -1267,7 +1274,7 @@ function PBLV3WorkspaceContent({
       ? undefined
       : dirtyFiles
         ? t('pblV3.testResult.saveFirst')
-        : versionTested
+        : versionTested && !view?.submissionInput
           ? t('pblV3.testResult.sameVersion')
           : view?.testedVersion === 'unavailable'
             ? t('pblV3.testResult.versionUnavailable')

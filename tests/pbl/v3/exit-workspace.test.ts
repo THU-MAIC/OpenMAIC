@@ -1582,6 +1582,46 @@ it.each(['passed', 'failed'] as const)(
   },
 );
 
+it('shows the course instruction until a new submission enables a retest', async () => {
+  const hint = 'Export a new greeting card.';
+  const view = fourStageStudy(2, {
+    actions: ['chat', 'edit'],
+    testedVersion: 'current',
+    submissionInput: { hint, changed: false },
+  });
+  view.state.collected.first.tests = {
+    id: 'failed',
+    status: 'failed',
+    evaluator: 'sandbox-command',
+    milestoneId: 'first',
+    stageIndex: 2,
+    revision: { id: 'files', provider: 'sandbox', createdAt: '' },
+    decisionRecordIds: [],
+    startedAt: '',
+    completedAt: '',
+  };
+  await mount(view, 'PBL_TEST_ALREADY_RECORDED', undefined, 'evaluate');
+  const drawer = await openTaskDrawer();
+  const run = drawer.querySelector<HTMLButtonElement>('[data-testid="pbl-run-tests"]')!;
+  expect(run.disabled).toBe(true);
+  expect(drawer.textContent).toContain(hint);
+  expect(drawer.textContent).not.toContain('pblV3.testResult.sameVersion');
+  await publish({
+    ...view,
+    actions: [...view.actions, 'evaluate'],
+    submissionInput: { hint, changed: true },
+  });
+  expect(run.disabled).toBe(false);
+  expect(drawer.textContent).not.toContain(hint);
+  expect(drawer.textContent).toContain('pblV3.testResult.idle');
+  expect(drawer.textContent).not.toContain('pblV3.testResult.hints.changed');
+  expect(exit()).toBeNull();
+  expect(commands).toEqual([]);
+  await act(async () => run.click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(hint);
+  expect(run.disabled).toBe(true);
+});
+
 it('keeps a file draft on the saved verdict until a different saved version is confirmed', async () => {
   const view = fourStageStudy(2, { actions: ['chat', 'edit', 'next'], testedVersion: 'current' });
   await mount(view);

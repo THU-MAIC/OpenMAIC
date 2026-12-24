@@ -79,6 +79,7 @@ export interface Study extends Record<string, unknown> {
     buildCommand?: string;
     /** Host-generated test command frozen with the admitted source snapshot. */
     evaluationCommand?: string;
+    submissionHash?: string;
   } | null;
 }
 export interface RoleBinding extends Record<string, unknown> {

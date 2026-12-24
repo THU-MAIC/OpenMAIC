@@ -429,6 +429,48 @@ and the other legacy runners used the exclusive workspace. Already dispatched
 assessments keep their original command and mode through retries and collection.
 Read-only version checks may preserve a healthy application in either mode.
 
+### Optional submission
+
+With the same saved code and fixed assessment inputs, can the learner change
+what a check should judge? If so, a four-stage project using the snapshot
+workspace can declare one additional submission for the milestone. It can
+represent, for example, annotations, a saved circuit layout or a sequence of
+completed steps. The project defines the content. Only include assessable
+facts under the learner's control. Random variation in an external service
+should never determine the grade.
+
+Put `submissionFile` on each case that consumes that same submission:
+
+```json
+{
+  "id": "card",
+  "submissionFile": "card.json",
+  "argv": ["python3", "{resources}/tests/check_card.py"],
+  "stdout": "valid\n"
+}
+```
+
+- Give each dependent case a `publicTestFeedback` entry on the milestone, e.g. "Export
+  your card for Ada in the application, then run the tests again." Explain
+  the action in the application and lesson too. Classroom archives with this
+  declaration require `pbl-v3-submission-file@1`.
+- Have the project atomically publish a completed UTF-8 JSON file
+  (up to 1 MiB) at the workspace root, outside the starter and source roots.
+  Keep the bytes stable between submissions. Include the relevant inputs and
+  a stable attempt ID if separate completed attempts can have identical values.
+  Never use a clock, page view or polling request to mark a new submission.
+- The runner verifies the content digest before running any checks and supplies
+  the result on this case's standard input. Other cases retain their inputs and
+  order. Do not declare a static `stdin` on this case. Missing or invalid JSON
+  gives empty input and cannot pass. The check must verify the actual content
+  against the current task and configuration, including rejecting stale results.
+  It must not fetch mutable application state or trust a reported pass flag.
+- If every failed assertion depends on this submission, a change since the last
+  test enables another full test on the same code after the workspace refreshes.
+  The learner initiates the test. A changed result alone never grants a pass
+  or reopens a pass. The current authoring compiler only generates fixed-input
+  checks. It does not infer additional submissions from acceptance prose.
+
 Tests, answer keys and rubric files stay outside the learner workspace. The
 evaluation runner stages `tests/` and `rubric/` in its temporary directory; argv
 can name `{resources}/tests/check.py` and `{resources}/rubric/...`. `{build}`
