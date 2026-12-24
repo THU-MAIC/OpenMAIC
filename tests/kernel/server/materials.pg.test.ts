@@ -366,6 +366,28 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('materials over the Runtime entry'
     }
   });
 
+  it('answers 507 too when the refusal comes from another copy of the storage package', async () => {
+    // Under the web server the asset store can come from a second copy of
+    // `@openmaic/storage`, and an error of that copy's class fails
+    // `instanceof` here. Its code still names it (#2634).
+    const client = kernel.as(owner());
+    const id = await register(client, pdf(64));
+    const full = vi.spyOn(PgAssetStore.prototype, 'put');
+    full.mockRejectedValue(
+      Object.assign(new Error('@openmaic/storage: asset quota exceeded for this principal'), {
+        code: 'ASSET_QUOTA_EXCEEDED',
+      }),
+    );
+    try {
+      expect(await refusal(client.putMaterialPart({ id, number: '1', body: pdf(64) }))).toEqual({
+        status: 507,
+        code: 'ASSET_QUOTA_EXCEEDED',
+      });
+    } finally {
+      full.mockRestore();
+    }
+  });
+
   it('answers the same 404 for a missing material and another owner’s, whatever is asked', async () => {
     const theirs = kernel.as(owner());
     const mine = kernel.as(owner());
