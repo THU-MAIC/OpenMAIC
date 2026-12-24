@@ -77,12 +77,15 @@ describe('keepLocalWhereUnchanged', () => {
     expect(keepLocalWhereUnchanged([local], [server])[0]).toBe(local);
   });
 
-  it('does not take a text height this browser measured for a change', () => {
+  it('takes a remote fixed height from 182 to 240', () => {
     const measured = slideWithHtml('a', '<p>Hello</p>');
     const canvas = (measured.content as SlideContent).canvas;
-    (canvas.elements[0] as unknown as { height: number }).height = 123;
+    (canvas.elements[0] as unknown as { height: number }).height = 182;
     const server = slideWithHtml('a', '<p>Hello</p>');
-    expect(keepLocalWhereUnchanged([measured], [server])[0]).toBe(measured);
+    Object.assign((server.content as SlideContent).canvas.elements[0], { height: 240 });
+    expect(keepLocalWhereUnchanged([measured], [server])[0]?.content).toMatchObject({
+      canvas: { elements: [{ height: 240 }] },
+    });
   });
 
   it('takes a width another writer set on horizontal text', () => {
@@ -97,14 +100,14 @@ describe('keepLocalWhereUnchanged', () => {
     expect((result.content as SlideContent).canvas.elements[0].width).toBe(777);
   });
 
-  it('on vertical text, ignores the measured width and takes a set height', () => {
+  it('on vertical text, takes both stored axes', () => {
     const vertical = (patch: Record<string, unknown>) => {
       const scene = slideWithHtml('a', '<p>Hello</p>');
       Object.assign((scene.content as SlideContent).canvas.elements[0], { vertical: true }, patch);
       return scene;
     };
     const local = vertical({});
-    expect(keepLocalWhereUnchanged([local], [vertical({ width: 321 })])[0]).toBe(local);
+    expect(keepLocalWhereUnchanged([local], [vertical({ width: 321 })])[0]).not.toBe(local);
     expect(keepLocalWhereUnchanged([local], [vertical({ height: 321 })])[0]).not.toBe(local);
   });
 

@@ -473,7 +473,7 @@ describe('a course coming back from another tab', () => {
       currentSceneId: scenes[0].id,
     });
 
-  it('does not take a measured text height for a change, and keeps redo', () => {
+  it('takes a stored text height changed while away and drops stale redo', () => {
     load([slide('a', '<p>a</p>')], 'a');
     commitCourseEdit({}, () => useStageStore.getState().updateScene('a', { title: 'renamed' }));
     stepCourseTimeline('undo');
@@ -482,7 +482,7 @@ describe('a course coming back from another tab', () => {
     const back = structuredClone(left);
     ((back[0].content as SlideContent).canvas.elements[0] as { height: number }).height = 92;
     switchTo(STAGE, back);
-    expect([past(), future()]).toEqual([0, 1]);
+    expect([past(), future()]).toEqual([1, 0]);
   });
 
   it('dates media gone while it was away from the departure', () => {

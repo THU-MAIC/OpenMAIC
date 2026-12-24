@@ -109,6 +109,7 @@ export interface EditableSlideCanvasProps {
 
   /** Rich-text editor lifecycle emitted by an active Text element. */
   onTextContentChange?: (change: TextContentChange) => void;
+  managedTextSizing?: boolean;
   onTextAutoSize?: (intent: TextAutoSizeIntent) => void;
   onTextFormatChange?: (elementId: string, state: TextFormatState) => void;
   onTextEditorChange?: (controller: TextEditorController | null) => void;
@@ -120,7 +121,7 @@ export interface EditableSlideCanvasProps {
   /** Arms a crosshair canvas layer for a click/drag text-box insertion gesture. */
   creatingText?: boolean;
   /** Host-owned text creation: the renderer emits geometry while the host creates the DSL element. */
-  onTextCreate?: (rect: TextCreateRect) => void;
+  onTextCreate?: (rect: TextCreateRect, gesture?: 'click' | 'double-click' | 'draw') => void;
 
   /** Arms a crosshair canvas layer for a draw-to-insert Line gesture. */
   creatingLine?: boolean;

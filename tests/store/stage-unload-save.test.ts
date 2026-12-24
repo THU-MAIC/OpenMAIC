@@ -22,9 +22,11 @@ vi.mock('@/lib/utils/stage-storage', () => ({
 import {
   flushStageSave,
   handleBeforeUnload,
+  registerSlideTextFlush,
   useStageStore,
   writePendingChangesForUnload,
 } from '@/lib/store/stage';
+import { createDefaultSlide, createDefaultTextElement } from '@/lib/edit/slide-edit-elements';
 import type { PendingChange } from '@/lib/utils/stage-storage';
 import type { Scene, Stage } from '@/lib/types/stage';
 
@@ -325,6 +327,45 @@ describe('beforeunload', () => {
     expect(incrementalSave).toHaveBeenCalled();
     expect(incrementalSave.mock.calls.at(-1)![1]).toEqual([{ kind: 'scene', sceneId: 'scene-2' }]);
   });
+
+  it.each([
+    { dirty: true, pagehideOnly: false },
+    { dirty: false, pagehideOnly: false },
+    { dirty: true, pagehideOnly: true },
+    { dirty: false, pagehideOnly: true },
+  ])(
+    'drains buffered text before unload (dirty=$dirty, pagehideOnly=$pagehideOnly)',
+    ({ dirty, pagehideOnly }) => {
+      const update = (content: string) =>
+        useStageStore.getState().updateScene('scene-1', {
+          content: {
+            type: 'slide',
+            canvas: {
+              ...createDefaultSlide('s'),
+              elements: [{ ...createDefaultTextElement('text'), content, height: 60 }],
+            },
+          },
+        });
+      if (dirty) update('HiX');
+      let buffered = true;
+      const unregister = registerSlideTextFlush(() => {
+        if (!buffered) return;
+        buffered = false;
+        update('HiXLAST');
+      });
+      try {
+        if (!pagehideOnly) handleBeforeUnload(unloadEvent());
+        expect(writePendingChangesForUnload()).toBe(false);
+        expect(unloadWrite).toHaveBeenCalledOnce();
+        expect(unloadWrite.mock.calls[0][2].scenes[0].content.canvas.elements[0]).toMatchObject({
+          content: 'HiXLAST',
+          height: 60,
+        });
+      } finally {
+        unregister();
+      }
+    },
+  );
 
   it('does not write the same change twice when pagehide follows beforeunload', () => {
     useStageStore.getState().updateScene('scene-2', { title: 'once' });

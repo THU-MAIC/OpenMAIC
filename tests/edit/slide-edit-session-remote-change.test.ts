@@ -157,13 +157,13 @@ describe('a slide open in the editor when its scene changes on the server', () =
     expect(saved.scenes[0]!.actions).toEqual(storedScene().actions);
   });
 
-  it('a measurement builds on the new content, and the next edit saves both', async () => {
+  it('an observer cannot replace a remote fixed height on the next save', async () => {
     serverCopyArrives(slideWith('agent content', 47), 'agent narration');
 
     measureHeight(107);
 
     expect(storedText().content).toBe('agent content');
-    expect(storedText().height).toBe(107);
+    expect(storedText().height).toBe(47);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });
@@ -176,7 +176,7 @@ describe('a slide open in the editor when its scene changes on the server', () =
     const saved = saveStageDataIncremental.mock.calls.at(-1)![2] as { scenes: Scene[] };
     expect(textIn(saved.scenes[0]!.content as SlideContent)).toMatchObject({
       content: 'agent content',
-      height: 107,
+      height: 47,
       left: 321,
     });
   });

@@ -22,6 +22,7 @@ import type { ShapePathFormulaMap } from './shape/types';
 const DRAG_THRESHOLD_PX = 2;
 
 export interface UseResizeGestureArgs {
+  managedTextSizing?: boolean;
   /** The controlled slide — supplies snap candidates and the canvas bounds. */
   slide: Slide;
   /** Canvas → screen scale; the inverse converts the pointer delta to canvas units. */
@@ -197,7 +198,20 @@ export function useResizeGesture(args: UseResizeGestureArgs): UseResizeGestureRe
           props.top === element.top &&
           props.width === element.width &&
           props.height === element.height;
-        if (!unchanged) onElementsChange([resizeIntent(element.id, props)]);
+        if (args.managedTextSizing && element.type === 'text' && !element.vertical) {
+          // Width handles must never echo an old measured height into a new edit.
+          const fixing = handle === 'top' || handle === 'bottom';
+          if (!unchanged || (fixing && element.autoHeight)) {
+            const { left, top, width, height } = props;
+            onElementsChange([
+              {
+                type: 'element.update',
+                id: element.id,
+                props: fixing ? { left, top, height } : { left, top, width },
+              },
+            ]);
+          }
+        } else if (!unchanged) onElementsChange([resizeIntent(element.id, props)]);
       }
 
       setResizeDrag(null);
