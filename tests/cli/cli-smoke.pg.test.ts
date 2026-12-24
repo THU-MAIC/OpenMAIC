@@ -183,6 +183,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
       OPENMAIC_SECRET_KEY: Buffer.alloc(32, 7).toString('base64'),
       OPENMAIC_RUNTIME_CONNECTION_FILE: file,
       OPENMAIC_AGENT_RUNTIME_ENABLED: 'true',
+      // No time to finish a message: a stop always cuts off the one being written.
+      OPENMAIC_AGENT_RUNTIME_STOP_TIMEOUT_MS: '5000',
       ALLOW_LOCAL_NETWORKS: 'true',
     };
     server = await serve();
@@ -408,8 +410,17 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     server = await serve();
     expect(await following.exited).toBe(0);
     expect(following.stderr()).toBe('\nLost the runtime; connecting again...\nConnected again.\n');
-    // The agent began its message again; what was printed of it is not repeated.
-    expect(following.stdout()).toBe(`> Middle school\n\n${LESSON}\n`);
+    // The agent wrote its message again from the start, after the part that was
+    // cut off. A killed runtime (Windows) does not end that part, and then what
+    // was printed of it is not repeated.
+    const cutOff = following
+      .stdout()
+      .slice('> Middle school\n\n'.length, -`${LESSON}\n`.length)
+      .trimEnd();
+    expect(following.stdout()).toBe(`> Middle school\n\n${cutOff && `${cutOff}\n\n`}${LESSON}\n`);
+    expect(LESSON.startsWith(cutOff)).toBe(true);
+    expect(cutOff.length).toBeLessThan(LESSON.length);
+    if (!onWindows) expect(cutOff).toContain('Leaf 5 ');
     expect(await finished([...answer, '--option=primary'])).toMatchObject({
       code: 4,
       stderr: expect.stringContaining('QUESTION_CLOSED'),
