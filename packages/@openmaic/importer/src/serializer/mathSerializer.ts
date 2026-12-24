@@ -24,74 +24,6 @@ function pxToPt(px: number): number {
   return Number((px * PX_TO_PT).toFixed(4));
 }
 
-// ---------------------------------------------------------------------------
-// texmath cache (server-side high-fidelity OMML→LaTeX)
-// ---------------------------------------------------------------------------
-// The in-browser JS path (omml2mathml + mathml-to-latex) is the fallback. When
-// available we prefer texmath via the app's /api/texmath endpoint (Pandoc's
-// math engine — much better structure/coverage). `prefetchTexmath` is an async
-// pre-pass that fills this cache BEFORE the (synchronous) serializer runs, so
-// `ommlToLatex` stays a sync cache lookup. In environments without the endpoint
-// (e.g. `transvert` in plain node) the fetch fails and we transparently fall
-// back to the JS conversion.
-
-const texmathCache = new Map<string, string>();
-
-function texmathEndpoint(): string {
-  if (typeof process !== 'undefined' && process.env && process.env.TEXMATH_ENDPOINT) {
-    return process.env.TEXMATH_ENDPOINT;
-  }
-  return '/api/texmath';
-}
-
-/**
- * Pre-convert a batch of OMML strings via /api/texmath and cache the results.
- * Best-effort: any failure (no endpoint, texmath error) leaves that entry
- * uncached so `ommlToLatex` falls back to the JS pipeline.
- */
-export async function prefetchTexmath(ommlList: string[]): Promise<void> {
-  const endpoint = texmathEndpoint();
-  const uniq = [...new Set(ommlList)].filter((o) => o && !texmathCache.has(o));
-  if (uniq.length === 0) return;
-  const CONCURRENCY = 8;
-  const queue = [...uniq];
-  const worker = async () => {
-    while (queue.length) {
-      const omml = queue.shift();
-      if (omml === undefined) return;
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ input: omml, from: 'omml', to: 'tex', inline: true }),
-        });
-        if (res.ok) {
-          const json = (await res.json()) as { result?: string };
-          if (typeof json.result === 'string' && json.result.trim()) {
-            texmathCache.set(omml, json.result.trim());
-          }
-        }
-      } catch {
-        // no endpoint / network error → leave uncached, JS fallback applies
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
-}
-
-/**
- * Convert OMML XML string to LaTeX. Prefers a cached texmath result (filled by
- * {@link prefetchTexmath}); otherwise uses the in-browser omml2mathml +
- * mathml-to-latex pipeline.
- * Exported so textSerializer can render inline `m:oMath` runs (公式与正文混排)
- * without going through the standalone Math element path.
- */
-export function ommlToLatex(ommlXml: string): string {
-  const cached = texmathCache.get(ommlXml);
-  if (cached !== undefined) return cached;
-  return ommlToLatexJs(ommlXml);
-}
-
 /**
  * Resolve fallback image from the mc:Fallback branch blipFill embed.
  */
@@ -200,7 +132,7 @@ export async function mathToElement(
     }
   } else {
     // One OMML node per paragraph. Convert each to LaTeX; when a box holds
-    // several (slide 29 输入框 4 行 / 推理框多行), stack them as multiple
+    // several of them, stack them as multiple
     // display lines via KaTeX's `gathered` env so every line survives — the
     // old code only kept the first.
     const xmls =
@@ -210,7 +142,7 @@ export async function mathToElement(
           ? [node.ommlXml]
           : [];
     const lines = xmls
-      .map(ommlToLatex)
+      .map(ommlToLatexJs)
       .map((s) => s.trim())
       .filter(Boolean);
     if (lines.length === 1) {
@@ -223,7 +155,7 @@ export async function mathToElement(
   const picBase64 = await resolveFallbackImage(node.fallbackBlipEmbed, ctx);
 
   // OMML→LaTeX drops drawingML run color; when the whole formula is one color
-  // (e.g. 蓝色权重), resolve it here so the renderer can apply it.
+  // (e.g. blue variables), resolve it here so the renderer can apply it.
   const color =
     node.colorNode && node.colorNode.exists() ? resolveColorToCss(node.colorNode, ctx) : undefined;
 

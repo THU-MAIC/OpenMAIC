@@ -1,21 +1,21 @@
 import { describe, it, expect } from 'vitest';
 import katex from 'katex';
-import { ommlToLatex } from '../src/serializer/mathSerializer';
+import { ommlToLatexJs } from '../src/utils/ommlToLatex';
 
 const M = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
 const omath = (inner: string) => `<m:oMath ${M}>${inner}</m:oMath>`;
 
 /**
- * 回归（auto-fix.md 坑表）：OMML → LaTeX 转换的 JS 兜底路径（ommlToLatex）。
+ * Regression tests for the conversion of OMML to LaTeX.
  *
- * - 分数等基本结构要转成正确的 LaTeX 命令。
- * - 梯度/反向传播页用的 ∂(U+2202)/∇(U+2207)：早先因为不在 Greek 归一化范围 →
- *   泄漏成 lone surrogate，KaTeX 报错把源码渲染成红字。postProcessLatex 补了
- *   ∂→\partial、∇→\nabla 的兜底。
+ * - Basic structures such as fractions become the right LaTeX commands.
+ * - ∂ (U+2202) and ∇ (U+2207) lie outside the range in which Greek letters are
+ *   normalized. They become \partial and \nabla; left as they are, KaTeX
+ *   rejects them and shows the source in red.
  */
-describe('mathSerializer · ommlToLatex', () => {
-  it('分数 m:f → \\frac{a}{b}', () => {
-    const latex = ommlToLatex(
+describe('ommlToLatexJs', () => {
+  it('converts a fraction m:f → \\frac{a}{b}', () => {
+    const latex = ommlToLatexJs(
       omath(
         '<m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>',
       ),
@@ -23,14 +23,14 @@ describe('mathSerializer · ommlToLatex', () => {
     expect(latex).toBe('\\frac{a}{b}');
   });
 
-  it('∂ (U+2202) → \\partial（不泄漏原字符）', () => {
-    const latex = ommlToLatex(omath('<m:r><m:t>\u2202</m:t></m:r>'));
+  it('∂ (U+2202) → \\partial, without the original character', () => {
+    const latex = ommlToLatexJs(omath('<m:r><m:t>\u2202</m:t></m:r>'));
     expect(latex).toContain('\\partial');
     expect(latex).not.toContain('\u2202');
   });
 
-  it('∇ (U+2207) → \\nabla（不泄漏原字符）', () => {
-    const latex = ommlToLatex(omath('<m:r><m:t>\u2207</m:t></m:r>'));
+  it('∇ (U+2207) → \\nabla, without the original character', () => {
+    const latex = ommlToLatexJs(omath('<m:r><m:t>\u2207</m:t></m:r>'));
     expect(latex).toContain('\\nabla');
     expect(latex).not.toContain('\u2207');
   });
@@ -46,7 +46,7 @@ describe('OMML equation delimiters', () => {
       `${run('X')}${power('1.02', '40')}${run('+Y')}${power('1.03', '20')}${run('=1000')}`,
       `${run('X')}${power('1.02', '20')}${run('=2Y')}${power('1.03', '10')}`,
     ];
-    const latex = ommlToLatex(
+    const latex = ommlToLatexJs(
       omath(
         `<m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val=""/></m:dPr><m:e><m:eqArr>${rows.map((row) => `<m:e>${row}</m:e>`).join('')}</m:eqArr></m:e></m:d>`,
       ),
@@ -64,7 +64,7 @@ describe('OMML equation delimiters', () => {
     ['', '}', '\\left.', '\\right\\}'],
     ['[', '', '\\left[', '\\right.'],
   ])('preserves explicit delimiters %s / %s', (open, close, left, right) => {
-    const latex = ommlToLatex(
+    const latex = ommlToLatexJs(
       omath(
         `<m:d><m:dPr><m:begChr m:val="${open}"/><m:endChr m:val="${close}"/></m:dPr><m:e>${run('x')}</m:e></m:d>`,
       ),
