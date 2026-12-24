@@ -178,7 +178,8 @@ $$`,
     const document = parseHTML(html).document;
     const link = document.querySelector('[data-testid="workbench-course-link-stage-1"]');
 
-    expect(link?.tagName).toBe('BUTTON');
+    expect(link?.tagName).toBe('A');
+    expect(link?.getAttribute('href')).toBe('/classroom/stage-1');
     expect(link?.textContent).toContain('Solving');
     expect(link?.querySelector('.katex')).not.toBeNull();
     expect(link?.querySelector('annotation')?.textContent).toBe('x^2');
