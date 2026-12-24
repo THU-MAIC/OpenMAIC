@@ -533,6 +533,10 @@ function GenerationPreviewContent() {
                     <p className="text-muted-foreground text-base">
                       {error ? error : statusMessage || t(activeStep.description)}
                     </p>
+                    {/* A run at material analysis or a scene step pauses here,
+                      not on the outline-review screen: the way to the storage
+                      panel belongs under this message too. */}
+                    {storageFull ? <ManageStorageLink className="text-base" /> : null}
                   </motion.div>
                 </AnimatePresence>
               </div>
