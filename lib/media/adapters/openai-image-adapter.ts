@@ -26,38 +26,63 @@ function resolveSize(options: ImageGenerationOptions): string {
   return `${options.width || 1024}x${options.height || 1024}`;
 }
 
+function authHeaders(apiKey?: string): Record<string, string> {
+  return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+}
+
 export async function testOpenAIImageConnectivity(
   config: ImageGenerationConfig,
 ): Promise<{ success: boolean; message: string }> {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
+  const isCustomBaseUrl = baseUrl !== DEFAULT_BASE_URL;
   const fetchImpl = mediaFetchFor(config);
+  const headers = authHeaders(config.apiKey);
+  const model = config.model || (isCustomBaseUrl ? undefined : DEFAULT_MODEL);
 
-  let response: Response;
-  try {
-    response = await fetchImpl(
-      `${baseUrl}/models/${encodeURIComponent(config.model || DEFAULT_MODEL)}`,
-      {
+  if (model) {
+    let response: Response;
+    try {
+      response = await fetchImpl(`${baseUrl}/models/${encodeURIComponent(model)}`, {
         redirect: 'manual',
-        headers: {
-          Authorization: `Bearer ${config.apiKey}`,
-        },
-      },
-    );
+        headers,
+      });
+    } catch (err) {
+      return connectivityTransportFailure('OpenAI Image', err);
+    }
+    await response.body?.cancel().catch(() => undefined);
+
+    if (response.ok) {
+      return { success: true, message: 'Connected to OpenAI Image' };
+    }
+    if (response.status === 404 && !isCustomBaseUrl) {
+      return {
+        success: false,
+        message: `OpenAI Image model not found: ${model}`,
+      };
+    }
+    if (!isCustomBaseUrl || (response.status !== 404 && response.status !== 405)) {
+      return connectivityHttpFailure('OpenAI Image', response.status);
+    }
+  }
+
+  // Many third-party OpenAI-compatible image gateways do not implement
+  // GET /models/<id> (returning 404/405 even when /images/generations works);
+  // fall back to GET /models without issuing a paid image-generation call.
+  let listResponse: Response;
+  try {
+    listResponse = await fetchImpl(`${baseUrl}/models`, {
+      redirect: 'manual',
+      headers,
+    });
   } catch (err) {
     return connectivityTransportFailure('OpenAI Image', err);
   }
-  await response.body?.cancel().catch(() => undefined);
+  await listResponse.body?.cancel().catch(() => undefined);
 
-  if (response.ok) {
+  if (listResponse.ok) {
     return { success: true, message: 'Connected to OpenAI Image' };
   }
-  if (response.status === 404) {
-    return {
-      success: false,
-      message: `OpenAI Image model not found: ${config.model || DEFAULT_MODEL}`,
-    };
-  }
-  return connectivityHttpFailure('OpenAI Image', response.status);
+  return connectivityHttpFailure('OpenAI Image', listResponse.status);
 }
 
 export async function generateWithOpenAIImage(
@@ -74,7 +99,7 @@ export async function generateWithOpenAIImage(
     redirect: 'manual',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${config.apiKey}`,
+      ...authHeaders(config.apiKey),
     },
     body: JSON.stringify({
       model,
