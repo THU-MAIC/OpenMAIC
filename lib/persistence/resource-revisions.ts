@@ -1,6 +1,7 @@
 /**
  * The sequence numbers of resources whose own tables keep none. Course folders
- * are the first: courses count theirs in `document_stage_revision`.
+ * are the first: courses count theirs in `document_stage_revision`, and materials
+ * in their own `rev` column.
  *
  * Every write of such a resource raises its number in the same transaction.
  * The row outlives the resource, so a deletion has a number too. A resource
@@ -28,6 +29,9 @@ export const RESOURCE_REVISION_MIGRATIONS: SchemaMigrationSet = {
 export async function ensureResourceRevisionSchema(queryable: Queryable): Promise<void> {
   await applySchemaMigrations(queryable, RESOURCE_REVISION_MIGRATIONS);
 }
+
+/** The type a folder of the material library is counted under; a course folder's is `folder`. */
+export const MATERIAL_FOLDER_RESOURCE = 'material-folder';
 
 /** Raise the resource's number by one, or past `above`, and answer it. */
 export async function bumpResourceRevision(

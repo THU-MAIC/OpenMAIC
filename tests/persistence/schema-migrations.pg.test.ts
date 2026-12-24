@@ -237,15 +237,15 @@ describe.skipIf(!contractUrl)('versioned schema migrations at boot (PostgreSQL)'
     await withPool((pool) =>
       pool.query(
         `INSERT INTO openmaic_schema_migrations (store, version, name, checksum)
-         VALUES ('owner-material', 6, 'from_a_newer_release', 'x')`,
+         VALUES ('owner-material', 7, 'from_a_newer_release', 'x')`,
       ),
     );
 
     await expect(boot()).rejects.toMatchObject({
       name: 'SchemaVersionAheadError',
       store: 'owner-material',
-      recordedVersion: 6,
-      knownVersion: 5,
+      recordedVersion: 7,
+      knownVersion: 6,
     });
   }, 60_000);
 

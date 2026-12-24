@@ -953,6 +953,10 @@ export async function awaitOwnerMaterialExtractions(
       const record = byId.get(id);
       // Deleted while the run waited on it.
       if (!record) throw new ClassroomMaterialsUnavailableError();
+      // Its owner stopped it: nothing will finish it, so the wait ends too.
+      if (record.extraction?.status === 'idle') {
+        throw new MaterialExtractionFailedError(record.id, record.extraction);
+      }
       return record;
     });
   }

@@ -140,6 +140,7 @@ jobs:
             tests/kernel/server/sessions.pg.test.ts \
             tests/server/render-queue.pg.test.ts \
             tests/server/material-extraction.pg.test.ts \
+            tests/server/materials/uploads.pg.test.ts \
             tests/server/legacy-classroom-import.pg.test.ts \
             tests/persistence/exclusive-create-invariant.pg.test.ts \
             tests/store/whole-document-save-unseen-scenes.pg.test.ts

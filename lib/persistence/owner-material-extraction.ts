@@ -281,6 +281,30 @@ export async function ensureOwnerMaterialExtraction(
   });
 }
 
+/**
+ * Stop a source's extraction, in the format it has: `idle` again, with no
+ * claim, so the worker that held it can no longer renew, settle or publish.
+ * False when none was queued or running.
+ */
+export async function stopOwnerMaterialExtraction(
+  tx: Queryable,
+  ownerId: string,
+  materialId: string,
+): Promise<boolean> {
+  const stopped = await tx.query(
+    `UPDATE owner_material
+        SET extraction = ${nextStatus('$3')},
+            extraction_worker = NULL, extraction_heartbeat_at = NULL,
+            extraction_claims = 0, extraction_token = NULL,
+            extraction_lease_at = NULL, extraction_error = NULL
+      WHERE id = $1 AND owner_id = $2 AND kind = 'source' AND status = 'ready'
+        AND deleted_at IS NULL AND ${STATUS} IN ('pending', 'running', 'extracting')
+      RETURNING id`,
+    [materialId, ownerId, statusJson('idle')],
+  );
+  return stopped.rows.length > 0;
+}
+
 export interface ClaimOwnerExtractionOptions {
   leaseTtlMs: number;
   now: number;

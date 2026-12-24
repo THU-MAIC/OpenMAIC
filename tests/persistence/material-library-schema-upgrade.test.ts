@@ -52,11 +52,13 @@ it('appends library migrations to a recorded main schema without losing material
     await ensureSessionMaterialLinkSchema(db);
   }
   const rows = await db.query(
-    `SELECT oss_key, extraction, retention FROM owner_material WHERE id = 'existing'`,
+    `SELECT oss_key, extraction, retention, rev::int AS rev, upload FROM owner_material WHERE id = 'existing'`,
   );
   expect(rows.rows).toEqual([
     {
       retention: 'temporary',
+      rev: 1,
+      upload: null,
       oss_key: 'original-key',
       extraction: { status: 'ready', resultKey: 'parsed-key' },
     },

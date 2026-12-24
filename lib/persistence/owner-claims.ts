@@ -95,7 +95,11 @@ import { rekeyLegacyImportBindings } from './legacy-import-bindings';
 import { isLockContention, isOwnerBusyError, lockOwnerIdentities } from './owner-merges';
 import { resolveClaimLockWaitMs } from './owner-lock-waits';
 import { ownerMaterialQuotaLockKey, reassignMaterialFolders } from './owner-materials';
-import { bumpResourceRevision, readResourceRevisions } from './resource-revisions';
+import {
+  bumpResourceRevision,
+  MATERIAL_FOLDER_RESOURCE,
+  readResourceRevisions,
+} from './resource-revisions';
 import { getServerPersistenceProvider, type ServerPersistenceProvider } from './server-provider';
 import { STAGE_META_OWNERSHIP } from './stage-meta-ownership';
 import { rekeyWorkspaceModelConfig } from './workspace-model-config';
@@ -275,7 +279,14 @@ function coreParticipants(provider: ServerPersistenceProvider): ClaimParticipant
         // Folders and materials together, folder conflicts resolved the way
         // course folders' are. Reference roots are keyed by material id and
         // do not move; the entries they name move with `assets` below.
-        return (await reassignMaterialFolders(tx, from, to)).materials;
+        const { materials, folders } = await reassignMaterialFolders(tx, from, to);
+        // A folder's sequence number goes on from where it was.
+        const seqs = await readResourceRevisions(tx, from, MATERIAL_FOLDER_RESOURCE);
+        for (const { fromFolderId, toFolderId } of folders) {
+          const above = seqs.get(fromFolderId);
+          await bumpResourceRevision(tx, to, MATERIAL_FOLDER_RESOURCE, toFolderId, above);
+        }
+        return materials;
       },
     },
     {
