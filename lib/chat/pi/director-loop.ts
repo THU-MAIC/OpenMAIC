@@ -149,6 +149,7 @@ export async function runPiDirectorLoop(opts: {
   };
 
   let directorError: unknown;
+  let directorCause: unknown;
   let childProviderError: unknown;
   const factory = opts.streamFnFactory ?? createCallLlmStreamFn;
   const streamFn = factory({
@@ -159,6 +160,7 @@ export async function runPiDirectorLoop(opts: {
     includeUserImages: opts.childRuntimeMode === 'native' && opts.supportsToolImages === true,
     abortSignal: signal,
     onError: (error) => {
+      directorCause = error;
       directorError = providerActionRequired(error) ? error : undefined;
     },
   });
@@ -396,7 +398,8 @@ export async function runPiDirectorLoop(opts: {
 
     // Pi settles provider failures in state rather than rejecting prompt(). Let
     // the route log and stream the actual reason instead of emitting a normal done.
-    if (director.state.errorMessage) throw directorError ?? new Error(director.state.errorMessage);
+    if (director.state.errorMessage)
+      throw directorError ?? new Error(director.state.errorMessage, { cause: directorCause });
     if (childProviderError !== undefined) throw childProviderError;
 
     if (!sessionClosed && !userCued && hasAgentContent()) {
