@@ -11,6 +11,7 @@ export const ResourceType = Type.Union(
     Type.Literal('course'),
     Type.Literal('folder'),
     Type.Literal('session'),
+    Type.Literal('pbl_study'),
   ],
   { description: 'The kind of resource a reference or notification names.' },
 );
@@ -80,6 +81,11 @@ export const ErrorBody = Type.Object(
         description:
           'Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, RUN_STATE_CONFLICT, SESSION_NOT_ACTIVE, QUESTION_CLOSED, ACTIVE_RUN_LIMIT, ...',
       }),
+      reason: Type.Optional(
+        Type.String({
+          description: 'Machine-readable detail, for example the cause of a file conflict.',
+        }),
+      ),
       message: Type.String({ description: 'For people; never parse it.' }),
     }),
   },
