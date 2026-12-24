@@ -373,11 +373,11 @@ function getLinkOption(
 // ── Image helpers ──
 
 function isBase64Image(url: string) {
-  return /^data:image\/[^;]+;base64,/.test(url);
+  return /^data:image\/[^,]+;base64,/i.test(url);
 }
 
 function isSVGImage(url: string) {
-  return /^data:image\/svg\+xml;base64,/.test(url) || /\.svg$/.test(url);
+  return /^data:image\/svg\+xml[;,]/i.test(url);
 }
 
 // ── Main export hook ──

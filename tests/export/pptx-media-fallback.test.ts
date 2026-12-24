@@ -95,13 +95,21 @@ describe('PPTX media fallback chains', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it.each([false, true])(
-    'embeds extensionless backgrounds by media type (SDK: %s)',
-    async (useSdk) => {
+  const svg = new TextEncoder().encode(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>',
+  );
+  it.each([
+    [false, 'image/png', PNG_BYTES, 'png'],
+    [true, 'image/png', PNG_BYTES, 'png'],
+    [false, 'image/svg+xml; charset=utf-8', svg, 'svg'],
+    [true, 'image/svg+xml; charset=utf-8', svg, 'svg'],
+  ] as const)(
+    'embeds extensionless backgrounds by media type (SDK: %s, %s)',
+    async (useSdk, contentType, bytes, extension) => {
       const src = 'https://images.example.org/media/cover';
       vi.stubGlobal(
         'fetch',
-        async () => new Response(PNG_BYTES, { headers: { 'Content-Type': 'image/png' } }),
+        async () => new Response(bytes, { headers: { 'Content-Type': contentType } }),
       );
       const slide: Slide = {
         ...baseSlide({}),
@@ -121,10 +129,16 @@ describe('PPTX media fallback chains', () => {
       );
       const pptx = await JSZip.loadAsync(await blob.arrayBuffer());
       const rels = await pptx.file('ppt/slides/_rels/slide1.xml.rels')!.async('string');
-      const target = rels.match(/Target="\.\.\/(media\/[^"/]+\.png)"/)?.[1];
+      const target = pptx.file(/^ppt\/media\//).find((file) => file.name.endsWith(`.${extension}`));
       expect(target).toBeDefined();
-      expect(await pptx.file(`ppt/${target}`)!.async('uint8array')).toEqual(PNG_BYTES);
-      expect(await pptx.file('[Content_Types].xml')!.async('string')).toContain('image/png');
+      expect(rels).toContain(`Target="${target!.name.replace(/^ppt\//, '../')}"`);
+      expect(await target!.async('uint8array')).toEqual(bytes);
+      expect(await pptx.file('[Content_Types].xml')!.async('string')).toContain(
+        contentType.split(';')[0],
+      );
+      // The SVG preview must also be a real PNG, not a second copy of the SVG.
+      const png = await pptx.file(/^ppt\/media\/.*\.png$/)[0].async('uint8array');
+      expect(png.slice(0, 8)).toEqual(PNG_BYTES.slice(0, 8));
     },
   );
 
