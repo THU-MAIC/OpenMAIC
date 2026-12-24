@@ -44,7 +44,8 @@ export const GenerateImageParams = Type.Object({
   stageId: Type.String({ description: COURSE_STAGE_ID_DESCRIPTION }),
   prompt: Type.String({
     minLength: 1,
-    description: 'A concrete visual description of the image to create.',
+    description:
+      'One cohesive, fluent visual description (no Markdown lists or quality buzzwords). Lead with medium, framing, background, and layout/reading order; describe concrete visible elements, spatial layering, lighting, materials, palette, and exact arrow start/end points for diagrams. For text-bearing visuals, write out every single visible word/label verbatim in double quotes in the course language (never write vague instructions like "all labels in Chinese") and end with "No other text, letters, numbers, logos, or watermarks appear." For purely visual images, end with "The image contains no recognizable text, letters, numbers, logos, or watermarks."',
   }),
   aspectRatio: Type.Optional(
     Type.Union([Type.Literal('16:9'), Type.Literal('1:1'), Type.Literal('4:3')], {
@@ -281,6 +282,8 @@ export function generateImagePromptBlock(): string {
     'When the page needs a new visual rather than an existing URL, call `generate_image` first, then apply its returned `src` with `patch_stage` set or add an image element; generate_image never edits the page.',
     "When a NEW page needs visuals, obtain that page's real srcs right before generating it, by reusing material or calling generate_image, then put each image on the page as you build it, as the Writing pages section describes, so the layout is made around it; media generation tools never edit the page.",
     'Generate images one page at a time, just before the page that uses them, never as a batch for the whole course before its first page exists.',
+    'When writing `generate_image` prompts: use one fluent paragraph (no Markdown lists or buzzwords like 4K/8K/masterpiece), specify medium/background/layout and reading order first, state concrete visible details (subject, appearance, setting, framing, lighting, materials, palette) and exact arrow start/end points for diagrams (matching legend colors/symbols strictly to the diagram), and stay faithful to course facts without inventing numbers or empty boxes.',
+    'Never ask the image model to invent labels (avoid vague phrases like "all labels in Chinese" or "with text labels"). If the image displays text, quote every exact visible string verbatim in double quotes in the course language with clear placement, hierarchy, and legible horizontal sans-serif styling, then end with "No other text, letters, numbers, logos, or watermarks appear." If the image needs no text, end with "The image contains no recognizable text, letters, numbers, logos, or watermarks."',
   ].join('\n');
 }
 

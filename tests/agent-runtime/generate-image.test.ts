@@ -27,6 +27,7 @@ vi.mock('@/lib/logger', () => ({ createLogger: () => mocks.log }));
 import {
   buildGenerateImageTool,
   defaultPersistGeneratedImage,
+  generateImagePromptBlock,
   GenerateImageParams,
 } from '@/lib/server/agent-runtime/generate-image';
 import { createFakeAssetStore } from './_fake-asset-store';
@@ -71,6 +72,21 @@ describe('generate_image tool', () => {
         aspectRatio: '9:16',
       }),
     ).toBe(false);
+  });
+
+  it('includes structured T2I prompt-writing rules in both parameter description and promptBlock', () => {
+    const promptSchema = GenerateImageParams.properties.prompt as { description?: string };
+    const promptDesc = promptSchema.description ?? '';
+    const block = generateImagePromptBlock();
+
+    for (const text of [promptDesc, block]) {
+      expect(text).toContain('No other text, letters, numbers, logos, or watermarks appear.');
+      expect(text).toContain(
+        'The image contains no recognizable text, letters, numbers, logos, or watermarks.',
+      );
+      expect(text).toContain('arrow start/end points');
+    }
+    expect(block).toContain('matching legend colors/symbols strictly');
   });
 
   it('fails loudly when no server image provider is configured', async () => {
