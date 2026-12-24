@@ -363,6 +363,31 @@ describe('connecting a token plan with an account', () => {
     expect(provider.revoked).toEqual(['demo-token-1']);
   });
 
+  it('lets a sign-in the provider has answered run to its end when cancelled then', async () => {
+    const { start } = await connect();
+    provider.onToken = async () => {
+      expect(await attempt(start.attemptId, { cancel: true })).toBe('pending');
+    };
+    expect((await callback(start, { code: 'good-code' })).status).toBe(200);
+    expect(await attempt(start.attemptId)).toBe('connected');
+    expect(await savedKey()).toBe('demo-token-1');
+    expect(provider.revoked).toEqual([]);
+  });
+
+  it('finishes for the account when the workspace is claimed meanwhile', async () => {
+    const { start } = await connect({ origin: REMOTE });
+    const { rekeyPlanAccountSignIns } = await import('@/lib/persistence/plan-account-sign-ins');
+    provider.device.status = 200;
+    provider.onToken = async () => {
+      await rekeyPlanAccountSignIns(pool as never, 'user:alice', 'user:bob');
+    };
+    await due();
+    expect(await attempt(start.attemptId)).toBe('connected');
+    expect(await attempt(start.attemptId, { user: 'bob' })).toBe('connected');
+    expect(await savedKey('bob')).toBe('demo-token-1');
+    expect(await savedKey()).toBeUndefined();
+  });
+
   it('keeps the models already chosen unless the user agreed to replace them', async () => {
     await change({ kind: 'provider', id: 'mine', preset: 'deepseek', apiKey: 'sk-mine' });
     await change({ kind: 'slots', set: { llm: 'mine:deepseek-v4-pro' } });

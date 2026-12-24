@@ -135,22 +135,24 @@ async function finish(q: Queryable, id: string, outcome: PlanAccountOutcome): Pr
 /** Save an issued credential, or give it back when nobody is waiting for it or it cannot be kept. */
 async function keepCredential(
   id: string,
-  row: Row,
   plan: AccountPlan,
   mode: PlanApplyMode,
   credential: string,
 ): Promise<PlanAccountOutcome> {
   const pool = await database();
   try {
-    const { rows } = await pool.query(
-      'SELECT 1 FROM plan_account_sign_ins WHERE id = $1 AND outcome IS NULL',
+    // From here on the attempt cannot be cancelled. Its owner is read again:
+    // the workspace may have moved to an account since the attempt was read.
+    const { rows } = await pool.query<Pick<Row, 'owner_id'>>(
+      `UPDATE plan_account_sign_ins SET pending = NULL, next_poll_at = NULL
+        WHERE id = $1 AND outcome IS NULL RETURNING owner_id`,
       [id],
     );
-    if (!rows.length) {
+    if (!rows[0]) {
       await revokeToken(plan.account, credential);
       return 'cancelled';
     }
-    await savePlanCredential(pool, row.owner_id, plan, credential, mode);
+    await savePlanCredential(pool, rows[0].owner_id, plan, credential, mode);
   } catch (error) {
     log.error('A plan credential could not be saved:', error);
     await revokeToken(plan.account, credential);
@@ -198,7 +200,7 @@ export async function completePlanSignIn(
       return { ...page, outcome };
     }
     const credential = await exchangeCode(plan.account, { ...pending, code });
-    return { ...page, outcome: await keepCredential(id, row, plan, pending.mode, credential) };
+    return { ...page, outcome: await keepCredential(id, plan, pending.mode, credential) };
   } catch (error) {
     log.warn(`Signing in to ${plan.name} failed:`, error);
     await finish(pool, id, 'failed');
@@ -240,7 +242,7 @@ async function pollDevice(id: string, row: Row): Promise<PlanAccountOutcome> {
       poll = { status: 'slow-down' } as const;
     }
     if (poll.status === 'approved') {
-      return await keepCredential(id, row, plan, pending.mode, poll.token);
+      return await keepCredential(id, plan, pending.mode, poll.token);
     }
     if (poll.status === 'denied' || poll.status === 'expired') {
       await finish(pool, id, poll.status);
@@ -261,11 +263,14 @@ async function pollDevice(id: string, row: Row): Promise<PlanAccountOutcome> {
   }
 }
 
-/** Stop waiting. An attempt that already ended keeps its outcome. */
+/**
+ * Stop waiting. An attempt that already ended keeps its outcome, and one the
+ * provider has answered (`pending` is taken out by then) runs to its end.
+ */
 export async function cancelPlanSignIn(ownerId: string, id: string): Promise<PlanAccountOutcome> {
   const pool = await database();
   const { rowCount } = await pool.query(
-    'DELETE FROM plan_account_sign_ins WHERE id = $1 AND owner_id = $2 AND outcome IS NULL',
+    'DELETE FROM plan_account_sign_ins WHERE id = $1 AND owner_id = $2 AND pending IS NOT NULL',
     [id, ownerId],
   );
   return rowCount ? 'cancelled' : planSignInOutcome(ownerId, id);

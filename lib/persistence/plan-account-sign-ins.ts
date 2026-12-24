@@ -33,3 +33,16 @@ CREATE TABLE IF NOT EXISTS plan_account_sign_ins (
 export async function ensurePlanAccountSignInSchema(queryable: Queryable): Promise<void> {
   await applySchemaMigrations(queryable, PLAN_ACCOUNT_SIGN_IN_MIGRATIONS);
 }
+
+/** The claim step (`./owner-claims.ts`): a sign-in under way finishes for the account. */
+export async function rekeyPlanAccountSignIns(
+  tx: Queryable,
+  fromOwnerId: string,
+  toOwnerId: string,
+): Promise<number> {
+  const moved = await tx.query(
+    'UPDATE plan_account_sign_ins SET owner_id = $2 WHERE owner_id = $1 RETURNING id',
+    [fromOwnerId, toOwnerId],
+  );
+  return moved.rows.length;
+}

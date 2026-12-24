@@ -32,6 +32,7 @@
  * |   800 | `legacy-import-bindings` | `legacy_import_bindings` (which owner a browser's pre-server data belongs to) |
  * |   900 | `workspace-model-config` | `workspace_model_config` (moved unless the account has its own) |
  * |   950 | `custom-agents`   | `owner_agents` (an id the account already uses keeps the account's) |
+ * |   960 | `plan-account-sign-ins` | `plan_account_sign_ins` (a sign-in under way finishes for the account) |
  *
  * Why this order. Every core write path takes the identity lock first, so none
  * of them can be holding a row a claim wants while it waits for the claim: for
@@ -95,6 +96,7 @@ import { rekeyLegacyImportBindings } from './legacy-import-bindings';
 import { isLockContention, isOwnerBusyError, lockOwnerIdentities } from './owner-merges';
 import { resolveClaimLockWaitMs } from './owner-lock-waits';
 import { ownerMaterialQuotaLockKey, reassignMaterialFolders } from './owner-materials';
+import { rekeyPlanAccountSignIns } from './plan-account-sign-ins';
 import {
   bumpResourceRevision,
   MATERIAL_FOLDER_RESOURCE,
@@ -140,6 +142,7 @@ export const CORE_CLAIM_PARTICIPANTS = [
   'legacy-import-bindings',
   'workspace-model-config',
   'custom-agents',
+  'plan-account-sign-ins',
 ] as const;
 
 /**
@@ -353,6 +356,11 @@ function coreParticipants(provider: ServerPersistenceProvider): ClaimParticipant
       name: 'custom-agents',
       order: 950,
       rekey: async (tx, from, to) => rekeyOwnerAgents(tx, from, to),
+    },
+    {
+      name: 'plan-account-sign-ins',
+      order: 960,
+      rekey: async (tx, from, to) => rekeyPlanAccountSignIns(tx, from, to),
     },
   ];
 }

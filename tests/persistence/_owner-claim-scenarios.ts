@@ -254,6 +254,11 @@ export async function seedAnonymousWork(h: ClaimHarness, owner = ANON): Promise<
      ON CONFLICT DO NOTHING`,
     [ACCOUNT, JSON.stringify({ ...agent('study-buddy', 'Account buddy'), id: undefined })],
   );
+  await h.pool.query(
+    `INSERT INTO plan_account_sign_ins (id, owner_id, plan, expires_at)
+     VALUES ($1, $1, 'plan', now() + interval '15 minutes')`,
+    [owner],
+  );
   return { assetId, sessionId: session.id, skillId: skill.id };
 }
 
@@ -278,6 +283,7 @@ export async function rowsUnder(pool: ClaimScenarioPool, owner: string) {
     legacyImportBindings: await count('legacy_import_bindings WHERE owner_id = $1'),
     workspaceModelConfig: await count('workspace_model_config WHERE owner_id = $1'),
     customAgents: await count('owner_agents WHERE owner_id = $1'),
+    planAccountSignIns: await count('plan_account_sign_ins WHERE owner_id = $1'),
     // The retired ownership column, where an installation still has it.
     legacyDocumentOwners: (await hasLegacyOwnerColumn(pool))
       ? await count('document_stages WHERE owner_id = $1')
@@ -315,6 +321,7 @@ const NOTHING = {
   legacyImportBindings: 0,
   workspaceModelConfig: 0,
   customAgents: 0,
+  planAccountSignIns: 0,
   legacyDocumentOwners: 0,
 };
 
@@ -387,6 +394,7 @@ export async function fullClaimScenario(h: ClaimHarness): Promise<void> {
       'workspace-model-config': 1,
       // The account kept its own "study-buddy".
       'custom-agents': 1,
+      'plan-account-sign-ins': 1,
     },
   });
   expect(await rowsUnder(h.pool, ANON)).toEqual(NOTHING);
