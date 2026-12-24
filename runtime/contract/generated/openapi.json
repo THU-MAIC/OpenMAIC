@@ -27,7 +27,7 @@
                         "type": "object",
                         "required": ["ref", "title", "language"],
                         "properties": {
-                          "ref": { "$ref": "#/components/schemas/ProjectReference" },
+                          "ref": { "$ref": "#/components/schemas/SampleReference" },
                           "title": { "type": "string" },
                           "language": { "type": "string" }
                         }
@@ -93,7 +93,7 @@
                 "required": ["id"],
                 "properties": {
                   "id": { "type": "string", "pattern": "^pbl-[a-f0-9-]{36}$" },
-                  "project": { "$ref": "#/components/schemas/ProjectReference" }
+                  "project": { "$ref": "#/components/schemas/SampleReference" }
                 },
                 "additionalProperties": false
               }
@@ -5305,7 +5305,18 @@
           "assetId": { "type": "string", "minLength": 1 },
           "checksum": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "packageId": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
-        }
+        },
+        "dependentRequired": { "assetId": ["checksum"], "checksum": ["assetId"] },
+        "not": { "required": ["assetId", "packageId"] }
+      },
+      "SampleReference": {
+        "type": "object",
+        "required": ["id", "version"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]{1,80}$" },
+          "version": { "type": "string", "pattern": "^[a-zA-Z0-9.-]{1,40}$" }
+        },
+        "additionalProperties": false
       },
       "PblProject": {
         "type": "object",

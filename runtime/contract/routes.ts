@@ -15,6 +15,7 @@ import { pblStudyOperations } from './pbl-operations';
 import {
   PblScene,
   ProjectReference,
+  SampleReference,
   PblProject,
   PblHistory,
   PblBoard,
@@ -150,6 +151,7 @@ export const namedSchemas = {
   ConnectionFile,
   PblScene,
   ProjectReference,
+  SampleReference,
   PblProject,
   PblHistory,
   PblBoard,

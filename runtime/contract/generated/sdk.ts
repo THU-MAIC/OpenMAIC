@@ -652,6 +652,11 @@ export type ProjectReference = {
   packageId?: string;
 };
 
+export type SampleReference = {
+  id: string;
+  version: string;
+};
+
 export type PblProject = {
   hero: {
     title: string;
@@ -1410,7 +1415,7 @@ export type CreatePblSampleInput = {
   idempotencyKey: string;
   body: {
     id: string;
-    project?: ProjectReference;
+    project?: SampleReference;
   };
 };
 
@@ -1808,7 +1813,7 @@ export interface RuntimeClient {
     options?: RequestOptions,
   ): Promise<{
     samples: Array<{
-      ref: ProjectReference;
+      ref: SampleReference;
       title: string;
       language: string;
     }>;

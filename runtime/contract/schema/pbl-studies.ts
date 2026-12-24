@@ -14,12 +14,24 @@ export const PblScene = Type.Object(
 export const StudyId = Type.String({ pattern: '^[0-9a-f-]{36}$' });
 export const ContentHash = Type.String({ pattern: '^[0-9a-f]{64}$' });
 
-export const ProjectReference = Type.Object({
-  id: Type.String({ pattern: '^[a-z0-9-]{1,80}$' }),
-  version: Type.String({ pattern: '^[a-zA-Z0-9.-]{1,40}$' }),
-  assetId: Type.Optional(Type.String({ minLength: 1 })),
-  checksum: Type.Optional(ContentHash),
-  packageId: Type.Optional(ContentHash),
+// A course can refer to a catalog project, an installed asset or an archive entry.
+export const ProjectReference = Type.Object(
+  {
+    id: Type.String({ pattern: '^[a-z0-9-]{1,80}$' }),
+    version: Type.String({ pattern: '^[a-zA-Z0-9.-]{1,40}$' }),
+    assetId: Type.Optional(Type.String({ minLength: 1 })),
+    checksum: Type.Optional(ContentHash),
+    packageId: Type.Optional(ContentHash),
+  },
+  {
+    dependentRequired: { assetId: ['checksum'], checksum: ['assetId'] },
+    not: { required: ['assetId', 'packageId'] },
+  },
+);
+
+// Samples are selected from the installed catalog, never from a caller's assets.
+export const SampleReference = Type.Pick(ProjectReference, ['id', 'version'], {
+  additionalProperties: false,
 });
 
 export const PblProject = Type.Object({

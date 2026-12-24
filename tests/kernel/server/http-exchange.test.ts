@@ -499,7 +499,11 @@ describe('project study transport', () => {
 
   it('never dispatches a command with a missing key or a mismatched payload', async () => {
     const handler = vi.fn(async () => refuse(409, 'UNEXPECTED', 'Unexpected invocation'));
-    const baseUrl = await serve({ evaluatePblStudy: handler, openPblStudy: handler });
+    const baseUrl = await serve({
+      evaluatePblStudy: handler,
+      openPblStudy: handler,
+      createPblSample: handler,
+    });
     const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
       fetch(baseUrl + '/v1/pbl-studies' + path, {
         method: 'POST',
@@ -529,6 +533,17 @@ describe('project study transport', () => {
         )
       ).status,
     ).toBe(400);
+    const sample = { id: 'pbl-' + id, project: { id: 'sample', version: '1' } };
+    expect(Value.Check(operations.createPblSample.body, sample)).toBe(true);
+    const hash = 'a'.repeat(64);
+    for (const binding of [
+      { assetId: 'asset' },
+      { assetId: 'asset', checksum: hash },
+      { packageId: hash },
+    ]) {
+      const body = { ...sample, project: { ...sample.project, ...binding } };
+      expect((await post('/samples', body, { 'idempotency-key': key })).status).toBe(400);
+    }
     expect(handler).not.toHaveBeenCalled();
   });
 });

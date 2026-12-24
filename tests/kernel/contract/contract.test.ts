@@ -1,6 +1,8 @@
 import { Value } from 'typebox/value';
 import { describe, expect, it, vi } from 'vitest';
 
+import { isPBLV3Reference } from '@openmaic/dsl';
+import { ProjectReference } from '@/runtime/contract/schema/pbl-studies';
 import { buildOpenApi } from '@/runtime/contract/codegen';
 import openapi from '@/runtime/contract/generated/openapi.json';
 import { createRuntimeClient, RuntimeApiError } from '@/runtime/contract/generated/sdk';
@@ -19,6 +21,23 @@ describe('runtime contract', () => {
   it('commits the OpenAPI document the schemas generate', () => {
     // The exact bytes (formatting included) are checked by `pnpm check:runtime-contract`.
     expect(openapi).toEqual(buildOpenApi());
+  });
+
+  it('accepts the same project bindings as the course reader', () => {
+    const hash = 'a'.repeat(64);
+    for (const binding of [
+      {},
+      { assetId: 'asset', checksum: hash },
+      { packageId: hash },
+      { assetId: 'asset' },
+      { checksum: hash },
+      { packageId: hash, assetId: 'asset' },
+      { packageId: hash, checksum: hash },
+      { packageId: hash, assetId: 'asset', checksum: hash },
+    ]) {
+      const ref = { id: 'sample', version: '1', ...binding };
+      expect(Value.Check(ProjectReference, ref), JSON.stringify(ref)).toBe(isPBLV3Reference(ref));
+    }
   });
 
   it('declares exactly the path parameters each path names', () => {

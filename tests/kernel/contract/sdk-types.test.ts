@@ -31,6 +31,7 @@ type Checks = {
 type SdkTypes = {
   PblScene: Sdk.PblScene;
   ProjectReference: Sdk.ProjectReference;
+  SampleReference: Sdk.SampleReference;
   PblProject: Sdk.PblProject;
   PblHistory: Sdk.PblHistory;
   PblBoard: Sdk.PblBoard;
@@ -148,6 +149,16 @@ describe('runtime SDK types', () => {
     const typeOnly = (_: () => unknown) => undefined;
 
     typeOnly(() => client.getCapabilities());
+    typeOnly(() =>
+      client.createPblSample({
+        idempotencyKey: 'k',
+        body: {
+          id: 's',
+          // @ts-expect-error catalog samples cannot bind a learner-supplied asset
+          project: { id: 'sample', version: '1', assetId: 'asset' },
+        },
+      }),
+    );
     typeOnly(() =>
       client.openPblStudy({ idempotencyKey: 'k', body: { courseId: 'course', sceneId: 'scene' } }),
     );
