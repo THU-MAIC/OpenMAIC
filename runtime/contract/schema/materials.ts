@@ -61,6 +61,21 @@ const materialFields = {
   createdAt: Type.Number({ description: 'Milliseconds since 1970.' }),
   processing: MaterialProcessing,
   failure: Type.Optional(MaterialFailure),
+  parsedLocally: Type.Optional(
+    Type.Literal(true, {
+      description:
+        'The configured parsing service failed, and the built-in parser read the file instead.',
+    }),
+  ),
+  textChars: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description: 'The length of the text read from it. Absent until `done`, or when unknown.',
+    }),
+  ),
+  pageCount: Type.Optional(
+    Type.Integer({ minimum: 1, description: 'Its pages. Absent when it has none, or unknown.' }),
+  ),
 };
 
 export const MaterialListItem = Type.Object(materialFields);

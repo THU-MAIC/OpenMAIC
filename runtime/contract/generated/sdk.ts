@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.11.0';
+export const CONTRACT_VERSION = '0.12.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -639,6 +639,12 @@ export type MaterialListItem = {
   /** Whether its text and images were read. `idle`: nobody asked for it. */
   processing: MaterialProcessing;
   failure?: MaterialFailure;
+  /** The configured parsing service failed, and the built-in parser read the file instead. */
+  parsedLocally?: true;
+  /** The length of the text read from it. Absent until `done`, or when unknown. */
+  textChars?: number;
+  /** Its pages. Absent when it has none, or unknown. */
+  pageCount?: number;
 };
 
 /** What an upload is held to, and how much of it the owner uses. */
@@ -700,6 +706,12 @@ export type MaterialSnapshot = {
   /** Whether its text and images were read. `idle`: nobody asked for it. */
   processing: MaterialProcessing;
   failure?: MaterialFailure;
+  /** The configured parsing service failed, and the built-in parser read the file instead. */
+  parsedLocally?: true;
+  /** The length of the text read from it. Absent until `done`, or when unknown. */
+  textChars?: number;
+  /** Its pages. Absent when it has none, or unknown. */
+  pageCount?: number;
   /** The images found in it. */
   images: MaterialImage[];
   /** Only until the upload is complete. */

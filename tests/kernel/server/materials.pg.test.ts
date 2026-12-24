@@ -89,10 +89,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('materials over the Runtime entry'
   });
   afterAll(() => kernel?.close());
 
-  /** Run the background extraction once, with a parser that answers `extract`. */
-  async function processNext(extract: () => Promise<unknown>): Promise<boolean> {
+  function parserOf(id: string, extract: () => Promise<unknown>): DocumentExtractorProvider {
     const parser: Partial<DocumentExtractorProvider> = {
-      id: 'test-doc' as never,
+      id: id as never,
       displayName: 'Test document',
       version: '1',
       supportedMimeTypes: ['application/pdf'],
@@ -107,9 +106,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('materials over the Runtime entry'
       },
       extract: extract as never,
     };
+    return parser as DocumentExtractorProvider;
+  }
+  /** Run the background extraction once, with a parser that answers `extract`. */
+  async function processNext(extract: () => Promise<unknown>): Promise<boolean> {
     return runNextOwnerExtraction({
       persistence: await getServerPersistenceProvider(process.env.DATABASE_URL!),
-      providers: () => [parser as DocumentExtractorProvider],
+      providers: () => [parserOf('test-doc', extract)],
       configuredProviderIds: () => [],
     });
   }
@@ -259,6 +262,48 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('materials over the Runtime entry'
       failure: { message: expect.any(String) },
     });
     expect(JSON.stringify(failed)).not.toContain('private detail');
+  });
+
+  it('says how much was read, and that the built-in parser stood in for the service', async () => {
+    const client = kernel.as(owner());
+    const id = await upload(client);
+    const waiting = await client.getMaterialSnapshot({ id });
+    for (const field of ['parsedLocally', 'textChars', 'pageCount']) {
+      expect(waiting).not.toHaveProperty(field);
+    }
+    const text = 'Two pages of a lesson, read locally.';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await runNextOwnerExtraction({
+      persistence: await getServerPersistenceProvider(process.env.DATABASE_URL!),
+      providers: () => [
+        parserOf('mineru', async () => {
+          throw new Error('MinerU API error (503): private detail of the service');
+        }),
+        parserOf('unpdf', async () => ({
+          metadata: { pageCount: 2 },
+          blocks: [{ id: 'b1', type: 'markdown', text }],
+          assets: [],
+        })),
+      ],
+      services: { document: { providerId: 'mineru', origin: 'configuration' } as never },
+    });
+    warn.mockRestore();
+    const read = { processing: 'done', parsedLocally: true, textChars: text.length, pageCount: 2 };
+    const snapshot = await client.getMaterialSnapshot({ id });
+    const list = await client.listMaterials();
+    expect(snapshot).toMatchObject(read);
+    expect(list.materials).toEqual([expect.objectContaining(read)]);
+    expect(Value.Check(MaterialSnapshot, snapshot)).toBe(true);
+    expect(Value.Check(MaterialList, list)).toBe(true);
+    expect(JSON.stringify([snapshot, list])).not.toContain('private detail');
+
+    // Read by the parser that was meant to read it, a material does not say so.
+    const other = await upload(client);
+    await processNext(lesson);
+    const done = await client.getMaterialSnapshot({ id: other });
+    expect(done).toMatchObject({ processing: 'done', pageCount: 1 });
+    expect(done.textChars).toBeGreaterThan(0);
+    expect(done).not.toHaveProperty('parsedLocally');
   });
 
   it('refuses what an upload may not be', async () => {

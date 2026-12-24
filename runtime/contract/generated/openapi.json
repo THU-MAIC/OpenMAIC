@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -4172,7 +4172,22 @@
           },
           "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
           "processing": { "$ref": "#/components/schemas/MaterialProcessing" },
-          "failure": { "$ref": "#/components/schemas/MaterialFailure" }
+          "failure": { "$ref": "#/components/schemas/MaterialFailure" },
+          "parsedLocally": {
+            "type": "boolean",
+            "const": true,
+            "description": "The configured parsing service failed, and the built-in parser read the file instead."
+          },
+          "textChars": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The length of the text read from it. Absent until `done`, or when unknown."
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Its pages. Absent when it has none, or unknown."
+          }
         }
       },
       "MaterialLimits": {
@@ -4277,6 +4292,21 @@
           "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
           "processing": { "$ref": "#/components/schemas/MaterialProcessing" },
           "failure": { "$ref": "#/components/schemas/MaterialFailure" },
+          "parsedLocally": {
+            "type": "boolean",
+            "const": true,
+            "description": "The configured parsing service failed, and the built-in parser read the file instead."
+          },
+          "textChars": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The length of the text read from it. Absent until `done`, or when unknown."
+          },
+          "pageCount": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Its pages. Absent when it has none, or unknown."
+          },
           "images": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/MaterialImage" },
