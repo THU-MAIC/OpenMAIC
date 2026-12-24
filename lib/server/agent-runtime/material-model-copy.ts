@@ -60,8 +60,8 @@ export interface MaterialFailureForModel {
 }
 
 export interface MaterialModelCopy {
-  /** A parse state as the page names it. */
-  statusLabel(status: string): string;
+  /** A parse state as the page names it; `textless` is an image no text was read from. */
+  statusLabel(status: string, textless?: boolean): string;
   /**
    * Why a parse failed; an unknown or legacy code reads as the generic
    * failure. `values` are the stored counts its explanation states.
@@ -79,13 +79,13 @@ export interface MaterialModelCopy {
 export async function materialModelCopy(locale: Locale): Promise<MaterialModelCopy> {
   const page = await pageCopy(locale);
   return {
-    statusLabel(status) {
+    statusLabel(status, textless) {
       switch (status) {
         case 'pending':
         case 'running':
           return page.status.parsing;
         case 'done':
-          return page.status.searchable;
+          return textless ? page.status.uploaded : page.status.searchable;
         case 'failed':
           return page.status.failed;
         default:

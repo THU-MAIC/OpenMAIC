@@ -121,6 +121,10 @@ describe('materialsPromptBlock', () => {
     expect(prompt).toContain(
       'call `extract_material` with its id, then `wait_for_materials`, then `read_material` with the same id',
     );
+    expect(prompt).toContain(
+      'An uploaded image: `read_material` with its id returns the image itself',
+    );
+    expect(prompt).toContain('the selected model cannot see images: tell the user so plainly');
     expect(prompt).toContain('`revision`');
     expect(prompt).toContain('Read a `web` material directly');
     expect(prompt).toContain('read through the `extraction` material');

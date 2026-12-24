@@ -42,6 +42,7 @@ import {
   getSessionMaterial,
   getSessionMaterialQueryable,
   listSessionMaterials,
+  rawObjectMime,
   resolveSessionMaterialRawAsset,
   resolveSessionMaterialText,
 } from './session-materials';
@@ -157,6 +158,13 @@ export async function listSessionScopePage(
   const linked = await listLinkedOwnerMaterials(await pool(), sessionId);
   const cursor = linked.findIndex((entry) => entry.id === before);
   return cursor < 0 ? [] : linkedPage(linked.slice(cursor + 1, cursor + 1 + limit));
+}
+
+/** Whether a material's own bytes are an image: an uploaded picture, a figure or a keyframe. */
+export function isImageMaterial(material: ResolvedMaterial): boolean {
+  if (material.origin === 'owner') return material.entry.mime?.startsWith('image/') ?? false;
+  const { rawAssetId } = material.record;
+  return rawAssetId !== null && rawObjectMime(rawAssetId).startsWith('image/');
 }
 
 /** A material's original bytes and their media type, or `null` when unreadable. */

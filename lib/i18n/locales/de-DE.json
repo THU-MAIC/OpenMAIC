@@ -2492,6 +2492,7 @@
       },
       "status": {
         "uploading": "Wird hochgeladen",
+        "uploaded": "Hochgeladen",
         "stored": "Gespeichert · nicht analysiert",
         "parsing": "Wird analysiert",
         "searchable": "Durchsuchbar",

@@ -2492,6 +2492,7 @@
       },
       "status": {
         "uploading": "上传中",
+        "uploaded": "已上传",
         "stored": "已存入 · 未解析",
         "parsing": "解析中",
         "searchable": "可检索",

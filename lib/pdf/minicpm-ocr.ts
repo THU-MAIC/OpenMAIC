@@ -840,10 +840,13 @@ export async function parseWithMiniCPMOCR(
 
   const job = await pollJob(apiRoot, token, jobId, config);
   const text = assembleMarkdown(job);
-  if (!text) throw new Error('MiniCPM-OCR returned no text');
-
   const diagnostics: NonNullable<ParsedPdfContent['diagnostics']> = [];
   collectPageDiagnostics(job, diagnostics);
+  // A job can succeed without returning every page.
+  const pageMissing = typeof job.pages_done === 'number' && job.pages_done < pageCountOf(job);
+  // A picture may hold no text at all; a document, or a page not parsed, may not.
+  if (!text && (!options.mimeType?.startsWith('image/') || diagnostics.length > 0 || pageMissing))
+    throw new Error('MiniCPM-OCR returned no text');
   const layout = layoutFromJob(job, diagnostics);
   return {
     text,
