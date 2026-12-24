@@ -129,6 +129,9 @@ export const MATERIAL_OPTIONS = {
 /** The most materials the runtime takes at once. */
 const MOST_MATERIALS = { course: 5, message: 20 };
 
+/** The most bytes the files of one course may have together. */
+const MOST_COURSE_BYTES = 150 * 1024 ** 2;
+
 /**
  * The materials of `--material` and then those of `--file`, which it uploads,
  * as a field of the body that starts a course or sends a message.
@@ -147,6 +150,10 @@ export async function materialsOf(
     throw usage(`A ${target} takes at most ${most} files and materials together`);
   }
   const files = await Promise.all(paths.map(checkedFile));
+  const total = files.reduce((sum, { bytes }) => sum + bytes, 0);
+  if (target === 'course' && total > MOST_COURSE_BYTES) {
+    throw usage(`The files of a course take at most ${sizeText(MOST_COURSE_BYTES)} together`);
+  }
   for (const file of files) materialIds.push((await upload(context, file)).resource.id);
   return materialIds.length ? { materialIds } : {};
 }

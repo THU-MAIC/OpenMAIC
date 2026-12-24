@@ -158,6 +158,17 @@ it('sends nothing when one of the files cannot be uploaded', async () => {
   expect(requests).toEqual([]);
 });
 
+it('sends nothing when the files of a course are too large together', async () => {
+  const requests = await runtime();
+  const large = path.join(directory, 'large.pdf');
+  fs.writeFileSync(large, '');
+  fs.truncateSync(large, 80 * 1024 ** 2);
+  const refused = await openmaic(['generate', 'Teach it', '--file', large, '--file', large]);
+  expect(refused).toMatchObject({ code: EXIT.usage, stdout: '' });
+  expect(refused.stderr).toContain('at most 150.0 MB');
+  expect(requests).toEqual([]);
+});
+
 it.each([
   ['generate', ['generate', 'Teach it'], 5],
   ['sessions new', ['sessions', 'new', 'Explain it'], 20],
