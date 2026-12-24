@@ -121,6 +121,40 @@ describe('useExportPPTX placeholders', () => {
   });
 
   for (const mode of ['exportPPTX', 'exportResourcePack'] as const) {
+    it.each([false, true])(
+      `${mode}: uses the slide canvas and decodes CSS fonts (SDK: %s)`,
+      async (useSdk) => {
+        mocks.useSdk = useSdk;
+        const text = {
+          id: 'label',
+          type: 'text',
+          left: 960,
+          top: 640,
+          width: 320,
+          height: 128,
+          content:
+            '<p style="font-family: &quot;A &amp; B&quot;, serif; font-size: 32px">Label</p>',
+        };
+        mocks.stageState.scenes = [
+          scene('s1', 'slide', {
+            type: 'slide',
+            canvas: { ...canvas, viewportSize: 1280, viewportRatio: 0.6, elements: [text] },
+          }),
+        ];
+        const hook = useExportPPTX({ classroomOrigin: ORIGIN });
+        await runExport(() => hook[mode]({ includePlaceholders: false }));
+        const pptx = await savedPptx();
+        expect(await pptx.file('ppt/presentation.xml')!.async('string')).toContain(
+          '<p:sldSz cx="9144000" cy="5486400"/>',
+        );
+        const xml = await pptx.file('ppt/slides/slide1.xml')!.async('string');
+        expect(xml).toContain('<a:off x="6858000" y="4572000"/>');
+        expect(xml).toContain('<a:ext cx="2286000" cy="914400"/>');
+        expect(xml).toContain('typeface="A &amp; B"');
+        expect(xml).toContain('sz="1800"');
+      },
+    );
+
     it.each([false, true])(`${mode}: links placeholders online (SDK: %s)`, async (useSdk) => {
       mocks.useSdk = useSdk;
       const hook = useExportPPTX({ classroomOrigin: ORIGIN });

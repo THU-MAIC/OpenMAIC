@@ -95,6 +95,39 @@ describe('PPTX media fallback chains', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
+  it.each([false, true])(
+    'embeds extensionless backgrounds by media type (SDK: %s)',
+    async (useSdk) => {
+      const src = 'https://images.example.org/media/cover';
+      vi.stubGlobal(
+        'fetch',
+        async () => new Response(PNG_BYTES, { headers: { 'Content-Type': 'image/png' } }),
+      );
+      const slide: Slide = {
+        ...baseSlide({}),
+        background: { type: 'image', image: { src, size: 'cover' } },
+        elements: [],
+      };
+      const blob = await buildPptxBlob(
+        [slide],
+        [sceneFor(slide)],
+        0.5625,
+        1000,
+        100,
+        1,
+        'stage-1',
+        undefined,
+        useSdk,
+      );
+      const pptx = await JSZip.loadAsync(await blob.arrayBuffer());
+      const rels = await pptx.file('ppt/slides/_rels/slide1.xml.rels')!.async('string');
+      const target = rels.match(/Target="\.\.\/(media\/[^"/]+\.png)"/)?.[1];
+      expect(target).toBeDefined();
+      expect(await pptx.file(`ppt/${target}`)!.async('uint8array')).toEqual(PNG_BYTES);
+      expect(await pptx.file('[Content_Types].xml')!.async('string')).toContain('image/png');
+    },
+  );
+
   it('derives the complete layout media set from the manifest with exact walker parity', () => {
     const slide = {
       ...baseSlide({}),
