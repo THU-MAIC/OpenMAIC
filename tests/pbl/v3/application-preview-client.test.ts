@@ -4,11 +4,13 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
-import { APPLICATION_SOURCE_HEADER, type ApplicationObservation } from '@/lib/pbl/v3/application';
+import type { ApplicationObservation } from '@/lib/pbl/v3/application';
 import { SandboxRequestError } from '@/components/sandbox/client';
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 const mocks = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock('@/components/scene-renderers/pbl/v3/request', () => ({ pblRequest: mocks.request }));
+vi.mock('@/lib/pbl/study-client', async () => ({
+  studyClient: (await import('./application-study-client')).applicationStudyClient(mocks.request),
+}));
 import {
   ApplicationPreview,
   ApplicationPreviewToggle,
@@ -611,7 +613,7 @@ it.each(['ENVIRONMENT_BUSY', 'STUDY_BUSY', 'unknown outcome'])(
         );
         await act(async () => vi.advanceTimersByTimeAsync(2500));
         expect(launch).toHaveBeenCalledTimes(5);
-        expect(launch.mock.calls.every(([input]) => input === launch.mock.calls[0][0])).toBe(true);
+        for (const [input] of launch.mock.calls) expect(input).toEqual(launch.mock.calls[0][0]);
       } else {
         expect(launch).toHaveBeenCalledTimes(1);
         expect(panel.querySelector('[role="alert"]')?.textContent).toBe('Unknown network outcome');
@@ -653,7 +655,7 @@ it('retries temporary standalone launch failures with the same receipt before mo
     expect(f.host.querySelector('[role="alert"]')).toBeNull();
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(launch).toHaveBeenCalledTimes(3);
-    expect(launch.mock.calls.every(([input]) => input === launch.mock.calls[0][0])).toBe(true);
+    for (const [input] of launch.mock.calls) expect(input).toEqual(launch.mock.calls[0][0]);
     const frame = f.host.querySelector('iframe')!;
     await act(async () => frame.dispatchEvent(new Event('load')));
     expect(frame.hasAttribute('inert')).toBe(false);
@@ -728,10 +730,10 @@ it.each([true, false])(
       await act(async () => vi.advanceTimersByTimeAsync(1));
       const launches = mocks.request.mock.calls.slice(2);
       expect(launches).toHaveLength(3);
-      for (const [, request, , headers] of launches) {
+      for (const [, request] of launches) {
         expect(request.action).toBe('open');
-        expect(request).toBe(launches[0][1]);
-        expect(headers).toEqual({ [APPLICATION_SOURCE_HEADER]: '2' });
+        expect(request).toEqual(launches[0][1]);
+        expect(request.sourceSequence).toBe('2');
       }
       if (recovers) {
         const candidate = f.host.querySelectorAll('iframe')[1];
@@ -781,7 +783,7 @@ it('keeps a running standalone preview usable during a revision status check tha
     expect(frame.hasAttribute('inert')).toBe(false);
     await act(async () => vi.advanceTimersByTimeAsync(500));
     expect(status).toHaveBeenCalledTimes(2);
-    expect(status.mock.calls[1][0]).toBe(status.mock.calls[0][0]);
+    expect(status.mock.calls[1][0]).toEqual(status.mock.calls[0][0]);
     expect(f.host.querySelector('iframe')).toBe(frame);
     expect(frame.hasAttribute('inert')).toBe(false);
     expect(mocks.request.mock.calls.map(([, input]) => input.action)).not.toContain('restart');
@@ -973,6 +975,7 @@ it('checks readiness without replaying an acknowledged standalone launch', async
       'status',
       'frontend',
     ]);
+    expect(new Set(mocks.request.mock.calls.map(([, input]) => input.id)).size).toBe(3);
     const frame = f.host.querySelector('iframe')!;
     await act(async () => frame.dispatchEvent(new Event('load')));
     expect(frame.hasAttribute('inert')).toBe(false);
@@ -1129,7 +1132,7 @@ it.each(['ENVIRONMENT_BUSY', 'network'])(
       await act(async () => vi.advanceTimersByTimeAsync(1500));
       expect(mocks.request).toHaveBeenCalledTimes(reason === 'ENVIRONMENT_BUSY' ? 2 : 1);
       if (reason === 'ENVIRONMENT_BUSY') {
-        expect(mocks.request.mock.calls[1][1]).toBe(mocks.request.mock.calls[0][1]);
+        expect(mocks.request.mock.calls[1][1]).toEqual(mocks.request.mock.calls[0][1]);
         expect(f.host.querySelector('iframe')).not.toBeNull();
       } else expect(f.host.querySelector('[role="alert"]')).not.toBeNull();
     } finally {
@@ -2608,10 +2611,9 @@ it.each(['confirmed', 'old-host', 'replaced-run', 'collapsed', 'covered', 'expir
       mocks.request.mockImplementationOnce(() => result.promise);
       await act(async () => vi.advanceTimersByTimeAsync(240_000));
       expect(mocks.request.mock.calls[1]).toEqual([
-        '/api/pbl/v3/application',
-        expect.objectContaining({ action: 'renew', runId: running.runId }),
+        'renew',
+        expect.objectContaining({ action: 'renew', runId: running.runId, sourceSequence: '18' }),
         expect.any(AbortSignal),
-        { [APPLICATION_SOURCE_HEADER]: '18' },
       ]);
       if (outcome === 'collapsed') await f.click();
       if (outcome === 'covered')
@@ -3252,7 +3254,7 @@ it.each(['ready', 'still-starting', 'rotated', 'failed'])(
         await act(async () => f.root.render(createElement(Harness, { epoch: 1 })));
       await act(async () => vi.advanceTimersByTimeAsync(20_000));
       const calls = mocks.request.mock.calls.slice(1);
-      expect(calls.every((c) => c[1] === calls[0][1])).toBe(true);
+      for (const [, input] of calls) expect(input).toEqual(calls[0][1]);
       if (status === 'ready') {
         expect(replace).toHaveBeenCalledWith('https://isolated.example/preview#ready');
         expect(close).not.toHaveBeenCalled();
@@ -3720,7 +3722,7 @@ it.each(['left open', 'reopened before release', 'reopened after release'])(
         await f.click();
       }
       expect(actions()).toEqual(['open', 'status', 'open']);
-      expect(mocks.request.mock.calls.at(-1)![3]).toEqual({ [APPLICATION_SOURCE_HEADER]: '2' });
+      expect(mocks.request.mock.calls.at(-1)![1].sourceSequence).toBe('2');
       const candidate = f.host.querySelectorAll('iframe')[1];
       expect(candidate.hasAttribute('inert')).toBe(true);
       expect(old.hasAttribute('inert')).toBe(true);
@@ -3999,8 +4001,7 @@ it('does not abort a delayed launch when only the teaching revision advances', a
     await act(async () => frame.dispatchEvent(new Event('load')));
     expect(frame.hasAttribute('inert')).toBe(false);
     expect(mocks.request).toHaveBeenCalledTimes(1);
-    expect(mocks.request.mock.calls[0][1]).not.toHaveProperty('sourceSequence');
-    expect(mocks.request.mock.calls[0][3]).toEqual({ [APPLICATION_SOURCE_HEADER]: '12' });
+    expect(mocks.request.mock.calls[0][1].sourceSequence).toBe('12');
   } finally {
     await f.cleanup();
   }
@@ -4030,9 +4031,10 @@ it('drops a late launch for a superseded saved version before displaying its pag
   try {
     await act(async () => render('1'));
     await act(async () => render('2'));
-    expect(
-      mocks.request.mock.calls.map((request) => request[3][APPLICATION_SOURCE_HEADER]),
-    ).toEqual(['1', '2']);
+    expect(mocks.request.mock.calls.map((request) => request[1].sourceSequence)).toEqual([
+      '1',
+      '2',
+    ]);
     await act(async () => first(running));
     expect(f.host.querySelector('iframe')).toBeNull();
     await act(async () => second({ ...running, runId: 'second' }));

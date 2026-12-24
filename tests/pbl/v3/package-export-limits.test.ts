@@ -104,7 +104,7 @@ describe('classroom export resource limits', () => {
       );
 
       // A stale server must not let the browser create an archive its importer refuses.
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ projects }));
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ result: { projects } }));
       const classroom = manifest(refs),
         before = structuredClone(classroom),
         existing = new Blob(['existing media']),
@@ -135,7 +135,7 @@ describe('classroom export resource limits', () => {
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const body = JSON.parse(init!.body as string);
       expect(body.refs).toEqual([builtin, installed]);
-      return Response.json(result);
+      return Response.json({ result });
     });
     const classroom = manifest([builtin, installed, builtin]),
       files = new Map<string, Blob>();

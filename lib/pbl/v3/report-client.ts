@@ -1,5 +1,6 @@
 import type { LearningReport } from './report';
-import { readPblJson } from './response';
+import { SandboxRequestError } from '@/components/sandbox/client';
+import { studyClient } from '@/lib/pbl/study-client';
 
 export class ReportResponseError extends Error {
   constructor(readonly pendingFinal = false) {
@@ -7,28 +8,27 @@ export class ReportResponseError extends Error {
   }
 }
 
-/** Gateways can return an empty 524 or an HTML error page instead of API JSON. */
-export async function readReportResponse(
-  response: Response,
-  studyId: string,
+// Requesting an analysis acknowledges the job only. Read its current status
+// just as a learner reopening the report would.
+export async function readProjectReport(
+  id: string,
+  signal: AbortSignal,
+  generate = false,
 ): Promise<LearningReport> {
   let value: unknown;
   try {
-    value = await readPblJson(response);
-  } catch {
-    throw new ReportResponseError();
-  }
-  if (!response.ok) {
-    const error =
-      value && typeof value === 'object' && 'error' in value
-        ? (value.error as { reason?: string })
-        : undefined;
-    throw new ReportResponseError(error?.reason === 'PBL_REPORT_PENDING');
+    if (generate)
+      await studyClient.requestPblReport({ id, idempotencyKey: crypto.randomUUID() }, { signal });
+    value = await studyClient.getPblReport({ id }, { signal });
+  } catch (error) {
+    throw new ReportResponseError(
+      error instanceof SandboxRequestError && error.reason === 'PBL_REPORT_PENDING',
+    );
   }
   if (!value || typeof value !== 'object') throw new ReportResponseError();
   const report = value as Partial<LearningReport>;
   if (
-    report.studyId !== studyId ||
+    report.studyId !== id ||
     !report.project ||
     !Array.isArray(report.milestones) ||
     !Array.isArray(report.evidence) ||

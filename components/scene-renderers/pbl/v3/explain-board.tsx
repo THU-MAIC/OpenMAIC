@@ -1,6 +1,8 @@
 'use client';
+import { studyClient } from '@/lib/pbl/study-client';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { SandboxRequestError } from '@/components/sandbox/client';
 import type { Whiteboard } from '@openmaic/dsl';
 import { WhiteboardWindow } from '@/components/whiteboard/whiteboard-window';
 import { presentBoard, type BoardFrame } from '@/lib/pbl/v3/board-presentation';
@@ -67,26 +69,16 @@ function PresentedBoard({ board, studyId, boardCursor, open, onClose }: Playback
     if (!missing || !studyId) return;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    const params = new URLSearchParams({
-      id: studyId,
-      boardSession: session,
-      seq: String(reached),
-    });
     const read = async () => {
       try {
-        const response = await fetch(`/api/pbl/v3?${params}`, {
-          signal: abort.signal,
-          headers: { 'x-openmaic-sandbox': '1' },
-          cache: 'no-store',
-        });
-        if (!response.ok) {
-          if (response.status >= 500 || response.status === 429)
-            throw new Error('Board read unavailable');
-          return;
-        }
-        const exact: BoardFrame = await response.json();
+        const exact = (await studyClient.getPblBoard(
+          { id: studyId, boardSession: session, seq: reached },
+          { signal: abort.signal },
+        )) as BoardFrame;
         if (!abort.signal.aborted && exact.lastSeq === seq) setLoaded(exact);
-      } catch {
+      } catch (error) {
+        if (error instanceof SandboxRequestError && error.status < 500 && error.status !== 429)
+          return;
         if (!abort.signal.aborted) timer = setTimeout(read, 2000);
       }
     };

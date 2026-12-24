@@ -31,7 +31,7 @@ when eligible; the assistant's opening reply can continue in the background.
 
 Previous, Next, Finish, Close and Escape remain available. Outside clicks do not
 close the guide. Close, Escape and Finish close immediately and restore focus,
-then send an owner-checked background receipt to `POST /api/pbl/v3/onboarding`.
+then send an owner-checked background receipt to `POST /v1/pbl-studies/{id}/onboarding`.
 Failure or a bounded-out request never blocks learning; the next untouched entry
 may show the guide again and retry. The receipt changes no learning state,
 revision, files or environment. Header replay remains available to everyone,

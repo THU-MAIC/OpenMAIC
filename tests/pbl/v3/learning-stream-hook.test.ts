@@ -158,9 +158,9 @@ describe('learning subscription lifecycle', () => {
       await mount();
       await act(async () => vi.advanceTimersByTimeAsync(actual.LEARNING_STREAM_IDLE_MS + 1_000));
       expect(fetch).toHaveBeenCalledTimes(2);
-      expect(fetch.mock.calls.every(([url]) => String(url).startsWith('/api/pbl/v3/events?'))).toBe(
-        true,
-      );
+      expect(
+        fetch.mock.calls.every(([url]) => String(url) === '/api/v1/pbl-studies/one/events'),
+      ).toBe(true);
       expect(current.status).toBe('connecting');
       expect(receive).not.toHaveBeenCalled();
     } finally {

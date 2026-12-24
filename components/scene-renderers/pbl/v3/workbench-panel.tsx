@@ -1,7 +1,7 @@
 'use client';
-import { readPblJson } from '@/lib/pbl/v3/response';
+import { studyClient } from '@/lib/pbl/study-client';
 import type { CodePointer } from '@/lib/pbl/v3/conversation';
-import type { FileReference, FileChangeRange } from '@/lib/pbl/v3/file-reference';
+import type { FileReference } from '@/lib/pbl/v3/file-reference';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
@@ -32,25 +32,8 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import { ProjectTerminal } from '@/components/sandbox/project-terminal';
-import { sandboxErrorMessage } from '@/lib/sandbox/error-message';
-import { SandboxRequestError } from '@/components/sandbox/client';
 import { learningWorkbenchFeatures } from '@/lib/pbl/v3/presentation';
 
-export async function workbenchRequest<T>(url: string, body?: unknown): Promise<T> {
-  const response = await fetch(url, {
-    headers: { 'content-type': 'application/json', 'x-openmaic-sandbox': '1' },
-    ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
-  });
-  const data = await readPblJson(response);
-  if (!response.ok)
-    throw new SandboxRequestError(
-      sandboxErrorMessage(data.error),
-      response.status,
-      data.error?.code,
-      data.error?.reason,
-    );
-  return data;
-}
 export function LearningWorkbenchPanel({
   view,
   workbench,
@@ -111,10 +94,7 @@ export function LearningWorkbenchPanel({
   const canEdit = (name: string) => !disabled && !!work?.canEdit && access(name).canEdit;
   const editor = useProjectEditor(
     view,
-    (path) =>
-      workbenchRequest<{ text: string; hash: string; changes?: FileChangeRange[] }>(
-        `/api/pbl/v3?id=${encodeURIComponent(view.id)}&file=${encodeURIComponent(path)}`,
-      ),
+    (path) => studyClient.getPblFile({ id: view.id, path }),
     onSave,
     setError,
     { enabled: !disabled && !!work?.canEdit, canEdit },
@@ -259,7 +239,9 @@ export function LearningWorkbenchPanel({
     setTerminal('');
     setError('');
   }, [view.id, view.environmentId]);
-  const run = async (action: string, payload: Record<string, unknown> = {}) => {
+  const run = async (action: 'create' | 'rename' | 'delete' | 'terminal' | 'run' | 'stop') => {
+    const { id, environmentId, revision } = current.current;
+    if (!environmentId || !workbench || workbench.environmentId !== environmentId) return;
     // Stop invalidates earlier creation responses even when the provider finishes later.
     if (action === 'stop') executionSequence.current++;
     const executionTicket = executionSequence.current;
@@ -272,28 +254,50 @@ export function LearningWorkbenchPanel({
     if (action === 'stop') setTerminal('');
     setError('');
     try {
-      const selected = current.current;
-      const result = await workbenchRequest<unknown>('/api/pbl/v3/workspace', {
-        studyId: selected.id,
-        command: {
-          id: crypto.randomUUID(),
-          revision: selected.revision,
-          environmentId: selected.environmentId,
-          epoch: work?.epoch,
-          action,
-          ...payload,
-        },
-      });
-      if (selected.environmentId !== current.current.environmentId) return;
+      const command = { id, idempotencyKey: crypto.randomUUID() };
+      const body = { revision, environmentId, epoch: workbench.epoch };
+      let terminalId: string | undefined;
+      switch (action) {
+        case 'create':
+          await studyClient.pblWorkspaceCreate({
+            ...command,
+            body: { ...body, path: newPath, text: '' },
+          });
+          break;
+        case 'rename':
+          if (!buffer?.hash) return;
+          await studyClient.pblWorkspaceRename({
+            ...command,
+            body: { ...body, path, destination: newPath, expectedHash: buffer.hash },
+          });
+          break;
+        case 'delete':
+          if (!buffer?.hash) return;
+          await studyClient.pblWorkspaceDelete({
+            ...command,
+            body: { ...body, path, expectedHash: buffer.hash },
+          });
+          break;
+        case 'terminal':
+          terminalId = (await studyClient.pblWorkspaceTerminal({ ...command, body })).result?.id;
+          break;
+        case 'run':
+          await studyClient.pblWorkspaceRun({ ...command, body: { ...body, text: shell } });
+          break;
+        case 'stop':
+          await studyClient.pblWorkspaceStop({ ...command, body });
+          break;
+      }
+      if (id !== current.current.id || environmentId !== current.current.environmentId) return;
       if (executionTicket !== executionSequence.current) return;
-      if (action === 'terminal') {
-        setTerminal((result as { id: string }).id);
+      if (terminalId) {
+        setTerminal(terminalId);
         setConsoleOpen(true);
         setConsoleTab('terminal');
       }
       if (action === 'create' || action === 'rename') {
         if (action === 'rename') editor.close(path);
-        editor.select(String(action === 'create' ? payload.path : payload.destination));
+        editor.select(newPath);
         setNewPath('');
       }
       if (action === 'delete') {
@@ -309,18 +313,27 @@ export function LearningWorkbenchPanel({
   };
   const transport = useMemo(
     () => ({
-      eventsUrl: `/api/pbl/v3/workspace/terminal?id=${encodeURIComponent(view.id)}&environmentId=${encodeURIComponent(view.environmentId ?? '')}&terminalId=${encodeURIComponent(terminal)}`,
+      stream: (signal: AbortSignal) =>
+        studyClient.streamPblTerminal(
+          { id: view.id, environmentId: view.environmentId!, terminalId: terminal },
+          { signal },
+        ),
       send: async (
         body: { action: 'input'; data: string } | { action: 'resize'; cols: number; rows: number },
       ) => {
         const latest = current.current;
-        return workbenchRequest('/api/pbl/v3/workspace', {
-          studyId: latest.id,
-          command: {
-            id: crypto.randomUUID(),
+        if (
+          !latest.environmentId ||
+          latest.environmentId !== view.environmentId ||
+          latest.id !== view.id
+        )
+          return;
+        return studyClient.pblWorkspaceInput({
+          id: latest.id,
+          idempotencyKey: crypto.randomUUID(),
+          body: {
             revision: latest.revision,
             environmentId: latest.environmentId,
-            action: 'input',
             terminalId: terminal,
             ...(body.action === 'input'
               ? { data: body.data }
@@ -357,25 +370,24 @@ export function LearningWorkbenchPanel({
           <button
             className={button}
             disabled={disabled || dirty || !newPath.trim()}
-            onClick={() => void run('create', { path: newPath, text: '' })}
+            onClick={() => void run('create')}
           >
             {t('pblV3.workbench.create')}
           </button>
           <button
             className={button}
-            disabled={disabled || dirty || stale || path === 'PLAN.md' || !newPath.trim()}
-            onClick={() =>
-              void run('rename', { path, destination: newPath, expectedHash: buffer?.hash })
+            disabled={
+              disabled || dirty || stale || !buffer?.hash || path === 'PLAN.md' || !newPath.trim()
             }
+            onClick={() => void run('rename')}
           >
             {t('pblV3.workbench.rename')}
           </button>
           <button
             className={button}
-            disabled={disabled || dirty || stale || path === 'PLAN.md'}
+            disabled={disabled || dirty || stale || !buffer?.hash || path === 'PLAN.md'}
             onClick={() => {
-              if (window.confirm(t('pblV3.workbench.confirmDelete', { path })))
-                void run('delete', { path, expectedHash: buffer?.hash });
+              if (window.confirm(t('pblV3.workbench.confirmDelete', { path }))) void run('delete');
             }}
           >
             {t('pblV3.workbench.delete')}
@@ -698,7 +710,11 @@ export function LearningWorkbenchPanel({
             {learningWorkbenchFeatures.executionConsole && (
               <button
                 className={`${button} ml-auto`}
-                disabled={!view.environmentId || operation === 'stop'}
+                disabled={
+                  !view.environmentId ||
+                  workbench?.environmentId !== view.environmentId ||
+                  operation === 'stop'
+                }
                 onClick={() => void run('stop')}
               >
                 <Square size={12} />
@@ -726,8 +742,7 @@ export function LearningWorkbenchPanel({
                     className="flex gap-2"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (!disabled && !dirty && work?.canRun && shell.trim())
-                        void run('run', { text: shell });
+                      if (!disabled && !dirty && work?.canRun && shell.trim()) void run('run');
                     }}
                   >
                     <input

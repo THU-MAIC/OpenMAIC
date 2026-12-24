@@ -1,4 +1,4 @@
-import { readPblJson } from '@/lib/pbl/v3/response';
+import { studyClient } from '@/lib/pbl/study-client';
 import type JSZip from 'jszip';
 import {
   isPBLV3Reference,
@@ -86,20 +86,6 @@ function needsDecisionResponses(projects: readonly PBLProjectPackage[], admissio
     );
 }
 
-async function call(body: unknown) {
-  const response = await fetch('/api/pbl/v3/packages', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-openmaic-sandbox': '1' },
-    body: JSON.stringify(body),
-  });
-  const result = await readPblJson(response);
-  if (!response.ok)
-    throw Object.assign(new Error(result.error?.message ?? 'Project resource operation failed.'), {
-      code: result.error?.code,
-      status: response.status,
-    });
-  return result;
-}
 function projectScenes(manifest: ClassroomManifest) {
   return manifest.scenes.filter(
     (s) => s.content?.type === 'pbl' && s.content.projectV3 !== undefined,
@@ -163,12 +149,12 @@ export async function attachClassroomProjects(
   ];
   if (refs.length > PROJECT_LIMITS.scenes || !refs.every(isPBLV3Reference))
     throw new Error('Invalid or excessive PBL project references.');
-  const { projects, projectIndexes }: { projects: PBLProjectPackage[]; projectIndexes?: number[] } =
-    await call({
-      action: 'export',
-      stageId,
-      refs,
-    });
+  const { result } = await studyClient.exportPblPackages({
+    idempotencyKey: crypto.randomUUID(),
+    body: { courseId: stageId, refs },
+  });
+  if (!result) throw new Error('Incomplete project export.');
+  const { projects, projectIndexes } = result;
   // Older servers return one project per reference; current servers deduplicate the payload.
   const indexes = projectIndexes ?? refs.map((_, index) => index);
   if (
@@ -335,11 +321,18 @@ export async function installClassroomProjects(zip: JSZip, manifest: ClassroomMa
     !manifest.requiredCapabilities?.includes(STANDALONE_FRONTEND_CAPABILITY)
   )
     throw new Error('Standalone application pages require pbl-v3-standalone-frontend@1.');
-  const { references }: { references: PBLV3Reference[] } = await call({
-    action: 'install',
-    projects,
-    scenes: projectScenes(manifest),
+  const refs = projectScenes(manifest).map((scene) => {
+    const { projectV3: ref } = scene.content as { projectV3: PBLV3Reference };
+    if (!isPBLV3Reference(ref) || !ref.packageId)
+      throw new Error('Missing project package reference.');
+    return { id: ref.id, version: ref.version, packageId: ref.packageId };
   });
+  const { result } = await studyClient.installPblPackages({
+    idempotencyKey: crypto.randomUUID(),
+    body: { projects, refs },
+  });
+  if (!result) throw new Error('Incomplete project installation.');
+  const { references } = result;
   const byChecksum = new Map(references.map((ref) => [ref.checksum, ref]));
   for (const scene of projectScenes(manifest)) {
     const content = scene.content as { type: 'pbl'; projectV3: PBLV3Reference };

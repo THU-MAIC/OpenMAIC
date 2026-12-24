@@ -3,8 +3,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { PREVIEW_GRANT_TTL_MS } from '@/scripts/sandbox-preview-policy.mjs';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
-import { APPLICATION_SOURCE_HEADER, type ApplicationObservation } from '@/lib/pbl/v3/application';
-import { pblRequest } from './request';
+import type { ApplicationObservation } from '@/lib/pbl/v3/application';
+import { studyClient } from '@/lib/pbl/study-client';
+import { getClientTranslation } from '@/lib/i18n';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { SandboxRequestError } from '@/components/sandbox/client';
 
@@ -49,22 +50,28 @@ async function waitForApplication(
   // Busy and explicit temporary failures can retry the same request and durable
   // launch receipt. Unknown network outcomes still require explicit recovery.
   const contentionRetries = retryStudyContention ? 30 : 2;
-  // Old hosts strictly validate the launch JSON. Send the optional saved-source
-  // fence as a request header so both generations can serve the same client.
-  const { sourceSequence, ...body } = request;
-  const headers =
-    sourceSequence !== undefined ? { [APPLICATION_SOURCE_HEADER]: sourceSequence } : undefined;
-  const observe = async (input = body) => {
+  const observe = async (input = request) => {
+    const { studyId, id, action, ...body } = input;
+    // Each probe is a separate command. Only retries of the same launch
+    // reuse its key, including when waiting for the first document grant.
+    const command = {
+      id: studyId,
+      idempotencyKey: action === 'status' ? crypto.randomUUID() : id,
+      body,
+    };
+    const invoke = {
+      open: studyClient.pblApplicationOpen,
+      restart: studyClient.pblApplicationRestart,
+      status: studyClient.pblApplicationStatus,
+      frontend: studyClient.pblApplicationFrontend,
+    }[action];
     let temporaryRetries = 0;
     for (let contention = 0; ; contention++) {
       assertCurrent();
       try {
-        return await pblRequest<ApplicationObservation>(
-          '/api/pbl/v3/application',
-          input,
-          signal,
-          headers,
-        );
+        const { result } = await invoke(command, { signal });
+        if (!result) throw new Error(getClientTranslation('pblV3.application.unavailable'));
+        return result;
       } catch (error) {
         if (
           (input.action === 'status' || (retryStudyContention && input.action === 'open')) &&
@@ -110,7 +117,7 @@ async function waitForApplication(
   onObservation?.(result);
   assertCurrent();
   const deadline = Date.now() + 20_000;
-  const readinessRequest = observeAfterLaunch ? { ...body, action: 'status' as const } : body;
+  const readinessRequest = observeAfterLaunch ? { ...request, action: 'status' as const } : request;
   for (
     let retry = 0;
     result.state === 'starting' &&
@@ -478,19 +485,17 @@ export function useApplicationPreview(
       if (stale() || renewing || hostDocument.visibilityState === 'hidden') return;
       renewing = true;
       try {
-        const result = await pblRequest<ApplicationObservation>(
-          '/api/pbl/v3/application',
-          {
-            studyId: frontendStudy,
-            environmentId: frontendEnvironment,
-            epoch: frontendEpoch,
-            revision: 0,
-            id: crypto.randomUUID(),
-            ...(renewalRun ? { action: 'renew', runId: renewalRun } : { action: 'frontend' }),
-          },
-          AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]),
-          renewalSource !== undefined ? { [APPLICATION_SOURCE_HEADER]: renewalSource } : undefined,
-        );
+        const command = { id: frontendStudy, idempotencyKey: crypto.randomUUID() };
+        const body = { environmentId: frontendEnvironment, epoch: frontendEpoch, revision: 0 };
+        const options = { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]) };
+        const { result } =
+          renewalRun && renewalSource !== undefined
+            ? await studyClient.pblApplicationRenew(
+                { ...command, body: { ...body, runId: renewalRun, sourceSequence: renewalSource } },
+                options,
+              )
+            : await studyClient.pblApplicationFrontend({ ...command, body }, options);
+        if (!result) throw new Error(getClientTranslation('pblV3.application.unavailable'));
         if (
           stale() ||
           (renewalRun &&
