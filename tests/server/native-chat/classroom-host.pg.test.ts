@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { APICallError, RetryError } from 'ai';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
@@ -235,6 +236,37 @@ describe.skipIf(!url)('Native classroom host', () => {
     expect(b.aborted).toBe(true);
     expect(c.aborted).toBe(false);
     expect((await inspect(id)).status).toBe('running');
+  });
+
+  it.each([
+    [401, 'AI_APICallError'],
+    [429, 'AI_APICallError'],
+    [undefined, 'TypeError'],
+  ] as const)('logs only safe Director diagnostics for %s (%s)', async (statusCode, errorClass) => {
+    const warn = vi.spyOn(console, 'warn');
+    stream.mockImplementationOnce(() => {
+      if (statusCode === undefined) throw new TypeError('PRIVATE_network');
+      const failure = new APICallError({
+        message: 'PRIVATE_message',
+        url: 'https://provider.invalid/private',
+        requestBodyValues: { prompt: 'PRIVATE_request' },
+        statusCode,
+      });
+      if (statusCode === 429)
+        throw new RetryError({
+          message: 'PRIVATE_retry',
+          reason: 'maxRetriesExceeded',
+          errors: [new TypeError('PRIVATE_first'), failure],
+        });
+      throw failure;
+    });
+    const { id } = await submit(start());
+    const { executionId } = await inspect(id);
+    const line = () => warn.mock.calls.flat().find((entry) => String(entry).includes(executionId));
+    await expect.poll(line, { timeout: 3000 }).toContain('NativeClassroomHost');
+    expect(line()).toContain(JSON.stringify({ executionId, errorClass, httpStatus: statusCode }));
+    expect(line()).not.toMatch(/PRIVATE_|provider\.invalid|requestBodyValues|\bat .*:\d+:\d+/);
+    expect((await inspect(id)).status).toBe('interrupted');
   });
 
   it.each(['Error', 'DocumentNotFoundError'])(
