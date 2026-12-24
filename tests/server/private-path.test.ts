@@ -11,6 +11,7 @@ import {
   restrictExistingSecretFile,
 } from '@/lib/server/secret-box';
 import { holdConnectionFile } from '@/runtime/server/connection-file';
+import { startRuntime } from '@/runtime/start';
 
 const failing = vi.hoisted(() => ({ on: false }));
 vi.mock('@/lib/server/private-path', async (importOriginal) => {
@@ -49,11 +50,37 @@ afterEach(() => {
 });
 
 describe('when the access list cannot be changed', () => {
-  it('writes no token', async () => {
+  it('writes no token, and names the setting that helps', async () => {
     failing.on = true;
-    await expect(holdConnectionFile(connection, CONNECTION)).rejects.toThrow(/cannot be made/);
-    expect(fs.existsSync(connection)).toBe(false);
+    const refused = holdConnectionFile(connection, CONNECTION, { requirePrivate: true });
+    await expect(refused).rejects.toThrow(/cannot be made.*OPENMAIC_RUNTIME_CONNECTION_FILE/);
     expect(fs.readdirSync(path.dirname(connection))).toEqual([]);
+  });
+
+  it('keeps the web server running without the file, and says so once', async () => {
+    failing.on = true;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const held = await holdConnectionFile(connection, CONNECTION, { checkIntervalMs: 5 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fs.readdirSync(path.dirname(connection))).toEqual([]);
+    held.release();
+    const said = logged.mock.calls.filter((call) => /connection\.json/.test(call.join(' ')));
+    expect(said).toHaveLength(1);
+    expect(said[0].join(' ')).toContain('OPENMAIC_RUNTIME_CONNECTION_FILE');
+    logged.mockRestore();
+  });
+
+  it('stops the standalone Runtime, not the one inside the web server', async () => {
+    failing.on = true;
+    const options = { workers: false, env: { OPENMAIC_RUNTIME_CONNECTION_FILE: connection } };
+    await expect(startRuntime(options)).rejects.toMatchObject({
+      name: 'InvalidBootConfigurationError',
+      message: expect.stringContaining('OPENMAIC_RUNTIME_CONNECTION_FILE'),
+    });
+    const runtime = await startRuntime({ ...options, localClients: 'optional' });
+    expect((await fetch(`${runtime.url}/v1/capabilities`)).status).toBe(401);
+    expect(fs.existsSync(connection)).toBe(false);
+    await runtime.close();
   });
 
   it('still opens stored keys', () => {

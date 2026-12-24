@@ -17,6 +17,7 @@ import path from 'node:path';
 import type { ConnectionFile } from '@/runtime/contract';
 import { createLogger } from '@/lib/logger';
 import { restrictToCurrentAccount } from '@/lib/server/private-path';
+import { CONNECTION_FILE_ENV } from '@/runtime/server/config';
 
 const log = createLogger('Runtime');
 
@@ -28,7 +29,11 @@ const ANSWER_TIMEOUT_MS = 2_000;
 /** The file cannot be made private to this account, so no token was written to it. */
 export class ConnectionFileNotPrivateError extends Error {
   constructor(file: string, options: ErrorOptions) {
-    super(`${file} cannot be made private to this account, so it was not written.`, options);
+    super(
+      `${file} cannot be made private to this account, so it was not written. ` +
+        `Set ${CONNECTION_FILE_ENV} to a path on an NTFS drive, for example in your user folder.`,
+      options,
+    );
     this.name = 'ConnectionFileNotPrivateError';
   }
 }
@@ -104,22 +109,26 @@ async function answers({ url, token }: Partial<ConnectionFile>): Promise<boolean
  *
  * A file that cannot be written costs the clients that need it, not the
  * runtime: it is logged and tried again. One that cannot be made private is
- * a setting to correct: at startup that rejects.
+ * a setting to correct: with `requirePrivate` that rejects at startup, otherwise
+ * it is logged and there is no file.
  */
 export async function holdConnectionFile(
   file: string,
   contents: ConnectionFile,
-  { checkIntervalMs = CHECK_INTERVAL_MS, staleMs = STALE_MS } = {},
+  { checkIntervalMs = CHECK_INTERVAL_MS, staleMs = STALE_MS, requirePrivate = false } = {},
 ): Promise<{ release(): void }> {
   let released = false;
   let failed = false;
+  let impossible = false;
   const claim = (starting = false) => {
-    if (released) return;
+    // The drive has no access lists, so another attempt would end the same.
+    if (released || impossible) return;
     try {
       writeConnectionFile(file, contents);
       failed = false;
     } catch (error) {
-      if (starting && error instanceof ConnectionFileNotPrivateError) throw error;
+      impossible = error instanceof ConnectionFileNotPrivateError;
+      if (impossible && starting && requirePrivate) throw error;
       if (!failed) {
         log.error(`Cannot write ${file}; local clients such as openmaic cannot connect:`, error);
       }

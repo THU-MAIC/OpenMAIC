@@ -68,7 +68,6 @@ import {
 } from '@/runtime/handlers/sessions';
 import type { Authenticator } from '@/runtime/server/auth';
 import {
-  CONNECTION_FILE_ENV,
   connectUrl,
   HOST_ENV,
   isLoopbackAddress,
@@ -105,6 +104,11 @@ export interface StartRuntimeOptions {
    * where they already run, such as a test that drives the HTTP listener.
    */
   workers?: boolean;
+  /**
+   * What to do when the connection file cannot be made private to this account:
+   * `required` (the default) refuses to start, `optional` goes on without it.
+   */
+  localClients?: 'required' | 'optional';
   env?: RuntimeEnv;
 }
 
@@ -242,20 +246,23 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
   }
 
   const url = connectUrl(address.address, address.port);
-  const connectionFile = await holdConnectionFile(config.connectionFile, {
-    version: 1,
-    url,
-    token: authenticator.localToken,
-    pid: process.pid,
-    contractVersion: CONTRACT_VERSION,
-    startedAt: new Date().toISOString(),
-  }).catch(async (error: unknown) => {
+  const connectionFile = await holdConnectionFile(
+    config.connectionFile,
+    {
+      version: 1,
+      url,
+      token: authenticator.localToken,
+      pid: process.pid,
+      contractVersion: CONTRACT_VERSION,
+      startedAt: new Date().toISOString(),
+    },
+    { requirePrivate: options.localClients !== 'optional' },
+  ).catch(async (error: unknown) => {
     await listener.close();
-    if (!(error instanceof ConnectionFileNotPrivateError)) throw error;
-    throw new InvalidBootConfigurationError(
-      `${error.message} Set ${CONNECTION_FILE_ENV} to a path on an NTFS drive, ` +
-        `for example in your user folder.`,
-    );
+    if (error instanceof ConnectionFileNotPrivateError) {
+      throw new InvalidBootConfigurationError(error.message);
+    }
+    throw error;
   });
   process.once('exit', connectionFile.release);
   log.info(
