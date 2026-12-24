@@ -7,7 +7,7 @@ import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { executionFailure } from './execution-failure';
 import { acceptFirstTurn } from './first-turn';
 import { controlTurn, type Command } from './turn-control';
-import { lockedTurn, interrupt, Unavailable, type Provider } from './turn-log';
+import { lockedTurn, interrupt, TurnConflict, Unavailable, type Provider } from './turn-log';
 import { prepareMaterial, selectionOf, type Selection } from './turn-material';
 
 const log = createLogger('NativeChatAdmission');
@@ -92,7 +92,8 @@ async function admit<T extends { id: string; duplicate: boolean }>(
     throw error;
   }
   if (!execution || receipt.duplicate || !prepared) return { ...receipt, material: undefined };
-  if (!(await canDeliver(true))) throw new Unavailable();
+  // Committed, but this execution no longer owns the turn. Nothing rolled back.
+  if (!(await canDeliver(true))) throw new TurnConflict();
   return { ...receipt, material: prepared.material };
 }
 
