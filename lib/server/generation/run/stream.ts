@@ -71,7 +71,9 @@ export async function* followFrames<Frame>(
   read: FrameRead<Frame>,
   options: {
     wakeup: AgentEventWakeupRoute;
-    pollIntervalMs: number;
+    pollIntervalMs: number | (() => number);
+    /** A study subscribes to its own changes and those of its current roles. */
+    subscribe?: (wake: () => void) => () => void;
     minGapMs?: number;
     signal: AbortSignal;
   },
@@ -95,7 +97,9 @@ export async function* followFrames<Frame>(
     wake();
   };
   // Before the first read, so a commit racing the backlog is not left to the poll.
-  const unsubscribe = subscribeAgentEventWakeup(options.wakeup, onWake);
+  const unsubscribe = options.subscribe
+    ? options.subscribe(onWake)
+    : subscribeAgentEventWakeup(options.wakeup, onWake);
   signal.addEventListener('abort', onWake, { once: true });
   try {
     while (!signal.aborted) {
@@ -120,7 +124,12 @@ export async function* followFrames<Frame>(
         yield frame;
       }
       if (more) continue;
-      if (!woken) await pause(options.pollIntervalMs);
+      if (!woken)
+        await pause(
+          typeof options.pollIntervalMs === 'function'
+            ? options.pollIntervalMs()
+            : options.pollIntervalMs,
+        );
       for (let left; !signal.aborted && (left = nextRead - performance.now()) > 0; ) {
         await pause(left);
       }

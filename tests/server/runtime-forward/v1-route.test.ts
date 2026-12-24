@@ -390,3 +390,24 @@ it('answers the generated SDK as the Runtime does', async () => {
   expect(error).toBeInstanceOf(RuntimeApiError);
   expect(error).toMatchObject({ status: 409, code: 'RUN_STATE_CONFLICT', message: 'No' });
 });
+
+it('keeps project reads and commands behind the same-origin browser boundary', async () => {
+  const path = '/pbl-studies/' + BROWSER_ID + '/file?path=main.py';
+  const headers = { 'x-openmaic-sandbox': '1' };
+  expect((await browser(path)).status).toBe(403);
+  expect(
+    (await browser(path, { headers: { ...headers, 'sec-fetch-site': 'cross-site' } })).status,
+  ).toBe(403);
+  expect(
+    (
+      await command(
+        '/pbl-studies',
+        { courseId: 'c', sceneId: 's' },
+        { ...headers, origin: 'https://other.example' },
+      )
+    ).status,
+  ).toBe(403);
+  expect(received).toHaveLength(0);
+  expect((await browser(path, { headers })).status).toBe(200);
+  expect(received[0]?.url).toBe('/v1' + path);
+});

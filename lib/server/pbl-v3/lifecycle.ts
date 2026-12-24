@@ -43,16 +43,27 @@ async function activeStudyTurns(store: LearningStore, id: string, ownerId: strin
 }
 
 async function maintenanceStudy(store: LearningStore, id: string, ownerId: string) {
-  // Course deletion withdraws package references. Only maintenance of an explicit
-  // tombstone may load the study without resolving those inaccessible resources.
-  const deleted = (
-    await store.pool.query<Study>(
-      `SELECT s.* FROM pbl_v3_studies s JOIN stage_meta m ON m.stage_id=s.stage_id
-       WHERE s.id=$1 AND s.owner_id=$2 AND m.deleted_at IS NOT NULL`,
-      [id, ownerId],
+  try {
+    return { row: await store.get(id, ownerId), withdrawn: false };
+  } catch (error) {
+    if (
+      !(
+        error instanceof SandboxError &&
+        (error.code === 'PBL_NOT_FOUND' || error.code === 'PBL_PROJECT_UNAVAILABLE')
+      )
     )
-  ).rows[0];
-  return { row: deleted ?? (await store.get(id, ownerId)), deleted: !!deleted };
+      throw error;
+    // A deleted course or revoked share still has a workspace to release.
+    // Load only its own cleanup state, never the withdrawn package.
+    const { rows } = await store.pool.query<Study>(
+      `SELECT s.* FROM pbl_v3_studies s JOIN stage_meta m ON m.stage_id=s.stage_id
+       WHERE s.id=$1 AND s.owner_id=$2 AND NOT s.is_reset AND
+         (m.deleted_at IS NOT NULL OR (m.owner_id<>s.owner_id AND $3))`,
+      [id, ownerId, error.code === 'PBL_NOT_FOUND'],
+    );
+    if (!rows[0]) throw error;
+    return { row: rows[0], withdrawn: true };
+  }
 }
 
 async function renewForMaintenance(
@@ -290,7 +301,7 @@ export async function maintainStudy(
   }
   const maintain = async () => {
     const loaded = await maintenanceStudy(store, id, ownerId);
-    const { deleted } = loaded;
+    const { withdrawn } = loaded;
     let { row } = loaded;
     const environmentId =
       pendingEnvironmentId ?? row.environment_id ?? row.environment_recovery?.requestId;
@@ -342,10 +353,10 @@ export async function maintainStudy(
           operation = 'renew';
           if (!archiveGraceExpired(row, await store.now()))
             await renewForMaintenance(store, service, id, environmentId);
-          // A deleted course still protects its current writers until the inactivity
+          // A withdrawn course still protects its current writers until the inactivity
           // deadline. Renew their provider lease before skipping package-dependent work.
           if (
-            deleted &&
+            withdrawn &&
             (await store.now()).getTime() - row.last_used_at.getTime() < pblIdleTimeoutMs()
           )
             return;
@@ -419,7 +430,7 @@ export async function maintainStudy(
             await store.clearCheckpointFailure(row, 'execution');
             row = (await maintenanceStudy(store, id, ownerId)).row;
           }
-          if (row.evaluation && !deleted) {
+          if (row.evaluation && !withdrawn) {
             if (archiveGraceExpired(row, await store.now())) {
               await releaseAfterFailure();
               return;
@@ -487,7 +498,7 @@ export async function maintainStudy(
               }
             }
             operation = 'release';
-            if (deleted) {
+            if (withdrawn) {
               // Keep the last checkpoint and teaching state. All writer cleanup above
               // still applies, but a withdrawn course cannot supply a final archive.
               if (idle && (await store.claimIdleRelease(row))) await service.destroy(environmentId);

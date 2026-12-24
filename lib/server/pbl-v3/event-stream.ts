@@ -8,7 +8,9 @@ import {
   sseFrame,
   sseHeaders,
 } from '@/lib/server/generation/run/sse';
+import { followFrames } from '@/lib/server/generation/run/stream';
 import { SandboxError } from '@/lib/sandbox/errors';
+import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import { LearningStore } from './store';
 import { learningView, type LearningObservation } from './runtime';
@@ -25,10 +27,75 @@ export async function learningEventResponse(
   id: string,
   signal: AbortSignal,
 ): Promise<Response> {
-  const store = await LearningStore.open();
+  const store = await LearningStore.open(principal);
   await store.get(id, principal.ownerId);
   const release = acquireRunStreamSlot(principal.ownerId);
   if (!release) throw new SandboxError('PBL_BUSY', 429, 'Too many learning streams are open.');
+  const projection = observeLearning(store, principal, id, signal);
+  const body = polledEventStream({
+    ...projection,
+    onClose: release,
+    read: (write, phase) =>
+      projection.read((frame) => {
+        if (frame.type === 'snapshot')
+          return write(sseFrame('learning', { view: frame.view, workbench: frame.workbench }));
+        return write(sseFrame(frame.type, frame.type === 'observed' ? { id } : {}));
+      }, phase),
+  });
+  return new Response(body, { headers: sseHeaders(new Headers({ 'x-accel-buffering': 'no' })) });
+}
+
+type Projection =
+  | {
+      type: 'snapshot';
+      seq: number;
+      view: Awaited<ReturnType<typeof learningView>>;
+      workbench: LearningWorkbench | null;
+    }
+  | { type: 'observed' }
+  | { type: 'retry' }
+  | { type: 'unavailable' };
+
+/** Add the available client control without changing the stage's teaching actions. */
+export function studySnapshot(view: LearningView) {
+  const { environment, roleRun, repairAction } = view;
+  let control;
+  if (!view.busy && !view.evaluation && view.state.status !== 'completed') {
+    if (!environment?.ready) {
+      if (!environment?.releasing) control = 'prepare';
+    } else if (view.needsOpening || view.canReconnectOpening) control = 'begin';
+    else if (repairAction) control = repairAction.type;
+    else if (roleRun?.canRetry && roleRun.pausedTurn) control = 'retry';
+    else if (view.canResumeOpening) control = 'begin';
+    else if (roleRun?.canRetry) control = 'retry';
+  }
+  return {
+    seq: view.revision,
+    view: control ? { ...view, actions: [...view.actions, control] } : view,
+  };
+}
+
+/** Reconnect at the current state. A role may speak without moving the study revision. */
+export async function* learningFrames(principal: OwnerPrincipal, id: string, signal: AbortSignal) {
+  const projection = observeLearning(await LearningStore.open(principal), principal, id, signal);
+  let phase: 'backlog' | 'live' = 'backlog';
+  for await (const frame of followFrames<Projection>(async (write) => {
+    await projection.read(write, phase);
+    phase = 'live';
+  }, projection)) {
+    if (frame.type === 'snapshot')
+      yield { frame: { ...frame, ...studySnapshot(frame.view) }, cursor: frame.seq };
+    else if (frame.type === 'observed') yield { frame };
+    else return;
+  }
+}
+
+function observeLearning(
+  store: LearningStore,
+  principal: OwnerPrincipal,
+  id: string,
+  signal: AbortSignal,
+) {
   const stop = new AbortController();
   const lifetime = AbortSignal.any([signal, stop.signal]);
   const subscriptions = new Map<string, () => void>();
@@ -69,23 +136,30 @@ export async function learningEventResponse(
         );
     }
   };
-  const body = polledEventStream({
-    wakeup: { kind: 'session', sessionId: id },
+  return {
+    wakeup: { kind: 'session', sessionId: id } as const,
     signal: lifetime,
-    subscribe: (read) => {
+    subscribe: (read: () => void) => {
       wake = read;
-      subscribe([]);
-      return () => {
+      // The consumer can leave while a sandbox observation is still pending.
+      // Release role subscriptions immediately, without waiting for the read.
+      const close = () => {
+        lifetime.removeEventListener('abort', close);
         closed = true;
         for (const unsubscribe of subscriptions.values()) unsubscribe();
         subscriptions.clear();
       };
+      if (lifetime.aborted) close();
+      else {
+        lifetime.addEventListener('abort', close, { once: true });
+        subscribe([]);
+      }
+      return close;
     },
     // Provider commands have no completion callback. Observe active execution
     // here; idle reconciliation also repairs lost NOTIFYs. Neither renews leases.
     pollIntervalMs,
-    onClose: release,
-    read: async (write, phase) => {
+    read: async (write: (frame: Projection) => boolean, phase: 'backlog' | 'live') => {
       // Coalesce token bursts before rebuilding the bounded transcript. The
       // shared transport serializes reads and bounds the slow client's queue.
       if (phase === 'live') await delay(250, undefined, { signal: lifetime });
@@ -156,30 +230,29 @@ export async function learningEventResponse(
         if (closed) return;
         executionPending =
           !!row.evaluation || !!work?.commands.some((cmd) => ACTIVE.has(cmd.state));
-        const frame = sseFrame('learning', { view, workbench: work });
+        const frame = JSON.stringify({ view, workbench: work });
         // Never advance the replacement cursor when backpressure rejects a frame.
         if (frame !== last) {
-          if (write(frame)) {
+          if (write({ type: 'snapshot', seq: view.revision, view, workbench: work })) {
             last = frame;
             confirmedAt = Date.now();
           }
         } else if (Date.now() - confirmedAt >= RECONCILE_MS) {
           // Confirm a successful projection, not just a live transport heartbeat.
-          if (write(sseFrame('observed', { id }))) confirmedAt = Date.now();
+          if (write({ type: 'observed' })) confirmedAt = Date.now();
         }
       } catch (error) {
         if (closed) return;
         if (error instanceof SandboxError && error.status === 404) {
-          write(sseFrame('unavailable', {}));
+          write({ type: 'unavailable' });
           stop.abort();
           return;
         }
         // A failed observation must not leave stale permissions on screen.
         // Close through the normal reconnect path without exposing SDK errors.
-        write(sseFrame('retry', {}));
+        write({ type: 'retry' });
         stop.abort();
       }
     },
-  });
-  return new Response(body, { headers: sseHeaders(new Headers({ 'x-accel-buffering': 'no' })) });
+  };
 }

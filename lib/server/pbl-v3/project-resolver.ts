@@ -14,7 +14,7 @@ import { installedProject, type InstalledProject } from './catalog';
 import { canonicalJson, packageBuiltin, sha256, validateProjectPackage } from './project-package';
 
 const MIME = 'application/vnd.openmaic.pbl-project+json';
-const unavailable = () =>
+export const projectUnavailable = () =>
   new SandboxError(
     'PBL_PROJECT_UNAVAILABLE',
     404,
@@ -141,14 +141,14 @@ async function resolveAuthorizedProject(
   persistence: ServerPersistenceProvider | undefined,
   access: { sceneId?: string; studyId?: string },
 ): Promise<InstalledProject> {
-  if (!isPBLV3Reference(ref) || ref.packageId) throw unavailable();
+  if (!isPBLV3Reference(ref) || ref.packageId) throw projectUnavailable();
   // Reads of public courses elsewhere are intentionally broader than project execution.
   const store = persistence ?? (await provider());
   const owned = await store.pool.query(
     'SELECT 1 FROM stage_meta WHERE stage_id=$1 AND owner_id=$2 AND deleted_at IS NULL',
     [stageId, ownerId],
   );
-  if (!owned.rows.length) throw unavailable();
+  if (!owned.rows.length) throw projectUnavailable();
   if (!ref.assetId) return installedProject(ref);
   const valid = await store.pool.query(
     `SELECT 1 FROM pbl_project_installations p JOIN asset_entries e ON e.id=p.asset_id
@@ -174,9 +174,9 @@ async function resolveAuthorizedProject(
       access.studyId ?? access.sceneId ?? null,
     ],
   );
-  if (!valid.rows.length) throw unavailable();
+  if (!valid.rows.length) throw projectUnavailable();
   const asset = await store.assetStore.resolve(assetPrincipalForOwner(ownerId), ref.assetId);
-  if (!asset || asset.mime !== MIME || asset.revision !== 1) throw unavailable();
+  if (!asset || asset.mime !== MIME || asset.revision !== 1) throw projectUnavailable();
   const { bundle, project } = validateProjectPackage(
     JSON.parse(new TextDecoder().decode(asset.bytes)),
     'resolve',
@@ -186,7 +186,7 @@ async function resolveAuthorizedProject(
     project.ref.id !== ref.id ||
     project.ref.version !== ref.version
   )
-    throw unavailable();
+    throw projectUnavailable();
   return { ...project, ref };
 }
 

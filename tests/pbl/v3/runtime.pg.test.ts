@@ -408,6 +408,7 @@ import { runSession, startAgentRunner, type RunContext } from '@/lib/server/agen
 import { Session } from '@earendil-works/pi-agent-core';
 import { AgentSessionEntryStorage } from '@/lib/server/agent-runtime/entry-tree-storage';
 import { ensureOwnerMergeSchema } from '@/lib/persistence/owner-merges';
+import { ensureRuntimeCommandSchema } from '@/lib/persistence/runtime-commands';
 import { ensureSandboxEnvironmentSchema } from '@/lib/persistence/sandbox-environments';
 import {
   learningReport,
@@ -437,6 +438,7 @@ import {
   readFiles,
   projectFor,
 } from '@/lib/server/pbl-v3/runtime';
+import { studySnapshot } from '@/lib/server/pbl-v3/event-stream';
 import { teachingRunnerConfig } from '@/lib/server/pbl-v3/runner-tools';
 import { baseSkill, stepSkill } from '@/lib/server/pbl-v3/base-skills';
 import { touchEnvironment } from '@/lib/server/pbl-v3/environment';
@@ -2568,6 +2570,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       const broken = await view();
       expect(broken.canResumeOpening).toBeFalsy();
       expect(broken.roleRun?.canRetry).toBe(true);
+      expect(studySnapshot(broken).view.actions).toContain('retry');
       expect(broken.actions).not.toContain('chat');
     });
     it.each(['kept', 'reverted', 'lost-session'] as const)(
@@ -3810,6 +3813,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       const coding = await learningView(principal, study.id);
       expect(coding.stage).toMatchObject({ kind: 'produce', writes: 'code' });
       expect(coding.needsOpening).toBe(true);
+      expect(studySnapshot(coding).view.actions).toContain('begin');
       expect(coding.actions).not.toContain('next');
     });
     it('opens a planning step whose plan was written in the continuation without further words', async () => {
@@ -4715,6 +4719,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       const coding = await learningView(principal, study.id);
       expect(coding.stage).toMatchObject({ kind: 'produce', writes: 'code' });
       expect(coding.needsOpening).toBe(true);
+      expect(studySnapshot(coding).view.actions).toContain('begin');
       expect(coding.actions).not.toContain('next');
       expect(
         (await store.roles(study.id)).find((binding) => binding.role === 'coder')?.stage_key,
@@ -6422,6 +6427,18 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(mocked.reportAnalysis).toHaveBeenCalledTimes(1);
     },
   );
+
+  async function registerStudyCourse(stageId: string) {
+    const documents = new PgDocumentStore<
+      import('@/lib/types/stage').Scene,
+      import('@/lib/types/stage').Stage
+    >(pool, { withTransaction: (fn) => store.transaction(fn) });
+    await documents.saveDocument({
+      stage: { id: stageId, name: 'Programming project', createdAt: 1, updatedAt: 1 },
+      scenes: [],
+    });
+    await claimStageMeta(pool, stageId, principal.ownerId);
+  }
 
   it('acknowledges a durable report claim before analysis and survives browser cancellation', async () => {
     const study = await unpreparedStudy();
@@ -11400,6 +11417,51 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     },
     120000,
   );
+  it('queues the confirmed next opening once before the client reconnects', async () => {
+    const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+    await ensureRuntimeCommandSchema(pool);
+    const { id } = await freshTeachingStudy();
+    releaseStudyEnvironments(id);
+    const before = await store.get(id, principal.ownerId);
+    await registerStudyCourse(before.stage_id);
+    const request = {
+      type: 'next',
+      id: randomUUID(),
+      revision: before.revision,
+      uiLocale: 'en-US',
+    };
+    const submit = () => submitStudyAction(principal, id, request);
+    const { receipt } = await submit();
+    expect((await submit()).receipt).toEqual({ ...receipt, duplicate: true });
+    const next = await store.get(id, principal.ownerId);
+    expect(next.state.position.stageIndex).toBe(before.state.position.stageIndex + 1);
+    const pending = await pool.query(
+      `SELECT e.data FROM pbl_v3_roles r JOIN agent_sessions a ON a.id=r.session_id
+       JOIN agent_session_events e ON e.session_id=a.id
+       WHERE r.study_id=$1 AND a.status='queued' AND e.type='user_message'
+       AND e.data->>'pblOpening'='true' AND e.seq > COALESCE(a.delivered_user_message_seq,0)`,
+      [id],
+    );
+    expect(pending.rows).toHaveLength(1);
+    expect(pending.rows[0].data.pblUiLocale).toBe('en-US');
+  });
+
+  it('releases an idle shared workspace after access is withdrawn without changing the study', async () => {
+    const { id } = await freshStudy();
+    const row = await store.get(id, principal.ownerId);
+    await registerStudyCourse(row.stage_id);
+    await pool.query("UPDATE stage_meta SET owner_id='other-author' WHERE stage_id=$1", [
+      row.stage_id,
+    ]);
+    await expect(store.get(id, principal.ownerId)).rejects.toMatchObject({ code: 'PBL_NOT_FOUND' });
+    await ageStudy(id);
+    await maintainStudy(store, id, principal.ownerId);
+    const service = await SandboxService.forOwner(principal);
+    expect(await service.get(row.environment_id!)).toMatchObject({ state: 'destroyed' });
+    const saved = await pool.query('SELECT state,revision FROM pbl_v3_studies WHERE id=$1', [id]);
+    expect(saved.rows[0]).toEqual({ state: row.state, revision: row.revision });
+  });
+
   // Beyond the idle timeout and its retention grace, independent of the configured defaults.
   async function ageStudy(id: string) {
     await pool.query(
