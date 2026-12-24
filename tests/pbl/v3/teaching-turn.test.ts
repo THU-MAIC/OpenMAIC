@@ -939,9 +939,127 @@ describe('what the host records when a teaching turn ends', () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  describe('whole-file replacements', () => {
+  describe('local edits and whole-file replacements', () => {
     const path = 'src/greeting.py';
     const source = '# heading\n'.repeat(12) + WRITTEN_CODE;
+
+    it('edits only the observed occurrence and keeps subsequent edits scoped to it', async () => {
+      const header = '# heading\r\n';
+      saved[path] = header.repeat(2) + WRITTEN_CODE;
+      const config = await turn(CODE, 'learner', true);
+      const read = (line: number) =>
+        callTool(config, 'read_file', { path, startLine: line, endLine: line });
+      const first = await read(1);
+      const second = await read(2);
+      expect(second.editHash).not.toBe(first.editHash);
+      const added = '# 任务🙂 $&\r\n';
+      const edit = (expectedHash: unknown, oldText: string, newText: string) =>
+        callTool(config, 'write_file', { path, expectedHash, edit: { oldText, newText } });
+      await expect(edit(first.editHash, header, '')).rejects.toThrow('read_file');
+      await expect(edit(second.editHash, 'greet', 'lost')).rejects.toThrow('exactly once');
+      const result = await edit(second.editHash, header, added + header);
+      expect(result).toMatchObject({ partial: true, changed: true, editHash: expect.any(String) });
+      expect(result).not.toHaveProperty('hash');
+      expect(disk[path]).toBe(header + added + header + WRITTEN_CODE);
+      await expect(edit(second.editHash, header, '')).rejects.toThrow('read_file');
+      await expect(
+        callTool(config, 'write_file', { path, expectedHash: result.editHash, text: 'truncated' }),
+      ).rejects.toThrow('read_file');
+      await expect(edit(result.editHash, 'def greet', '')).rejects.toThrow('exactly once');
+      await edit(result.editHash, added, '');
+      expect(disk[path]).toBe(saved[path]);
+      expect(recordedEdits()).toEqual([path, path]);
+    });
+
+    it('refuses ambiguous, missing, mixed and oversized edits before touching the sandbox', async () => {
+      saved[path] = 'aaa\n' + source;
+      const config = await turn(CODE, 'learner', true);
+      const { hash: expectedHash } = await callTool(config, 'read_file', { path });
+      const save = (params: Record<string, unknown>) =>
+        callTool(config, 'write_file', { path, expectedHash, ...params });
+      for (const oldText of ['', 'aa', '# heading', 'missing'])
+        await expect(save({ edit: { oldText, newText: 'x' } })).rejects.toThrow('exactly once');
+      const edit = { oldText: 'aaa', newText: 'bbb' };
+      await expect(save({ text: 'bbb', edit })).rejects.toThrow('either edit');
+      await expect(save({})).rejects.toThrow('either edit');
+      for (const invalid of ['\0', '\ud800']) {
+        await expect(save({ text: invalid })).rejects.toThrow('valid text');
+        await expect(save({ edit: { ...edit, newText: invalid } })).rejects.toThrow('valid text');
+      }
+      await expect(save({ edit: { ...edit, newText: 'x'.repeat(64000) } })).rejects.toThrow(
+        '64000',
+      );
+      expect(mocks.sandbox.compareAndWriteText).not.toHaveBeenCalled();
+      expect(recordedEdits()).toEqual([]);
+      expect(await save({ edit: { ...edit, newText: 'aaa' } })).toMatchObject({ changed: false });
+      expect(committed).toEqual([]);
+      const result = await save({ edit });
+      expect(result.hash).toBe(digest('bbb\n' + source));
+      expect(recordedEdits()).toEqual([path]);
+    });
+
+    it('checks the whole file for concurrent changes outside the excerpt', async () => {
+      saved[path] = source;
+      const config = await turn(CODE, 'learner', true);
+      const { editHash } = await callTool(config, 'read_file', { path, endLine: 1 });
+      disk[path] += '# learner\n';
+      await expect(
+        callTool(config, 'write_file', {
+          path,
+          expectedHash: editHash,
+          edit: { oldText: 'heading', newText: 'header' },
+        }),
+      ).rejects.toThrow('Hash mismatch');
+      expect(disk[path]).toBe(source + '# learner\n');
+      expect(committed).toEqual([]);
+    });
+
+    it('checks approved plan chapters on the assembled plan and keeps the current section editable', async () => {
+      const path = 'PLAN.md';
+      saved[path] = PLANS[1]!;
+      const config = await turn(PLAN, 'learner', true, 1);
+      const { hash: expectedHash } = await callTool(config, 'read_file', { path });
+      const replace = (oldText: string, newText: string) =>
+        callTool(config, 'write_file', { path, expectedHash, edit: { oldText, newText } });
+      await expect(replace('## Greeting', '## Changed')).rejects.toThrow('approved earlier plan');
+      expect(disk[path]).toBe(PLANS[1]);
+      expect(await replace('Trim the name', 'Trim surrounding spaces')).toMatchObject({
+        written: true,
+        changed: true,
+        sectionLinks: expect.any(Array),
+      });
+      expect(disk[path]).toBe(PLANS[1]!.replace('Trim the name', 'Trim surrounding spaces'));
+    });
+
+    it('rejects coerced text and unknown parameters at the model boundary', async () => {
+      const config = await turn(CODE, 'learner', true);
+      const toolCall: ToolCall = {
+        type: 'toolCall',
+        id: 'edit',
+        name: 'write_file',
+        arguments: {
+          path,
+          expectedHash: digest(source),
+          edit: { oldText: 'heading', newText: null },
+        },
+      };
+      const tool = config.tools.find((t) => t.name === 'write_file')!;
+      const args = validateToolArguments(tool, toolCall);
+      expect(
+        await config.beforeToolCall({
+          assistantMessage: assistant([toolCall], 'toolUse'),
+          toolCall,
+          context: { systemPrompt: '', messages: [] },
+          args,
+        }),
+      ).toMatchObject({ block: true });
+      expect(() =>
+        validateToolArguments(tool, {
+          ...toolCall,
+          arguments: { path, expectedHash: digest(source), text: 'part', oldText: 'heading' },
+        }),
+      ).toThrow();
+    });
 
     it('rejects a prefix even with the current hash, then accepts a full read and edit', async () => {
       saved[path] = source;
@@ -1030,6 +1148,14 @@ describe('what the host records when a teaching turn ends', () => {
       const page = await callTool(config, 'read_file', { path });
       expect(page).toMatchObject({ partial: true, nextOffset: expect.any(Number) });
       expect(page).not.toHaveProperty('hash');
+      expect(page).not.toHaveProperty('editHash');
+      await expect(
+        callTool(config, 'write_file', {
+          path,
+          expectedHash: digest(saved[path]!),
+          edit: { oldText: 'heading', newText: 'a' },
+        }),
+      ).rejects.toThrow('read_file');
     });
 
     it('invalidates the previous full read on a suffix read, even on the last page', async () => {

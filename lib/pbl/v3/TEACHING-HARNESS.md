@@ -142,9 +142,9 @@ an accepted version or a step transition.
 | `set_response_language` | Always. | Remembers the learner's conversation language for all roles. Needs a real learner message as the latest input. |
 | `read_opening_discussion` | The four-stage recap mentor. | Looks up attributed opening remarks from this milestone on demand. The [teaching context](TEACHING-CONTEXT.md) describes the scope and read budget. |
 | `inspect_application` | The project declares an application and the study has an environment. | Read-only observation of the application's process, HTTP health and source changes. |
-| `read_file` | An environment exists and the role is `planner` or `coder`, or the stage `reads` `plan` or `code`. | Only a complete result includes a hash. Excerpts carry `partial: true`. The planner can read only `PLAN.md`. |
+| `read_file` | An environment exists and the role is `planner` or `coder`, or the stage `reads` `plan` or `code`. | A complete result includes `hash`. Excerpts carry `partial: true` and, when editable, `editHash`. The planner can read only `PLAN.md`. |
 | `list_files` | As `read_file`, except for the planner. | Lists the project's source paths. |
-| `write_file` | An environment exists and the role is `planner` or `coder`. | Replaces a complete file using the latest hash observed for that path in this run. The planner writes `PLAN.md`. The coder writes source against the approved plan. Earlier standalone repair steps can additionally grant plan-edit permission. |
+| `write_file` | An environment exists and the role is `planner` or `coder`. | Applies one exact edit or replaces a complete file. The planner writes `PLAN.md`. The coder writes source against the approved plan. Earlier standalone repair steps can additionally grant plan-edit permission. |
 | `manage_file` | The role is `coder` and the project declares `sourceRoots`. | Creates, renames or deletes a source file. Never `PLAN.md`. |
 | `run_build`, `collect_build` | The role is `coder` and the project has a build command. | Starts the trusted build and collects its result. |
 | `wb_open`, `wb_close` | The whiteboard is enabled. | Brings the whiteboard into view or puts it away. |
@@ -160,10 +160,18 @@ file, build and application tools also need the study to have an environment.
 result is pending. Every tool call rechecks that the study is still on the step the run
 was started for and that the run still holds its lease.
 
-An excerpt invalidates any previously observed hash for that path. Before replacing
-the file, request it by path alone and wait for the complete result in a separate
-model response. A complete plan preload or a successful replacement also supplies
-a valid base. The sandbox still checks the current file under its write lock.
+Wait for the read result before writing in a separate model response. Use the latest
+observation of that path in this run, including an initial complete plan or a write receipt.
+An excerpt supersedes a previous full read. Choose exactly one form of `write_file`.
+
+- Prefer `edit: {oldText, newText}` for a local change. Set `expectedHash` to the returned
+  `editHash` for an excerpt or `hash` for a complete file. Nonempty `oldText` must occur
+  exactly once within the visible text. A partial edit stays scoped to the updated excerpt.
+- Supply `text` for a whole-file replacement. This requires a full `hash` as `expectedHash`.
+  Read by path alone if needed. Protected excerpts are read-only.
+
+Both forms use the same checks on the assembled file. The sandbox compares the entire
+file under its write lock, including content outside the excerpt.
 
 One learner reply can span several model requests. The tutor introduces an idea, draws its
 related elements together, and explains the picture before introducing the next idea.

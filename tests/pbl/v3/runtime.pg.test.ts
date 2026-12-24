@@ -438,6 +438,7 @@ import {
   projectFor,
 } from '@/lib/server/pbl-v3/runtime';
 import { teachingRunnerConfig } from '@/lib/server/pbl-v3/runner-tools';
+import { writeBase } from '@/lib/server/pbl-v3/file-edit';
 import { baseSkill, stepSkill } from '@/lib/server/pbl-v3/base-skills';
 import { touchEnvironment } from '@/lib/server/pbl-v3/environment';
 import { recordLearningEvidence } from '@/lib/server/pbl-v3/evidence';
@@ -4077,7 +4078,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
             text: GREETING_CODE,
             expectedHash: digest('a version nobody saved'),
           }),
-        ).rejects.toThrow('changed');
+        ).rejects.toThrow('read_file');
         const written = value(
           await invoke(config, 'write_file', {
             path: 'greeting.py',
@@ -5225,6 +5226,36 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(await recordedEdits(study.id, 3)).toEqual([
         { actor: 'coder', path, text: GREETING_CODE },
       ]);
+    });
+    it('records the entire saved source for an edit made from an excerpt', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 3);
+      const path = 'greeting.py';
+      const text = project.files[path]!;
+      const oldText = text.slice(0, text.indexOf('\n') + 1);
+      const newText = '# Greeting\n' + oldText;
+      const { editHash } = writeBase(
+        path,
+        { text, hash: digest(text), range: { start: 0, end: oldText.length } },
+        [],
+      );
+      const opened = await enterStep(study.id, [
+        toolResponse([{ name: 'read_file', input: { path, endLine: 1 } }]),
+        toolResponse([
+          {
+            name: 'write_file',
+            input: { path, expectedHash: editHash, edit: { oldText, newText } },
+          },
+        ]),
+        textResponse('I added a heading.'),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(opened.unused).toBe(0);
+      expect(await recordedEdits(study.id, 3)).toEqual([
+        { actor: 'coder', path, text: '# Greeting\n' + text },
+      ]);
+      expect((await learningView(principal, study.id)).actions).toContain('next');
     });
     it('keeps asking for the code after a write that was undone, until the files hold it', async () => {
       const study = await freshStudy();
