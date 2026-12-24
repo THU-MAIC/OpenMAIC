@@ -227,6 +227,15 @@ describe('Token Plan → a plan connected by signing in', () => {
     expect(text()).toContain(expected);
   });
 
+  it('links to the subscription page once', async () => {
+    quota = { status: 'no-subscription' };
+    await mount(await connected());
+    const links = [...document.body.querySelectorAll('a')].filter((link) =>
+      link.textContent?.includes(`${tp}.subscriptionLink`),
+    );
+    expect(links).toHaveLength(1);
+  });
+
   it.each([
     ['the service refuses', { status: 'expired' } as const, []],
     ['no longer opens', { status: 'unavailable' } as const, ['olive']],

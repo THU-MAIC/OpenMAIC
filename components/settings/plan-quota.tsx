@@ -275,10 +275,10 @@ export function PlanQuotaCard({
           {accountLink(t(`${tp}.checkBalance`))}
         </div>
       ) : quota.status === 'no-subscription' ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/40 p-3">
-          <p className="text-xs leading-5">{t(`${tp}.noSubscription`, { name })}</p>
-          {accountLink(t(`${tp}.subscriptionLink`, { name }))}
-        </div>
+        // The plan's header links to the subscription page.
+        <p className="rounded-lg border border-border/70 bg-muted/40 p-3 text-xs leading-5">
+          {t(`${tp}.noSubscription`, { name })}
+        </p>
       ) : quota.status === 'expired' ? null : quota.status === 'credits' ? (
         <dl className="grid gap-3 sm:grid-cols-2">
           <CreditCard
