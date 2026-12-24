@@ -1420,6 +1420,12 @@
       "builtin": "Built-in reader",
       "chatgpt-plan": "ChatGPT plan"
     },
+    "planAccount": {
+      "connected": "{{name}} is connected",
+      "notConnected": "{{name}} is not connected",
+      "cancelled": "The connection was cancelled.",
+      "failed": "The connection could not be completed. Try again in OpenMAIC."
+    },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC has reached its limit on your ChatGPT plan. Check your usage in ChatGPT settings. https://chatgpt.com/settings/usage",
       "connectInSettings": "Connect your ChatGPT account in Settings → Token Plan, then try again.",

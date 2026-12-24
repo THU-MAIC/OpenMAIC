@@ -1420,6 +1420,12 @@
       "builtin": "내장 리더",
       "chatgpt-plan": "ChatGPT 요금제"
     },
+    "planAccount": {
+      "connected": "{{name}}에 연결되었습니다",
+      "notConnected": "{{name}}에 연결하지 못했습니다",
+      "cancelled": "연결이 취소되었습니다.",
+      "failed": "연결을 완료하지 못했습니다. OpenMAIC에서 다시 시도하세요."
+    },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC에 할당된 ChatGPT 요금제 사용 한도에 도달했습니다. ChatGPT 설정에서 사용량을 확인하세요. https://chatgpt.com/settings/usage",
       "connectInSettings": "설정 → Token Plan에서 ChatGPT 계정을 연결한 후 다시 시도하세요.",

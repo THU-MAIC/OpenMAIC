@@ -31,6 +31,7 @@ import {
   type ModelSettingsChange,
 } from '@/lib/server/model-config/settings';
 import { fetchPlanStatus, reportsPlanCapabilities } from '@/lib/server/plan-status';
+import { revokeReplacedCredentials } from '@/lib/server/plan-accounts/save';
 import type { SlotCapability } from '@/lib/config/model-slots';
 
 export const runtime = 'nodejs';
@@ -135,6 +136,7 @@ export async function PUT(req: NextRequest) {
       await saveWorkspaceModelConfig(queryable, ownerId, next, revision, {
         clearKeys: keysClearedBy(change),
       });
+      revokeReplacedCredentials(current, next);
       const stored = await readWorkspaceModelConfig(queryable, ownerId);
       return NextResponse.json(modelSettingsView(stored, owner), { headers });
     } catch (error) {

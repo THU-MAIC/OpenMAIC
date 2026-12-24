@@ -1420,6 +1420,12 @@
       "builtin": "組み込みリーダー",
       "chatgpt-plan": "ChatGPT プラン"
     },
+    "planAccount": {
+      "connected": "{{name}} に接続しました",
+      "notConnected": "{{name}} に接続できませんでした",
+      "cancelled": "接続はキャンセルされました。",
+      "failed": "接続を完了できませんでした。OpenMAIC でもう一度お試しください。"
+    },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC の利用量が ChatGPT プランの上限に達しました。ChatGPT の設定で使用状況を確認してください。 https://chatgpt.com/settings/usage",
       "connectInSettings": "「設定 → Token Plan」で ChatGPT アカウントを接続してから、もう一度お試しください。",

@@ -60,6 +60,21 @@ export interface TokenPlanModalityTarget {
   stageRoutes?: Record<string, string>;
 }
 
+/**
+ * How a plan is connected by signing in to an account rather than with a typed
+ * key. The provider serves the standard paths under `origin`
+ * (`/oauth/authorize`, `/oauth/token`, `/oauth/device_authorization`,
+ * `/oauth/revoke`), knows this app as a public client that may return to
+ * `http://127.0.0.1:<any port>/oauth/<plan id>/callback`, and issues an access
+ * token that serves as the plan's key.
+ */
+export interface TokenPlanAccount {
+  origin: string;
+  clientId: string;
+  /** Space-separated, as requested. */
+  scope: string;
+}
+
 export interface TokenPlanPreset {
   /** Stable id (React key, derives custom LLM provider id). */
   id: string;
@@ -75,6 +90,8 @@ export interface TokenPlanPreset {
    * link.
    */
   subscribeUrls?: { domestic: string; international: string };
+  /** Set for a plan connected by signing in; it then takes no typed key. */
+  account?: TokenPlanAccount;
   /** Example key prefix shown in the settings input placeholder. */
   apiKeyPlaceholder?: string;
   /** Icon path under /public (optional). */
