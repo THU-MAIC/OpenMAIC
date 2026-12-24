@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ComponentProps } from 'react';
 import type { ComposerMaterials } from '@/components/workbench/compose-extras';
+import { refusedUpload, storedMaterial } from './_material-upload';
+
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }));
 
 const LOCALE_STORAGE_KEY = 'locale';
 
@@ -40,23 +44,14 @@ const STATUS_TOAST = {
   },
 } as const;
 
-function tooLargeResponse(): Response {
-  return new Response(
-    JSON.stringify({
-      success: false,
-      errorCode: 'INVALID_REQUEST',
-      error: 'upload exceeds 100000000 bytes',
-      maxBytes: 100_000_000,
-    }),
-    {
-      status: 413,
-      headers: {
-        'content-type': 'application/json',
-        'x-request-id': 'upload-trace-123',
-      },
-    },
-  );
-}
+/** The page's reads: the runtime is there, documents may have `maxDocumentBytes`. */
+const pageReads = (maxDocumentBytes?: number) =>
+  vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/api/agent/runtime')) return Response.json({ enabled: true });
+    if (url.includes('/capabilities')) return Response.json({ materials: { maxDocumentBytes } });
+    throw new Error(`unexpected fetch ${url}`);
+  });
 
 function pdfFile(): File {
   return new File(['stub'], 'notes.pdf', { type: 'application/pdf' });
@@ -89,9 +84,6 @@ async function mountComposer(locale: string, fetchImpl: typeof fetch) {
   vi.stubGlobal('fetch', fetchImpl);
   vi.stubGlobal('localStorage', localStorageStub);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  // Uploads report progress through XMLHttpRequest when the page has it; here
-  // they go through the fetch mock instead.
-  vi.stubGlobal('XMLHttpRequest', undefined);
   localStorageStub.setItem(LOCALE_STORAGE_KEY, locale);
 
   const modules = await loadModules();
@@ -165,6 +157,7 @@ describe('composer material upload failures, said on the card (no toast)', () =>
     localStorageStub.clear();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    upload.mockReset();
   });
 
   it.each([
@@ -177,20 +170,8 @@ describe('composer material upload failures, said on the card (no toast)', () =>
   ] as const)(
     'says localized %s in %s on the card without server details, toast or retry',
     async (status, locale) => {
-      let materialPosts = 0;
-      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.includes('/api/agent/runtime')) return Response.json({ enabled: true });
-        if (url.includes('/api/materials')) {
-          materialPosts += 1;
-          return Response.json(
-            { error: 'raw server failure' },
-            { status, headers: { 'x-request-id': 'upload-trace-123' } },
-          );
-        }
-        throw new Error(`unexpected fetch ${url}`);
-      });
-      const mounted = await mountComposer(locale, fetchMock);
+      upload.mockImplementation(() => refusedUpload(status, 'raw server failure'));
+      const mounted = await mountComposer(locale, pageReads());
       dispose = mounted.dispose;
 
       await mounted.act(async () => {
@@ -207,27 +188,16 @@ describe('composer material upload failures, said on the card (no toast)', () =>
         retryable: false,
       });
       expect(JSON.stringify(entry)).not.toContain('raw server failure');
-      expect(JSON.stringify(entry)).not.toContain('upload-trace-123');
       expect(mounted.errorSpy).not.toHaveBeenCalled();
       expect(mounted.sink.current?.sendBlock).toEqual({ kind: 'failed', count: 1 });
-      expect(materialPosts).toBe(1);
+      expect(upload).toHaveBeenCalledTimes(1);
     },
   );
 
   it.each(['de-DE', 'zh-CN', 'en-US'] as const)(
-    'says the localized effective limit on the card after a 413 upload (%s)',
+    'says the localized effective limit on the card of a file over it (%s)',
     async (locale) => {
-      let materialPosts = 0;
-      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.includes('/api/agent/runtime')) return Response.json({ enabled: true });
-        if (url.includes('/api/materials')) {
-          materialPosts += 1;
-          return tooLargeResponse();
-        }
-        throw new Error(`unexpected fetch ${url}`);
-      });
-      const mounted = await mountComposer(locale, fetchMock);
+      const mounted = await mountComposer(locale, pageReads(100_000_000));
       dispose = mounted.dispose;
 
       await mounted.act(async () => {
@@ -236,7 +206,9 @@ describe('composer material upload failures, said on the card (no toast)', () =>
         });
       });
 
-      await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
+      const file = pdfFile();
+      Object.defineProperty(file, 'size', { value: 100_000_001 });
+      await mounted.act(async () => mounted.sink.current?.addFiles([file]));
       await until(mounted.act, () => expect(inState(mounted.sink, 'failed')).toHaveLength(1));
 
       expect(mounted.errorSpy).not.toHaveBeenCalled();
@@ -245,28 +217,13 @@ describe('composer material upload failures, said on the card (no toast)', () =>
       ]);
       expect(mounted.sink.current?.materials).toEqual([]);
       expect(inState(mounted.sink, 'uploading')).toEqual([]);
-      expect(materialPosts).toBe(1);
+      expect(upload).not.toHaveBeenCalled();
     },
   );
 
-  it.each([
-    ['json', () => Response.json({ error: 'upload too large' }, { status: 413 })],
-    [
-      'html',
-      () =>
-        new Response('<html>Request Entity Too Large</html>', {
-          status: 413,
-          headers: { 'content-type': 'text/html' },
-        }),
-    ],
-  ] as const)('says the generic localized reason for a 413 %s body', async (_kind, respond) => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('/api/agent/runtime')) return Response.json({ enabled: true });
-      if (url.includes('/api/materials')) return respond();
-      throw new Error(`unexpected fetch ${url}`);
-    });
-    const mounted = await mountComposer('zh-CN', fetchMock);
+  it('says the generic localized reason for a 413 of the server', async () => {
+    upload.mockImplementation(() => refusedUpload(413, 'upload too large'));
+    const mounted = await mountComposer('zh-CN', pageReads());
     dispose = mounted.dispose;
 
     await mounted.act(async () => {
@@ -283,12 +240,9 @@ describe('composer material upload failures, said on the card (no toast)', () =>
     const shown = String(entry?.status === 'failed' ? entry.reason : '');
     expect(shown).toBe(GENERIC_TOAST);
     expect(shown).not.toContain('upload too large');
-    expect(shown).not.toContain('Request Entity');
-    expect(shown).not.toContain('requestId');
   });
 
   it('does not upload before the runtime probe enables materials', async () => {
-    let materialPosts = 0;
     let resolveRuntime: (response: Response) => void = () => undefined;
     const runtime = new Promise<Response>((resolve) => {
       resolveRuntime = resolve;
@@ -296,10 +250,6 @@ describe('composer material upload failures, said on the card (no toast)', () =>
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/agent/runtime')) return runtime;
-      if (url.includes('/api/materials')) {
-        materialPosts += 1;
-        return tooLargeResponse();
-      }
       throw new Error(`unexpected fetch ${url}`);
     });
     const mounted = await mountComposer('en-US', fetchMock);
@@ -310,7 +260,7 @@ describe('composer material upload failures, said on the card (no toast)', () =>
     });
 
     expect(mounted.sink.current?.enabled).toBe(false);
-    expect(materialPosts).toBe(0);
+    expect(upload).not.toHaveBeenCalled();
     expect(mounted.errorSpy).not.toHaveBeenCalled();
     resolveRuntime(Response.json({ enabled: false }));
     await runtime;
@@ -326,34 +276,18 @@ describe('composer material progress and recovery', () => {
     localStorageStub.clear();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    upload.mockReset();
   });
 
-  const staged = {
-    materialId: 'mat_00000000000000000000000001',
-    originalName: 'notes.pdf',
-    bytes: 4,
-    mime: 'application/pdf',
-    extraction: { status: 'pending' },
-  };
+  const id = 'mat_00000000000000000000000001';
+  const staged = storedMaterial(id, 'notes.pdf', { processing: 'pending' });
 
   it('keeps a failed upload with its reason and sends it again on retry', async () => {
     // A server failure (not a refusal): sending it again can help.
-    let posts = 0;
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('/api/agent/runtime')) return Response.json({ enabled: true });
-      if (url.includes('/api/materials/mat_')) {
-        return Response.json({ material: { ...staged, extraction: { status: 'done' } } });
-      }
-      if (url.includes('/api/materials')) {
-        posts += 1;
-        return posts === 1
-          ? Response.json({ error: 'raw' }, { status: 500 })
-          : Response.json(staged, { status: 201 });
-      }
-      throw new Error(`unexpected fetch ${url}`);
-    });
-    const mounted = await mountComposer('zh-CN', fetchMock);
+    upload
+      .mockImplementationOnce(() => refusedUpload(500, 'raw'))
+      .mockResolvedValue(storedMaterial(id, 'notes.pdf'));
+    const mounted = await mountComposer('zh-CN', pageReads());
     dispose = mounted.dispose;
     await until(mounted.act, () => expect(mounted.sink.current?.enabled).toBe(true));
     await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
@@ -364,58 +298,42 @@ describe('composer material progress and recovery', () => {
 
     await mounted.act(async () => mounted.sink.current?.retryFailed(failed.id));
     await until(mounted.act, () => expect(mounted.sink.current?.materials).toHaveLength(1));
-    expect(posts).toBe(2);
+    expect(upload).toHaveBeenCalledTimes(2);
     expect(inState(mounted.sink, 'failed')).toEqual([]);
     // The same card, in the same place.
     expect(mounted.sink.current?.attachments.map((entry) => entry.id)).toEqual([failed.id]);
   });
 
   it('lets an upload be removed while it runs: its answer never brings the card back', async () => {
-    let release: (response: Response) => void = () => undefined;
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('/api/agent/runtime')) return Response.json({ enabled: true });
-      if (url.includes('/api/materials/mat_')) {
-        return Response.json({ material: { ...staged, extraction: { status: 'done' } } });
-      }
-      if (url.includes('/api/materials/policy')) return Response.json({});
-      if (url.includes('/api/materials')) {
-        return new Promise<Response>((resolve) => {
+    let release: (stored: typeof staged) => void = () => undefined;
+    upload.mockImplementation(
+      () =>
+        new Promise((resolve) => {
           release = resolve;
-        });
-      }
-      throw new Error(`unexpected fetch ${url}`);
-    });
-    const mounted = await mountComposer('en-US', fetchMock);
+        }),
+    );
+    const mounted = await mountComposer('en-US', pageReads());
     dispose = mounted.dispose;
     await until(mounted.act, () => expect(mounted.sink.current?.enabled).toBe(true));
     await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
     await until(mounted.act, () => expect(inState(mounted.sink, 'uploading')).toHaveLength(1));
     expect(mounted.sink.current?.sendBlock).toEqual({ kind: 'uploading', count: 1 });
-    const id = inState(mounted.sink, 'uploading')[0]!.id;
+    const entry = inState(mounted.sink, 'uploading')[0]!.id;
 
-    await mounted.act(async () => mounted.sink.current?.removeAttachment(id));
+    await mounted.act(async () => mounted.sink.current?.removeAttachment(entry));
     expect(mounted.sink.current?.attachments).toEqual([]);
     expect(mounted.sink.current?.sendBlock).toBeNull();
 
-    await vi.waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(([u]) => String(u).endsWith('/api/materials?scope=library')),
-      ).toBe(true),
-    );
-    await mounted.act(async () => release(Response.json(staged, { status: 201 })));
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled());
+    await mounted.act(async () => release(staged));
     await mounted.act(async () => {});
     expect(mounted.sink.current?.attachments).toEqual([]);
     expect(mounted.sink.current?.materials).toEqual([]);
   });
 
   it('refuses a batch over the cap whole and says how many more fit, without a toast', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('/api/agent/runtime')) return Response.json({ enabled: true });
-      return new Promise<Response>(() => undefined);
-    });
-    const mounted = await mountComposer('en-US', fetchMock);
+    upload.mockReturnValue(new Promise(() => undefined));
+    const mounted = await mountComposer('en-US', pageReads());
     dispose = mounted.dispose;
     await until(mounted.act, () => expect(mounted.sink.current?.enabled).toBe(true));
     await mounted.act(async () =>
@@ -439,26 +357,26 @@ describe('composer material progress and recovery', () => {
   });
 
   it('follows a staged upload while it is parsed, and parses a failed one again', async () => {
+    upload.mockResolvedValue(staged);
     let reads = 0;
     let reparses = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/api/agent/runtime')) return Response.json({ enabled: true });
-      if (url.endsWith('/extraction') && init?.method === 'POST') {
+      if (url.endsWith(`/materials/${id}/process`) && init?.method === 'POST') {
         reparses += 1;
-        return Response.json({ ok: true });
+        return Response.json({ accepted: true, resource: { type: 'material', id } });
       }
-      if (url.includes('/api/materials/mat_')) {
+      if (url.endsWith(`/materials/${id}/snapshot`)) {
         reads += 1;
-        const extraction =
+        const state =
           reads === 1
-            ? { status: 'running' }
+            ? { processing: 'running' }
             : reads === 2
-              ? { status: 'failed', reasonCode: 'no_text_extracted', error: 'raw' }
-              : { status: 'done' };
-        return Response.json({ material: { ...staged, extraction } });
+              ? { processing: 'failed', failure: { reasonCode: 'no_text_extracted' } }
+              : { processing: 'done' };
+        return Response.json({ ...staged, ...state });
       }
-      if (url.includes('/api/materials')) return Response.json(staged, { status: 201 });
       throw new Error(`unexpected fetch ${url}`);
     });
     const mounted = await mountComposer('en-US', fetchMock);
@@ -466,7 +384,6 @@ describe('composer material progress and recovery', () => {
     await until(mounted.act, () => expect(mounted.sink.current?.enabled).toBe(true));
     await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
     await until(mounted.act, () => expect(mounted.sink.current?.materials).toHaveLength(1));
-    const id = staged.materialId;
     await until(mounted.act, () =>
       expect(mounted.sink.current?.extraction[id]).toEqual({
         status: 'failed',

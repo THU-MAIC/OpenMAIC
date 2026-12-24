@@ -16,6 +16,8 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
 }));
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: toastError, warning: vi.fn() } }));
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }));
 vi.mock('@/lib/workbench/agent-skills', () => ({
   useAgentSkills: () => ({ skills: [], loading: false, error: null, reload: async () => {} }),
   invalidateAgentSkills: async () => {},
@@ -37,22 +39,17 @@ import {
   WorkbenchDraftConversationProvider,
 } from '@/lib/workbench/panel-context';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import { refusedUpload, storedMaterial } from './_material-upload';
 import { sessionReceipt } from '../helpers/session-command-answers';
 
 Element.prototype.scrollIntoView ??= function scrollIntoView() {};
 
 type Mode = 'launch' | 'follow';
 
-/** How the next material upload answers. */
-let uploadAnswer: () => Promise<Response>;
+const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
+
 let sends: string[] = [];
 let dispose: (() => Promise<void>) | undefined;
-
-const staged = (id: string, name: string, mime: string) =>
-  Response.json(
-    { materialId: id, originalName: name, bytes: 3, mime, extraction: { status: 'done' } },
-    { status: 201 },
-  );
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -64,19 +61,19 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  // Uploads report progress through XMLHttpRequest when the page has it.
-  vi.stubGlobal('XMLHttpRequest', undefined);
   URL.createObjectURL = vi.fn(() => 'blob:local-preview');
   URL.revokeObjectURL = vi.fn();
   sends = [];
   toastError.mockClear();
-  uploadAnswer = async () => Response.json({ error: 'down' }, { status: 500 });
+  upload.mockReset().mockImplementation(() => refusedUpload(500));
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
-      if (url === '/api/materials?scope=library' && init?.method === 'POST') return uploadAnswer();
+      if (url.endsWith('/capabilities')) {
+        return Response.json({ materials: { maxDocumentBytes: MAX_DOCUMENT_BYTES } });
+      }
       if (url === '/api/v1/sessions' || url.endsWith('/send')) {
         sends.push(url);
         return sessionReceipt('ses-new');
@@ -180,7 +177,9 @@ async function paste(container: HTMLElement, files: File[]) {
 
 describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
   it('takes a pasted file of any type and keeps the draft as it was', async () => {
-    uploadAnswer = async () => staged('mat_deck', 'review.pptx', 'application/vnd.ms-powerpoint');
+    upload.mockResolvedValue(
+      storedMaterial('mat_deck', 'review.pptx', { mimeType: 'application/vnd.ms-powerpoint' }),
+    );
     const container = await mount(mode);
     await act(async () => setComposerText(input(container), 'use this deck'));
     await paste(container, [new File(['x'], 'review.pptx', { type: '' })]);
@@ -297,7 +296,7 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     await until(() =>
       expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe('failed'),
     );
-    uploadAnswer = async () => staged('mat_retry', 'retry.pdf', 'application/pdf');
+    upload.mockResolvedValue(storedMaterial('mat_retry', 'retry.pdf'));
     const reason = await openFailure(container);
     await act(async () =>
       reason.querySelector<HTMLElement>('[data-testid="workbench-attachment-retry"]')!.click(),
@@ -316,8 +315,8 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
   });
 
   it('says a refusal too long for one line in brief, keeping the full reason for screen readers', async () => {
-    uploadAnswer = async () =>
-      Response.json({ error: 'too big', maxBytes: 50 * 1024 * 1024 }, { status: 413 });
+    const huge = new File(['pdf'], 'huge.pdf', { type: 'application/pdf' });
+    Object.defineProperty(huge, 'size', { value: MAX_DOCUMENT_BYTES + 1 });
     // jsdom has no layout: the full sentence overflows its line, the brief form fits.
     const line = (el: HTMLElement) => el.classList.contains('cab-pop-msg');
     Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
@@ -335,7 +334,7 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     });
     try {
       const container = await mount(mode);
-      await paste(container, [new File(['pdf'], 'huge.pdf', { type: 'application/pdf' })]);
+      await paste(container, [huge]);
       await until(() =>
         expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe(
           'failed',
@@ -367,8 +366,8 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
   });
 
   it('goes compact before it would wrap when even the brief wording is too wide', async () => {
-    uploadAnswer = async () =>
-      Response.json({ error: 'too big', maxBytes: 50 * 1024 * 1024 }, { status: 413 });
+    const huge = new File(['pdf'], 'huge.pdf', { type: 'application/pdf' });
+    Object.defineProperty(huge, 'size', { value: MAX_DOCUMENT_BYTES + 1 });
     // Full and brief both overflow; the compact level fits.
     const line = (el: HTMLElement) => el.classList.contains('cab-pop-msg');
     Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
@@ -386,7 +385,7 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     });
     try {
       const container = await mount(mode);
-      await paste(container, [new File(['pdf'], 'huge.pdf', { type: 'application/pdf' })]);
+      await paste(container, [huge]);
       await until(() =>
         expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe(
           'failed',
@@ -409,17 +408,7 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
   });
 
   it('keeps parse failure on the card and allows sending', async () => {
-    uploadAnswer = async () =>
-      Response.json(
-        {
-          materialId: 'mat_parse',
-          originalName: 'parse.pdf',
-          bytes: 3,
-          mime: 'application/pdf',
-          extraction: { status: 'failed' },
-        },
-        { status: 201 },
-      );
+    upload.mockResolvedValue(storedMaterial('mat_parse', 'parse.pdf', { processing: 'failed' }));
     const container = await mount(mode);
     await act(async () => setComposerText(input(container), 'explain this'));
     await paste(container, [new File(['pdf'], 'parse.pdf', { type: 'application/pdf' })]);
@@ -440,11 +429,13 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
   });
 
   it('holds the send while an upload runs, and a removed upload never comes back', async () => {
-    let release: ((response: Response) => void) | undefined;
-    uploadAnswer = () =>
-      new Promise<Response>((resolve) => {
-        release = resolve;
-      });
+    let release: ((stored: ReturnType<typeof storedMaterial>) => void) | undefined;
+    upload.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
     const container = await mount(mode);
     await act(async () => setComposerText(input(container), 'wait for it'));
     await paste(container, [new File(['pdf'], 'notes.pdf', { type: 'application/pdf' })]);
@@ -459,14 +450,14 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     expect(sends).toEqual([]);
 
     await act(async () => query(container, 'workbench-attachment-remove')!.click());
-    await act(async () => release!(staged('mat_late', 'notes.pdf', 'application/pdf')));
+    await act(async () => release!(storedMaterial('mat_late', 'notes.pdf')));
     await act(async () => {});
     expect(query(container, 'workbench-attachment')).toBeNull();
     expect(sendButton(container, mode).getAttribute('aria-disabled')).toBeNull();
   });
 
   it("frees a pasted image's local preview when the card is removed", async () => {
-    uploadAnswer = () => new Promise<Response>(() => undefined);
+    upload.mockReturnValue(new Promise(() => undefined));
     const container = await mount(mode);
     await paste(container, [new File(['png'], '', { type: 'image/png' })]);
     await until(() => expect(query(container, 'workbench-attachment-preview')).not.toBeNull());

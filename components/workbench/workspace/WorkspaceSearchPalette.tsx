@@ -59,7 +59,7 @@ import { matchesQuery } from '@/lib/workbench/workspace-tree';
 import { workbenchSessionTitle } from '@/lib/workbench/session-title';
 import type { ProHomeSessionItem } from '@/lib/workbench/pro-home-data';
 import {
-  fetchMaterialLibraryPage,
+  searchMaterialLibrary,
   type LibraryMaterial,
 } from '@/lib/workbench/material-library-client';
 
@@ -96,7 +96,10 @@ interface PaletteAction {
 
 /** The knowledge base's answer for one query. */
 type MaterialAnswer =
-  | { readonly query: string; readonly materials: readonly LibraryMaterial[] }
+  | {
+      readonly query: string;
+      readonly materials: Awaited<ReturnType<typeof searchMaterialLibrary>>;
+    }
   | { readonly query: string; readonly failed: true };
 
 export function WorkspaceSearchPalette({
@@ -147,13 +150,8 @@ export function WorkspaceSearchPalette({
     if (!open || !trimmed) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetchMaterialLibraryPage({
-        scope: { kind: 'all' },
-        query: trimmed,
-        withLimits: false,
-        signal: controller.signal,
-      }).then(
-        (page) => setAnswer({ query: trimmed, materials: page.materials }),
+      searchMaterialLibrary(trimmed, controller.signal).then(
+        (materials) => setAnswer({ query: trimmed, materials }),
         () => {
           if (!controller.signal.aborted) setAnswer({ query: trimmed, failed: true });
         },

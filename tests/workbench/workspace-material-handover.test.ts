@@ -19,6 +19,8 @@ import {
   composerText,
   setComposerText,
 } from './_composer-driver';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
+import { storedMaterial } from './_material-upload';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -36,6 +38,9 @@ interface MockSessionRow {
   readonly prompt?: string;
   readonly status?: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 }
+
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }));
 
 const mocks = vi.hoisted(() => ({
   routerPush: vi.fn(),
@@ -311,9 +316,6 @@ function deferred<T>() {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  // Uploads report progress through XMLHttpRequest when the page has it; here
-  // they go through the fetch mock instead.
-  vi.stubGlobal('XMLHttpRequest', undefined);
   mocks.router = { push: mocks.routerPush, replace: mocks.routerReplace };
   vi.spyOn(window.history, 'pushState').mockImplementation((_state, _unused, url) => {
     mocks.routerPush(String(url));
@@ -555,8 +557,9 @@ describe('chat with this material, twice beside a classroom', () => {
 
 describe('an upload still in flight when the next hand-over arrives', () => {
   async function uploadOldThenMaybeHandOver(handOver: boolean) {
-    const uploaded = deferred<Response>();
-    serve(() => uploaded.promise);
+    const uploaded = deferred<ReturnType<typeof storedMaterial>>();
+    upload.mockReturnValue(uploaded.promise);
+    serve();
     await render();
     await chatWith('A');
     const input = container!.querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -567,18 +570,9 @@ describe('an upload still in flight when the next hand-over arrives', () => {
       });
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(fetchCalls.some((call) => call.url === '/api/materials?scope=library')).toBe(true);
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled());
     if (handOver) await chatWith('B');
-    await act(async () =>
-      uploaded.resolve(
-        Response.json({
-          materialId: 'old-upload',
-          originalName: 'old.pdf',
-          bytes: 3,
-          mime: 'application/pdf',
-        }),
-      ),
-    );
+    await act(async () => uploaded.resolve(storedMaterial('old-upload', 'old.pdf')));
     await type(container!.querySelector<HTMLElement>(COMPOSER_INPUT)!, 'Send now');
     await act(async () =>
       container!.querySelector<HTMLButtonElement>('[data-testid="workbench-send"]')!.click(),
@@ -845,8 +839,6 @@ describe('a request still on its way when the teacher switches conversation', ()
     [...mocks.routerPush.mock.calls, ...mocks.routerReplace.mock.calls].some(([url]) =>
       String(url).includes(`session=${sessionId}`),
     );
-  const material = (id: string, name: string) =>
-    Response.json({ materialId: id, originalName: name, bytes: 3, mime: 'application/pdf' });
   const pick = (name: string) =>
     act(async () => {
       const input = container!.querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -874,7 +866,7 @@ describe('a request still on its way when the teacher switches conversation', ()
   };
   const sentToB = () => fetchCalls.filter((call) => call.url === '/api/v1/sessions/session-B/send');
 
-  let uploads: Map<string, ReturnType<typeof deferred<Response>>>;
+  let uploads: Map<string, ReturnType<typeof deferred<ReturnType<typeof storedMaterial>>>>;
   let messageBodies: { url: string; body: { text?: string; materialIds?: string[] } }[];
   let messageAnswers: ReturnType<typeof deferred<Response>>[];
   let cancelAnswers: ReturnType<typeof deferred<Response>>[];
@@ -883,6 +875,11 @@ describe('a request still on its way when the teacher switches conversation', ()
     // jsdom has none; the picker keeps its highlighted row in view.
     Element.prototype.scrollIntoView ??= function scrollIntoView() {};
     uploads = new Map();
+    upload.mockReset().mockImplementation(({ name }: File) => {
+      const answer = deferred<ReturnType<typeof storedMaterial>>();
+      uploads.set(name, answer);
+      return answer.promise;
+    });
     messageBodies = [];
     messageAnswers = [];
     cancelAnswers = [];
@@ -894,11 +891,6 @@ describe('a request still on its way when the teacher switches conversation', ()
     });
     serve(async (input, init) => {
       const url = String(input);
-      if (url.startsWith('/api/materials')) {
-        const answer = deferred<Response>();
-        uploads.set((init?.body as File).name, answer);
-        return answer.promise;
-      }
       if (url.endsWith('/cancel')) {
         const answer = deferred<Response>();
         cancelAnswers.push(answer);
@@ -946,7 +938,9 @@ describe('a request still on its way when the teacher switches conversation', ()
     await render();
     await talkAboutCourse();
     await pick('a-notes.pdf');
-    await act(async () => uploads.get('a-notes.pdf')!.resolve(material('A-doc', 'a-notes.pdf')));
+    await act(async () =>
+      uploads.get('a-notes.pdf')!.resolve(storedMaterial('A-doc', 'a-notes.pdf')),
+    );
     expect(container!.textContent).toContain('a-notes.pdf');
     await type(textarea(), 'About A');
     await send();
@@ -1038,7 +1032,9 @@ describe('a request still on its way when the teacher switches conversation', ()
       '/workspace?session=session-A&course=stage-1',
     );
     expect(mocks.store.sessionId).toBe('session-A');
-    await act(async () => uploads.get('a-next.pdf')!.resolve(material('A-next', 'a-next.pdf')));
+    await act(async () =>
+      uploads.get('a-next.pdf')!.resolve(storedMaterial('A-next', 'a-next.pdf')),
+    );
     expect(container!.textContent).toContain('a-next.pdf');
     expect(composerText(textarea())).toBe('Next message');
     expect(container!.textContent).not.toContain('a-notes.pdf');
@@ -1127,14 +1123,14 @@ describe('a request still on its way when the teacher switches conversation', ()
     await render();
     await type(textarea(), 'Notes for A');
     await pick('ready.pdf');
-    await act(async () => uploads.get('ready.pdf')!.resolve(material('ready', 'ready.pdf')));
+    await act(async () => uploads.get('ready.pdf')!.resolve(storedMaterial('ready', 'ready.pdf')));
     await pick('late.pdf');
     await openB();
     expect(composerText(textarea())).toBe('');
     expect(container!.textContent).not.toContain('ready.pdf');
     expect(container!.textContent).not.toContain('late.pdf');
     await draftInB();
-    await act(async () => uploads.get('late.pdf')!.resolve(material('late', 'late.pdf')));
+    await act(async () => uploads.get('late.pdf')!.resolve(storedMaterial('late', 'late.pdf')));
     expect(container!.textContent).not.toContain('late.pdf');
 
     await act(async () => (mocks.railProps!.onOpenSession as (id: string) => void)('session-A'));
@@ -1160,7 +1156,9 @@ describe('a request still on its way when the teacher switches conversation', ()
     expect(container!.textContent).not.toContain('a-upload.pdf');
     await draftInB();
 
-    await act(async () => uploads.get('a-upload.pdf')!.resolve(material('A-up', 'a-upload.pdf')));
+    await act(async () =>
+      uploads.get('a-upload.pdf')!.resolve(storedMaterial('A-up', 'a-upload.pdf')),
+    );
     expect(container!.textContent).not.toContain('a-upload.pdf');
     expect(container!.textContent).toContain('b-notes.pdf');
     expect(composerText(textarea())).toBe(B_DRAFT);
@@ -1186,7 +1184,7 @@ describe('a request still on its way when the teacher switches conversation', ()
       if (reset === 'new chat') await newChat();
       else await chatWith('B');
       expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:old');
-      await act(async () => uploads.get('old.png')!.resolve(material('old', 'old.png')));
+      await act(async () => uploads.get('old.png')!.resolve(storedMaterial('old', 'old.png')));
       expect(container!.textContent).not.toContain('old.png');
       if (reset === 'hand-over') expect(container!.textContent).toContain('B.pdf');
     });
@@ -1196,7 +1194,7 @@ describe('a request still on its way when the teacher switches conversation', ()
       await talkAboutCourse();
       await type(textarea(), 'Old draft');
       await pick('old.pdf');
-      await act(async () => uploads.get('old.pdf')!.resolve(material('old', 'old.pdf')));
+      await act(async () => uploads.get('old.pdf')!.resolve(storedMaterial('old', 'old.pdf')));
       await newChat();
       expect(composerText(textarea())).toBe('');
       expect(container!.textContent).not.toContain('old.pdf');
@@ -1237,7 +1235,7 @@ describe('a request still on its way when the teacher switches conversation', ()
     await talkAboutCourse();
     await pick('a-broken.pdf');
     await act(async () =>
-      uploads.get('a-broken.pdf')!.resolve(Response.json({ error: 'nope' }, { status: 400 })),
+      uploads.get('a-broken.pdf')!.reject(new RuntimeApiError(400, 'REFUSED', 'nope')),
     );
     expect(container!.textContent).toContain('a-broken.pdf');
     await openB();

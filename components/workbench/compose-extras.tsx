@@ -2,7 +2,7 @@
 
 /**
  * Shared composer extras for the Pro workbench surfaces: material attachment
- * (durable upload through `POST /api/materials`) and the `/` skill menu. Used by
+ * (durable upload into the library) and the `/` skill menu. Used by
  * the homepage/workspace launch face and the ongoing conversation composer.
  */
 import {
@@ -31,7 +31,6 @@ import { skillTitle, useAgentSkills, type AgentSkillInfo } from '@/lib/workbench
 import {
   createMaterialUploadIdentityGate,
   MAX_COMPOSER_MATERIALS,
-  retryMaterialUpload,
   scheduleMaterialUploadBatch,
 } from '@/lib/workbench/material-upload-scheduling';
 import {
@@ -380,7 +379,7 @@ let materialsProbe: Promise<boolean> | null = null;
  * (its runtime answers `enabled && isAgentMaterialsEnabled()`). This port has
  * no separate materials flag — the materials routes gate on the runtime
  * itself (materials are consumed by agent sessions) — so the probe reads the runtime's `enabled` field,
- * which IS the upload action's precondition (`POST /api/materials` 404s when
+ * which IS the upload action's precondition (the server serves no materials when
  * it is false).
  */
 async function probeMaterialsEnabled(): Promise<boolean> {
@@ -531,9 +530,7 @@ export function useComposerMaterials(
         update((current) => withUploadProgress(current, id, percent / 100));
       };
       try {
-        const staged = await retryMaterialUpload(() =>
-          uploadWorkbenchMaterial(file, { onProgress }),
-        );
+        const staged = await uploadWorkbenchMaterial(file, { onProgress });
         update((current) => withUploadStaged(current, id, staged));
         return true;
       } catch (err) {
