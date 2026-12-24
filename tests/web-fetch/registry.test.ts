@@ -14,6 +14,7 @@ describe('web fetch registry and configuration', () => {
       'deepseek',
       'firecrawl',
       'jina',
+      'olive',
     ]);
     for (const provider of Object.values(WEB_FETCH_PROVIDERS))
       expect(getWebFetchProvider(provider.id)).toBe(provider);

@@ -3,6 +3,7 @@ import { deepseek } from './providers/deepseek';
 import { firecrawl } from './providers/firecrawl';
 import { jina } from './providers/jina';
 import { kimi } from './providers/kimi';
+import { olive } from './providers/olive';
 import type { WebFetchProvider } from './types';
 
 /** Composition root: add one provider module and one entry here, plus tests and docs. */
@@ -12,6 +13,7 @@ export const WEB_FETCH_PROVIDERS: Readonly<Record<string, WebFetchProvider>> = {
   deepseek,
   firecrawl,
   jina,
+  olive,
 };
 export const DEFAULT_WEB_FETCH_PROVIDER = builtin;
 export function getWebFetchProvider(id: string): WebFetchProvider | undefined {

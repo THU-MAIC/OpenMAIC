@@ -125,6 +125,10 @@ describe('provider presets', () => {
   it('offers the services of an account plan through the plan only', () => {
     const ids = PROVIDER_PRESETS.map((preset) => preset.id).filter((id) => id.includes('olive'));
     expect(ids).toEqual([tokenPlanPresetId('olive')]);
+    expect(getProviderPreset('olive')!.recommended).toMatchObject({
+      webSearch: 'olive',
+      webFetch: 'olive',
+    });
     expect(isAccountPlanPreset(tokenPlanPresetId('olive'))).toBe(true);
     expect(isAccountPlanPreset(tokenPlanPresetId('tokendance'))).toBe(false);
   });

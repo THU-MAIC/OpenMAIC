@@ -12,6 +12,7 @@ import { generateWithOliveVideo } from '@/lib/media/adapters/olive-video-adapter
 import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import { parseWithOliveDocument } from '@/lib/pdf/olive-document';
 import { MaterialSourceRefusedError } from '@/lib/server/material-extraction/errors';
+import { olive } from '@/lib/web-fetch/providers/olive';
 import { searchWithOlive } from '@/lib/web-search/olive';
 
 interface Seen {
@@ -201,6 +202,26 @@ describe('Olive documents', () => {
     await expect(parse()).rejects.toBeInstanceOf(MaterialSourceRefusedError);
     answers = [{ status: 400, body: { error: { code: 'unsupported_file' } } }];
     await expect(parse()).rejects.toThrow('unsupported_file');
+  });
+});
+
+describe('Olive page reading', () => {
+  const read = () =>
+    olive.extract('https://example.com/page', {
+      credentials: { apiKey: 'token', baseUrl: `${base()}/` },
+    });
+
+  it('returns the page as Markdown', async () => {
+    answers = [{ body: { title: 'Page', url: 'https://example.com/page', content: '# Page' } }];
+    expect(await read()).toEqual({ title: 'Page', markdown: '# Page' });
+    expect(seen[0]).toMatchObject({ path: '/v1/tools/fetch', authorization: 'Bearer token' });
+    expect(json(0)).toEqual({ url: 'https://example.com/page' });
+  });
+
+  it('gives the status of a refusal without guessing its reason', async () => {
+    answers = [{ status: 403, body: { error: { type: 'insufficient_quota' } } }];
+    await expect(read()).rejects.toThrow('Web fetch provider returned HTTP 403');
+    expect(seen).toHaveLength(1);
   });
 });
 

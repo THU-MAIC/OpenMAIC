@@ -140,7 +140,7 @@ export const MODALITY_ORDER: TokenPlanModality[] = [
  * covered by the add-provider flow, and listing them under "Token Plan"
  * muddied the "one key, every modality" promise.
  *
- * - Olive: LLM/image/video/TTS/ASR/document/web-search, connected by signing in.
+ * - Olive: LLM/image/video/TTS/ASR/document/web-search/web-fetch, connected by signing in.
  * - TokenDance: LLM/image/video/TTS/web-search through one gateway key.
  * - MiniMax: LLM/image/video/TTS/web-search adapters.
  * - Volcengine Ark Agent Plan: LLM/image/video/TTS/web-search via the plan key.
@@ -194,6 +194,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
       },
       document: { providerId: 'olive-document', baseUrl: OLIVE_API_BASE_URL },
       webSearch: { providerId: 'olive', baseUrl: OLIVE_API_BASE_URL },
+      webFetch: { providerId: 'olive', baseUrl: OLIVE_API_BASE_URL },
     },
   },
 

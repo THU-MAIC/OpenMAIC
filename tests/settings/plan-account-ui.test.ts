@@ -25,6 +25,7 @@ const toast = vi.hoisted(() => ({
 }));
 vi.mock('sonner', () => ({ toast }));
 
+import { registryIdsFor } from '@/components/settings/service-display';
 import { TokenPlanSettings } from '@/components/settings/token-plan-settings';
 import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import { modelSettingsClient } from '@/lib/model-settings/client';
@@ -198,6 +199,17 @@ describe('Token Plan → connecting by signing in', () => {
     await press(`${tp}.applyKeep`);
     expect(posts[0].body).toEqual({ plan: 'olive', mode: 'keep' });
   });
+});
+
+describe('Model Services', () => {
+  it.each(['webSearch', 'webFetch', 'tts'] as const)(
+    'does not offer the services of an account plan by themselves: %s',
+    (capability) => {
+      const ids = registryIdsFor(modelSettingsView(null), capability);
+      expect(ids.length).toBeGreaterThan(0);
+      expect(ids.filter((id) => id.startsWith('olive'))).toEqual([]);
+    },
+  );
 });
 
 describe('Token Plan → a plan connected by signing in', () => {

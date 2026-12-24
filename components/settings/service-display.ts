@@ -204,9 +204,11 @@ export function registryIdsFor(
   view: ModelSettingsView,
   capability: SlotCapability,
 ): readonly string[] {
-  return capability === 'webFetch'
-    ? (view.webFetchProviders ?? []).map((provider) => provider.id)
-    : REGISTRY_INFO[capability].ids.filter((id) => !isAccountPlanService(id));
+  const ids =
+    capability === 'webFetch'
+      ? (view.webFetchProviders ?? []).map((provider) => provider.id)
+      : REGISTRY_INFO[capability].ids;
+  return ids.filter((id) => !isAccountPlanService(id));
 }
 
 export function registryInfoFor(view: ModelSettingsView, capability: SlotCapability): RegistryInfo {
