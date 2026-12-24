@@ -75,6 +75,51 @@ openmaic sessions delete <id> --yes
   `--yes`, `sessions delete` prints its title and exits with 2.
 - A message is text. Local files are never sent.
 
+### Programming projects
+
+The Runtime advertises `pbl-studies` when the agent is enabled. A study belongs
+to one learner and one scene of a course. The CLI uses the owner of this
+installation. A study opened on the web can be resumed here under the same owner.
+
+```bash
+openmaic studies samples
+openmaic studies sample --project <name> --version <version>    # prints the course id
+openmaic courses show <course> --json                          # scenes[].id
+openmaic studies project <course> <scene>                      # preview without starting
+openmaic studies open <course> <scene>                         # prints the study id
+openmaic studies show <id>                                     # revision and actions
+openmaic studies follow <id>                                   # Ctrl-C to detach
+```
+
+Pick an action offered at the current stage. Read the latest revision with
+`studies show` before submitting a new choice. The following commands illustrate
+different stages of a project.
+
+```bash
+openmaic studies prepare <id> --revision <n>
+openmaic studies begin <id> --revision <n>
+openmaic studies chat <id> "Which cases should I consider?" --revision <n>
+openmaic studies decide <id> <decision> <answer> --rationale "Why I chose it" --revision <n>
+openmaic studies file <id> main.py
+openmaic studies save <id> main.py 'print(1)' --hash <file-hash> --revision <n>
+openmaic studies evaluate <id> --revision <n>
+openmaic studies next <id> --revision <n>                     # add --hash for a plan
+openmaic studies history <id> <session> --through <n>
+openmaic studies report <id>                                  # read only
+openmaic studies analyze <id>                                 # request analysis
+```
+
+- Each write prints its key to stderr before sending. After a lost answer,
+  repeat the **same command** with its original revision and `--key <uuid>`.
+  The Runtime returns the original receipt. Use a fresh key for a new action.
+- Following starts with the current snapshot. A reply can change at the same
+  revision. Closing the CLI leaves accepted work running. The Runtime collects
+  tests on its own and waits for the learner to choose how to continue.
+- `studies workspace <id>` shows the environment id, revision and epoch to use
+  for workspace commands. `studies output` shows live terminal output only.
+  Application commands print their results without opening a browser.
+  See `openmaic --help` for file, terminal and application commands.
+
 ### Courses and folders
 
 ```bash
@@ -133,6 +178,8 @@ else:
 | `sessions show` | The `SessionSnapshot` |
 | `sessions follow`, and `--follow` after the receipt | Each `SessionEvent` but `message_update`, whose text `message_end` has, then `{ "type": "snapshot", "snapshot": … }` with the state it ended in |
 | `courses list` | One `CourseList` with all courses, without `nextCursor` |
+| `studies show`, `studies follow`, `studies output` | One `PblStudy`, each `PblStudyFrame`, each live `PblTerminalFrame` |
+| Other `studies` commands | The requested document or the command receipt, including any result returned by the Runtime |
 | `courses show`, `folders list` | The `CourseSnapshot`, the `FolderList` |
 | The other `courses` and `folders` commands | The `CommandReceipt` |
 | `runs follow`, and `generate --follow` after its receipt | Each `GenerationEvent`, then `{ "type": "snapshot", "snapshot": … }` with the state it ended in. When old events are no longer kept, the `resync` frame and the snapshot of that moment come first |
@@ -147,10 +194,10 @@ as the runtime answered it.
 | --- | --- |
 | 0 | Done. Following: the course was completed, or the agent is done |
 | 1 | Unexpected error, or `serve` could not start the runtime |
-| 2 | Wrong usage, or `courses delete` or `sessions delete` without `--yes` |
+| 2 | Wrong usage, or a command missing its required `--yes` confirmation |
 | 3 | No usable runtime: none is running, it did not come back, it refused the token, the connection file is unsafe or unreadable, or its contract does not fit this CLI |
 | 4 | The runtime refused the request, for example an unknown id, an outline that changed or a folder name that is taken |
-| 5 | The generation followed paused on a failure, or ended without finishing its course. The agent followed failed or was stopped, or the conversation was deleted |
+| 5 | The generation followed paused on a failure, or ended without finishing its course. The agent followed failed or was stopped, the conversation was deleted, or a terminal disconnected |
 | 6 | The agent followed waits for an answer |
 | 130 | Interrupted with Ctrl-C |
 
