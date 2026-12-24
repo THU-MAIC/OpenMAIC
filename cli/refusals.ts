@@ -4,16 +4,22 @@ import type { RuntimeApiError } from '../runtime/contract/generated/sdk';
 import { plain } from './output';
 
 /** What a command works on. */
-export type Resource = 'generation' | 'course' | 'folder' | 'session';
+export type Resource = 'generation' | 'course' | 'folder' | 'session' | 'material';
 
 export const LIST_COMMAND: Record<Resource, string> = {
   generation: 'openmaic runs list',
   course: 'openmaic courses list',
   folder: 'openmaic folders list',
   session: 'openmaic sessions list',
+  material: 'openmaic materials list',
 };
 
 type Explanation = readonly [problem: string, nextStep?: string];
+
+const NO_MATERIAL: Explanation = [
+  'There is no such material in this library',
+  `See the ids with: ${LIST_COMMAND.material}`,
+];
 
 const NOT_FOUND: Record<Resource, Explanation> = {
   generation: ['There is no such generation'],
@@ -23,6 +29,7 @@ const NOT_FOUND: Record<Resource, Explanation> = {
   ],
   folder: ['There is no such folder in this library', `See the ids with: ${LIST_COMMAND.folder}`],
   session: ['There is no such conversation', `See the ids with: ${LIST_COMMAND.session}`],
+  material: NO_MATERIAL,
 };
 
 const FOLDER_NAME_TOO_LONG: Explanation = [
@@ -57,6 +64,11 @@ const EXPLANATIONS: Record<string, Explanation> = {
     'There is no such course in this library',
     `See the ids with: ${LIST_COMMAND.course}`,
   ],
+  MATERIAL_NOT_FOUND: NO_MATERIAL,
+  MATERIAL_QUOTA_EXCEEDED: [
+    'This library has as many materials as it can hold',
+    'Delete one first: openmaic materials delete <id>',
+  ],
   SESSION_NOT_ACTIVE: ['The agent is not working on this conversation: there is nothing to stop'],
   QUESTION_CLOSED: [
     'There is no such open question: it was answered already, or never asked',
@@ -81,6 +93,7 @@ const NAME_NOT_ALLOWED: Partial<Record<Resource, Explanation>> = {
   course: ['The course name is too long', 'It may have up to 120 characters.'],
   folder: FOLDER_NAME_TOO_LONG,
   session: ['The title is too long', 'It may have up to 120 characters.'],
+  material: ['The name is too long', 'It may have up to 255 characters.'],
 };
 
 function explanation({ code, message }: RuntimeApiError, resource: Resource): Explanation {

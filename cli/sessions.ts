@@ -10,6 +10,7 @@ import { send, usage, wholeNumber, type Command, type Context, type Values } fro
 import type { RuntimeConnection } from './connection';
 import { CliError, EXIT } from './errors';
 import type { FollowContext } from './follow';
+import { MATERIAL_OPTIONS, materialsOf } from './materials';
 import { counted, dateText, plain, shortened } from './output';
 import { table } from './text-width';
 import { answerHint, questionText, Transcript } from './transcript';
@@ -184,7 +185,12 @@ async function courseRef(connection: RuntimeConnection, id: string) {
 const COMMANDS: Record<string, Command> = {
   'sessions new': {
     arguments: ['<message>'],
-    options: { course: { type: 'string' }, skill: { type: 'string' }, ...FOLLOW },
+    options: {
+      course: { type: 'string' },
+      skill: { type: 'string' },
+      ...MATERIAL_OPTIONS,
+      ...FOLLOW,
+    },
     async run(context, [message = ''], values) {
       const { connection, out } = context;
       const courseId = optionalId(values, 'course');
@@ -194,6 +200,7 @@ const COMMANDS: Record<string, Command> = {
         locale: locale(),
         ...(courseId ? { courseId } : {}),
         ...(skill ? { skill } : {}),
+        ...(await materialsOf(context, values)),
       };
       const receipt = await send(connection, { body }, (client, command, options) =>
         client.createSession(command, options),
@@ -250,13 +257,18 @@ const COMMANDS: Record<string, Command> = {
 
   'sessions send': {
     arguments: ['<id>', '<message>'],
-    options: { course: { type: 'string' }, ...FOLLOW },
+    options: { course: { type: 'string' }, ...MATERIAL_OPTIONS, ...FOLLOW },
     async run(context, [id = '', message = ''], values) {
       const { connection, out } = context;
       const text = requiredText(message, 'message');
       const courseId = optionalId(values, 'course');
       const courseRefs = courseId ? [await courseRef(connection, courseId)] : [];
-      const body = { text, locale: locale(), ...(courseId ? { courseRefs } : {}) };
+      const body = {
+        text,
+        locale: locale(),
+        ...(courseId ? { courseRefs } : {}),
+        ...(await materialsOf(context, values)),
+      };
       const receipt = await send(connection, { id, body }, (client, command, options) =>
         client.sendSessionMessage(command, options),
       );
