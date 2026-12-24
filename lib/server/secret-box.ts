@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { createLogger } from '@/lib/logger';
+import { restrictToCurrentAccount } from '@/lib/server/private-path';
 
 const log = createLogger('SecretBox');
 
@@ -72,6 +73,30 @@ function checkedSecret(contents: string, file: string): string {
   return secret;
 }
 
+/**
+ * Make the file private to this account on Windows. A failure is reported and
+ * no more: stored keys have to stay readable.
+ */
+function restrictSecretFile(target: string, file: string) {
+  try {
+    restrictToCurrentAccount(target);
+  } catch (error) {
+    log.warn(
+      `${file} cannot be made private to this account: its access list cannot be changed. Set OPENMAIC_SECRET_KEY to the secret in it, or move the data directory to an NTFS drive.`,
+      error,
+    );
+  }
+}
+
+/** The same for a file that is already there, whether or not a key is used in this run. */
+export function restrictExistingSecretFile(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  dataDir: string = path.join(process.cwd(), 'data'),
+) {
+  const file = path.join(dataDir, INSTANCE_SECRET_FILE);
+  if (!env.OPENMAIC_SECRET_KEY?.trim() && fs.existsSync(file)) restrictSecretFile(file, file);
+}
+
 function readOrCreateSecretFile(dataDir: string): string {
   const file = path.join(dataDir, INSTANCE_SECRET_FILE);
   try {
@@ -88,6 +113,8 @@ function readOrCreateSecretFile(dataDir: string): string {
   try {
     const fd = fs.openSync(temporary, 'wx', 0o600);
     try {
+      // While it is still empty; the published link has the same access list.
+      restrictSecretFile(temporary, file);
       // writeFileSync on a descriptor writes until everything is written.
       fs.writeFileSync(fd, `${secret}\n`);
       fs.fsyncSync(fd);

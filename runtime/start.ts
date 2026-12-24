@@ -68,6 +68,7 @@ import {
 } from '@/runtime/handlers/sessions';
 import type { Authenticator } from '@/runtime/server/auth';
 import {
+  CONNECTION_FILE_ENV,
   connectUrl,
   HOST_ENV,
   isLoopbackAddress,
@@ -76,7 +77,10 @@ import {
   type RuntimeEnv,
   type RuntimeListenConfig,
 } from '@/runtime/server/config';
-import { holdConnectionFile } from '@/runtime/server/connection-file';
+import {
+  ConnectionFileNotPrivateError,
+  holdConnectionFile,
+} from '@/runtime/server/connection-file';
 import { generateLocalToken } from '@/runtime/server/credentials';
 import type { HandlerTable } from '@/runtime/server/handler';
 import { listen } from '@/runtime/server/http';
@@ -245,6 +249,13 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
     pid: process.pid,
     contractVersion: CONTRACT_VERSION,
     startedAt: new Date().toISOString(),
+  }).catch(async (error: unknown) => {
+    await listener.close();
+    if (!(error instanceof ConnectionFileNotPrivateError)) throw error;
+    throw new InvalidBootConfigurationError(
+      `${error.message} Set ${CONNECTION_FILE_ENV} to a path on an NTFS drive, ` +
+        `for example in your user folder.`,
+    );
   });
   process.once('exit', connectionFile.release);
   log.info(
