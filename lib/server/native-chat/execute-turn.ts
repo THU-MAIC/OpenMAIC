@@ -10,7 +10,15 @@ type DirectorOptions = Parameters<typeof runPiDirectorLoop>[0];
 // Prepared by the server for one already accepted turn. No request or reader lifetime.
 export type PreparedTurn = Pick<
   DirectorOptions,
-  'languageModel' | 'thinkingConfig' | 'confirmedSummary' | 'contextWindow' | 'maxOutputTokens'
+  | 'nativeWebSearchConfig'
+  | 'nativeWebFetch'
+  | 'enableNativeChildSpotlight'
+  | 'currentQuestionId'
+  | 'languageModel'
+  | 'thinkingConfig'
+  | 'confirmedSummary'
+  | 'contextWindow'
+  | 'maxOutputTokens'
 > &
   Pick<StatelessChatRequest, 'storeState' | 'messages'> & {
     agents: DirectorOptions['agentConfigs'];
@@ -29,7 +37,17 @@ function directorInput(turn: PreparedTurn): StatelessChatRequest {
     throw new Error('Whiteboard execution requires staged publication');
   }
   return {
-    messages: turn.messages,
+    messages: turn.messages.map((m) =>
+      m.role === 'assistant' && m.metadata?.agentId
+        ? {
+            ...m,
+            parts: [
+              { type: 'text', text: 'Speaker ' + JSON.stringify(m.metadata.agentId) + ':' },
+              ...m.parts,
+            ],
+          }
+        : m,
+    ),
     storeState: turn.storeState,
     config: {
       ...turn.session,
@@ -187,6 +205,10 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
       runPiDirectorLoop({
         body,
         confirmedSummary: turn.confirmedSummary,
+        enableNativeChildSpotlight: turn.enableNativeChildSpotlight,
+        currentQuestionId: turn.currentQuestionId,
+        nativeWebFetch: turn.nativeWebFetch,
+        nativeWebSearchConfig: turn.nativeWebSearchConfig,
         agentConfigs: turn.agents,
         languageModel: turn.languageModel,
         thinkingConfig: turn.thinkingConfig,

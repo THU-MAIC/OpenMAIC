@@ -14,6 +14,7 @@ import {
   type State,
   type Position,
 } from './turn-log';
+import { historicalTools, type Marker } from './tool-history';
 import type { TurnEvent } from './events';
 import type { PreparedTurn } from './execute-turn';
 
@@ -31,6 +32,7 @@ type Source =
       executionId: string;
       agentId: string;
       messageId: string;
+      tools?: string;
       spans: [number, number][];
       offset: number;
       length: number;
@@ -44,7 +46,12 @@ type Checkpoint = {
   recent: (Source & { text?: string })[];
 };
 type Entry = { version: 1; state: State } & (
-  | { type: 'accepted'; question: string; instanceId: string }
+  | {
+      type: 'accepted';
+      question: string;
+      instanceId: string;
+      selection?: { discussionActionId?: string };
+    }
   | { type: 'replace'; command: { question: string; position: Position | null; turnSeq: number } }
   | { type: 'output'; executionId: string; events: TurnEvent[] }
   | { type: 'checkpoint'; history: Checkpoint }
@@ -118,11 +125,22 @@ async function restore(
   throw new Unavailable();
 }
 
+// A discussion opening has no learner message. Its turn begins with agents.
+const opensDiscussion = (entry: Entry) =>
+  entry.type === 'accepted' &&
+  entry.question === '' &&
+  typeof entry.selection?.discussionActionId === 'string';
+
 type Speech = Extract<TurnEvent, { type: 'agent_start' | 'text' }>;
-function project(start: Entry, groups: { seq: number; events: Speech[] }[]): Message[] {
+function project(
+  start: Entry,
+  groups: { seq: number; events: Speech[] }[],
+  markers: Marker[],
+): Message[] {
   const { turnSeq, executionId } = start.state;
   const messages: Message[] = [];
-  if (start.type === 'accepted' || start.type === 'replace') {
+  if (opensDiscussion(start)) valid(start.state.turnSeq === 0);
+  else if (start.type === 'accepted' || start.type === 'replace') {
     const text = start.type === 'accepted' ? start.question : start.command.question;
     valid(typeof text === 'string' && text);
     messages.push({ role: 'user', turnSeq, text });
@@ -166,6 +184,13 @@ function project(start: Entry, groups: { seq: number; events: Speech[] }[]): Mes
           length: text.length,
         });
     }
+  const notes = historicalTools(markers.reverse());
+  for (const m of messages) {
+    if (m.role !== 'assistant' || m.offset || m.length !== speakers.get(m.messageId)?.length)
+      continue;
+    const note = notes.get(m.messageId);
+    if (note) m.tools = note;
+  }
   return messages;
 }
 
@@ -181,6 +206,7 @@ async function tail(
   signal: AbortSignal,
 ) {
   const segments: Message[][] = [];
+  let markers: Marker[] = [];
   let groups: { seq: number; events: Speech[] }[] = [];
   let later: Entry | undefined;
   let cutoff: Position | null = null;
@@ -207,7 +233,8 @@ async function tail(
           cutoff.seq > seq + 1 ||
           isDeepStrictEqual(cutoff, later.state.position),
       );
-      segments.push(project(later, groups));
+      segments.push(project(later, groups, markers));
+      markers = [];
       groups = [];
       cutoff = later.type === 'replace' ? later.command.position : state.position;
       valid(!cutoff || cutoff.seq <= seq);
@@ -220,12 +247,30 @@ async function tail(
           : entry.type === 'replace' || entry.type === 'continue',
       );
       valid(!cutoff || cutoff.seq > from || isDeepStrictEqual(cutoff, state.position));
-      segments.push(project(entry, groups));
-    } else if (cutoff && seq <= cutoff.seq) {
+      segments.push(project(entry, groups, markers));
+    } else if (cutoff) {
       if (seq === cutoff.seq) valid(entry.type === 'output');
       if (entry.type === 'output') {
         valid(entry.executionId === state.executionId);
-        let events = entry.events;
+        // Settlements may follow the last displayed character. Keep only
+        // correlation markers beyond the cutoff, never text or action data.
+        for (let i = entry.events.length - 1; i >= 0; i--) {
+          const e = entry.events[i];
+          if (e.type === 'text') {
+            const displayed =
+              seq < cutoff.seq ||
+              (seq === cutoff.seq &&
+                (i < cutoff.event || (i === cutoff.event && cutoff.offset === e.text.length)));
+            if (e.text) markers.push({ type: 'text', messageId: e.messageId, displayed });
+          } else if (
+            e.type !== 'action' &&
+            e.type !== 'cue_user' &&
+            e.type !== 'generated' &&
+            e.type !== 'step_end'
+          )
+            markers.push(e);
+        }
+        let events = seq <= cutoff.seq ? entry.events : [];
         if (seq === cutoff.seq) {
           const { event, offset } = cutoff;
           const last = events[event];
@@ -246,6 +291,10 @@ async function tail(
     later = entry;
   }
   return segments.reverse().flat();
+}
+
+function forSummary(m: Message) {
+  return m.role === 'assistant' && m.tools ? m.text + '\n' + m.tools : m.text;
 }
 
 export type HistoryModel = Pick<
@@ -272,7 +321,7 @@ async function compact(
   let cut = start;
   let size = 0;
   for (let i = messages.length - 1; i >= start; i--) {
-    size += Buffer.byteLength(messages[i].text);
+    size += Buffer.byteLength(forSummary(messages[i]));
     if (size > budget) {
       cut = i + 1;
       break;
@@ -304,15 +353,22 @@ async function compact(
     try {
       for (const message of messages.slice(start, cut)) {
         const speaker = message.role === 'user' ? 'Learner' : 'Speaker ' + message.agentId;
+        const text = message.text;
         // Split long individual replies too. A successful Pi cut can otherwise
         // leave the entire oversized final message in the retained context.
-        for (let i = 0; i < message.text.length; ) {
-          let end = Math.min(message.text.length, i + Math.max(1, Math.floor(budget / 4)));
-          if (end < message.text.length && /[\uDC00-\uDFFF]/.test(message.text[end])) end++;
-          const part = speaker + ': ' + message.text.slice(i, end) + '\n';
+        for (let i = 0; i < text.length; ) {
+          let end = Math.min(text.length, i + Math.max(1, Math.floor(budget / 4)));
+          if (end < text.length && /[\uDC00-\uDFFF]/.test(text[end])) end++;
+          const part = speaker + ': ' + text.slice(i, end) + '\n';
           if (batch && Buffer.byteLength(batch + part) > budget) await flush();
           batch += part;
           i = end;
+        }
+        if (message.role === 'assistant' && message.tools) {
+          // Never split a call from its result across summary requests.
+          const note = speaker + ': ' + message.tools + '\n';
+          if (batch && Buffer.byteLength(batch + note) > budget) await flush();
+          batch += note;
         }
       }
       if (batch) await flush();
@@ -322,7 +378,7 @@ async function compact(
         .slice(start)
         .concat(current)
         .reduce(
-          (total, m) => total + Buffer.byteLength(m.text),
+          (total, m) => total + Buffer.byteLength(forSummary(m)),
           Buffer.byteLength(prior?.summary ?? ''),
         );
       if (raw > room || error instanceof Unavailable) throw error;
@@ -343,7 +399,7 @@ export async function readHistory(
   executionId: string,
   model: HistoryModel,
   signal: AbortSignal,
-): Promise<Pick<PreparedTurn, 'messages' | 'confirmedSummary'>> {
+): Promise<Pick<PreparedTurn, 'messages' | 'confirmedSummary' | 'currentQuestionId'>> {
   async function authorize(tx: Queryable) {
     const turn = await lockedTurn(tx, scope);
     if (turn.expired || turn.state.status !== 'running' || turn.state.executionId !== executionId)
@@ -393,7 +449,11 @@ export async function readHistory(
   const fresh = await tail(provider.pool, scope, id, from, acceptedSeq, executionId, signal);
   // A continue has a new acceptance seq but still belongs to the original
   // question. Replay that open turn intact, outside the sealed prefix.
-  const boundary = fresh.findIndex((m) => m.role === 'user' && m.turnSeq === state.turnSeq);
+  // The first turn may be a discussion without a learner message.
+  const boundary =
+    state.turnSeq === 0
+      ? 0
+      : fresh.findIndex((m) => m.role === 'user' && m.turnSeq === state.turnSeq);
   valid(boundary >= 0);
   const current = fresh.splice(boundary);
   const result = await compact(messages.concat(fresh), current, prior, model, signal);
@@ -426,10 +486,15 @@ export async function readHistory(
   });
   recent.push(...current);
   return {
+    currentQuestionId: current.some((m) => m.role === 'user') ? 'turn-' + state.turnSeq : null,
     messages: recent.map((m) => ({
       id: m.role === 'user' ? 'turn-' + m.turnSeq : m.executionId + '-' + m.messageId,
       role: m.role,
-      parts: [{ type: 'text', text: m.text }],
+      ...(m.role === 'assistant' ? { metadata: { agentId: m.agentId } } : {}),
+      parts: [
+        { type: 'text', text: m.text },
+        ...(m.role === 'assistant' && m.tools ? [{ type: 'text' as const, text: m.tools }] : []),
+      ],
     })),
     confirmedSummary: summary ? { text: summary, skip: summarized } : undefined,
   };
