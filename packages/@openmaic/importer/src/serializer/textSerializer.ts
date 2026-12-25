@@ -351,8 +351,6 @@ interface MergedRunStyle {
   cap?: string;
   /** Baseline shift in percentage (positive = superscript, negative = subscript). */
   baseline?: number;
-  /** CSS gradient string for text fill (from rPr > gradFill). */
-  textGradientCss?: string;
   /** When true, text fill is transparent (a:noFill on rPr). */
   textNoFill?: boolean;
   /** Text outline width in px (from a:ln on rPr). */
@@ -430,15 +428,13 @@ function mergeRunProps(target: MergedRunStyle, rPr: SafeXmlNode, ctx: RenderCont
     } else {
       target.color = hex;
     }
-    target.textGradientCss = undefined;
     target.textNoFill = undefined;
   }
   const gradFill = rPr.child('gradFill');
   if (gradFill.exists()) {
-    const css = resolveGradientForText(gradFill, ctx);
-    if (css) {
-      target.textGradientCss = css;
-      target.color = undefined;
+    const color = resolveGradientTextColor(gradFill, ctx);
+    if (color) {
+      target.color = color;
       target.textNoFill = undefined;
     }
   }
@@ -524,7 +520,6 @@ function mergeRunProps(target: MergedRunStyle, rPr: SafeXmlNode, ctx: RenderCont
   if (rPr.child('noFill').exists()) {
     target.textNoFill = true;
     target.color = undefined;
-    target.textGradientCss = undefined;
   }
 
   // Text outline: a:ln on rPr defines text stroke/outline
@@ -630,6 +625,38 @@ function resolveGradientForText(gradFill: SafeXmlNode, ctx: RenderContext): stri
     return `linear-gradient(${cssAngle.toFixed(1)}deg, ${stopsStr})`;
   }
   return `linear-gradient(180deg, ${stopsStr})`;
+}
+
+/**
+ * The solid color standing in for a gradient text fill: the average along the
+ * gradient, at the opacity of its most opaque stop. Hosts keep only the text
+ * color, so `background-clip: text` would leave transparent text behind.
+ */
+function resolveGradientTextColor(gradFill: SafeXmlNode, ctx: RenderContext): string | undefined {
+  const stops = gradFill
+    .child('gsLst')
+    .children('gs')
+    .map((gs) => {
+      const { color, alpha } = resolveColor(gs, ctx);
+      const { r, g, b } = hexToRgbInternal(color);
+      return { position: pctToDecimal(gs.numAttr('pos') ?? 0), rgb: [r, g, b], alpha };
+    })
+    .sort((a, b) => a.position - b.position);
+  if (stops.length === 0) return undefined;
+
+  const sum = [0, 0, 0];
+  let total = 0;
+  stops.forEach((stop, i) => {
+    // The end stops also cover the part before and after them.
+    const from = i === 0 ? 0 : (stops[i - 1].position + stop.position) / 2;
+    const to = i === stops.length - 1 ? 1 : (stop.position + stops[i + 1].position) / 2;
+    const weight = (to - from) * stop.alpha;
+    total += weight;
+    stop.rgb.forEach((channel, c) => (sum[c] += channel * weight));
+  });
+  const rgb = total > 0 ? sum.map((channel) => Math.round(channel / total)) : stops[0].rgb;
+  const hex = rgb.map((channel) => channel.toString(16).padStart(2, '0')).join('');
+  return colorToCssLocal(hex, Math.max(...stops.map((stop) => stop.alpha)));
 }
 
 // ---------------------------------------------------------------------------
@@ -1810,14 +1837,6 @@ function runStylesToCssString(
   } else {
     // No explicit color from run/paragraph/style: use black so text does not inherit page CSS (e.g. body { color: #e0e0e0 })
     parts.push('color: #000000');
-  }
-
-  // Gradient text fill: use background-clip to paint text with gradient
-  if (runStyle.textGradientCss && !hyperlinkThemeColor) {
-    parts.push(`background: ${runStyle.textGradientCss}`);
-    parts.push('-webkit-background-clip: text');
-    parts.push('background-clip: text');
-    parts.push('color: transparent');
   }
 
   // Text outline (a:ln on rPr) and noFill handling
