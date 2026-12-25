@@ -46,14 +46,16 @@ import { supportsVoiceRegistration } from '@/lib/audio/voice-registration';
 import { AGENT_COLOR_PALETTE, AGENT_DEFAULT_AVATARS } from '@/lib/constants/agent-defaults';
 import { listAccountVoicesForConnection } from '@/lib/server/audio/account-voices';
 import type { MediaConnection } from '@/lib/server/model-config/media';
+import type { CourseChangeStore } from '@/lib/persistence/owner-bound-document-store';
 import type { CheckpointInfo } from './course-tools';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import { markDocumentWritersSequential } from './course-tools';
+import { changeDocument } from './document-writes';
 import { runStageMutation } from './mutation-fence';
 import { hasConfiguredVoiceRegistrationCapability } from './voice-clone-tools';
 
 export type CourseDocument = MaicDocument<Scene, Stage>;
-export type CourseStore = DocumentStore<Scene, Stage>;
+export type CourseStore = DocumentStore<Scene, Stage> & Partial<CourseChangeStore<Scene, Stage>>;
 
 export interface RosterToolDeps {
   /** The owner-bound document store of the run's session owner. */
@@ -147,23 +149,21 @@ export function agentVoiceCatalog(
  */
 async function persistRoster(
   store: CourseStore,
-  doc: CourseDocument,
+  stageId: string,
   roster: GeneratedAgentConfig[],
   signal?: AbortSignal,
 ): Promise<void> {
-  const now = Date.now();
-  const stage: Stage = {
-    ...doc.stage,
-    generatedAgentConfigs: roster,
-    agentIds: roster.map((agent) => agent.id),
-    updatedAt: now,
-  };
   await runStageMutation(signal, () =>
-    store.saveDocument({
-      stage,
-      scenes: doc.scenes,
-      outline: doc.outline,
-    }),
+    changeDocument(store, stageId, ({ stage, scenes, outline }) => ({
+      stage: {
+        ...stage,
+        generatedAgentConfigs: roster,
+        agentIds: roster.map((agent) => agent.id),
+        updatedAt: Date.now(),
+      },
+      scenes,
+      outline,
+    })),
   );
 }
 
@@ -378,7 +378,7 @@ export function buildRosterTools(deps: RosterToolDeps): AgentTool<never, never>[
       });
 
       if (signal?.aborted) throw new Error('aborted');
-      await persistRoster(deps.store, doc, roster, signal);
+      await persistRoster(deps.store, stageId, roster, signal);
       deps.onCheckpoint({
         tool: 'set_roster',
         stageId,

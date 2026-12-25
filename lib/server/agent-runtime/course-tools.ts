@@ -32,6 +32,7 @@ import type { DocumentFolderStore, DocumentStore, MaicDocument } from '@openmaic
 import type { Stage } from '@openmaic/dsl';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import type {
+  CourseChangeStore,
   CreateOnlyDocumentStore,
   StageRowStore,
 } from '@/lib/persistence/owner-bound-document-store';
@@ -75,7 +76,8 @@ export type CourseDocument = MaicDocument<Scene, Stage>;
 export type CourseStore = DocumentStore<Scene, Stage> &
   DocumentFolderStore &
   Pick<StageRowStore<Stage>, 'renameStage'> &
-  Partial<Pick<CreateOnlyDocumentStore<Scene, Stage>, 'mutateScene'>>;
+  Partial<Pick<CreateOnlyDocumentStore<Scene, Stage>, 'mutateScene'>> &
+  Partial<CourseChangeStore<Scene, Stage>>;
 
 /** Progress metadata emitted on the durable `checkpoint` channel after a write. */
 export interface CheckpointInfo {
