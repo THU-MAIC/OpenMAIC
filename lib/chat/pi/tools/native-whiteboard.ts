@@ -18,6 +18,7 @@ import katex from 'katex';
 import { safeKatexOptions } from '@openmaic/dsl';
 import { getElementRange, INPUT_PATH_LIMITS, validateShapeGeometry } from '@openmaic/geometry';
 
+import { getAgentToolAttemptKey } from '@/lib/agent/runtime/tool-observer';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import {
   WhiteboardRuntimeSessionAmbiguousError,
@@ -301,6 +302,18 @@ const DRAW_CODE_KEYS = new Set(['language', 'code', 'x', 'y', 'width', 'height',
 const DELETE_KEYS = new Set(['elementId']);
 const EDIT_CODE_KEYS = new Set(['elementId', 'operation', 'lineId', 'lineIds', 'content']);
 
+/** A rehearsal record rejected an edit for its size before writing anything. */
+export class RehearsalTooLarge extends Error {
+  override readonly name = 'RehearsalTooLarge';
+
+  constructor(
+    readonly bytes: number,
+    readonly limitBytes: number,
+  ) {
+    super(`Whiteboard rehearsal record is ${bytes} bytes; the limit is ${limitBytes} bytes`);
+  }
+}
+
 class WhiteboardShapeInputError extends Error {
   constructor(
     readonly geometryError: { code: string; field: string; message: string; position?: number },
@@ -418,6 +431,39 @@ function logicalInvocationDigest(messageId: string, toolCallId: string): string 
   return createHash('sha256').update(messageId).update('\0').update(toolCallId).digest('hex');
 }
 
+/**
+ * A rehearsal belongs to one execution, so its IDs follow the tool attempt: a provider that
+ * reuses a tool call ID in another run, step or attempt gets a new operation. The shared board
+ * keeps the logical ID, whose retry replays the earlier commit.
+ */
+function invocationDigestFor(opts: NativeWhiteboardToolOptions, toolCallId: string): string {
+  const attempt = opts.service.rehearsal ? getAgentToolAttemptKey() : undefined;
+  if (!attempt || attempt.toolCallId !== toolCallId) {
+    return logicalInvocationDigest(opts.messageId, toolCallId);
+  }
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        attempt.runId,
+        attempt.stepSeq,
+        attempt.attemptSeq,
+        opts.messageId,
+        toolCallId,
+      ]),
+    )
+    .digest('hex');
+}
+
+const REHEARSAL_PENDING =
+  'Rehearsed privately for this response. The learner does not see it yet; it appears when playback reaches this call.';
+const REHEARSAL_DESCRIPTION =
+  'In this response edits are rehearsed privately and reach the learner only when playback reaches the call.';
+
+function tooLargeText(error: RehearsalTooLarge): string {
+  const percent = Math.max(1, Math.floor((error.limitBytes / error.bytes) * 100));
+  return `This edit is ${error.bytes} bytes when stored and the limit is ${error.limitBytes} bytes, so nothing was written. Stored size includes generated line and cell IDs and rendered formula markup. Split the content across several smaller calls, each below about ${percent}% of this one (for example fewer code lines or table rows per call), then continue.`;
+}
+
 function textResult(text: string, details?: unknown, isError = false): AgentToolResult<unknown> {
   return {
     content: [{ type: 'text', text }],
@@ -508,6 +554,7 @@ async function settleWhiteboardMutation(
 ): Promise<AgentToolResult<unknown>> {
   const failedMutation = (code: string, text: string, details?: Record<string, unknown>) =>
     failedResult(code, text, { ...details, operationId: payload.operationId });
+  const rehearsal = opts.service.rehearsal === true;
   const committedResult = async (
     committedSeq: number,
     state: FoldedWhiteboardRuntimeState,
@@ -518,26 +565,33 @@ async function settleWhiteboardMutation(
     if (affected === null || state.lastSeq === null) {
       return failedMutation(
         'WHITEBOARD_RUNTIME_POST_COMMIT_VERIFICATION_FAILED',
-        'Whiteboard commit verification failed; the commit outcome may be uncertain. Read before any further mutation.',
+        rehearsal
+          ? 'Whiteboard rehearsal verification failed; the outcome may be uncertain. Read before any further mutation.'
+          : 'Whiteboard commit verification failed; the commit outcome may be uncertain. Read before any further mutation.',
       );
     }
-    try {
-      await opts.send({
-        type: 'whiteboard',
-        data: { kind: 'projection', stageId: opts.stageId, lastSeq: state.lastSeq },
-      });
-    } catch {
-      // Projection is best-effort and cannot change durable settlement.
+    // A rehearsal has nothing on the shared board to project yet.
+    if (!rehearsal) {
+      try {
+        await opts.send({
+          type: 'whiteboard',
+          data: { kind: 'projection', stageId: opts.stageId, lastSeq: state.lastSeq },
+        });
+      } catch {
+        // Projection is best-effort and cannot change durable settlement.
+      }
     }
     // A sibling call in the same model reply builds on this commit. Advance only when the commit
     // is still the tail: a later write by anyone else must remain unobserved and stay a conflict.
     if (state.lastSeq === committedSeq) opts.observation.commit(committedSeq);
-    const result = {
-      committedSeq,
-      lastSeq: state.lastSeq,
-      replayed,
-      affected,
-    };
+    const result = rehearsal
+      ? { rehearsed: true, pending: REHEARSAL_PENDING, lastSeq: state.lastSeq, replayed, affected }
+      : {
+          committedSeq,
+          lastSeq: state.lastSeq,
+          replayed,
+          affected,
+        };
     return textResult(JSON.stringify(result), {
       ...result,
       operationId: payload.operationId,
@@ -561,6 +615,12 @@ async function settleWhiteboardMutation(
     return committedResult(appended.committedSeq, appended.state, appended.replayed);
   } catch (error) {
     if (isAbort(error, signal)) throw abortReason(signal);
+    if (error instanceof RehearsalTooLarge) {
+      return failedMutation('WHITEBOARD_REHEARSAL_TOO_LARGE', tooLargeText(error), {
+        bytes: error.bytes,
+        limitBytes: error.limitBytes,
+      });
+    }
     if (error instanceof RuntimeAppendConflictError) {
       return failedMutation(
         'STALE_STATE',
@@ -693,7 +753,7 @@ function elementMutationTool<TParams>(
   return {
     name: config.name,
     label: config.label,
-    description: `${config.description} For a user-visible drawing request, call wb_open before this tool even if Browser visibility is unknown. Drawing remains allowed when visibility is closed, and this mutation tool never changes visibility itself.`,
+    description: `${config.description} For a user-visible drawing request, call wb_open before this tool even if Browser visibility is unknown. Drawing remains allowed when visibility is closed, and this mutation tool never changes visibility itself.${opts.service.rehearsal ? ` ${REHEARSAL_DESCRIPTION}` : ''}`,
     parameters: opts.allowPageTurns
       ? Type.Object(
           {
@@ -718,7 +778,7 @@ function elementMutationTool<TParams>(
       if (signal?.aborted) throw abortReason(signal);
       const { stroke, newPage } = splitPageTurn(rawParams, opts.allowPageTurns);
       const params = stroke as TParams;
-      const invocationDigest = logicalInvocationDigest(opts.messageId, toolCallId);
+      const invocationDigest = invocationDigestFor(opts, toolCallId);
       let element: PPTElement;
       try {
         element = config.createElement(params, invocationDigest);
@@ -779,13 +839,19 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
   const allowed = new Set(opts.agent.allowedActions);
   if (!hasNativeWhiteboardAction(opts.agent.allowedActions)) return [];
   const hasMutation = hasNativeWhiteboardMutation(opts.agent.allowedActions);
+  // A rehearsal is not the shared board yet, so its tools do not call it authoritative or durable.
+  const rehearsal = opts.service.rehearsal === true;
+  const boardName = rehearsal ? 'learner whiteboard' : 'authoritative learner whiteboard';
+  const mutationName = rehearsal ? 'This mutation' : 'This durable mutation';
+  const rehearsalNote = rehearsal ? ` ${REHEARSAL_DESCRIPTION}` : '';
 
   const tools: AgentTool[] = [
     {
       name: 'wb_read',
       label: 'Read whiteboard',
-      description:
-        'Read current whiteboard content. Panel visibility is sampled only at the start of this chat request. Closed visibility never blocks durable drawing and does not require wb_open first.',
+      description: rehearsal
+        ? "Read this response's private whiteboard rehearsal: the learner's board plus edits rehearsed earlier in this response, which the learner sees only when playback reaches them. Panel visibility is sampled only at the start of this chat request. Closed visibility never blocks drawing and does not require wb_open first."
+        : 'Read current whiteboard content. Panel visibility is sampled only at the start of this chat request. Closed visibility never blocks durable drawing and does not require wb_open first.',
       parameters: EmptyParams,
       executionMode: 'sequential',
       prepareArguments: (args) => strictArguments<EmptyParams>(EmptyParams, args, new Set()),
@@ -795,8 +861,17 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
           if (signal?.aborted) throw abortReason(signal);
           // Calls already planned in this reply did not see this result; it applies next request.
           opts.observation.report(state.lastSeq);
+          const board = durableReadResult(state);
           const result = {
-            durable: durableReadResult(state),
+            ...(rehearsal
+              ? {
+                  rehearsal: {
+                    ...board,
+                    pending:
+                      'Private to this response. Edits rehearsed in this response appear to the learner only when playback reaches them.',
+                  },
+                }
+              : { durable: board }),
             presentation: {
               source: 'request_start_snapshot',
               visibility: requestStartVisibility(opts.requestStartWhiteboardOpen),
@@ -817,7 +892,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
     label: name === 'wb_open' ? 'Open whiteboard' : 'Close whiteboard',
     description:
       name === 'wb_open'
-        ? 'Request a best-effort UI-only whiteboard open effect. This does not create or mutate durable whiteboard state and never completes a drawing request. If drawing was requested, continue in the same Child with wb_read and the required wb_draw_* tool before confirming.'
+        ? `Request a best-effort UI-only whiteboard open effect. This does not create or mutate ${rehearsal ? '' : 'durable '}whiteboard state and never completes a drawing request. If drawing was requested, continue in the same Child with wb_read and the required wb_draw_* tool before confirming.`
         : 'Request a best-effort UI-only whiteboard close effect. Do not close merely because drawing is complete.',
     parameters: EmptyParams,
     executionMode: 'sequential',
@@ -849,8 +924,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       elementMutationTool<NativeWhiteboardDrawTextParams>(opts, {
         name: 'wb_draw_text',
         label: 'Draw whiteboard text',
-        description:
-          'Append one plain-text element to the authoritative learner whiteboard. Supply plain text, not HTML markup or HTML entities.',
+        description: `Append one plain-text element to the ${boardName}. Supply plain text, not HTML markup or HTML entities.`,
         parameters: NativeWhiteboardDrawTextParams,
         prepare: (args) =>
           strictArguments<NativeWhiteboardDrawTextParams>(
@@ -879,8 +953,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       elementMutationTool<NativeWhiteboardDrawShapeParams>(opts, {
         name: 'wb_draw_shape',
         label: 'Draw whiteboard shape',
-        description:
-          'Append an SVG path to the authoritative learner whiteboard. rotate is a finite angle in degrees about the box center (default 0); x/y locate the unrotated upper-left corner. Every shape requires path d data and positive viewBox [w,h]; width/height scale path coordinates. Default fill is #5b9bd5 with no stroke; use fillColor:"transparent" and stroke:{color,width,style?} for open curves. Close filled polygons with Z. Invalid paths return a field, code and optional character position; correct the input and retry.',
+        description: `Append an SVG path to the ${boardName}. rotate is a finite angle in degrees about the box center (default 0); x/y locate the unrotated upper-left corner. Every shape requires path d data and positive viewBox [w,h]; width/height scale path coordinates. Default fill is #5b9bd5 with no stroke; use fillColor:"transparent" and stroke:{color,width,style?} for open curves. Close filled polygons with Z. Invalid paths return a field, code and optional character position; correct the input and retry.`,
         parameters: NativeWhiteboardDrawShapeParams,
         prepare: prepareShapeArguments,
         createElement: (args, invocationDigest): PPTShapeElement => {
@@ -912,7 +985,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       elementMutationTool<NativeWhiteboardDrawChartParams>(opts, {
         name: 'wb_draw_chart',
         label: 'Draw whiteboard chart',
-        description: 'Append one chart to the authoritative learner whiteboard.',
+        description: `Append one chart to the ${boardName}.`,
         parameters: NativeWhiteboardDrawChartParams,
         prepare: (args) => {
           const params = strictArguments<NativeWhiteboardDrawChartParams>(
@@ -961,7 +1034,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       elementMutationTool<NativeWhiteboardDrawLatexParams>(opts, {
         name: 'wb_draw_latex',
         label: 'Draw whiteboard LaTeX',
-        description: 'Append one rendered LaTeX formula to the authoritative learner whiteboard.',
+        description: `Append one rendered LaTeX formula to the ${boardName}.`,
         parameters: NativeWhiteboardDrawLatexParams,
         prepare: (args) =>
           strictArguments<NativeWhiteboardDrawLatexParams>(
@@ -1055,7 +1128,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       elementMutationTool<NativeWhiteboardDrawLineParams>(opts, {
         name: 'wb_draw_line',
         label: 'Draw whiteboard line',
-        description: 'Append one line or arrow to the authoritative learner whiteboard.',
+        description: `Append one line or arrow to the ${boardName}.`,
         parameters: NativeWhiteboardDrawLineParams,
         prepare: (args) => {
           const params = strictArguments<NativeWhiteboardDrawLineParams>(
@@ -1095,8 +1168,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       elementMutationTool<NativeWhiteboardDrawCodeParams>(opts, {
         name: 'wb_draw_code',
         label: 'Draw whiteboard code',
-        description:
-          'Append one syntax-highlighted code block to the authoritative learner whiteboard.',
+        description: `Append one syntax-highlighted code block to the ${boardName}.`,
         parameters: NativeWhiteboardDrawCodeParams,
         prepare: (args) =>
           strictArguments<NativeWhiteboardDrawCodeParams>(
@@ -1129,8 +1201,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
     tools.push({
       name: 'wb_delete',
       label: 'Delete whiteboard element',
-      description:
-        'Delete exactly one element selected by elementId from the latest wb_read or fresh whiteboard tail state. This durable mutation works while the whiteboard is closed and never changes visibility.',
+      description: `Delete exactly one element selected by elementId from the latest wb_read or fresh whiteboard tail state. ${mutationName} works while the whiteboard is closed and never changes visibility.${rehearsalNote}`,
       parameters: NativeWhiteboardDeleteParams,
       executionMode: 'sequential',
       prepareArguments: (args) =>
@@ -1142,7 +1213,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       execute: async (toolCallId, rawParams, signal) => {
         if (signal?.aborted) throw abortReason(signal);
         const params = rawParams as NativeWhiteboardDeleteParams;
-        const invocationDigest = logicalInvocationDigest(opts.messageId, toolCallId);
+        const invocationDigest = invocationDigestFor(opts, toolCallId);
         return settleWhiteboardMutation(
           opts,
           runtimePayload(invocationDigest, {
@@ -1160,14 +1231,13 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
     tools.push({
       name: 'wb_clear',
       label: 'Clear whiteboard elements',
-      description:
-        'Remove all elements while preserving the authoritative whiteboard and its metadata. A missing or already-empty board is a successful no-op with no projection, and this tool never changes visibility.',
+      description: `Remove all elements while preserving the ${rehearsal ? '' : 'authoritative '}whiteboard and its metadata. A missing or already-empty board is a successful no-op with no projection, and this tool never changes visibility.${rehearsalNote}`,
       parameters: EmptyParams,
       executionMode: 'sequential',
       prepareArguments: (args) => strictArguments<EmptyParams>(EmptyParams, args, new Set()),
       execute: async (toolCallId, _params, signal) => {
         if (signal?.aborted) throw abortReason(signal);
-        const invocationDigest = logicalInvocationDigest(opts.messageId, toolCallId);
+        const invocationDigest = invocationDigestFor(opts, toolCallId);
         return settleWhiteboardMutation(
           opts,
           runtimePayload(invocationDigest, { kind: 'elements_cleared' }),
@@ -1182,8 +1252,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
     tools.push({
       name: 'wb_edit_code',
       label: 'Edit whiteboard code lines',
-      description:
-        'Insert, delete, or replace lines in one code element using element and line IDs from the latest wb_read or fresh whiteboard tail state. Content may contain blank lines. This durable mutation works while closed and never changes visibility.',
+      description: `Insert, delete, or replace lines in one code element using element and line IDs from the latest wb_read or fresh whiteboard tail state. Content may contain blank lines. ${mutationName} works while closed and never changes visibility.${rehearsalNote}`,
       parameters: NativeWhiteboardEditCodeParams,
       executionMode: 'sequential',
       prepareArguments: (args) =>
@@ -1195,7 +1264,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       execute: async (toolCallId, rawParams, signal) => {
         if (signal?.aborted) throw abortReason(signal);
         const params = rawParams as NativeWhiteboardEditCodeParams;
-        const invocationDigest = logicalInvocationDigest(opts.messageId, toolCallId);
+        const invocationDigest = invocationDigestFor(opts, toolCallId);
         let edit: WhiteboardCodeLinesEdit;
         if (params.operation === 'insert_after' || params.operation === 'insert_before') {
           edit = {

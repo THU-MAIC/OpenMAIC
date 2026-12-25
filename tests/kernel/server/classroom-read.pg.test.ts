@@ -1,3 +1,4 @@
+import { sha256Canonical } from '@/lib/whiteboard/runtime/validate';
 import * as courses from '@/lib/server/courses/access';
 import { DocumentNotFoundError } from '@openmaic/storage';
 import { randomUUID } from 'node:crypto';
@@ -215,6 +216,70 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
       await events.return();
     }
   });
+  it('keeps private board edits out of snapshots and replay without losing the next text', async () => {
+    const { writer, snapshot, stream } = await start();
+    const operationId = randomUUID();
+    const edit = await append(
+      writer,
+      {
+        type: 'whiteboard_base',
+        sessionId: null,
+        lastSeq: null,
+        digest: await sha256Canonical(null),
+      },
+      {
+        type: 'whiteboard_edit',
+        attempt: {
+          runId: randomUUID(),
+          stepSeq: 0,
+          attemptSeq: 0,
+          toolName: 'wb_draw_text',
+          toolCallId: randomUUID(),
+        },
+        payload: {
+          payloadVersion: 1,
+          operationId,
+          operation: {
+            kind: 'element_added',
+            element: {
+              id: 'private-note',
+              type: 'text',
+              left: 10,
+              top: 20,
+              width: 300,
+              height: 40,
+              rotate: 0,
+              content: '<p>PRIVATE_NOTE</p>',
+              defaultFontName: 'Arial',
+              defaultColor: '#333333',
+            },
+          },
+        },
+      },
+    );
+    await append(writer, open(), say('Visible'));
+    await append(writer, {
+      type: 'generated',
+      sessionClosed: true,
+      teachingAgentFailedOrEmpty: false,
+    });
+    const state = await snapshot();
+    expect(state).toMatchObject({
+      status: 'generated',
+      fragments: [{ text: 'Visible' }],
+      position: null,
+    });
+    const frames = await throughEnd(await stream(1));
+    expect(frames).toMatchObject([
+      { type: 'turn', seq: edit + 2, fragments: [{ text: 'Visible' }] },
+      { type: 'turn', status: 'generated', seq: edit + 3 },
+      { type: 'caught_up', seq: state.seq },
+    ]);
+    const wire = JSON.stringify([state, frames]);
+    expect(wire).not.toContain(operationId);
+    expect(wire).not.toContain('PRIVATE_NOTE');
+  });
+
   it('interrupts a silent writer once through the fallback poll', async () => {
     const { stream, snapshot } = await start(false, 1500);
     const frames = await throughEnd(await stream(1));

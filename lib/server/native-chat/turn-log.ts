@@ -13,7 +13,10 @@ import { principalFromStoredOwner } from '@/lib/server/identity/stored-owner';
 import { runOwnerTransaction, type TransactionSource } from '@/lib/persistence/owner-transaction';
 import { acceptCommandIn, type KeyedCommand } from '@/lib/persistence/runtime-commands';
 
-export type Provider = Pick<ServerPersistenceProvider, 'pool' | 'withTransaction'> & {
+export type Provider = Pick<
+  ServerPersistenceProvider,
+  'pool' | 'withTransaction' | 'runtimeStore'
+> & {
   // Host reservations must use this transaction and roll back with the command.
   reserveGeneration?: (tx: Queryable, executionId: string) => Promise<void>;
   // Local fast path only. Remote writers still observe the durable fence.

@@ -57,7 +57,9 @@ export function historicalTools(events: Marker[]) {
       case 'read_scene':
         break;
       default:
-        continue;
+        // A complete private pair accounts for its attempts, but supplies
+        // no evidence to future turns. Unknown or broken pairs still fail closed.
+        if (!call.rehearsal) continue;
     }
     pairs.push({
       id,
@@ -65,6 +67,7 @@ export function historicalTools(events: Marker[]) {
       name: toolName,
       start: index(call),
       end: index(end),
+      rehearsal: call.rehearsal,
       text: toolName + ' → ' + outcome + detail,
     });
   }
@@ -148,12 +151,13 @@ export function historicalTools(events: Marker[]) {
       continue;
     const notes = pairs.filter(
       (x) =>
-        x === parent ||
-        (x.name === 'read_scene' &&
-          x.run === p.runId &&
-          x.start > Math.max(previous, index(director[0])) &&
-          x.end < parent.start) ||
-        (x.run === runId && x.start > index(child) && x.end < last),
+        !x.rehearsal &&
+        (x === parent ||
+          (x.name === 'read_scene' &&
+            x.run === p.runId &&
+            x.start > Math.max(previous, index(director[0])) &&
+            x.end < parent.start) ||
+          (x.run === runId && x.start > index(child) && x.end < last)),
     );
     // The reply already conveys a successful delegation.
     if (notes.length === 1 && parent.text === 'call_agent → ok') continue;
