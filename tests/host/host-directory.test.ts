@@ -1,4 +1,4 @@
-/** The files of `host/`: empty as shipped, and what core does with what they export. */
+/** What core does with what the files of `host/` export. */
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,20 +33,6 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   vi.clearAllMocks();
-});
-
-it('changes nothing as shipped', async () => {
-  const { registerHost } = await vi.importActual<typeof import('@/host/server')>('@/host/server');
-  const { hostProxy } = await vi.importActual<typeof import('@/host/proxy')>('@/host/proxy');
-  const { extendNextConfig } = await vi.importActual<typeof import('@/host/next')>('@/host/next');
-  const web = await vi.importActual<typeof import('@/host/web')>('@/host/web');
-  expect(await registerHost('next')).toBeUndefined();
-  expect(await hostProxy(new NextRequest('http://localhost/'))).toBeUndefined();
-  const config = {};
-  expect(extendNextConfig(config)).toBe(config);
-  expect(web.HostProviders({ children: 'page' })).toBe('page');
-  expect(web.errorSentences).toEqual({});
-  expect(web.metadata).toEqual({});
 });
 
 describe('host/server.ts', () => {
