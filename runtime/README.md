@@ -319,9 +319,12 @@ unchanged.
 ### Courses and folders in the contract
 
 `lib/server/courses/access.ts` is the one rule: an owner lists, reads and changes
-its own courses, and lists and reads those the host's `library.list` adds
-(`owned: false`). Any other course, deleted ones included, answers `404
-NOT_FOUND` without saying why. The web routes (`/api/stages/**`,
+its own courses, and lists those the host's `library.list` adds. Whoever knows
+the id of a course may read it (`owned: false`) and learn in it, listed or not:
+reading goes by the same function as the document route the classroom opens a
+course through (`decideDocumentAccess`). Changing another owner's course, and a
+missing or deleted course, answer `404 NOT_FOUND` without saying why. The web
+routes (`/api/stages/**`,
 `/api/folders/**`) keep their own rules for now and write through the same
 commands.
 

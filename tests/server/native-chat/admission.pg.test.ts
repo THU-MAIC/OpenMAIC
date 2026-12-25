@@ -6,10 +6,7 @@ import { customAgentSchema } from '@/lib/orchestration/registry/schema';
 import { CommandKeyReusedError } from '@/lib/persistence/runtime-commands';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { createOwnerAgent, updateOwnerAgent } from '@/lib/server/agents/store';
-import {
-  configurePersistenceHooks,
-  resetPersistenceHooksForTests,
-} from '@/lib/server/persistence-hooks/registry';
+import { authorizeCourseRead } from '@/lib/server/courses/access';
 import { startClassroomTurn, controlClassroomTurn } from '@/lib/server/native-chat/admission';
 import { admitClassroomCommand } from '@/lib/server/native-chat/run-classroom';
 import { inspectTurn } from '@/lib/server/native-chat/turn-control';
@@ -34,6 +31,11 @@ vi.mock('@/lib/server/web-search-config', () => ({
 }));
 vi.mock('@/lib/server/web-fetch-config', () => ({ resolveWebFetchCapability: async () => null }));
 vi.mock('@/lib/web-search', () => ({ searchWeb }));
+// What happens when a course can no longer be read, at the moment a test chooses.
+vi.mock('@/lib/server/courses/access', async (original) => {
+  const access = await original<typeof import('@/lib/server/courses/access')>();
+  return { ...access, authorizeCourseRead: vi.fn(access.authorizeCourseRead) };
+});
 
 const url = process.env.PG_CONTRACT_URL;
 const schema = 'admission_' + randomUUID().replaceAll('-', '');
@@ -65,7 +67,7 @@ const text = () => ({
 });
 describe.skipIf(!url)('Native classroom admission', () => {
   let admin: Pool, db: Pool, provider: Provider, stageId: string, selection: Selection;
-  let list: () => Promise<string[]>;
+  let readable: () => Promise<string[]>;
   const command = () => ({
     stageId,
     commandId: randomUUID(),
@@ -91,15 +93,10 @@ describe.skipIf(!url)('Native classroom admission', () => {
   });
   beforeAll(async () => {
     vi.stubEnv('ASSET_S3_BUCKET', '');
-    configurePersistenceHooks({
-      name: 'test',
-      library: {
-        name: 'listed',
-        list: async ({ principal: p }) => {
-          expect(p.ownerId).toBe(principal.ownerId);
-          return list();
-        },
-      },
+    vi.mocked(authorizeCourseRead).mockImplementation(async (_db, reader, id) => {
+      expect(reader.ownerId).toBe(principal.ownerId);
+      if (!(await readable()).includes(id)) throw new DocumentNotFoundError(id, 'no such course');
+      return { owned: false };
     });
     admin = new Pool({ connectionString: url });
     await admin.query('CREATE SCHEMA ' + schema);
@@ -111,12 +108,11 @@ describe.skipIf(!url)('Native classroom admission', () => {
     await db.end();
     await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
     await admin.end();
-    resetPersistenceHooksForTests();
     vi.unstubAllEnvs();
   });
   beforeEach(async () => {
     stageId = randomUUID();
-    list = async () => [stageId];
+    readable = async () => [stageId];
     selection = { sceneId: stageId + '-scene', agents: [{ source: 'builtin', id: 'default-1' }] };
     await storeFor(db, author).saveDocument(courseDocument(stageId, 'initial'));
   });
@@ -173,7 +169,7 @@ describe.skipIf(!url)('Native classroom admission', () => {
   it('commits the interruption before refusing a writer that expired during authorization', async () => {
     const input = command();
     let calls = 0;
-    list = async () => {
+    readable = async () => {
       if (++calls === 3) await db.query('SELECT pg_sleep(0.02)');
       return [stageId];
     };
@@ -185,10 +181,10 @@ describe.skipIf(!url)('Native classroom admission', () => {
   it.each([false, true])(
     'preserves a post-commit host failure (course deleted: %s)',
     async (deleted) => {
-      const offline = Error('library offline');
+      const offline = Error('database offline');
       const input = command();
       let calls = 0;
-      list = async () => {
+      readable = async () => {
         if (++calls === 3) {
           if (deleted) await storeFor(db, author).deleteDocument(stageId);
           throw offline;
@@ -222,14 +218,14 @@ describe.skipIf(!url)('Native classroom admission', () => {
         selection: { ...selection, sceneId: 'another' },
       }),
     ).rejects.toThrow(CommandKeyReusedError);
-    list = async () => [];
+    readable = async () => [];
     await expect(run()).rejects.toThrow(DocumentNotFoundError);
   });
   it('keeps A writable across a stale course and a capacity refusal, then lets B win once', async () => {
     const { a } = await start();
     const b = replace();
     let calls = 0;
-    list = async () => {
+    readable = async () => {
       if (++calls === 2) await storeFor(db, author).renameStage(stageId, { name: 'updated' });
       return [stageId];
     };
@@ -254,16 +250,16 @@ describe.skipIf(!url)('Native classroom admission', () => {
     const { a, scope } = await start();
     const b = replace();
     let calls = 0;
-    list = async () => (++calls < 3 ? [stageId] : []);
+    readable = async () => (++calls < 3 ? [stageId] : []);
     const run = () => controlClassroomTurn(provider, principal, a.id, b);
     await expect(run()).rejects.toThrow(DocumentNotFoundError);
     expect((await inspectTurn(provider, scope)).status).toBe('interrupted');
     await expect(run()).rejects.toThrow(DocumentNotFoundError);
-    list = async () => {
-      throw Error('library offline');
+    readable = async () => {
+      throw Error('database offline');
     };
-    await expect(run()).rejects.toThrow('library offline');
-    list = async () => [stageId];
+    await expect(run()).rejects.toThrow('database offline');
+    readable = async () => [stageId];
     expect(await run()).toMatchObject({ duplicate: true, material: undefined });
   });
   it('resolves only the student’s own agent and resumes the original scene with current content', async () => {
@@ -272,7 +268,7 @@ describe.skipIf(!url)('Native classroom admission', () => {
     await expect(start(input)).rejects.toThrow(Unavailable);
     await createOwnerAgent(db, principal.ownerId, agent('one'));
     let calls = 0;
-    list = async () => {
+    readable = async () => {
       if (++calls === 2) await updateOwnerAgent(db, principal.ownerId, agent('two'));
       return [stageId];
     };
@@ -363,12 +359,12 @@ describe.skipIf(!url)('Native classroom admission', () => {
     expect(JSON.stringify(rows)).not.toContain('course-only');
   });
   it.each([false, true])(
-    'protects a newer execution during the final library check (host failure: %s)',
+    'protects a newer execution during the final access check (host failure: %s)',
     async (failed) => {
-      const offline = Error('library offline');
+      const offline = Error('database offline');
       const { a, scope } = await start();
       let calls = 0;
-      list = async () => {
+      readable = async () => {
         if (++calls === 3) {
           const { turnSeq, controlSeq } = await inspectTurn(provider, scope);
           const c = await controlClassroomTurn(provider, principal, a.id, {
@@ -520,7 +516,7 @@ describe.skipIf(!url)('Native classroom admission', () => {
       async (reason) => {
         const controller = new AbortController();
         const { run } = await launch(command(), host(controller.signal));
-        if (reason === 'access') list = async () => [];
+        if (reason === 'access') readable = async () => [];
         if (reason === 'shutdown') controller.abort(Error('host shutdown'));
         if (reason === 'expiry')
           await db.query(

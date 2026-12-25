@@ -38,9 +38,13 @@ import type { ModelMessage } from 'ai';
 import { PgAgentSessionStore, ensureAgentSessionSchema } from '@openmaic/storage/agent-session/pg';
 import { listAgentUserMessages } from '@/lib/server/agent-runtime/user-messages';
 import { visibleProductLabels } from '@/lib/server/pbl-v3/ui-labels';
+import { refuseCourseReads } from '../../helpers/course-access';
 // This file runs real PostgreSQL and local Python I/O. Explicit race/lock deadlines stay intact.
 vi.setConfig({ testTimeout: 15_000 });
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/server/courses/access', async (original) =>
+  (await import('../../helpers/course-access')).revocableCourseAccess(original),
+);
 const mocked = vi.hoisted(() => ({
   pool: undefined as unknown,
   agents: undefined as unknown,
@@ -6735,9 +6739,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       revision: row.revision,
     });
     const submitted = await store.get(id, principal.ownerId);
-    await pool.query("UPDATE stage_meta SET owner_id='other-author' WHERE stage_id=$1", [
-      row.stage_id,
-    ]);
+    await pool.query(
+      "UPDATE stage_meta SET owner_id='other-author', deleted_at=now() WHERE stage_id=$1",
+      [row.stage_id],
+    );
     await ageStudy(id);
     const service = await SandboxService.forOwner(principal);
     await createLearningLifecyclePass()(true);
@@ -11574,9 +11579,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect((await learningView(principal, reopened.id, { passive: true })).roleVoices).toEqual(
         java ? undefined : { mentor: mentorVoice, coder: coderVoice },
       );
-      await expect(
-        openStudy({ ...principal, ownerId: 'foreign-owner' }, stageId, 'scene'),
-      ).rejects.toMatchObject({ status: 404 });
+      // Someone else with the link starts a study of their own.
+      const other = await openStudy({ ...principal, ownerId: 'foreign-owner' }, stageId, 'scene');
+      expect(other.id).not.toBe(created.id);
       await documents.deleteScene(stageId, 'scene');
       expect((await openStudy(principal, stageId, 'scene')).id).toBe(created.id);
       const lookup = vi.spyOn(catalog, 'installedProject');
@@ -11942,27 +11947,17 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     });
 
     async function share(id: string, durable = false) {
-      const { configurePersistenceHooks } = await import('@/lib/server/persistence-hooks');
-      const { resetPersistenceHooksForTests } =
-        await import('@/lib/server/persistence-hooks/registry');
       await ensureRuntimeCommandSchema(pool);
       const row = await store.get(id, principal.ownerId);
       await registerStudyCourse(row.stage_id);
       await pool.query("UPDATE stage_meta SET owner_id='other-author' WHERE stage_id=$1", [
         row.stage_id,
       ]);
-      resetPersistenceHooksForTests();
-      onTestFinished(() => resetPersistenceHooksForTests());
-      configurePersistenceHooks({
-        name: 'test-host',
-        library: {
-          name: 'shared',
-          list: async ({ principal: actor }) =>
-            actor.ownerId === principal.ownerId && (durable || actor.assurance === 'verified')
-              ? [row.stage_id]
-              : [],
-        },
-      });
+      onTestFinished(() => refuseCourseReads());
+      refuseCourseReads(
+        (ownerId, assurance) =>
+          ownerId === principal.ownerId && !durable && assurance !== 'verified',
+      );
       const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
       const learner = await LearningStore.open(principal);
       const get = () => learner.get(id, principal.ownerId);
@@ -12184,9 +12179,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const { id } = await freshStudy();
     const row = await store.get(id, principal.ownerId);
     await registerStudyCourse(row.stage_id);
-    await pool.query("UPDATE stage_meta SET owner_id='other-author' WHERE stage_id=$1", [
-      row.stage_id,
-    ]);
+    await pool.query(
+      "UPDATE stage_meta SET owner_id='other-author', deleted_at=now() WHERE stage_id=$1",
+      [row.stage_id],
+    );
     await expect(store.get(id, principal.ownerId)).rejects.toMatchObject({ code: 'PBL_NOT_FOUND' });
     await ageStudy(id);
     await maintainStudy(store, id, principal.ownerId);
