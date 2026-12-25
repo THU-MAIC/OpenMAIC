@@ -46,6 +46,7 @@ import {
   MaterialSourceRefusedError,
   serviceFailureReason,
 } from './errors';
+import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
 import type { MaterialExtractionReasonCode } from '@/lib/types/material-extraction-failure';
 
 /** Which extractors a source's bytes go to: the registry seams both extraction paths share. */
@@ -367,8 +368,7 @@ export async function runSourceExtraction(
     } catch (error) {
       errors.push(documentFailureLine(provider, error));
       failures.push(error);
-      // The source itself was refused: no other provider is tried for it.
-      if (error instanceof MaterialSourceRefusedError) break;
+      if (endsProviderWalk(error)) break;
       continue;
     }
     return documentOutcome(artifact, provider);
@@ -408,6 +408,11 @@ export async function extractWithDocumentProvider(
   });
 }
 
+/** The service refused the source itself, or the host the request: no other provider is tried. */
+export function endsProviderWalk(error: unknown): boolean {
+  return error instanceof MaterialSourceRefusedError || serviceCallRefusal(error) !== undefined;
+}
+
 /** One line of the combined failure message, for a provider that failed. */
 export function documentFailureLine(provider: DocumentExtractorProvider, error: unknown): string {
   return `${provider.id}: ${error instanceof Error ? error.message : String(error)}`;
@@ -429,6 +434,12 @@ export function documentExtractionFailure(
   noServiceConfigured = false,
   service?: unknown,
 ): MaterialExtractionError {
+  const hostRefusal = failures.find((failure) => serviceCallRefusal(failure));
+  if (hostRefusal) {
+    return new MaterialExtractionError(`document extraction failed (${errors.join('; ')})`, false, {
+      cause: hostRefusal,
+    });
+  }
   const refusal = failures.find((failure) => failure instanceof MaterialSourceRefusedError);
   if (refusal) {
     return new MaterialExtractionError(`document extraction failed (${errors.join('; ')})`, false, {

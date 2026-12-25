@@ -105,13 +105,13 @@ import {
   isTransientExtractionError,
   MaterialExtractionError,
   MaterialRefusedError,
-  MaterialSourceRefusedError,
   serviceFailureReason,
 } from './errors';
 import {
   decodeMediaAssetData,
   documentExtractionFailure,
   documentFailureLine,
+  endsProviderWalk,
   extractWithDocumentProvider,
   planSourceExtraction,
   plannedExtractor,
@@ -655,8 +655,7 @@ async function extractPlanned(
       if (error instanceof DocumentImageParseError || signal?.aborted) throw error;
       errors.push(documentFailureLine(provider, error));
       failures.push(error);
-      // The source itself was refused: no other provider is tried for it.
-      if (error instanceof MaterialSourceRefusedError) break;
+      if (endsProviderWalk(error)) break;
       if (provider.id === services.document?.providerId && !isSelfContainedExtractor(provider.id)) {
         failedService = error;
         const reasonCode = serviceFailureReason(error);

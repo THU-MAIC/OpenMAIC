@@ -155,7 +155,7 @@ const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }>
   'lib/audio/voxcpm-registration.ts': { calledBy: 'lib/audio/voice-registration.ts' },
   'lib/chat/pi/whiteboard-preview.ts': RENDERER,
   'lib/pdf/deepseek-ocr.ts': { calledBy: 'lib/pdf/pdf-providers.ts' },
-  'lib/pdf/mineru-cloud.ts': { calledBy: 'lib/pdf/pdf-providers.ts' },
+  'lib/pdf/mineru-cloud.ts': { calledBy: 'lib/document/extractors/pdf.ts' },
   'lib/pdf/minicpm-ocr.ts': { calledBy: 'lib/pdf/pdf-providers.ts' },
   'lib/pdf/olive-document.ts': { calledBy: 'lib/pdf/pdf-providers.ts' },
   'lib/pdf/pdf-providers.ts': { calledBy: 'lib/pdf/pdf-providers.ts' },

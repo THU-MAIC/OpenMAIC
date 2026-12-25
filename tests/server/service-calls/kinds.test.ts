@@ -5,11 +5,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { transcribeAudio } from '@/lib/audio/asr-providers';
 import { generateTTS } from '@/lib/audio/tts-providers';
 import { getVoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
+import { pdfDocumentExtractorProviders } from '@/lib/document/extractors/pdf';
+import { DOCUMENT_MIME_TYPES } from '@/lib/document/mime';
 import { parsePDF } from '@/lib/pdf/pdf-providers';
 import { fetchAndExtractUrl } from '@/lib/server/agent-runtime/fetch-url';
 import { generateVideoStep, type VideoProviderTask } from '@/lib/server/generation/steps/video';
 import { generateImage } from '@/lib/server/media/image-registry';
 import { withMediaProviderFetch } from '@/lib/server/media-provider-fetch';
+import { runSourceExtraction } from '@/lib/server/material-extraction/extract';
 import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
 import { resetServiceCallsForTests } from '@/lib/server/service-calls/registry';
 import { searchWeb } from '@/lib/web-search';
@@ -193,11 +196,54 @@ describe('a video', () => {
   });
 });
 
+const extractor = (id: string) =>
+  pdfDocumentExtractorProviders.find((provider) => provider.id === id)!;
+
+// The provider parses in this process.
+const services = pdfDocumentExtractorProviders.filter(({ id }) => id !== 'unpdf');
+
+describe.each(services.map(({ id }) => id))('a file parsed with %s', (id) => {
+  it.each(['pdf', 'docx'] as const)('is refused by the host: %s', async (type) => {
+    const calls = registerHost(async () => REFUSAL);
+    const extracting = extractor(id).extract({
+      buffer: pdf,
+      fileName: `file.${type}`,
+      mimeType: DOCUMENT_MIME_TYPES[type],
+      config: { providerId: id, accessKeyId: 'id', accessKeySecret: 'secret', ...connection() },
+    });
+    const error = await extracting.catch((caught: unknown) => caught);
+    expect(serviceCallRefusal(error)).toMatchObject({ code: 'QUOTA_USED_UP' });
+    expect(calls).toHaveLength(1);
+    expect(service.received).toEqual([]);
+  });
+});
+
+it('a refused file is not parsed by another provider', async () => {
+  registerHost(async () => REFUSAL);
+  const builtIn = vi.fn();
+  const error = await runSourceExtraction({
+    kind: 'document',
+    input: { buffer: pdf, mimeType: DOCUMENT_MIME_TYPES.pdf },
+    services: {},
+    candidates: [
+      { id: 'unpdf', extract: async () => Promise.reject(new Error('no text')) },
+      { id: 'deepseek-ocr', extract: () => CALLS['document parsing'].call() },
+      { id: 'unpdf', extract: builtIn },
+    ],
+  } as never).catch((caught: unknown) => caught);
+  expect(serviceCallRefusal(error)).toMatchObject({ code: 'QUOTA_USED_UP' });
+  expect(builtIn).not.toHaveBeenCalled();
+});
+
 describe('a PDF that is sent in parts', () => {
   const parse = async () => {
     const long = await PDFDocument.create();
     for (let page = 0; page < 5; page += 1) long.addPage();
-    return parsePDF({ providerId: 'mineru', ...connection() }, Buffer.from(await long.save()));
+    return extractor('mineru').extract({
+      buffer: Buffer.from(await long.save()),
+      mimeType: DOCUMENT_MIME_TYPES.pdf,
+      config: { providerId: 'mineru', ...connection() },
+    });
   };
   beforeEach(() => {
     vi.stubEnv('PDF_MINERU_CHUNK_PAGES', '2');
