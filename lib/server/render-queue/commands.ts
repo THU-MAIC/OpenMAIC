@@ -36,6 +36,8 @@ import {
 export type RenderRefusal =
   | RenderAdmissionRefusal
   | 'RENDER_UNAVAILABLE'
+  /** The byte store cannot hold the files of a job. */
+  | 'STORAGE_UNSUPPORTED'
   /** Unknown, another owner's, expired, or an upload that was given up. */
   | 'NOT_FOUND'
   | 'FOLDER_NOT_FOUND'
@@ -65,6 +67,7 @@ export async function admitJob<K extends JobKind>(
   options: JobOptions[K],
   { maxJobs, maxJobsPerOwner }: { maxJobs: number; maxJobsPerOwner: number },
 ): Promise<string> {
+  if (!(await hasRenderQueueStorage())) throw new RenderCommandError('STORAGE_UNSUPPORTED');
   const { ownerId } = actor;
   const admitted = await createRenderJob(db, { kind, ownerId, options, maxJobs, maxJobsPerOwner });
   if ('refused' in admitted) throw new RenderCommandError(admitted.refused);

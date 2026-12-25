@@ -17,6 +17,11 @@ import { commonRefusal, notFound, ownerCommand, unstorable } from './owner-comma
 /** The others are a 404. */
 const REFUSALS: Partial<Record<RenderRefusal, readonly [number, ErrorCode, string]>> = {
   FOLDER_NOT_FOUND: [404, 'FOLDER_NOT_FOUND', 'There is no such folder'],
+  STORAGE_UNSUPPORTED: [
+    501,
+    'STORAGE_UNSUPPORTED',
+    'The file storage of this installation cannot hold an uploaded package',
+  ],
   QUEUE_FULL: [429, 'IMPORT_QUEUE_FULL', 'Too many courses are being imported; try again shortly'],
   OWNER_LIMIT: [429, 'ACTIVE_IMPORT_LIMIT', 'Three imports are already in progress'],
   INVALID_SIZE: [413, 'INVALID_SIZE', 'The package is too large'],

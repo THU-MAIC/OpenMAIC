@@ -1179,7 +1179,7 @@ export const operations = {
     tag: 'imports',
     summary: 'Register a course package to import',
     description:
-      'The package is what a course is exported as (`.maic.zip`). The receipt names the new import; send the parts and complete it. 413 INVALID_SIZE for a package over 1 GiB; 404 FOLDER_NOT_FOUND when the owner has no such folder; 429 IMPORT_QUEUE_FULL; 429 ACTIVE_IMPORT_LIMIT while the owner has three unfinished imports. One whose upload is not complete does not stand in the way: it is cancelled to make room. A host may refuse a package with a 4xx status and a code of its own, and `message` is then for the user. 500 UPLOAD_CHECK_FAILED when the host could not be asked. There is no import in either case, and the key can be used again.',
+      'The package is what a course is exported as (`.maic.zip`). The receipt names the new import; send the parts and complete it. 413 INVALID_SIZE for a package over 1 GiB; 404 FOLDER_NOT_FOUND when the owner has no such folder; 501 STORAGE_UNSUPPORTED where the host’s own file storage cannot hold a package; 429 IMPORT_QUEUE_FULL; 429 ACTIVE_IMPORT_LIMIT while the owner has three unfinished imports. One whose upload is not complete does not stand in the way: it is cancelled to make room. A host may refuse a package with a 4xx status and a code of its own, and `message` is then for the user. 500 UPLOAD_CHECK_FAILED when the host could not be asked. There is no import in either case, and the key can be used again.',
     body: RegisterImportBody,
     maxBodyBytes: SMALL_BODY_BYTES,
     command: true,

@@ -134,6 +134,7 @@ export const ERROR_CODES = {
   UPLOAD_ABANDONED: 'generic',
 
   // Course imports: why one is refused, and why one failed.
+  STORAGE_UNSUPPORTED: 'generic',
   IMPORT_QUEUE_FULL: 'generic',
   ACTIVE_IMPORT_LIMIT: 'generic',
   IMPORT_INVALID_PACKAGE: 'generic',

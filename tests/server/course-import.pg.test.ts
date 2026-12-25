@@ -13,7 +13,21 @@ import type { PBLV3Reference } from '@openmaic/dsl';
 const mocks = vi.hoisted(() => ({
   /** Runs before a file is stored. */
   beforeStore: null as null | (() => Promise<void>),
+  /** A host's byte store without isolated namespaces. */
+  hostBytes: false,
 }));
+vi.mock('@/lib/persistence/asset-byte-store', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/persistence/asset-byte-store')>();
+  return {
+    ...actual,
+    resolveConfiguredAssetByteStore: async (
+      ...args: Parameters<typeof actual.resolveConfiguredAssetByteStore>
+    ) => {
+      const store = await actual.resolveConfiguredAssetByteStore(...args);
+      return mocks.hostBytes ? { ...store, withPrefix: undefined } : store;
+    },
+  };
+});
 vi.mock('@/lib/server/store-generated-asset', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/server/store-generated-asset')>();
   return {
@@ -586,6 +600,16 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
     for (let n = 0; n < 3; n += 1) await submit(bytes);
     expect(await refusal(register(10))).toEqual({ status: 429, code: 'ACTIVE_IMPORT_LIMIT' });
     await register(10, kernel.as(OTHER));
+  });
+
+  it('takes no import where the file storage cannot hold its package', async () => {
+    mocks.hostBytes = true;
+    try {
+      expect(await refusal(register(10))).toEqual({ status: 501, code: 'STORAGE_UNSUPPORTED' });
+      expect(await count('render_jobs')).toBe(0);
+    } finally {
+      mocks.hostBytes = false;
+    }
   });
 
   it('shows an import to nobody else', async () => {
