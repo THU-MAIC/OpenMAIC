@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { Type, type Static, type StaticDecode, type TSchema } from 'typebox';
 
 import { VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
 import type { AccountVoice } from '@/lib/audio/types';
@@ -10,29 +10,31 @@ import { personalVoiceRegistrations } from '@/lib/audio/voice-registration-cache
 import { validateReferenceAudio } from '@/lib/audio/wav-validate';
 import { appAttributionHeaders } from '@/lib/config/app-attribution';
 import { audioEndpointPolicy, audioProviderFetch } from '@/lib/server/audio-provider-fetch';
+import { parseSchema, text } from '@/lib/utils/typebox';
 
-const voiceSchema = z.object({
-  voice_id: z.string().trim().min(1),
-  name: z.string().nullish(),
-  category: z.string().nullish(),
-  is_owner: z.boolean().nullish(),
-  voice_verification: z
-    .object({
-      requires_verification: z.boolean(),
-      is_verified: z.boolean(),
-    })
-    .nullish(),
+const nullish = <T extends TSchema>(schema: T) => Type.Optional(Type.Union([schema, Type.Null()]));
+const voiceSchema = Type.Object({
+  voice_id: text({ trim: true, min: 1 }),
+  name: nullish(Type.String()),
+  category: nullish(Type.String()),
+  is_owner: nullish(Type.Boolean()),
+  voice_verification: nullish(
+    Type.Object({
+      requires_verification: Type.Boolean(),
+      is_verified: Type.Boolean(),
+    }),
+  ),
 });
-const pageSchema = z.object({
-  voices: z.array(voiceSchema),
-  has_more: z.boolean(),
-  next_page_token: z.string().nullish(),
+const pageSchema = Type.Object({
+  voices: Type.Array(voiceSchema),
+  has_more: Type.Boolean(),
+  next_page_token: nullish(Type.String()),
 });
-const createdSchema = z.object({
-  voice_id: z.string().trim().min(1),
-  requires_verification: z.boolean(),
+const createdSchema = Type.Object({
+  voice_id: text({ trim: true, min: 1 }),
+  requires_verification: Type.Boolean(),
 });
-const deletedSchema = z.object({ status: z.literal('ok') });
+const deletedSchema = Type.Object({ status: Type.Literal('ok') });
 const registerOnce = personalVoiceRegistrations();
 
 function endpoint(baseUrl: string, version: 'v1' | 'v2', path: string): URL {
@@ -54,12 +56,12 @@ function savedVoicesUrl(baseUrl: string): URL {
   return url;
 }
 
-async function fetchVoiceResponse<T>(
+async function fetchVoiceResponse<T extends TSchema>(
   cfg: VoiceRegistrationConfig,
   url: URL,
   init: RequestInit,
-  schema: z.ZodType<T>,
-): Promise<T> {
+  schema: T,
+): Promise<StaticDecode<T>> {
   const key = cfg.apiKey?.trim();
   if (!key) throw new Error('ElevenLabs requires an API key.');
   const response = await audioProviderFetch(
@@ -71,7 +73,7 @@ async function fetchVoiceResponse<T>(
     await response.body?.cancel();
     throw new Error(`ElevenLabs voice request failed (HTTP ${response.status}).`);
   }
-  const data = schema.safeParse(await response.json().catch(() => undefined));
+  const data = parseSchema(schema, await response.json().catch(() => undefined));
   if (!data.success) throw new Error('Invalid ElevenLabs voice response.');
   return data.data;
 }
@@ -81,11 +83,11 @@ function requirePersonalAccount(cfg: VoiceRegistrationConfig) {
     throw new Error('ElevenLabs account voice management requires personal credentials.');
 }
 
-function canDelete(voice: z.infer<typeof voiceSchema>) {
+function canDelete(voice: Static<typeof voiceSchema>) {
   return voice.is_owner === true && voice.category === 'cloned';
 }
 
-function accountVoice(voice: z.infer<typeof voiceSchema>): AccountVoice {
+function accountVoice(voice: Static<typeof voiceSchema>): AccountVoice {
   const kind =
     voice.category === 'generated'
       ? 'designed'
