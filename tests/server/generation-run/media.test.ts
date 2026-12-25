@@ -106,11 +106,10 @@ describe('the media lane', () => {
   });
 
   it('says by the status of the provider why an item failed', async () => {
-    const answered = (status: number) =>
+    const answered = (status: number, body = '{"error":"sk-secret"}') =>
       callMediaProvider(
         {
-          fetchImpl: (async () =>
-            new Response('{"error":"sk-secret"}', { status })) as MediaProviderFetch,
+          fetchImpl: (async () => new Response(body, { status })) as MediaProviderFetch,
         },
         async ({ fetchImpl }) => {
           const response = await fetchImpl('https://images.example.test/v1');
@@ -121,6 +120,10 @@ describe('the media lane', () => {
     expect(await answered(401)).toEqual({ message, errorCode: 'PROVIDER_AUTH_FAILED' });
     expect(await answered(404)).toEqual({ message, errorCode: 'PROVIDER_NOT_FOUND' });
     expect(await answered(429)).toEqual({ message, errorCode: 'RATE_LIMITED' });
+    expect(await answered(429, '{"error":{"code":"insufficient_quota"}}')).toEqual({
+      message,
+      errorCode: 'PROVIDER_QUOTA_EXHAUSTED',
+    });
     expect(await answered(500)).toEqual({ message, errorCode: 'UPSTREAM_ERROR' });
     // The provider answered; what went wrong after that is not its refusal.
     expect(await answered(200)).toEqual({ message });
