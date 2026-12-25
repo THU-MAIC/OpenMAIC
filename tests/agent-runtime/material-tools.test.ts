@@ -246,6 +246,26 @@ describe('material agent tools', () => {
     const missing = await list.execute('call', { before: 'missing' } as never);
     expect(missing.details).toMatchObject({ materials: [] });
   });
+  it('says which materials of a session were taken out of another one', async () => {
+    const records = [
+      material({ id: 'mat_a', kind: 'source' }),
+      material({ id: 'mat_text', kind: 'extraction', derivedFrom: 'mat_a' }),
+    ];
+    const list = tool(
+      buildMaterialTools({
+        sessionId: 'ses_1',
+        listSessionScope: async () => records.map((record) => ({ origin: 'session', record })),
+      }),
+      'list_materials',
+    );
+    const { materials } = (await list.execute('call', {} as never)).details as {
+      materials: Array<{ materialId: string; derivedFrom?: string }>;
+    };
+    expect(materials.map((material) => [material.materialId, material.derivedFrom])).toEqual([
+      ['mat_a', undefined],
+      ['mat_text', 'mat_a'],
+    ]);
+  });
   it('registers list, read, search, extract, and wait on the material tool surface', () => {
     const tools = buildMaterialTools({ sessionId: 'ses_1' });
     expect(tools.map((candidate) => candidate.name)).toEqual([

@@ -450,6 +450,7 @@ function publicSessionMaterialOf(record: AgentSessionMaterial, copy: MaterialMod
     kind: record.kind,
     ...(record.title ? { title: record.title } : {}),
     ...(record.sourceUrl ? { sourceUrl: record.sourceUrl } : {}),
+    ...(record.derivedFrom ? { derivedFrom: record.derivedFrom } : {}),
     textChars: record.textChars,
     createdAt: record.createdAt,
     extraction: publicSessionExtractionOf(record.extraction, copy),

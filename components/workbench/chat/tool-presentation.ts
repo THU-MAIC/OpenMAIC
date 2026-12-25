@@ -313,7 +313,24 @@ export function presentTool(
     // Material operations are intentionally one quiet, non-expandable row.
     // Their wire payload is full of internal mat_* ids and model-facing
     // guidance; the user only needs the operation and its state.
-    case 'list_materials':
+    case 'list_materials': {
+      if (Array.isArray(d.materials) && !failed) {
+        // The files themselves, not the pictures and frames taken out of them.
+        // A conversation lists those after all files, so a page with one has the
+        // last file. The knowledge base lists everything by date.
+        const files = d.materials.filter((item) => !asRecord(item).derivedFrom).length;
+        const morePages = !!str(d.nextBefore);
+        const moreFiles = morePages && (d.scope === 'library' || files === d.materials.length);
+        const count = moreFiles ? `${files}+` : files;
+        if (files > 0 || (!args.before && !morePages)) {
+          chips.push({
+            label: t(
+              count === 1 ? 'workbench.tool.chip.material' : 'workbench.tool.chip.materials',
+              { count },
+            ),
+          });
+        }
+      }
       return {
         icon: FileSearch,
         label: t('workbench.tool.label.listMaterials'),
@@ -321,6 +338,7 @@ export function presentTool(
         hidePayload: true,
         ...(failed ? { errorText: t('workbench.tool.error.listMaterials') } : {}),
       };
+    }
 
     case 'extract_material': {
       // Whether THIS call started it, from the tool's own `started`: a source

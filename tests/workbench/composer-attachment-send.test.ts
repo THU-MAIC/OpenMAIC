@@ -440,6 +440,35 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     await until(() => expect(sends).toHaveLength(1));
   });
 
+  it('does not offer to send a damaged or protected file, and says to upload another copy', async () => {
+    const stored = storedMaterial('mat_damaged', 'notes.pdf', { processing: 'running' });
+    upload.mockResolvedValue(stored);
+    const others = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      String(url).endsWith('/materials/mat_damaged/snapshot')
+        ? Response.json({
+            ...stored,
+            processing: 'failed',
+            failure: { message: 'Damaged', reasonCode: 'file_unreadable' },
+          })
+        : others(url, init),
+    );
+    const container = await mount(mode);
+    await paste(container, [new File(['pdf'], 'notes.pdf', { type: 'application/pdf' })]);
+    await until(() =>
+      expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe(
+        'parse-failed',
+      ),
+    );
+    const reason = await openFailure(container);
+    expect(reason.querySelector('.cab-pop-full')?.textContent).toBe(
+      'workspace.knowledgeBase.failure.file_unreadable.description',
+    );
+    expect(reason.querySelector('.cab-pop-brief')?.textContent).toBe(
+      'workspace.knowledgeBase.failure.file_unreadable.label',
+    );
+  });
+
   it.each([
     ['FILE_NOT_ACCEPTED', 'Choose another file.'],
     ['OTHER', 'workspace.knowledgeBase.failure.refused.description'],
