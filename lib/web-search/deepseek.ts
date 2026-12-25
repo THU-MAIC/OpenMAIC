@@ -2,6 +2,7 @@
 import { deepseekToolsEndpoint } from './deepseek-endpoint';
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult } from '@/lib/types/web-search';
+import { searchRefusal } from './errors';
 
 interface DeepSeekSearchResponse {
   results?: Array<{
@@ -44,7 +45,11 @@ export async function searchWithDeepSeek(params: {
     } catch {
       // Preserve the HTTP status and response text for non-JSON errors.
     }
-    throw new Error(`DeepSeek Web Search API error (${response.status}): ${message}`);
+    throw searchRefusal(
+      'DeepSeek',
+      response.status,
+      `DeepSeek Web Search API error (${response.status}): ${message}`,
+    );
   }
   const raw = (await response.json()) as DeepSeekSearchResponse;
   if (raw?.error) {

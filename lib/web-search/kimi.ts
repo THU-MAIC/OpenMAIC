@@ -2,6 +2,7 @@
 import { normalizeWebSearchQuery } from './utils';
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult } from '@/lib/types/web-search';
+import { searchRefusal } from './errors';
 
 const DEFAULT_BASE_URL = 'https://api.moonshot.cn/v1';
 
@@ -58,7 +59,11 @@ export async function searchWithKimi(params: {
     } catch {
       // Non-JSON errors retain their HTTP status and response text.
     }
-    throw new Error(`Kimi Web Search API error (${res.status}): ${message}`);
+    throw searchRefusal(
+      'Kimi',
+      res.status,
+      `Kimi Web Search API error (${res.status}): ${message}`,
+    );
   }
 
   const raw = (await res.json()) as KimiSearchResponse;

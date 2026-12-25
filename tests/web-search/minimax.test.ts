@@ -46,7 +46,7 @@ describe('searchWithMiniMax', () => {
       (error: unknown) => error,
     );
     expect(failure).not.toBeInstanceOf(ProviderQuotaExhaustedError);
-    expect(runFailureCode(failure)).toEqual({ errorCode: 'INTERNAL_ERROR' });
+    expect(runFailureCode(failure)).toEqual({ errorCode: 'RATE_LIMITED', statusCode: 429 });
   });
 
   it('calls MiniMax Web Search API and maps organic results', async () => {

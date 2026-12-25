@@ -8,6 +8,7 @@
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import { appAttributionHeaders } from '@/lib/config/app-attribution';
 import type { WebSearchResult, WebSearchSource } from '@/lib/types/web-search';
+import { searchRefusal } from './errors';
 
 const BOCHA_DEFAULT_BASE_URL = 'https://api.bocha.cn';
 const BOCHA_MAX_RESULTS = 50;
@@ -74,7 +75,13 @@ export async function searchWithBocha(params: {
 
   if (!res.ok) {
     const errorText = await res.text().catch(() => '');
-    throw new Error(formatBochaError(res.status, res.statusText, errorText));
+    throw searchRefusal(
+      'Bocha',
+      res.status,
+      formatBochaError(res.status, res.statusText, errorText),
+      // Its 403 is "You do not have enough money".
+      res.status === 403,
+    );
   }
 
   const raw = (await res.json()) as {
@@ -88,7 +95,13 @@ export async function searchWithBocha(params: {
   if (raw.code !== undefined && String(raw.code) !== '200') {
     const message = raw.message || raw.msg || 'Request failed';
     const logId = raw.log_id ? `, log_id: ${raw.log_id}` : '';
-    throw new Error(`Bocha API error (${raw.code}): ${message}${logId}`);
+    const status = Number(raw.code);
+    throw searchRefusal(
+      'Bocha',
+      status,
+      `Bocha API error (${raw.code}): ${message}${logId}`,
+      status === 403,
+    );
   }
 
   const data = raw.data || raw;

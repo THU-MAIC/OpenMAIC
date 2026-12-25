@@ -11,6 +11,7 @@
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import type { WebSearchResult, WebSearchSource } from '@/lib/types/web-search';
 import { normalizeWebSearchQuery } from './utils';
+import { searchRefusal } from './errors';
 
 const BRAVE_DEFAULT_BASE_URL = 'https://search.brave.com';
 
@@ -186,7 +187,11 @@ async function searchWithBraveApi(
 
   if (!res.ok) {
     const errorText = await readBraveErrorDetail(res);
-    throw new Error(formatBraveError('api', res.status, res.statusText, errorText));
+    throw searchRefusal(
+      'Brave',
+      res.status,
+      formatBraveError('api', res.status, res.statusText, errorText),
+    );
   }
 
   const data = (await res.json()) as {
@@ -227,7 +232,11 @@ async function searchWithBraveScrape(
 
   if (!res.ok) {
     const errorText = await readBraveErrorDetail(res);
-    throw new Error(formatBraveError('scrape', res.status, res.statusText, errorText));
+    throw searchRefusal(
+      'Brave',
+      res.status,
+      formatBraveError('scrape', res.status, res.statusText, errorText),
+    );
   }
 
   const html = await res.text();
