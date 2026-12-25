@@ -516,6 +516,54 @@ describe('the answer form', () => {
     expect(answers).toEqual([]);
   });
 
+  describe('with the question open in another tab', () => {
+    let tabs: Set<{ onmessage: ((event: { data: unknown }) => void) | null }>;
+    beforeEach(() => {
+      tabs = new Set();
+      vi.stubGlobal(
+        'BroadcastChannel',
+        class {
+          onmessage: ((event: { data: unknown }) => void) | null = null;
+          constructor(readonly name: string) {
+            tabs.add(this);
+          }
+          postMessage(data: unknown) {
+            for (const tab of tabs) if (tab !== this) tab.onmessage?.({ data });
+          }
+          close() {
+            tabs.delete(this);
+          }
+        },
+      );
+    });
+
+    it('stops when the user is busy with it there', async () => {
+      await mount();
+      const told = new BroadcastChannel('openmaic:question-stopped');
+      await act(async () => told.postMessage(sessionScopedKey(SESSION, 'another question')));
+      expect(form()?.getAttribute('data-auto-confirm')).toBe('running');
+      await act(async () => told.postMessage(key));
+      await advance(DURATION * 2);
+      expect(answers).toEqual([]);
+    });
+
+    it('tells it once when the user touches the question here, or it is answered', async () => {
+      const heard: unknown[] = [];
+      const other = new BroadcastChannel('openmaic:question-stopped');
+      other.onmessage = ({ data }) => heard.push(data);
+      await mount();
+      const press = () => form()?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      await act(async () => press());
+      await act(async () => press());
+      expect(heard).toEqual([key]);
+      heard.length = 0;
+      await mount();
+      await advance(DURATION);
+      expect(answers).toEqual(['Go ahead']);
+      expect(heard).toEqual([key]);
+    });
+  });
+
   it('ignores a lone modifier key', async () => {
     await mount();
     await act(async () => {
