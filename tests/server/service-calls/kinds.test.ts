@@ -124,6 +124,18 @@ describe.each(Object.entries(CALLS))('%s', (_name, { told, call }) => {
   });
 });
 
+it.each(['speech', 'document parsing'])(
+  '%s is sent with the body the host gives it',
+  async (name) => {
+    registerHost(async (_context, request, next) =>
+      next(new Request(request, { body: '{"by":"the host"}' })),
+    );
+    await CALLS[name].call().catch(() => undefined);
+    expect(service.received).toHaveLength(1);
+    expect(service.received[0].body).toBe('{"by":"the host"}');
+  },
+);
+
 describe('a video', () => {
   const step = (more: object = {}) =>
     generateVideoStep(

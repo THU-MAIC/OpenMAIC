@@ -1474,7 +1474,8 @@ configureServiceCalls({
 | `callId`, `followUp` | See [which requests are new work](#which-requests-are-new-work). |
 
 - **Changing a request.** Set headers on `request`, or call `next` with another
-  `Request` to change its address or body too. The checks of the original address
+  `Request` to change its address or body too
+  ([an example](#changing-the-body-of-a-request)). The checks of the original address
   apply to the new one: a request to an endpoint that an owner configured cannot be
   sent to a private address unless `ALLOW_LOCAL_NETWORKS` allows it.
 - **Refusing one.** Answer `{ allow: false, status, code, message, headers? }`,
@@ -1497,6 +1498,26 @@ configureServiceCalls({
   `request.signal` aborts when the caller stops waiting.
 - **Keys of the owner.** A request made with a key that the owner configured passes
   the hook too. Its address and credentials are in `request`.
+
+#### Changing the body of a request
+
+A gateway may take only some values of a parameter. This sends one it accepts, for
+whole and streamed answers alike:
+
+```ts
+async fetch(context, request, next) {
+  if (context.kind !== 'llm') return next(request);
+  const body = JSON.stringify({ ...(await request.json()), reasoning_effort: 'none' });
+  return next(new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body,
+    signal: request.signal,
+  }));
+}
+```
+
+The body is in the format of the provider that the request goes to.
 
 #### Which requests are new work
 

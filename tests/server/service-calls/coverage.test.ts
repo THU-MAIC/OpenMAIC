@@ -8,11 +8,53 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { readSources, type SourceFile } from './_source';
+import { builtinModules } from 'node:module';
 
-/** Packages that open connections, and the SDKs of services. */
-const SENDING_PACKAGES =
-  /^(undici|ws|openai|axios|got|node-fetch|(node:)?https?|(node:)?http2|(node:)?tls|(@ai-sdk|@alicloud|@anthropic-ai|@aws-sdk|@google)\/.+)$/;
+import { readSource, readSources, type SourceFile } from './_source';
+
+/** Modules that open connections, and the SDKs of services. */
+const SENDING_MODULES =
+  /^(undici|ws|openai|axios|got|node-fetch|(node:)?(https?|http2|tls|net)|(@ai-sdk|@alicloud|@anthropic-ai|@aws-sdk|@google)\/.+)$/;
+
+/** Whether a file can send a request without one of the transports below. */
+function sendsByItself({ fetches, modules }: SourceFile): boolean {
+  const names = [...modules];
+  const usesNet = names.some((name) => /^(node:)?net#(?!isIP)/.test(name));
+  const addressesOnly = names.some((name) => /^(node:)?net#isIP/.test(name)) && !usesNet;
+  return (
+    fetches ||
+    names.some(
+      (name) => SENDING_MODULES.test(name) && !(addressesOnly && /^(node:)?net$/.test(name)),
+    )
+  );
+}
+
+/** Where services are called. A package imported here is one of the above or one of these. */
+const SERVICE_DIRECTORIES =
+  /^(app\/api|runtime|lib\/(ai|audio|media|media-parse|pdf|server|web-fetch|web-search))\//;
+/** Packages that send nothing to a paid service by themselves. An SDK that does belongs above. */
+const OTHER_PACKAGES = new Set([
+  ...['@joplin/turndown-plugin-gfm', '@mozilla/readability', '@napi-rs/canvas', 'diff', 'esbuild'],
+  ...['ipaddr.js', 'js-yaml', 'jsonrepair', 'jszip', 'linkedom', 'lodash', 'nanoid', 'next'],
+  ...['mdast-util-from-markdown', 'parse5', 'pdf-lib', 'prettier', 'react', 'server-only', 'sharp'],
+  ...['sonner', 'tldts', 'turndown', 'typebox', 'unpdf', 'zod'],
+  // The application's own packages, and its database.
+  ...['@openmaic/dsl', '@openmaic/generation', '@openmaic/geometry', '@openmaic/storage', 'pg'],
+  // Send through the model they are given.
+  ...['ai', '@earendil-works/pi-agent-core'],
+  // The sandbox of the deployment, and the keys a plan's sign-in is checked with.
+  ...['e2b', '@e2b/desktop', 'jose'],
+]);
+
+/** The packages among the modules of a file, without their subpaths. */
+function packagesOf({ modules }: SourceFile): string[] {
+  return [...modules]
+    .filter(
+      (name) => !name.includes('#') && !/^(app|lib|runtime|scripts|package\.json)\b/.test(name),
+    )
+    .map((name) => name.split('/', name.startsWith('@') ? 2 : 1).join('/'))
+    .filter((name) => !name.startsWith('node:') && !builtinModules.includes(name));
+}
 
 const IN_BROWSER = 'runs in the browser, or reads what the page holds';
 
@@ -187,11 +229,44 @@ const some = (names: ReadonlySet<string>, wanted: readonly string[]) =>
 describe('the service call hook', () => {
   it('knows every file that sends requests by itself', () => {
     const senders = pathsOf(
-      ({ path, fetches, modules }) =>
-        !path.startsWith('lib/server/service-calls/') &&
-        (fetches || [...modules].some((name) => SENDING_PACKAGES.test(name))),
+      (source) => !source.path.startsWith('lib/server/service-calls/') && sendsByItself(source),
     );
     expect(senders).toEqual(Object.keys(SENDERS).sort());
+  });
+
+  it.each([
+    "import { fetch as send } from 'undici'; send(url);",
+    "const { request } = await import(/* webpackIgnore: true */ 'undici');",
+    "import https from 'node:https';",
+    "import { isIP, connect } from 'node:net';",
+    "const http = require('http');",
+    "import OpenAI from 'openai';",
+    "import { createOpenAI } from '@ai-sdk/openai';",
+    'await fetch(`${baseUrl}/speech`);',
+    'const send = globalThis.fetch;',
+  ])('sees a client of its own: %s', (text) => {
+    expect(sendsByItself(readSource('lib/new.ts', text))).toBe(true);
+  });
+
+  it.each([
+    "import { isIP } from 'node:net';",
+    "import type { Dispatcher } from 'undici';",
+    "await fetch('/api/health');",
+  ])('sees none in: %s', (text) => {
+    expect(sendsByItself(readSource('lib/new.ts', text))).toBe(false);
+  });
+
+  it('knows every package used where services are called', () => {
+    // An SDK nobody has named above would send past the hook unseen.
+    const unknown = sources
+      .filter(({ path }) => SERVICE_DIRECTORIES.test(path))
+      .flatMap((source) =>
+        packagesOf(source)
+          .filter((name) => !SENDING_MODULES.test(name) && !SENDING_MODULES.test(`${name}/x`))
+          .filter((name) => !OTHER_PACKAGES.has(name))
+          .map((name) => `${name} in ${source.path}`),
+      );
+    expect(unknown).toEqual([]);
   });
 
   it('knows every file that sends through a transport', () => {

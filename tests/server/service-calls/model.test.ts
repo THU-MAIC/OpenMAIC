@@ -162,6 +162,36 @@ describe('a model call', () => {
     expect(service.received[0].headers.authorization).toBe('Bearer other-account');
     expect(JSON.parse(service.received[0].body)).toMatchObject({ model: 'test-model' });
   });
+
+  it.each(['deployment', 'workspace'] as const)(
+    'can have another body, whole or streamed (%s)',
+    async (source) => {
+      // A gateway that takes one value of a parameter only.
+      registerHost(async (_context, request, next) => {
+        const body = (await request.json()) as object;
+        return next(
+          new Request(request.url, {
+            method: request.method,
+            headers: request.headers,
+            body: JSON.stringify({ ...body, reasoning_effort: 'none' }),
+            signal: request.signal,
+          }),
+        );
+      });
+      const languageModel = await model(source);
+      const { text } = await callLLM({ model: languageModel, prompt: 'Hello' }, 'quiz-grade');
+      expect(text).toBe('Hello');
+      expect(await streamed(languageModel)).toBe('Hello');
+      const sent = service.received.map(({ body }) => JSON.parse(body));
+      expect(sent).toEqual([
+        expect.objectContaining({ model: 'test-model', reasoning_effort: 'none' }),
+        expect.objectContaining({ model: 'test-model', reasoning_effort: 'none', stream: true }),
+      ]);
+      for (const { body, headers } of service.received) {
+        expect(headers['content-length']).toBe(String(Buffer.byteLength(body)));
+      }
+    },
+  );
 });
 
 describe('the response of a model call', () => {

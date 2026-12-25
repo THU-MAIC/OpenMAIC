@@ -59,8 +59,8 @@ function isGlobalFetch(node: ts.Identifier): boolean {
   );
 }
 
-function read(path: string): SourceFile {
-  const text = readFileSync(join(ROOT, path), 'utf8');
+/** What `text` does, as the file at `path`. */
+export function readSource(path: string, text: string): SourceFile {
   const tree = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   const modules = new Set<string>();
   const calls = new Set<string>();
@@ -97,6 +97,7 @@ function read(path: string): SourceFile {
       const callee = node.expression;
       if (callee.kind === ts.SyntaxKind.ImportKeyword) add(node.arguments[0]);
       if (ts.isIdentifier(callee)) calls.add(callee.text);
+      if (ts.isIdentifier(callee) && callee.text === 'require') add(node.arguments[0]);
       if (ts.isPropertyAccessExpression(callee)) calls.add(callee.name.text);
     }
     if (ts.isIdentifier(node) && node.text === 'fetch' && isGlobalFetch(node)) fetches = true;
@@ -107,5 +108,8 @@ function read(path: string): SourceFile {
 }
 
 export function readSources(directories: readonly string[]): SourceFile[] {
-  return directories.flatMap(filesUnder).sort().map(read);
+  return directories
+    .flatMap(filesUnder)
+    .sort()
+    .map((path) => readSource(path, readFileSync(join(ROOT, path), 'utf8')));
 }
