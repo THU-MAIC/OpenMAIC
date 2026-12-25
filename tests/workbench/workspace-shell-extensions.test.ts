@@ -93,6 +93,7 @@ async function renderRail({
     onRenameSession: vi.fn(async () => null),
     onOpenSearch,
     onOpenSettings: vi.fn(),
+    onOpenGuide: vi.fn(),
     activeView,
     onOpenView,
     resizeHandle: null as ReactNode,
@@ -204,6 +205,32 @@ describe('the host extension slots', () => {
     accountBadge: true,
   };
 
+  it.each([false, true])('leaves out the entries it hides, collapsed=%s', async (collapsed) => {
+    // Two features of a host, each hiding its own.
+    const extensions = mergeWorkbenchShellExtensions(
+      { hidden: ['library', 'docs'] },
+      { hidden: ['settings', 'github'] },
+    );
+    await renderRail({ extensions, collapsed });
+    expect(byTestId('pro-nav-my-courses')).not.toBeNull();
+    expect(byTestId('pro-nav-library')).toBeNull();
+    await openAccountMenu();
+    for (const entry of ['settings', 'docs', 'github']) {
+      expect(byTestId(`workspace-account-${entry}`), entry).toBeNull();
+    }
+    expect(byTestId('workspace-account-language')).not.toBeNull();
+    expect(byTestId('workspace-account-about')).not.toBeNull();
+  });
+
+  it('leaves no empty group when the last entries of the account menu are hidden', async () => {
+    const extensions = { hidden: ['guide', 'about', 'docs', 'github'] } as const;
+    await renderRail({ extensions });
+    const menu = await openAccountMenu();
+    expect(byTestId('workspace-account-onboarding')).toBeNull();
+    expect(byTestId('workspace-account-about')).toBeNull();
+    expect(menu.querySelector('[role="separator"]')).toBeNull();
+  });
+
   it('renders nothing extra upstream', async () => {
     await renderRail();
     expect(document.querySelector('[data-testid^="pro-nav-host-"]')).toBeNull();
@@ -212,6 +239,9 @@ describe('the host extension slots', () => {
     const menu = await openAccountMenu();
     expect(menu.querySelector('[data-testid="workspace-account-host-items"]')).toBeNull();
     expect(menu.querySelector('[data-testid="workspace-account-sign-out"]')).toBeNull();
+    for (const entry of ['settings', 'docs', 'github']) {
+      expect(byTestId(`workspace-account-${entry}`), entry).not.toBeNull();
+    }
   });
 
   it('adds the host’s rail entries after the built-ins, as pages or links', async () => {

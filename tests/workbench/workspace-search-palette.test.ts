@@ -350,3 +350,17 @@ describe('actions, found by name', () => {
     ]);
   });
 });
+
+describe('entries the host hides', () => {
+  it('offers neither the settings nor the knowledge base, and does not search it', async () => {
+    vi.useFakeTimers();
+    await renderPalette({ hidden: ['settings', 'library'] });
+    expect(byTestId('workspace-search-action-my-courses')).not.toBeNull();
+    expect(byTestId('workspace-search-action-settings')).toBeNull();
+    expect(byTestId('workspace-search-action-library')).toBeNull();
+    await type('fractions');
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(search).not.toHaveBeenCalled();
+    expect(byTestId('workspace-search-group-materials')).toBeNull();
+  });
+});

@@ -114,7 +114,26 @@ export interface WorkbenchShellIdentity {
   readonly onSignOut?: () => void;
 }
 
+/**
+ * A built-in entry a host can hide: the settings, the knowledge base, the
+ * documentation link, the GitHub links, the project page type of an outline, and
+ * the About dialog and the beginner's guide of the account menu.
+ */
+export type WorkbenchShellEntry =
+  | 'settings'
+  | 'library'
+  | 'docs'
+  | 'github'
+  | 'projects'
+  | 'about'
+  | 'guide';
+
 export interface WorkbenchShellExtensions {
+  /**
+   * Built-in entries to leave out. Only the buttons, links and menu items go: it
+   * is not a permission, and what they lead to still answers by address or API.
+   */
+  readonly hidden?: readonly WorkbenchShellEntry[];
   /**
    * Mirror pane changes at the current pathname instead of /workspace.
    * Only pane parameters are written. The host must accept direct visits to
@@ -189,6 +208,7 @@ export function mergeWorkbenchShellExtensions(
   inner: WorkbenchShellExtensions,
 ): WorkbenchShellExtensions {
   return {
+    hidden: [...(outer.hidden ?? []), ...(inner.hidden ?? [])],
     preservePathname: inner.preservePathname ?? outer.preservePathname,
     classroomHref: inner.classroomHref ?? outer.classroomHref,
     classroomExitHref: inner.classroomExitHref ?? outer.classroomExitHref,
@@ -226,6 +246,11 @@ export function WorkbenchShellExtensionsProvider({
 
 export function useWorkbenchShellExtensions(): WorkbenchShellExtensions {
   return useContext(WorkbenchShellExtensionsContext);
+}
+
+/** Whether the host hides a built-in entry (`hidden`). */
+export function useIsHidden(entry: WorkbenchShellEntry): boolean {
+  return useWorkbenchShellExtensions().hidden?.includes(entry) ?? false;
 }
 
 // Both the router and window.open consume these paths. Reject network paths,

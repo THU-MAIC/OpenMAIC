@@ -73,7 +73,7 @@ export function WorkspaceHome({
   const { t } = useI18n();
   const brand = useBrand();
   const isDesktop = useIsDesktop();
-  const { homeSection } = useWorkbenchShellExtensions();
+  const { hidden: hiddenEntries, homeSection } = useWorkbenchShellExtensions();
 
   return (
     <main
@@ -132,17 +132,19 @@ export function WorkspaceHome({
               >
                 {t('home.slogan')}
               </p>
-              <a
-                href={OPENMAIC_GITHUB_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="pro-workspace-hero-github"
-                className="ws-gh-pill"
-              >
-                <Github className="size-3.5" aria-hidden="true" />
-                GitHub
-                <GitHubStarCount />
-              </a>
+              {!hiddenEntries?.includes('github') ? (
+                <a
+                  href={OPENMAIC_GITHUB_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="pro-workspace-hero-github"
+                  className="ws-gh-pill"
+                >
+                  <Github className="size-3.5" aria-hidden="true" />
+                  GitHub
+                  <GitHubStarCount />
+                </a>
+              ) : null}
             </div>
           </div>
 

@@ -182,6 +182,7 @@ import {
   hostPageItems,
   shellDestination,
   useClassroomHref,
+  useIsHidden,
   useWorkbenchShellExtensions,
 } from '@/lib/workbench/shell-extensions';
 import type { MaterialSeed, MaterialSeedTarget } from '@/components/workbench/compose-extras';
@@ -233,6 +234,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   const { t } = useI18n();
   const navigation = useWorkspacePaneNavigation(initialPanes);
   const shellExtensions = useWorkbenchShellExtensions();
+  const libraryHidden = useIsHidden('library');
   const newSessionView = shellDestination(shellExtensions, 'newSessionView')?.id;
   // Without a valid creation page the default composer must remain reachable.
   const homeView = newSessionView && shellDestination(shellExtensions, 'homeView')?.id;
@@ -1135,8 +1137,12 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     tourPending &&
     (tourRunning || (render.home && tourFits && guideSettled));
   const currentTourSteps = useMemo(
-    () => TOUR_STEPS.filter((step) => !step.needsGuide || !!guideCourseId),
-    [guideCourseId],
+    () =>
+      TOUR_STEPS.filter(
+        (step) =>
+          (!step.needsGuide || !!guideCourseId) && !(step.id === 'library' && libraryHidden),
+      ),
+    [guideCourseId, libraryHidden],
   );
   // Fixed while the tour is up: a guide course arriving mid-tour (a later
   // retry of a failed seed) must not renumber the steps under the reader.

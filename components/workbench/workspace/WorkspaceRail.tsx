@@ -229,14 +229,18 @@ export function WorkspaceRail({
       active: activeView === WORKSPACE_COURSES_VIEW,
       onSelect: () => onOpenView(WORKSPACE_COURSES_VIEW),
     },
-    {
-      id: WORKSPACE_LIBRARY_VIEW,
-      testId: 'pro-nav-library',
-      label: t('workspace.knowledgeBase.title'),
-      icon: Library,
-      active: activeView === WORKSPACE_LIBRARY_VIEW,
-      onSelect: () => onOpenView(WORKSPACE_LIBRARY_VIEW),
-    },
+    ...(extensions.hidden?.includes('library')
+      ? []
+      : [
+          {
+            id: WORKSPACE_LIBRARY_VIEW,
+            testId: 'pro-nav-library',
+            label: t('workspace.knowledgeBase.title'),
+            icon: Library,
+            active: activeView === WORKSPACE_LIBRARY_VIEW,
+            onSelect: () => onOpenView(WORKSPACE_LIBRARY_VIEW),
+          },
+        ]),
     ...(extensions.navItems ?? []).map((item): RailDestination => {
       const select = item.onSelect;
       const selectDrawerAction = () => {

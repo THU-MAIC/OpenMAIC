@@ -53,6 +53,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { StageMode } from '@/lib/types/stage';
 import { ClassroomModeSwitch } from '@/components/workbench/ClassroomModeSwitch';
+import { useIsHidden } from '@/lib/workbench/shell-extensions';
 
 function useSafeRouter() {
   try {
@@ -166,6 +167,7 @@ export function HeaderControls({
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
   const router = useSafeRouter();
+  const settingsHidden = useIsHidden('settings');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [videoDialogOpen, setVideoDialogOpen] = useState(false);
   const [copying, setCopying] = useState(false);
@@ -602,13 +604,15 @@ export function HeaderControls({
           </DropdownMenu>
 
           {/* Settings */}
-          <button
-            onClick={() => setSettingsOpen(true)}
-            className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
-            aria-label={t('settings.title')}
-          >
-            <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
-          </button>
+          {!settingsHidden ? (
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
+              aria-label={t('settings.title')}
+            >
+              <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
+            </button>
+          ) : null}
         </div>
       ) : null}
 

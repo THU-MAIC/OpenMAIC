@@ -478,6 +478,36 @@ export async function metadata(): Promise<Metadata> {
 }
 ```
 
+To leave out built-in entries your deployment does not offer, name them in `hidden`:
+
+```tsx
+// host/school-shell.tsx
+'use client';
+import type { ReactNode } from 'react';
+import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
+
+const extensions = { hidden: ['settings', 'docs', 'github'] } as const;
+
+export function SchoolShell({ children }: { children: ReactNode }) {
+  return (
+    <WorkbenchShellExtensionsProvider value={extensions}>{children}</WorkbenchShellExtensionsProvider>
+  );
+}
+```
+
+| Name | Left out |
+|---|---|
+| `settings` | Every button that opens the settings: account menu, search, classroom header, classic home. Language and theme stay |
+| `library` | The knowledge base in the rail, the search and the `@` menu. Files can still be attached |
+| `docs` | The documentation link of the account menu |
+| `github` | The GitHub links on the home page, in the account menu and in the About dialog |
+| `projects` | The project type of a page when an outline is edited. The agent can still make projects |
+| `about` | The About dialog of the account menu |
+| `guide` | The beginner's guide of the account menu. It still opens by itself on a first visit |
+
+This hides entries and grants or refuses nothing: the pages still open by address, and
+the APIs still answer. To refuse something, use the hooks below or your auth methods.
+
 **`host/proxy.ts`** runs before the anonymous owner is established and before
 `ACCESS_CODE` is checked. Return
 
