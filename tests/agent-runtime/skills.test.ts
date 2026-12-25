@@ -161,6 +161,42 @@ describe('pi-native skills', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('skips virtual user-skill roots in realpath checks and allows dot-dot-prefixed resource filenames', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'openmaic-native-skill-'));
+    try {
+      const skillDir = join(root, 'deep-interactive');
+      const skillFile = join(skillDir, 'SKILL.md');
+      const dotDotFile = join(skillDir, '..notes.md');
+      const outsideFile = join(root, 'outside.txt');
+      mkdirSync(skillDir);
+      writeFileSync(skillFile, '# Native skill\n');
+      writeFileSync(dotDotFile, 'valid resource\n');
+      writeFileSync(outsideFile, 'secret\n');
+
+      const builtinSkill: LoadedSkill = { ...skill('deep-interactive'), filePath: skillFile };
+      const userSkill: LoadedSkill = {
+        ...skill('custom-user-skill'),
+        filePath: '/__openmaic_user_skills__/usk_1/SKILL.md',
+        source: 'user',
+        virtualFileContent: '# User skill\n',
+      };
+
+      const userFirst = createNativeSkillReadTool([userSkill, builtinSkill], () => undefined);
+      const builtinResult = await userFirst.execute('read-1', { path: skillFile });
+      expect(builtinResult.content).toEqual([{ type: 'text', text: '# Native skill\n' }]);
+
+      const dotDotResult = await userFirst.execute('read-2', { path: dotDotFile });
+      expect(dotDotResult.content).toEqual([{ type: 'text', text: 'valid resource\n' }]);
+
+      const builtinFirst = createNativeSkillReadTool([builtinSkill, userSkill], () => undefined);
+      await expect(builtinFirst.execute('read-3', { path: outsideFile })).rejects.toThrow(
+        'limited to installed skill resources',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('checkOutlineAgainstSkill', () => {
