@@ -48,6 +48,7 @@ import {
 } from '@/lib/classroom/progressive-load-policy';
 import { useClassroomSession } from '@/lib/classroom/use-classroom-session';
 import { useEditModeFreshness } from '@/lib/classroom/use-edit-mode-freshness';
+import { useProducerConversation } from '@/lib/classroom/use-producer-conversation';
 import { applySceneDeepLink } from '@/lib/classroom/scene-deep-link';
 import { useRunCourse } from '@/lib/generation-run-client/use-run-course';
 import {
@@ -100,6 +101,7 @@ function ClassroomSurfaceContent({
   const loadEpochRef = useRef(0);
 
   const { mayGenerate, refreshOwnership } = useClassroomSession({ classroomId, variant });
+  useProducerConversation({ classroomId, enabled: variant === 'page' && mayGenerate });
   useEditModeFreshness(classroomId, variant);
 
   const loadClassroom = useCallback(
