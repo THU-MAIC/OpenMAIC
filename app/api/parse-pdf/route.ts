@@ -20,9 +20,14 @@ import {
   SlotDisabledError,
   SlotUnassignedError,
 } from '@/lib/server/model-config/runtime';
+import { withRequestServiceCaller } from '@/lib/server/service-calls/request';
 const log = createLogger('Parse PDF');
 
-export async function POST(req: NextRequest) {
+export function POST(req: NextRequest) {
+  return withRequestServiceCaller(req, () => handle(req));
+}
+
+async function handle(req: NextRequest): Promise<Response> {
   let pdfFileName: string | undefined;
   let resolvedProviderId: string | undefined;
   try {

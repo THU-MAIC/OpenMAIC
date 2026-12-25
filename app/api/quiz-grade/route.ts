@@ -11,6 +11,7 @@ import { callLLM } from '@/lib/ai/llm';
 import { createLogger } from '@/lib/logger';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
 import { resolveModelFromRequest } from '@/lib/server/resolve-model';
+import { withRequestServiceCaller } from '@/lib/server/service-calls/request';
 const log = createLogger('Quiz Grade');
 
 interface GradeRequest {
@@ -26,7 +27,11 @@ interface GradeResponse {
   comment: string;
 }
 
-export async function POST(req: NextRequest) {
+export function POST(req: NextRequest) {
+  return withRequestServiceCaller(req, () => handle(req));
+}
+
+async function handle(req: NextRequest): Promise<Response> {
   let questionSnippet: string | undefined;
   let resolvedPoints: number | undefined;
   try {

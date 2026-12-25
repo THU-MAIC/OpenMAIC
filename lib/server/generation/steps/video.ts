@@ -28,6 +28,7 @@ import type {
 import { resolveVideoModel } from '@/lib/server/provider-config';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import { callMediaProvider, withVideoProviderFetch } from '@/lib/server/media-provider-fetch';
+import { acceptedServiceCallId } from '@/lib/server/service-calls/scope';
 import { recordGenerationUsage } from '@/lib/server/usage-storage';
 
 import { StepRefusal, type StepContext } from './context';
@@ -43,6 +44,11 @@ export interface VideoProviderTask {
   model: string;
   /** The effective endpoint (videoTaskEndpoint), not the configured base URL. */
   endpoint: string;
+  /**
+   * The id the host's service call hook knows the submission by; the requests
+   * that wait on the task repeat it. Absent on a task stored before it was kept.
+   */
+  callId?: string;
 }
 
 export interface VideoInput {
@@ -160,12 +166,26 @@ export async function generateVideoStep(
 
   const result = await callMediaProvider(config, (watched) =>
     onProviderTask || resume
-      ? generateVideo(watched, options, {
-          onSubmitted: onProviderTask
-            ? (taskId) => onProviderTask({ taskId, providerId, model, endpoint })
-            : undefined,
-          resumeTaskId: resume?.taskId,
-        })
+      ? generateVideo(
+          watched,
+          options,
+          {
+            onSubmitted: onProviderTask
+              ? (taskId) => {
+                  const callId = acceptedServiceCallId();
+                  return onProviderTask({
+                    taskId,
+                    providerId,
+                    model,
+                    endpoint,
+                    ...(callId ? { callId } : {}),
+                  });
+                }
+              : undefined,
+            resumeTaskId: resume?.taskId,
+          },
+          resume && (resume.callId ?? `${providerId}:${resume.taskId}`),
+        )
       : generateVideo(watched, options),
   );
 

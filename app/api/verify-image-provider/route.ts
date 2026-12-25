@@ -21,10 +21,15 @@ import {
   savedProviderRef,
   savedProviderResponse,
 } from '@/lib/server/model-config/saved-provider';
+import { withRequestServiceCaller } from '@/lib/server/service-calls/request';
 
 const log = createLogger('VerifyImageProvider');
 
-export async function POST(request: NextRequest) {
+export function POST(request: NextRequest) {
+  return withRequestServiceCaller(request, () => handle(request));
+}
+
+async function handle(request: NextRequest): Promise<Response> {
   try {
     // The settings test a saved provider by its id (JSON body `provider`, with
     // an optional `model`): the server's configuration supplies key and endpoint.

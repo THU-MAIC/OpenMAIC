@@ -157,6 +157,7 @@ import {
   MaterialSourceRefusedError,
   ServiceStatusError,
 } from '@/lib/server/material-extraction/errors';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 
 const log = createLogger('PDFProviders');
 const DEFAULT_MINERU_BACKEND = 'pipeline';
@@ -316,7 +317,17 @@ const SELF_HOSTED_MINERU_INVALID_RESPONSE =
 /**
  * Parse PDF using specified provider
  */
-export async function parsePDF(
+export function parsePDF(
+  config: PDFParserConfig,
+  pdfBuffer: Buffer,
+  options?: { fileName?: string; mimeType?: string },
+): Promise<ParsedPdfContent> {
+  return runServiceCall({ kind: 'document', purpose: 'document-parsing' }, () =>
+    parseDocument(config, pdfBuffer, options),
+  );
+}
+
+async function parseDocument(
   config: PDFParserConfig,
   pdfBuffer: Buffer,
   options?: { fileName?: string; mimeType?: string },

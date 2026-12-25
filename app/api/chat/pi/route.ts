@@ -49,6 +49,7 @@ import {
   ElementReferenceValidationError,
   resolveElementReference,
 } from '@/lib/chat/pi/element-reference';
+import { answerForOwner } from '@/lib/server/service-calls/request';
 
 const log = createLogger('Pi Chat API');
 
@@ -66,7 +67,9 @@ export async function POST(req: NextRequest) {
   // Every answer carries the resolution's cookies (the anonymous owner's
   // renewal), errors included; the stream gets them on its headers before
   // its body starts.
-  return attachOwnerCookies(await chat(req, owner.principal), owner.setCookies);
+  const { principal } = owner;
+  const answer = await answerForOwner(principal.ownerId, () => chat(req, principal));
+  return attachOwnerCookies(answer, owner.setCookies);
 }
 
 async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Response> {

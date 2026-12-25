@@ -14,6 +14,7 @@ import {
 } from '@/lib/server/llm-error-response';
 import { ModelConfigurationError } from '@/lib/server/model-config/llm';
 import { SlotDisabledError, SlotUnassignedError } from '@/lib/server/model-config/runtime';
+import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
 import { WebSearchConfigError } from '@/lib/server/web-search-config';
 
 import {
@@ -55,6 +56,15 @@ const PROVIDER_REFUSALS: Partial<Record<number, ErrorCode>> = {
 };
 
 export function runFailureCode(error: unknown): RunFailureCode {
+  // A service call the host refused: its own code and words.
+  const refusal = serviceCallRefusal(error);
+  if (refusal) {
+    return {
+      errorCode: hostErrorCode(refusal.code),
+      statusCode: refusal.status,
+      message: refusal.message,
+    };
+  }
   if (error instanceof AudioProviderError && error.audioFailureKind === 'voice-incompatible')
     return { errorCode: hostErrorCode(error.code), statusCode: error.httpStatus };
   if (error instanceof ModelAuthorizationError)
@@ -117,9 +127,11 @@ export function runFailureCode(error: unknown): RunFailureCode {
  *   `voice-incompatible`, e.g. `QWEN_VC_RECLONE_REQUIRED`),
  * - provider plan/balance exhaustion (`PROVIDER_QUOTA_EXHAUSTED`),
  * - adapter-reported account actions (`PROVIDER_ACTION_REQUIRED`),
- * - workspace model authorization refusals (`ModelAuthorizationError`).
+ * - workspace model authorization refusals (`ModelAuthorizationError`),
+ * - a service call the host refused.
  */
 export function isActionableNarrationFailure(error: unknown): boolean {
+  if (serviceCallRefusal(error)) return true;
   if (audioFailureKind(error) === 'voice-incompatible') return true;
   if (error instanceof ModelAuthorizationError) return true;
   const code = runFailureCode(error).errorCode;

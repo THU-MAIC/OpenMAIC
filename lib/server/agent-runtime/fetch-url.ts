@@ -34,6 +34,7 @@ export type {
   FetchUrlOptions,
   FetchUrlFailure,
 } from '@/lib/web-fetch/builtin-extraction';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 const FETCH_PREVIEW_CHARS = 2_000;
 const FETCH_TITLE_CHARS = 180;
 /** No code checks for these pages. Names no tool: a classroom may have no web search. */
@@ -74,7 +75,9 @@ export async function fetchAndExtractUrl(
     const source = await withAbort(assertPublicTarget(input, options), signal);
     signal.throwIfAborted();
     const extracted = await withAbort(
-      provider.extract(source.href, { ...options, signal }),
+      runServiceCall({ kind: 'web-fetch', purpose: 'page-reading' }, () =>
+        provider.extract(source.href, { ...options, signal }),
+      ),
       signal,
     );
     signal.throwIfAborted();

@@ -24,6 +24,7 @@ import { requestWorkspaceId } from '@/lib/server/model-config/runtime';
 import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { generateVideoStep, type VideoRefusal } from '@/lib/server/generation/steps/video';
+import { withRequestServiceCaller } from '@/lib/server/service-calls/request';
 
 const log = createLogger('VideoGeneration API');
 
@@ -37,7 +38,11 @@ const REFUSAL_RESPONSES: Record<
   'invalid-options': ['INVALID_REQUEST', 400],
 };
 
-export async function POST(request: NextRequest) {
+export function POST(request: NextRequest) {
+  return withRequestServiceCaller(request, () => handle(request));
+}
+
+async function handle(request: NextRequest): Promise<Response> {
   try {
     const { fromOutline, ...options } = (await request.json()) as VideoGenerationOptions & {
       fromOutline?: boolean;

@@ -11,6 +11,7 @@ import {
   MaterialExtractionError,
   MaterialSourceRefusedError,
 } from '@/lib/server/material-extraction/errors';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 import type { ParsedPdfContent } from '@/lib/types/pdf';
 
 import { extractMinerUResult } from './mineru-parser';
@@ -257,7 +258,11 @@ export async function parseMinerUPdfChunks(
         for (let attempt = 0; attempt < 2; attempt += 1) {
           signal.throwIfAborted();
           try {
-            const result = await parse(chunkBytes, `pages-${start + 1}-${end}.pdf`, signal);
+            // Each part, and each attempt at one, is work of its own to the service.
+            const result = await runServiceCall(
+              { kind: 'document', purpose: 'document-parsing' },
+              () => parse(chunkBytes, `pages-${start + 1}-${end}.pdf`, signal),
+            );
             signal.throwIfAborted();
             results.push({ startPage: start, result });
             break;

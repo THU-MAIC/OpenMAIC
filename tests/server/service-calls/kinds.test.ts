@@ -1,0 +1,190 @@
+/** Every kind of service reaches the hook through the function the application calls it with. */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { transcribeAudio } from '@/lib/audio/asr-providers';
+import { generateTTS } from '@/lib/audio/tts-providers';
+import { getVoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
+import { parsePDF } from '@/lib/pdf/pdf-providers';
+import { fetchAndExtractUrl } from '@/lib/server/agent-runtime/fetch-url';
+import { generateVideoStep, type VideoProviderTask } from '@/lib/server/generation/steps/video';
+import { generateImage } from '@/lib/server/media/image-registry';
+import { withMediaProviderFetch } from '@/lib/server/media-provider-fetch';
+import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
+import { resetServiceCallsForTests } from '@/lib/server/service-calls/registry';
+import { searchWeb } from '@/lib/web-search';
+
+import { REFUSAL, registerHost, sendJson, startService, type Service } from './_service';
+
+vi.mock('@/lib/server/usage-storage', () => ({ recordGenerationUsage: vi.fn() }));
+
+const docmind = vi.hoisted(() => ({
+  submit: vi.fn(async () => ({ body: { data: { id: 'job-1' } } })),
+  status: vi.fn(async () => ({ body: { data: { status: 'success' } } })),
+  result: vi.fn(async () => ({
+    body: { data: { layouts: [{ type: 'text', markdownContent: 'Hello' }] } },
+  })),
+}));
+vi.mock('@alicloud/docmind-api20220711', () => {
+  class Request {
+    constructor(readonly fields: unknown) {}
+  }
+  return {
+    default: class {
+      submitDocParserJobAdvance = docmind.submit;
+      queryDocParserStatus = docmind.status;
+      getDocParserResult = docmind.result;
+    },
+    SubmitDocParserJobAdvanceRequest: Request,
+    QueryDocParserStatusRequest: Request,
+    GetDocParserResultRequest: Request,
+  };
+});
+
+let service: Service;
+beforeAll(async () => {
+  service = await startService();
+});
+afterAll(() => service.close());
+beforeEach(() => {
+  vi.stubEnv('ALLOW_LOCAL_NETWORKS', 'true');
+  resetServiceCallsForTests();
+  service.received.length = 0;
+  service.answer = (_request, response) => sendJson(response, {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  resetServiceCallsForTests();
+});
+
+const connection = () => ({ apiKey: 'key', baseUrl: service.url, managed: true });
+const pdf = Buffer.from('%PDF-1.4');
+
+const CALLS: Record<string, { told: object; call: () => Promise<unknown> }> = {
+  speech: {
+    told: { kind: 'tts', purpose: 'speech' },
+    call: () => generateTTS({ providerId: 'openai-tts', voice: 'alloy', ...connection() }, 'Hello'),
+  },
+  'a voice clone': {
+    told: { kind: 'tts', purpose: 'voice-lookup' },
+    call: () => getVoiceRegistrationAdapter('voxcpm-tts')!.voiceExists(connection(), 'voice-1'),
+  },
+  transcription: {
+    told: { kind: 'asr', purpose: 'transcription' },
+    call: () =>
+      transcribeAudio(
+        { providerId: 'openai-whisper', modelId: 'whisper-1', ...connection() },
+        Buffer.from('sound'),
+      ),
+  },
+  'an image': {
+    told: { kind: 'image', purpose: 'image' },
+    call: () =>
+      generateImage(
+        withMediaProviderFetch(
+          { providerId: 'grok-image', model: 'grok-image', ...connection() } as const,
+          true,
+        ),
+        { prompt: 'A river' },
+      ),
+  },
+  'a search': {
+    told: { kind: 'web-search', purpose: 'search' },
+    call: () => searchWeb({ providerId: 'tavily', query: 'tides', ...connection() }),
+  },
+  'a hosted page reader': {
+    told: { kind: 'web-fetch', purpose: 'page-reading' },
+    call: () =>
+      fetchAndExtractUrl('https://example.com/', {
+        providerId: 'jina',
+        credentials: { apiKey: 'key', baseUrl: service.url },
+        lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      } as never),
+  },
+  'document parsing': {
+    told: { kind: 'document', purpose: 'document-parsing' },
+    call: () => parsePDF({ providerId: 'olive-document', ...connection() }, pdf),
+  },
+};
+
+describe.each(Object.entries(CALLS))('%s', (_name, { told, call }) => {
+  it('passes the hook once and is refused by it', async () => {
+    const calls = registerHost();
+    // What the service answers does not matter here.
+    await call().catch(() => undefined);
+    expect(calls).toEqual([{ ...told, callId: expect.any(String), followUp: false }]);
+    expect(service.received).toHaveLength(1);
+
+    resetServiceCallsForTests();
+    service.received.length = 0;
+    registerHost(async () => REFUSAL);
+    const error = await call().catch((caught: unknown) => caught);
+    expect(serviceCallRefusal(error)).toMatchObject({ status: 402, code: 'QUOTA_USED_UP' });
+    expect(service.received).toEqual([]);
+  });
+});
+
+describe('a video', () => {
+  const step = (more: object = {}) =>
+    generateVideoStep(
+      {
+        options: { prompt: 'A river' },
+        connection: {
+          providerId: 'grok-video',
+          modelId: 'grok-imagine-video',
+          ...connection(),
+          managed: false,
+        } as never,
+        ...more,
+      },
+      { log: { info() {}, warn() {}, error() {}, debug() {} } as never },
+    );
+  const answerVideo: Service['answer'] = ({ method }, response) =>
+    sendJson(
+      response,
+      method === 'POST'
+        ? { request_id: 'task-1' }
+        : { status: 'done', video: { url: 'https://cdn.example.com/a.mp4', duration: 5 } },
+    );
+
+  it('keeps the id of its submission while it is waited for, after a restart too', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true, advanceTimeDelta: 1_000 });
+    service.answer = answerVideo;
+    const calls = registerHost();
+    let task: VideoProviderTask | undefined;
+    await step({ onProviderTask: (submitted: VideoProviderTask) => void (task = submitted) });
+    const [{ callId }] = calls;
+    expect(calls.map((call) => [call.kind, call.callId, call.followUp])).toEqual([
+      ['video', callId, false],
+      ['video', callId, true],
+    ]);
+    expect(task).toMatchObject({ taskId: 'task-1', callId });
+
+    // Another process: only what was stored with the task is left.
+    calls.length = 0;
+    const { callId: _stored, ...older } = task!;
+    await step({ resume: JSON.parse(JSON.stringify(task)) });
+    await step({ resume: older });
+    expect(calls.map((call) => [call.callId, call.followUp])).toEqual([
+      [callId, true],
+      ['grok-video:task-1', true],
+    ]);
+  });
+});
+
+describe('a document parsed through the SDK of its service', () => {
+  it('is one piece of work: the submission, the wait and the result', async () => {
+    const calls = registerHost();
+    const parse = () =>
+      parsePDF({ providerId: 'alidocmind', accessKeyId: 'id', accessKeySecret: 'secret' }, pdf);
+    await parse();
+    expect(calls.map(({ followUp }) => followUp)).toEqual([false, true, true]);
+    expect(new Set(calls.map(({ callId }) => callId)).size).toBe(1);
+
+    resetServiceCallsForTests();
+    docmind.submit.mockClear();
+    registerHost(async () => REFUSAL);
+    expect(serviceCallRefusal(await parse().catch((error: unknown) => error))).toBeDefined();
+    expect(docmind.submit).not.toHaveBeenCalled();
+  });
+});

@@ -43,6 +43,7 @@ import {
 import { QwenVoiceCloneError, qwenVoiceCloneErrorMessage } from '@/lib/audio/qwen-voice-clone';
 import { InvalidReferenceAudioError } from '@/lib/audio/wav-validate';
 import { VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
+import { withRequestServiceCaller } from '@/lib/server/service-calls/request';
 
 const log = createLogger('Voice Registration API');
 
@@ -86,7 +87,11 @@ async function withVoiceService(
   }
 }
 
-export async function GET(req: NextRequest) {
+export function GET(req: NextRequest) {
+  return withRequestServiceCaller(req, () => list(req));
+}
+
+async function list(req: NextRequest): Promise<Response> {
   const revision = req.nextUrl.searchParams.get('expectedRevision');
   const response = await withVoiceService(
     req,
@@ -106,7 +111,11 @@ export async function GET(req: NextRequest) {
 }
 
 /** Explicit remote deletion. Removing a saved profile is a separate, local operation. */
-export async function DELETE(req: NextRequest) {
+export function DELETE(req: NextRequest) {
+  return withRequestServiceCaller(req, () => remove(req));
+}
+
+async function remove(req: NextRequest): Promise<Response> {
   const body = await req.json().catch(() => null);
   const voiceId = typeof body?.voiceId === 'string' ? body.voiceId.trim() : '';
   const kind = body?.kind;
@@ -154,7 +163,11 @@ function childSignal(
   };
 }
 
-export async function POST(req: NextRequest) {
+export function POST(req: NextRequest) {
+  return withRequestServiceCaller(req, () => handle(req));
+}
+
+async function handle(req: NextRequest): Promise<Response> {
   let providerId: string | undefined;
   let voiceId: string | undefined;
   let service: CallConnection | undefined;

@@ -162,6 +162,7 @@ import {
   audioProviderFetch,
   createAudioProviderFetch,
 } from '@/lib/server/audio-provider-fetch';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 
 /**
  * Result of ASR transcription
@@ -186,7 +187,16 @@ export interface ASRTranscriptionResult {
 /**
  * Transcribe audio using specified ASR provider
  */
-export async function transcribeAudio(
+export function transcribeAudio(
+  config: ASRModelConfig,
+  audioBuffer: Buffer | Blob,
+): Promise<ASRTranscriptionResult> {
+  return runServiceCall({ kind: 'asr', purpose: 'transcription' }, () =>
+    transcribeWithProvider(config, audioBuffer),
+  );
+}
+
+async function transcribeWithProvider(
   config: ASRModelConfig,
   audioBuffer: Buffer | Blob,
 ): Promise<ASRTranscriptionResult> {

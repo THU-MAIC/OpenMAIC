@@ -35,6 +35,7 @@ import {
   synthesizeNarration,
   type NarrationRefusal,
 } from '@/lib/server/generation/steps/narration';
+import { withRequestServiceCaller } from '@/lib/server/service-calls/request';
 
 const log = createLogger('TTS API');
 
@@ -68,7 +69,11 @@ const REFUSAL_CODES: Record<NarrationRefusal, ApiErrorCode> = {
   'missing-api-key': 'MISSING_API_KEY',
 };
 
-export async function POST(req: NextRequest) {
+export function POST(req: NextRequest) {
+  return withRequestServiceCaller(req, () => handle(req));
+}
+
+async function handle(req: NextRequest): Promise<Response> {
   // The provider and voice the narration resolves, for the failure log.
   const trace: { providerId?: string; voice?: string } = {};
   let audioId: string | undefined;

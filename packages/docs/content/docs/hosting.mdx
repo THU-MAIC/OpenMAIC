@@ -1163,6 +1163,7 @@ memory has one copy in each process; keep what both need in your own database.
 | `authorizeUpload`, `authorizeMaterial` | | Every upload of a file to the knowledge base |
 | `wrapExecution`, `classifyFailure` | | Every generation, extraction and run of the agent |
 | `onRunEvent` | A start through `POST /api/generate-classroom`, and a run ended because its course was deleted there | Everything else |
+| `configureServiceCalls` | What a page asks a service for by itself: classroom chat, quiz grades, narration, images, videos, voices, transcription, document parsing, connection tests | Every generation, extraction and run of the agent |
 
 ### Generation run hooks
 
@@ -1432,3 +1433,104 @@ takes every kind added later for a generation run.
 part of it. `wrapExecution` is called for it with `kind: 'session-title'` and
 `sessionId`, `ownerId` and `currentOwnerId`. If you throw before `execute`, the
 conversation goes on and is shown by its first message; its next run asks again.
+
+### Service calls
+
+Every request the server sends to a paid service can pass one hook of yours:
+language models (the agent's included), speech, transcription, images, videos,
+web search, hosted page reading and document parsing. Use it to limit what an
+owner may spend, to send a call through your own gateway or account, or to keep
+an account of what was used. With nothing registered, every request is sent
+exactly as before.
+
+```ts
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
+const { configureServiceCalls } = await import('@/lib/server/service-calls');
+
+configureServiceCalls({
+  name: 'my-host',
+  async fetch(context, request, next) {
+    // Host code from here on. Work that was accepted is always finished.
+    if (!context.followUp && !(await budget.allows(context.ownerId, context.kind))) {
+      return { allow: false, status: 402, code: 'QUOTA_EXHAUSTED', message: 'No quota left' };
+    }
+    request.headers.set('x-usage-owner', context.ownerId ?? 'unknown');
+    const response = await next(request);
+    // Read a copy, and do not wait for it: a model's answer streams through `response`.
+    void ledger
+      .record(context, response.status, response.clone())
+      .catch((error) => console.error('usage was not recorded', error));
+    return response;
+  },
+});
+```
+
+| `context` | What it is |
+|---|---|
+| `kind` | `llm`, `tts`, `asr`, `image`, `video`, `web-search`, `web-fetch` or `document`. |
+| `purpose` | What it is for within its kind: `agent-runtime` is the agent's answer, `conversation-title` the request that names a conversation, `quiz-grade` a grade. A test from the settings is `verify-model` or `connection-test`. New values may appear in any release, so treat one you do not know like the rest of its kind. |
+| `ownerId` | Whose usage it is. In the background it is the account that a visitor's work was claimed into, once it was. |
+| `runId`, `sessionId`, `materialId`, `courseId` | The generation, the conversation, the uploaded file and the course it belongs to, when there is one. A call that a page makes by itself names only its owner. |
+| `callId`, `followUp` | See [which requests are new work](#which-requests-are-new-work). |
+
+- **Changing a request.** Set headers on `request`, or call `next` with another
+  `Request` to change its address or body too. The checks of the original address
+  apply to the new one: a request to an endpoint that an owner configured cannot be
+  sent to a private address unless `ALLOW_LOCAL_NETWORKS` allows it.
+- **Refusing one.** Answer `{ allow: false, status, code, message, headers? }`,
+  with a status of 400-499 other than 401, and nothing is sent. No retry and no
+  fallback model follows. A page's request is answered with that status, code and
+  headers; a stream ends with an error of that code; a generation, an extraction or
+  a run of the agent fails with the code, as if `classifyFailure` had answered it
+  with `retryable: false`. The web app shows
+  [your sentence for the code](#sentences-for-your-own-codes). A tool of the agent
+  that is refused tells the agent so, and the agent goes on.
+- **Failing.** A throw, or an answer that is neither, fails the call and is logged.
+  In the background `classifyFailure` is asked what your error means.
+- **Reading the response.** `response.clone()` holds all of it: the headers, the
+  JSON, and for a stream its last part, where models report their usage. The copy
+  ends when the response does, and reading it fails when the stream breaks or the
+  caller stops, so a call that was cut off can be closed as well. Reading slowly or
+  failing at it does not hold up the answer. What you have not read yet is kept in
+  memory. Return the response itself unread.
+- **Time.** The call waits for what you do before `next`, so put a limit on it.
+  `request.signal` aborts when the caller stops waiting.
+- **Keys of the owner.** A request made with a key that the owner configured passes
+  the hook too. Its address and credentials are in `request`.
+
+#### Which requests are new work
+
+The hook is called once for every request that is sent. `callId` identifies the
+work that the request pays for, so a ledger can use it as its key:
+
+| Request | `callId` | `followUp` |
+|---|---|---|
+| A model, search or page-reading request | New | `false` |
+| It is sent again: a retry, a fallback model, after a broken stream | New each time. The service may charge for each. | `false` |
+| Speech, transcription, an image, a video, a document: the submission | New for each attempt, until the service accepts one with a 2xx | `false` |
+| What follows the accepted submission: polling, uploading the file, fetching the result | That of the submission | `true` |
+| A generation's video that is waited for again after a restart | That of the submission, which is stored with it | `true` |
+
+A document that is sent in parts is one submission for each part.
+
+Do not refuse a request with `followUp: true`: the work it belongs to was accepted
+and may have been charged. A request that failed or was answered with an error is
+told by its response, or by what `next` throws.
+
+A video that was submitted before you upgraded has no stored id. Its polls carry
+one made of its provider and task, the same after every restart.
+
+#### What the hook does not see or cannot change
+
+- Requests that Amazon Bedrock and Alibaba Document Mind are sent are signed with
+  the deployment's keys. For Bedrock a changed request no longer matches its
+  signature. Document Mind's SDK sends its requests itself: the hook sees a `POST` to
+  the address with the action, can refuse it and can read the body of the answer, but
+  a changed request fails.
+- A finished image or document picture that is downloaded from a public address,
+  lists of models, balances, sign-ins to a plan and the render service are not
+  service calls.
+- Speech, transcription and models that run in the browser never reach the server.
+
+`wrapExecution` and this hook work together: `wrapExecution` sees a generation or
+an agent run as a whole, this hook each request inside it.

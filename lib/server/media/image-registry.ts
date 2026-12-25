@@ -9,6 +9,7 @@
 import 'server-only';
 
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 import type {
   ImageGenerationConfig,
   ImageGenerationOptions,
@@ -142,7 +143,9 @@ export async function testImageConnectivity(
       message: `Unsupported image provider: ${config.providerId}`,
     };
   }
-  return provider.adapter.testConnectivity(config);
+  return runServiceCall({ kind: 'image', purpose: 'connection-test' }, () =>
+    provider.adapter.testConnectivity(config),
+  );
 }
 
 export async function generateImage(
@@ -151,5 +154,7 @@ export async function generateImage(
 ): Promise<ImageGenerationResult> {
   const provider = getImageProvider(config.providerId);
   if (!provider) throw new Error(`Unsupported image provider: ${config.providerId}`);
-  return provider.adapter.generate(config, options);
+  return runServiceCall({ kind: 'image', purpose: 'image' }, () =>
+    provider.adapter.generate(config, options),
+  );
 }

@@ -28,8 +28,10 @@ import {
 import { checkClientDocumentExtractorBaseUrl } from '@/lib/server/client-extractor-endpoint';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { canonicalizeStoredOwner } from '@/lib/persistence/owner-merges';
-import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
-import { runGenerationExecution } from '@/lib/server/generation-run-hooks/runtime';
+import {
+  hostNeedsCurrentOwner,
+  runGenerationExecution,
+} from '@/lib/server/generation-run-hooks/runtime';
 import {
   getAgentSessionMaterialStore,
   resolveSessionMaterialRawAsset,
@@ -512,14 +514,13 @@ async function runForHost<T>(
   { materialId, ownerId, attempt }: { materialId: string; ownerId: string; attempt: number },
   extract: () => Promise<T>,
 ): Promise<T> {
-  const wrapped = getGenerationRunHooks().wrapExecution !== undefined;
   const run = await runGenerationExecution(
     {
       kind: 'material-extraction',
       materialId,
       origin: 'session',
       ownerId,
-      currentOwnerId: wrapped ? await canonicalizeStoredOwner(ownerId) : ownerId,
+      currentOwnerId: hostNeedsCurrentOwner() ? await canonicalizeStoredOwner(ownerId) : ownerId,
       attributes: {},
       attempt,
     },

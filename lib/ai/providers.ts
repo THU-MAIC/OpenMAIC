@@ -2453,8 +2453,10 @@ export function getModel(config: ModelConfig): ModelWithInfo {
   // here so every hop of a request to a client-supplied base URL is re-checked;
   // without one, requests go through the global fetch exactly as before
   // (resolved at call time, so tests that stub it keep working).
-  const baseTransportFetch: typeof fetch =
-    config.fetchImpl ?? ((fetchInput, fetchInit) => globalThis.fetch(fetchInput, fetchInit));
+  const wrapFetch = config.wrapFetch ?? ((send: typeof fetch) => send);
+  const baseTransportFetch: typeof fetch = wrapFetch(
+    config.fetchImpl ?? ((fetchInput, fetchInit) => globalThis.fetch(fetchInput, fetchInit)),
+  );
   // See LLM_FETCH_TIMEOUT_MS: every outbound LLM request — whatever transport
   // it ends up on — carries the extended-timeout dispatcher.
   const transportFetch: typeof fetch = async (fetchInput, fetchInit) => {
@@ -2789,7 +2791,7 @@ export function getModel(config: ModelConfig): ModelWithInfo {
       if (config.proxy) {
         const proxy = config.proxy;
         const agents = new Map<number, unknown>();
-        googleOptions.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        googleOptions.fetch = wrapFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
           const { ProxyAgent, fetch: undiciFetch } = (await import(
             /* webpackIgnore: true */ 'undici'
           )) as {
@@ -2814,7 +2816,7 @@ export function getModel(config: ModelConfig): ModelWithInfo {
             dispatcher: agent,
           });
           return response as Response;
-        }) as typeof fetch;
+        }) as typeof fetch);
       } else {
         googleOptions.fetch = transportFetch;
       }

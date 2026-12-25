@@ -1,0 +1,92 @@
+/**
+ * The host hook around the requests this server sends to paid services: models,
+ * speech, images, video, search, hosted page reading and document parsing.
+ *
+ * Registered once, at server bootstrap (see `./registry.ts`). With nothing
+ * registered, every request is sent exactly as it was before the hook existed.
+ */
+
+/** What a request is for, by the service it goes to. */
+export type ServiceCallKind =
+  | 'llm'
+  | 'tts'
+  | 'asr'
+  | 'image'
+  | 'video'
+  | 'web-search'
+  | 'web-fetch'
+  | 'document';
+
+/** Whom a request is sent for, and the work it belongs to. */
+export interface ServiceCaller {
+  /** The owner whose usage this is: the account an anonymous owner was claimed into, once it was. */
+  readonly ownerId: string;
+  /** The course generation. */
+  readonly runId?: string;
+  /** The conversation with the agent. */
+  readonly sessionId?: string;
+  /** The uploaded file. */
+  readonly materialId?: string;
+  /** The course, once there is one. A request a page makes by itself does not name it. */
+  readonly courseId?: string;
+}
+
+/** What {@link ServiceCallHooks.fetch} is told of a request. */
+export interface ServiceCallContext extends Partial<ServiceCaller> {
+  readonly kind: ServiceCallKind;
+  /**
+   * What the request is for within its kind, such as `agent-runtime` (the
+   * agent's answer), `conversation-title` (naming the conversation) or
+   * `quiz-grade`. New values may appear in any release.
+   */
+  readonly purpose: string;
+  /**
+   * Identifies one piece of paid work. Every attempt has an id of its own: an
+   * automatic retry, a fallback model and a request sent again after a broken
+   * stream are new work to the service. The requests that follow up accepted
+   * work ({@link followUp}) repeat its id.
+   */
+  readonly callId: string;
+  /**
+   * The request asks about, feeds or collects work the service has accepted:
+   * a poll of a video, the upload of a document's bytes. It is not to be charged
+   * again, and refusing it loses what was paid for.
+   */
+  readonly followUp: boolean;
+}
+
+/** The answer that keeps a request from being sent. It is not tried again by itself. */
+export interface ServiceCallRefusal {
+  readonly allow: false;
+  /** The HTTP status a page's request is answered with: 400-499, but not 401. */
+  readonly status: number;
+  /** The error code: upper-case letters, digits and `_`. */
+  readonly code: string;
+  readonly message: string;
+  /** Added to the answer of a page's request (a `Retry-After`, say). */
+  readonly headers?: HeadersInit;
+}
+
+export interface ServiceCallHooks {
+  /** Short label for logs and boot errors. */
+  readonly name: string;
+  /**
+   * Called for every request, retries included, in the process that sends it.
+   * Answer what `next(request)` answers, or a {@link ServiceCallRefusal}.
+   *
+   * - To change the address, the credentials or the body, call `next` with
+   *   another `Request`. The address rules of the original request still apply.
+   * - To read the response, read `response.clone()` and return the response
+   *   without waiting for it: a model's answer streams through it. The copy ends
+   *   when the response does, and fails when the response is cut off.
+   * - `request.signal` aborts when the caller stops waiting.
+   *
+   * A throw fails the call. In background work the `classifyFailure` of the
+   * generation run hooks is asked what it means, as for any other failure.
+   */
+  readonly fetch: (
+    context: ServiceCallContext,
+    request: Request,
+    next: (request: Request) => Promise<Response>,
+  ) => Promise<Response | ServiceCallRefusal>;
+}
