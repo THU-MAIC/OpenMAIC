@@ -4,8 +4,7 @@ import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
 const usageMock = vi.hoisted(() => ({ recordUsage: vi.fn(async () => undefined) }));
 vi.mock('@/lib/server/usage-storage', () => usageMock);
 
-import { APICallError, stepCountIs, tool } from 'ai';
-import { z } from 'zod';
+import { APICallError, jsonSchema, stepCountIs, tool } from 'ai';
 import { streamLLM } from '@/lib/ai/llm';
 import { PROVIDERS } from '@/lib/ai/providers';
 import { attachModelFallback } from '@/lib/ai/model-fallbacks';
@@ -215,7 +214,9 @@ describe('streamLLM slot fallback', () => {
     const execute = vi.fn(async () => 'noted');
     await expect(
       textOf(primary, undefined, {
-        tools: { note: tool({ inputSchema: z.object({}), execute }) },
+        tools: {
+          note: tool({ inputSchema: jsonSchema({ type: 'object', properties: {} }), execute }),
+        },
         stopWhen: stepCountIs(3),
       }),
     ).rejects.toThrow('overloaded');

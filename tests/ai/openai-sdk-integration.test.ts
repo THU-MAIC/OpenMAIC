@@ -1,7 +1,6 @@
 import { createOpenAI } from '@ai-sdk/openai';
-import { generateText, stepCountIs, streamText, tool } from 'ai';
+import { generateText, jsonSchema, stepCountIs, streamText, tool } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
 
 import { resolveThinkingProviderOptions, streamLLM } from '@/lib/ai/llm';
 import { getModel, preservesReasoningForModel } from '@/lib/ai/providers';
@@ -282,7 +281,7 @@ describe('OpenAI SDK integration', () => {
         tools: {
           lookup: tool({
             description: 'lookup',
-            inputSchema: z.object({}),
+            inputSchema: jsonSchema({ type: 'object', properties: {} }),
             execute: async () => ({ found: true }),
           }),
         },
@@ -386,7 +385,7 @@ describe('OpenAI SDK integration', () => {
           tools: {
             lookup: tool({
               description: 'lookup',
-              inputSchema: z.object({}),
+              inputSchema: jsonSchema({ type: 'object', properties: {} }),
               execute: async () => ({ found: true }),
             }),
           },
@@ -467,7 +466,7 @@ describe('OpenAI SDK integration', () => {
         });
         const lookup = tool({
           description: 'lookup',
-          inputSchema: z.object({}),
+          inputSchema: jsonSchema({ type: 'object', properties: {} }),
           execute: async () => ({ found: true }),
         });
 
@@ -709,7 +708,7 @@ describe('OpenAI SDK integration', () => {
             tools: {
               lookup: tool({
                 description: 'lookup',
-                inputSchema: z.object({}),
+                inputSchema: jsonSchema({ type: 'object', properties: {} }),
                 execute: async () => ({ found: true }),
               }),
             },
@@ -811,7 +810,7 @@ describe('OpenAI SDK integration', () => {
             tools: {
               lookup: tool({
                 description: 'lookup',
-                inputSchema: z.object({}),
+                inputSchema: jsonSchema({ type: 'object', properties: {} }),
                 execute: async () => ({ found: true }),
               }),
             },
