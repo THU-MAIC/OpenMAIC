@@ -207,7 +207,7 @@ export function retryRun(
 ): Promise<CommandReceipt> {
   return ask(
     runtime.retryGeneration({ id: runId, idempotencyKey: commandId, body }),
-    'generation.sceneGenerateFailed',
+    body.media ? 'generation.mediaGenerationFailed' : 'generation.sceneGenerateFailed',
   );
 }
 
