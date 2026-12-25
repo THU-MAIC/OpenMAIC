@@ -235,6 +235,14 @@ export async function transcribeAudio(
   }
 }
 
+// Some compatible servers repeat a language delimiter between segments, even
+// inside a word. Match only the complete delimiter so spoken language names stay intact.
+function compatibleTranscriptText(text: unknown): string {
+  if (typeof text !== 'string') return '';
+  const cleaned = text.replace(/language\s+[A-Za-z]+(?:-[A-Za-z]+)?\s*<asr_text>/g, '');
+  return cleaned === text ? text : cleaned.trim();
+}
+
 /**
  * WAV-only OpenAI-compatible multipart transcription.
  *
@@ -285,7 +293,7 @@ async function transcribeWavOpenAICompatibleASR(
   }
 
   const data = await response.json();
-  return { text: typeof data.text === 'string' ? data.text : '' };
+  return { text: compatibleTranscriptText(data.text) };
 }
 
 async function toAudioBlob(audioBuffer: Buffer | Blob): Promise<Blob> {
@@ -417,7 +425,7 @@ async function transcribeCustomOpenAICompatibleASR(
   // `segments`, `duration`, `usage`) are intentionally ignored so that strict
   // schema validators in the SDK never see them.
   const data = await response.json();
-  return { text: typeof data.text === 'string' ? data.text : '' };
+  return { text: compatibleTranscriptText(data.text) };
 }
 
 /**
