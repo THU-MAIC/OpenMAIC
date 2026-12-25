@@ -20,7 +20,8 @@
  * - Does not copy conversations, generation runs, publish state, folders, material links,
  *   learner progress, or quiz attempts.
  * - Refuses PBL courses with a 409 error.
- * - Enforces 1 copy in flight per owner, total media size limit (500 MiB), and rate limits.
+ * - Enforces 1 copy in flight per owner, total media size limit per copy (500 MiB),
+ *   aggregate in-flight media bytes limit across concurrent copies (500 MiB), and rate limits.
  * - On failure, releases pending asset allocations via `provider.assetStore.releasePending`.
  */
 import { promises as fs } from 'node:fs';
@@ -69,6 +70,8 @@ type Params = { params: Promise<{ id: string }> };
 
 /** Maximum total media bytes allowable for a single course copy (500 MiB). */
 export const MAX_COPY_MEDIA_BYTES = 500 * 1024 * 1024;
+/** Maximum aggregate media bytes buffered concurrently across all in-flight copies (500 MiB). */
+export const MAX_IN_FLIGHT_COPY_BYTES = MAX_COPY_MEDIA_BYTES;
 
 /** Rate limit window in milliseconds. */
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -85,6 +88,8 @@ const MAX_ANONYMOUS_COPIES_IN_FLIGHT = 2;
 const inFlightCopies = new Set<string>();
 const inFlightOperations = new Set<string>();
 const inFlightAnonymous = new Set<string>();
+/** Aggregate media bytes currently reserved/buffered by all in-flight copy operations. */
+let inFlightMediaBytes = 0;
 
 /** Sliding window timestamps for rate limiting per owner. */
 const copyTimestamps = new Map<string, number[]>();
@@ -94,6 +99,7 @@ export function _resetCopyLimitsForTesting(): void {
   inFlightCopies.clear();
   inFlightOperations.clear();
   inFlightAnonymous.clear();
+  inFlightMediaBytes = 0;
   copyTimestamps.clear();
 }
 
@@ -108,6 +114,13 @@ class CopyPayloadTooLargeError extends Error {
   constructor(message = 'Course media exceeds maximum allowable size for copy (500MB).') {
     super(message);
     this.name = 'CopyPayloadTooLargeError';
+  }
+}
+
+class CopyInFlightLimitError extends Error {
+  constructor(message = 'Server is busy copying other courses. Please try again shortly.') {
+    super(message);
+    this.name = 'CopyInFlightLimitError';
   }
 }
 
@@ -478,32 +491,53 @@ export async function POST(req: NextRequest, { params }: Params) {
                 if (stat.size > remaining) {
                   throw new CopyPayloadTooLargeError();
                 }
-                const bytes = await fs.readFile(realPath);
-                totalMediaBytes += bytes.byteLength;
-                if (totalMediaBytes > MAX_COPY_MEDIA_BYTES) {
-                  throw new CopyPayloadTooLargeError();
+                if (stat.size > MAX_IN_FLIGHT_COPY_BYTES - inFlightMediaBytes) {
+                  throw new CopyInFlightLimitError();
                 }
+                let reservedBytes = stat.size;
+                inFlightMediaBytes += reservedBytes;
+                try {
+                  const bytes = await fs.readFile(realPath);
+                  if (bytes.byteLength > reservedBytes) {
+                    const delta = bytes.byteLength - reservedBytes;
+                    if (delta > MAX_IN_FLIGHT_COPY_BYTES - inFlightMediaBytes) {
+                      throw new CopyInFlightLimitError();
+                    }
+                    inFlightMediaBytes += delta;
+                    reservedBytes = bytes.byteLength;
+                  }
+                  totalMediaBytes += bytes.byteLength;
+                  if (totalMediaBytes > MAX_COPY_MEDIA_BYTES) {
+                    throw new CopyPayloadTooLargeError();
+                  }
 
-                const mimeType =
-                  classroomMediaMimeType(path.extname(realPath)) ?? 'application/octet-stream';
-                const stored = await storeGeneratedAsset({
-                  ownerId,
-                  stageId: newStageId,
-                  bytes,
-                  mimeType,
-                  kind: assetKindFor(mimeType, isPoster),
-                });
+                  const mimeType =
+                    classroomMediaMimeType(path.extname(realPath)) ?? 'application/octet-stream';
+                  const stored = await storeGeneratedAsset({
+                    ownerId,
+                    stageId: newStageId,
+                    bytes,
+                    mimeType,
+                    kind: assetKindFor(mimeType, isPoster),
+                  });
 
-                if (stored.status === 'refused') {
-                  throw new CopyStorageFullError();
+                  if (stored.status === 'refused') {
+                    throw new CopyStorageFullError();
+                  }
+
+                  refToNewAssetId.set(ref, stored.assetId);
+                  allocations.push(stored.assetId);
+                  return stored.assetId;
+                } finally {
+                  inFlightMediaBytes = Math.max(0, inFlightMediaBytes - reservedBytes);
                 }
-
-                refToNewAssetId.set(ref, stored.assetId);
-                allocations.push(stored.assetId);
-                return stored.assetId;
               }
             } catch (err) {
-              if (err instanceof CopyPayloadTooLargeError || err instanceof CopyStorageFullError) {
+              if (
+                err instanceof CopyPayloadTooLargeError ||
+                err instanceof CopyInFlightLimitError ||
+                err instanceof CopyStorageFullError
+              ) {
                 throw err;
               }
               // Missing or unreadable legacy file leaves reference unchanged.
@@ -536,55 +570,65 @@ export async function POST(req: NextRequest, { params }: Params) {
 
         // Dedicated pool asset reference resolution.
         if (mayNameAPoolAsset(ref)) {
-          let resolution = await resolveOwnedAsset(
-            ref,
-            access.ownerId,
-            connectionString,
-            MAX_COPY_MEDIA_BYTES - totalMediaBytes,
-          );
+          const perCourseRemaining = MAX_COPY_MEDIA_BYTES - totalMediaBytes;
+          const globalRemaining = Math.max(0, MAX_IN_FLIGHT_COPY_BYTES - inFlightMediaBytes);
+          if (globalRemaining === 0) {
+            throw new CopyInFlightLimitError();
+          }
+          const limitedByGlobal = globalRemaining < perCourseRemaining;
+          const readCap = limitedByGlobal ? globalRemaining : perCourseRemaining;
+
+          let resolution = await resolveOwnedAsset(ref, access.ownerId, connectionString, readCap);
           if (resolution.status === 'missing' && access.ownerId !== ownerId) {
-            resolution = await resolveOwnedAsset(
-              ref,
-              ownerId,
-              connectionString,
-              MAX_COPY_MEDIA_BYTES - totalMediaBytes,
-            );
+            resolution = await resolveOwnedAsset(ref, ownerId, connectionString, readCap);
           }
 
           if (resolution.status === 'too_large') {
+            if (limitedByGlobal) {
+              throw new CopyInFlightLimitError();
+            }
             throw new CopyPayloadTooLargeError();
           }
 
           if (resolution.status === 'resolved') {
-            totalMediaBytes += resolution.buffer.byteLength;
-            if (totalMediaBytes > MAX_COPY_MEDIA_BYTES) {
+            const byteLength = resolution.buffer.byteLength;
+            if (totalMediaBytes + byteLength > MAX_COPY_MEDIA_BYTES) {
               throw new CopyPayloadTooLargeError();
             }
-
-            const generatedKind: GeneratedAssetKind =
-              isPoster || kindHint === 'poster'
-                ? 'poster'
-                : resolution.mimeType.startsWith('video/')
-                  ? 'video'
-                  : resolution.mimeType.startsWith('audio/')
-                    ? 'audio'
-                    : 'image';
-
-            const stored = await storeGeneratedAsset({
-              ownerId,
-              stageId: newStageId,
-              bytes: resolution.buffer,
-              mimeType: resolution.mimeType,
-              kind: generatedKind,
-            });
-
-            if (stored.status === 'refused') {
-              throw new CopyStorageFullError();
+            if (byteLength > MAX_IN_FLIGHT_COPY_BYTES - inFlightMediaBytes) {
+              throw new CopyInFlightLimitError();
             }
+            inFlightMediaBytes += byteLength;
+            try {
+              totalMediaBytes += byteLength;
 
-            refToNewAssetId.set(ref, stored.assetId);
-            allocations.push(stored.assetId);
-            return stored.assetId;
+              const generatedKind: GeneratedAssetKind =
+                isPoster || kindHint === 'poster'
+                  ? 'poster'
+                  : resolution.mimeType.startsWith('video/')
+                    ? 'video'
+                    : resolution.mimeType.startsWith('audio/')
+                      ? 'audio'
+                      : 'image';
+
+              const stored = await storeGeneratedAsset({
+                ownerId,
+                stageId: newStageId,
+                bytes: resolution.buffer,
+                mimeType: resolution.mimeType,
+                kind: generatedKind,
+              });
+
+              if (stored.status === 'refused') {
+                throw new CopyStorageFullError();
+              }
+
+              refToNewAssetId.set(ref, stored.assetId);
+              allocations.push(stored.assetId);
+              return stored.assetId;
+            } finally {
+              inFlightMediaBytes = Math.max(0, inFlightMediaBytes - byteLength);
+            }
           }
         }
 
@@ -695,6 +739,10 @@ export async function POST(req: NextRequest, { params }: Params) {
             'Asset storage quota exceeded.',
             responseHeaders,
           );
+        }
+
+        if (error instanceof CopyInFlightLimitError) {
+          return ownerApiError('CONCURRENT_COPY_LIMIT', 429, error.message, responseHeaders);
         }
 
         if (error instanceof CopyPayloadTooLargeError) {
