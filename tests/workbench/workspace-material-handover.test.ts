@@ -1409,6 +1409,33 @@ describe('an empty conversation opened for a course', () => {
     expect(sent.courseRefs).toEqual([]);
   });
 
+  it('keeps a refused first message in the course draft the teacher left', async () => {
+    const pending = deferred<never>();
+    mocks.startFirstMessage.mockImplementationOnce(() => pending.promise);
+    localStorage.setItem(
+      COURSE_TABS_STORAGE_KEY,
+      JSON.stringify({ courseIds: ['stage-1', 'stage-2'], activeCourseId: 'stage-1' }),
+    );
+    const open = async (id: string) => {
+      await act(async () =>
+        (
+          mocks.classroomProps!.browser as { onActivateCourse: (id: string) => void }
+        ).onActivateCourse(id),
+      );
+      await act(async () => {});
+    };
+    await render();
+    await talkAboutCourse();
+    await act(async () => appendComposerText(textarea(), 'simplify the graph'));
+    await send();
+    await open('stage-2');
+    await type(textarea(), 'Other draft');
+    await act(async () => pending.reject(new Error('send failed')));
+    expect(composerText(textarea())).toBe('Other draft');
+    await open('stage-1');
+    expect(composerText(textarea())).toBe('@stage-1 name simplify the graph');
+  });
+
   it('switching course tabs before typing names the new course instead', async () => {
     localStorage.setItem(
       COURSE_TABS_STORAGE_KEY,
