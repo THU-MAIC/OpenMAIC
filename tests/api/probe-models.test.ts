@@ -271,6 +271,31 @@ describe('POST /api/provider/probe-models for a saved provider', () => {
     });
   });
 
+  it('does not probe a preset whose endpoint has no model list', async () => {
+    setWorkspaceLayerLoaderForTests(async () => ({
+      source: 'workspace',
+      config: { providers: { mine: { preset: 'volcengine-ark', apiKey: 'ark-test' } } },
+    }));
+    const request = new Request('http://localhost/api/provider/probe-models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'mine' }),
+    });
+
+    const res = await POST(request as unknown as NextRequest);
+
+    expect({ status: res.status, json: await res.json() }).toEqual({
+      status: 404,
+      json: {
+        success: false,
+        errorCode: 'INVALID_REQUEST',
+        error: 'This provider does not expose a model list',
+      },
+    });
+    expect(mocks.promisesLookup).not.toHaveBeenCalled();
+    expect(mocks.callbackLookup).not.toHaveBeenCalled();
+  });
+
   it('refuses a saved base URL host that rebinds to loopback between validation and connect', async () => {
     const trap = await answering(200, '{"data":[{"id":"internal"}]}');
 

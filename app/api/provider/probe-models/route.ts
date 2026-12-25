@@ -1,6 +1,7 @@
 import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/lib/logger';
+import { getProviderPreset } from '@/lib/config/provider-presets';
 import { providerActionResponse, apiError, apiSuccess } from '@/lib/server/api-response';
 import { validateClientBaseUrl } from '@/lib/server/ssrf-guard';
 import { fetchModels, ModelFetchError, ModelListTooLargeError } from '@/lib/server/model-fetch';
@@ -18,6 +19,11 @@ const log = createLogger('ProbeModels');
 
 /** Model ids that are not chat models — filtered out of probe results. */
 const NON_CHAT_PATTERN = /(tts|asr|whisper|embedding|rerank|mineru|image|video|voxcpm|moderation)/i;
+
+/** No /models endpoint — signal the UI (via 404) to use manual model entry. */
+function noModelList() {
+  return apiError('INVALID_REQUEST', 404, 'This provider does not expose a model list');
+}
 
 async function adapterModels(adapter: ServerLanguageModelAdapter) {
   const problem = adapter.problem();
@@ -59,9 +65,12 @@ export async function POST(req: NextRequest) {
   try {
     const ref = savedProviderRef((body as { provider?: unknown }).provider);
     if (!ref) return apiError('MISSING_REQUIRED_FIELD', 400, 'provider is required');
-    const { baseUrl, apiKey, registryId } = await savedChatEndpoint(req, ref);
+    const { presetId, baseUrl, apiKey, registryId } = await savedChatEndpoint(req, ref);
     const adapter = serverLanguageModelAdapter(registryId);
     if (adapter) return await adapterModels(adapter);
+    if (getProviderPreset(presetId)?.capabilities.chat?.supportsModelDiscovery === false) {
+      return noModelList();
+    }
 
     if (!baseUrl) return apiError('MISSING_REQUIRED_FIELD', 400, 'Base URL is required');
     const baseUrlError = await validateClientBaseUrl(baseUrl);
@@ -96,8 +105,7 @@ export async function POST(req: NextRequest) {
         return apiError('INVALID_REQUEST', 401, 'API key is invalid or expired');
       }
       if (error.status === 404) {
-        // No /models endpoint — signal the UI (via 404) to use manual model entry.
-        return apiError('INVALID_REQUEST', 404, 'This provider does not expose a model list');
+        return noModelList();
       }
       if (error.status >= 200 && error.status < 300) {
         return apiError('UPSTREAM_ERROR', 502, 'The provider returned an invalid model list');
