@@ -71,6 +71,22 @@ export function withOwnerDocuments<T>(
   );
 }
 
+/** The store for reading in a transaction the caller has open, without a second connection. */
+export function ownerDocumentsRead(
+  db: Queryable,
+  principal: OwnerPrincipal,
+): Pick<OwnerScopedDocumentStore, 'readScenes'> {
+  const { ownerId } = principal;
+  const transaction: OwnerTransaction = {
+    actor: { source: 'request', ownerId, principal },
+    db,
+    afterCommit: () => {
+      throw new Error('This store only reads');
+    },
+  };
+  return ownerBoundStore({ transaction }, principal)(ownerId);
+}
+
 function ownerBoundStore(
   connection: DocumentConnection,
   owner: string | OwnerPrincipal,

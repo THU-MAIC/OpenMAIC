@@ -149,6 +149,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('quizzes over the Runtime entry', 
   const marks = ({ results }: QuizAttempt) =>
     results!.map(({ questionId, status, earned }) => [questionId, status, earned]);
 
+  it('takes more hand-ins at once than there are database connections', async () => {
+    const { id } = await course(CHOICE);
+    const all = Array.from({ length: 30 }, () => learner(id).submit(attempt(), null, RIGHT));
+    const phases = (await Promise.all(all)).map(({ phase }) => phase);
+    expect(phases).toEqual(Array(30).fill('graded'));
+  });
+
   it('keeps a draft, marks choices when they are handed in, and needs no model for them', async () => {
     const { id, author } = await course(CHOICE);
     const { client, ownerId, draft, submit, read } = learner(id);

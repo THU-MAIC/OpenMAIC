@@ -135,16 +135,28 @@ async function currentQuestions(
   principal: OwnerPrincipal,
   courseId: string,
   sceneIds: string[],
+  options?: { inTransaction: boolean },
 ): Promise<Map<string, QuizQuestion[]>> {
   const questions = new Map<string, QuizQuestion[]>();
   for (let left = sceneIds; left.length > 0; ) {
-    const { scenes, remaining } = await readCourseScenes(db, principal, courseId, left);
+    const { scenes, remaining } = await readCourseScenes(db, principal, courseId, left, options);
     for (const { scene } of scenes) {
       if (scene.content.type === 'quiz') questions.set(scene.id, scene.content.questions);
     }
     left = [...remaining];
   }
   return questions;
+}
+
+/** The questions of one quiz, read in the transaction of a write to an attempt. */
+async function questionsNow(
+  db: Queryable,
+  principal: OwnerPrincipal,
+  courseId: string,
+  sceneId: string,
+): Promise<QuizQuestion[] | undefined> {
+  const options = { inTransaction: true };
+  return (await currentQuestions(db, principal, courseId, [sceneId], options)).get(sceneId);
 }
 
 const isAbandoned = ({ phase, gradingStartedAt }: StoredAttempt, now: number) =>
@@ -372,7 +384,7 @@ export function submitQuiz(
 ): Promise<Handled> {
   const { ownerId } = principal;
   return withLatest(principal, courseId, sceneId, async (db, latest) => {
-    const questions = (await currentQuestions(db, principal, courseId, [sceneId])).get(sceneId);
+    const questions = await questionsNow(db, principal, courseId, sceneId);
     if (latest?.id === write.attemptId && latest.stored.phase !== 'draft') {
       return { attempt: view(latest, questions, Date.now()) };
     }
@@ -408,7 +420,7 @@ export function regradeQuiz(
     }
     const now = Date.now();
     const current = needsCourse(latest)
-      ? (await currentQuestions(db, principal, courseId, [sceneId])).get(sceneId)
+      ? await questionsNow(db, principal, courseId, sceneId)
       : undefined;
     const shown = view(latest, current, now);
     if (!shown.results?.some(({ status }) => status === 'ungraded')) return { attempt: shown };
