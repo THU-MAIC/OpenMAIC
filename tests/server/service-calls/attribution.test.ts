@@ -2,7 +2,6 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { POST as gradeQuiz } from '@/app/api/quiz-grade/route';
 import { POST as openTask } from '@/app/api/pbl/v2/open-task/route';
 import { POST as transcribe } from '@/app/api/transcription/route';
 import {
@@ -26,8 +25,11 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
     headers,
     body: body instanceof FormData ? body : JSON.stringify(body),
   });
-const quiz = (headers?: Record<string, string>) =>
-  post('/api/quiz-grade', { question: 'Why tides?', userAnswer: 'The moon', points: 5 }, headers);
+const clip = (headers?: Record<string, string>) => {
+  const form = new FormData();
+  form.append('audio', new File(['sound'], 'clip.mp3'), 'clip.mp3');
+  return post('/api/transcription', form, headers);
+};
 
 beforeEach(() => {
   resetServiceCallsForTests();
@@ -54,9 +56,13 @@ afterEach(() => {
 describe('a request of a page', () => {
   it('calls the service for its owner, who keeps the identity minted for it', async () => {
     const calls = registerHost(async () => REFUSAL);
-    const response = await gradeQuiz(quiz());
+    const response = await transcribe(clip());
     expect(calls).toEqual([
-      expect.objectContaining({ kind: 'llm', purpose: 'quiz-grade', ownerId: expect.any(String) }),
+      expect.objectContaining({
+        kind: 'asr',
+        purpose: 'transcription',
+        ownerId: expect.any(String),
+      }),
     ]);
     expect(calls[0].ownerId).toBeTruthy();
     expect(response.headers.get('set-cookie')).toBeTruthy();
@@ -64,27 +70,17 @@ describe('a request of a page', () => {
 
   it('names the course the page shows, with its headers but not its credentials', async () => {
     const calls = registerHost(async () => REFUSAL);
-    await gradeQuiz(quiz({ ...courseHeader('course/1 ü'), 'x-tenant': 'north', cookie: 'a=b' }));
-    await gradeQuiz(quiz({ [COURSE_HEADER]: '%' }));
+    await transcribe(clip({ ...courseHeader('course/1 ü'), 'x-tenant': 'north', cookie: 'a=b' }));
+    await transcribe(clip({ [COURSE_HEADER]: '%' }));
     expect(calls[0].courseId).toBe('course/1 ü');
     expect(calls[0].headers?.get('x-tenant')).toBe('north');
     expect(calls[0].headers?.has('cookie')).toBe(false);
     expect(calls[1]).not.toHaveProperty('courseId');
   });
 
-  it.each([
-    ['a quiz grade', () => gradeQuiz(quiz())],
-    [
-      'a transcription',
-      () => {
-        const form = new FormData();
-        form.append('audio', new File(['sound'], 'clip.mp3'), 'clip.mp3');
-        return transcribe(post('/api/transcription', form));
-      },
-    ],
-  ])('is answered with the refusal of the host: %s', async (_name, request) => {
+  it('is answered with the refusal of the host', async () => {
     registerHost(async () => REFUSAL);
-    const response = await request();
+    const response = await transcribe(clip());
     expect(response.status).toBe(402);
     expect(response.headers.get('retry-after')).toBe('60');
     expect(await response.json()).toMatchObject({

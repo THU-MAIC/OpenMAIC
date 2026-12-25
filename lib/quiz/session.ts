@@ -257,8 +257,11 @@ export class QuizSession {
         else log.warn('The answers could not be saved; they stay on this device:', error);
         return;
       }
-      if (this.attemptId === attemptId && this.state.answers === answers) {
-        this.unsent = false;
+      if (this.attemptId !== attemptId || this.state.answers !== answers) return;
+      this.unsent = false;
+      // The learner may have come back to the quiz meanwhile, and answered more.
+      const left = readJournal(this.options.stageId, this.options.sceneId);
+      if (left && JSON.stringify(left.answers) === JSON.stringify(answers)) {
         clearJournal(this.options.stageId, this.options.sceneId);
       }
     };

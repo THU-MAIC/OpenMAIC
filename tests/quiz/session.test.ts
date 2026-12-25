@@ -206,6 +206,26 @@ describe('a quiz on one page', () => {
     expect(storage.size).toBe(0);
   });
 
+  it('keeps what was answered after coming back while the last draft was still on its way', async () => {
+    const quiz = await loaded();
+    const answered = globalThis.fetch;
+    let arrive = () => {};
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      if (init.method === 'PUT') await new Promise<void>((resolve) => (arrive = resolve));
+      return answered(input, init);
+    });
+    quiz.start();
+    quiz.setAnswer('q2', 'first');
+    quiz.close();
+    await vi.advanceTimersByTimeAsync(0);
+    vi.stubGlobal('fetch', answered);
+    const next = await loaded();
+    next.setAnswer('q2', 'first, and more');
+    arrive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(JSON.parse(storage.get(journal)!).answers).toEqual({ q2: 'first, and more' });
+  });
+
   it('starts over with the quiz of another account on the same page', async () => {
     const quiz = await loaded();
     quiz.start();

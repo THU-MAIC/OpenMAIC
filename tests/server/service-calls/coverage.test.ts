@@ -90,6 +90,7 @@ const SENDERS: Record<string, string> = {
   'lib/persistence/asset-byte-store.ts': "the deployment's own object storage",
   'lib/persistence/bootstrap.ts': IN_BROWSER,
   'lib/playback/position.ts': IN_BROWSER,
+  'lib/quiz/attempts.ts': IN_BROWSER,
   'lib/server/audio-provider-fetch.ts': 'the provider transport: sends inside `serviceFetch`',
   'lib/server/chatgpt-plan/model.ts': 'the SDK sends through `inferenceFetch`',
   'lib/server/fetch-with-redirect-validation.ts':
