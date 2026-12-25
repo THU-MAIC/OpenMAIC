@@ -342,7 +342,7 @@ export const operations = {
     tag: 'generations',
     summary: 'Start generating a course',
     description:
-      'The receipt names the new generation. 429 ACTIVE_RUN_LIMIT when the owner already has the configured number of generations in progress or waiting for their outline. 403 when a model or service the generation needs is not authorized. A host may refuse a start with a status and code of its own.',
+      'The receipt names the new generation. 429 ACTIVE_RUN_LIMIT when the owner already has the configured number of generations in progress or waiting for their outline. 403 when a model or service the generation needs is not authorized. A host may refuse a start with a status and code of its own. 500 START_CHECK_FAILED when the host could not be asked.',
     body: StartGenerationBody,
     maxBodyBytes: START_BODY_BYTES,
     command: true,
