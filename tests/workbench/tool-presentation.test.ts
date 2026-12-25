@@ -153,6 +153,19 @@ describe('material tool presentation', () => {
     expect(presentation.errorText).toBeUndefined();
   });
 
+  it('says how many files a listing has, without the pictures taken out of them', () => {
+    const chips = (toolDetails: Record<string, unknown>) =>
+      presentTool(
+        toolNode({ toolName: 'list_materials', toolState: 'done', toolDetails }),
+      ).chips.map((chip) => chip.label);
+    const file = (materialId: string) => ({ materialId });
+    const picture = { materialId: 'mat_p', derivedFrom: 'mat_a' };
+    expect(chips({ materials: [file('mat_a'), file('mat_b'), picture] })).toEqual(['2 份材料']);
+    expect(chips({ materials: [] })).toEqual(['0 份材料']);
+    // One page of a longer listing.
+    expect(chips({ materials: [file('mat_a')], nextBefore: 'mat_a' })).toEqual(['1+ 份材料']);
+  });
+
   it('says a failed parse as a quiet chip on a successful extract or wait', () => {
     const extract = toolNode({
       toolName: 'extract_material',

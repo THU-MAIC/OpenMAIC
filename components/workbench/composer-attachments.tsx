@@ -98,6 +98,8 @@ type CardState =
       readonly reason: string;
       /** A host's sentence, which has no brief wording: it wraps instead. */
       readonly whole?: true;
+      /** The few words for a file no one can read, so nothing says it can still be sent. */
+      readonly unreadable?: string;
     }
   | { readonly kind: 'ready' };
 
@@ -138,6 +140,13 @@ function cardState(
   if (status === 'failed') {
     const host = hostErrorText(t, state?.errorCode)?.replace(/[\u3002.]$/u, '');
     if (host) return { kind: 'parse-failed', reason: host, whole: true };
+    if (state?.reasonCode === 'file_unreadable') {
+      return {
+        kind: 'parse-failed',
+        reason: t('workspace.knowledgeBase.failure.file_unreadable.description'),
+        unreadable: t('workspace.knowledgeBase.failure.file_unreadable.label'),
+      };
+    }
     return {
       kind: 'parse-failed',
       reason: t(
@@ -170,13 +179,14 @@ function statusText(
   }
 }
 
-/** A failed card's one line in its popover: why, and for a parse, that the file still goes. */
+/** A failed card's one line in its popover: why, and for a parse, that the file still goes if it can be read. */
 function failureLine(
   state: CardState,
   t: (key: string, values?: Record<string, unknown>) => string,
 ): string {
   if (state.kind === 'failed') return state.reason;
   if (state.kind === 'parse-failed') {
+    if (state.unreadable) return state.reason;
     return t('workbench.material.parseFailedSendable', { reason: state.reason });
   }
   return '';
@@ -189,6 +199,7 @@ function failureBrief(
 ): string {
   if (state.kind === 'failed') return state.brief;
   if (state.kind === 'parse-failed') {
+    if (state.unreadable) return state.unreadable;
     return state.whole ? failureLine(state, t) : t('workbench.material.parseFailedBrief');
   }
   return '';
