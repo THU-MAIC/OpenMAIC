@@ -218,6 +218,27 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     expect((await assetBytes(READER)).status).toBe(200);
   });
 
+  it('decides a legacy shared file by the stored courses while their references are not recorded', async () => {
+    await refuseReader();
+    // As an upgraded database is until the collector has walked every course.
+    await pool.query(
+      "UPDATE asset_entries SET principal = 'shared', committed_at = NULL, expires_at = NULL WHERE id = $1",
+      [asset],
+    );
+    await pool.query('DELETE FROM document_asset_refs WHERE asset_id = $1', [asset]);
+    expect((await assetBytes(READER)).status).toBe(404);
+    expect((await assetBytes(OTHER)).status).toBe(200);
+    expect((await assetBytes(OWNER)).status).toBe(200);
+    const body = courseWith('own-1', asset);
+    const naming = await persistence('/documents/own-1', READER, { method: 'PUT', body });
+    expect(naming.status).toBe(403);
+    expect((await assetBytes(READER)).status).toBe(404);
+    // One that no course names belongs to none, now as later.
+    await pool.query('DELETE FROM document_scenes WHERE stage_id = $1', [COURSE]);
+    await pool.query("UPDATE document_stages SET data = '{}' WHERE id = $1", [COURSE]);
+    expect((await assetBytes(READER)).status).toBe(200);
+  });
+
   it('does not let a refused reader reach a file by naming it in a course of its own', async () => {
     await refuseReader();
     const naming = (id: string, cookie: string) =>

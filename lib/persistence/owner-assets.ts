@@ -144,7 +144,8 @@ async function foreignReadablePrincipal(
 /**
  * Where a host decides who may read a course: whether the reader may read one
  * of the live courses that make `ref` readable. A legacy shared entry that no
- * course references belongs to none, so there is nothing to ask about.
+ * course references belongs to none, so there is nothing to ask about. Until
+ * `referencesRecorded`, the courses are looked up in what is stored instead.
  */
 async function hostAllowsAssetRead(
   queryable: OwnerAssetQueryable,
@@ -153,24 +154,51 @@ async function hostAllowsAssetRead(
   reader: OwnerPrincipal | string,
   /** A course whose reference does not count: the one being written. */
   exceptCourseId: string | null = null,
+  referencesRecorded?: boolean,
 ): Promise<boolean> {
   if (!hostAuthorizesCourseReads()) return true;
   const legacy = entryPrincipal === LEGACY_SHARED_ASSET_PRINCIPAL;
-  const { rows } = await queryable.query(
-    `SELECT m.stage_id, m.owner_id, m.deleted_at IS NULL AS live
-       FROM document_asset_refs r
-       JOIN stage_meta m ON m.stage_id = r.stage_id
-      WHERE r.asset_id = $1 AND ($2::boolean OR $3 || m.owner_id = $4)
-        AND ($5::text IS NULL OR m.stage_id <> $5)
-      ORDER BY m.stage_id`,
-    [ref, legacy, OWNER_ASSET_PRINCIPAL_PREFIX, entryPrincipal, exceptCourseId],
-  );
+  const stored = legacy && !(referencesRecorded ?? (await courseReferencesRecorded(queryable)));
+  const { rows } = stored
+    ? await queryable.query(
+        `SELECT m.stage_id, m.owner_id, m.deleted_at IS NULL AS live
+           FROM stage_meta m
+          WHERE m.stage_id IN (
+                  SELECT id FROM document_stages WHERE strpos(data::text, $1) > 0
+                  UNION
+                  SELECT stage_id FROM document_scenes WHERE strpos(data::text, $1) > 0)
+            AND ($2::text IS NULL OR m.stage_id <> $2)
+          ORDER BY m.stage_id`,
+        [JSON.stringify(ref), exceptCourseId],
+      )
+    : await queryable.query(
+        `SELECT m.stage_id, m.owner_id, m.deleted_at IS NULL AS live
+           FROM document_asset_refs r
+           JOIN stage_meta m ON m.stage_id = r.stage_id
+          WHERE r.asset_id = $1 AND ($2::boolean OR $3 || m.owner_id = $4)
+            AND ($5::text IS NULL OR m.stage_id <> $5)
+          ORDER BY m.stage_id`,
+        [ref, legacy, OWNER_ASSET_PRINCIPAL_PREFIX, entryPrincipal, exceptCourseId],
+      );
   const courses = rows as { stage_id: string; owner_id: string; live: boolean }[];
   if (legacy && courses.length === 0) return true;
   for (const { stage_id: courseId, owner_id: ownerId, live } of courses) {
     if (live && (await hostAllowsCourseRead(reader, { courseId, ownerId }))) return true;
   }
   return false;
+}
+
+/**
+ * Whether the references of every stored course are recorded. After an upgrade
+ * from a version without them, the collector records them in batches and only
+ * then marks the entries of that time, so one still unmarked means it is not
+ * done: a missing reference does not yet mean that no course uses the file.
+ */
+async function courseReferencesRecorded(db: OwnerAssetQueryable): Promise<boolean> {
+  const { rows } = await db.query(
+    'SELECT 1 FROM asset_entries WHERE committed_at IS NULL AND expires_at IS NULL LIMIT 1',
+  );
+  return rows.length === 0;
 }
 
 /** The legacy shared entries the stored course names. */
@@ -210,11 +238,21 @@ export async function writeWithinReadableAssets<T>(
     LEGACY_SHARED_ASSET_PRINCIPAL,
   ]);
   if (rows.length === 0) return write();
+  // Asked first: the write marks the entries it names.
+  const recorded = await courseReferencesRecorded(db);
   const before = new Set(await legacyAssetsNamedBy(db, courseId));
   const result = await write();
   for (const ref of await legacyAssetsNamedBy(db, courseId)) {
     if (before.has(ref)) continue;
-    if (!(await hostAllowsAssetRead(db, ref, LEGACY_SHARED_ASSET_PRINCIPAL, writer, courseId))) {
+    const readable = await hostAllowsAssetRead(
+      db,
+      ref,
+      LEGACY_SHARED_ASSET_PRINCIPAL,
+      writer,
+      courseId,
+      recorded,
+    );
+    if (!readable) {
       throw new DocumentWriteRefusedError(
         courseId,
         'ASSET_NOT_FOUND',
