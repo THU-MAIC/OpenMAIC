@@ -10,7 +10,7 @@
  * longer, this owner's ends it.
  */
 import type { RunEventSource } from '@/lib/generation-run-client/follower';
-import { FetchEventSource } from '@/lib/utils/fetch-event-source';
+import { FetchEventSource, type FetchEventSourceOptions } from '@/lib/utils/fetch-event-source';
 import {
   operationUrl,
   type CaughtUpFrame,
@@ -30,6 +30,8 @@ const FINAL_REFUSALS: ReadonlySet<string> = new Set([
 ]);
 
 export interface SessionEventHandlers {
+  /** Whether to go on listening in a hidden page (see `FetchEventSourceOptions`). */
+  readonly keepWhenHidden?: () => boolean;
   /**
    * An event, in order and never twice. Whether it is `live` is the server's
    * word: after a reconnection, what was missed comes as `backlog` again.
@@ -46,7 +48,7 @@ export interface SessionEventHandlers {
 }
 
 export interface SessionEventsDeps {
-  readonly open?: (url: string) => RunEventSource;
+  readonly open?: (url: string, options: FetchEventSourceOptions) => RunEventSource;
   /** A [0, 1) source for the backoff's jitter (tests fix it). */
   readonly random?: () => number;
 }
@@ -64,7 +66,10 @@ export function followSessionEvents(
   after: number,
   types: readonly string[],
   handlers: SessionEventHandlers,
-  { open = (url) => new FetchEventSource(url), random = Math.random }: SessionEventsDeps = {},
+  {
+    open = (url, options) => new FetchEventSource(url, options),
+    random = Math.random,
+  }: SessionEventsDeps = {},
 ): () => void {
   let seen = after;
   let failures = 0;
@@ -73,7 +78,9 @@ export function followSessionEvents(
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const connect = () => {
-    const current = open(sessionEventsUrl(id, seen));
+    const current = open(sessionEventsUrl(id, seen), {
+      keepWhenHidden: handlers.keepWhenHidden,
+    });
     source = current;
     /** The frame, or undefined for one that is malformed or of a source left behind. */
     const read = <Frame>({ data }: MessageEvent<string>): Frame | undefined => {
