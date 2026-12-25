@@ -19,6 +19,7 @@ import {
   hostMaterialScenario,
   courseMaterialScenario,
   documentServiceUnavailableScenario,
+  busyServiceScenario,
   tooManyPagesScenario,
   failedPagesScenario,
   cacheCollectorOrderScenario,
@@ -110,6 +111,10 @@ describe('owner-level material extraction (PGlite)', () => {
 
   it('gives a course the text and images of any source of the library', async () => {
     await courseMaterialScenario(await boot());
+  });
+
+  it('asks a busy parsing service again until it answers', async () => {
+    await busyServiceScenario(await boot());
   });
 
   it('ends a PDF refused for too many pages at the refusal, with its counts', async () => {

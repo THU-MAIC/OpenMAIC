@@ -10,7 +10,10 @@ import type { PDFParserConfig } from './types';
 import type { ParsedPdfContent } from '@/lib/types/pdf';
 import { extractMinerUResult } from './mineru-parser';
 import { MINERU_CLOUD_DEFAULT_BASE } from './constants';
-import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
+import {
+  MaterialExtractionError,
+  ServiceStatusError,
+} from '@/lib/server/material-extraction/errors';
 import {
   getExtensionsForMimes,
   getExtensionsForProviders,
@@ -145,7 +148,11 @@ async function fetchWithRetry<T>(
   const blocked = findUnsafeNetworkTargetError(lastErr);
   if (blocked) throw blocked;
   const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
-  throw new Error(`MinerU Cloud ${context} failed: ${msg}`, { cause: lastErr });
+  const message = `MinerU Cloud ${context} failed: ${msg}`;
+  if (lastErr instanceof ServiceStatusError) {
+    throw new ServiceStatusError(message, lastErr.status, { cause: lastErr });
+  }
+  throw new Error(message, { cause: lastErr });
 }
 
 // ── API envelope ──────────────────────────────────────────────────────────────
@@ -208,12 +215,15 @@ async function readMinerUJson<T>(res: Response, context: string): Promise<T> {
     log.warn(
       `[MinerU Cloud] ${context}: non-JSON body (HTTP ${res.status}): ${text.slice(0, 500)}`,
     );
-    throw new Error(`MinerU Cloud ${context}: invalid JSON response (HTTP ${res.status})`);
+    throw new ServiceStatusError(
+      `MinerU Cloud ${context}: invalid JSON response (HTTP ${res.status})`,
+      res.status,
+    );
   }
   // The envelope's `msg` is the endpoint's own text: log it, never relay it.
   if (!res.ok) {
     log.warn(`[MinerU Cloud] ${context}: HTTP ${res.status}: ${String(json?.msg).slice(0, 500)}`);
-    throw new Error(`MinerU Cloud ${context}: HTTP ${res.status}`);
+    throw new ServiceStatusError(`MinerU Cloud ${context}: HTTP ${res.status}`, res.status);
   }
   if (json?.code !== 0) {
     log.warn(`[MinerU Cloud] ${context}: code ${json?.code}: ${String(json?.msg).slice(0, 500)}`);
@@ -340,7 +350,10 @@ async function parseMinerUZip(zipUrl: string, signal?: AbortSignal): Promise<Par
   );
   if (!zipRes.ok) {
     await zipRes.body?.cancel().catch(() => undefined);
-    throw new Error(`MinerU Cloud ZIP download failed (${zipRes.status})`);
+    throw new ServiceStatusError(
+      `MinerU Cloud ZIP download failed (${zipRes.status})`,
+      zipRes.status,
+    );
   }
 
   const zipBuf = await readBoundedBody(zipRes, MAX_ZIP_BYTES, 'ZIP download');
@@ -589,7 +602,7 @@ export async function parseWithMinerUCloud(
   );
   if (!putRes.ok) {
     await putRes.body?.cancel().catch(() => undefined);
-    throw new Error(`MinerU Cloud upload failed (${putRes.status})`);
+    throw new ServiceStatusError(`MinerU Cloud upload failed (${putRes.status})`, putRes.status);
   }
 
   // Give the backend a moment to register the upload
