@@ -22,9 +22,9 @@
  * With `anonymousFallback: false`, set `OWNER_ANONYMOUS_PREMINT=false` too.
  * Otherwise `OWNER_CLAIM_TRIGGER=auto` would claim and clear an unused cookie
  * on every cookieless page load. The server warns about this at startup.
- * A host that allows anonymous visitors should keep pre-minting on and skip
- * {@link anonymousOwnerForNavigation} in `proxy.ts` only for requests its
- * methods authenticate.
+ * A host that allows anonymous visitors should keep pre-minting on and answer
+ * `anonymousOwner: false` in `host/proxy.ts` only for requests its methods
+ * authenticate.
  */
 import { establishAnonymousCookie } from './anonymous-cookie';
 import { resolveSharedOwnerId } from './shared-team';

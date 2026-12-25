@@ -4,6 +4,8 @@ import {
   DEPRECATED_PROVIDER_HEADERS,
   PROVIDER_MIGRATION_URL,
 } from '@/lib/config/provider-migration';
+import { hostProxy } from '@/host/proxy';
+import type { HostProxyContinue, HostProxyResult } from '@/lib/host/types';
 import { verifyAccessTokenEdge } from '@/lib/server/access-token-edge';
 import {
   anonymousOwnerForNavigation,
@@ -12,13 +14,21 @@ import {
 import { isWorkbenchEntryEnabled } from '@/lib/workbench/entry-gate';
 
 /**
- * Let the request through, carrying the anonymous owner a page request
- * establishes: the cookie is set on the page response, and the forwarded
- * request carries it too, so the page and every request it sends resolve one
- * owner (see `lib/server/identity/navigation.ts`).
+ * Let the request through, with the headers the host changed and carrying the
+ * anonymous owner a page request establishes: the cookie is set on the page
+ * response, and the forwarded request carries it too, so the page and every
+ * request it sends resolve one owner (see `lib/server/identity/navigation.ts`).
  */
-function next(request: NextRequest, identity: NavigationIdentity | undefined): NextResponse {
-  if (!identity) return NextResponse.next();
+function next(
+  request: NextRequest,
+  identity: NavigationIdentity | undefined,
+  changedByHost: boolean,
+): NextResponse {
+  if (!identity) {
+    return changedByHost
+      ? NextResponse.next({ request: { headers: request.headers } })
+      : NextResponse.next();
+  }
   const headers = new Headers(request.headers);
   headers.set('cookie', identity.requestCookie);
   const response = NextResponse.next({ request: { headers } });
@@ -36,11 +46,29 @@ function apiError(pathname: string, status: number, contractCode: string, messag
   );
 }
 
-export async function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-
+export async function proxy(request: NextRequest): Promise<Response> {
   // This machine-only route verifies its own signed gateway request.
-  if (pathname === '/api/sandbox/preview/resolve') return NextResponse.next();
+  if (request.nextUrl.pathname === '/api/sandbox/preview/resolve') return NextResponse.next();
+
+  // The host first (host/proxy.ts): what it changes is what core sees below.
+  const host: HostProxyResult = await hostProxy(request);
+  if (host instanceof Response) return host;
+  const response = await handle(
+    host?.requestHeaders
+      ? new NextRequest(request.url, { method: request.method, headers: host.requestHeaders })
+      : request,
+    host,
+  );
+  for (const cookie of host?.setCookies ?? []) response.headers.append('set-cookie', cookie);
+  return response;
+}
+
+async function handle(
+  request: NextRequest,
+  host: HostProxyContinue | undefined,
+): Promise<NextResponse> {
+  const { pathname } = request.nextUrl;
+  const changedByHost = host?.requestHeaders !== undefined;
 
   if (
     (pathname === '/workbench' || pathname.startsWith('/workbench/')) &&
@@ -51,11 +79,14 @@ export async function proxy(request: NextRequest) {
 
   // One anonymous owner per browser, established on the page response before
   // any API request can mint its own.
-  const identity = anonymousOwnerForNavigation({
-    method: request.method,
-    headers: request.headers,
-    pathname,
-  });
+  const identity =
+    host?.anonymousOwner === false
+      ? undefined
+      : anonymousOwnerForNavigation({
+          method: request.method,
+          headers: request.headers,
+          pathname,
+        });
 
   // Keep the existing access gate ahead of migration errors.
   const forward = () => {
@@ -70,7 +101,7 @@ export async function proxy(request: NextRequest) {
         );
       }
     }
-    return next(request, identity);
+    return next(request, identity, changedByHost);
   };
 
   const accessCode = process.env.ACCESS_CODE;
@@ -95,7 +126,7 @@ export async function proxy(request: NextRequest) {
   }
 
   // Page requests → let through, frontend shows modal
-  return next(request, identity);
+  return next(request, identity, changedByHost);
 }
 
 export const config = {

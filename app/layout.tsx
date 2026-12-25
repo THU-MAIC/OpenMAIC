@@ -15,7 +15,7 @@ import { AgentRegistryInit } from '@/components/agent-registry-init';
 import { ModelSettingsInit } from '@/components/model-settings-init';
 import { StorageHealthNotice } from '@/components/storage-health-notice';
 import { AccessCodeGuard } from '@/components/access-code-guard';
-import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
+import { errorSentences, HostProviders, metadata as hostMetadata } from '@/host/web';
 import { loadLocaleResource } from '@/lib/i18n/load-resource';
 import { LOCALE_COOKIE, resolveRequestLocale } from '@/lib/i18n/resolve-locale';
 import { NativeChatContext } from '@/components/classroom/native-chat-context';
@@ -60,6 +60,7 @@ export const metadata: Metadata = {
   title: 'OpenMAIC',
   description:
     'The open-source AI interactive classroom. Upload a PDF to instantly generate an immersive, multi-agent learning experience.',
+  ...hostMetadata,
 };
 
 export default async function RootLayout({
@@ -88,25 +89,27 @@ export default async function RootLayout({
       >
         <AdaptiveProvider initialMobileLayout={initialMobileLayout}>
           <ThemeProvider>
-            <I18nProvider initialLocale={locale} initialResources={resources}>
-              <ModelSettingsInit />
-              <AgentRegistryInit />
-              {/* The workspace shell's host extension slots, empty upstream. A
-                  deployment that adds rail entries, account menu items or an
-                  account summary provides them here (see
-                  `lib/workbench/shell-extensions.tsx`). */}
-              <WorkbenchShellExtensionsProvider>
+            <I18nProvider
+              initialLocale={locale}
+              initialResources={resources}
+              errorSentences={errorSentences}
+            >
+              {/* The host's own providers and components (host/web.tsx), around the
+                  Toaster too: a toast renders where the Toaster is. */}
+              <HostProviders>
+                <ModelSettingsInit />
+                <AgentRegistryInit />
                 <ExporterSdkProvider enabled={isExporterSdkEnabled()}>
                   <NativeChatContext value={isPiNativeChildRuntimeEnabled()}>
                     <AccessCodeGuard>{children}</AccessCodeGuard>
                   </NativeChatContext>
                 </ExporterSdkProvider>
-              </WorkbenchShellExtensionsProvider>
-              <Toaster position="top-center" />
-              {/* After the Toaster: this one raises a toast on mount when
-                persistence is already broken, and a toast raised before its
-                host exists has nowhere to go. */}
-              <StorageHealthNotice />
+                <Toaster position="top-center" />
+                {/* After the Toaster: this one raises a toast on mount when
+                  persistence is already broken, and a toast raised before its
+                  host exists has nowhere to go. */}
+                <StorageHealthNotice />
+              </HostProviders>
             </I18nProvider>
           </ThemeProvider>
         </AdaptiveProvider>

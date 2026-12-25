@@ -123,6 +123,10 @@ it('prevents new browser modules on the standalone worker graph', () => {
     metafile: true,
     write: false,
   });
+  // What a deployment registers comes with the Runtime, its interface does not.
+  expect(Object.keys(metafile.inputs).filter((file) => file.startsWith('host/'))).toEqual([
+    'host/server.ts',
+  ]);
   const found: string[] = [];
   for (const [file, input] of Object.entries(metafile.inputs)) {
     const dependencies = input.imports
