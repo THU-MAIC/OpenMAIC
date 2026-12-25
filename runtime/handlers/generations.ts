@@ -1,7 +1,6 @@
 /**
  * The `generations` resource: the generation runs of
- * `lib/server/generation/run/**`, which the web routes serve too, in the
- * contract's shapes.
+ * `lib/server/generation/run/**` in the contract's shapes.
  *
  * Every read and command is scoped to the caller's owner by the run store. A
  * generation of another owner answers the same 404 as an unknown one.

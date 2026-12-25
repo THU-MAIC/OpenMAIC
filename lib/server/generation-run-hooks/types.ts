@@ -39,10 +39,10 @@ import type { OwnerPrincipal } from '@/lib/server/identity/types';
 export type GenerationRunAttributes = Readonly<Record<string, string>>;
 
 /**
- * The route a run was started from. The Runtime's `POST /v1/generations` starts
- * the same run as `POST /api/generation-runs` and is reported as that one.
+ * What a run was started through. Every start goes through the Runtime's
+ * `POST /v1/generations`, the one of `POST /api/generate-classroom` included.
  */
-export type GenerationStartOrigin = 'generation-runs' | 'generate-classroom';
+export type GenerationStartOrigin = 'generation-runs';
 
 /** What {@link GenerationRunHooks.authorizeStart} is given. */
 export interface GenerationStartContext {
@@ -314,9 +314,9 @@ export interface GenerationRunHooks {
   readonly name: string;
   /**
    * May this start create a run? It runs while the owner's starts are
-   * serialized on `tx`: keep it fast, and do no network I/O in it. Called once per start on
-   * `POST /api/generation-runs` and `POST /api/generate-classroom`, after
-   * every built-in check (the body, the required models, the materials and
+   * serialized on `tx`: keep it fast, and do no network I/O in it. Called once per start,
+   * by the web app, `POST /api/generate-classroom` or the Runtime's
+   * `POST /v1/generations`, after every built-in check (the body, the required models, the materials and
    * agents, the owner's run limits), inside the transaction that creates the
    * run, before its row is written. A refusal answers the request with the
    * refusal's status, code and message, and no run is created; a throw is a

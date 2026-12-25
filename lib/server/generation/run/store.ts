@@ -1424,8 +1424,8 @@ export interface CommandKey {
   /**
    * The key names one command among all of the owner's: used for another run,
    * another command or another content it is refused (`command-reused`), and
-   * the result says whether it repeats. Without it (the web routes), a key is
-   * compared within its run, by command type only.
+   * the result says whether it repeats. Without it, a key is compared
+   * within its run, by command type only.
    */
   ownerWide?: boolean;
 }

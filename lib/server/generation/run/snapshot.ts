@@ -1,6 +1,6 @@
 /**
- * A run's full snapshot, as its owner reads it: the web route
- * (`GET /api/generation-runs/:id`) and the Runtime kernel answer this one.
+ * A run's full snapshot, as its owner reads it at the Runtime
+ * (`GET /v1/generations/{id}/snapshot`).
  */
 import { runMediaStates } from './media';
 import { readGenerationRunWithMedia, runSnapshot } from './store';

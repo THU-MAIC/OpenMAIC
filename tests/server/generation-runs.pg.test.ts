@@ -3,7 +3,7 @@
  * services replaced by fakes (so every step's input can be checked against
  * what the browser sends its route), and everything else real: the run store,
  * its leases and event log, the owner-bound document store, the asset pool
- * and the run API routes.
+ * and the Runtime behind `/api/v1/generations`.
  */
 import { AudioProviderError, TTSVoiceUnavailableError } from '@/lib/audio/provider-error';
 import { QwenVoiceCloneError } from '@/lib/audio/qwen-voice-clone';
@@ -83,6 +83,13 @@ import { MaterialExtractionError } from '@/lib/server/material-extraction/errors
 import { runNextOwnerExtraction } from '@/lib/server/material-extraction/owner-extraction';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
+import {
+  readFrames,
+  type CommandReceipt,
+  type GenerationList,
+  type GenerationSnapshot,
+  type NotificationFrame,
+} from '@/runtime/contract/generated/sdk';
 
 import { startTestRuntime } from '../helpers/web-runtime';
 import { finalizeOwnerMaterial, registerOwnerMaterial } from '../persistence/_owner-materials';
@@ -324,6 +331,52 @@ function confirm(
 
 function cookie(value: string) {
   return { cookie: `anonymous_id=${value}` };
+}
+
+/** A request of the browser with this cookie to `/api/v1/*`. */
+async function v1(who: string, method: 'GET' | 'POST', path: string, body?: unknown, key?: string) {
+  const route = await import('@/app/api/v1/[...path]/route');
+  return route[method](
+    new Request(`http://localhost/api/v1${path}`, {
+      method,
+      headers: {
+        ...cookie(who),
+        ...(method === 'POST'
+          ? { 'content-type': 'application/json', 'idempotency-key': key ?? crypto.randomUUID() }
+          : {}),
+      },
+      ...(method === 'POST' ? { body: JSON.stringify(body ?? {}) } : {}),
+    }),
+  );
+}
+
+async function snapshotOf(who: string, runId: string) {
+  const response = await v1(who, 'GET', `/generations/${runId}/snapshot`);
+  expect(response.status).toBe(200);
+  return (await response.json()) as GenerationSnapshot;
+}
+
+/** The frames of a run's event stream up to `caught_up`, as they are on the wire. */
+async function backlogOf(who: string, runId: string, afterSeq: number) {
+  const response = await v1(who, 'GET', `/generations/${runId}/events?afterSeq=${afterSeq}`);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toContain('text/event-stream');
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  while (!/event: caught_up\ndata: .*\n\n/.test(text)) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value, { stream: true });
+  }
+  await reader.cancel();
+  return text
+    .split('\n\n')
+    .filter((frame) => frame.startsWith('event:') || frame.startsWith('id:'))
+    .map((frame) => {
+      const [, id, event, data] = /^(?:id: (\d+)\n)?event: (\w+)\ndata: (.*)$/.exec(frame)!;
+      return { ...(id ? { id: Number(id) } : {}), event, data: JSON.parse(data!) };
+    });
 }
 
 describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
@@ -805,14 +858,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       images: { total: 30, max: 20 },
     });
     // A reloaded page reads both from the run's snapshot.
-    const route = await import('@/app/api/generation-runs/[id]/route');
-    const read = await route.GET(
-      new NextRequest(`http://localhost/api/generation-runs/${run.id}`, {
-        headers: cookie(OWNER_COOKIE),
-      }),
-      { params: Promise.resolve({ id: run.id }) },
-    );
-    expect((await read.json()).run).toMatchObject({
+    expect(await snapshotOf(OWNER_COOKIE, run.id)).toMatchObject({
       materialKinds: ['media'],
       materialTruncated: { textChars: 50000, images: { total: 30, max: 20 } },
     });
@@ -1053,14 +1099,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     ).toHaveLength(5);
     // The run's own snapshot names the failure by the seq of its event.
     const failed = events.filter((event) => event.type === 'step_failed').at(-1)!;
-    const snapshotRoute = await import('@/app/api/generation-runs/[id]/route');
-    const read = await snapshotRoute.GET(
-      new NextRequest(`http://localhost/api/generation-runs/${run.id}`, {
-        headers: cookie(OWNER_COOKIE),
-      }),
-      { params: Promise.resolve({ id: run.id }) },
-    );
-    expect((await read.json()).run.error).toMatchObject({
+    expect((await snapshotOf(OWNER_COOKIE, run.id)).error).toMatchObject({
       step: 'scene:1:actions',
       failureSeq: failed.seq,
     });
@@ -1225,42 +1264,34 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect(document!.scenes.map((scene) => scene.id)).toEqual(['scene-o1', 'scene-o2', 'scene-o3']);
   });
 
-  it("streams the owner's run changes for course lists", async () => {
+  it("names the owner's run changes to a course list", async () => {
     const streamCookie = '2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a';
     const streamOwner = `anon:${streamCookie}`;
     const waiting = await start(runInput(), streamOwner);
-    const { GET } = await import('@/app/api/generation-runs/events/route');
-    const response = await GET(
-      new NextRequest('http://localhost/api/generation-runs/events', {
-        headers: cookie(streamCookie),
-      }),
-    );
+    const response = await v1(streamCookie, 'GET', '/notifications?tail=true');
     expect(response.status).toBe(200);
-    const reader = response.body!.getReader();
-    const decoder = new TextDecoder();
-    let text = '';
-    const readUntil = async (needle: RegExp) => {
-      while (!needle.test(text)) {
-        const { value, done } = await reader.read();
-        if (done) throw new Error('stream ended');
-        text += decoder.decode(value, { stream: true });
-      }
-    };
-    await readUntil(/event: runs\n/);
-    expect(text).toContain(`"id":"${waiting.id}"`);
-
-    // A state change wakes the stream (NOTIFY) and arrives as a `run` frame.
     const { services } = fakeServices({ research: async () => null });
-    expect(await drive(waiting.id, services)).toBe('waiting');
-    await readUntil(/"state":"awaiting_outline_confirmation"/);
-    await reader.cancel();
-    const frame = text
-      .split('\n\n')
-      .find((chunk) => chunk.includes('"state":"awaiting_outline_confirmation"'))!;
-    expect(frame.startsWith('event: run\ndata: ')).toBe(true);
-    expect(JSON.parse(frame.slice('event: run\ndata: '.length))).toMatchObject({
-      type: 'run',
-      run: { id: waiting.id, outline: { revision: 1 } },
+    const named: NotificationFrame[] = [];
+    let seq = Infinity;
+    for await (const frame of readFrames<NotificationFrame>(response)) {
+      if (frame.type === 'caught_up') {
+        // A state change wakes the stream (NOTIFY).
+        expect(named).toEqual([]);
+        expect(await drive(waiting.id, services)).toBe('waiting');
+        const snapshot = await snapshotOf(streamCookie, waiting.id);
+        expect(snapshot).toMatchObject({
+          state: 'awaiting_outline_confirmation',
+          outline: { revision: 1 },
+        });
+        seq = snapshot.seq;
+      } else if (frame.type === 'resource_changed') {
+        named.push(frame);
+        if (frame.resourceSeq >= seq) break;
+      }
+    }
+    expect(named.at(-1)).toMatchObject({
+      resource: { type: 'generation', id: waiting.id },
+      resourceSeq: seq,
     });
   });
 
@@ -1274,108 +1305,53 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       all.slice(5).map((event) => event.seq),
     );
 
-    const { GET } = await import('@/app/api/generation-runs/[id]/events/route');
-    const response = await GET(
-      new NextRequest(`http://localhost/api/generation-runs/${run.id}/events?after=5`, {
-        headers: cookie(OWNER_COOKIE),
-      }),
-      { params: Promise.resolve({ id: run.id }) },
-    );
-    expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toContain('text/event-stream');
-    const reader = response.body!.getReader();
-    const decoder = new TextDecoder();
-    let text = '';
-    while (!text.includes('event: caught_up')) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value, { stream: true });
-    }
-    await reader.cancel();
-    const frames = text.split('\n\n').filter(Boolean);
-    const dataFrames = frames.filter((frame) => frame.startsWith('id: '));
-    expect(dataFrames.map((frame) => Number(/^id: (\d+)/.exec(frame)![1]))).toEqual(
-      all.slice(5).map((event) => event.seq),
-    );
-    expect(dataFrames[0]).toBe(
-      `id: ${all[5]!.seq}\nevent: ${all[5]!.type}\ndata: ${JSON.stringify({ ...all[5], phase: 'backlog' })}`,
-    );
-    expect(frames.at(-1)).toBe(
-      `event: caught_up\ndata: ${JSON.stringify({ type: 'caught_up', from: 5, seq: all.at(-1)!.seq })}`,
-    );
+    const frames = await backlogOf(OWNER_COOKIE, run.id, 5);
+    expect(frames).toEqual([
+      ...all.slice(5).map(({ runId, ...event }) => ({
+        id: event.seq,
+        event: event.type,
+        data: { generationId: runId, ...event, phase: 'backlog' },
+      })),
+      { event: 'caught_up', data: { type: 'caught_up', from: 5, seq: all.at(-1)!.seq } },
+    ]);
   });
 
   it('answers another owner the same 404 as an unknown run', async () => {
     const run = await start();
-    const snapshot = await import('@/app/api/generation-runs/[id]/route');
-    const events = await import('@/app/api/generation-runs/[id]/events/route');
-    const confirm = await import('@/app/api/generation-runs/[id]/confirm-outline/route');
-    const retry = await import('@/app/api/generation-runs/[id]/retry/route');
-    const unknown = 'run-AAAAAAAAAAAAAAAA';
-    const read = (id: string, who: string) =>
-      snapshot.GET(
-        new NextRequest(`http://localhost/api/generation-runs/${id}`, { headers: cookie(who) }),
-        { params: Promise.resolve({ id }) },
-      );
+    expect(await snapshotOf(OWNER_COOKIE, run.id)).toMatchObject({ id: run.id, seq: run.seq });
 
-    const own = await read(run.id, OWNER_COOKIE);
-    expect(own.status).toBe(200);
-    expect(await own.json()).toMatchObject({ success: true, run: { id: run.id, seq: run.seq } });
-
-    for (const id of [run.id, unknown]) {
-      const response = await read(id, OTHER_COOKIE);
-      expect(response.status).toBe(404);
-      expect(await response.text()).toBe('Not found');
-      const stream = await events.GET(
-        new NextRequest(`http://localhost/api/generation-runs/${id}/events`, {
-          headers: cookie(OTHER_COOKIE),
+    for (const id of [run.id, 'run-AAAAAAAAAAAAAAAA']) {
+      for (const answer of [
+        await v1(OTHER_COOKIE, 'GET', `/generations/${id}/snapshot`),
+        await v1(OTHER_COOKIE, 'GET', `/generations/${id}/events`),
+        await v1(OTHER_COOKIE, 'POST', `/generations/${id}/confirm-outline`, {
+          outlineRevision: 1,
         }),
-        { params: Promise.resolve({ id }) },
-      );
-      expect(stream.status).toBe(404);
-      const command = (route: typeof confirm | typeof retry, body: unknown) =>
-        route.POST(
-          new NextRequest(`http://localhost/api/generation-runs/${id}/x`, {
-            method: 'POST',
-            headers: { ...cookie(OTHER_COOKIE), 'content-type': 'application/json' },
-            body: JSON.stringify(body),
-          }),
-          { params: Promise.resolve({ id }) },
-        );
-      expect((await command(confirm, { commandId: 'c', outlineRevision: 1 })).status).toBe(404);
-      expect((await command(retry, { commandId: 'c' })).status).toBe(404);
+        await v1(OTHER_COOKIE, 'POST', `/generations/${id}/retry`),
+      ]) {
+        expect(answer.status).toBe(404);
+        expect(await answer.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+      }
     }
 
-    const list = await import('@/app/api/generation-runs/route');
-    const listed = await list.GET(
-      new NextRequest('http://localhost/api/generation-runs?active=1', {
-        headers: cookie(OTHER_COOKIE),
-      }),
-    );
-    expect(await listed.json()).toMatchObject({ success: true, runs: [] });
+    const listed = await v1(OTHER_COOKIE, 'GET', '/generations');
+    expect(await listed.json()).toMatchObject({ generations: [] });
   });
 
   it('refuses a start beyond the per-owner limit on active runs', async () => {
     process.env.OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER = '2';
     const limitedCookie = '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f';
-    const { POST, GET } = await import('@/app/api/generation-runs/route');
-    const post = (body: unknown) =>
-      POST(
-        new NextRequest('http://localhost/api/generation-runs', {
-          method: 'POST',
-          headers: { ...cookie(limitedCookie), 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        }),
-      );
+    const post = (body: unknown) => v1(limitedCookie, 'POST', '/generations', body);
     const one = await post({ requirement: 'One' });
     const two = await post({ requirement: 'Two' });
     expect([one.status, two.status]).toEqual([202, 202]);
-    const runOne = ((await one.json()) as { run: { id: string; state: string } }).run;
-    expect(runOne.state).toBe('preparing');
+    const receipt = (await one.json()) as CommandReceipt;
+    expect(receipt.state).toBe('preparing');
+    const runOne = receipt.resource;
 
     const three = await post({ requirement: 'Three' });
     expect(three.status).toBe(429);
-    expect(await three.json()).toMatchObject({ errorCode: 'ACTIVE_RUN_LIMIT' });
+    expect(await three.json()).toMatchObject({ error: { code: 'ACTIVE_RUN_LIMIT' } });
 
     // A completed (or ended) run no longer counts.
     const { services } = fakeServices({ research: async () => null });
@@ -1386,18 +1362,11 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect(await drive(runOne.id, services)).toBe('completed');
     expect((await post({ requirement: 'Three' })).status).toBe(202);
 
-    const listed = await GET(
-      new NextRequest('http://localhost/api/generation-runs?active=1', {
-        headers: cookie(limitedCookie),
-      }),
-    );
-    const body = (await listed.json()) as {
-      runs: Array<{ input: { requirement: string } }>;
-      limits: { maxActive: number; maxWaiting: number };
-    };
+    const listed = await v1(limitedCookie, 'GET', '/generations');
+    const body = (await listed.json()) as GenerationList;
     expect(body.limits).toEqual({ maxActive: 2, maxWaiting: 10 });
     // Listed by creation time, which a test cannot rely on to the microsecond.
-    expect(body.runs.map((run) => run.input.requirement).sort()).toEqual(['Three', 'Two']);
+    expect(body.generations.map((run) => run.input.requirement).sort()).toEqual(['Three', 'Two']);
 
     expect(
       (await post({ requirement: 'x', agents: { mode: 'preset', agentIds: ['nope'] } })).status,
@@ -1425,22 +1394,16 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
 
   it('discards a run that has no course yet (waiting for its outline), and only such a run', async () => {
     const { services } = fakeServices({ research: async () => null });
-    const { DELETE } = await import('@/app/api/generation-runs/[id]/route');
     const discard = (id: string, who = OWNER_COOKIE) =>
-      DELETE(
-        new NextRequest(`http://localhost/api/generation-runs/${id}`, {
-          method: 'DELETE',
-          headers: cookie(who),
-        }),
-        { params: Promise.resolve({ id }) },
-      );
+      v1(who, 'POST', `/generations/${id}/cancel`);
     const waiting = await start();
     expect(await drive(waiting.id, services)).toBe('waiting');
     expect((await discard(waiting.id, OTHER_COOKIE)).status).toBe(404);
     const first = await discard(waiting.id);
-    expect(first.status).toBe(200);
-    expect(await first.json()).toMatchObject({ success: true, state: 'ended' });
-    expect((await discard(waiting.id)).status).toBe(200);
+    expect(first.status).toBe(202);
+    expect(await first.json()).toMatchObject({ state: 'ended' });
+    // Again, under another key.
+    expect((await discard(waiting.id)).status).toBe(202);
     expect(await readGenerationRun(waiting.id, OWNER)).toMatchObject({ state: 'ended' });
     await expect(
       confirm(waiting.id, OWNER, { commandId: 'c', outlineRevision: 1 }),
@@ -1450,7 +1413,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect(await drive(withCourse.id, services)).toBe('completed');
     const refused = await discard(withCourse.id);
     expect(refused.status).toBe(409);
-    expect(await refused.json()).toMatchObject({ errorCode: 'RUN_STATE_CONFLICT' });
+    expect(await refused.json()).toMatchObject({ error: { code: 'RUN_STATE_CONFLICT' } });
   });
 
   it('does not count runs waiting for outline confirmation toward the limit', async () => {
@@ -1768,31 +1731,18 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     process.env.OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER = '1';
     try {
       const run = await start();
-      const events = await import('@/app/api/generation-runs/[id]/events/route');
-      const owner = await import('@/app/api/generation-runs/events/route');
-      const open = () =>
-        events.GET(
-          new NextRequest(`http://localhost/api/generation-runs/${run.id}/events`, {
-            headers: cookie(OWNER_COOKIE),
-          }),
-          { params: Promise.resolve({ id: run.id }) },
-        );
+      const open = () => v1(OWNER_COOKIE, 'GET', `/generations/${run.id}/events`);
       const first = await open();
       expect(first.status).toBe(200);
       expect((await open()).status).toBe(429);
-      expect(
-        (
-          await owner.GET(
-            new NextRequest('http://localhost/api/generation-runs/events', {
-              headers: cookie(OWNER_COOKIE),
-            }),
-          )
-        ).status,
-      ).toBe(429);
+      expect((await v1(OWNER_COOKIE, 'GET', '/notifications')).status).toBe(429);
       await first.body!.cancel();
-      const again = await open();
-      expect(again.status).toBe(200);
-      await again.body!.cancel();
+      // The Runtime frees the slot once it sees the stream closed.
+      await vi.waitFor(async () => {
+        const again = await open();
+        await again.body!.cancel();
+        expect(again.status).toBe(200);
+      });
     } finally {
       delete process.env.OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER;
     }
@@ -1812,18 +1762,16 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     await expect(
       confirm(waiting.id, owner, { commandId: 'c1', outlineRevision: 1 }, 1),
     ).rejects.toThrow(/do not count/);
-    const { POST } = await import('@/app/api/generation-runs/[id]/confirm-outline/route');
     process.env.OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER = '1';
-    const refused = await POST(
-      new NextRequest(`http://localhost/api/generation-runs/${waiting.id}/confirm-outline`, {
-        method: 'POST',
-        headers: { ...cookie(ownerCookie), 'content-type': 'application/json' },
-        body: JSON.stringify({ commandId: 'c1', outlineRevision: 1 }),
-      }),
-      { params: Promise.resolve({ id: waiting.id }) },
+    const refused = await v1(
+      ownerCookie,
+      'POST',
+      `/generations/${waiting.id}/confirm-outline`,
+      { outlineRevision: 1 },
+      'c1',
     );
     expect(refused.status).toBe(429);
-    expect(await refused.json()).toMatchObject({ errorCode: 'ACTIVE_RUN_LIMIT' });
+    expect(await refused.json()).toMatchObject({ error: { code: 'ACTIVE_RUN_LIMIT' } });
     expect((await readGenerationRun(waiting.id, owner))!.state).toBe(
       'awaiting_outline_confirmation',
     );
@@ -1905,43 +1853,21 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect((await readGenerationRunSteps(run.id)).size).toBe(0);
     const kept = await readGenerationRunEvents(run.id, 0);
     expect(kept.map((event) => event.type)).toEqual(['completed', 'state']);
-    const { GET } = await import('@/app/api/generation-runs/[id]/events/route');
-    const read = async (after: number) => {
-      const response = await GET(
-        new NextRequest(`http://localhost/api/generation-runs/${run.id}/events?after=${after}`, {
-          headers: cookie(OWNER_COOKIE),
-        }),
-        { params: Promise.resolve({ id: run.id }) },
-      );
-      const reader = response.body!.getReader();
-      const decoder = new TextDecoder();
-      let text = '';
-      while (!text.includes('event: caught_up')) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        text += decoder.decode(value, { stream: true });
-      }
-      await reader.cancel();
-      return text
-        .split('\n\n')
-        .filter((frame) => frame.startsWith('event:') || frame.startsWith('id:'));
-    };
-    const behind = await read(0);
-    expect(behind[0]).toBe(
-      `event: resync\ndata: ${JSON.stringify({
+    const behind = await backlogOf(OWNER_COOKIE, run.id, 0);
+    expect(behind[0]).toEqual({
+      event: 'resync',
+      data: {
         type: 'resync',
         reason: 'compacted',
         from: 0,
-        snapshot: `/api/generation-runs/${run.id}`,
+        snapshot: `/v1/generations/${run.id}/snapshot`,
         oldestSeq: kept[0]!.seq,
-      })}`,
-    );
-    expect(behind.slice(1, 3).map((frame) => /^id: (\d+)/.exec(frame)![1])).toEqual(
-      kept.map((event) => String(event.seq)),
-    );
+      },
+    });
+    expect(behind.slice(1, 3).map((frame) => frame.id)).toEqual(kept.map((event) => event.seq));
     // A reader already at the kept events gets no resync.
-    const current = await read(kept[0]!.seq - 1);
-    expect(current[0]!.startsWith(`id: ${kept[0]!.seq}`)).toBe(true);
+    const current = await backlogOf(OWNER_COOKIE, run.id, kept[0]!.seq - 1);
+    expect(current[0]).toMatchObject({ id: kept[0]!.seq });
   });
 
   it('writes the course for the owner a run belongs to now, across two claims mid-run', async () => {
@@ -2420,14 +2346,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         'gen_vid_1:done',
       ]);
 
-      const route = await import('@/app/api/generation-runs/[id]/route');
-      const snapshot = await route.GET(
-        new NextRequest(`http://localhost/api/generation-runs/${run.id}`, {
-          headers: cookie(OWNER_COOKIE),
-        }),
-        { params: Promise.resolve({ id: run.id }) },
-      );
-      expect((await snapshot.json()).run.media).toEqual({
+      expect((await snapshotOf(OWNER_COOKIE, run.id)).media).toEqual({
         gen_img_1: { mediaType: 'image', status: 'done', assetId: image.src },
         gen_vid_1: {
           mediaType: 'video',
@@ -2454,14 +2373,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
           event.data.elementId === 'gen_vid_1' &&
           event.data.status === 'disabled',
       )!;
-      const route = await import('@/app/api/generation-runs/[id]/route');
-      const snapshot = await route.GET(
-        new NextRequest(`http://localhost/api/generation-runs/${run.id}`, {
-          headers: cookie(OWNER_COOKIE),
-        }),
-        { params: Promise.resolve({ id: run.id }) },
-      );
-      expect((await snapshot.json()).run.media.gen_vid_1).toEqual({
+      expect((await snapshotOf(OWNER_COOKIE, run.id)).media.gen_vid_1).toEqual({
         mediaType: 'video',
         status: 'disabled',
         failureSeq: skipEvent.seq,

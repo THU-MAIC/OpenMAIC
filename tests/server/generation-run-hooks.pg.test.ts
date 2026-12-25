@@ -39,6 +39,7 @@ import type { GenerationRunInput } from '@/lib/server/generation/run/types';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
+import type { CommandReceipt } from '@/runtime/contract/generated/sdk';
 
 import { startTestRuntime } from '../helpers/web-runtime';
 
@@ -259,19 +260,26 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     return { executions };
   }
 
-  async function post(path: '/api/generation-runs' | '/api/generate-classroom', body: unknown) {
+  async function post(path: '/api/v1/generations' | '/api/generate-classroom', body: unknown) {
     const route =
-      path === '/api/generation-runs'
-        ? await import('@/app/api/generation-runs/route')
+      path === '/api/v1/generations'
+        ? await import('@/app/api/v1/[...path]/route')
         : await import('@/app/api/generate-classroom/route');
     return route.POST(
       new NextRequest(`http://localhost${path}`, {
         method: 'POST',
-        headers: { ...cookie(OWNER_COOKIE), 'content-type': 'application/json' },
+        headers: {
+          ...cookie(OWNER_COOKIE),
+          'content-type': 'application/json',
+          'idempotency-key': crypto.randomUUID(),
+        },
         body: JSON.stringify(body),
       }),
     );
   }
+
+  const startedBy = async (response: Response) =>
+    ((await response.json()) as CommandReceipt).resource;
 
   async function runCount(): Promise<number> {
     const result = await pool.query<{ n: string }>(
@@ -291,9 +299,9 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
   }
 
   it('changes nothing without hooks: no attributes, the same context-free execution', async () => {
-    const response = await post('/api/generation-runs', { requirement: 'Plain' });
+    const response = await post('/api/v1/generations', { requirement: 'Plain' });
     expect(response.status).toBe(202);
-    const { run } = (await response.json()) as { run: { id: string } };
+    const run = await startedBy(response);
     expect((await readGenerationRun(run.id, OWNER))!.hostAttributes).toBeNull();
     const { services, seen } = fakeServices();
     await pool.query(
@@ -316,15 +324,22 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     });
 
     // A body the route refuses never reaches the host.
-    expect((await post('/api/generation-runs', { requirement: '' })).status).toBe(400);
+    expect((await post('/api/v1/generations', { requirement: '' })).status).toBe(400);
     expect((await post('/api/generate-classroom', {})).status).toBe(400);
     expect(calls).toHaveLength(0);
 
-    const started = await post('/api/generation-runs', { requirement: 'Admitted' });
+    const started = await post('/api/v1/generations', { requirement: 'Admitted' });
     expect(started.status).toBe(202);
-    const { run } = (await started.json()) as { run: Record<string, unknown> & { id: string } };
+    const run = await startedBy(started);
     // The attributes are the host's, not part of the owner's snapshot.
-    expect(JSON.stringify(run)).not.toContain('gold-plan');
+    const { GET } = await import('@/app/api/v1/[...path]/route');
+    const snapshot = await GET(
+      new NextRequest(`http://localhost/api/v1/generations/${run.id}/snapshot`, {
+        headers: cookie(OWNER_COOKIE),
+      }),
+    );
+    expect(snapshot.status).toBe(200);
+    expect(await snapshot.text()).not.toContain('gold-plan');
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       runId: run.id,
@@ -343,10 +358,10 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     expect(job.status).toBe(202);
     const { jobId } = (await job.json()) as { jobId: string };
     expect(calls).toHaveLength(2);
-    expect(calls[1]).toMatchObject({ runId: jobId, origin: 'generate-classroom' });
+    expect(calls[1]).toMatchObject({ runId: jobId, origin: 'generation-runs' });
     expect((await readGenerationRun(jobId, OWNER))!.hostAttributes).toEqual({
       plan: 'gold-plan',
-      origin: 'generate-classroom',
+      origin: 'generation-runs',
     });
 
     // The owner's run limit refuses first: the host is not asked about it.
@@ -356,7 +371,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
       [OWNER],
     );
     process.env.OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER = active.rows[0]!.n;
-    const limited = await post('/api/generation-runs', { requirement: 'Over the limit' });
+    const limited = await post('/api/v1/generations', { requirement: 'Over the limit' });
     expect(limited.status).toBe(429);
     expect(calls).toHaveLength(2);
   });
@@ -371,15 +386,15 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     }));
     host({ authorizeStart });
     const before = await runCount();
-    for (const path of ['/api/generation-runs', '/api/generate-classroom'] as const) {
+    for (const path of ['/api/v1/generations', '/api/generate-classroom'] as const) {
       const refused = await post(path, { requirement: 'Refused' });
       expect(refused.status).toBe(402);
       expect(refused.headers.get('retry-after')).toBe('3600');
-      expect(await refused.json()).toMatchObject({
-        success: false,
-        errorCode: 'QUOTA_EXHAUSTED',
-        error: 'No quota left',
-      });
+      expect(await refused.json()).toEqual(
+        path === '/api/generate-classroom'
+          ? { success: false, errorCode: 'QUOTA_EXHAUSTED', error: 'No quota left' }
+          : { error: { code: 'QUOTA_EXHAUSTED', message: 'No quota left' } },
+      );
     }
     expect(authorizeStart).toHaveBeenCalledTimes(2);
     expect(await runCount()).toBe(before);
@@ -389,11 +404,11 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     const { executions } = host({
       authorizeStart: async () => ({ allow: true, attributes: { tenant: 't-1' } }),
     });
-    const started = await post('/api/generation-runs', {
+    const started = await post('/api/v1/generations', {
       requirement: 'Taken over',
       outlineReview: 'auto',
     });
-    const { run } = (await started.json()) as { run: { id: string } };
+    const run = await startedBy(started);
 
     // Worker A claims the run and dies before executing it.
     const first = await claimNextGenerationRun('worker-a', {
@@ -541,8 +556,8 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
         throw new Error('a listener bug');
       },
     });
-    const started = await post('/api/generation-runs', { requirement: 'Reported' });
-    const { run } = (await started.json()) as { run: { id: string } };
+    const started = await post('/api/v1/generations', { requirement: 'Reported' });
+    const run = await startedBy(started);
     const { services } = fakeServices();
 
     expect(await drive(run.id, services)).toBe('waiting');

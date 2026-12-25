@@ -237,9 +237,6 @@ for (const mode of ['together', 'separate'] as const) {
       await expect(page.getByText('Photosynthesis').first()).toBeVisible();
       await expect.poll(() => watched.open.size).toBe(0);
       expect(watched.most()).toBeLessThanOrEqual(2);
-      expect([...watched.called].filter((name) => name.startsWith('/api/generation-runs'))).toEqual(
-        [],
-      );
     });
 
     test('goes on by itself when the outline is confirmed from the command line', async ({

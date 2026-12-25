@@ -1,7 +1,6 @@
 /**
- * What a run event stream sends, apart from how: the reads behind the web's
- * SSE route (`GET /api/generation-runs/:id/events`) and the Runtime kernel's
- * streams, as frames that no transport has encoded yet.
+ * What a run event stream sends, apart from how: the reads behind the Runtime
+ * kernel's streams, as frames that no transport has encoded yet.
  *
  * A read hands its frames to `write` in order and stops at the first one that
  * is refused; its cursor stays behind that frame, so the next read goes on

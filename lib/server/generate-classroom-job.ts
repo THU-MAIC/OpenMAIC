@@ -1,6 +1,7 @@
 /**
  * The headless classroom API (`POST /api/generate-classroom` and its poll) as
- * a view of a generation run (RFC #1754 §E).
+ * a view of a generation run (RFC #1754 §E), which the Runtime starts and
+ * reads (`runtime/contract`, the `generations` resource).
  *
  * A submission starts a run with what the browser's defaults would choose for
  * a requirement alone: course-specific agents (the built-in ones when that
@@ -18,20 +19,17 @@
  * | `ended` (course deleted or run discarded)    | `failed`     |
  *
  * A paused run is not over (`retryable: true`, `runState: "paused"`):
- * `POST /api/generation-runs/<runId>/retry` re-runs the failed step, and the
+ * `POST /api/v1/generations/<runId>/retry` re-runs the failed step, and the
  * job reads `running` again. A paused run does not count toward the owner's
  * limit on runs in progress; its Retry does. Images and videos that failed,
  * and speech clips the narration left silent, do not fail the job; they are
  * counted in `result.warning`.
  */
+import { ownerApiError } from '@/lib/server/agent-runtime/route-response';
 import type { ApiErrorCode } from '@/lib/server/api-response';
 import { parseRunInput } from '@/lib/server/generation/run/input';
 import type { StoredRun } from '@/lib/server/generation/run/store';
-import type {
-  GenerationRunInput,
-  GenerationRunMediaState,
-  GenerationRunState,
-} from '@/lib/server/generation/run/types';
+import type { GenerationRunInput } from '@/lib/server/generation/run/types';
 import { ModelConfigurationError, SlotRequirementError } from '@/lib/server/model-config/llm';
 import {
   backgroundWorkspaceId,
@@ -40,6 +38,8 @@ import {
 } from '@/lib/server/model-config/runtime';
 import { LLM_STAGES, type LlmStage } from '@/lib/server/model-routes';
 import { resolveModel } from '@/lib/server/resolve-model';
+import { answerHeaders, type RuntimeUnavailableError } from '@/lib/server/runtime-forward/forward';
+import type { ErrorBody, GenerationSnapshot } from '@/runtime/contract/generated/sdk';
 
 export const CLASSROOM_JOB_POLL_INTERVAL_MS = 5000;
 
@@ -110,7 +110,8 @@ async function stageRefusal(
 }
 
 /**
- * Refuse a submission no run could complete: the outline or the actions
+ * Refuse a submission no run could complete, which the Runtime would start and
+ * pause at its first step without a model: the outline or the actions
  * stage, or every scene content type, resolves to no model for the owner
  * (none configured, the slot turned off, or a model that cannot do the job)
  * or to one the configuration cannot build (no key for a provider that needs
@@ -138,6 +139,60 @@ export async function requiredModelRefusal(ownerId: string): Promise<ModelRefusa
   return stageRefusal('scene-actions', workspaceId);
 }
 
+/** What describes the Runtime's own answer, not the refusal it carries. */
+const ANSWER_ONLY = new Set(['content-type', 'cache-control', 'x-content-type-options']);
+
+/**
+ * The Runtime's refusal of a start in this API's envelope, with the headers a
+ * host's refusal set. Throws for a fault of the Runtime.
+ */
+export async function runtimeRefusal(answer: Response, responseHeaders: Headers) {
+  const { error } = (await answer.json()) as ErrorBody;
+  if (error.code === 'INTERNAL_ERROR') throw new Error(`The Runtime failed: ${error.message}`);
+  const response = ownerApiError(
+    error.code as ApiErrorCode,
+    answer.status,
+    error.message,
+    responseHeaders,
+  );
+  for (const [name, value] of answerHeaders(answer)) {
+    if (!ANSWER_ONLY.has(name)) response.headers.append(name, value);
+  }
+  return response;
+}
+
+export function runtimeUnavailable(error: RuntimeUnavailableError, responseHeaders: Headers) {
+  const response = ownerApiError('RUNTIME_UNAVAILABLE', 503, error.message, responseHeaders);
+  response.headers.set('Retry-After', '5');
+  return response;
+}
+
+/** What a job reads of its run's snapshot. */
+type JobRun = Pick<
+  GenerationSnapshot,
+  'id' | 'state' | 'step' | 'stageId' | 'progress' | 'error' | 'media'
+> & { input: Pick<GenerationSnapshot['input'], 'materialIds'> };
+
+/** The run as its start left it, so that an accepted start needs no second answer. */
+export function startedRun(id: string, input: GenerationRunInput): JobRun {
+  return {
+    id,
+    state: 'preparing',
+    step: null,
+    stageId: null,
+    progress: { scenesTotal: 0, scenesCompleted: 0 },
+    error: null,
+    media: {},
+    input,
+  };
+}
+
+/**
+ * What the contract's snapshot does not say of a completed run: the speech
+ * clips left silent, and what its media counted once the run is compacted.
+ */
+type RunOmissions = Pick<StoredRun, 'narrationUnvoiced' | 'mediaSummary'>;
+
 export type ClassroomJobStatus = 'queued' | 'running' | 'succeeded' | 'failed';
 
 export type ClassroomJobStep =
@@ -150,8 +205,8 @@ export type ClassroomJobStep =
   | 'completed'
   | 'failed';
 
-function jobStatus(run: StoredRun): ClassroomJobStatus {
-  const byState: Record<GenerationRunState, ClassroomJobStatus> = {
+function jobStatus(run: JobRun): ClassroomJobStatus {
+  const byState: Record<JobRun['state'], ClassroomJobStatus> = {
     preparing: run.step === null ? 'queued' : 'running',
     outlining: 'running',
     awaiting_outline_confirmation: 'running',
@@ -163,7 +218,7 @@ function jobStatus(run: StoredRun): ClassroomJobStatus {
   return byState[run.state];
 }
 
-function jobStep(run: StoredRun, status: ClassroomJobStatus): ClassroomJobStep {
+function jobStep(run: JobRun, status: ClassroomJobStatus): ClassroomJobStep {
   if (status === 'queued' || status === 'failed') return status;
   if (run.state === 'completed') return 'completed';
   if (run.step === 'material-analysis') return 'initializing';
@@ -180,7 +235,7 @@ function jobStep(run: StoredRun, status: ClassroomJobStatus): ClassroomJobStep {
 }
 
 /** 0–100, in the bands earlier releases reported. */
-function jobProgress(run: StoredRun, status: ClassroomJobStatus): number {
+function jobProgress(run: JobRun, status: ClassroomJobStatus): number {
   if (status === 'queued') return 0;
   if (status === 'succeeded') return 100;
   const { scenesTotal, scenesCompleted } = run.progress;
@@ -189,7 +244,7 @@ function jobProgress(run: StoredRun, status: ClassroomJobStatus): number {
   return 15;
 }
 
-function jobMessage(run: StoredRun, step: ClassroomJobStep): string {
+function jobMessage(run: JobRun, step: ClassroomJobStep): string {
   const { scenesTotal, scenesCompleted } = run.progress;
   switch (step) {
     case 'queued':
@@ -211,11 +266,11 @@ function jobMessage(run: StoredRun, step: ClassroomJobStep): string {
   }
 }
 
-function jobError(run: StoredRun): string | undefined {
+function jobError(run: JobRun): string | undefined {
   if (run.state === 'paused') {
     const message = run.error?.message ?? 'A generation step failed';
     const failed = run.error?.step ? `${run.error.step}: ${message}` : message;
-    return `${failed} (the run is paused and keeps what it generated; POST /api/generation-runs/${run.id}/retry with { "commandId": "<a new id>" } resumes it at this step)`;
+    return `${failed} (the run is paused and keeps what it generated; POST /api/v1/generations/${run.id}/retry with the body {}, Content-Type: application/json and a new Idempotency-Key header resumes it at this step)`;
   }
   if (run.state === 'ended') {
     return run.stageId
@@ -230,27 +285,25 @@ function jobError(run: StoredRun): string | undefined {
  * their checkpoints, or from the summary a compaction kept), and speech clips
  * its narration left silent.
  */
-function completionWarning(
-  run: StoredRun,
-  media: Record<string, GenerationRunMediaState>,
-): string | undefined {
-  const states = Object.values(media);
+function completionWarning(run: JobRun, omissions: RunOmissions | null): string | undefined {
+  const states = Object.values(run.media);
   const counts =
     states.length > 0
       ? {
           total: states.length,
           failed: states.filter((state) => state.status === 'failed').length,
         }
-      : (run.mediaSummary ?? { total: 0, failed: 0 });
+      : (omissions?.mediaSummary ?? { total: 0, failed: 0 });
   const parts: string[] = [];
   if (counts.failed > 0) {
     parts.push(
-      `${counts.failed} of ${counts.total} images and videos could not be generated (see GET /api/generation-runs/${run.id}; the retryable ones can be retried there)`,
+      `${counts.failed} of ${counts.total} images and videos could not be generated (see GET /api/v1/generations/${run.id}/snapshot; POST /api/v1/generations/${run.id}/retry retries a retryable one)`,
     );
   }
-  if (run.narrationUnvoiced > 0) {
+  const unvoiced = omissions?.narrationUnvoiced ?? 0;
+  if (unvoiced > 0) {
     parts.push(
-      `${run.narrationUnvoiced} speech clip${run.narrationUnvoiced === 1 ? ' was' : 's were'} left without narration`,
+      `${unvoiced} speech clip${unvoiced === 1 ? ' was' : 's were'} left without narration`,
     );
   }
   return parts.length > 0 ? parts.join('; ') : undefined;
@@ -258,17 +311,17 @@ function completionWarning(
 
 /** The job a poll answers with: the run, in the job contract. */
 export function classroomJobView(
-  run: StoredRun,
-  media: Record<string, GenerationRunMediaState>,
+  run: JobRun,
   origin: string,
+  omissions: RunOmissions | null = null,
 ) {
   const status = jobStatus(run);
   const step = jobStep(run, status);
-  const warning = status === 'succeeded' ? completionWarning(run, media) : undefined;
+  const warning = status === 'succeeded' ? completionWarning(run, omissions) : undefined;
   const error = jobError(run);
   return {
     jobId: run.id,
-    /** The run behind the job: `GET`/`POST /api/generation-runs/<runId>…` (Retry, events). */
+    /** The run behind the job: `/api/v1/generations/<runId>/…` (snapshot, events, Retry). */
     runId: run.id,
     runState: run.state,
     status,

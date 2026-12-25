@@ -1,7 +1,7 @@
 /**
  * The web routes in front of a real Runtime on PostgreSQL: who the Runtime
- * takes a browser for, what a host's hook sees, and where the transitional
- * `/api/generation-runs/*` routes answer differently from the contract.
+ * takes a browser for, what a host's hook sees, and what the headless
+ * `/api/generate-classroom` answers in its own envelope.
  */
 import { createHmac } from 'node:crypto';
 
@@ -24,12 +24,10 @@ import {
   bootKernel,
   drive,
   MODEL_CONFIG,
-  OUTLINES,
   SERVICE_KEY,
   type Kernel,
 } from '../../kernel/server/_kernel';
 
-const UNTIL = { timeout: 10_000, interval: 20 };
 const ACCESS_CODE = 'demo-code-that-is-long-enough';
 
 /** A browser with cookies of its own. */
@@ -372,13 +370,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       const id = await created('/courses', who, 'Mine');
       const account = `account-${crypto.randomUUID().slice(0, 8)}`;
       await claimOwner(ownerOf(who), account, { toKind: 'user' });
-      const { GET: ownerRunEvents } = await import('@/app/api/generation-runs/events/route');
-      const oldStream = await ownerRunEvents(
-        new NextRequest('http://localhost/api/generation-runs/events', { headers: who }),
-      );
       for (const answer of [
         await v1('GET', '/notifications?tail=true', who),
-        oldStream,
         await command('/courses', who, { name: 'More' }),
         await command(`/courses/${id}/delete`, who),
         await command('/folders', who, { name: 'More' }),
@@ -396,7 +389,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     });
   });
 
-  it('shows the host’s hook the browser’s headers on both start routes, never the service key', async () => {
+  it('shows the host’s hook the caller’s headers on both start routes, never the service key', async () => {
     const seen: GenerationStartContext[] = [];
     configureGenerationRunHooks({
       name: 'host',
@@ -416,10 +409,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       'x-openmaic-principal': 'e30',
       'idempotency-key': 'hook',
     };
-    const legacy = await import('@/app/api/generation-runs/route');
+    const headless = await import('@/app/api/generate-classroom/route');
     const answers = [
       await v1('POST', '/generations', headers, { requirement: 'x' }),
-      await legacy.POST(request('POST', '/api/generation-runs', headers, { requirement: 'x' })),
+      await headless.POST(
+        request('POST', '/api/generate-classroom', headers, { requirement: 'x' }),
+      ),
     ];
     expect(await answers[0]!.json()).toEqual({ error: { code: 'QUOTA', message: 'Used up' } });
     expect(await answers[1]!.json()).toEqual({
@@ -449,132 +444,64 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     }
   });
 
-  describe('the transitional routes', () => {
-    async function legacy(id: string, action: string, headers: Headers, body: unknown) {
-      const route = (await {
-        'confirm-outline': () => import('@/app/api/generation-runs/[id]/confirm-outline/route'),
-        'hold-outline': () => import('@/app/api/generation-runs/[id]/hold-outline/route'),
-        retry: () => import('@/app/api/generation-runs/[id]/retry/route'),
-      }[action]!()) as {
-        POST: (typeof import('@/app/api/generation-runs/[id]/retry/route'))['POST'];
-      };
-      const response = await route.POST(
-        request('POST', `/api/generation-runs/${id}/${action}`, headers, body),
-        { params: Promise.resolve({ id }) },
+  it('compares a key among all commands, and lets no page ask for less', async () => {
+    const who = browser();
+    const [one, two] = [await waiting(who), await waiting(who)];
+    const confirm = (id: string, headers: Headers) =>
+      v1(
+        'POST',
+        `/generations/${id}/confirm-outline`,
+        { ...who, ...headers },
+        { outlineRevision: 1 },
       );
-      return { status: response.status, body: await response.json() };
-    }
-
-    it('compare a commandId within its run, where the contract compares it among all commands', async () => {
-      const who = browser();
-      const [one, two] = [await waiting(who), await waiting(who)];
-      const edit = OUTLINES.slice(0, 1);
-      const confirmed = await legacy(one, 'confirm-outline', who, {
-        commandId: 'c',
-        outlineRevision: 1,
-        outlines: edit,
-      });
-      expect(confirmed).toEqual({
-        status: 200,
-        body: { success: true, state: 'generating', seq: expect.any(Number), outlineRevision: 2 },
-      });
-      // Again, and once more with another content: what the first one did.
-      expect(
-        await legacy(one, 'confirm-outline', who, { commandId: 'c', outlineRevision: 1 }),
-      ).toMatchObject({ status: 200, body: { state: 'generating', seq: confirmed.body.seq } });
-      // The same id for another run is another command.
-      expect(
-        await legacy(two, 'confirm-outline', who, { commandId: 'c', outlineRevision: 1 }),
-      ).toMatchObject({ status: 200, body: { state: 'generating', outlineRevision: 1 } });
-
-      const three = await waiting(who);
-      const contract = (id: string) =>
-        v1(
-          'POST',
-          `/generations/${id}/confirm-outline`,
-          { ...who, 'idempotency-key': 'k' },
-          {
-            outlineRevision: 1,
-          },
-        );
-      expect((await contract(three)).status).toBe(202);
-      const reused = await contract(await waiting(who));
+    expect((await confirm(one, { 'idempotency-key': 'k' })).status).toBe(202);
+    for (const scope of [{}, { 'x-openmaic-key-scope': 'resource' }] as Headers[]) {
+      const reused = await confirm(two, { 'idempotency-key': 'k', ...scope });
       expect(reused.status).toBe(409);
       expect(await reused.json()).toMatchObject({ error: { code: 'IDEMPOTENCY_KEY_REUSED' } });
-    });
+    }
+  });
 
-    it('are the only ones that can: neither a page nor the local token can ask for it', async () => {
-      const scope = { 'x-openmaic-key-scope': 'resource' };
-      const who = browser();
-      const [one, two] = [await waiting(who), await waiting(who)];
-      const page = (id: string) =>
-        v1(
-          'POST',
-          `/generations/${id}/hold-outline`,
-          { ...who, ...scope, 'idempotency-key': 'h' },
-          {},
-        );
-      expect((await page(one)).status).toBe(202);
-      expect((await page(two)).status).toBe(409);
-
-      const mine: string[] = [];
-      for (const idempotencyKey of ['l1', 'l2']) {
-        const { resource } = await kernel.local.startGeneration({
-          idempotencyKey,
-          body: { requirement: 'x' },
-        });
-        expect(await drive(resource.id)).toBe('waiting');
-        mine.push(resource.id);
-      }
-      const local = (id: string) =>
-        fetch(`${kernel.connection.url}/v1/generations/${id}/hold-outline`, {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${kernel.connection.token}`,
-            'content-type': 'application/json',
-            'idempotency-key': 'h',
-            ...scope,
-          },
-          body: '{}',
-        });
-      expect((await local(mine[0]!)).status).toBe(202);
-      expect((await local(mine[1]!)).status).toBe(409);
-    });
-
-    it('stream whole runs to a course list, up to the change that ends one', async () => {
-      const who = browser();
-      const id = await waiting(who);
-      const { GET } = await import('@/app/api/generation-runs/events/route');
-      const response = await GET(request('GET', '/api/generation-runs/events', who));
-      const frames: Array<{ type: string; run?: Record<string, unknown> }> = [];
-      const reading = (async () => {
-        for await (const frame of readFrames<(typeof frames)[number]>(response)) {
-          frames.push(frame);
-          if (frame.run?.state === 'ended') return;
-        }
-      })();
-      await vi.waitFor(() => expect(frames).toHaveLength(1), UNTIL);
-      expect(frames[0]).toMatchObject({ type: 'runs', runs: [{ id }] });
-      await v1('POST', `/generations/${id}/cancel`, { ...who, 'idempotency-key': 'x' }, {});
-      await reading;
-      const { run } = frames.at(-1)!;
-      expect(run).toMatchObject({ id, state: 'ended', input: { requirement: 'Teach' } });
-      expect(run).not.toHaveProperty('media');
-    });
-
-    it('answer 503 in their own envelope while the Runtime is away', async () => {
-      vi.stubEnv('OPENMAIC_RUNTIME_URL', 'http://127.0.0.1:9');
-      const { GET } = await import('@/app/api/generation-runs/route');
-      const response = await GET(request('GET', '/api/generation-runs?active=1', browser()));
-      expect(response.status).toBe(503);
-      expect(response.headers.get('retry-after')).toBe('5');
-      expect(await response.json()).toMatchObject({
-        success: false,
-        errorCode: 'RUNTIME_UNAVAILABLE',
+  describe('the headless classroom API', () => {
+    async function submit(headers: Headers, body: unknown = { requirement: 'Teach' }) {
+      const { POST } = await import('@/app/api/generate-classroom/route');
+      return POST(request('POST', '/api/generate-classroom', headers, body));
+    }
+    async function poll(headers: Headers, jobId: string) {
+      const { GET } = await import('@/app/api/generate-classroom/[jobId]/route');
+      return GET(request('GET', `/api/generate-classroom/${jobId}`, headers), {
+        params: Promise.resolve({ jobId }),
       });
-      const events = await import('@/app/api/generation-runs/events/route');
-      const stream = await events.GET(request('GET', '/api/generation-runs/events', browser()));
-      expect(stream.status).toBe(503);
+    }
+
+    it('starts a generation of the browser’s owner with every request, whatever key it sends', async () => {
+      const [who, other] = [browser(), browser()];
+      const headers = { ...who, 'idempotency-key': 'same' };
+      const jobs = [await submit(headers), await submit(headers)];
+      expect(jobs.map(({ status }) => status)).toEqual([202, 202]);
+      const ids = await Promise.all(jobs.map(async (job) => (await job.json()).jobId as string));
+      expect(new Set(ids).size).toBe(2);
+      expect((await listed(who)).sort()).toEqual(ids.sort());
+      expect((await poll(who, ids[0]!)).status).toBe(200);
+      expect((await poll(other, ids[0]!)).status).toBe(404);
+    });
+
+    it('answers 503 in its own envelope while the Runtime is away', async () => {
+      const who = browser();
+      const { jobId } = await (await submit(who)).json();
+      vi.stubEnv('OPENMAIC_RUNTIME_URL', 'http://127.0.0.1:9');
+      for (const response of [await submit(who), await poll(who, jobId)]) {
+        expect(response.status).toBe(503);
+        expect(response.headers.get('retry-after')).toBe('5');
+        expect(response.headers.getSetCookie().join()).toContain(who.cookie);
+        expect(await response.json()).toMatchObject({
+          success: false,
+          errorCode: 'RUNTIME_UNAVAILABLE',
+        });
+      }
+      vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
+      expect(await listed(who)).toEqual([jobId]);
+      expect((await poll(who, jobId)).status).toBe(200);
     });
   });
 });

@@ -1,7 +1,6 @@
 /**
- * Starting a run, shared by `POST /api/generation-runs`, the headless
- * `POST /api/generate-classroom` and the Runtime kernel: the checks a run must
- * pass before it exists, the create under the owner's limits, and the
+ * Starting a run, for the Runtime's `POST /v1/generations`: the checks a run
+ * must pass before it exists, the create under the owner's limits, and the
  * runner's wake-up.
  */
 import { extractionRefused } from '@/lib/persistence/material-extraction-format';
@@ -32,13 +31,11 @@ import { generationRunConfig } from './config';
 import { wakeGenerationRunner } from './runner';
 import {
   ActiveRunLimitError,
-  createGenerationRun,
   createGenerationRunOnce,
   findStartedGenerationRun,
   WaitingRunLimitError,
   type CreateRunOptions,
   type StartResult,
-  type StoredRun,
 } from './store';
 import type { GenerationRunInput } from './types';
 
@@ -59,7 +56,7 @@ export interface StartRefusal {
   headers?: Headers;
 }
 
-/** The refusal `error` (thrown by {@link startGenerationRun}) answers with, or null for a fault. */
+/** The refusal `error` (thrown by {@link startGenerationRunOnce}) answers with, or null for a fault. */
 export function startRefusal(error: unknown): StartRefusal | null {
   if (error instanceof ModelAuthorizationError)
     return { code: error.code, status: error.httpStatus, message: error.message };
@@ -93,29 +90,15 @@ export interface StartRequest {
 }
 
 /**
- * Create a run of `ownerId` (the request's own owner) and wake the runner.
- * The materials and preset agents are checked up front so a run never fails
- * late for these reasons (the material-analysis step checks the materials
- * again). With `start`, the host's `authorizeStart` admits the run last,
+ * Create a run of `ownerId` (the request's own owner) and wake the runner,
+ * once per `commandId` (the Runtime contract's `Idempotency-Key`): a repeat
+ * answers the run the key started, and none of the checks, limits or the host
+ * is asked again. The materials and preset agents are checked up front so a
+ * run never fails late for these reasons (the material-analysis step checks
+ * the materials again). The host's `authorizeStart` admits the run last,
  * after the owner's limits, on the transaction that creates it. Throws what
- * {@link startRefusal} maps, or a fault.
- */
-export async function startGenerationRun(
-  ownerId: string,
-  input: GenerationRunInput,
-  start?: StartRequest,
-): Promise<StoredRun> {
-  const run = await createGenerationRun(ownerId, input, await admitStart(ownerId, input, start));
-  wakeGenerationRunner();
-  return run;
-}
-
-/**
- * {@link startGenerationRun}, once per `commandId` (the Runtime contract's
- * `Idempotency-Key`): a repeat answers the run the key started, and none of
- * the checks, limits or the host is asked again. Throws a
- * `RunCommandConflictError` (`command-reused`) for a key the owner used
- * for another command or another input.
+ * {@link startRefusal} maps, a `RunCommandConflictError` (`command-reused`)
+ * for a key the owner used for another command or another input, or a fault.
  */
 export async function startGenerationRunOnce(
   ownerId: string,
@@ -137,7 +120,7 @@ export async function startGenerationRunOnce(
 async function admitStart(
   ownerId: string,
   input: GenerationRunInput,
-  start?: StartRequest,
+  start: StartRequest,
 ): Promise<CreateRunOptions> {
   await assertWorkspaceModelsAuthorized(ownerId, GENERATION_MODEL_SLOTS);
   if (input.materialIds.length > 0) {
@@ -157,7 +140,7 @@ async function admitStart(
     maxActiveRunsPerOwner: config.maxActiveRunsPerOwner,
     maxWaitingRunsPerOwner: config.maxWaitingRunsPerOwner,
     // Asked only when a host registered it: a start is unchanged without.
-    ...(start && getGenerationRunHooks().authorizeStart
+    ...(getGenerationRunHooks().authorizeStart
       ? {
           authorize: (tx, runId) =>
             authorizeGenerationStart({

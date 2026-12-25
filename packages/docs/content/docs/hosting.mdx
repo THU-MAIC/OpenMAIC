@@ -1038,17 +1038,17 @@ memory has one copy in each process; keep what both need in your own database.
 | `library` | `GET /api/stages` | `/v1/courses`, which the web app lists its courses through |
 | `beforeAssetAllocate` | Every upload | |
 | `configureAssetByteStore` | Uploads and downloads | Generated media, and the collector |
-| `authorizeStart` | `POST /api/generate-classroom` | Every other start |
+| `authorizeStart` | | Every start of a generation |
 | `authorizeSessionTurn` | | Every message to the agent |
 | `authorizeUpload`, `authorizeMaterial` | | Every upload of a file to the knowledge base |
 | `wrapExecution`, `classifyFailure` | | Every generation, extraction and run of the agent |
-| `onRunEvent` | A start through `POST /api/generate-classroom`, and a run ended because its course was deleted there | Everything else |
+| `onRunEvent` | A run ended because its course was deleted there | Everything else |
 
 ### Generation run hooks
 
-Course generation runs on the server (`POST /api/generation-runs`, the
-headless `POST /api/generate-classroom`, and `POST /v1/generations` of the
-Runtime, which is what the web app uses). A host that meters usage, enforces a
+Course generation runs on the server: `POST /v1/generations` of the Runtime
+starts it, which the web app uses (as `/api/v1/generations`) and the headless
+`POST /api/generate-classroom` calls. A host that meters usage, enforces a
 quota or keeps an audit trail registers its generation run hooks at startup.
 The registration is validated and sealed like the hooks above. With nothing
 registered, runs behave exactly as before.
@@ -1059,8 +1059,8 @@ So do uploaded files: `authorizeUpload` before the upload, `authorizeMaterial`
 before anything uses them.
 
 The Runtime runs the generations, and `validateBootConfiguration()` below runs
-there too. A registration in the web server alone would only see
-`POST /api/generate-classroom` and the runs that a deleted course ends. See
+there too. A registration in the web server alone would only see the runs that a
+deleted course ends. See
 [Registering hooks in both processes](#registering-hooks-in-both-processes).
 
 ```ts
@@ -1088,7 +1088,7 @@ configureGenerationRunHooks({
 
 | Hook | Called | Contract |
 |---|---|---|
-| `authorizeStart(context)` | Once per start on every route, after the body, required-model, material, agent and run-limit checks, inside the create transaction (`context.tx`), before the run row exists, while the owner's starts are serialized: keep it fast and do no network I/O in it. `context` carries `runId`, `principal`, `ownerId`, `input`, `request` and `origin` (`'generation-runs'` or `'generate-classroom'`). A start through the Runtime (every start in the web app) has the origin `'generation-runs'` and [the headers described below](#what-authorizestart-sees-of-the-request); one repeated with the same `Idempotency-Key` answers the first run and does not ask the hook again. | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`. A refusal answers with that status (400-599), `errorCode: code` and `error: message`, and no run is created. The web app shows [the sentence of the code](#what-the-owner-sees-of-a-generations-failure), not `message`. `attributes` (string values, at most 8 KiB) are stored on the run, never shown to its owner, and handed to the other hooks. A malformed answer or a throw is a `500`. |
+| `authorizeStart(context)` | Once per start, whichever route it came through, after the body, required-model, material, agent and run-limit checks, inside the create transaction (`context.tx`), before the run row exists, while the owner's starts are serialized: keep it fast and do no network I/O in it. `context` carries `runId`, `principal`, `ownerId`, `input`, `request` and `origin`. Every start goes through the Runtime, `POST /api/generate-classroom` included: it has the origin `'generation-runs'` and [the headers described below](#what-authorizestart-sees-of-the-request); one repeated with the same `Idempotency-Key` answers the first run and does not ask the hook again. | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`. A refusal answers with that status (400-599), `errorCode: code` and `error: message`, and no run is created. The web app shows [the sentence of the code](#what-the-owner-sees-of-a-generations-failure), not `message`. `attributes` (string values, at most 8 KiB) are stored on the run, never shown to its owner, and handed to the other hooks. A malformed answer or a throw is a `500`. |
 | `authorizeSessionTurn(context)` | For every message to the agent of the workbench, before it is posted: one that starts a conversation (`action: 'create'`), one sent to it (`'send'`) and an answer to a question (`'answer'`). Not for stopping, renaming or deleting a conversation. `context` also carries `principal`, `ownerId`, `sessionId?`, `courseId?`, `running` and `headers`. See [Messages to the agent](#messages-to-the-agent). | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`, with a status of 400-499 other than 401. A refusal answers with that status, code and message, and nothing is posted. The web app shows its own sentence, not `message`; see [Messages to the agent](#messages-to-the-agent). A throw, a malformed answer or none within 5 seconds is a `500 TURN_CHECK_FAILED`, with the same effect. |
 | `authorizeUpload(context)` | Before a file is uploaded to the knowledge base, from the home page, a conversation, the command line or the API: when it is registered, after the checks of its type and size. `context` carries `principal`, `ownerId`, `name`, `mimeType`, `bytes` and `headers`. See [Uploaded files](#uploaded-files). | As for `authorizeSessionTurn`. After a refusal there is no material. A throw, a malformed answer or none within 5 seconds is a `500 UPLOAD_CHECK_FAILED`, with the same effect. |
 | `authorizeMaterial(context)` | In the background, for every uploaded file: with `stage: 'original'` before anything reads it, then with `stage: 'text'` before the text found in it is kept. `context` also carries `materialId`, `ownerId`, `currentOwnerId`, `attributes`, `mimeType`, `bytes`, and `read()` or `text`. See [Uploaded files](#uploaded-files). | Resolve `{ allow: true }` or `{ allow: false, code, message }`. Until both stages were allowed nothing uses the file. After a refusal its processing has failed with your code. A throw, a malformed answer or none within 30 minutes is tried again, at most three times in all. |
@@ -1098,10 +1098,10 @@ configureGenerationRunHooks({
 
 #### What `authorizeStart` sees of the request
 
-The web app starts a course through the Runtime: the web server resolves the
-owner and forwards the start. `context.request` then carries the headers the
-browser sent, cookies and your own custom headers included, with these
-exceptions:
+The web app and `POST /api/generate-classroom` start a course through the
+Runtime: the web server resolves the owner and forwards the start.
+`context.request` then carries the headers the caller sent, cookies and your own
+custom headers included, with these exceptions:
 
 - `authorization` and `proxy-authorization` are never forwarded. A host whose
   auth method reads a bearer token finds what it resolved in
