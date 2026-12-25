@@ -18,6 +18,7 @@ import {
 import { matchRoute } from '@/runtime/server/router';
 import { resolveSetCookies } from '@/lib/server/identity/set-cookie';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
+import { isSameOriginJsonRequest } from '@/lib/persistence/owner-claim-http';
 import { capBodyStream } from '@/lib/server/capped-stream';
 import {
   answerHeaders,
@@ -68,6 +69,23 @@ async function forward(req: Request): Promise<Response> {
       return refuse(405, 'METHOD_NOT_ALLOWED', 'Method not allowed', ownerHeaders);
     }
     const operation: OperationDefinition = operations[route.operationId];
+    // Project files and terminal streams require a deliberate same-origin
+    // browser client even for reads. Native SDK callers authenticate directly.
+    if (operation.tag === 'pbl-studies') {
+      const site = req.headers.get('sec-fetch-site');
+      if (
+        req.headers.get('x-openmaic-sandbox') !== '1' ||
+        (site !== null && site !== 'same-origin') ||
+        (operation.command && !isSameOriginJsonRequest(req))
+      ) {
+        return refuse(
+          403,
+          'SANDBOX_CSRF',
+          'A same-origin project request is required.',
+          ownerHeaders,
+        );
+      }
+    }
     if (operation.command && isFromAnotherSite(req.headers)) {
       return refuse(403, 'FORBIDDEN', 'Commands are accepted from this site only', ownerHeaders);
     }

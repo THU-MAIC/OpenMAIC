@@ -1,5 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/server/courses/access', () => ({
+  authorizeCourseRead: async () => ({ owned: true }),
+}));
 const mocks = vi.hoisted(() => ({
   find: vi.fn(),
   get: vi.fn(),
@@ -46,7 +49,7 @@ it('reads authorized project metadata without creating a study or touching a san
     started: false,
     journey: 'four-stage',
   });
-  expect(mocks.find).toHaveBeenCalledWith('owner-a', 'course', 'scene');
+  expect(mocks.find).toHaveBeenCalledWith('owner-a', 'course', 'scene', 'owner-a');
   expect(mocks.scene).toHaveBeenCalledWith('course', 'scene');
   expect(mocks.resolve).toHaveBeenCalledWith('owner-a', 'course', project.ref, undefined, 'scene');
   expect(mocks.sandbox).not.toHaveBeenCalled();

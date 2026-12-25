@@ -126,7 +126,7 @@ export const findAcceptedCommand = (db: Queryable, ownerId: string, command: Key
  * that the key is given back.
  */
 export async function acceptCommandIn(
-  tx: OwnerTransaction,
+  tx: Pick<OwnerTransaction, 'db' | 'actor'>,
   { type, action, target, key, request }: KeyedCommand,
   apply: () => Promise<{ id: string; seq: number }>,
 ): Promise<AcceptedCommand> {

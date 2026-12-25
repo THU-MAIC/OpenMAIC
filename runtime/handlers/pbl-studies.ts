@@ -1,0 +1,172 @@
+import { InvalidEngineTransitionError } from '@/lib/pbl/v3/domain/orchestration/transition';
+import { SandboxError } from '@/lib/sandbox/errors';
+import { publicProjects } from '@/lib/server/pbl-v3/catalog';
+import { conversationPage } from '@/lib/server/pbl-v3/conversation-page';
+import { learningFrames, studySnapshot } from '@/lib/server/pbl-v3/event-stream';
+import { learningView } from '@/lib/server/pbl-v3/runtime';
+import { authorizeStudy } from '@/lib/server/pbl-v3/study-access';
+import {
+  createSample,
+  openStudyOnce,
+  projectOverview,
+  readStudyBoard,
+  readStudyFile,
+  resetStudyOnce,
+  submitStudyAction,
+} from '@/lib/server/pbl-v3/study-service';
+import type { OperationId } from '@/runtime/contract';
+import {
+  json,
+  refuse,
+  type ErrorResult,
+  type HandlerTable,
+  type OperationHandler,
+  type RuntimeRequestContext,
+} from '@/runtime/server/handler';
+
+import { ownerCommand } from './owner-command';
+import { takeStreamSlot } from './stream-slot';
+
+export function pblRefusal(error: unknown): ErrorResult | undefined {
+  if (error instanceof SandboxError) {
+    const refusal = refuse(error.status, error.code, error.message);
+    if (error.reason) refusal.error.reason = error.reason;
+    return refusal;
+  }
+  if (error instanceof InvalidEngineTransitionError) return refuse(409, error.code, error.message);
+}
+
+export function pblRead<Id extends OperationId>(read: OperationHandler<Id>): OperationHandler<Id> {
+  return async (context) => {
+    try {
+      return await read(context);
+    } catch (error) {
+      const refusal = pblRefusal(error);
+      if (!refusal) throw error;
+      return refusal;
+    }
+  };
+}
+
+// The request key is the existing study command id, including across a switch
+// between the Web client and Runtime. Keep the original command field order
+// when comparing a pre-migration receipt.
+function action(type: string) {
+  return async ({
+    caller,
+    params,
+    body,
+    idempotencyKey: key,
+  }: Pick<
+    RuntimeRequestContext<'preparePblStudy'>,
+    'caller' | 'params' | 'idempotencyKey' | 'body'
+  >) => {
+    const { revision, uiLocale, ...payload } = body;
+    let result: unknown;
+    const receipt = await ownerCommand(
+      'pbl_study',
+      key,
+      async () => {
+        const accepted = await submitStudyAction(caller.principal, params.id!, {
+          id: key,
+          revision,
+          type,
+          uiLocale,
+          ...payload,
+        });
+        result = accepted.result;
+        return accepted.receipt;
+      },
+      pblRefusal,
+    );
+    if (receipt.kind === 'error') return receipt;
+    if (
+      result &&
+      typeof result === 'object' &&
+      'alreadyStarted' in result &&
+      result.alreadyStarted === true
+    )
+      return { ...receipt, body: { ...receipt.body, result: { alreadyStarted: true } } };
+    if (result && typeof result === 'object' && 'stale' in result && result.stale === true)
+      return { ...receipt, body: { ...receipt.body, result: { stale: true } } };
+    return receipt;
+  };
+}
+
+export const pblStudyHandlers = {
+  listPblSamples: pblRead<'listPblSamples'>(async () => json(200, { samples: publicProjects() })),
+  createPblSample: async ({ caller, body, idempotencyKey: key }) =>
+    ownerCommand(
+      'course',
+      key,
+      () => createSample(caller.principal, body.id, body.project, key),
+      pblRefusal,
+    ),
+  getPblProject: pblRead<'getPblProject'>(async ({ caller, query: { courseId, sceneId } }) => {
+    const project = await projectOverview(caller.principal, courseId, sceneId);
+    return json(200, { ...project, hero: { ...project.hero, gains: project.hero.gains?.slice() } });
+  }),
+  openPblStudy: async ({ caller, body, idempotencyKey: key }) =>
+    ownerCommand(
+      'pbl_study',
+      key,
+      () => openStudyOnce(caller.principal, body.courseId, body.sceneId, key),
+      pblRefusal,
+    ),
+  getPblStudy: pblRead<'getPblStudy'>(async ({ caller, params }) => {
+    const id = params.id!;
+    await authorizeStudy(caller.principal, id);
+    const view = await learningView(caller.principal, id, { passive: true, checkHealth: true });
+    return json(200, studySnapshot(view));
+  }),
+  streamPblStudyEvents: pblRead<'streamPblStudyEvents'>(async (context) => {
+    const { caller, params, signal } = context;
+    const id = params.id!;
+    await authorizeStudy(caller.principal, id);
+    const refusal = takeStreamSlot(context);
+    if (refusal) return refusal;
+    return { kind: 'stream', frames: learningFrames(caller.principal, id, signal) };
+  }),
+  getPblHistory: pblRead<'getPblHistory'>(async ({ caller, params, query }) => {
+    const id = params.id!;
+    await authorizeStudy(caller.principal, id);
+    const search = new URLSearchParams({
+      id,
+      sessionId: query.sessionId,
+      through: String(query.through),
+    });
+    if (query.before !== undefined) search.set('before', String(query.before));
+    return json(200, await conversationPage(caller.principal, search));
+  }),
+  getPblBoard: pblRead<'getPblBoard'>(async ({ caller, params, query }) => {
+    const id = params.id!;
+    await authorizeStudy(caller.principal, id);
+    const board = await readStudyBoard(caller.principal, id, query.boardSession, query.seq);
+    return json(200, { ...board, whiteboard: board.whiteboard ? { ...board.whiteboard } : null });
+  }),
+  getPblFile: pblRead<'getPblFile'>(async ({ caller, params, query }) => {
+    const id = params.id!;
+    await authorizeStudy(caller.principal, id);
+    return json(200, await readStudyFile(caller.principal, id, query.path));
+  }),
+  resetPblStudy: async ({ caller, params, idempotencyKey: key }) =>
+    ownerCommand(
+      'pbl_study',
+      key,
+      () => resetStudyOnce(caller.principal, params.id!, key),
+      pblRefusal,
+    ),
+  preparePblStudy: action('prepare'),
+  beginPblStudy: action('begin'),
+  chatPblStudy: action('chat'),
+  cancelPblStudy: action('cancel'),
+  retryPblStudy: action('retry'),
+  savePblStudy: action('save'),
+  checkpointPblStudy: action('checkpoint'),
+  decidePblStudy: action('decide'),
+  quizPblStudy: action('quiz'),
+  compilePblStudy: action('compile'),
+  evaluatePblStudy: action('evaluate'),
+  repairPblStudy: action('repair'),
+  nextPblStudy: action('next'),
+} satisfies HandlerTable;

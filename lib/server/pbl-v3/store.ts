@@ -16,11 +16,15 @@ import type { AgentRole } from '@/lib/pbl/v3/domain/project/project-schema';
 import { SandboxError, sandboxConflict } from '@/lib/sandbox/errors';
 import type { PBLV3Reference } from '@openmaic/dsl';
 import { installedProject, type InstalledProject } from './catalog';
-import { resolveProject, resolveStudyProject } from './project-resolver';
+import { projectUnavailable, resolveProject, resolveStudyProject } from './project-resolver';
 import { authorPublication, sceneBinding } from './publication-study';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import type { ArchiveFailure, ArchiveDiscard } from '@/lib/pbl/v3/types';
+import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { principalFromStoredOwner } from '@/lib/server/identity/stored-owner';
+import { authorizeProjectCourse } from './study-access';
+import { studyTransaction, type StudyAdmission } from './commands';
 import { pblIdleTimeoutMs, pblArchiveFailureGraceMs } from './lifecycle-config';
 
 export interface Study extends Record<string, unknown> {
@@ -36,6 +40,8 @@ export interface Study extends Record<string, unknown> {
   publishedFrontend?: string;
   /** Hydrated from durable template bytes on every read, never persisted with learner state. */
   project?: InstalledProject;
+  /** Derived from the course. Never controls learner ownership. */
+  project_author?: string | null;
   /** Set only on a scene entrance with a compatible published presentation. */
   previewChecksum?: string;
   revision: number;
@@ -94,29 +100,54 @@ export interface RoleBinding extends Record<string, unknown> {
 const admitted = new WeakMap<Pool, number>();
 
 export class LearningStore {
-  constructor(readonly pool: Pool) {}
+  constructor(
+    readonly pool: Pool,
+    private readonly principal?: OwnerPrincipal,
+  ) {}
   async now(): Promise<Date> {
     return (await this.pool.query<{ now: Date }>('SELECT clock_timestamp() AS now')).rows[0].now;
   }
-  static async open() {
+  static async open(principal?: OwnerPrincipal) {
     const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
     await getAgentSessionStore();
     await withSchemaBootstrapLock(pool, ensurePBLStudySchema);
-    return new LearningStore(pool);
+    return new LearningStore(pool, principal);
   }
   async get(id: string, ownerId: string, db: Pool | PoolClient = this.pool): Promise<Study> {
-    const result = await db.query<Study>(
-      'SELECT * FROM pbl_v3_studies WHERE id=$1 AND owner_id=$2 AND NOT is_reset',
+    const result = await db.query<Study & { project_deleted: boolean }>(
+      `SELECT s.*,m.owner_id AS project_author,m.deleted_at IS NOT NULL AS project_deleted
+         FROM pbl_v3_studies s LEFT JOIN stage_meta m ON m.stage_id=s.stage_id
+        WHERE s.id=$1 AND s.owner_id=$2 AND NOT s.is_reset`,
       [id, ownerId],
     );
-    if (!result.rows[0])
+    const study = this.principal && this.principal.ownerId !== ownerId ? undefined : result.rows[0];
+    if (!study || study.project_deleted) {
+      // Only the course owner can distinguish a removed package from a missing study.
+      if (study?.project_author === ownerId && study.project_reference?.assetId)
+        throw projectUnavailable();
       throw new SandboxError('PBL_NOT_FOUND', 404, 'Learning session is unavailable.');
-    const row = result.rows[0];
+    }
+    const { project_deleted: _, ...row } = study;
+    const authorId = row.project_author ?? ownerId;
+    if (authorId !== ownerId) {
+      // Recheck the grant on every read with the request's actual roles and
+      // assurance. Only background work has to reconstruct a stored identity.
+      await authorizeProjectCourse(
+        db,
+        this.principal ?? principalFromStoredOwner(ownerId),
+        row.stage_id,
+      );
+    }
     if (row.project_reference?.assetId)
-      row.project = await resolveStudyProject(ownerId, row.stage_id, row.project_reference, row.id);
+      row.project = await resolveStudyProject(
+        authorId,
+        row.stage_id,
+        row.project_reference,
+        row.id,
+      );
     if (row.project && row.workspace_reference) {
       const original = await resolveStudyProject(
-        ownerId,
+        authorId,
         row.stage_id,
         row.workspace_reference,
         row.id,
@@ -169,8 +200,13 @@ export class LearningStore {
     }
     return row;
   }
-  async findForScene(ownerId: string, stageId: string, sceneId: string): Promise<Study | null> {
-    const binding = await sceneBinding(this.pool, ownerId, stageId, sceneId);
+  async findForScene(
+    ownerId: string,
+    stageId: string,
+    sceneId: string,
+    authorId = ownerId,
+  ): Promise<Study | null> {
+    const binding = await sceneBinding(this.pool, ownerId, stageId, sceneId, undefined, authorId);
     if (!binding) return null;
     const study = await this.get(binding.id, ownerId);
     if (binding.preview) study.previewChecksum = binding.preview.checksum;
@@ -179,10 +215,18 @@ export class LearningStore {
 
   /** Resolve only the protected HTML. All evaluation and recovery still use the pinned files. */
   async previewDocument(row: Study, path: string) {
-    const binding = await sceneBinding(this.pool, row.owner_id, row.stage_id, row.scene_id);
+    const authorId = row.project_author ?? row.owner_id;
+    const binding = await sceneBinding(
+      this.pool,
+      row.owner_id,
+      row.stage_id,
+      row.scene_id,
+      undefined,
+      authorId,
+    );
     if (binding?.id !== row.id || !binding.preview) return row.publishedFrontend;
     const project = await resolveProject(
-      row.owner_id,
+      authorId,
       row.stage_id,
       binding.preview,
       undefined,
@@ -481,8 +525,8 @@ export class LearningStore {
 
   /** Called under the command lock. Preserve evidence, free the scene for a fresh study,
    * and withdraw the old id from learner access in the same write. */
-  async retireStudy(id: string, ownerId: string) {
-    return this.transaction(async (db) => {
+  async retireStudy(id: string, ownerId: string, admission?: StudyAdmission) {
+    return studyTransaction(this, admission, async (db) => {
       await fenceOwnerWrite(db, ownerId);
       // Use the same lock order as idle cleanup: role leases first, then the study row.
       const agents = this.agentStore(db);
@@ -509,66 +553,79 @@ export class LearningStore {
       projectId: string;
       version: string;
       projectRef?: PBLV3Reference;
+      authorId?: string;
     },
     initial: EngineTransition,
+    admission?: StudyAdmission,
   ) {
-    return this.transaction(async (db) => {
-      const ref = input.projectRef;
-      let publication = '';
-      if (ref?.assetId) {
-        await fenceOwnerWrite(db, input.ownerId);
-        const classroom = await db.query(
-          `SELECT d.id FROM document_stages d JOIN stage_meta m ON m.stage_id=d.id
+    return studyTransaction(
+      this,
+      admission,
+      async (db) => {
+        const authorId = input.authorId ?? input.ownerId;
+        // Runtime admissions already recheck access in studyTransaction. The
+        // legacy web entry has no command key, but must enforce the same grant.
+        if (!admission && authorId !== input.ownerId) {
+          const learner = this.principal ?? principalFromStoredOwner(input.ownerId);
+          if ((await authorizeProjectCourse(db, learner, input.stageId)) !== authorId)
+            throw projectUnavailable();
+        }
+        const ref = input.projectRef;
+        let publication = '';
+        if (ref?.assetId) {
+          await fenceOwnerWrite(db, input.ownerId);
+          const classroom = await db.query(
+            `SELECT d.id FROM document_stages d JOIN stage_meta m ON m.stage_id=d.id
            WHERE d.id=$1 AND m.owner_id=$2 AND m.deleted_at IS NULL FOR UPDATE OF d`,
-          [input.stageId, input.ownerId],
-        );
-        if (!classroom.rows.length)
-          throw new SandboxError(
-            'PBL_PROJECT_UNAVAILABLE',
-            404,
-            'The owning classroom is unavailable.',
+            [input.stageId, authorId],
           );
-        // Serialize admission with publication under the document lock.
-        const current = await db.query<{ checksum: string }>(
-          `SELECT checksum FROM (${authorPublication}) pub`,
-          [input.ownerId, input.stageId, input.sceneId, null],
-        );
-        publication = current.rows[0]?.checksum ?? '';
-        if (publication && publication !== ref.checksum)
-          throw sandboxConflict('The project changed. Reopen the current publication.');
-      }
-      const inserted = await db.query<Study>(
-        `INSERT INTO pbl_v3_studies(id,owner_id,stage_id,scene_id,project_id,project_version,state,project_reference,publication_checksum)
+          if (!classroom.rows.length)
+            throw new SandboxError(
+              'PBL_PROJECT_UNAVAILABLE',
+              404,
+              'The owning classroom is unavailable.',
+            );
+          // Serialize admission with publication under the document lock.
+          const current = await db.query<{ checksum: string }>(
+            `SELECT checksum FROM (${authorPublication}) pub`,
+            [authorId, input.stageId, input.sceneId, null],
+          );
+          publication = current.rows[0]?.checksum ?? '';
+          if (publication && publication !== ref.checksum)
+            throw sandboxConflict('The project changed. Reopen the current publication.');
+        }
+        const inserted = await db.query<Study>(
+          `INSERT INTO pbl_v3_studies(id,owner_id,stage_id,scene_id,project_id,project_version,state,project_reference,publication_checksum)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
         ON CONFLICT(owner_id,stage_id,scene_id,publication_checksum) DO NOTHING RETURNING *`,
-        [
-          randomUUID(),
-          input.ownerId,
-          input.stageId,
-          input.sceneId,
-          input.projectId,
-          input.version,
-          JSON.stringify(initial.state),
-          JSON.stringify(input.projectRef ?? null),
-          publication,
-        ],
-      );
-      const row =
-        inserted.rows[0] ??
-        (
-          await db.query<Study>(
-            'SELECT * FROM pbl_v3_studies WHERE owner_id=$1 AND stage_id=$2 AND scene_id=$3 AND publication_checksum=$4',
-            [input.ownerId, input.stageId, input.sceneId, publication],
-          )
-        ).rows[0]!;
-      if (row.project_id !== input.projectId || row.project_version !== input.version)
-        throw sandboxConflict('This learning instance is pinned to a different project version.');
-      if ((row.project_reference?.checksum ?? null) !== (input.projectRef?.checksum ?? null))
-        throw sandboxConflict('This learning instance is pinned to different project content.');
-      if (ref?.assetId) {
-        const pinned = row.project_reference!;
-        const installed = await db.query(
-          `SELECT 1 FROM pbl_project_installations p JOIN asset_entries e ON e.id=p.asset_id
+          [
+            randomUUID(),
+            input.ownerId,
+            input.stageId,
+            input.sceneId,
+            input.projectId,
+            input.version,
+            JSON.stringify(initial.state),
+            JSON.stringify(input.projectRef ?? null),
+            publication,
+          ],
+        );
+        const row =
+          inserted.rows[0] ??
+          (
+            await db.query<Study>(
+              'SELECT * FROM pbl_v3_studies WHERE owner_id=$1 AND stage_id=$2 AND scene_id=$3 AND publication_checksum=$4',
+              [input.ownerId, input.stageId, input.sceneId, publication],
+            )
+          ).rows[0]!;
+        if (row.project_id !== input.projectId || row.project_version !== input.version)
+          throw sandboxConflict('This learning instance is pinned to a different project version.');
+        if ((row.project_reference?.checksum ?? null) !== (input.projectRef?.checksum ?? null))
+          throw sandboxConflict('This learning instance is pinned to different project content.');
+        if (ref?.assetId) {
+          const pinned = row.project_reference!;
+          const installed = await db.query(
+            `SELECT 1 FROM pbl_project_installations p JOIN asset_entries e ON e.id=p.asset_id
            WHERE p.asset_id=$3 AND e.principal=$4 AND e.content_hash=p.content_hash AND e.revision=1
              AND p.checksum=$5 AND p.project_id=$6 AND p.project_version=$7
              AND (NOT $8::boolean OR EXISTS (SELECT 1 FROM document_scenes s
@@ -576,36 +633,38 @@ export class LearningStore {
                  AND s.data->'content'->'projectV3'->>'assetId'=p.asset_id
                  AND s.data->'content'->'projectV3'->>'checksum'=p.checksum))
            FOR UPDATE OF e`,
-          [
-            input.stageId,
-            input.sceneId,
-            pinned.assetId,
-            assetPrincipalForOwner(input.ownerId).key,
-            pinned.checksum,
-            pinned.id,
-            pinned.version,
-            inserted.rows.length > 0,
-          ],
-        );
-        if (!installed.rows.length)
-          throw new SandboxError(
-            'PBL_PROJECT_UNAVAILABLE',
-            404,
-            'The pinned project is unavailable or the scene changed before admission.',
+            [
+              input.stageId,
+              input.sceneId,
+              pinned.assetId,
+              assetPrincipalForOwner(authorId).key,
+              pinned.checksum,
+              pinned.id,
+              pinned.version,
+              inserted.rows.length > 0,
+            ],
           );
-        // A concurrent admission may return an existing study. Its retained
-        // set can also include earlier reports and the original workspace.
-        if (inserted.rows.length)
-          await retainDocumentAssets(db, {
-            stageId: row.stage_id,
-            referenceId: row.id,
-            assetIds: [pinned.assetId!],
-            principals: [assetPrincipalForOwner(input.ownerId).key],
-          });
-      }
-      if (inserted.rows.length) await this.events(db, row.id, initial);
-      return row;
-    });
+          if (!installed.rows.length)
+            throw new SandboxError(
+              'PBL_PROJECT_UNAVAILABLE',
+              404,
+              'The pinned project is unavailable or the scene changed before admission.',
+            );
+          // A concurrent admission may return an existing study. Its retained
+          // set can also include earlier reports and the original workspace.
+          if (inserted.rows.length)
+            await retainDocumentAssets(db, {
+              stageId: row.stage_id,
+              referenceId: row.id,
+              assetIds: [pinned.assetId!],
+              principals: [assetPrincipalForOwner(authorId).key],
+            });
+        }
+        if (inserted.rows.length) await this.events(db, row.id, initial);
+        return row;
+      },
+      (row) => row.id,
+    );
   }
   async transaction<T>(fn: (db: PoolClient) => Promise<T>): Promise<T> {
     const db = await this.pool.connect();

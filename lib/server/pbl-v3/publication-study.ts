@@ -29,6 +29,7 @@ export async function sceneBinding(
   stageId: string,
   sceneId: string,
   previousAsset?: string,
+  authorId = ownerId,
 ) {
   const result = await db.query<{
     id: string;
@@ -45,9 +46,9 @@ export async function sceneBinding(
          ON prior.asset_id=s.project_reference->>'assetId'
          AND prior.checksum=s.project_reference->>'checksum'
          AND prior.checksum<>pub.checksum
-       WHERE s.owner_id=$1 AND s.stage_id=$2 AND s.scene_id=$3 AND NOT s.is_reset
+       WHERE s.owner_id=$5 AND s.stage_id=$2 AND s.scene_id=$3 AND NOT s.is_reset
          AND m.owner_id=$1 AND m.deleted_at IS NULL
-         AND (pub.checksum IS NULL OR s.project_reference->>'checksum'=pub.checksum
+         AND (s.owner_id<>m.owner_id OR pub.checksum IS NULL OR s.project_reference->>'checksum'=pub.checksum
            OR prior.published_source IS NOT NULL)
        -- An older client may already have opened a blank study for a recolor.
        -- Prefer real work over an untouched automatic open, then an exact pin.
@@ -58,12 +59,15 @@ export async function sceneBinding(
            OR s.state->>'status'='completed')) DESC NULLS LAST,
          (s.project_reference->>'checksum'=pub.checksum) DESC NULLS LAST,
          (s.publication_checksum='') DESC, s.last_used_at DESC`,
-    [ownerId, stageId, sceneId, previousAsset ?? null],
+    [authorId, stageId, sceneId, previousAsset ?? null, ownerId],
   );
   for (const { id, ref, original, updated } of result.rows) {
     if (!ref) return { id };
     if (original && updated && publicationImpact(original, updated) === 'preview')
       return { id, preview: ref };
+    // Publishing can revise the author's own study, but an existing learner
+    // must resume their retained assignment instead of starting a new one.
+    if (ownerId !== authorId) return { id };
   }
   return null;
 }

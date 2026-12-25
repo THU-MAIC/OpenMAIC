@@ -25,7 +25,7 @@ export async function conversationPage(principal: OwnerPrincipal, params: URLSea
   const through = integer('through')!,
     before = integer('before', true);
   if (!id || !sessionId) throw sandboxInvalid('A learning session and conversation are required.');
-  const store = await LearningStore.open();
+  const store = await LearningStore.open(principal);
   await store.get(id, principal.ownerId);
   const binding = (
     await store.pool.query<{ role: AgentRole; last: number }>(
