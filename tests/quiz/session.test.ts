@@ -7,10 +7,13 @@ import type { QuizQuestion } from '@/lib/types/stage';
  * One quiz on one page against a stand-in for the Runtime that keeps the rules
  * of the real one: a write follows the attempt it says it follows, or is refused.
  */
-const identity = vi.hoisted(() => ({ learnerKey: 'user:a' }));
+const identity = vi.hoisted(() => ({ learnerKey: 'user:a', known: true }));
 vi.mock('@/lib/runtime/learner-key', async (original) => ({
   ...(await original<typeof import('@/lib/runtime/learner-key')>()),
-  currentLearnerKey: async () => identity.learnerKey,
+  currentLearnerKey: async () => {
+    if (!identity.known) throw new Error('503');
+    return identity.learnerKey;
+  },
 }));
 
 import { answersFor, QuizSession } from '@/lib/quiz/session';
@@ -104,7 +107,7 @@ beforeEach(() => {
   requests = [];
   reviewed = 0;
   open = [];
-  identity.learnerKey = 'user:a';
+  Object.assign(identity, { learnerKey: 'user:a', known: true });
   const localStorage = {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => void storage.set(key, value),
@@ -305,6 +308,15 @@ describe('a quiz on one page', () => {
     const quiz = await loaded();
     expect(quiz.getState().status).toBe('error');
     offline = false;
+    await quiz.load();
+    expect(quiz.getState()).toMatchObject({ status: 'ready', phase: 'not_started' });
+  });
+
+  it('opens only once it is known whose answers it keeps', async () => {
+    identity.known = false;
+    const quiz = await loaded();
+    expect(quiz.getState().status).toBe('error');
+    identity.known = true;
     await quiz.load();
     expect(quiz.getState()).toMatchObject({ status: 'ready', phase: 'not_started' });
   });

@@ -121,14 +121,14 @@ export class QuizSession {
     // them before the Runtime's answer, which does not have them yet, arrives.
     const left = readJournal(this.options.stageId, this.options.sceneId);
     try {
-      const [attempts] = await Promise.all([
+      const [attempts, learner] = await Promise.all([
         loadQuizAttempts(this.options.stageId),
-        currentLearnerKey().then(
-          (key) => (this.learner = key),
-          () => (this.learner = undefined),
-        ),
+        // Without it, answers kept on the device could not be told from another account's.
+        currentLearnerKey(),
       ]);
-      if (turn === this.turn) this.show(attempts.get(this.options.sceneId), left);
+      if (turn !== this.turn) return;
+      this.learner = learner;
+      this.show(attempts.get(this.options.sceneId), left);
     } catch (error) {
       log.warn('The quiz could not be read:', error);
       if (turn === this.turn) this.set({ status: 'error' });
