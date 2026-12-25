@@ -16,7 +16,8 @@
  * only when the producer is NOT the attached conversation; for the attached
  * one, the fold knows exactly which courses the run is writing.
  *
- * Empty outside the workspace: the standalone classroom has no list.
+ * The standalone classroom has no list. For the course's owner it holds the one
+ * conversation that produces the course (`lib/classroom/use-producer-conversation.ts`).
  */
 import { create } from 'zustand';
 

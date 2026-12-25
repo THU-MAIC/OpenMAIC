@@ -24,7 +24,10 @@ vi.mock('@/lib/workbench/session-store', () => ({
   appendCompactedReplayEvent: vi.fn(),
   compactReplayEvents: vi.fn(),
   sessionBuildsCourse: () => false,
-  useWorkbenchStore: { getState: () => ({ panelOpen: true, playbackOn: false }) },
+  useWorkbenchStore: Object.assign(
+    (select: (state: { sessionId: null }) => unknown) => select({ sessionId: null }),
+    { getState: () => ({ panelOpen: true, playbackOn: false }) },
+  ),
 }));
 vi.mock('@/lib/document-store/store', () => ({
   getDocumentStore: () => ({ loadDocument: vi.fn() }),
