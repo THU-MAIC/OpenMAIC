@@ -13,6 +13,7 @@ import type { AgentTool } from '@earendil-works/pi-agent-core';
 
 import { formatSearchResultsAsContext, searchWeb } from '@/lib/web-search';
 import { addressed, hidingConnections } from '@/lib/server/connection-text';
+import { isUpstreamQuotaExhausted, upstreamHttpStatus } from '@/lib/server/llm-error-response';
 import {
   resolveClassroomWebSearchConfig,
   type WebSearchConfig,
@@ -37,12 +38,12 @@ const SEARCH_SCHEMA = Type.Object({
   query: Type.String({ description: 'The search query, in the language of the course.' }),
 });
 
-/** Every adapter puts the provider's HTTP status in its error text. */
-const isRateLimited = (error: unknown): error is Error =>
-  error instanceof Error && /\b429\b/.test(error.message);
+/** A search refused for its rate, or for a quota or balance that is used up. */
+const isSearchLimited = (error: unknown): error is Error =>
+  error instanceof Error && (upstreamHttpStatus(error) === 429 || isUpstreamQuotaExhausted(error));
 
 /** "Retry later" alone was read as "retry now", again and again. */
-const rateLimitedSearch = (error: Error): Error =>
+const limitedSearch = (error: Error): Error =>
   new Error(
     `${error.message}\nDo not call web_search again before the user's next message: another query would be refused as well. Go on with what you have, and tell the user what you could not look up.`,
     { cause: error },
@@ -73,7 +74,7 @@ export function buildWebSearchTool(
         [addressed('webSearch', capability.providerId, capability)],
         () => searchWeb({ ...capability, query: params.query, ...(signal ? { signal } : {}) }),
       ).catch((error: unknown) => {
-        throw isRateLimited(error) ? rateLimitedSearch(error) : error;
+        throw isSearchLimited(error) ? limitedSearch(error) : error;
       });
       if (signal?.aborted) throw new Error('aborted');
       // Every result URL is registered with the session's durable session-urls

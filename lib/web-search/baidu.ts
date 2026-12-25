@@ -5,10 +5,12 @@
  * one provider while allowing each sub-source to be toggled independently.
  */
 
+import { upstreamHttpStatus } from '@/lib/server/llm-error-response';
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import { createLogger } from '@/lib/logger';
 import type { WebSearchResult, WebSearchSource } from '@/lib/types/web-search';
 import type { BaiduSubSources } from './types';
+import { searchRefusal } from './errors';
 import { normalizeWebSearchQuery } from './utils';
 
 const log = createLogger('BaiduSearch');
@@ -55,6 +57,16 @@ function normalizeSubSources(subSources?: Partial<BaiduSubSources>): BaiduSubSou
   };
 }
 
+/** Its rate, daily quota and balance limits all come with HTTP 429. */
+async function baiduRefusal(source: string, res: Response): Promise<Error> {
+  const errorText = await res.text().catch(() => '');
+  return searchRefusal(
+    'Baidu',
+    res.status,
+    `Baidu ${source} API error (${res.status}): ${errorText || res.statusText}`,
+  );
+}
+
 async function fetchWebSearch(
   query: string,
   apiKey: string,
@@ -62,44 +74,35 @@ async function fetchWebSearch(
   baseUrl?: string,
   signal?: AbortSignal,
 ): Promise<WebSearchSource[]> {
-  try {
-    const res = await proxyFetch(buildQianfanUrl(BAIDU_WEB_SEARCH_PATH, baseUrl), {
-      method: 'POST',
-      headers: baiduHeaders(apiKey),
-      body: JSON.stringify({
-        messages: [{ content: query, role: 'user' }],
-        search_source: 'baidu_search_v2',
-        resource_type_filter: [{ type: 'web', top_k: maxResults }],
-      }),
-      ...(signal ? { signal } : {}),
-    });
+  const res = await proxyFetch(buildQianfanUrl(BAIDU_WEB_SEARCH_PATH, baseUrl), {
+    method: 'POST',
+    headers: baiduHeaders(apiKey),
+    body: JSON.stringify({
+      messages: [{ content: query, role: 'user' }],
+      search_source: 'baidu_search_v2',
+      resource_type_filter: [{ type: 'web', top_k: maxResults }],
+    }),
+    ...(signal ? { signal } : {}),
+  });
 
-    if (!res.ok) {
-      const errorText = await res.text().catch(() => '');
-      log.warn(`[Baidu Web] HTTP ${res.status}: ${errorText || res.statusText}`);
-      return [];
-    }
-
-    const data = (await res.json()) as BaiduWebResponse;
-    if (data.code && data.code !== 0) {
-      log.warn(`[Baidu Web] API error ${data.code}: ${data.message || 'Request failed'}`);
-      return [];
-    }
-
-    return (data.references || [])
-      .filter((ref) => ref.url)
-      .slice(0, maxResults)
-      .map((ref, index) => ({
-        title: ref.title || ref.site_name || ref.url || '',
-        url: ref.url || '',
-        content: ref.content || '',
-        score: Number((0.9 - index * 0.05).toFixed(2)),
-      }));
-  } catch (error) {
-    if (signal?.aborted) throw signal.reason ?? error;
-    log.warn('[Baidu Web] Failed:', error);
-    return [];
+  if (!res.ok) {
+    throw await baiduRefusal('Web', res);
   }
+
+  const data = (await res.json()) as BaiduWebResponse;
+  if (data.code && data.code !== 0) {
+    throw new Error(`Baidu Web API error (${data.code}): ${data.message || 'Request failed'}`);
+  }
+
+  return (data.references || [])
+    .filter((ref) => ref.url)
+    .slice(0, maxResults)
+    .map((ref, index) => ({
+      title: ref.title || ref.site_name || ref.url || '',
+      url: ref.url || '',
+      content: ref.content || '',
+      score: Number((0.9 - index * 0.05).toFixed(2)),
+    }));
 }
 
 async function fetchBaike(
@@ -107,37 +110,29 @@ async function fetchBaike(
   apiKey: string,
   signal?: AbortSignal,
 ): Promise<WebSearchSource[]> {
-  try {
-    const res = await proxyFetch(buildBaikeUrl(query), {
-      method: 'GET',
-      headers: baiduHeaders(apiKey),
-      ...(signal ? { signal } : {}),
-    });
+  const res = await proxyFetch(buildBaikeUrl(query), {
+    method: 'GET',
+    headers: baiduHeaders(apiKey),
+    ...(signal ? { signal } : {}),
+  });
 
-    if (!res.ok) {
-      const errorText = await res.text().catch(() => '');
-      log.warn(`[Baidu Baike] HTTP ${res.status}: ${errorText || res.statusText}`);
-      return [];
-    }
-
-    const data = (await res.json()) as BaiduBaikeResponse;
-    if ((data.errno !== undefined && data.errno !== 0) || !data.result) return [];
-
-    const result = data.result;
-    const title = result.lemma_title || query;
-    return [
-      {
-        title: `${title} - Baidu Baike`,
-        url: result.lemma_url || `https://baike.baidu.com/item/${encodeURIComponent(query)}`,
-        content: result.abstract_text || result.lemma_desc || '',
-        score: 0.95,
-      },
-    ];
-  } catch (error) {
-    if (signal?.aborted) throw signal.reason ?? error;
-    log.warn('[Baidu Baike] Failed:', error);
-    return [];
+  if (!res.ok) {
+    throw await baiduRefusal('Baike', res);
   }
+
+  const data = (await res.json()) as BaiduBaikeResponse;
+  if ((data.errno !== undefined && data.errno !== 0) || !data.result) return [];
+
+  const result = data.result;
+  const title = result.lemma_title || query;
+  return [
+    {
+      title: `${title} - Baidu Baike`,
+      url: result.lemma_url || `https://baike.baidu.com/item/${encodeURIComponent(query)}`,
+      content: result.abstract_text || result.lemma_desc || '',
+      score: 0.95,
+    },
+  ];
 }
 
 async function fetchScholar(
@@ -147,43 +142,35 @@ async function fetchScholar(
   baseUrl?: string,
   signal?: AbortSignal,
 ): Promise<WebSearchSource[]> {
-  try {
-    const res = await proxyFetch(buildScholarUrl(query, baseUrl), {
-      method: 'GET',
-      headers: baiduHeaders(apiKey),
-      ...(signal ? { signal } : {}),
-    });
+  const res = await proxyFetch(buildScholarUrl(query, baseUrl), {
+    method: 'GET',
+    headers: baiduHeaders(apiKey),
+    ...(signal ? { signal } : {}),
+  });
 
-    if (!res.ok) {
-      const errorText = await res.text().catch(() => '');
-      log.warn(`[Baidu Scholar] HTTP ${res.status}: ${errorText || res.statusText}`);
-      return [];
-    }
-
-    const data = (await res.json()) as BaiduScholarResponse;
-    if (data.code && data.code !== '0') return [];
-
-    return (data.data || [])
-      .filter((paper) => paper.url)
-      .slice(0, maxResults)
-      .map((paper, index) => ({
-        title: paper.title || paper.url || '',
-        url: paper.url || '',
-        content: [
-          paper.abstract,
-          paper.aiAbstract,
-          paper.publishYear ? `(${paper.publishYear})` : '',
-          paper.keyword,
-        ]
-          .filter(Boolean)
-          .join(' '),
-        score: Number((0.85 - index * 0.05).toFixed(2)),
-      }));
-  } catch (error) {
-    if (signal?.aborted) throw signal.reason ?? error;
-    log.warn('[Baidu Scholar] Failed:', error);
-    return [];
+  if (!res.ok) {
+    throw await baiduRefusal('Scholar', res);
   }
+
+  const data = (await res.json()) as BaiduScholarResponse;
+  if (data.code && data.code !== '0') return [];
+
+  return (data.data || [])
+    .filter((paper) => paper.url)
+    .slice(0, maxResults)
+    .map((paper, index) => ({
+      title: paper.title || paper.url || '',
+      url: paper.url || '',
+      content: [
+        paper.abstract,
+        paper.aiAbstract,
+        paper.publishYear ? `(${paper.publishYear})` : '',
+        paper.keyword,
+      ]
+        .filter(Boolean)
+        .join(' '),
+      score: Number((0.85 - index * 0.05).toFixed(2)),
+    }));
 }
 
 export async function searchWithBaidu(params: {
@@ -201,20 +188,29 @@ export async function searchWithBaidu(params: {
   const subSources = normalizeSubSources(params.subSources);
   const startedAt = Date.now();
 
-  const [webResults, baikeResults, scholarResults] = await Promise.all([
-    subSources.webSearch
-      ? fetchWebSearch(query, apiKey, maxResults, baseUrl, signal)
-      : Promise.resolve([]),
-    subSources.baike ? fetchBaike(query, apiKey, signal) : Promise.resolve([]),
-    subSources.scholar ? fetchScholar(query, apiKey, 3, baseUrl, signal) : Promise.resolve([]),
+  const [web, baike, scholar] = await Promise.allSettled([
+    subSources.webSearch ? fetchWebSearch(query, apiKey, maxResults, baseUrl, signal) : [],
+    subSources.baike ? fetchBaike(query, apiKey, signal) : [],
+    subSources.scholar ? fetchScholar(query, apiKey, 3, baseUrl, signal) : [],
   ]);
+  if (signal?.aborted) throw signal.reason;
+  const found = [baike, web, scholar];
+  const failures = found.flatMap((part) => (part.status === 'rejected' ? [part.reason] : []));
+  for (const failure of failures) log.warn('A Baidu sub-source failed:', failure);
 
   const seen = new Set<string>();
-  const sources = [...baikeResults, ...webResults, ...scholarResults].filter((source) => {
-    if (!source.url || seen.has(source.url)) return false;
-    seen.add(source.url);
-    return true;
-  });
+  const sources = found
+    .flatMap((part) => (part.status === 'fulfilled' ? part.value : []))
+    .filter((source) => {
+      if (!source.url || seen.has(source.url)) return false;
+      seen.add(source.url);
+      return true;
+    });
+  // What one sub-source found is an answer without the others. Nothing found is
+  // one only when none of them failed; a limit says more than another failure.
+  if (sources.length === 0 && failures.length > 0) {
+    throw failures.find((failure) => upstreamHttpStatus(failure) === 429) ?? failures[0];
+  }
 
   return {
     answer: '',

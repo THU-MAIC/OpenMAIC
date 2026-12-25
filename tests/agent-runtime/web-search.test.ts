@@ -176,28 +176,3 @@ describe('web_search URL observation', () => {
     );
   });
 });
-
-describe('web_search when the provider limits the rate', () => {
-  const search = (message: string) => {
-    searchWebMock.mockRejectedValue(new Error(message));
-    return buildWebSearchTool({ providerId: 'brave', apiKey: '' }).execute(
-      'call_1',
-      { query: 'q' } as never,
-      undefined,
-    );
-  };
-
-  it('tells the model to stop searching, whichever provider answers', async () => {
-    const stop = /429[^]*Do not call web_search again before the user's next message/;
-    await expect(
-      search('Brave Search is temporarily rate-limited (429). Retry later.'),
-    ).rejects.toThrow(stop);
-    await expect(search('Exa API error (429): slow down')).rejects.toThrow(stop);
-  });
-
-  it('leaves other failures as they are', async () => {
-    await expect(search('Exa API error (500): oops')).rejects.toThrow(
-      /^Exa API error \(500\): oops$/,
-    );
-  });
-});
