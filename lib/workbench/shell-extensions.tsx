@@ -146,6 +146,15 @@ export interface WorkbenchShellExtensions {
    * In-course editing stays contextual.
    */
   readonly newSessionView?: string;
+  /**
+   * Asked before My courses or the classic home moves a course to another folder,
+   * or out of its folder (`folder` is then absent). `false` leaves it where it is, and so does
+   * a rejection. Not asked for a folder created for the course.
+   */
+  readonly beforeMoveCourse?: (
+    course: { readonly id: string; readonly name: string },
+    folder?: { readonly id: string; readonly name: string },
+  ) => boolean | Promise<boolean>;
   readonly navItems?: readonly WorkbenchShellNavItem[];
   readonly accountMenuItems?: readonly WorkbenchShellMenuItem[];
   /** A line in the account block and the account menu header (a balance, a plan). */
@@ -185,6 +194,7 @@ export function mergeWorkbenchShellExtensions(
     classroomExitHref: inner.classroomExitHref ?? outer.classroomExitHref,
     homeView: inner.homeView ?? outer.homeView,
     newSessionView: inner.newSessionView ?? outer.newSessionView,
+    beforeMoveCourse: inner.beforeMoveCourse ?? outer.beforeMoveCourse,
     navItems: [...(outer.navItems ?? []), ...(inner.navItems ?? [])],
     accountMenuItems: [...(outer.accountMenuItems ?? []), ...(inner.accountMenuItems ?? [])],
     accountSummary: inner.accountSummary ?? outer.accountSummary,

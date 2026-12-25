@@ -98,6 +98,7 @@ import {
   type DeleteFolderMode,
 } from '@/lib/utils/stage-storage';
 import { apiRenameStage } from '@/lib/live/server-api';
+import { useCourseMove } from '@/lib/workbench/use-course-move';
 import type { FolderRecord } from '@/lib/types/folder';
 import { displayNameWidth, FOLDER_NAME_MAX_WIDTH } from '@/lib/utils/folder-name-validation';
 import { FolderCard } from '@/components/discovery/folder-card';
@@ -485,6 +486,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       await loadClassrooms();
     }
   };
+
+  const moveCourse = useCourseMove(folders, handleMoveCourse);
 
   // From the move-menu's "new folder" entry: remember the course, then open the
   // folder dialog. The actual create+move happens in handleCreateFolder once the
@@ -1404,7 +1407,10 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                               onOpen={() => setCurrentFolderId(folder.id)}
                               onRename={handleRenameFolder(folder)}
                               onDelete={(mode) => confirmDeleteFolder(folder, mode)}
-                              onDropCourse={(stageId) => handleMoveCourse(stageId, folder.id)}
+                              onDropCourse={(stageId) => {
+                                const course = classrooms.find(({ id }) => id === stageId);
+                                if (course) void moveCourse(course, folder.id);
+                              }}
                             />
                           </motion.div>
                         ))}
@@ -1471,7 +1477,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                                   variant={mobile ? 'items' : 'icon'}
                                   folders={folders}
                                   currentFolderId={classroom.folderId}
-                                  onMove={(folderId) => handleMoveCourse(classroom.id, folderId)}
+                                  onMove={(folderId) => void moveCourse(classroom, folderId)}
                                   onCreateAndMove={handleCreateAndMove(classroom.id)}
                                 />
                                 {/* Search view: show the owning folder as a badge. */}
