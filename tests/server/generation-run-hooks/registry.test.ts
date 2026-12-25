@@ -50,7 +50,6 @@ const startContext = {
   input: {},
   request: new Request('http://localhost/api/generation-runs'),
   origin: 'generation-runs',
-  tx: {},
 } as unknown as GenerationStartContext;
 
 const runContext: GenerationExecutionContext = {
@@ -143,11 +142,36 @@ describe('authorizeGenerationStart', () => {
     ['no message', { allow: false, status: 403, code: 'NOPE', message: '' }],
     ['non-string attributes', { allow: true, attributes: { n: 1 } }],
     ['oversized attributes', { allow: true, attributes: { big: 'x'.repeat(9000) } }],
-  ])('treats %s as a fault, not a refusal', async (_label, decision) => {
-    configureGenerationRunHooks({ name: 'h', authorizeStart: async () => decision as never });
+    ['a throw', new Error('postgres://host:secret@db')],
+  ])('takes %s for a fault and tells the client nothing of it', async (_label, decision) => {
+    configureGenerationRunHooks({
+      name: 'h',
+      authorizeStart: async () => {
+        if (decision instanceof Error) throw decision;
+        return decision as never;
+      },
+    });
     const error = await authorizeGenerationStart(startContext).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(Error);
-    expect(error).not.toBeInstanceOf(GenerationStartRefusedError);
+    expect(error).toBeInstanceOf(GenerationStartRefusedError);
+    expect(error).toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
+    expect((error as Error).message).toContain('Nothing was started');
+  });
+
+  it('waits five seconds and no longer', async () => {
+    vi.useFakeTimers();
+    try {
+      configureGenerationRunHooks({ name: 'h', authorizeStart: () => new Promise(() => {}) });
+      let settled = false;
+      const answer = authorizeGenerationStart(startContext)
+        .catch((caught: unknown) => caught)
+        .finally(() => (settled = true));
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await answer).toMatchObject({ status: 500, code: 'INTERNAL_ERROR' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

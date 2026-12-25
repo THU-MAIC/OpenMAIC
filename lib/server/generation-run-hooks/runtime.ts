@@ -4,6 +4,7 @@
  * from corrupting a run.
  */
 import { createLogger } from '@/lib/logger';
+import { withinAdmissionTimeout } from '@/lib/server/host-hook-admission';
 import { isPlainObject, validHostAttributes } from '@/lib/server/host-hook-attributes';
 import { isUpstreamQuotaExhausted } from '@/lib/server/llm-error-response';
 
@@ -19,13 +20,13 @@ import type {
 
 const log = createLogger('GenerationRunHooks');
 
-/** A start the host's `authorizeStart` refused; the route answers with it. */
+/** The host's `authorizeStart` did not let a start through; the route answers with this. */
 export class GenerationStartRefusedError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
-    readonly headers: Headers,
+    readonly headers: Headers = new Headers(),
   ) {
     super(message);
     this.name = 'GenerationStartRefusedError';
@@ -35,8 +36,8 @@ export class GenerationStartRefusedError extends Error {
 /**
  * Ask the host whether a start may create its run. Answers the attributes to
  * store with the run (`undefined` without the hook); throws
- * {@link GenerationStartRefusedError} for a refusal, and a plain error for an
- * answer that is neither (a fault: the start fails with a `500`).
+ * {@link GenerationStartRefusedError} for a refusal, and with a `500` for a
+ * host that failed to answer.
  */
 export async function authorizeGenerationStart(
   context: GenerationStartContext,
@@ -44,10 +45,21 @@ export async function authorizeGenerationStart(
   const { authorizeStart, name } = getGenerationRunHooks();
   if (!authorizeStart) return undefined;
   const hook = `authorizeStart (${name})`;
-  const decision = decisionOf(await authorizeStart(context), hook);
-  if (decision.allow) return validHostAttributes(decision.attributes, hook);
-  const { status, code, message, headers } = refusalOf(decision, hook);
-  throw new GenerationStartRefusedError(status, code, message, headers);
+  try {
+    const answer = await withinAdmissionTimeout(async () => authorizeStart(context), hook);
+    const decision = decisionOf(answer, hook);
+    if (decision.allow) return validHostAttributes(decision.attributes, hook);
+    const { status, code, message, headers } = refusalOf(decision, hook);
+    throw new GenerationStartRefusedError(status, code, message, headers);
+  } catch (error) {
+    if (error instanceof GenerationStartRefusedError) throw error;
+    log.error(`${hook} failed; no run was created:`, error);
+    throw new GenerationStartRefusedError(
+      500,
+      'INTERNAL_ERROR',
+      'The server could not check whether this course may be started. Nothing was started. Try again.',
+    );
+  }
 }
 
 /** The answer of `hook`; throws when it is neither an allowance nor a refusal. */

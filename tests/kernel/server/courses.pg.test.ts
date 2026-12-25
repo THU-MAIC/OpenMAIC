@@ -17,7 +17,7 @@ import {
   getOwnerScopedDocumentStore,
   withOwnerDocuments,
 } from '@/lib/server/agent-runtime/owner-scoped-documents';
-import { createGenerationRun } from '@/lib/server/generation/run/store';
+import { createGenerationRun, generateRunId } from '@/lib/server/generation/run/store';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { configurePersistenceHooks } from '@/lib/server/persistence-hooks';
 import { resetPersistenceHooksForTests } from '@/lib/server/persistence-hooks/registry';
@@ -502,8 +502,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
       const client = kernel.as(ownerId);
       let allow = false;
       host({
-        authorizeCreate: async () =>
-          allow ? { allow: true } : { allow: false, message: 'No more courses' },
+        courses: {
+          authorizeCreate: async () =>
+            allow ? { allow: true } : { allow: false, message: 'No more courses' },
+        },
       });
       const command = { idempotencyKey: 'retry', body: { name: 'Later' } };
       expect(await refusal(client.createCourse(command))).toEqual({
@@ -565,7 +567,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
     const client = kernel.as(ownerId);
     const id = await create(client);
     const limits = { maxActiveRunsPerOwner: 5, maxWaitingRunsPerOwner: 5 };
-    const run = await createGenerationRun(ownerId, { requirement: 'Teach' } as never, limits);
+    const run = await createGenerationRun(ownerId, { requirement: 'Teach' } as never, {
+      id: generateRunId(),
+      ...limits,
+    });
     await kernel.pool.query(
       `UPDATE generation_runs SET stage_id = $2, state = 'generating' WHERE id = $1`,
       [run.id, id],

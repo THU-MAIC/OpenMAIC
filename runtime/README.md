@@ -10,8 +10,8 @@ runtime/
 ├── main.ts          The process entry
 ├── run.mjs          `pnpm runtime`: starts the build of it
 ├── bundle.mjs       Which build that is; builds again when the sources changed
-├── start.ts         startRuntime({ identity, admission, models, events }): workers + HTTP + connection file
-├── extensions.ts    The extension point types and their open-source defaults
+├── start.ts         startRuntime({ identity }): workers + HTTP + connection file
+├── extensions.ts    The type of a host's identity
 ├── server/          Transport and authentication
 │   ├── http.ts      Node HTTP listener: authenticate, route, call the handler
 │   ├── request.ts   Reads and checks the body, the query, the Idempotency-Key and the cursor
@@ -167,15 +167,24 @@ one that stops removes only its own; and every running one checks the file every
 names neither answers nor touched it for 30 seconds (it was killed). A file that
 cannot be written is logged and tried again; it does not stop the runtime.
 
-**Extension points.** `startRuntime({ identity, admission, models, events })`
-takes a host's implementations; each defaults to the open-source one in
-`extensions.ts`. `identity` decides every request that does not carry the
-local token. `admission`, `models` and `events` are typed placeholders that no
-handler consults yet.
+**Extension points.** `startRuntime({ identity })` takes a host's identity,
+which decides every request that does not carry the local token; the default is
+the service key. Everything else a host adds is a hook it registers at startup:
+
+- the [generation run hooks](../packages/docs/content/docs/hosting.mdx#generation-run-hooks)
+  admit a start (`authorizeStart`), surround every execution (`wrapExecution`)
+  and hear how a run went (`onRunEvent`). The session (`authorizeSessionTurn`),
+  upload (`authorizeUpload`) and material (`authorizeMaterial`) hooks are
+  registered with them;
+- the [persistence hooks](../packages/docs/content/docs/hosting.mdx#host-extension-hooks)
+  admit the creation of a course and hear of it (`courses`), add to the library
+  (`library`), admit asset uploads (`beforeAssetAllocate`) and replace the asset
+  byte store (`configureAssetByteStore`).
 
 The generation run hooks (`lib/server/generation-run-hooks`) keep working:
 `authorizeStart` is asked for a start through the kernel too, with the origin
-`generation-runs`. Its `request` carries the caller's headers without
+`generation-runs`, before the transaction that creates the run, which gets the
+`runId` the hook was told. Its `request` carries the caller's headers without
 `authorization` and `x-openmaic-principal`: the transport removes the
 runtime's own credentials before any handler sees the headers.
 `authorizeSessionTurn` is asked before each message to the agent,

@@ -232,6 +232,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       expect(
         await refusal(client.startGeneration({ idempotencyKey: 'other', body })),
       ).toMatchObject({ status: 429, code: 'ACTIVE_RUN_LIMIT' });
+      expect(authorizeStart).toHaveBeenCalledTimes(1);
       authorizeStart.mockImplementation(async () => {
         throw new Error('must not be asked again');
       });
@@ -246,6 +247,49 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
         ...first,
         duplicate: true,
       });
+      expect(await runCount(id)).toBe(1);
+    });
+
+    it('asks the host about both of two starts at once with one key, and creates one run', async () => {
+      const id = owner();
+      const client = kernel.as(id);
+      const announced: string[] = [];
+      let bothAsked!: () => void;
+      const asked = new Promise<void>((resolve) => (bothAsked = resolve));
+      configureGenerationRunHooks({
+        name: 'host',
+        authorizeStart: async ({ runId }) => {
+          if (announced.push(runId) === 2) bothAsked();
+          await asked;
+          return { allow: true };
+        },
+      });
+      const start = () => client.startGeneration({ idempotencyKey: 'k', body });
+      const receipts = await Promise.all([start(), start()]);
+      expect(new Set(announced).size).toBe(2);
+      expect(receipts.map(({ duplicate }) => duplicate).sort()).toEqual([false, true]);
+      expect(receipts[0]!.resource).toEqual(receipts[1]!.resource);
+      expect(announced).toContain(receipts[0]!.resource.id);
+      expect(await runCount(id)).toBe(1);
+    });
+
+    it('does not refuse a start whose key was accepted while the host was asked', async () => {
+      const id = owner();
+      const client = kernel.as(id);
+      const start = () => client.startGeneration({ idempotencyKey: 'k', body });
+      let accepted: Awaited<ReturnType<typeof start>> | undefined;
+      let calls = 0;
+      configureGenerationRunHooks({
+        name: 'host',
+        authorizeStart: async () => {
+          calls += 1;
+          if (calls === 2) return { allow: true };
+          accepted = await start();
+          return { allow: false, status: 402, code: 'QUOTA_USED_UP', message: 'Used up' };
+        },
+      });
+      expect(await start()).toEqual({ ...accepted, duplicate: true });
+      expect(calls).toBe(2);
       expect(await runCount(id)).toBe(1);
     });
 

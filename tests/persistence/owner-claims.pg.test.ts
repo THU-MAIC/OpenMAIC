@@ -190,10 +190,14 @@ describe.skipIf(!contractUrl)('claiming anonymous work on PostgreSQL', () => {
         validateStage: validateAppStage,
         createHooks: {
           name: 'test-gate',
-          onCreate: async () => {
-            if (!first) return;
-            first = false;
-            await parked.wait();
+          courses: {
+            authorizeCreate: async () => {
+              if (first) {
+                first = false;
+                await parked.wait();
+              }
+              return { allow: true };
+            },
           },
         },
       });
@@ -305,7 +309,15 @@ describe.skipIf(!contractUrl)('claiming anonymous work on PostgreSQL', () => {
         principal: anonymousPrincipal(),
         validateScene: validateAppScene,
         validateStage: validateAppStage,
-        createHooks: { name: 'test-gate', onCreate: () => saving.wait() },
+        createHooks: {
+          name: 'test-gate',
+          courses: {
+            authorizeCreate: async () => {
+              await saving.wait();
+              return { allow: true };
+            },
+          },
+        },
       }).saveDocument(courseNaming('race-course') as never);
       await saving.reached;
       const claim = claimOwner(ANON, ACCOUNT, { provider: harness.provider });

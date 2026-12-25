@@ -510,16 +510,17 @@ async function applyPatch(
   return updated.rows[0]!;
 }
 
-export interface CreateRunOptions {
+export interface RunLimits {
   maxActiveRunsPerOwner: number;
   /** Runs one owner may have waiting for outline confirmation at once. */
   maxWaitingRunsPerOwner: number;
-  /**
-   * The host's admission of the run, asked after the limits passed and
-   * before the row is written, on the create transaction: answers the
-   * attributes to store with the run, or throws to refuse it.
-   */
-  authorize?: (tx: Queryable, runId: string) => Promise<GenerationRunAttributes | undefined>;
+}
+
+export interface CreateRunOptions extends RunLimits {
+  /** The id of the new run ({@link generateRunId}): the host was told it before the create. */
+  id: string;
+  /** What the host attached to the run when it admitted it. */
+  attributes?: GenerationRunAttributes;
 }
 
 /** The owner already has as many runs waiting for outline confirmation as allowed. */
@@ -556,13 +557,37 @@ async function enforceActiveRunLimitIn(
   limit: number,
 ): Promise<string> {
   const owner = await lockOwnerRunsIn(tx, ownerId);
-  const active = await tx.query<{ n: string | number }>(
+  await refuseOverActiveLimitIn(tx, owner, limit);
+  return owner;
+}
+
+async function refuseOverActiveLimitIn(db: Queryable, owner: string, limit: number) {
+  const active = await db.query<{ n: string | number }>(
     `SELECT count(*) AS n FROM generation_runs
       WHERE ${OWNED_BY('$1')} AND state = ANY($2::text[])`,
     [owner, [...LIMITED_RUN_STATES]],
   );
   if (Number(active.rows[0]?.n ?? 0) >= limit) throw new ActiveRunLimitError(limit);
-  return owner;
+}
+
+async function refuseOverWaitingLimitIn(db: Queryable, owner: string, limit: number) {
+  const waiting = await db.query<{ n: string | number }>(
+    `SELECT count(*) AS n FROM generation_runs
+      WHERE ${OWNED_BY('$1')} AND state = 'awaiting_outline_confirmation'`,
+    [owner],
+  );
+  if (Number(waiting.rows[0]?.n ?? 0) >= limit) throw new WaitingRunLimitError(limit);
+}
+
+/**
+ * Refuse a start that is over the owner's limits already, before the host is
+ * asked about it. Takes no lock: the create decides.
+ */
+export async function refuseOverRunLimits(ownerId: string, limits: RunLimits): Promise<void> {
+  const db = (await provider()).pool as unknown as Queryable;
+  const owner = await canonicalOwnerIn(db, ownerId);
+  await refuseOverActiveLimitIn(db, owner, limits.maxActiveRunsPerOwner);
+  await refuseOverWaitingLimitIn(db, owner, limits.maxWaitingRunsPerOwner);
 }
 
 /** {@link currentOwnerOf}, on an open transaction. */
@@ -605,8 +630,8 @@ export async function createGenerationRun(
 /**
  * {@link createGenerationRun}, once per `commandId`: the key is recorded in
  * the transaction that creates the run, and looked up under the owner's lock
- * before the limits and the host are asked, so a repeat answers the first
- * start whatever they would say now, and two starts at once create one run.
+ * before the limits, so a repeat answers the first start whatever they would
+ * say now, and two starts at once create one run.
  */
 export async function createGenerationRunOnce(
   ownerId: string,
@@ -655,16 +680,8 @@ async function createRun(
       if (started) return { started };
     }
     const owner = await enforceActiveRunLimitIn(tx, ownerId, options.maxActiveRunsPerOwner);
-    const waiting = await tx.query<{ n: string | number }>(
-      `SELECT count(*) AS n FROM generation_runs
-        WHERE ${OWNED_BY('$1')} AND state = 'awaiting_outline_confirmation'`,
-      [owner],
-    );
-    if (Number(waiting.rows[0]?.n ?? 0) >= options.maxWaitingRunsPerOwner) {
-      throw new WaitingRunLimitError(options.maxWaitingRunsPerOwner);
-    }
-    const id = generateRunId();
-    const attributes = options.authorize ? await options.authorize(tx, id) : undefined;
+    await refuseOverWaitingLimitIn(tx, owner, options.maxWaitingRunsPerOwner);
+    const { id, attributes } = options;
     await tx.query(
       `INSERT INTO generation_runs (id, owner_id, input, state, host_attributes)
        VALUES ($1, $2, $3::jsonb, 'preparing', $4::jsonb)`,
