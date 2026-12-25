@@ -1,3 +1,13 @@
+import { GuidedActionError, type GuidedAction } from '@/lib/server/guided-study/teaching';
+import { GuidedHistoryConflict, GuidedStudyConflict } from '@/lib/server/guided-study/store';
+import {
+  actOnGuided,
+  guidedFrames,
+  guidedOverview,
+  guidedSnapshot,
+  readGuided,
+  tryOpenGuided,
+} from '@/lib/server/guided-study/service';
 import { InvalidEngineTransitionError } from '@/lib/pbl/v3/domain/orchestration/transition';
 import { SandboxError } from '@/lib/sandbox/errors';
 import { publicProjects } from '@/lib/server/pbl-v3/catalog';
@@ -28,6 +38,18 @@ import { ownerCommand } from './owner-command';
 import { takeStreamSlot } from './stream-slot';
 
 export function pblRefusal(error: unknown): ErrorResult | undefined {
+  if (error instanceof GuidedHistoryConflict)
+    return refuse(
+      409,
+      'PBL_HISTORY_CONFLICT',
+      'The original course progress needs reconciliation.',
+    );
+  if (error instanceof GuidedStudyConflict || error instanceof GuidedActionError)
+    return refuse(
+      409,
+      'INVALID_ENGINE_TRANSITION',
+      'Check the latest study progress before continuing.',
+    );
   if (error instanceof SandboxError) {
     const refusal = refuse(error.status, error.code, error.message);
     if (error.reason) refusal.error.reason = error.reason;
@@ -93,7 +115,60 @@ function action(type: string) {
   };
 }
 
+type GuidedOperation =
+  | 'launchPblStudy'
+  | 'messagePblStudy'
+  | 'submitPblStudy'
+  | 'confirmPblTask'
+  | 'continuePblMilestone'
+  | 'enterPblScenario'
+  | 'finishPblAct'
+  | 'restartPblProject'
+  | 'resumePblStep';
+
+function guidedCommand<Id extends GuidedOperation>(
+  map: (body: RuntimeRequestContext<Id>['body']) => GuidedAction | { action: 'resume' },
+) {
+  return ({
+    caller,
+    params,
+    idempotencyKey,
+    body,
+  }: Pick<RuntimeRequestContext<'launchPblStudy'>, 'caller' | 'params' | 'idempotencyKey'> & {
+    body: RuntimeRequestContext<Id>['body'] & { revision: number };
+  }) =>
+    ownerCommand(
+      'pbl_study',
+      idempotencyKey,
+      () => actOnGuided(caller.principal, params.id!, idempotencyKey, body.revision, map(body)),
+      pblRefusal,
+    );
+}
+
 export const pblStudyHandlers = {
+  launchPblStudy: guidedCommand<'launchPblStudy'>(({ priorQuizResults, uiLocale }) => ({
+    action: 'launch',
+    priorQuizResults,
+    uiLocale,
+  })),
+  messagePblStudy: guidedCommand<'messagePblStudy'>(({ microtaskId, text, uiLocale }) => ({
+    action: 'message',
+    microtaskId,
+    text,
+    uiLocale,
+  })),
+  submitPblStudy: guidedCommand<'submitPblStudy'>(({ revision: _, ...input }) => ({
+    action: 'submit',
+    ...input,
+  })),
+  confirmPblTask: guidedCommand<'confirmPblTask'>(() => ({ action: 'complete_pending_task' })),
+  continuePblMilestone: guidedCommand<'continuePblMilestone'>(() => ({
+    action: 'continue_handover',
+  })),
+  enterPblScenario: guidedCommand<'enterPblScenario'>(() => ({ action: 'enter_scenario' })),
+  finishPblAct: guidedCommand<'finishPblAct'>(() => ({ action: 'complete_act' })),
+  restartPblProject: guidedCommand<'restartPblProject'>(() => ({ action: 'reset' })),
+  resumePblStep: guidedCommand<'resumePblStep'>(() => ({ action: 'resume' })),
   listPblSamples: pblRead<'listPblSamples'>(async () => json(200, { samples: publicProjects() })),
   createPblSample: async ({ caller, body, idempotencyKey: key }) =>
     ownerCommand(
@@ -103,18 +178,24 @@ export const pblStudyHandlers = {
       pblRefusal,
     ),
   getPblProject: pblRead<'getPblProject'>(async ({ caller, query: { courseId, sceneId } }) => {
-    const project = await projectOverview(caller.principal, courseId, sceneId);
+    const project =
+      (await guidedOverview(caller.principal, courseId, sceneId)) ??
+      (await projectOverview(caller.principal, courseId, sceneId));
     return json(200, { ...project, hero: { ...project.hero, gains: project.hero.gains?.slice() } });
   }),
   openPblStudy: async ({ caller, body, idempotencyKey: key }) =>
     ownerCommand(
       'pbl_study',
       key,
-      () => openStudyOnce(caller.principal, body.courseId, body.sceneId, key),
+      async () =>
+        (await tryOpenGuided(caller.principal, body.courseId, body.sceneId, key)) ??
+        openStudyOnce(caller.principal, body.courseId, body.sceneId, key),
       pblRefusal,
     ),
   getPblStudy: pblRead<'getPblStudy'>(async ({ caller, params }) => {
     const id = params.id!;
+    const guided = await readGuided(caller.principal, id);
+    if (guided) return json(200, guidedSnapshot(guided));
     await authorizeStudy(caller.principal, id);
     const view = await learningView(caller.principal, id, { passive: true, checkHealth: true });
     return json(200, studySnapshot(view));
@@ -122,10 +203,16 @@ export const pblStudyHandlers = {
   streamPblStudyEvents: pblRead<'streamPblStudyEvents'>(async (context) => {
     const { caller, params, signal } = context;
     const id = params.id!;
-    await authorizeStudy(caller.principal, id);
+    const guided = await readGuided(caller.principal, id);
+    if (!guided) await authorizeStudy(caller.principal, id);
     const refusal = takeStreamSlot(context);
     if (refusal) return refusal;
-    return { kind: 'stream', frames: learningFrames(caller.principal, id, signal) };
+    return {
+      kind: 'stream',
+      frames: guided
+        ? guidedFrames(caller.principal, guided, signal)
+        : learningFrames(caller.principal, id, signal),
+    };
   }),
   getPblHistory: pblRead<'getPblHistory'>(async ({ caller, params, query }) => {
     const id = params.id!;

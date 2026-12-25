@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.14.0';
+export const CONTRACT_VERSION = '0.15.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -205,7 +205,7 @@ export type ClassroomChatStreamFrame = ClassroomChatEvent | CaughtUpFrame | Resy
 /** Every non-2xx answer. */
 export type ErrorBody = {
   error: {
-    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR. A host may answer codes of its own. */
+    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_HISTORY_CONFLICT, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR. A host may answer codes of its own. */
     code: string;
     /** Machine-readable detail, for example the cause of a file conflict. */
     reason?: string;
@@ -1168,6 +1168,12 @@ export type PblStudy = {
       kind: string;
     };
     role: string | null;
+    guided?: {
+      project: Record<string, unknown>;
+      currentTaskId?: string;
+      phase?: string;
+      retryable: boolean;
+    };
     files?: string[];
     environmentId?: string | null;
     environment?: {
@@ -1287,6 +1293,12 @@ export type PblStudyFrame =
           kind: string;
         };
         role: string | null;
+        guided?: {
+          project: Record<string, unknown>;
+          currentTaskId?: string;
+          phase?: string;
+          retryable: boolean;
+        };
         files?: string[];
         environmentId?: string | null;
         environment?: {
@@ -1372,6 +1384,11 @@ export type PblStudyFrame =
     }
   | {
       type: 'observed';
+      draft?: {
+        revision: number;
+        text: string;
+        speaker?: 'narration' | 'character';
+      };
     };
 
 export type PblStudyReceipt = {
@@ -1480,6 +1497,69 @@ export const OPERATIONS = {
   resetPblStudy: {
     method: 'POST',
     path: '/v1/pbl-studies/{id}/reset',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  launchPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/launch',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  messagePblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/message',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  submitPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/submit',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  confirmPblTask: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/confirm-task',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  continuePblMilestone: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/continue-milestone',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  enterPblScenario: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/enter-scenario',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  finishPblAct: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/finish-act',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  restartPblProject: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/restart',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  resumePblStep: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/resume-step',
     query: [],
     command: true,
     answer: 'json',
@@ -1985,6 +2065,113 @@ export type ResetPblStudyInput = {
   idempotencyKey: string;
 };
 
+export type LaunchPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    priorQuizResults?: Array<{
+      sceneId: string;
+      sceneTitle: string;
+      totalQuestions: number;
+      correctCount: number;
+      incorrectCount: number;
+      unscoredCount: number;
+      accuracy: null | number;
+    }>;
+  };
+};
+
+export type MessagePblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    microtaskId: string;
+    text: string;
+  };
+};
+
+export type SubmitPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    microtaskId: string;
+    kind: 'text' | 'file';
+    content: string;
+    filename?: string;
+    mimeType?: string;
+    fileUrl?: string;
+  };
+};
+
+export type ConfirmPblTaskInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type ContinuePblMilestoneInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type EnterPblScenarioInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type FinishPblActInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type RestartPblProjectInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type ResumePblStepInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
 export type PreparePblStudyInput = {
   id: string;
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
@@ -2488,6 +2675,33 @@ export interface RuntimeClient {
   requestPblReport(input: RequestPblReportInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** POST /v1/pbl-studies/{id}/reset: Retire this study when the host permits starting over. */
   resetPblStudy(input: ResetPblStudyInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/pbl-studies/{id}/launch: Enter or resume the project workspace. */
+  launchPblStudy(input: LaunchPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/message: Speak to the current instructor or character. */
+  messagePblStudy(input: MessagePblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/submit: Submit work for the current task. */
+  submitPblStudy(input: SubmitPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/confirm-task: Confirm a task marked ready by the instructor. */
+  confirmPblTask(input: ConfirmPblTaskInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/continue-milestone: Accept a pending handover. */
+  continuePblMilestone(
+    input: ContinuePblMilestoneInput,
+    options?: RequestOptions,
+  ): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/enter-scenario: Enter the first role-play act. */
+  enterPblScenario(
+    input: EnterPblScenarioInput,
+    options?: RequestOptions,
+  ): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/finish-act: Finish the current role-play act. */
+  finishPblAct(input: FinishPblActInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/restart: Reset progress at the observed revision. */
+  restartPblProject(
+    input: RestartPblProjectInput,
+    options?: RequestOptions,
+  ): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/resume-step: Retry the failed teaching step without resubmitting. */
+  resumePblStep(input: ResumePblStepInput, options?: RequestOptions): Promise<PblStudyReceipt>;
   /** POST /v1/pbl-studies/{id}/prepare: Prepare the project environment. */
   preparePblStudy(input: PreparePblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
   /** POST /v1/pbl-studies/{id}/begin: Begin or resume the stage opening. */

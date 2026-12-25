@@ -45,6 +45,7 @@ export const ERROR_CODES = {
 
   // Project studies. The workbench uses the code and optional reason.
   PBL_BACKGROUND_ACCESS_REQUIRED: 'generic',
+  PBL_HISTORY_CONFLICT: 'generic',
   PBL_BUSY: 'generic',
   PBL_NOT_FOUND: 'generic',
   PBL_PACKAGE_INVALID: 'generic',

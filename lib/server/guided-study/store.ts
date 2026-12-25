@@ -21,6 +21,7 @@ import { selectStudyHistory } from '@/lib/pbl/v2/runtime/study-history';
 import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { GUIDED_KIND, GUIDED_PREFIX, lockProjectHistory } from '@/lib/persistence/guided-study-log';
 import type { OwnerTransaction } from '@/lib/persistence/owner-transaction';
+import { isStorableText } from '@/lib/persistence/owner-bound-document-store';
 import { omitUndefinedObjectMembers } from '@/lib/persistence/plain-json';
 import type { PBLContent } from '@/lib/types/stage';
 
@@ -36,6 +37,16 @@ export interface GuidedStudy {
 export class GuidedStudyConflict extends Error {}
 /** Only before the first handoff can an unresolved history stay on the browser path. */
 export class GuidedHistoryConflict extends GuidedStudyConflict {}
+
+// Check before accepting an input or committing a model result. NUL and
+// lone surrogates cannot round-trip through a PostgreSQL JSONB record.
+export function canStoreStudyText(value: unknown): boolean {
+  if (typeof value === 'string') return isStorableText(value);
+  if (!value || typeof value !== 'object') return true;
+  return Object.entries(value).every(
+    ([key, child]) => isStorableText(key) && canStoreStudyText(child),
+  );
+}
 
 function progress(project: PBLProjectV2) {
   return omitUndefinedObjectMembers({
@@ -93,6 +104,44 @@ async function append(db: Queryable, study: GuidedStudy, origin?: Origin, change
     { expectedLastSeq: study.seq ? study.seq - 1 : null },
   );
   return { ...study, seq: record.seq + 1 };
+}
+
+/** Read a project card without claiming a legacy log or starting a study.
+ * A bound design takes precedence over any later edits to the lesson. */
+export async function previewGuidedStudy(
+  db: Queryable,
+  ownerId: string,
+  authorId: string,
+  courseId: string,
+  sceneId: string,
+) {
+  const { rows } = await db.query<{ content: PBLContent; id: string | null }>(
+    `SELECT d.data->'content' AS content, binding.id FROM document_scenes d
+     LEFT JOIN LATERAL (
+       SELECT s.id FROM runtime_sessions s JOIN runtime_records r ON r.session_id=s.id AND r.seq=0
+        WHERE s.learner_key=$3 AND s.stage_id=d.stage_id AND s.kind=$4 AND r.scene_id=d.id
+     ) binding ON true WHERE d.stage_id=$1 AND d.id=$2`,
+    [courseId, sceneId, ownerId, GUIDED_KIND],
+  );
+  const scene = rows[0];
+  if (!scene || isPBLV3Reference(scene.content.projectV3)) return;
+  if (scene.id) {
+    if (rows.length !== 1 || !scene.id.startsWith(GUIDED_PREFIX)) throw new GuidedStudyConflict();
+    const study = await getGuidedStudy(db, ownerId, scene.id.slice(GUIDED_PREFIX.length));
+    if (!study) throw new GuidedStudyConflict();
+    return { id: study.id, project: study.project };
+  }
+  const project = projectOf(scene.content);
+  if (!project) return;
+  const history = await readHistory(db, courseId, ownerId, GuidedStudyConflict);
+  const selected = selectStudyHistory({
+    ...history,
+    sceneId,
+    project,
+    documentLearnerKey: authorId,
+  });
+  if (selected.source === 'conflict') throw new GuidedStudyConflict(selected.reason);
+  return { id: null, project: applyLearnerState(project, selected.learnerState) };
 }
 
 async function readHistory(

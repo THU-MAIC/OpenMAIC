@@ -11,7 +11,13 @@
  * paste-text handling lives in the workspace submission panel.
  */
 
-import type { PBLProjectV2, PBLSubmission, PBLSubmissionKind } from '../../types';
+import type {
+  PBLChatMessage,
+  PBLEvaluation,
+  PBLProjectV2,
+  PBLSubmission,
+  PBLSubmissionKind,
+} from '../../types';
 import { trimmedPBLText } from '../../readers';
 import { appendRuntimeEvent, mintRuntimeEventId } from '../kernel/runtime-events';
 
@@ -159,4 +165,35 @@ export function summarizeSubmissionsForMicrotask(
   });
   if (truncated) parts.push('\n[...older submissions truncated]');
   return parts.join('');
+}
+
+export function buildRevisionGuidanceMessage(args: {
+  evaluation: PBLEvaluation;
+  instructorId?: string;
+  microtaskId: string;
+  copy: {
+    revisionFirst: string;
+    revisionSecond: string;
+    revisionFurther: string;
+    revisionNextSteps: string;
+  };
+  revisionAttempt?: number;
+}): PBLChatMessage | null {
+  if (!args.instructorId) return null;
+  const { copy, revisionAttempt = 1 } = args;
+  const opening =
+    revisionAttempt <= 1
+      ? copy.revisionFirst
+      : revisionAttempt === 2
+        ? copy.revisionSecond
+        : copy.revisionFurther;
+  const content = [opening, copy.revisionNextSteps].join('\n\n');
+  return {
+    id: 'msg_' + Date.now().toString(16) + Math.random().toString(16).slice(2, 6),
+    agentId: args.instructorId,
+    roleType: 'instructor',
+    content,
+    ts: new Date().toISOString(),
+    microtaskId: args.microtaskId,
+  };
 }
