@@ -11579,9 +11579,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect((await learningView(principal, reopened.id, { passive: true })).roleVoices).toEqual(
         java ? undefined : { mentor: mentorVoice, coder: coderVoice },
       );
-      await expect(
-        openStudy({ ...principal, ownerId: 'foreign-owner' }, stageId, 'scene'),
-      ).rejects.toMatchObject({ status: 404 });
+      // Someone else with the link starts a study of their own.
+      const other = await openStudy({ ...principal, ownerId: 'foreign-owner' }, stageId, 'scene');
+      expect(other.id).not.toBe(created.id);
       await documents.deleteScene(stageId, 'scene');
       expect((await openStudy(principal, stageId, 'scene')).id).toBe(created.id);
       const lookup = vi.spyOn(catalog, 'installedProject');
