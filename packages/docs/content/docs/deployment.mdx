@@ -103,6 +103,17 @@ Plain HTTP on any address other than `localhost` (a LAN IP, a Tailscale IP or Ma
 
 **Several instances** that share a database also need one shared, persistent data directory (`data/` in the working directory, `/app/data` in the image; for example the same volume or network file system on every instance). Course documents and generated course media live in PostgreSQL (or S3 with `ASSET_S3_BUCKET`), but each process keeps these files in its data directory: uploaded material files and their extraction results, the narration and material media of courses the agent edits (`data/classrooms`, or `OPENMAIC_CLASSROOMS_DIR`), usage records (`data/usage`) and the generated instance secret. A generation run that another instance takes over reads its uploaded materials from there.
 
+## Database connections
+
+The web server and the Runtime each keep a pool of at most 10 connections to PostgreSQL. When many people use a deployment at once, requests wait for a free connection, and one that waits longer than 10 seconds fails with `timeout exceeded when trying to connect`. Raise the limit then:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PG_POOL_MAX` | `10` | Connections of each process |
+| `OPENMAIC_RUNTIME_PG_POOL_MAX` | `PG_POOL_MAX` | Connections of the Runtime, when it needs another number |
+
+Both take a whole number of at least 5, because some work holds one connection while it uses another; anything else stops the server at startup. PostgreSQL has to allow the sum over both processes of every instance, plus about 5 more per instance for background work, or it refuses connections. Its `max_connections` is 100 unless you changed it. With PgBouncer, use session pooling.
+
 ## Generation runs
 
 The [Runtime](#the-runtime) of every instance runs a generation worker; it does not depend on `OPENMAIC_AGENT_RUNTIME_ENABLED`. These variables tune it (defaults shown, positive integers):

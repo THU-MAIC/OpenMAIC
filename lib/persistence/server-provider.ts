@@ -20,6 +20,7 @@ import { ensureLegacyClassroomImportSchema } from '@/lib/persistence/legacy-clas
 import { ensureOwnerMaterialSchema } from '@/lib/persistence/owner-materials';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import { ensurePlanAccountSignInSchema } from '@/lib/persistence/plan-account-sign-ins';
+import { resolvePersistencePoolMax } from '@/lib/persistence/pool-size';
 import { ensureRuntimeCommandSchema } from '@/lib/persistence/runtime-commands';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { ensureWorkspaceModelConfigSchema } from '@/lib/persistence/workspace-model-config';
@@ -43,6 +44,7 @@ export const PERSISTENCE_POOL_CONNECTION_TIMEOUT_MS = 10_000;
 export const defaultPersistencePool: PersistencePoolFactory = (connectionString) =>
   new Pool({
     connectionString,
+    max: resolvePersistencePoolMax(),
     connectionTimeoutMillis: PERSISTENCE_POOL_CONNECTION_TIMEOUT_MS,
   });
 
