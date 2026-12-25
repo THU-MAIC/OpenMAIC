@@ -662,6 +662,31 @@ describe('EditableSlideCanvas', () => {
     expect(container.querySelector('[data-line-create-preview]')).toBeNull();
   });
 
+  it('creates no line when the mode ends during the drag, as Escape ends it', () => {
+    const onLineCreate = vi.fn();
+    const canvas = (creatingLine: boolean) => (
+      <EditableSlideCanvas
+        slide={slide}
+        scale={1}
+        selection={{ elementIds: [] }}
+        onSelectionChange={vi.fn()}
+        creatingLine={creatingLine}
+        onLineCreate={onLineCreate}
+      />
+    );
+    const { container, rerender } = render(canvas(true));
+    const surface = container.querySelector('[data-line-create-surface]') as HTMLElement;
+    fireEvent.pointerDown(surface, { button: 0, clientX: 120, clientY: 80, pointerId: 41 });
+    fireEvent.pointerMove(window, { clientX: 280, clientY: 160, pointerId: 41 });
+
+    rerender(canvas(false));
+    fireEvent.pointerUp(window, { clientX: 280, clientY: 160, pointerId: 41 });
+    expect(onLineCreate).not.toHaveBeenCalled();
+
+    rerender(canvas(true));
+    expect(container.querySelector('[data-line-create-preview]')).toBeNull();
+  });
+
   it('cancels an armed line insertion with a context click', () => {
     const onLineCreate = vi.fn();
     const onLineCreateCancel = vi.fn();
