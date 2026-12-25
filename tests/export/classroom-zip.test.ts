@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
-import { rewriteAudioRefsToIds, actionsToManifest } from '@/lib/export/classroom-zip-utils';
+import { actionsToManifest } from '@/lib/export/classroom-zip-utils';
+import { rewriteAudioRefsToIds } from '@/lib/import/classroom-archive';
 import {
   CLASSROOM_ZIP_FORMAT_VERSION,
   agentConfigFromManifest,

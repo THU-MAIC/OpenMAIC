@@ -50,7 +50,7 @@ vi.mock('@/lib/server/pbl-v3/generation/verify', () => ({
   },
 }));
 vi.mock('@/lib/server/pbl-v3/project-resolver', () => ({
-  installGeneratedProjectPackage: mocks.install,
+  installProjectPackage: mocks.install,
 }));
 
 const scope = { ownerId: 'teacher', stageId: 'course', order: 3 };

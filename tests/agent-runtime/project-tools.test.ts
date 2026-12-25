@@ -37,7 +37,7 @@ vi.mock('@/lib/server/pbl-v3/generation/verify', () => ({
   ProjectVerificationUnavailable: class extends Error {},
 }));
 vi.mock('@/lib/server/pbl-v3/project-resolver', () => ({
-  installGeneratedProjectPackage: mocks.install,
+  installProjectPackage: mocks.install,
 }));
 vi.mock('@/lib/server/agent-runtime/generation-ai-call', () => ({
   createGenerationAiCallFactory: () => () => mocks.model,

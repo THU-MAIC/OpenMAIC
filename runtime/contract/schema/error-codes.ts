@@ -133,6 +133,15 @@ export const ERROR_CODES = {
   RENDER_LOST: 'generic',
   UPLOAD_ABANDONED: 'generic',
 
+  // Course imports: why one is refused, and why one failed.
+  IMPORT_QUEUE_FULL: 'generic',
+  ACTIVE_IMPORT_LIMIT: 'generic',
+  IMPORT_INVALID_PACKAGE: 'generic',
+  IMPORT_INVALID_COURSE: 'generic',
+  IMPORT_UNSUPPORTED_VERSION: 'generic',
+  IMPORT_TOO_LARGE: 'generic',
+  IMPORT_FAILED: 'generic',
+
   // Generations.
   ACTIVE_RUN_LIMIT: 'copy',
   RUN_STATE_CONFLICT: 'generic',

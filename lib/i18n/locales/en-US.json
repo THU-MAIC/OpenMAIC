@@ -248,21 +248,22 @@
   "import": {
     "classroom": "Import Classroom",
     "pptx": "Import PPTX",
-    "parsing": "Parsing ZIP...",
     "parsingPptx": "Parsing PPTX...",
-    "validating": "Validating data...",
-    "writingMedia": "Writing media files...",
-    "writingCourse": "Writing course data...",
+    "uploading": "Uploading classroom… {{percent}}%",
+    "importing": "Importing {{name}}…",
+    "leaveHint": "The import continues if you leave this page.",
     "success": "Classroom imported successfully",
     "pptxSuccess": "PPTX parsed successfully ({{count}} slides, output logged to console)",
     "error": {
       "invalidZip": "Invalid file. Please select a valid .maic.zip file.",
+      "damaged": "This classroom file is incomplete or damaged. Export the classroom again and import the new file.",
+      "newerVersion": "This classroom was exported from a newer version of OpenMAIC. Update OpenMAIC, then import it again.",
+      "tooLarge": "This classroom is too large. A classroom file can be up to 1 GB, and each image, audio or video in it up to 200 MB.",
+      "storageFull": "Your storage is full. Delete classrooms or materials you no longer need, then try again.",
+      "busy": "Too many classrooms are being imported. Try again when one has finished.",
+      "failed": "The classroom could not be imported. Try again later.",
       "invalidPptx": "Failed to parse PPTX. Please check the file is valid.",
-      "parserUnavailable": "PPTX import is unavailable: the parser bundle is not deployed. Re-run install/sync.",
-      "invalidManifest": "Invalid classroom file: manifest.json is missing or corrupted.",
-      "missingData": "Invalid classroom file: missing required course data.",
-      "storageFull": "Import failed: browser storage is full. Try clearing old classrooms.",
-      "mediaTooLarge": "Import failed: a media file in this classroom is too large for the server. Use a smaller file in the original classroom, then export it again."
+      "parserUnavailable": "PPTX import is unavailable: the parser bundle is not deployed. Re-run install/sync."
     }
   },
   "chat": {

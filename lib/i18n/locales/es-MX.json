@@ -248,21 +248,22 @@
   "import": {
     "classroom": "Importar aula",
     "pptx": "Importar PPTX",
-    "parsing": "Analizando ZIP...",
     "parsingPptx": "Analizando PPTX...",
-    "validating": "Validando datos...",
-    "writingMedia": "Escribiendo archivos multimedia...",
-    "writingCourse": "Escribiendo datos del curso...",
+    "uploading": "Subiendo el aula… {{percent}} %",
+    "importing": "Importando {{name}}…",
+    "leaveHint": "La importación continúa aunque salgas de esta página.",
     "success": "Aula importada correctamente",
     "pptxSuccess": "PPTX analizado correctamente ({{count}} diapositivas, salida registrada en la consola)",
     "error": {
       "invalidZip": "Archivo no válido. Selecciona un archivo .maic.zip válido.",
+      "damaged": "Este archivo de aula está incompleto o dañado. Vuelve a exportar el aula e importa el archivo nuevo.",
+      "newerVersion": "Esta aula se exportó desde una versión más reciente de OpenMAIC. Actualiza OpenMAIC y vuelve a importarla.",
+      "tooLarge": "Esta aula es demasiado grande. Un archivo de aula puede tener hasta 1 GB, y cada imagen, audio o video que contiene, hasta 200 MB.",
+      "storageFull": "Tu almacenamiento está lleno. Elimina aulas o materiales que ya no necesites e inténtalo de nuevo.",
+      "busy": "Se están importando demasiadas aulas. Inténtalo de nuevo cuando termine alguna.",
+      "failed": "No se pudo importar el aula. Inténtalo de nuevo más tarde.",
       "invalidPptx": "No se pudo analizar el PPTX. Verifica que el archivo sea válido.",
-      "parserUnavailable": "La importación de PPTX no está disponible: el paquete del analizador no está desplegado. Vuelve a ejecutar install/sync.",
-      "invalidManifest": "Archivo de aula no válido: falta manifest.json o está dañado.",
-      "missingData": "Archivo de aula no válido: faltan datos requeridos del curso.",
-      "storageFull": "La importación falló: el almacenamiento del navegador está lleno. Intenta eliminar aulas antiguas.",
-      "mediaTooLarge": "La importación falló: un archivo multimedia de esta aula es demasiado grande para el servidor. Usa un archivo más pequeño en el aula original y vuelve a exportarla."
+      "parserUnavailable": "La importación de PPTX no está disponible: el paquete del analizador no está desplegado. Vuelve a ejecutar install/sync."
     }
   },
   "chat": {

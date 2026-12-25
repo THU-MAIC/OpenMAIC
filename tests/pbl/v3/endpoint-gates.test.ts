@@ -9,7 +9,6 @@ const state = vi.hoisted(() => ({
   createDocument: vi.fn(),
   loadDocument: vi.fn(),
   beforeAssetAllocate: vi.fn(),
-  install: vi.fn(),
   exportPackage: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
@@ -40,7 +39,6 @@ vi.mock('@/lib/server/persistence-hooks/registry', () => ({
 }));
 vi.mock('@/lib/server/pbl-v3/project-resolver', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/pbl-v3/project-resolver')>()),
-  installProjectPackage: state.install,
   exportProjectPackage: state.exportPackage,
 }));
 vi.mock('next/navigation', () => ({ notFound: state.notFound }));
@@ -82,20 +80,6 @@ function post(path: string, body: unknown) {
 const openSample = () => sampleRoute(post('/api/pbl/v3', { action: 'sample', id: classroomId }));
 
 const bundle = packageBuiltin(installedProject({ id: 'greeting-python', version: '1.0.0' }));
-const packagedRef = {
-  id: bundle.entry.id,
-  version: bundle.entry.version,
-  packageId: bundle.entry.checksum,
-};
-const installRequest = () =>
-  packagesRoute(
-    post('/api/pbl/v3/packages', {
-      action: 'install',
-      projects: [bundle],
-      scenes: [{ content: { type: 'pbl', projectV3: packagedRef } }],
-    }),
-  );
-
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv('OWNER_SINGLE_USER', 'false');
@@ -105,12 +89,6 @@ beforeEach(() => {
   });
   state.config.mockResolvedValue({});
   state.loadDocument.mockResolvedValue(null);
-  state.install.mockImplementation(async () => ({
-    id: bundle.entry.id,
-    version: bundle.entry.version,
-    assetId: 'asset',
-    checksum: bundle.entry.checksum,
-  }));
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -157,51 +135,10 @@ describe('the sample page', () => {
   });
 });
 
-describe('project packages stay available to classroom import and export', () => {
-  it.each([
-    ['sandbox off', user, true],
-    ['anonymous', anonymous, false],
-    ['shared', shared, false],
-    ['user', user, false],
-  ])('installs for a principal that is %s', async (_, principal, off) => {
-    state.principal = principal;
-    if (off) state.config.mockRejectedValue(disabled);
-    const response = await installRequest();
-    expect(response.status).toBe(200);
-    expect(state.install).toHaveBeenCalledWith(principal.ownerId, expect.anything());
-  });
-
-  it('applies the upload admission hook before storing anything', async () => {
+describe('project packages stay available to classroom export', () => {
+  it('exports for the requesting owner while the sandbox is off, without admission', async () => {
     state.principal = anonymous;
-    state.beforeAssetAllocate.mockResolvedValue(
-      Response.json({ error: { code: 'UPLOADS_CLOSED' } }, { status: 403 }),
-    );
-    const response = await installRequest();
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: { code: 'UPLOADS_CLOSED' } });
-    expect(state.beforeAssetAllocate).toHaveBeenCalledWith(
-      anonymous,
-      expect.objectContaining({ operation: 'create', method: 'POST' }),
-    );
-    expect(state.install).not.toHaveBeenCalled();
-  });
-
-  it('does not store a package that fails validation, nor consult admission for it', async () => {
-    state.principal = anonymous;
-    const response = await packagesRoute(
-      post('/api/pbl/v3/packages', {
-        action: 'install',
-        projects: [{ ...bundle, files: { ...bundle.files, 'project.json': '{}' } }],
-        scenes: [{ content: { type: 'pbl', projectV3: packagedRef } }],
-      }),
-    );
-    expect(response.ok).toBe(false);
-    expect(state.beforeAssetAllocate).not.toHaveBeenCalled();
-    expect(state.install).not.toHaveBeenCalled();
-  });
-
-  it('exports for the requesting owner without admission', async () => {
-    state.principal = anonymous;
+    state.config.mockRejectedValue(disabled);
     state.exportPackage.mockResolvedValue(bundle);
     const ref = { id: bundle.entry.id, version: bundle.entry.version };
     const response = await packagesRoute(
@@ -214,7 +151,7 @@ describe('project packages stay available to classroom import and export', () =>
 
   it('keeps the CSRF boundary', async () => {
     state.principal = anonymous;
-    const request = post('/api/pbl/v3/packages', { action: 'install' });
+    const request = post('/api/pbl/v3/packages', { action: 'export' });
     request.headers.delete('x-openmaic-sandbox');
     const response = await packagesRoute(request);
     expect(response.status).toBe(403);

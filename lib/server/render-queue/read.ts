@@ -66,7 +66,7 @@ export async function readRenders(ownerId: string): Promise<RenderList> {
     getRenderServiceCapability(),
     hasRenderQueueStorage(),
     countUnfinishedRenderJobs(),
-    listRenderJobs(pool, ownerId),
+    listRenderJobs(pool, 'video', ownerId),
   ]);
   const available = service.enabled && storage;
   return {

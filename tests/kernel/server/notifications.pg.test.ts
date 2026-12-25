@@ -25,6 +25,7 @@ import {
 } from '@/lib/server/agent-runtime/event-notify-bus';
 import { openRunStreamsOf } from '@/lib/server/generation/run/sse';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
+import { NOTIFICATION_SOURCES } from '@/lib/server/notifications/sources';
 import { configurePersistenceHooks } from '@/lib/server/persistence-hooks';
 import { resetPersistenceHooksForTests } from '@/lib/server/persistence-hooks/registry';
 import { startRuntime } from '@/runtime/start';
@@ -455,7 +456,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('notifications over the Runtime en
         [ownerId],
       );
       // The run; the courses with their template, the folder, and a mark for each kind but runs.
-      expect(rows).toEqual([{ n: 1 + 1_201 + 1 + 6, sent: 1, low: -1_207 }]);
+      const marks = NOTIFICATION_SOURCES.length - 1;
+      expect(rows).toEqual([{ n: 1 + 1_201 + 1 + marks, sent: 1, low: -1_201 - marks }]);
 
       // From here on an old course is like any other.
       const [changed, removed] = [`${ownerId}-1`, `${ownerId}-3`];

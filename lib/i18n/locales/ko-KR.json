@@ -248,21 +248,22 @@
   "import": {
     "classroom": "교실 가져오기",
     "pptx": "PPTX 가져오기",
-    "parsing": "ZIP 파싱 중...",
     "parsingPptx": "PPTX 파싱 중...",
-    "validating": "데이터 검증 중...",
-    "writingMedia": "미디어 파일 저장 중...",
-    "writingCourse": "강좌 데이터 저장 중...",
+    "uploading": "교실 업로드 중… {{percent}}%",
+    "importing": "{{name}} 가져오는 중…",
+    "leaveHint": "이 페이지를 나가도 가져오기는 계속됩니다.",
     "success": "교실을 성공적으로 가져왔습니다",
     "pptxSuccess": "PPTX 파싱 완료 (슬라이드 {{count}}개, 결과는 콘솔에서 확인)",
     "error": {
       "invalidZip": "유효하지 않은 파일입니다. 올바른 .maic.zip 파일을 선택하세요.",
+      "damaged": "교실 파일이 불완전하거나 손상되었습니다. 다시 내보낸 후 가져오세요.",
+      "newerVersion": "이 교실은 더 새로운 버전의 OpenMAIC에서 내보냈습니다. OpenMAIC을 업데이트한 후 가져오세요.",
+      "tooLarge": "교실이 너무 큽니다. 파일 전체는 1GB, 포함된 이미지·오디오·동영상은 각각 200MB까지 가능합니다.",
+      "storageFull": "저장 공간이 가득 찼습니다. 필요 없는 교실이나 자료를 삭제한 후 다시 시도하세요.",
+      "busy": "가져오는 중인 교실이 너무 많습니다. 하나가 끝난 후 다시 시도하세요.",
+      "failed": "교실을 가져오지 못했습니다. 나중에 다시 시도하세요.",
       "invalidPptx": "PPTX 파싱에 실패했습니다. 파일이 유효한지 확인하세요.",
-      "parserUnavailable": "PPTX 가져오기를 사용할 수 없습니다: 파서 번들이 배포되지 않았습니다. install/sync를 다시 실행하세요.",
-      "invalidManifest": "유효하지 않은 교실 파일: manifest.json이 없거나 손상되었습니다.",
-      "missingData": "유효하지 않은 교실 파일: 필수 강좌 데이터가 없습니다.",
-      "storageFull": "가져오기 실패: 브라우저 저장 공간이 가득 찼습니다. 오래된 교실을 삭제해 보세요.",
-      "mediaTooLarge": "가져오기 실패: 이 교실의 미디어 파일 하나가 너무 커서 서버에서 받을 수 없습니다. 원래 교실에서 더 작은 파일로 바꾼 뒤 다시 내보내세요."
+      "parserUnavailable": "PPTX 가져오기를 사용할 수 없습니다: 파서 번들이 배포되지 않았습니다. install/sync를 다시 실행하세요."
     }
   },
   "chat": {

@@ -7,7 +7,7 @@
  */
 import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
 import { OWNED_BY } from '@/lib/server/generation/run/store';
-import { renderQueuePersistence } from '@/lib/server/render-queue/store';
+import { renderQueuePersistence, type JobKind } from '@/lib/server/render-queue/store';
 import { IS_WORKBENCH_SESSION } from '@/lib/server/sessions/read';
 import type { ResourceType } from '@/runtime/contract/schema/common';
 
@@ -79,14 +79,14 @@ const materials: NotificationSource = {
   startsWith: 'changes',
 };
 
-/** Video exports. An expired one is not named again: its snapshot says when that is. */
-const renders: NotificationSource = {
-  type: 'render',
+/** Uploaded jobs. An expired one is not named again: its snapshot says when that is. */
+const jobs = (type: ResourceType, kind: JobKind): NotificationSource => ({
+  type,
   select: `SELECT id, seq, updated_at FROM render_jobs
-            WHERE owner_id = $1 AND options IS NOT NULL`,
+            WHERE owner_id = $1 AND kind = '${kind}' AND options IS NOT NULL`,
   startsWith: 'changes',
   provision: renderQueuePersistence,
-};
+});
 
 export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   generations,
@@ -95,5 +95,6 @@ export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   sessions,
   materials,
   counted('material-folder'),
-  renders,
+  jobs('render', 'video'),
+  jobs('import', 'course-import'),
 ];

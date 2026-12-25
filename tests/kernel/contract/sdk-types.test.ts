@@ -181,6 +181,10 @@ type SdkTypes = {
   RenderSnapshot: Sdk.RenderSnapshot;
   RenderList: Sdk.RenderList;
   RegisterRenderBody: Sdk.RegisterRenderBody;
+  ImportStatus: Sdk.ImportStatus;
+  ImportSnapshot: Sdk.ImportSnapshot;
+  ImportList: Sdk.ImportList;
+  RegisterImportBody: Sdk.RegisterImportBody;
   ResourceChanged: Sdk.ResourceChanged;
   NotificationFrame: Sdk.NotificationFrame;
   ConnectionFile: Sdk.ConnectionFile;

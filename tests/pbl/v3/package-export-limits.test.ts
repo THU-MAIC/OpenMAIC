@@ -12,7 +12,6 @@ vi.mock('@/lib/server/identity/with-owner', () => ({
 const resolver = vi.hoisted(() => ({ exportProjectPackage: vi.fn() }));
 vi.mock('@/lib/server/pbl-v3/project-resolver', () => ({
   exportProjectPackage: resolver.exportProjectPackage,
-  installProjectPackage: vi.fn(),
   bindPackageReferences: vi.fn(),
 }));
 

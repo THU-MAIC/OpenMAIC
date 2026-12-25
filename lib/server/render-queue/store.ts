@@ -1,5 +1,5 @@
 /**
- * The render job rows of the durable export queue: admission, upload, the
+ * The job rows of the video exports and course imports: admission, upload, the
  * owner's reads and cancel (`./commands.ts`, `./read.ts`), and the lease-fenced
  * writes of the runner that dispatches and follows each job. Schema:
  * `lib/persistence/render-jobs.ts`.
@@ -11,7 +11,15 @@ import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 import { ensureRenderJobSchema } from '@/lib/persistence/render-jobs';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import type { RegisterImportBody } from '@/runtime/contract/schema/imports';
 import type { RegisterRenderBody } from '@/runtime/contract/schema/renders';
+
+/** What the client registered, by the kind of job. */
+export interface JobOptions {
+  video: RegisterRenderBody;
+  'course-import': RegisterImportBody;
+}
+export type JobKind = keyof JobOptions;
 
 export type RenderJobStatus =
   | 'uploading'
@@ -40,13 +48,13 @@ export interface RenderJobPart {
   bytes: number;
 }
 
-export interface RenderJob {
+export interface RenderJob<K extends JobKind = 'video'> {
   id: string;
   seq: number;
   ownerId: string;
   status: RenderJobStatus;
   /** What the client registered; null for a job of an earlier version (see the schema). */
-  options: RegisterRenderBody | null;
+  options: JobOptions[K] | null;
   inputContentType: string;
   inputParts: RenderJobPart[];
   outputParts: RenderJobPart[];
@@ -69,15 +77,15 @@ export interface RenderJobLease {
   generation: number;
 }
 
-export interface ClaimedRenderJob {
-  job: RenderJob;
+export interface ClaimedRenderJob<K extends JobKind = 'video'> {
+  job: RenderJob<K>;
   lease: RenderJobLease;
 }
 
 interface RenderJobRow extends Record<string, unknown> {
   id: string;
   seq: string | number;
-  options: RegisterRenderBody | null;
+  options: unknown;
   owner_id: string;
   status: RenderJobStatus;
   input_content_type: string;
@@ -102,13 +110,13 @@ const COLUMNS = `id, seq, owner_id, status, options, input_content_type, input_p
   lease_generation, progress, stage, error_code, error_message,
   created_at, updated_at, finished_at`;
 
-function renderJob(row: RenderJobRow): RenderJob {
+function renderJob<K extends JobKind = 'video'>(row: RenderJobRow): RenderJob<K> {
   return {
     id: row.id,
     seq: Number(row.seq),
     ownerId: row.owner_id,
     status: row.status,
-    options: row.options,
+    options: row.options as JobOptions[K] | null,
     inputContentType: row.input_content_type,
     inputParts: row.input_parts,
     outputParts: row.output_parts,
@@ -155,11 +163,11 @@ export function resetRenderJobSchemaForTests(): void {
   delete schemaState[SCHEMA_STATE_KEY];
 }
 
-export type RenderAdmissionRefusal = 'RENDER_QUEUE_FULL' | 'ACTIVE_RENDER_LIMIT';
+export type RenderAdmissionRefusal = 'QUEUE_FULL' | 'OWNER_LIMIT';
 
 /**
  * Admit a job in `uploading`, or refuse it: the deployment already holds
- * `maxJobs` unfinished jobs, or the owner `maxJobsPerOwner`. Admissions are
+ * `maxJobs` unfinished jobs of its kind, or the owner `maxJobsPerOwner`. Admissions are
  * serialized on one advisory lock, so two at once cannot both take the last
  * slot.
  *
@@ -169,11 +177,12 @@ export type RenderAdmissionRefusal = 'RENDER_QUEUE_FULL' | 'ACTIVE_RENDER_LIMIT'
  * An owner at its limit whose upload is not complete gets that one's slot: a
  * page that was reloaded cannot go on with its archive.
  */
-export async function createRenderJob(
+export async function createRenderJob<K extends JobKind>(
   tx: Queryable,
   input: {
+    kind: K;
     ownerId: string;
-    options: RegisterRenderBody;
+    options: JobOptions[K];
     maxJobs: number;
     maxJobsPerOwner: number;
   },
@@ -183,8 +192,8 @@ export async function createRenderJob(
     const counts = await tx.query<{ total: string; owned: string }>(
       `SELECT count(*)::text AS total,
               count(*) FILTER (WHERE owner_id = $2 AND status = ANY($1::text[]))::text AS owned
-         FROM render_jobs WHERE ${HOLDS_SLOT}`,
-      [UNFINISHED, input.ownerId],
+         FROM render_jobs WHERE kind = $3 AND ${HOLDS_SLOT}`,
+      [UNFINISHED, input.ownerId, input.kind],
     );
     const { total, owned } = counts.rows[0]!;
     return { total: Number(total), owned: Number(owned) };
@@ -194,19 +203,20 @@ export async function createRenderJob(
   if (maxJobsPerOwner > 0 && held.owned >= maxJobsPerOwner) {
     await tx.query(
       `UPDATE render_jobs SET status = 'cancelled', finished_at = now(), updated_at = now()
-        WHERE id = (SELECT id FROM render_jobs WHERE owner_id = $1 AND status = 'uploading'
+        WHERE id = (SELECT id FROM render_jobs
+                     WHERE owner_id = $1 AND kind = $2 AND status = 'uploading'
                      ORDER BY created_at LIMIT 1)`,
-      [input.ownerId],
+      [input.ownerId, input.kind],
     );
     held = await count();
-    if (held.owned >= maxJobsPerOwner) return { refused: 'ACTIVE_RENDER_LIMIT' };
+    if (held.owned >= maxJobsPerOwner) return { refused: 'OWNER_LIMIT' };
   }
-  if (held.total >= maxJobs) return { refused: 'RENDER_QUEUE_FULL' };
+  if (held.total >= maxJobs) return { refused: 'QUEUE_FULL' };
   const id = randomUUID();
   await tx.query(
-    `INSERT INTO render_jobs (id, owner_id, status, input_content_type, options)
-     VALUES ($1, $2, 'uploading', 'application/zip', $3::jsonb)`,
-    [id, input.ownerId, JSON.stringify(input.options)],
+    `INSERT INTO render_jobs (id, kind, owner_id, status, input_content_type, options)
+     VALUES ($1, $2, $3, 'uploading', 'application/zip', $4::jsonb)`,
+    [id, input.kind, input.ownerId, JSON.stringify(input.options)],
   );
   return { id };
 }
@@ -235,73 +245,85 @@ export async function queueRenderJob(tx: Queryable, jobId: string): Promise<void
 
 /**
  * Cancel a job. An unfinished one becomes `cancelled`; the runner holding a
- * job already sent to the render service cancels it there. A finished one is
- * left as it is.
+ * job already sent to the render service cancels it there. An import has
+ * nothing to cancel elsewhere: its worker just loses the lease, and with it
+ * the right to write. A finished one is left as it is.
  */
 export async function cancelRenderJob(tx: Queryable, jobId: string): Promise<void> {
   await tx.query(
-    `UPDATE render_jobs SET status = 'cancelled', finished_at = now(), updated_at = now()
+    `UPDATE render_jobs
+        SET status = 'cancelled', finished_at = now(), updated_at = now(),
+            lease_worker_id = CASE WHEN kind = 'video' THEN lease_worker_id END
       WHERE id = $1 AND status = ANY($2::text[])`,
     [jobId, UNFINISHED],
   );
 }
 
 /** The owner's job, if there is one; with `lock`, for the rest of the transaction. */
-export async function readRenderJob(
+export async function readRenderJob<K extends JobKind>(
   db: Queryable,
+  kind: K,
   jobId: string,
   ownerId: string,
   lock = false,
-): Promise<RenderJob | null> {
+): Promise<RenderJob<K> | null> {
   const result = await db.query<RenderJobRow>(
     `SELECT ${COLUMNS} FROM render_jobs
-      WHERE id = $1 AND owner_id = $2 AND options IS NOT NULL ${lock ? 'FOR UPDATE' : ''}`,
-    [jobId, ownerId],
+      WHERE id = $1 AND owner_id = $2 AND kind = $3 AND options IS NOT NULL
+      ${lock ? 'FOR UPDATE' : ''}`,
+    [jobId, ownerId, kind],
   );
   const row = result.rows[0];
   return row ? renderJob(row) : null;
 }
 
 /** The owner's jobs until they expire, newest first. */
-export async function listRenderJobs(db: Queryable, ownerId: string): Promise<RenderJob[]> {
+export async function listRenderJobs<K extends JobKind>(
+  db: Queryable,
+  kind: K,
+  ownerId: string,
+): Promise<RenderJob<K>[]> {
   const result = await db.query<RenderJobRow>(
-    `SELECT ${COLUMNS} FROM render_jobs WHERE owner_id = $1 AND options IS NOT NULL
+    `SELECT ${COLUMNS} FROM render_jobs
+      WHERE owner_id = $1 AND kind = $2 AND options IS NOT NULL
       ORDER BY created_at DESC, id`,
-    [ownerId],
+    [ownerId, kind],
   );
-  return result.rows.map(renderJob);
+  return result.rows.map((row) => renderJob<K>(row));
 }
 
-/** Queued jobs ahead of this one, oldest first (0 when it is next). */
+/** Queued exports ahead of this one, oldest first (0 when it is next). */
 export async function renderJobQueuePosition(job: RenderJob): Promise<number> {
   const { pool } = await renderQueuePersistence();
   const result = await pool.query<{ ahead: string }>(
     `SELECT count(*)::text AS ahead FROM render_jobs
-      WHERE status = 'queued' AND (created_at, id) < ($1::timestamptz, $2::text)`,
+      WHERE kind = 'video' AND status = 'queued' AND (created_at, id) < ($1::timestamptz, $2::text)`,
     [job.createdAt, job.id],
   );
   return Number(result.rows[0]!.ahead);
 }
 
-/** Jobs holding a slot across the deployment. */
+/** Exports holding a slot across the deployment. */
 export async function countUnfinishedRenderJobs(): Promise<number> {
   const { pool } = await renderQueuePersistence();
   const result = await pool.query<{ total: string }>(
-    `SELECT count(*)::text AS total FROM render_jobs WHERE ${HOLDS_SLOT}`,
+    `SELECT count(*)::text AS total FROM render_jobs WHERE kind = 'video' AND ${HOLDS_SLOT}`,
     [UNFINISHED],
   );
   return Number(result.rows[0]!.total);
 }
 
-/** Whether a queued job waits for dispatch. */
+/** Whether a queued export waits for dispatch. */
 export async function hasQueuedRenderJob(): Promise<boolean> {
   const { pool } = await renderQueuePersistence();
-  const result = await pool.query("SELECT 1 FROM render_jobs WHERE status = 'queued' LIMIT 1");
+  const result = await pool.query(
+    "SELECT 1 FROM render_jobs WHERE kind = 'video' AND status = 'queued' LIMIT 1",
+  );
   return (result.rowCount ?? 0) > 0;
 }
 
 /**
- * Claim the oldest job this worker should act on: a queued one (only when
+ * Claim the oldest export this worker should act on: a queued one (only when
  * `dispatch` says the render service has room), a job at the render service
  * nobody follows (its worker's lease went stale, or was given up), or a job
  * cancelled after it was sent that nobody has cancelled at the render service
@@ -315,7 +337,7 @@ export async function claimRenderJob(
   const { withTransaction } = await renderQueuePersistence();
   const staleBefore = Date.now() - options.leaseTtlMs;
   const stale = '(lease_worker_id IS NULL OR lease_heartbeat_at < $1)';
-  const claimable = `(
+  const claimable = `kind = 'video' AND (
       (status = ANY($2::text[]) AND ${stale})
       OR (${CANCEL_PENDING} AND ${stale})
       OR ($3::boolean AND status = 'queued' AND ${stale}))`;
@@ -342,8 +364,13 @@ export async function claimRenderJob(
   });
 }
 
-const HELD = 'id = $1 AND lease_worker_id = $2 AND lease_generation = $3';
-const leaseParams = (lease: RenderJobLease) => [lease.jobId, lease.workerId, lease.generation];
+/** Whether the lease of `$1` to `$3` ({@link leaseParams}) is still held. */
+export const HELD = 'id = $1 AND lease_worker_id = $2 AND lease_generation = $3';
+export const leaseParams = (lease: RenderJobLease) => [
+  lease.jobId,
+  lease.workerId,
+  lease.generation,
+];
 
 /**
  * Refresh the lease, with the progress the render service reported. Answers
@@ -439,6 +466,17 @@ export async function releaseRenderJob(lease: RenderJobLease): Promise<void> {
   const { pool } = await renderQueuePersistence();
   await pool.query(
     `UPDATE render_jobs SET lease_worker_id = NULL, lease_heartbeat_at = NULL WHERE ${HELD}`,
+    leaseParams(lease),
+  );
+}
+
+/** Give an import up for another worker, or this one after a restart: the attempt does not count. */
+export async function parkImportJob(lease: RenderJobLease): Promise<void> {
+  const { pool } = await renderQueuePersistence();
+  await pool.query(
+    `UPDATE render_jobs
+        SET attempt = greatest(attempt - 1, 0), lease_worker_id = NULL, lease_heartbeat_at = NULL
+      WHERE ${HELD}`,
     leaseParams(lease),
   );
 }
@@ -559,17 +597,94 @@ export async function recordRenderOutputPart(
   return result.rows.length > 0;
 }
 
-/** Every output part is stored: the MP4 is downloadable. */
-export async function succeedRenderJob(lease: RenderJobLease): Promise<boolean> {
+/**
+ * Claim the oldest import that is queued or that no worker follows any more
+ * (its lease is `leaseTtlMs` old, or was given up), and count the attempt.
+ */
+export async function claimImportJob(
+  workerId: string,
+  leaseTtlMs: number,
+): Promise<ClaimedRenderJob<'course-import'> | null> {
   const { pool } = await renderQueuePersistence();
-  const result = await pool.query(
+  const now = Date.now();
+  const result = await pool.query<RenderJobRow>(
+    `UPDATE render_jobs
+        SET status = 'running', attempt = attempt + 1, lease_worker_id = $1,
+            lease_heartbeat_at = $2, lease_generation = lease_generation + 1, updated_at = now()
+      WHERE id = (SELECT id FROM render_jobs
+                   WHERE kind = 'course-import' AND status IN ('queued', 'running')
+                     AND (lease_worker_id IS NULL OR lease_heartbeat_at < $3)
+                   ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+      RETURNING ${COLUMNS}`,
+    [workerId, now, now - leaseTtlMs],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    job: renderJob<'course-import'>(row),
+    lease: { jobId: row.id, workerId, generation: row.lease_generation },
+  };
+}
+
+/** What an import has stored of its package: the asset of each file, by its path in it. */
+export type StoredAssets = Record<string, string>;
+
+/**
+ * The files of the package an earlier, interrupted attempt stored, for this
+ * one to use. Nothing refers to their assets yet, so each is kept for as long
+ * again; one that is gone is not named.
+ */
+export async function resumeStoredAssets(
+  lease: RenderJobLease,
+  pendingTtlMs: number,
+): Promise<StoredAssets> {
+  const { pool } = await renderQueuePersistence();
+  const { rows } = await pool.query<{ path: string; asset_id: string }>(
+    `WITH stored AS (
+       SELECT path, asset_id FROM render_jobs, jsonb_each_text(stored_assets) AS s(path, asset_id)
+        WHERE ${HELD}),
+     kept AS (
+       UPDATE asset_entries SET expires_at = now() + make_interval(secs => $4::double precision / 1000)
+        WHERE id IN (SELECT asset_id FROM stored) AND committed_at IS NULL
+       RETURNING id)
+     SELECT stored.path, stored.asset_id FROM stored JOIN kept ON kept.id = stored.asset_id`,
+    [...leaseParams(lease), pendingTtlMs],
+  );
+  return Object.fromEntries(rows.map((row) => [row.path, row.asset_id]));
+}
+
+/** Record a stored file in the transaction that stores it; false once the lease or job is gone. */
+export async function recordStoredAsset(
+  tx: Queryable,
+  lease: RenderJobLease,
+  path: string,
+  assetId: string,
+): Promise<boolean> {
+  const result = await tx.query(
+    `UPDATE render_jobs SET stored_assets = stored_assets || $4::jsonb
+      WHERE ${HELD} AND status = 'running' RETURNING id`,
+    [...leaseParams(lease), JSON.stringify({ [path]: assetId })],
+  );
+  return result.rows.length > 0;
+}
+
+/**
+ * The job is done: every output part of an export is stored; the course of an
+ * import is written in the same transaction (`queryable`).
+ */
+export async function succeedRenderJob(
+  lease: RenderJobLease,
+  queryable?: Queryable,
+): Promise<boolean> {
+  const db = queryable ?? (await renderQueuePersistence()).pool;
+  const result = await db.query(
     `UPDATE render_jobs
         SET status = 'succeeded', progress = 1, finished_at = now(),
             lease_worker_id = NULL, lease_heartbeat_at = NULL, updated_at = now()
-      WHERE ${HELD} AND status = ANY($4::text[])`,
+      WHERE ${HELD} AND status = ANY($4::text[]) RETURNING id`,
     [...leaseParams(lease), AT_RENDER],
   );
-  return (result.rowCount ?? 0) > 0;
+  return result.rows.length > 0;
 }
 
 /** A job's stored parts the sweep has taken over: nothing records or reads them any more. */

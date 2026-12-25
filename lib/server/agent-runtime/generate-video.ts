@@ -564,7 +564,7 @@ async function emitMediaReadyFrame(
  *      there is retired, generated or not: `sourceRef` prefers `mediaRef`, so
  *      whatever else sits there hides a video this element was deliberately
  *      bound to. A concrete URL is retired too — the importer round-trips one
- *      into `mediaRef` (`lib/import/use-import-classroom.ts:58-63`) and
+ *      into `mediaRef` (`lib/import/classroom-archive.ts`) and
  *      `patch_stage` accepts any string there
  *      (`course-edit/element-schema.ts:406`), so "no writer produces that
  *      shape" was simply false, and the shape hid the finished job.

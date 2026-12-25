@@ -106,6 +106,7 @@ const ADMITTED_BY_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
   'sendSessionMessage',
   'answerSessionQuestion',
   'registerMaterial',
+  'registerImport',
 ]);
 
 function hookHeaders({ operationId, caller }: RuntimeCall): Headers {

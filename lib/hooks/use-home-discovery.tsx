@@ -36,6 +36,7 @@ import {
   listFolders,
   createFolder,
   setStageFolder,
+  LIBRARY_CHANGED_EVENT,
   type StageListItem,
 } from '@/lib/utils/stage-storage';
 import type { FolderRecord } from '@/lib/types/folder';
@@ -177,22 +178,14 @@ export function useHomeDiscovery({
     read: reload,
   });
 
-  // ZIP import. This build has no folder navigation (courses live in the
-  // workspace's nav tree), so an import lands unfiled; the list refresh below
-  // is the whole follow-up.
+  // This build has no folder navigation (courses live in the workspace's nav
+  // tree), so an imported course lands unfiled.
   const {
-    importing: isImporting,
+    importing,
     fileInputRef: importFileInputRef,
-    triggerFileSelect,
+    triggerFileSelect: triggerImport,
     handleFileChange: handleImportFileChange,
-  } = useImportClassroom(async () => {
-    // The import hook already toasts success; refresh the authoritative list
-    // so the new course appears in every shell reading it.
-    await loadClassrooms();
-  });
-  const triggerImport = () => {
-    triggerFileSelect();
-  };
+  } = useImportClassroom();
 
   // Behind an access-code gate these reads are refused (401) until the code
   // is accepted, and a refused first load would surface as a persistence
@@ -209,12 +202,17 @@ export function useHomeDiscovery({
 
     void Promise.all([loadClassrooms(), loadFolders()]);
 
-    const onAuthChange = () => {
+    const onLibraryChanged = () => {
       void loadClassrooms();
       void loadFolders();
     };
-    window.addEventListener('auth-change', onAuthChange);
-    return () => window.removeEventListener('auth-change', onAuthChange);
+    window.addEventListener('auth-change', onLibraryChanged);
+    // A course package was imported, or what this browser stored earlier.
+    window.addEventListener(LIBRARY_CHANGED_EVENT, onLibraryChanged);
+    return () => {
+      window.removeEventListener('auth-change', onLibraryChanged);
+      window.removeEventListener(LIBRARY_CHANGED_EVENT, onLibraryChanged);
+    };
   }, [gateOpen, loadClassrooms, loadFolders]);
 
   // What another window, the command line or the agent changes. A hidden page
@@ -314,7 +312,7 @@ export function useHomeDiscovery({
     reload,
     importInput,
     triggerImport,
-    importing: isImporting,
+    importing,
     folders,
     createFolder: handleCreateFolder,
     moveCourse: handleMoveCourse,
