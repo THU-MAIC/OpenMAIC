@@ -13,6 +13,17 @@ const mocks = vi.hoisted(() => ({
   setStageFolder: vi.fn(async () => undefined),
   toastError: vi.fn(),
   gateOpen: true,
+  watch: null as null | {
+    onCaughtUp: () => void;
+    onChange: (resource: { type: string; id: string }) => void;
+  },
+}));
+
+vi.mock('@/lib/owner-notifications-client', () => ({
+  watchOwnerNotifications: (handlers: NonNullable<typeof mocks.watch>) => {
+    mocks.watch = handlers;
+    return { live: () => true, close: () => (mocks.watch = null) };
+  },
 }));
 
 vi.mock('@/components/access-code-guard', () => ({
@@ -55,7 +66,11 @@ vi.mock('@/lib/import/use-import-classroom', () => ({
   }),
 }));
 
-import { useHomeDiscovery, type HomeDiscovery } from '@/lib/hooks/use-home-discovery';
+import {
+  LIBRARY_SETTLE_MS,
+  useHomeDiscovery,
+  type HomeDiscovery,
+} from '@/lib/hooks/use-home-discovery';
 import { LIBRARY_RETRY_MS } from '@/lib/hooks/use-library-recovery';
 
 let root: Root | null = null;
@@ -129,6 +144,46 @@ describe('home discovery authoritative reloads', () => {
     await act(async () => discovery?.deleteCourse(course.id));
 
     expect(discovery?.classrooms).toEqual([course]);
+  });
+
+  it('follows what another window or the command line changes', async () => {
+    vi.useFakeTimers();
+    try {
+      await mountDiscovery();
+      const settle = () => act(async () => vi.advanceTimersByTimeAsync(LIBRARY_SETTLE_MS));
+      const folder = { id: 'folder-1', name: 'Physics' };
+      mocks.listStages.mockResolvedValue([]);
+      mocks.listFolders.mockResolvedValueOnce([folder]);
+      mocks.listStages.mockClear();
+
+      // Several changes in a row are read once; a conversation is not the library's.
+      mocks.watch!.onChange({ type: 'course', id: course.id });
+      mocks.watch!.onChange({ type: 'folder', id: folder.id });
+      await settle();
+      expect(discovery?.classrooms).toEqual([]);
+      expect(discovery?.folders).toEqual([folder]);
+      expect(mocks.listStages).toHaveBeenCalledTimes(1);
+      mocks.watch!.onChange({ type: 'session', id: 'session-1' });
+      await settle();
+      expect(mocks.listStages).toHaveBeenCalledTimes(1);
+
+      // Changes missed while the connection was down.
+      mocks.watch!.onCaughtUp();
+      await settle();
+      expect(mocks.listStages).toHaveBeenCalledTimes(2);
+
+      // A hidden page waits until it is looked at.
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      mocks.watch!.onChange({ type: 'course', id: course.id });
+      await settle();
+      expect(mocks.listStages).toHaveBeenCalledTimes(2);
+      hidden.mockRestore();
+      document.dispatchEvent(new Event('visibilitychange'));
+      await settle();
+      expect(mocks.listStages).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not let an in-flight pre-delete snapshot resurrect a deleted course', async () => {

@@ -40,9 +40,13 @@ import {
 } from '@/lib/utils/stage-storage';
 import type { FolderRecord } from '@/lib/types/folder';
 import { useImportClassroom } from '@/lib/import/use-import-classroom';
+import { watchOwnerNotifications } from '@/lib/owner-notifications-client';
 import { createCoalescedLatestLoader } from '@/lib/workbench/course-discovery-sync';
 
 const log = createLogger('HomeDiscovery');
+
+/** How long changes made elsewhere gather before the lists are read again. */
+export const LIBRARY_SETTLE_MS = 1_000;
 
 export type HomeDiscoveryState = 'loading' | 'ready' | 'error';
 
@@ -215,6 +219,39 @@ export function useHomeDiscovery({
     window.addEventListener('auth-change', onAuthChange);
     return () => window.removeEventListener('auth-change', onAuthChange);
   }, [gateOpen, loadClassrooms, loadFolders]);
+
+  // What another window, the command line or the agent changes. A hidden page
+  // reads once it is looked at again.
+  useEffect(() => {
+    if (!gateOpen) return;
+    let stale = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const read = () => {
+      timer = null;
+      if (document.hidden) return;
+      stale = false;
+      void reload();
+    };
+    const announced = () => {
+      stale = true;
+      timer ??= setTimeout(read, LIBRARY_SETTLE_MS);
+    };
+    const onVisibility = () => {
+      if (stale) announced();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    const notifications = watchOwnerNotifications({
+      onCaughtUp: announced,
+      onChange: ({ type }) => {
+        if (type === 'course' || type === 'folder') announced();
+      },
+    });
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      notifications.close();
+      if (timer) clearTimeout(timer);
+    };
+  }, [gateOpen, reload]);
 
   const deleteCourse = useCallback(
     async (id: string): Promise<boolean> => {
