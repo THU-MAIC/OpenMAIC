@@ -247,11 +247,10 @@ describe('material agent tools', () => {
     expect(missing.details).toMatchObject({ materials: [] });
   });
   it('says which materials of a session were taken out of another one', async () => {
-    const source = { id: 'mat_a', kind: 'source', textChars: 0, createdAt: '' };
     const records = [
-      source,
-      { ...source, id: 'mat_text', kind: 'extraction', derivedFrom: 'mat_a' },
-    ] as unknown as AgentSessionMaterial[];
+      material({ id: 'mat_a', kind: 'source' }),
+      material({ id: 'mat_text', kind: 'extraction', derivedFrom: 'mat_a' }),
+    ];
     const list = tool(
       buildMaterialTools({
         sessionId: 'ses_1',
