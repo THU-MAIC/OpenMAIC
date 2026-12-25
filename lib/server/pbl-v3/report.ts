@@ -1,5 +1,9 @@
 import 'server-only';
 import { createLogger } from '@/lib/logger';
+import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import { principalFromStoredOwner } from '@/lib/server/identity/stored-owner';
+import { applyStudyCommand, studyTransaction, type StudyAdmission } from './commands';
+import { authorizeStudy, authorizeStudyWorker } from './study-access';
 import {
   projectReportMilestones,
   projectReportOutcomes,
@@ -8,7 +12,7 @@ import {
 import { responseLanguage } from './communication';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { sandboxConflict } from '@/lib/sandbox/errors';
+import { SandboxError, sandboxConflict } from '@/lib/sandbox/errors';
 import { analyzeLearningReport } from './report-analysis';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import type { OrchestrationEvent } from '@/lib/pbl/v3/domain/orchestration/events';
@@ -19,7 +23,6 @@ import { LearningStore, type Study, type RoleBinding } from './store';
 import { projectFor } from './runtime';
 import { reviewQuestions } from './review-question';
 import { canViewProjectReport } from './stage-progress';
-import { authorizeStudyWorker } from './study-access';
 import { decisionResponseLabel } from '@/lib/pbl/v3/domain/orchestration/decisions';
 import { abortable } from '@/lib/server/agent-runtime/abortable';
 
@@ -611,7 +614,12 @@ async function readReportSnapshot(
     };
   }
   const evidence = await buildLearningEvidence(db, row);
-  const stale = saved?.status === 'generating' && Date.now() - saved.updated_at.getTime() > 120000;
+  // Older requests had no frozen input. Only those need a manual retry
+  // after expiry. A recoverable request stays pending until the worker settles it.
+  const stale =
+    saved?.status === 'generating' &&
+    !saved.document &&
+    Date.now() - saved.updated_at.getTime() > 120000;
   const report: LearningReport = {
     ...evidence,
     analysis: {
@@ -646,12 +654,44 @@ export async function learningReport(
   return (await readReport(principal, id)).report;
 }
 
-/** Explicit report-button action. Persist the claim before scheduling post-response work. */
+/** A new report request and its idempotency key commit together. */
+export async function requestLearningReport(
+  principal: OwnerPrincipal,
+  id: string,
+  key: string,
+  signal: AbortSignal,
+) {
+  const { stageId } = await authorizeStudy(principal, id);
+  const store = await LearningStore.open();
+  const admission: StudyAdmission = {
+    principal,
+    courseId: stageId,
+    command: { type: 'pbl_study', action: 'report', target: id, key },
+  };
+  let report: LearningReport | undefined;
+  const { receipt } = await applyStudyCommand(store, admission, async () => {
+    report = await generateLearningReport(
+      principal,
+      id,
+      signal,
+      (work) => {
+        // The claim survives an interrupted process. Neither a disconnect nor
+        // the lifetime of a web request owns the work after this point.
+        void work().catch(() => createLogger('PBLReport').warn('Report save deferred'));
+      },
+      admission,
+    );
+  });
+  return { receipt, report };
+}
+
+/** Persist the claim before scheduling analysis. Direct callers can wait for the result. */
 export async function generateLearningReport(
   principal: OwnerPrincipal,
   id: string,
   signal: AbortSignal,
   schedule?: (work: () => Promise<void>) => void,
+  admission?: StudyAdmission,
 ) {
   signal.throwIfAborted();
   const { report, completionRevision } = await readReport(principal, id);
@@ -659,7 +699,7 @@ export async function generateLearningReport(
     return report;
   const store = await LearningStore.open(principal);
   const attempt = randomUUID();
-  const claimed = await store.transaction(async (db) => {
+  const claimed = await studyTransaction(store, admission, async (db) => {
     // Serialize only the short claim. No database lock is held during the model call.
     await db.query('SELECT id FROM pbl_v3_studies WHERE id=$1 AND owner_id=$2 FOR UPDATE', [
       id,
@@ -667,68 +707,34 @@ export async function generateLearningReport(
     ]);
     const current = await store.get(id, principal.ownerId, db);
     if (current.revision !== completionRevision || !canViewProjectReport(current.state))
-      return false;
+      throw sandboxConflict(
+        'Progress changed. Refresh before requesting a report.',
+        'PROGRESS_CHANGED',
+      );
     const claim = await db.query(
-      `INSERT INTO pbl_v3_reports(study_id,completion_revision,attempt,status) VALUES($1,$2,$3,'generating')
-     ON CONFLICT(study_id) DO UPDATE SET completion_revision=$2,attempt=$3,status='generating',document=NULL,updated_at=now()
-     WHERE pbl_v3_reports.status='failed' OR pbl_v3_reports.updated_at<now()-interval '2 minutes'
+      `INSERT INTO pbl_v3_reports(study_id,completion_revision,attempt,status,document) VALUES($1,$2,$3,'generating',$5)
+     ON CONFLICT(study_id) DO UPDATE SET completion_revision=$2,attempt=$3,status='generating',document=$5,updated_at=now()
+     WHERE pbl_v3_reports.status='failed' OR (pbl_v3_reports.status='generating' AND pbl_v3_reports.document IS NULL AND pbl_v3_reports.updated_at<now()-interval '2 minutes')
        OR pbl_v3_reports.completion_revision<>$2
        OR (pbl_v3_reports.status='ready' AND COALESCE(pbl_v3_reports.document->>'formatVersion','')<>$4) RETURNING study_id`,
-      [id, completionRevision, attempt, String(REPORT_FORMAT_VERSION)],
+      [
+        id,
+        completionRevision,
+        attempt,
+        String(REPORT_FORMAT_VERSION),
+        schedule ? JSON.stringify(report) : null,
+      ],
     );
     if (!claim.rows.length) return false;
-    // A request-only grant can read a report, but cannot start background work.
-    // Refusing here also rolls back the claim.
+    // Only a new scheduled analysis needs a worker grant. A refusal rolls
+    // back both the claim and its command key before any model call.
     if (schedule && current.project_author && current.project_author !== current.owner_id)
       await authorizeStudyWorker(db, current.owner_id, current.stage_id);
     return true;
   });
   if (!claimed) return learningReport(principal, id);
-  const run = async () => {
-    const started = Date.now();
-    const budget = AbortSignal.any([...(schedule ? [] : [signal]), AbortSignal.timeout(90_000)]);
-    try {
-      // One report budget spans resolution, primary and fallback, below the claim's
-      // two-minute expiry. Teaching Agent turns do not use this report-only limit.
-      // Once a scheduled claim is accepted, browser navigation and an ingress
-      // timeout must not cancel its analysis. The existing report budget and
-      // attempt fence still apply; synchronous callers retain cancellation.
-      const analysis = await abortable(
-        analyzeLearningReport(principal.ownerId, report, budget),
-        budget,
-      );
-      const document: LearningReport = {
-        ...report,
-        analysis: {
-          ...analysis,
-          omitted: report.truncated || analysis.omitted,
-          status: 'ready',
-          generatedAt: new Date().toISOString(),
-          canRetry: false,
-        },
-      };
-      await store.pool.query(
-        `UPDATE pbl_v3_reports SET status='ready',
-       document=jsonb_set($3::jsonb,'{revision}',to_jsonb(completion_revision)),updated_at=now()
-       WHERE study_id=$1 AND attempt=$2`,
-        [id, attempt, JSON.stringify(document)],
-      );
-    } catch (error) {
-      // Keep operational diagnostics without retaining provider bodies or learner material.
-      createLogger('PBLReport').warn('Analysis failed', {
-        studyId: id,
-        attempt,
-        errorType: error instanceof Error ? error.name : 'UnknownError',
-        aborted: budget.aborted,
-        scheduled: !!schedule,
-        durationMs: Date.now() - started,
-      });
-      await store.pool.query(
-        `UPDATE pbl_v3_reports SET status='failed',updated_at=now() WHERE study_id=$1 AND attempt=$2`,
-        [id, attempt],
-      );
-    }
-  };
+  const run = () =>
+    runAnalysis(store, principal.ownerId, attempt, report, schedule ? undefined : signal);
   if (!schedule) {
     await run();
     return learningReport(principal, id);
@@ -737,7 +743,7 @@ export async function generateLearningReport(
     schedule(run);
   } catch (error) {
     await store.pool.query(
-      "UPDATE pbl_v3_reports SET status='failed',updated_at=now() WHERE study_id=$1 AND attempt=$2",
+      "UPDATE pbl_v3_reports SET status='failed',document=NULL,updated_at=now() WHERE study_id=$1 AND attempt=$2 AND status='generating'",
       [id, attempt],
     );
     throw error;
@@ -746,4 +752,97 @@ export async function generateLearningReport(
     ...report,
     analysis: { ...report.analysis!, status: 'generating' as const, canRetry: false },
   };
+}
+
+/** Commit only this attempt, and only for the same completed study. A
+ * checkpoint may have advanced its revision without changing the evidence. */
+async function runAnalysis(
+  store: LearningStore,
+  ownerId: string,
+  attempt: string,
+  report: LearningReport,
+  signal?: AbortSignal,
+) {
+  const started = Date.now();
+  const budget = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(90_000)]);
+  let document: LearningReport | undefined;
+  try {
+    // One budget covers model resolution and fallback, below the two-minute lease.
+    const analysis = await abortable(analyzeLearningReport(ownerId, report, budget), budget);
+    document = {
+      ...report,
+      analysis: {
+        ...analysis,
+        omitted: report.truncated || analysis.omitted,
+        status: 'ready',
+        generatedAt: new Date().toISOString(),
+        canRetry: false,
+      },
+    };
+  } catch (error) {
+    createLogger('PBLReport').warn('Analysis failed', {
+      studyId: report.studyId,
+      attempt,
+      errorType: error instanceof Error ? error.name : 'UnknownError',
+      aborted: budget.aborted,
+      scheduled: !signal,
+      durationMs: Date.now() - started,
+    });
+  }
+  await store.pool.query(
+    `UPDATE pbl_v3_reports r SET status=$3,
+       document=jsonb_set($4::jsonb,'{revision}',to_jsonb(r.completion_revision)),updated_at=now()
+     FROM pbl_v3_studies s
+     WHERE r.study_id=$1 AND r.attempt=$2 AND r.status='generating'
+       AND s.id=r.study_id AND s.owner_id=$5 AND NOT s.is_reset
+       AND s.revision=r.completion_revision AND s.state->>'status'='completed'`,
+    [
+      report.studyId,
+      attempt,
+      document ? 'ready' : 'failed',
+      document ? JSON.stringify(document) : null,
+      ownerId,
+    ],
+  );
+}
+
+/** Recover one expired claim per pass, independent of sandbox lifetime.
+ * Never start a model call for a ready or failed report, or one without
+ * the input saved by an explicit request. */
+export async function recoverLearningReport() {
+  const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
+  const existing = await pool.query("SELECT to_regclass('pbl_v3_reports') IS NOT NULL AS ready");
+  if (!existing.rows[0]?.ready) return;
+  const attempt = randomUUID();
+  const {
+    rows: [claim],
+  } = await pool.query<{ owner_id: string; study_id: string; document: LearningReport }>(
+    `WITH expired AS (
+       SELECT r.study_id, s.owner_id FROM pbl_v3_reports r
+       JOIN pbl_v3_studies s ON s.id=r.study_id AND s.revision=r.completion_revision
+       WHERE r.status='generating' AND r.document IS NOT NULL
+         AND r.updated_at < now() - interval '2 minutes'
+         AND NOT s.is_reset AND s.state->>'status'='completed'
+       ORDER BY r.updated_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED
+     )
+     UPDATE pbl_v3_reports r SET attempt=$1,updated_at=now()
+       FROM expired e WHERE r.study_id=e.study_id
+       RETURNING r.study_id, e.owner_id, r.document`,
+    [attempt],
+  );
+  if (!claim) return;
+  const store = await LearningStore.open();
+  const principal = principalFromStoredOwner(claim.owner_id);
+  try {
+    await authorizeStudy(principal, claim.study_id);
+  } catch (error) {
+    // Leave transient failures recoverable. A revoked course cannot be analyzed.
+    if (!(error instanceof SandboxError && error.status === 404)) throw error;
+    await pool.query(
+      "UPDATE pbl_v3_reports SET status='failed',document=NULL,updated_at=now() WHERE study_id=$1 AND attempt=$2",
+      [claim.study_id, attempt],
+    );
+    return;
+  }
+  await runAnalysis(store, claim.owner_id, attempt, claim.document);
 }

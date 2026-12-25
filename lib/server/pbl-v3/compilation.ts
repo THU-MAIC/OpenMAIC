@@ -82,6 +82,10 @@ export async function startBuild(
     row,
     await studyTransaction(store, admission, async (db) => {
       await fence?.(db);
+      await db.query(
+        'UPDATE sandbox_environments SET maintenance_checked_at=NULL WHERE id=$1 AND owner_id=$2',
+        [requireEnvironment(row), row.owner_id],
+      );
       return store.commit(db, row, { state: row.state, events: [] });
     }),
   );

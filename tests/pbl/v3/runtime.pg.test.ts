@@ -415,6 +415,7 @@ import {
   learningReport,
   learningEvidence,
   generateLearningReport,
+  recoverLearningReport,
 } from '@/lib/server/pbl-v3/report';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import * as catalog from '@/lib/server/pbl-v3/catalog';
@@ -6551,6 +6552,278 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     await claimStageMeta(pool, stageId, principal.ownerId);
   }
 
+  async function completedStudyWithoutSandbox() {
+    const { id } = await unpreparedStudy();
+    const row = await store.get(id, principal.ownerId);
+    await registerStudyCourse(row.stage_id);
+    row.state.status = 'completed';
+    return store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+  }
+
+  it('settles an admitted evaluation interrupted before sandbox dispatch without retrying it', async () => {
+    const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+    await ensureRuntimeCommandSchema(pool);
+    const study = await freshStudy();
+    releaseStudyEnvironments(study.id);
+    await advanceTo(study.id, 4);
+    const before = await store.get(study.id, principal.ownerId);
+    await registerStudyCourse(before.stage_id);
+    const request = { type: 'evaluate', id: randomUUID(), revision: before.revision };
+    const dispatch = vi
+      .spyOn(SandboxService.prototype, 'startCommand')
+      .mockRejectedValueOnce(new Error('Interrupted before dispatch'));
+    onTestFinished(() => dispatch.mockRestore());
+    const submit = () => submitStudyAction(principal, study.id, request);
+    const { receipt } = await submit();
+    expect(receipt).toMatchObject({ id: study.id, duplicate: false });
+    expect((await store.get(study.id, principal.ownerId)).evaluation?.id).toBe(request.id);
+    expect(
+      (
+        await pool.query('SELECT 1 FROM sandbox_commands WHERE environment_id=$1 AND id=$2', [
+          before.environment_id,
+          request.id,
+        ])
+      ).rowCount,
+    ).toBe(0);
+
+    await maintainLearningEnvironments();
+    const after = await store.get(study.id, principal.ownerId);
+    expect(after.evaluation).toBeNull();
+    expect(after.state.position).toEqual(before.state.position);
+    expect(after.state.collected.greeting?.tests).toMatchObject({
+      id: request.id,
+      status: 'error',
+      failureKind: 'infrastructure',
+    });
+    expect((await submit()).receipt).toEqual({ ...receipt, duplicate: true });
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect((await store.get(study.id, principal.ownerId)).state).toEqual(after.state);
+  });
+
+  it.each(['compile', 'evaluate'])(
+    'collects %s without a client before the next ordinary maintenance tick',
+    async (type) => {
+      const { startLearningLifecycle } = await import('@/lib/server/pbl-v3/lifecycle-schedule');
+      const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+      await ensureRuntimeCommandSchema(pool);
+      const lab = installedProject({ id: 'greeting-python-lab', version: '1.1.0' });
+      const fresh = await freshStudy(type === 'compile' ? lab : project);
+      releaseStudyEnvironments(fresh.id);
+      if (type === 'compile') {
+        const row = await store.get(fresh.id, principal.ownerId);
+        const index = lab.definition.milestones[0]!.stages.findIndex(
+          (stage) => stage.kind === 'produce' && stage.writes === 'code',
+        );
+        row.state.position.stageIndex = row.state.milestones[0]!.stageIndex = index;
+        await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+      } else await advanceTo(fresh.id, 4);
+      const before = await store.get(fresh.id, principal.ownerId);
+      await registerStudyCourse(before.stage_id);
+      await pool.query(
+        "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE state<>'destroyed'",
+      );
+      const request = { type, id: randomUUID(), revision: before.revision };
+      const running = {
+        id: request.id,
+        state: 'running' as const,
+        stdout: '',
+        stderr: '',
+        exitCode: null,
+        truncated: false,
+      };
+      // A regular pass can claim the new execution while dispatch still
+      // holds both locks. Lose its response before the worker sees it running.
+      const read = vi
+        .spyOn(E2BCompatibleSandboxProvider.prototype, 'readCommand')
+        .mockImplementationOnce(async () => {
+          await schedule.runNow();
+          throw new Error('Interrupted after dispatch');
+        })
+        .mockResolvedValueOnce(running);
+      const schedule = startLearningLifecycle()!;
+      try {
+        const { receipt } = await submitStudyAction(principal, fresh.id, request);
+        expect(receipt).toMatchObject({ id: fresh.id, duplicate: false });
+        const renewed = () => mocked.renewals.filter((id) => id === before.environment_id).length;
+        const initialRenewals = renewed();
+        await vi.waitFor(
+          async () => {
+            expect((await store.get(fresh.id, principal.ownerId)).evaluation).toBeNull();
+          },
+          { timeout: 8_000 },
+        );
+        const after = await store.get(fresh.id, principal.ownerId);
+        expect(after.state.position).toEqual(before.state.position);
+        expect(renewed() - initialRenewals).toBeLessThanOrEqual(1);
+        expect((await submitStudyAction(principal, fresh.id, request)).receipt).toEqual({
+          ...receipt,
+          duplicate: true,
+        });
+        if (type === 'evaluate')
+          expect(after.state.collected.greeting?.tests).toMatchObject({
+            id: request.id,
+            status: 'passed',
+          });
+        else {
+          const { rows } = await pool.query(
+            'SELECT result FROM pbl_v3_commands WHERE study_id=$1 AND id=$2',
+            [fresh.id, `build:${request.id}`],
+          );
+          expect(rows[0].result.passed).toBe(true);
+        }
+      } finally {
+        await schedule.stop();
+        read.mockRestore();
+      }
+    },
+    15_000,
+  );
+
+  it('collects two finished tests on the next shared wake with one maintenance slot', async () => {
+    const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+    await ensureRuntimeCommandSchema(pool);
+    const ids: string[] = [];
+    const before = pool.options.max;
+    pool.options.max = 10; // Default pool: one maintenance slot, one interactive slot.
+    onTestFinished(() => {
+      pool.options.max = before;
+      return releasePreparationFixtures(ids);
+    });
+    await pool.query(
+      "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE state<>'destroyed'",
+    );
+    for (let i = 0; i < 2; i++) {
+      const { id } = await freshStudy();
+      ids.push(id);
+      await advanceTo(id, 4);
+      const row = await store.get(id, principal.ownerId);
+      await registerStudyCourse(row.stage_id);
+      await expect(
+        submitStudyAction(principal, id, {
+          type: 'evaluate',
+          id: randomUUID(),
+          revision: row.revision,
+        }),
+      ).resolves.toMatchObject({ result: { state: 'exited' } });
+    }
+    const wake = vi.fn();
+    const scan = createLearningLifecyclePass(maintainStudy, undefined, wake);
+    // An unrelated learner operation occupies the first pass. The next one
+    // should drain both results without waiting for the ordinary timer.
+    await store.exclusive(randomUUID(), () => scan(true));
+    expect(wake).toHaveBeenCalledOnce();
+    await scan(true);
+    for (const id of ids) {
+      const row = await store.get(id, principal.ownerId);
+      expect(row.evaluation).toBeNull();
+      expect(row.state.collected.greeting?.tests?.status).toBe('passed');
+    }
+    expect(wake).toHaveBeenCalledOnce();
+  });
+
+  it('archives a withdrawn idle workspace without grading its pending test on a fast pass', async () => {
+    const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+    await ensureRuntimeCommandSchema(pool);
+    const { id } = await freshStudy();
+    onTestFinished(() => releasePreparationFixtures([id]));
+    await advanceTo(id, 4);
+    const row = await store.get(id, principal.ownerId);
+    await registerStudyCourse(row.stage_id);
+    await submitStudyAction(principal, id, {
+      type: 'evaluate',
+      id: randomUUID(),
+      revision: row.revision,
+    });
+    const submitted = await store.get(id, principal.ownerId);
+    await pool.query("UPDATE stage_meta SET owner_id='other-author' WHERE stage_id=$1", [
+      row.stage_id,
+    ]);
+    await ageStudy(id);
+    const service = await SandboxService.forOwner(principal);
+    await createLearningLifecyclePass()(true);
+    expect((await service.get(row.environment_id!)).state).toBe('destroyed');
+    expect(await service.checkpoint(row.environment_id!)).not.toBeNull();
+    const saved = await pool.query('SELECT state,revision FROM pbl_v3_studies WHERE id=$1', [id]);
+    expect(saved.rows[0]).toEqual({ state: submitted.state, revision: submitted.revision });
+  });
+
+  it('recovers one expired report from its saved input without a sandbox or client', async () => {
+    const row = await completedStudyWithoutSandbox();
+    expect(row.environment_id).toBeNull();
+    mocked.reportAnalysis.mockReset().mockResolvedValue({ findings: [], omitted: false });
+    const signal = new AbortController().signal;
+    // Drop the scheduled callback as if the process stopped after committing the claim.
+    await generateLearningReport(principal, row.id, signal, () => {});
+    await recoverLearningReport();
+    expect(mocked.reportAnalysis).not.toHaveBeenCalled();
+    const {
+      rows: [saved],
+    } = await pool.query(
+      "UPDATE pbl_v3_reports SET updated_at=now()-interval '3 minutes' WHERE study_id=$1 RETURNING document",
+      [row.id],
+    );
+    expect((await learningReport(principal, row.id)).analysis?.status).toBe('generating');
+    expect(mocked.reportAnalysis).not.toHaveBeenCalled();
+    await Promise.all([recoverLearningReport(), recoverLearningReport()]);
+    await recoverLearningReport();
+    expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
+    expect(mocked.reportAnalysis.mock.calls[0][1]).toEqual(saved.document);
+    expect((await learningReport(principal, row.id)).analysis?.status).toBe('ready');
+  });
+
+  it('replays the report receipt after failure and requires a new key for another attempt', async () => {
+    const { pblReportHandlers } = await import('@/runtime/handlers/pbl-report');
+    await ensureRuntimeCommandSchema(pool);
+    const row = await completedStudyWithoutSandbox();
+    mocked.reportAnalysis
+      .mockReset()
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValueOnce({ findings: [], omitted: false });
+    const key = randomUUID();
+    const context = {
+      caller: { principal, channel: 'local' as const },
+      params: { id: row.id },
+      signal: new AbortController().signal,
+      body: undefined,
+      query: undefined,
+      headers: {},
+      afterSeq: 0,
+    };
+    const submit = (idempotencyKey: string) =>
+      pblReportHandlers.requestPblReport({ ...context, idempotencyKey });
+    const read = () => pblReportHandlers.getPblReport({ ...context, idempotencyKey: undefined });
+    expect(await read()).toMatchObject({
+      status: 200,
+      body: { studyId: row.id, analysis: { status: 'not_generated' } },
+    });
+    expect(mocked.reportAnalysis).not.toHaveBeenCalled();
+    const receipt = {
+      resource: { type: 'pbl_study', id: row.id },
+      seq: row.revision,
+      idempotencyKey: key,
+    };
+    expect(await submit(key)).toEqual({
+      kind: 'json',
+      status: 202,
+      body: { ...receipt, duplicate: false },
+    });
+    const status = async () => (await learningReport(principal, row.id)).analysis?.status;
+    await vi.waitFor(async () => expect(await status()).toBe('failed'));
+    expect(await submit(key)).toEqual({
+      kind: 'json',
+      status: 202,
+      body: { ...receipt, duplicate: true },
+    });
+    await recoverLearningReport();
+    expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
+    await submit(randomUUID());
+    await vi.waitFor(async () => expect(await status()).toBe('ready'));
+    await pool.query('UPDATE stage_meta SET deleted_at=now() WHERE stage_id=$1', [row.stage_id]);
+    expect(await read()).toMatchObject({ status: 404 });
+    expect(await submit(key)).toMatchObject({ status: 404 });
+    expect(mocked.reportAnalysis).toHaveBeenCalledTimes(2);
+  });
+
   it('acknowledges a durable report claim before analysis and survives browser cancellation', async () => {
     const study = await unpreparedStudy();
     await pool.query(
@@ -6622,6 +6895,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         throw new Error('Scheduler unavailable');
       }),
     ).rejects.toThrow('Scheduler unavailable');
+    const saved = await pool.query('SELECT document FROM pbl_v3_reports WHERE study_id=$1', [
+      study.id,
+    ]);
+    expect(saved.rows).toEqual([{ document: null }]);
     expect((await learningReport(principal, study.id)).analysis).toMatchObject({
       status: 'failed',
       canRetry: true,
@@ -11708,6 +11985,58 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       };
     }
 
+    async function sharedReport() {
+      const { id } = await unpreparedStudy();
+      await pool.query(
+        "UPDATE pbl_v3_studies SET state=jsonb_set(state,'{status}','\"completed\"') WHERE id=$1",
+        [id],
+      );
+      mocked.reportAnalysis.mockReset().mockResolvedValue({ findings: [], omitted: false });
+      return { id, ...(await share(id)) };
+    }
+
+    it('requires worker access for new report analysis but not reads or replays', async () => {
+      const { requestLearningReport } = await import('@/lib/server/pbl-v3/report');
+      const { id, grantWorkerAccess, revokeWorkerAccess } = await sharedReport();
+      const key = randomUUID();
+      const submit = (requestId = key) =>
+        requestLearningReport(principal, id, requestId, new AbortController().signal);
+      const read = async () => (await learningReport(principal, id)).analysis?.status;
+      await expect(submit()).rejects.toMatchObject({
+        status: 403,
+        code: 'PBL_BACKGROUND_ACCESS_REQUIRED',
+      });
+      expect(await read()).toBe('not_generated');
+      expect(mocked.reportAnalysis).not.toHaveBeenCalled();
+      grantWorkerAccess();
+      expect((await submit()).receipt.duplicate).toBe(false);
+      await vi.waitFor(async () => expect(await read()).toBe('ready'));
+      revokeWorkerAccess();
+      expect(await read()).toBe('ready');
+      expect((await submit()).receipt.duplicate).toBe(true);
+      expect((await submit(randomUUID())).report?.analysis?.status).toBe('ready');
+      expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
+    });
+
+    it.each([true, false])(
+      'rechecks the shared course before recovering a report (worker access retained %s)',
+      async (retained) => {
+        const { id, grantWorkerAccess, revokeWorkerAccess } = await sharedReport();
+        grantWorkerAccess();
+        await generateLearningReport(principal, id, new AbortController().signal, () => {});
+        if (!retained) revokeWorkerAccess();
+        await pool.query(
+          "UPDATE pbl_v3_reports SET updated_at=now()-interval '3 minutes' WHERE study_id=$1",
+          [id],
+        );
+        await recoverLearningReport();
+        expect(mocked.reportAnalysis).toHaveBeenCalledTimes(retained ? 1 : 0);
+        expect((await learningReport(principal, id)).analysis?.status).toBe(
+          retained ? 'ready' : 'failed',
+        );
+      },
+    );
+
     it('keeps the signed-in subscription and requires a worker grant before accepting an opening', async () => {
       const { id } = await unpreparedStudy(fourStageStudyProject(project));
       onTestFinished(() => releasePreparationFixtures([id]));
@@ -13165,6 +13494,35 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(visited.toSorted()).toEqual(environments.toSorted());
     await scan();
     expect(visited).toHaveLength(105);
+  });
+
+  it('collects a pending execution on an already scheduled wake without polling unrelated work', async () => {
+    const [pending, unrelated] = await maintenanceEnvironments(2);
+    await pool.query(
+      "UPDATE pbl_v3_studies SET evaluation=jsonb_build_object('id', id) WHERE environment_id=ANY($1::text[])",
+      [[pending, unrelated]],
+    );
+    await pool.query(
+      'UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE id=$1',
+      [unrelated],
+    );
+    const seen: string[] = [];
+    const wake = vi.fn();
+    const scan = createLearningLifecyclePass(
+      async (_store, _id, _owner, environment) => {
+        seen.push(environment!);
+        if (seen.length === 1) return 'execution-pending';
+      },
+      undefined,
+      wake,
+    );
+    await scan(true);
+    expect(wake).toHaveBeenCalledOnce();
+    // Another dispatch may already have scheduled the next pass. It can
+    // arrive immediately after this worker observed a running command.
+    await scan(true);
+    await scan(true);
+    expect(seen).toEqual([pending, pending]);
   });
 
   it('claims only live environments bound to the same study workspace and owner', async () => {
