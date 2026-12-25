@@ -321,6 +321,8 @@ function deferred<T>() {
 }
 
 beforeEach(() => {
+  // jsdom has none; the picker keeps its highlighted row in view.
+  Element.prototype.scrollIntoView ??= function scrollIntoView() {};
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   mocks.router = { push: mocks.routerPush, replace: mocks.routerReplace };
   vi.spyOn(window.history, 'pushState').mockImplementation((_state, _unused, url) => {
@@ -959,8 +961,6 @@ describe('a request still on its way when the teacher switches conversation', ()
   let cancelAnswers: ReturnType<typeof deferred<Response>>[];
 
   beforeEach(() => {
-    // jsdom has none; the picker keeps its highlighted row in view.
-    Element.prototype.scrollIntoView ??= function scrollIntoView() {};
     uploads = new Map();
     upload.mockReset().mockImplementation(({ name }: File) => {
       const answer = deferred<ReturnType<typeof storedMaterial>>();
@@ -1409,32 +1409,50 @@ describe('an empty conversation opened for a course', () => {
     expect(sent.courseRefs).toEqual([]);
   });
 
-  it('keeps a refused first message in the course draft the teacher left', async () => {
-    const pending = deferred<never>();
-    mocks.startFirstMessage.mockImplementationOnce(() => pending.promise);
-    localStorage.setItem(
-      COURSE_TABS_STORAGE_KEY,
-      JSON.stringify({ courseIds: ['stage-1', 'stage-2'], activeCourseId: 'stage-1' }),
-    );
-    const open = async (id: string) => {
-      await act(async () =>
-        (
-          mocks.classroomProps!.browser as { onActivateCourse: (id: string) => void }
-        ).onActivateCourse(id),
+  it.each([true, false])(
+    'keeps a refused first message with its courses (returned before failure: %s)',
+    async (returned) => {
+      const pending = deferred<never>();
+      mocks.startFirstMessage.mockImplementationOnce(() => pending.promise);
+      localStorage.setItem(
+        COURSE_TABS_STORAGE_KEY,
+        JSON.stringify({ courseIds: ['stage-1', 'stage-2'], activeCourseId: 'stage-1' }),
       );
-      await act(async () => {});
-    };
-    await render();
-    await talkAboutCourse();
-    await act(async () => appendComposerText(textarea(), 'simplify the graph'));
-    await send();
-    await open('stage-2');
-    await type(textarea(), 'Other draft');
-    await act(async () => pending.reject(new Error('send failed')));
-    expect(composerText(textarea())).toBe('Other draft');
-    await open('stage-1');
-    expect(composerText(textarea())).toBe('@stage-1 name simplify the graph');
-  });
+      const open = async (id: string) => {
+        await act(async () =>
+          (
+            mocks.classroomProps!.browser as { onActivateCourse: (id: string) => void }
+          ).onActivateCourse(id),
+        );
+        await act(async () => {});
+      };
+      await render();
+      await talkAboutCourse();
+      await act(async () => appendComposerText(textarea(), 'compare with '));
+      const click = (id: string) =>
+        act(async () =>
+          container!.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!.click(),
+        );
+      await click('workbench-mention-button');
+      await click('workbench-course-option-stage-2');
+      const typed = composerText(textarea());
+      await send();
+      const courses = sentWith().courseRefs;
+      expect(courses).toHaveLength(2);
+      await open('stage-2');
+      await type(textarea(), 'Other draft');
+      if (returned) await open('stage-1');
+      await act(async () => pending.reject(new Error('send failed')));
+      if (!returned) {
+        expect(composerText(textarea())).toBe('Other draft');
+        await open('stage-1');
+      }
+      expect(composerText(textarea())).toBe(typed);
+      await send();
+      expect(mocks.startFirstMessage).toHaveBeenCalledTimes(2);
+      expect(sentWith().courseRefs).toEqual(courses);
+    },
+  );
 
   it('switching course tabs before typing names the new course instead', async () => {
     localStorage.setItem(
