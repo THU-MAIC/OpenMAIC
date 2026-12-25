@@ -39,7 +39,8 @@ describe('actual interactive generation path — no model calls', () => {
           expect(system).toContain('without checking field names or types');
           expect(system).toContain('32768 bytes');
           // The parts the reviewer asked to keep.
-          expect(system).toContain('function publishState(observation)');
+          expect(system).toContain('The platform supplies');
+          expect(system).not.toContain('function publishState(observation)');
           expect(system).toContain('Never call `publishState()` without an observation');
           expect(system).toContain('function publishCurrentState()');
           expect(system).toContain('Do not wrap or monkey-patch update functions');
@@ -66,4 +67,19 @@ describe('actual interactive generation path — no model calls', () => {
       expect(content && 'html' in content && content.html).not.toContain('data-maic-observation');
     });
   }
+});
+
+it('stores the requested publisher before activity code, without a second model call', async () => {
+  let calls = 0;
+  const result = await generateSceneContent(outline('game'), async () => {
+    calls++;
+    return response.replace(
+      '</body>',
+      '<script>publishState({summary:"Ready",state:{}})</script></body>',
+    );
+  });
+  expect(calls).toBe(1);
+  expect(result && 'html' in result && result.html).toMatch(
+    /function publishState[\s\S]*data-maic-observation[\s\S]*publishState\(\{summary/,
+  );
 });

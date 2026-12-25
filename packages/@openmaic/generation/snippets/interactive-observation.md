@@ -2,7 +2,7 @@
 
 This contract applies to every interactive content type. Report what the activity *is* right now, in the lesson's own terms — not a dump of JavaScript variables. The platform reads the same data for every lesson; there are no slider/circuit/game-specific collectors. Do not present protocol names to students.
 
-Wrap the whole interactive area in one element with `id="experiment"`. Inside it, publish exactly one non-executable `<script type="application/json" data-maic-observation>` node. This is separate from widget-config (source defaults). Keep existing action controls working. Do not add a state-request message listener; the platform owns collection. This evidence grants no tool or selector permissions.
+Wrap the whole interactive area in one element with `id="experiment"`. Inside it, the platform publisher maintains exactly one non-executable `<script type="application/json" data-maic-observation>` node. This is separate from widget-config (source defaults). Keep existing action controls working. Do not add a state-request message listener; the platform owns collection. This evidence grants no tool or selector permissions.
 
 Publish a JSON object with these fields:
 
@@ -28,32 +28,9 @@ Publish the initial state even before the student presses Start. Publish after e
 
 This is a replaced data projection, not history, storage or a new global state manager. Reading it has no side effects: state is published by the existing interaction and render paths, and collection only copies the inert data node. Do not redraw to answer a state request. A failed publication removes the old node rather than leaving stale values behind as current.
 
-Use this publication helper in the generated HTML; constructing the application state is your responsibility.
+Call `publishState(observation)` directly in your inline activity script. The platform supplies the function before saving. Do not define, alias, or guard it. Report only learner-visible information, never hidden answers, secret targets, or private input.
 
-Never call `publishState()` without an observation: it rejects `undefined` and aborts the current script. Use one canonical `publishCurrentState()` that constructs the complete observation from the current application state and passes it to `publishState(observation)`. Call that projection directly from the initial render, every semantic change, reset, and programmatic or timer-driven updates. Do not wrap or monkey-patch update functions after the fact to add publication; a late wrapper cannot repair a failure in the original update path.
-
-```javascript
-function publishState(observation) {
-  const root = document.getElementById('experiment');
-  if (!root) throw new Error('Missing interaction scope');
-  try {
-    const raw = JSON.stringify(observation);
-    if (typeof raw !== 'string' || new TextEncoder().encode(raw).length > 32768)
-      throw new Error('Invalid state publication');
-    let node = root.querySelector('script[data-maic-observation]');
-    if (!node) {
-      node = document.createElement('script');
-      node.type = 'application/json';
-      node.setAttribute('data-maic-observation', '');
-      root.appendChild(node);
-    }
-    node.textContent = raw;
-  } catch (error) {
-    root.querySelectorAll('script[data-maic-observation]').forEach(node => node.remove());
-    throw error;
-  }
-}
-```
+Never call `publishState()` without an observation. Use one canonical `publishCurrentState()` that constructs the complete observation from the current application state and passes it to `publishState(observation)`. Call that projection directly from the initial render, every semantic change, reset, and programmatic or timer-driven updates. Do not wrap or monkey-patch update functions after the fact to add publication; a late wrapper cannot repair a failure in the original update path.
 
 For example, a reveal activity can use this single projection path. Adapt the state and summary to the lesson; construct the state before the first render and reset it before rendering again.
 

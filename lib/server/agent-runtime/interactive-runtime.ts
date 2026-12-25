@@ -112,7 +112,7 @@ export async function interactiveRuntimeFeedback(
       if (lines.length >= MAX_REPORTED_ERRORS) break;
     }
     if (lines.length === 0) return '';
-    return `\nInteractive page throws at runtime. Fix it with patch_stage, which checks again after the edit.\n${lines.join('\n')}`;
+    return `\nInteractive page runtime check found issues. Fix it with patch_stage, which checks again after the edit.\n${lines.join('\n')}`;
   } catch (error) {
     if (error instanceof InteractiveRuntimeRejection && !checkSignal.aborted) {
       const details = [

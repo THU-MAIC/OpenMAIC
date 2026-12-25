@@ -500,7 +500,7 @@ describe('edit_deck op="insert" with initial content and actions', () => {
       type: 'interactive',
       title: 'Force Lab',
       content: {
-        html: '<!DOCTYPE html><html><body><div id="lab"></div><script>initSim()</script></body></html>',
+        html: '<!DOCTYPE html><html><script>function render(){publishState({summary:"Ready",state:{}})}</script><body><div id="lab"></div><script>initSim()</script></body></html>',
         widgetType: 'simulation',
         widgetConfig: { type: 'simulation', concept: 'force' },
       },
@@ -508,6 +508,9 @@ describe('edit_deck op="insert" with initial content and actions', () => {
     });
     expect(interactiveRes).not.toHaveProperty('isError');
     expect(checkInteractiveRuntime).toHaveBeenCalledTimes(1);
+    const html = (current.get().scenes[1]!.content as InteractiveContent).html;
+    expect(html).toContain('function publishState(observation)');
+    expect(checkInteractiveRuntime.mock.calls[0]![0].content).toMatchObject({ html });
     expect(textOf(interactiveRes)).toContain('ReferenceError: initSim is not defined');
     expect((current.get().scenes[1]!.content as InteractiveContent).widgetType).toBe('simulation');
 

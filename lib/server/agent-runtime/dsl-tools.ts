@@ -30,6 +30,7 @@ import {
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import { validateSlideCanvas } from './course-edit/element-schema';
 import { reconcileSettledSlideVideoPlaceholders } from './generate-video';
+import { installInteractivePublisher } from '@openmaic/generation';
 import { interactiveRuntimeFeedback } from './interactive-runtime';
 import { getPendingMediaTask } from './pending-media';
 
@@ -1314,6 +1315,17 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
             true,
           );
         }
+      }
+      if (
+        resolved.scene.type === 'interactive' &&
+        next.type === 'interactive' &&
+        next.content.html &&
+        next.content.html !== resolved.scene.content.html
+      ) {
+        next.content.html = installInteractivePublisher(
+          next.content.html,
+          resolved.scene.content.html,
+        );
       }
       const previous = resolved.scene;
       const checkRuntime =
