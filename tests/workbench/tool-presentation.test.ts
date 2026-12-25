@@ -169,6 +169,10 @@ describe('material tool presentation', () => {
       '1 份材料',
     ]);
     expect(chips({ materials: [picture] }, { before: 'mat_p' })).toEqual([]);
+    // The knowledge base is listed by date: files may follow a picture.
+    const library = { scope: 'library', nextBefore: 'mat_p' };
+    expect(chips({ ...library, materials: [file('mat_a'), picture] })).toEqual(['1+ 份材料']);
+    expect(chips({ ...library, materials: [picture] })).toEqual([]);
   });
 
   it('says a failed parse as a quiet chip on a successful extract or wait', () => {

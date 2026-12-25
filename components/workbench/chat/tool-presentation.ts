@@ -316,10 +316,13 @@ export function presentTool(
     case 'list_materials': {
       if (Array.isArray(d.materials) && !failed) {
         // The files themselves, not the pictures and frames taken out of them.
-        // Those are listed after all files, so a page with one has the last file.
+        // A conversation lists those after all files, so a page with one has the
+        // last file. The knowledge base lists everything by date.
         const files = d.materials.filter((item) => !asRecord(item).derivedFrom).length;
-        const count = str(d.nextBefore) && files === d.materials.length ? `${files}+` : files;
-        if (files > 0 || !args.before) {
+        const morePages = !!str(d.nextBefore);
+        const moreFiles = morePages && (d.scope === 'library' || files === d.materials.length);
+        const count = moreFiles ? `${files}+` : files;
+        if (files > 0 || (!args.before && !morePages)) {
           chips.push({
             label: t(
               count === 1 ? 'workbench.tool.chip.material' : 'workbench.tool.chip.materials',
