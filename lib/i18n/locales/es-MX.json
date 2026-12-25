@@ -25,7 +25,8 @@
     "PROVIDER_UNREACHABLE": "No se pudo conectar con el servicio del modelo. Revisa tu red y la dirección de la API en Configuración, o inténtalo de nuevo más tarde.",
     "PROVIDER_QUOTA_EXHAUSTED": "Se ha agotado la cuota de generación. Revisa la cuota de tu plan o el saldo de tu cuenta, o contacta al administrador antes de volver a intentarlo.",
     "RATE_LIMITED": "Demasiadas solicitudes. Inténtalo de nuevo más tarde.",
-    "UPSTREAM_ERROR": "El servicio del modelo devolvió un error. Inténtalo de nuevo más tarde."
+    "UPSTREAM_ERROR": "El servicio del modelo devolvió un error. Inténtalo de nuevo más tarde.",
+    "QWEN_VC_RECLONE_REQUIRED": "Una voz clonada guardada es incompatible con el objetivo de voz actual. Vuelve a clonarla en Configuración, actualiza cualquier agente narrador que la use o contacta a tu administrador si la configuración de voz no está disponible."
   },
   "home": {
     "resumeGeneration": "Continuar generación",
@@ -1239,7 +1240,7 @@
     "courseMaterialBundleLimit": "Hasta {{count}} archivos por curso, {{size}} en total"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "Esta voz guardada debe clonarse de nuevo. Sube un audio de referencia adecuado en la configuración de voz, selecciona la nueva voz e inicia una nueva generación. Reintentar esta generación pausada conserva la voz original.",
+    "qwenCloneNewGenerationHint": "Esta voz guardada debe clonarse de nuevo. Sube un audio de referencia adecuado en la configuración de voz, selecciona la nueva voz e inicia una nueva generación.",
     "pdfLoadFailed": "Error al cargar el archivo PDF, inténtalo de nuevo",
     "pdfParseFailed": "Error al procesar el PDF",
     "courseMaterialLoadFailed": "Error al cargar el material del curso, inténtalo de nuevo",

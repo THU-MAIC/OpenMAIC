@@ -25,7 +25,8 @@
     "PROVIDER_UNREACHABLE": "모델 서비스에 연결할 수 없습니다. 네트워크와 설정의 API 주소를 확인하거나 나중에 다시 시도하세요.",
     "PROVIDER_QUOTA_EXHAUSTED": "생성 한도를 모두 사용했습니다. 요금제 한도나 계정 잔액을 확인하거나 관리자에게 문의한 후 다시 시도하세요.",
     "RATE_LIMITED": "요청이 너무 많습니다. 나중에 다시 시도하세요.",
-    "UPSTREAM_ERROR": "모델 서비스에서 오류를 반환했습니다. 나중에 다시 시도하세요."
+    "UPSTREAM_ERROR": "모델 서비스에서 오류를 반환했습니다. 나중에 다시 시도하세요.",
+    "QWEN_VC_RECLONE_REQUIRED": "저장된 복제 음성이 현재 음성 대상과 호환되지 않습니다. 설정에서 다시 복제하거나 해당 음성을 사용하는 내레이터 에이전트를 업데이트하세요. 음성 설정을 사용할 수 없으면 관리자에게 문의하세요."
   },
   "home": {
     "resumeGeneration": "생성 계속",
@@ -1239,7 +1240,7 @@
     "courseMaterialBundleLimit": "강좌당 최대 {{count}}개 파일, 합계 {{size}}"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "저장된 음성을 다시 복제해야 합니다. 음성 설정에서 적절한 참조 오디오를 업로드하고 새 음성을 선택한 다음 새 생성을 시작하세요. 일시 중지된 작업을 재시도하면 기존 음성을 계속 사용합니다.",
+    "qwenCloneNewGenerationHint": "저장된 음성을 다시 복제해야 합니다. 음성 설정에서 적절한 참조 오디오를 업로드하고 새 음성을 선택한 다음 새 생성을 시작하세요.",
     "pdfLoadFailed": "PDF 파일 불러오기에 실패했습니다. 다시 시도해주세요",
     "pdfParseFailed": "PDF 파싱에 실패했습니다",
     "courseMaterialLoadFailed": "강의 자료를 불러오지 못했습니다. 다시 시도해주세요",

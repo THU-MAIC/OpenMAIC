@@ -25,7 +25,8 @@
     "PROVIDER_UNREACHABLE": "無法連線至模型服務，請檢查網路及設定中的 API 位址，或稍後重試。",
     "PROVIDER_QUOTA_EXHAUSTED": "生成額度已用盡。請檢查方案額度或帳戶餘額，或聯絡管理員處理後重試。",
     "RATE_LIMITED": "請求過於頻繁，請稍後重試。",
-    "UPSTREAM_ERROR": "模型服務傳回異常，請稍後重試。"
+    "UPSTREAM_ERROR": "模型服務傳回異常，請稍後重試。",
+    "QWEN_VC_RECLONE_REQUIRED": "已儲存的複刻音色與目前音色目標不相容。請在設定中重新複刻、更新使用該音色的主講代理；如果音色設定無法使用，請聯絡管理員。"
   },
   "home": {
     "resumeGeneration": "繼續生成",
@@ -1239,7 +1240,7 @@
     "courseMaterialBundleLimit": "每堂課最多 {{count}} 個檔案，合計不超過 {{size}}"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "此已儲存音色需要重新複刻。請在音色設定中上傳合適的參考音訊，選擇新音色後重新開始產生。重試此暫停任務仍會使用原音色。",
+    "qwenCloneNewGenerationHint": "此已儲存音色需要重新複刻。請在音色設定中上傳合適的參考音訊，選擇新音色後重新開始產生。",
     "pdfLoadFailed": "無法載入 PDF 檔案，請重試",
     "pdfParseFailed": "PDF 解析失敗",
     "courseMaterialLoadFailed": "無法載入課程材料，請重試",

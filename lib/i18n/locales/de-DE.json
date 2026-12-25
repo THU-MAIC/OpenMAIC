@@ -25,7 +25,8 @@
     "PROVIDER_UNREACHABLE": "Keine Verbindung zum Modelldienst. Prüfen Sie Ihr Netzwerk und die API-Adresse in den Einstellungen oder versuchen Sie es später erneut.",
     "PROVIDER_QUOTA_EXHAUSTED": "Das Generierungskontingent ist aufgebraucht. Prüfen Sie Ihr Tarifkontingent oder Kontoguthaben, oder wenden Sie sich an den Administrator, bevor Sie es erneut versuchen.",
     "RATE_LIMITED": "Zu viele Anfragen. Versuchen Sie es später erneut.",
-    "UPSTREAM_ERROR": "Der Modelldienst hat einen Fehler zurückgegeben. Versuchen Sie es später erneut."
+    "UPSTREAM_ERROR": "Der Modelldienst hat einen Fehler zurückgegeben. Versuchen Sie es später erneut.",
+    "QWEN_VC_RECLONE_REQUIRED": "Eine gespeicherte geklonte Stimme ist nicht mit dem aktuellen Stimmziel kompatibel. Klonen Sie sie in den Einstellungen erneut, aktualisieren Sie alle Erzähler-Agenten, die sie verwenden, oder wenden Sie sich an Ihren Administrator, falls die Stimmeinstellungen nicht verfügbar sind."
   },
   "home": {
     "resumeGeneration": "Generierung fortsetzen",
@@ -1239,7 +1240,7 @@
     "courseMaterialBundleLimit": "Bis zu {{count}} Dateien pro Kurs, insgesamt {{size}}"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "Diese gespeicherte Stimme muss erneut geklont werden. Laden Sie in den Stimmeinstellungen eine geeignete Referenzaufnahme hoch, wählen Sie die neue Stimme und starten Sie eine neue Generierung. Ein erneuter Versuch dieses pausierten Laufs verwendet weiterhin die ursprüngliche Stimme.",
+    "qwenCloneNewGenerationHint": "Diese gespeicherte Stimme muss erneut geklont werden. Laden Sie in den Stimmeinstellungen eine geeignete Referenzaufnahme hoch, wählen Sie die neue Stimme und starten Sie eine neue Generierung.",
     "pdfLoadFailed": "PDF-Datei konnte nicht geladen werden. Bitte versuche es erneut.",
     "pdfParseFailed": "PDF konnte nicht verarbeitet werden",
     "courseMaterialLoadFailed": "Kursmaterial konnte nicht geladen werden. Bitte versuche es erneut.",

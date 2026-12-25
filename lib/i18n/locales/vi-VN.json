@@ -25,7 +25,8 @@
     "PROVIDER_UNREACHABLE": "Không thể kết nối với dịch vụ mô hình. Vui lòng kiểm tra mạng và địa chỉ API trong phần cài đặt, hoặc thử lại sau.",
     "PROVIDER_QUOTA_EXHAUSTED": "Đã dùng hết hạn mức tạo nội dung. Hãy kiểm tra hạn mức gói hoặc số dư tài khoản, hoặc liên hệ quản trị viên để xử lý trước khi thử lại.",
     "RATE_LIMITED": "Quá nhiều yêu cầu. Vui lòng thử lại sau.",
-    "UPSTREAM_ERROR": "Dịch vụ mô hình trả về lỗi. Vui lòng thử lại sau."
+    "UPSTREAM_ERROR": "Dịch vụ mô hình trả về lỗi. Vui lòng thử lại sau.",
+    "QWEN_VC_RECLONE_REQUIRED": "Giọng nhân bản đã lưu không tương thích với mục tiêu giọng nói hiện tại. Hãy nhân bản lại trong Cài đặt, cập nhật mọi tác nhân thuyết minh đang dùng giọng đó hoặc liên hệ quản trị viên nếu không thể truy cập cài đặt giọng nói."
   },
   "home": {
     "resumeGeneration": "Tiếp tục tạo",
@@ -1239,7 +1240,7 @@
     "courseMaterialBundleLimit": "Tối đa {{count}} tệp mỗi khóa học, tổng cộng {{size}}"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "Giọng đã lưu này cần được nhân bản lại. Hãy tải âm thanh tham chiếu phù hợp lên phần cài đặt giọng nói, chọn giọng mới rồi bắt đầu một lần tạo mới. Thử lại tác vụ đang tạm dừng vẫn dùng giọng ban đầu.",
+    "qwenCloneNewGenerationHint": "Giọng đã lưu này cần được nhân bản lại. Hãy tải âm thanh tham chiếu phù hợp lên phần cài đặt giọng nói, chọn giọng mới rồi bắt đầu một lần tạo mới.",
     "pdfLoadFailed": "Không nạp được tệp PDF, vui lòng thử lại",
     "pdfParseFailed": "Đọc PDF không thành công",
     "courseMaterialLoadFailed": "Không nạp được tài liệu bài học, vui lòng thử lại",

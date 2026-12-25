@@ -23,6 +23,31 @@ describe('what a paused run says', () => {
         message: 'QWEN_VC_RECLONE_REQUIRED',
       }),
     ).toEqual({ key: 'generation.qwenCloneNewGenerationHint' });
+    expect(enUS.generation.qwenCloneNewGenerationHint).toContain('start a new generation');
+    expect(enUS.generation.qwenCloneNewGenerationHint).not.toMatch(/retry/i);
+  });
+
+  it('shows translated recovery guidance for QWEN_VC_RECLONE_REQUIRED start refusals', async () => {
+    const i18n = createInstance();
+    await i18n.init({
+      lng: 'en-US',
+      resources: { 'en-US': { translation: enUS } },
+      interpolation: { escapeValue: false },
+    });
+
+    const text = runErrorText(
+      new RunApiError(
+        400,
+        'QWEN_VC_RECLONE_REQUIRED',
+        'raw server detail',
+        'upload.generateFailed',
+      ),
+      i18n.t,
+      'upload.generateFailed',
+    );
+    expect(text).toBe(enUS.errors.QWEN_VC_RECLONE_REQUIRED);
+    expect(text).toMatch(/narrator agent/i);
+    expect(text).toMatch(/administrator/i);
   });
 
   const at = (step: string, extra: Record<string, unknown> = {}) =>
