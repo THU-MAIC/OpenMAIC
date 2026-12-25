@@ -53,8 +53,13 @@ export {
  * a copy of the current seed generation (an older generation's copy is an
  * ordinary course, see `lib/persistence/guide-course-id.ts`).
  */
-export function findGuideCourse(courses: readonly { readonly id: string }[]): string | null {
-  return courses.find((course) => isCurrentGuideCourseId(course.id))?.id ?? null;
+export function findGuideCourse(
+  courses: readonly { readonly id: string; readonly isOwner?: boolean }[],
+): string | null {
+  return (
+    courses.find((course) => course.isOwner !== false && isCurrentGuideCourseId(course.id))?.id ??
+    null
+  );
 }
 
 export type GuideCourseLocale = 'zh' | 'en';
@@ -109,7 +114,7 @@ export type SeedOutcome = 'created' | 'present' | 'settled' | 'off' | 'retry';
  */
 export function seedGuideCourse(
   option: false | { readonly src: string } | undefined,
-  courses: readonly { readonly id: string }[],
+  courses: Parameters<typeof findGuideCourse>[0],
 ): Promise<SeedOutcome> {
   if (option === false) return Promise.resolve('off');
   inFlight ??= seed(option?.src ?? DEFAULT_GUIDE_COURSE_SRC, courses).finally(() => {
@@ -120,7 +125,7 @@ export function seedGuideCourse(
 
 async function seed(
   src: string,
-  courses: readonly { readonly id: string }[],
+  courses: Parameters<typeof findGuideCourse>[0],
 ): Promise<SeedOutcome> {
   let learnerKey: string;
   try {

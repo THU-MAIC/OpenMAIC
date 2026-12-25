@@ -17,8 +17,8 @@
  *
  * The reference (live deployment) also renders the Discover/featured feed
  * through this hook and branches on `isLiveMode`. This workspace is
- * self-deploy and single-owner: `listStages` reads the owner's library,
- * every course is the user's own (`isOwner` is absent), and there is no
+ * self-deploy: `listStages` reads the owner's library, where only a course a
+ * library provider added is not the user's own (`isOwner: false`), and there is no
  * Discover feed to render — the workspace's discover-only mode therefore
  * leaves the feed slot empty, exactly as the reference does outside live mode.
  */
@@ -68,11 +68,8 @@ export interface HomeDiscoveryOptions {
   readonly mode?: HomeDiscoveryMode;
 }
 
-/** The subset of `StageListItem` the workspace reads. */
-export interface DiscoveryCourse extends StageListItem {
-  /** `false` = saved from Discover; `true`/absent = the user's own. */
-  readonly isOwner?: boolean;
-}
+/** A course as the workspace reads it. */
+export type DiscoveryCourse = StageListItem;
 
 export interface HomeDiscovery {
   /** The user's classrooms, in the API's own order (newest-first is a view concern). */

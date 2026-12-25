@@ -127,6 +127,12 @@ describe('the seeded guide course', () => {
     expect(findGuideCourse([{ id: older }])).toBeNull();
   });
 
+  it('does not take another owner’s copy for this owner’s', async () => {
+    const theirs = { id: guideCourseIdFor('learner-2'), isOwner: false };
+    expect(findGuideCourse([theirs])).toBeNull();
+    expect(await seedGuideCourse(undefined, [theirs])).toBe('created');
+  });
+
   it('asks for a reload when the server holds a guide course the list missed (a claim landed)', async () => {
     mocks.saveError = new HttpDocumentStoreError(403, 'GUIDE_COURSE_EXISTS', 'exists');
     expect(await seedGuideCourse(undefined, [])).toBe('present');
