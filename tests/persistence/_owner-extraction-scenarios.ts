@@ -2255,6 +2255,16 @@ export async function hostMaterialScenario(h: ExtractionHarness): Promise<void> 
     expect(await extraction('file-refused')).not.toHaveProperty('originalAllowed');
     expect(h.documentExtract).toHaveBeenCalledTimes(1);
 
+    // Nor is it tried again when the host's words read like a busy service's.
+    answer = () => ({ allow: false, code: 'HTTP_503', message: 'HTTP 503' });
+    await process('busy-words', 'f');
+    expect(stages()).toEqual(['original']);
+    expect(await extraction('busy-words')).toMatchObject({
+      ...refused,
+      errorCode: 'HTTP_503',
+      error: 'HTTP 503',
+    });
+
     // Nothing of a refused text is kept.
     answer = ({ stage }) => (stage === 'original' ? { allow: true } : refusal);
     const entries = async () => (await h.pool.query('SELECT 1 FROM asset_entries')).rows.length;
@@ -2437,6 +2447,19 @@ export async function courseMaterialScenario(h: ExtractionHarness): Promise<void
   } finally {
     setMaterialByteStoreForTests(null);
   }
+}
+
+/** A parsing service that answers 503 and 429 is asked again after the waits, and then succeeds. */
+export async function busyServiceScenario(h: ExtractionHarness): Promise<void> {
+  const { provider, run } = documentCandidates(h);
+  const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  for (const status of [503, 429])
+    h.documentExtract.mockImplementationOnce(async () => {
+      throw selfHostedMinerUFailure(status, 'busy');
+    });
+  expect(
+    await run('docx-busy', docx, [provider('mineru', [docx], h.documentExtract)], ['mineru']),
+  ).toMatchObject({ status: 'done', extraction_claims: 3 });
 }
 
 /**

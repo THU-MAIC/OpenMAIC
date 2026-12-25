@@ -49,6 +49,7 @@ import {
   MAX_ZIP_UNCOMPRESSED_BYTES,
 } from '@/lib/pdf/mineru-cloud';
 import { resolveAllowLocalNetworks } from '@/lib/server/provider-fetch';
+import { isTransientExtractionError } from '@/lib/server/material-extraction/errors';
 
 const PUBLIC_UPLOAD = 'https://93.184.216.34/upload/lesson.pdf';
 const PUBLIC_ZIP = 'https://93.184.216.34/result.zip';
@@ -698,6 +699,28 @@ describe('parseWithMinerUCloud — caller-facing errors', () => {
     expect((error as Error).message).toBe(
       'MinerU Cloud create batch failed: MinerU Cloud file-urls/batch: HTTP 500',
     );
+  });
+
+  it.each([429, 500, 502, 503, 504])('can be tried again after a %i', async (status) => {
+    // The first request, and an upload whose batch was created.
+    answerBatch(new Response('{}', { status }));
+    const refused = await parseWithMinerUCloud(config, pdf, 'lesson.pdf').catch((e: Error) => e);
+    transport.providerFetch.mockReset();
+    transport.providerFetch
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 0,
+            msg: 'ok',
+            data: { batch_id: 'b1', file_urls: ['https://93.184.216.34/upload'] },
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(new Response('busy', { status }));
+    const upload = await parseWithMinerUCloud(config, pdf, 'lesson.pdf').catch((e: Error) => e);
+
+    expect((upload as Error).message).toBe(`MinerU Cloud upload failed (${status})`);
+    expect([refused, upload].map(isTransientExtractionError)).toEqual([true, true]);
   });
 
   it('reports a rejected request by numeric code without the envelope message', async () => {

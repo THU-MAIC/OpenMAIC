@@ -376,6 +376,7 @@ export function deepseekOCRFailure(status: number | undefined, rawMessage: strin
     (status === 408 ||
       status === 429 ||
       status === 500 ||
+      status === 502 ||
       status === 503 ||
       status === 504 ||
       /temporarily unavailable|internal server error/i.test(message));
