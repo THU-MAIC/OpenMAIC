@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
+import { survivingPool } from '@/lib/persistence/database-connection';
 import { type SandboxRow, SandboxStore } from '@/lib/server/sandbox/store';
 
 describe.skipIf(!process.env.PG_CONTRACT_URL)('sandbox lock admission', () => {
@@ -26,6 +27,49 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('sandbox lock admission', () => {
       expect(await store.applicationStopping(row)).toBe(false);
     } finally {
       await pool.end();
+    }
+  });
+  it('stops an operation whose lock went with its connection', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const url = new URL(process.env.PG_CONTRACT_URL!);
+    url.searchParams.set('application_name', `lock-${randomUUID()}`);
+    const pool = survivingPool(new Pool({ connectionString: url.href, max: 4 }));
+    const store = Reflect.construct(SandboxStore, [{ pool }]) as SandboxStore;
+    const admin = new Pool({ connectionString: process.env.PG_CONTRACT_URL });
+    const id = randomUUID();
+    const work = async () => (await pool.query('SELECT 1 AS ok')).rows[0].ok;
+    let left: Promise<unknown> | undefined;
+    try {
+      await expect(
+        store.exclusive(id, async () => {
+          expect(await work()).toBe(1);
+          await admin.query(
+            'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1',
+            [url.searchParams.get('application_name')],
+          );
+          // The lock is free again, and somebody else changes the environment.
+          await vi.waitFor(async () => {
+            const { rows } = await admin.query(
+              'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS free',
+              [`sandbox.environment:${id}`],
+            );
+            expect(rows[0].free).toBe(true);
+          });
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          // Started here, but it goes on after the operation.
+          left = new Promise((resolve) => setTimeout(resolve, 300)).then(work);
+          await expect(pool.connect()).rejects.toThrow('held the lock');
+          return work();
+        }),
+      ).rejects.toThrow('held the lock');
+      // Only that operation: the pool itself is connected again.
+      expect(await work()).toBe(1);
+      expect(await store.exclusive(id, work)).toBe(1);
+      expect(await left).toBe(1);
+    } finally {
+      await pool.end();
+      await admin.end();
+      vi.restoreAllMocks();
     }
   });
   it('leaves a SQL connection available and releases admission after failure', async () => {

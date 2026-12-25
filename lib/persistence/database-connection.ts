@@ -8,6 +8,8 @@
  * as the process goes through {@link survivingPool}. The pool drops the lost
  * connection by itself and opens a new one for the next query.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { Pool, PoolClient } from 'pg';
 
 import { createLogger } from '@/lib/logger';
@@ -19,11 +21,25 @@ interface ConnectionState {
   lostAt?: number;
   /** Failures to connect and socket errors: by their code alone they could be any other server's. */
   failures: WeakSet<object>;
+  /** Clients whose connection is gone. */
+  lostClients: WeakSet<object>;
+  /** The connections whose locks the work under way relies on. */
+  locks: AsyncLocalStorage<LockHolder>;
+}
+
+interface LockHolder {
+  /** Undefined once the work is over. */
+  client?: object;
+  outer?: LockHolder;
 }
 
 const STATE_KEY = Symbol.for('openmaic.database.connection');
 const globalState = globalThis as typeof globalThis & { [STATE_KEY]?: ConnectionState };
-const state = (globalState[STATE_KEY] ??= { failures: new WeakSet() });
+const state = (globalState[STATE_KEY] ??= {
+  failures: new WeakSet(),
+  lostClients: new WeakSet(),
+  locks: new AsyncLocalStorage(),
+});
 
 /** A connection was lost or refused. Logged once, until {@link databaseConnected}. */
 export function databaseConnectionLost(error: unknown): void {
@@ -66,13 +82,41 @@ export function isDatabaseConnectionError(error: unknown): boolean {
   return false;
 }
 
+/**
+ * Do `work` under a session lock that `client` holds. PostgreSQL gives the lock
+ * to someone else once that connection is gone, so from then on `work` gets no
+ * connection from a {@link survivingPool}: it fails at its next query instead
+ * of writing over what the new holder did.
+ */
+export async function underLockOf<T>(client: object, work: () => Promise<T>): Promise<T> {
+  const holder: LockHolder = { client, outer: state.locks.getStore() };
+  try {
+    return await state.locks.run(holder, work);
+  } finally {
+    // What the work started and left running relies on the lock no longer.
+    holder.client = undefined;
+  }
+}
+
+function lostLock(inner: LockHolder | undefined): Error | undefined {
+  for (let holder = inner; holder; holder = holder.outer) {
+    if (holder.client && state.lostClients.has(holder.client)) {
+      return new Error('Connection terminated while it held the lock of this operation');
+    }
+  }
+  return undefined;
+}
+
 /** `pool`, whose lost connections are reported here instead of ending the process. */
 export function survivingPool(pool: Pool): Pool {
   pool.on('error', databaseConnectionLost);
   pool.on('connect', (client) => {
     databaseConnected();
     // Also while it is checked out, when the pool does not listen.
-    client.on('error', databaseConnectionLost);
+    client.on('error', (error) => {
+      state.lostClients.add(client);
+      databaseConnectionLost(error);
+    });
   });
   const failed = (error: unknown) => {
     if (pool.ending) return;
@@ -86,16 +130,31 @@ export function survivingPool(pool: Pool): Pool {
     (callback: ConnectCallback): void;
   };
   pool.connect = ((callback?: ConnectCallback) => {
+    // Read here: a caller that waits in line is called back from someone else's context.
+    const holder = state.locks.getStore();
     if (callback) {
       return connect((error, client, release) => {
         if (error) failed(error);
+        const refusal = error ? undefined : lostLock(holder);
+        if (refusal) {
+          release();
+          return callback(refusal, undefined, () => {});
+        }
         callback(error, client, release);
       });
     }
-    return connect().catch((error: unknown) => {
-      failed(error);
-      throw error;
-    });
+    return connect().then(
+      (client) => {
+        const refusal = lostLock(holder);
+        if (!refusal) return client;
+        client.release();
+        throw refusal;
+      },
+      (error: unknown) => {
+        failed(error);
+        throw error;
+      },
+    );
   }) as Pool['connect'];
   return pool;
 }
