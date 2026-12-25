@@ -59,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Materials: uploading several copies of the same file at once no longer fails now and then with an internal error. `@openmaic/storage` 0.40.1 takes its locks in one order when an entry is released and another is stored in the same transaction, and reports a lock conflict in the asset registry as `StorageLockUnavailableError`, so the server answers `503` and the upload is tried again.
 - PowerPoint import: text with a gradient fill is no longer invisible. It is imported in one solid color, the average of its gradient. A course imported before needs to be imported again.
 - Token Plan: TokenDance now creates images with `seedream-5.0-flash` by default, and `seedream-5.0-pro` can be chosen instead. The earlier default, `seedream-5.0-lite`, is not served by TokenDance, so images failed. If you connected TokenDance before, choose `seedream-5.0-flash` or `seedream-5.0-pro` as the image model in the settings once: the saved choice is not changed. A configuration file that names only `tokendance` for images needs no change.
+- Workbench: the agent no longer searches again and again when the search provider limits the rate, a conversation is named also by models that think before they answer, and "Fix with AI" repairs the listed issues instead of looking for others.
 
 ## [1.7.1] - 2026-12-22
 

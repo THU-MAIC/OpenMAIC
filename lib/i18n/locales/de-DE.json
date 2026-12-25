@@ -838,7 +838,7 @@
         "emptyDiscussion": "Diskussionsrunde ohne Thema"
       },
       "fixWithAgent": "Mit KI beheben",
-      "fixPrefill": "Bitte behebe die Probleme in diesem Kurs.",
+      "fixPrefill": "Bitte behebe die Probleme aus der Problemliste dieses Kurses. Arbeite zuerst die Liste vollständig ab und suche nicht nach weiteren Problemen.",
       "loadFailed": "Die Probleme in diesem Kurs konnten nicht geprüft werden."
     }
   },

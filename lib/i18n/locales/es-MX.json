@@ -838,7 +838,7 @@
         "emptyDiscussion": "La discusión no tiene tema"
       },
       "fixWithAgent": "Corregir con IA",
-      "fixPrefill": "Por favor corrige los problemas de este curso.",
+      "fixPrefill": "Por favor corrige los problemas de la lista de problemas de este curso. Empieza por la lista, corrige todo lo que contiene y no busques otros problemas.",
       "loadFailed": "No se pudieron revisar los problemas de este curso."
     }
   },

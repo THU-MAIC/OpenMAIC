@@ -838,7 +838,7 @@
         "emptyDiscussion": "讨论缺少主题"
       },
       "fixWithAgent": "用 AI 修复",
-      "fixPrefill": "请修复这门课程中的问题。",
+      "fixPrefill": "请修复这门课程问题清单里的问题。先把清单上的逐项修完，不要另外查找其他问题。",
       "loadFailed": "没能检查这门课程的问题。"
     }
   },

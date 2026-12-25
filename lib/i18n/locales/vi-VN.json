@@ -838,7 +838,7 @@
         "emptyDiscussion": "Thảo luận chưa có chủ đề"
       },
       "fixWithAgent": "Sửa bằng AI",
-      "fixPrefill": "Hãy sửa các vấn đề trong khóa học này.",
+      "fixPrefill": "Hãy sửa các vấn đề trong danh sách vấn đề của khóa học này. Hãy bắt đầu từ danh sách, sửa hết các mục trong đó và không tìm thêm vấn đề khác.",
       "loadFailed": "Không kiểm tra được vấn đề của bài học này."
     }
   },

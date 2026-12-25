@@ -807,7 +807,7 @@
         "emptyDiscussion": "A discussão não tem tópico"
       },
       "fixWithAgent": "Corrigir com IA",
-      "fixPrefill": "Por favor corrija os problemas deste curso.",
+      "fixPrefill": "Por favor corrija os problemas da lista de problemas deste curso. Comece pela lista, corrija tudo o que está nela e não procure outros problemas.",
       "loadFailed": "Não foi possível verificar os problemas deste curso."
     }
   },
