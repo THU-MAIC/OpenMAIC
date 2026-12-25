@@ -48,7 +48,7 @@ const startContext = {
   principal: { ownerId: 'owner-1' },
   ownerId: 'owner-1',
   input: {},
-  request: new Request('http://localhost/api/generation-runs'),
+  request: new Request('http://localhost/v1/generations'),
   origin: 'generation-runs',
 } as unknown as GenerationStartContext;
 

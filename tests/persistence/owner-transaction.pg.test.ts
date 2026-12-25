@@ -26,11 +26,11 @@ import {
 import {
   claimNextGenerationRun,
   commitGenerationRunIn,
-  createGenerationRun,
-  generateRunId,
   resetGenerationRunSchemaForTests,
 } from '@/lib/server/generation/run/store';
 import type { Scene, Stage } from '@/lib/types/stage';
+
+import { createGenerationRun } from '../helpers/create-generation-run';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_owner_transaction_test';
@@ -256,18 +256,14 @@ describe.skipIf(!contractUrl)('owner write transactions on PostgreSQL', () => {
       const from = visitor();
       const to = account();
       const courseId = `course-${randomUUID()}`;
-      const { id: runId } = await createGenerationRun(
-        from,
-        {
-          requirement: 'Teach photosynthesis',
-          materialIds: [],
-          interactive: false,
-          taskEngine: false,
-          agents: { mode: 'auto' },
-          outlineReview: 'auto',
-        },
-        { id: generateRunId(), maxActiveRunsPerOwner: 50, maxWaitingRunsPerOwner: 50 },
-      );
+      const { id: runId } = await createGenerationRun(from, {
+        requirement: 'Teach photosynthesis',
+        materialIds: [],
+        interactive: false,
+        taskEngine: false,
+        agents: { mode: 'auto' },
+        outlineReview: 'auto',
+      });
       const { lease } = (await claimNextGenerationRun('worker', {
         leaseTtlMs: 60_000,
         maxTakeovers: 3,

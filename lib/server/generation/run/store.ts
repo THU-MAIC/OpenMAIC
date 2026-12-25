@@ -615,23 +615,13 @@ export interface StartResult {
 }
 
 /**
- * Create a run in `preparing`, refused with {@link ActiveRunLimitError` when
- * the owner already has the limit's worth of active runs. Decided under a
- * per-owner transaction lock, so two starts at the limit cannot both land.
- */
-export async function createGenerationRun(
-  ownerId: string,
-  input: GenerationRunInput,
-  options: CreateRunOptions,
-): Promise<StoredRun> {
-  return (await createRun(ownerId, input, options)).run!;
-}
-
-/**
- * {@link createGenerationRun}, once per `commandId`: the key is recorded in
+ * Create a run in `preparing`, once per `commandId`: the key is recorded in
  * the transaction that creates the run, and looked up under the owner's lock
  * before the limits, so a repeat answers the first start whatever they would
- * say now, and two starts at once create one run.
+ * say now, and two starts at once create one run. Refused with
+ * {@link ActiveRunLimitError} when the owner already has the limit's worth of
+ * active runs, decided under that lock, so two starts at the limit cannot both
+ * land.
  */
 export async function createGenerationRunOnce(
   ownerId: string,
@@ -639,7 +629,43 @@ export async function createGenerationRunOnce(
   commandId: string,
   options: CreateRunOptions,
 ): Promise<StartResult> {
-  return (await createRun(ownerId, input, options, commandId)).started;
+  const { withTransaction } = await provider();
+  const { id, attributes } = options;
+  const started = await withTransaction(async (tx) => {
+    await lockOwnerRunsIn(tx, ownerId);
+    const repeated = await startedByKeyIn(tx, ownerId, input, commandId);
+    if (repeated) return repeated;
+    const owner = await enforceActiveRunLimitIn(tx, ownerId, options.maxActiveRunsPerOwner);
+    await refuseOverWaitingLimitIn(tx, owner, options.maxWaitingRunsPerOwner);
+    await tx.query(
+      `INSERT INTO generation_runs (id, owner_id, input, state, host_attributes)
+       VALUES ($1, $2, $3::jsonb, 'preparing', $4::jsonb)`,
+      [
+        id,
+        ownerId,
+        encodeJson(input, 'run input'),
+        attributes === undefined ? null : encodeJson(attributes, 'run attributes'),
+      ],
+    );
+    const seq = await insertEvents(tx, id, [
+      { type: 'state', data: { state: 'preparing', step: null } },
+    ]);
+    await recordCommandIn(tx, id, {
+      commandId,
+      type: 'start',
+      requestHash: requestHashOf('start', input),
+      result: { state: 'preparing', seq },
+    });
+    await notifyOwner(tx, ownerId);
+    return { runId: id, seq, duplicate: false };
+  });
+  if (!started.duplicate) {
+    reportGenerationRunEvent(
+      { type: 'started', runId: id, ownerId, attributes: attributes ?? {} },
+      () => currentOwnerOf(ownerId),
+    );
+  }
+  return started;
 }
 
 /** The run `commandId` already started for this owner, or null for a new key. */
@@ -664,63 +690,6 @@ async function startedByKeyIn(
     requestHash: requestHashOf('start', input),
   });
   return seen && { runId: seen.runId, seq: seen.result.seq, duplicate: true };
-}
-
-async function createRun(
-  ownerId: string,
-  input: GenerationRunInput,
-  options: CreateRunOptions,
-  commandId?: string,
-): Promise<{ started: StartResult; run?: StoredRun }> {
-  const { withTransaction } = await provider();
-  const created = await withTransaction(async (tx) => {
-    if (commandId !== undefined) {
-      await lockOwnerRunsIn(tx, ownerId);
-      const started = await startedByKeyIn(tx, ownerId, input, commandId);
-      if (started) return { started };
-    }
-    const owner = await enforceActiveRunLimitIn(tx, ownerId, options.maxActiveRunsPerOwner);
-    await refuseOverWaitingLimitIn(tx, owner, options.maxWaitingRunsPerOwner);
-    const { id, attributes } = options;
-    await tx.query(
-      `INSERT INTO generation_runs (id, owner_id, input, state, host_attributes)
-       VALUES ($1, $2, $3::jsonb, 'preparing', $4::jsonb)`,
-      [
-        id,
-        ownerId,
-        encodeJson(input, 'run input'),
-        attributes === undefined ? null : encodeJson(attributes, 'run attributes'),
-      ],
-    );
-    const seq = await insertEvents(tx, id, [
-      { type: 'state', data: { state: 'preparing', step: null } },
-    ]);
-    if (commandId !== undefined) {
-      await recordCommandIn(tx, id, {
-        commandId,
-        type: 'start',
-        requestHash: requestHashOf('start', input),
-        result: { state: 'preparing', seq },
-      });
-    }
-    await notifyOwner(tx, ownerId);
-    const row = await tx.query<RunRow>(`SELECT ${RUN_COLUMNS} FROM generation_runs WHERE id = $1`, [
-      id,
-    ]);
-    return { started: { runId: id, seq, duplicate: false }, run: storedRun(row.rows[0]!) };
-  });
-  const run = 'run' in created ? created.run : undefined;
-  if (!run) return created;
-  reportGenerationRunEvent(
-    {
-      type: 'started',
-      runId: run.id,
-      ownerId: run.ownerId,
-      attributes: run.hostAttributes ?? {},
-    },
-    () => currentOwnerOf(run.ownerId),
-  );
-  return created;
 }
 
 /**
@@ -1441,8 +1410,8 @@ export interface CommandKey {
   /**
    * The key names one command among all of the owner's: used for another run,
    * another command or another content it is refused (`command-reused`), and
-   * the result says whether it repeats. Without it (the web routes), a key is
-   * compared within its run, by command type only.
+   * the result says whether it repeats. Without it, a key is compared
+   * within its run, by command type only.
    */
   ownerWide?: boolean;
 }

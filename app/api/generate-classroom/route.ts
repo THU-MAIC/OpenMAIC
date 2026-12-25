@@ -1,26 +1,36 @@
 /**
  *   POST /api/generate-classroom
  *     Start a classroom generation job: `{ requirement, materialIds? }`. The
- *     job is a generation run (`lib/server/generate-classroom-job.ts`) of the
- *     request owner, with the outline confirmed automatically. 202 with the
- *     job; 400 for a body it cannot generate from, or when a model the run
- *     needs (outline, actions, content for some scene type) is not
- *     configured or cannot be built; 429 `ACTIVE_RUN_LIMIT` when the owner
- *     already has the configured number of runs in progress; a host's
- *     `authorizeStart` hook may refuse it last, with its own status and code.
+ *     job is a generation of the request owner, started at the Runtime
+ *     (`lib/server/generate-classroom-job.ts`) with the outline confirmed
+ *     automatically. 202 with the job; 400 for a body it cannot generate
+ *     from, or when a model the run needs (outline, actions, content for some
+ *     scene type) is not configured or cannot be built; 429
+ *     `ACTIVE_RUN_LIMIT` when the owner already has the configured number of
+ *     runs in progress; a host's `authorizeStart` hook may refuse it last,
+ *     with its own status and code. 503 `RUNTIME_UNAVAILABLE` while the
+ *     Runtime cannot be reached.
  */
+import { randomUUID } from 'node:crypto';
+
 import { type NextRequest } from 'next/server';
-import { apiSuccess, type ApiErrorCode } from '@/lib/server/api-response';
+import { apiSuccess } from '@/lib/server/api-response';
 import { buildRequestOrigin } from '@/lib/server/classroom-storage';
 import {
   classroomJobView,
   requiredModelRefusal,
   parseClassroomJobBody,
+  runtimeRefusal,
+  runtimeUnavailable,
+  startedRun,
 } from '@/lib/server/generate-classroom-job';
 import { MAX_START_BODY_BYTES, readJsonBody } from '@/lib/server/generation/run/input';
-import { startGenerationRun, startRefusal } from '@/lib/server/generation/run/start';
 import { ownerApiError, withOwnerResponseHeaders } from '@/lib/server/agent-runtime/route-response';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
+import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
+import { callRuntime, RuntimeUnavailableError } from '@/lib/server/runtime-forward/forward';
+import { IDEMPOTENCY_KEY_HEADER } from '@/runtime/contract';
+import type { CommandReceipt } from '@/runtime/contract/generated/sdk';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('GenerateClassroom API');
@@ -33,7 +43,6 @@ export async function POST(req: NextRequest) {
   // every response, including a 400, carries its cookies (see
   // `withRequestOwner`).
   return withRequestOwner(req, async (principal, responseHeaders) => {
-    const { ownerId } = principal;
     const body = await readJsonBody(req, MAX_START_BODY_BYTES);
     if (!body.ok) {
       return ownerApiError('INVALID_REQUEST', body.status, body.message, responseHeaders);
@@ -43,30 +52,29 @@ export async function POST(req: NextRequest) {
     const input = parsed.input;
 
     try {
-      const refused = await requiredModelRefusal(ownerId);
+      const refused = await requiredModelRefusal(principal.ownerId);
       if (refused) return ownerApiError(refused.code, 400, refused.message, responseHeaders);
 
-      const run = await startGenerationRun(ownerId, input, {
+      const answer = await callRuntime({
+        operationId: 'startGeneration',
         principal,
-        request: req,
-        origin: 'generate-classroom',
+        // This route has no key: every request is a start of its own.
+        headers: { [IDEMPOTENCY_KEY_HEADER]: `start-${randomUUID()}` },
+        caller: req.headers,
+        body: JSON.stringify(input),
       });
+      if (!answer.ok) return await runtimeRefusal(answer, responseHeaders);
+      const { resource } = (await answer.json()) as CommandReceipt;
       return withOwnerResponseHeaders(
-        apiSuccess(classroomJobView(run, {}, buildRequestOrigin(req)), 202),
+        apiSuccess(classroomJobView(startedRun(resource.id, input), buildRequestOrigin(req)), 202),
         responseHeaders,
       );
     } catch (error) {
-      const refusal = startRefusal(error);
-      if (refusal) {
-        const response = ownerApiError(
-          refusal.code as ApiErrorCode,
-          refusal.status,
-          refusal.message,
-          responseHeaders,
-        );
-        for (const [key, value] of refusal.headers ?? []) response.headers.append(key, value);
-        return response;
+      if (error instanceof RuntimeUnavailableError) {
+        return runtimeUnavailable(error, responseHeaders);
       }
+      // `withRequestOwner` answers it.
+      if (error instanceof ModelAuthorizationError) throw error;
       log.error(
         `Classroom generation job creation failed [requirement="${input.requirement.substring(0, 60)}..."]:`,
         error,

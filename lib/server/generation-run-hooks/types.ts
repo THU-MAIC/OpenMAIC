@@ -37,10 +37,10 @@ import type { OwnerPrincipal } from '@/lib/server/identity/types';
 export type GenerationRunAttributes = Readonly<Record<string, string>>;
 
 /**
- * The route a run was started from. The Runtime's `POST /v1/generations` starts
- * the same run as `POST /api/generation-runs` and is reported as that one.
+ * What a run was started through. Every start goes through the Runtime's
+ * `POST /v1/generations`, the one of `POST /api/generate-classroom` included.
  */
-export type GenerationStartOrigin = 'generation-runs' | 'generate-classroom';
+export type GenerationStartOrigin = 'generation-runs';
 
 /** What {@link GenerationRunHooks.authorizeStart} is given. */
 export interface GenerationStartContext {
@@ -310,10 +310,10 @@ export interface GenerationRunHooks {
   /** Short label for logs and boot errors. */
   readonly name: string;
   /**
-   * May this start create a run? Called for a start on
-   * `POST /api/generation-runs` and `POST /api/generate-classroom`, after
-   * every built-in check (the body, the required models, the materials and
-   * agents, the owner's run limits).
+   * May this start create a run? Called for a start of the web app,
+   * `POST /api/generate-classroom` or the Runtime's `POST /v1/generations`,
+   * after every built-in check (the body, the required models, the materials
+   * and agents, the owner's run limits).
    *
    * It is asked before the transaction that creates the run, so it may use the
    * network or the host's own database, and the start can still be refused

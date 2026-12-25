@@ -74,9 +74,8 @@ What the forwarder does:
 - Streams are passed on as they arrive, and closing the page closes the stream
   at the Runtime.
 
-`/api/generation-runs/*` is **transitional** too: the same routes as before for
-clients written against them, on top of the contract
-(`lib/server/runtime-forward/legacy-runs.ts`, which lists what differs).
+The headless `POST /api/generate-classroom` and its poll call the Runtime too, and
+answer in an envelope of their own (`lib/server/generate-classroom-job.ts`).
 
 The course list, and renaming, moving and deleting courses and folders, go
 through one client, `lib/course-library-client.ts`. It reads every page of the
@@ -407,21 +406,3 @@ Material folders are not the course folders.
 - **Content** is sent by the Runtime itself, whole and without ranges: images,
   audio and video can be shown in place, anything else is a download. An image
   found in a material has an id of its own and is read as the content of that id.
-
-### Generation runs in the contract
-
-The `generations` resource is the existing generation run
-(`lib/server/generation/run/**`, `app/api/generation-runs/**`):
-
-| Existing | Contract |
-| --- | --- |
-| `POST /api/generation-runs` | `POST /v1/generations` (`StartGenerationBody`, same fields and limits) |
-| `POST …/:id/confirm-outline` `{ commandId, outlineRevision, outlines? }` | `POST /v1/generations/{id}/confirm-outline`, `Idempotency-Key: <commandId>`, `{ outlineRevision, outlines? }` |
-| `POST …/:id/hold-outline` `{ commandId }` | `POST /v1/generations/{id}/hold-outline`, `Idempotency-Key` |
-| `POST …/:id/retry` `{ commandId, media? }` | `POST /v1/generations/{id}/retry`, `Idempotency-Key`, `{ media? }` |
-| `DELETE …/:id` (discard) | `POST /v1/generations/{id}/cancel`, `Idempotency-Key` |
-| `GET /api/generation-runs?active=1` | `GET /v1/generations` (`GenerationList`: the same active generations and `limits`) |
-| `GET …/:id` | `GET /v1/generations/{id}/snapshot` (`GenerationSnapshot`, same fields) |
-| `GET …/:id/events?after=N` | `GET /v1/generations/{id}/events?afterSeq=N`; frames keep their names and fields, with `runId` renamed `generationId` |
-| `GET /api/generation-runs/events` (owner run frames) | `GET /v1/notifications` (references and sequence numbers only) |
-| `CommandResult { state, seq, outlineRevision? }` | `CommandReceipt { idempotencyKey, duplicate, resource, seq, state }`; the outline revision is read from the snapshot |

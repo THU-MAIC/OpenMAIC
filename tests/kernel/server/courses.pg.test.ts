@@ -17,13 +17,13 @@ import {
   getOwnerScopedDocumentStore,
   withOwnerDocuments,
 } from '@/lib/server/agent-runtime/owner-scoped-documents';
-import { createGenerationRun, generateRunId } from '@/lib/server/generation/run/store';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { configurePersistenceHooks } from '@/lib/server/persistence-hooks';
 import { resetPersistenceHooksForTests } from '@/lib/server/persistence-hooks/registry';
 import type { PersistenceHooks } from '@/lib/server/persistence-hooks/types';
 import type { AppScene } from '@/lib/types/stage';
 
+import { createGenerationRun } from '../../helpers/create-generation-run';
 import { bootKernel, type Kernel } from './_kernel';
 
 const NOT_FOUND = { status: 404, code: 'NOT_FOUND' };
@@ -567,10 +567,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
     const client = kernel.as(ownerId);
     const id = await create(client);
     const limits = { maxActiveRunsPerOwner: 5, maxWaitingRunsPerOwner: 5 };
-    const run = await createGenerationRun(ownerId, { requirement: 'Teach' } as never, {
-      id: generateRunId(),
-      ...limits,
-    });
+    const run = await createGenerationRun(ownerId, { requirement: 'Teach' } as never, limits);
     await kernel.pool.query(
       `UPDATE generation_runs SET stage_id = $2, state = 'generating' WHERE id = $1`,
       [run.id, id],
