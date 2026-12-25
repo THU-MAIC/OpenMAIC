@@ -33,7 +33,8 @@ export function BaseAudioElement({ elementInfo }: BaseAudioElementProps) {
       audio.pause();
       return;
     }
-    audio.src = elementInfo.src;
+    // Setting the source starts over: a paused sound goes on from where it was.
+    if (audio.error || audio.getAttribute('src') !== elementInfo.src) audio.src = elementInfo.src;
     audio.play().catch(() => setPlaying(false));
   };
 

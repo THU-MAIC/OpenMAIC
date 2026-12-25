@@ -488,6 +488,17 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
     expect(mocks.enginePause).toHaveBeenCalledOnce();
   });
 
+  it('pauses playing narration, not the sound, when the speaker of a slide starts', async () => {
+    mocks.engineMode = 'playing';
+    await renderOwner();
+    const audio = document.createElement('audio');
+    audio.pause = vi.fn();
+    container.querySelector('[data-playback-stage]')!.append(audio);
+    act(() => void audio.dispatchEvent(new Event('play')));
+    expect(mocks.enginePause).toHaveBeenCalledOnce();
+    expect(audio.pause).not.toHaveBeenCalled();
+  });
+
   it.each(['video', 'audio'] as const)(
     'pauses manual slide %s and the active frame on classroom pause',
     async (tag) => {
