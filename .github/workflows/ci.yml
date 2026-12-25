@@ -310,6 +310,7 @@ jobs:
         run: >-
           pnpm exec vitest run --reporter=verbose
           tests/cli/cli-smoke.pg.test.ts
+          tests/cli/classroom.pg.test.ts
           tests/server/runtime-forward/forwarding.pg.test.ts
 
   # What the Linux jobs above cannot show for a checkout on Windows: paths,
@@ -359,6 +360,7 @@ jobs:
         run: >-
           pnpm exec vitest run --reporter=verbose --maxWorkers=2
           tests/cli/cli-smoke.pg.test.ts
+          tests/cli/classroom.pg.test.ts
           tests/kernel/server/course-generation.pg.test.ts
           tests/kernel/server/runtime-process.test.ts
           tests/document/local-parser.test.ts

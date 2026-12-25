@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 
 import type { CommandReceipt, StartGenerationBody } from '../runtime/contract/generated/sdk';
 
+import { CLASSROOM_COMMANDS } from './classroom';
 import { usage, wholeNumber, type Command, type Context, type Values } from './command';
 import { RuntimeConnection, type ConnectionTimings } from './connection';
 import { CliError, EXIT } from './errors';
@@ -66,6 +67,12 @@ const HELP = `Usage: openmaic <command> [options]
   sessions rename <id> <title> Give a conversation another title
   sessions delete <id>         Stop the agent and delete the conversation
       --yes                    Do it. Without it, only show what would be deleted
+
+  class ask <course-id> <question>
+                               Ask in the classroom of a course and print the
+                               answer. Ctrl-C stops the answer
+      --page <page>            The id or the number of the page it is about, as in
+                               "courses show" (default: the first)
 
   materials upload <file>      Upload a file to the library and print its id
   materials list               All materials, the newest first
@@ -271,10 +278,11 @@ const COMMANDS: Record<string, Command> = {
   ...SESSION_COMMANDS,
   ...MATERIAL_COMMANDS,
   ...LIBRARY_COMMANDS,
+  ...CLASSROOM_COMMANDS,
 };
 
 /** The first words of the commands named by two. */
-const GROUPS = ['runs', 'sessions', 'materials', 'courses', 'folders'];
+const GROUPS = ['runs', 'sessions', 'materials', 'courses', 'folders', 'class'];
 
 const GLOBAL_OPTIONS = {
   json: { type: 'boolean' },
@@ -354,9 +362,8 @@ export async function run(argv: readonly string[], io: Io): Promise<number> {
     return await command.run(context, args, values);
   } catch (error) {
     if (io.signal.aborted) {
-      notice(
-        `Interrupted. A command that was already sent may still take effect; see: ${LIST_COMMAND[resource]}`,
-      );
+      const see = resource === 'classroom-chat' ? '.' : `; see: ${LIST_COMMAND[resource]}`;
+      notice(`Interrupted. A command that was already sent may still take effect${see}`);
       return EXIT.interrupted;
     }
     if (error instanceof CliError) {

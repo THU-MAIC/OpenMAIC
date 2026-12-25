@@ -10,6 +10,7 @@ import {
   createRuntimeClient,
   readFrames,
   RuntimeApiError,
+  type ClassroomChatStreamFrame,
   type GenerationStreamFrame,
   type RequestOptions,
   type RuntimeClient,
@@ -35,6 +36,9 @@ const TIMINGS: ConnectionTimings = {
   maxDelayMs: 5_000,
   giveUpAfterMs: 120_000,
 };
+
+/** How long Ctrl-C may take to stop what was started. */
+const INTERRUPT_MS = 5_000;
 
 /** A connection that held this long was a good one: losing it starts a new outage. */
 const STABLE_MS = 10_000;
@@ -155,7 +159,9 @@ export class RuntimeConnection {
    * The frames of a stream after `afterSeq`, across disconnects and restarts,
    * each event once and in order. Ends only by being left.
    */
-  async *frames<Frame extends GenerationStreamFrame | SessionStreamFrame>(
+  async *frames<
+    Frame extends GenerationStreamFrame | SessionStreamFrame | ClassroomChatStreamFrame,
+  >(
     open: (client: RuntimeClient, afterSeq: number, options: RequestOptions) => Promise<Response>,
     afterSeq: number,
   ): AsyncGenerator<Frame, void, void> {
@@ -178,6 +184,12 @@ export class RuntimeConnection {
       }
       await this.waitAfterLoss();
     }
+  }
+
+  /** For the one command that is sent after Ctrl-C, which ended every request of this connection. */
+  afterInterrupt(): RuntimeConnection {
+    const signal = AbortSignal.timeout(INTERRUPT_MS);
+    return new RuntimeConnection(this.resolve, () => {}, signal, this.timings, this.resource);
   }
 
   private async attempt<T>(

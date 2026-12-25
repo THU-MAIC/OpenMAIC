@@ -4,9 +4,16 @@ import type { RuntimeApiError } from '../runtime/contract/generated/sdk';
 import { plain } from './output';
 
 /** What a command works on. */
-export type Resource = 'generation' | 'course' | 'folder' | 'session' | 'material';
+export type Resource =
+  | 'generation'
+  | 'course'
+  | 'folder'
+  | 'session'
+  | 'material'
+  | 'classroom-chat';
 
-export const LIST_COMMAND: Record<Resource, string> = {
+/** A classroom chat has none: the contract does not list them. */
+export const LIST_COMMAND: Record<Exclude<Resource, 'classroom-chat'>, string> = {
   generation: 'openmaic runs list',
   course: 'openmaic courses list',
   folder: 'openmaic folders list',
@@ -30,6 +37,10 @@ const NOT_FOUND: Record<Resource, Explanation> = {
   folder: ['There is no such folder in this library', `See the ids with: ${LIST_COMMAND.folder}`],
   session: ['There is no such conversation', `See the ids with: ${LIST_COMMAND.session}`],
   material: NO_MATERIAL,
+  'classroom-chat': [
+    'The course is not in this library any more',
+    `See the ids with: ${LIST_COMMAND.course}`,
+  ],
 };
 
 const FOLDER_NAME_TOO_LONG: Explanation = [
@@ -88,6 +99,22 @@ const EXPLANATIONS: Record<string, Explanation> = {
   ],
 };
 
+/** Codes that say something else of a question to the classroom than of other work. */
+const CLASSROOM_EXPLANATIONS: Record<string, Explanation> = {
+  RUN_STATE_CONFLICT: [
+    'The course changed while the question was being sent, so it is not answered',
+    'Ask it again.',
+  ],
+  ACTIVE_RUN_LIMIT: [
+    'The classroom is busy: it gives as many answers as it can at once, so the question was not asked',
+    'Ask it again when one of them is done.',
+  ],
+  RUNTIME_UNAVAILABLE: [
+    'The classroom cannot answer now',
+    'Check that a model is set up for it. The log of the runtime says what is wrong.',
+  ],
+};
+
 /** A name the contract itself does not allow: the runtime says only which field it is. */
 const NAME_NOT_ALLOWED: Partial<Record<Resource, Explanation>> = {
   course: ['The course name is too long', 'It may have up to 120 characters.'],
@@ -98,6 +125,9 @@ const NAME_NOT_ALLOWED: Partial<Record<Resource, Explanation>> = {
 
 function explanation({ code, message }: RuntimeApiError, resource: Resource): Explanation {
   if (code === 'NOT_FOUND') return NOT_FOUND[resource];
+  if (resource === 'classroom-chat' && Object.hasOwn(CLASSROOM_EXPLANATIONS, code)) {
+    return CLASSROOM_EXPLANATIONS[code]!;
+  }
   const known = Object.hasOwn(EXPLANATIONS, code)
     ? EXPLANATIONS[code]
     : code === 'INVALID_REQUEST' && / at \/(name|title)$/.test(message)

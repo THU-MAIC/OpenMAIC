@@ -78,6 +78,26 @@ openmaic sessions delete <id> --yes
 - `new` and `send` take `--file <path>` and `--material <id>` as `generate` does,
   to attach files to the message.
 
+### The classroom
+
+```bash
+openmaic class ask <course-id> "Why are leaves green?"           # about the first page
+openmaic class ask <course-id> "And in autumn?" --page 3         # or the id of a page
+```
+
+- The answer is printed as it comes: who speaks, then the text. The built-in
+  teacher answers, not the agents a course has of its own.
+- The question is about one page: `--page` takes its id, or its number in
+  `courses show`. Without it, that is the first page.
+- Each command starts a new chat: the classroom does not know what was asked
+  before. The chat is kept in the runtime, but not in the chat history that the
+  page of the course shows.
+- Ctrl-C stops the answer. When it cannot be stopped, the command says so. A lost
+  connection does not stop it: the command connects again, goes on after the last
+  event it got, and never asks twice. A restart of the runtime cuts the answer
+  off: the command says so and exits with 5.
+- It needs a runtime that offers `classroom-chats`. With any other it exits with 3.
+
 ### Materials
 
 The files of the library: documents, images, audio and video to teach from.
@@ -159,6 +179,7 @@ else:
 | `sessions list` | One `SessionList` with all conversations, without `nextCursor` |
 | `sessions show` | The `SessionSnapshot` |
 | `sessions follow`, and `--follow` after the receipt | Each `SessionEvent` but `message_update`, whose text `message_end` has, then `{ "type": "snapshot", "snapshot": … }` with the state it ended in |
+| `class ask` | The `CommandReceipt`, each `ClassroomChatEvent`, then `{ "type": "snapshot", "snapshot": … }` with the `ClassroomChatSnapshot` it ended in. When old events are no longer kept, the `resync` frame and the snapshot of that moment come between |
 | `materials upload`, `rename`, `retry`, `stop`, `delete` | The `CommandReceipt` |
 | `materials list` | One `MaterialList` with all materials, without `nextCursor` |
 | `materials show` | The `MaterialSnapshot` |
@@ -176,12 +197,12 @@ as the runtime answered it.
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Done. Following: the course was completed, or the agent is done |
+| 0 | Done. Following: the course was completed, the agent is done, or the classroom answered |
 | 1 | Unexpected error, or `serve` could not start the runtime |
 | 2 | Wrong usage, a local file that cannot be read or written, or `courses delete`, `materials delete` or `sessions delete` without `--yes` |
 | 3 | No usable runtime: none is running, it did not come back, it refused the token, the connection file is unsafe or unreadable, or its contract does not fit this CLI |
-| 4 | The runtime refused the request, for example an unknown id, an outline that changed or a folder name that is taken |
-| 5 | The generation followed paused on a failure, or ended without finishing its course. The agent followed failed or was stopped, or the conversation was deleted |
+| 4 | The runtime refused the request, for example an unknown id, an outline that changed, a folder name that is taken, or a question while the classroom is busy or has no model |
+| 5 | The generation followed paused on a failure, or ended without finishing its course. The agent followed failed or was stopped, or the conversation was deleted. The classroom gave no answer, or it was cut off |
 | 6 | The agent followed waits for an answer |
 | 130 | Interrupted with Ctrl-C |
 

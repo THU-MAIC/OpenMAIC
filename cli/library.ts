@@ -14,7 +14,7 @@ const NAME_COLUMNS = 60;
 const FOLDER_COLUMNS = 24;
 
 /** An id as the last part of a command to copy. */
-const idArgument = (id: string) => `${id.startsWith('-') ? '-- ' : ''}${plain(id)}`;
+export const idArgument = (id: string) => `${id.startsWith('-') ? '-- ' : ''}${plain(id)}`;
 
 async function allCourses(connection: RuntimeConnection): Promise<CourseListItem[]> {
   const courses: CourseListItem[] = [];
