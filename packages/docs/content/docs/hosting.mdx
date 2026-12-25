@@ -138,7 +138,7 @@ temporary and will be removed a few releases later.
 ### Course library and agent runtime
 
 The server course library and its folders (`/api/v1/courses/**`,
-`/api/v1/folders/**`, `/api/stages/**`, `/api/folders/**`) and the materials
+`/api/v1/folders/**`, `/api/stages/**`) and the materials
 (`/api/v1/materials/**`, `/api/v1/material-folders/**`) serve whether or not the
 [agent runtime](#agent-workbench-and-runtime) (`OPENMAIC_AGENT_RUNTIME_ENABLED`)
 is on. The conversations with the agent (`/api/v1/sessions/**`) need it: without it
@@ -1020,7 +1020,7 @@ configurePersistenceHooks({
       );
     },
   },
-  // The courses the web app lists besides the owner's own, and what GET /api/stages lists.
+  // The courses the web app lists besides the owner's own.
   library: {
     name: 'owned-and-saved',
     async list({ principal, ownedStageIds }) {
@@ -1052,9 +1052,9 @@ configureAssetByteStore({
 
 | Hook | Called | Contract |
 |---|---|---|
-| `courses.authorizeCreate({ actor, courseId })` | Once per created course, before it commits | Resolve `{ allow: true, attributes? }` or `{ allow: false, message? }`. A refusal creates nothing and answers `403 CREATE_REFUSED` (on `/api/persistence` and `POST /api/stages`). `attributes` (string values, at most 8 KiB) are stored in the transaction that creates the course. The creation holds locks while it waits: a throw, a malformed answer or none within 5 seconds is a `500`, and nothing is created. No other connection sees the course yet, so write rows that reference it in `onCreated`. |
+| `courses.authorizeCreate({ actor, courseId })` | Once per created course, before it commits | Resolve `{ allow: true, attributes? }` or `{ allow: false, message? }`. A refusal creates nothing and answers `403 CREATE_REFUSED` (on `/api/persistence` and `POST /v1/courses`). `attributes` (string values, at most 8 KiB) are stored in the transaction that creates the course. The creation holds locks while it waits: a throw, a malformed answer or none within 5 seconds is a `500`, and nothing is created. No other connection sees the course yet, so write rows that reference it in `onCreated`. |
 | `courses.onCreated({ actor, courseId, attributes })` | After the creation committed | Best effort, **at most once: a call can be missed**, and a failure is logged and ignored. Not awaited by the creation. See [Creating courses](#creating-courses). |
-| `library.list({ principal, ownedStageIds })` | The web app's course list (`/v1/courses`) and `GET /api/stages` | Also given `queryable`, a pooled connection to core's database (deprecated: use the host's own). Resolve at most 5000 stage ids (more is a `500`). The route lists them in that order as the usual items, without duplicates, and drops every id the read path would refuse (deleted, unclaimed, or not addressable at all, such as `..` or one containing NUL). `folderId` is shown only on the principal's own courses. |
+| `library.list({ principal, ownedStageIds })` | The web app's course list (`/v1/courses`), and a read of a course that is not the reader's own | Also given `queryable`, a pooled connection to core's database (deprecated: use the host's own). Resolve at most 5000 stage ids (more is a `500`). The list holds them besides the principal's own courses, as the usual items, the last changed first and without duplicates, and drops every id that names no live course (deleted, unclaimed, or not addressable at all, such as `..` or one containing NUL). `folderId` is shown only on the principal's own courses. |
 | `beforeAssetAllocate(principal, req)` | Every upload over `/api/persistence/assets`: `POST /assets` (`req.operation: 'create'`) and `PUT /assets/{id}/content` (`'replace'`, with the decoded `req.assetId`), after the owner is resolved and before the body is read. Also every project package install over `POST /api/pbl/v3/packages` (`req.operation: 'create'`), once per request, after the body is read and validated and before any package is stored | Resolve `undefined` to proceed or a `Response` to answer with it; nothing is stored and no quota is counted. Refusing a package install fails the whole classroom import that sent it, because the import stops before it writes the course. Decide on `operation` / `assetId`, which are the storage handler's own routing; `url` is the request as received. Media an agent run generates on the server is not an HTTP upload and does not pass this hook; the per-owner quota still bounds it. |
 | `configureAssetByteStore({ name, create, signsReadUrls? })` | Lazily, by the persistence route and by the asset collector | `create({ queryable })` returns an `AssetByteStore` (`@openmaic/storage`) that keeps bytes outside the registry database and declares it with `writesOutsideRegistryDatabase: true`. The flag is trusted: a store that sets it but writes through the registry database can deadlock. Replaces the `ASSET_S3_BUCKET` switch; setting both stops the server. |
 
@@ -1145,13 +1145,11 @@ async authorizeStart({ runId, ownerId }) {
 **What a library may list.** Course reads are capability-by-id, so listing an
 id hands it out: a provider lists another owner's course only when the
 principal is entitled to know its id (it saved it, it was shared with it). The
-route guarantees the rest: it never lists a course that `GET /api/stages/{id}`
-would not serve.
+Runtime guarantees the rest: it never lists a course that is deleted or has no
+owner.
 
-`GET /api/stages` lists exactly what the provider answers, so a provider that
-leaves out one of the principal's own courses hides it there. The course
-operations of the Runtime (`/v1/courses`), which the web app lists its courses
-through, treat the answer differently: it only *adds* courses. An owner always
+The provider's answer only *adds* courses to the list of the Runtime
+(`/v1/courses`), which the web app lists its courses through. An owner always
 lists its own courses. The Runtime lists the last changed course first, whatever
 order the provider answers in, and asks the provider once per page of the list.
 
@@ -1160,12 +1158,10 @@ the document route, whoever knows the id of a course that is not deleted can rea
 it and learn in it, and only its owner can change it. Leaving a course out of the
 list again does not take it away from someone who has its link.
 
-A provider that keeps including `ownedStageIds()` lists the same courses in both.
-
-**When you upgrade:** the web app's course list used to be `GET /api/stages`. A
-provider can no longer hide an owner's own courses there or choose their order.
-The web app's list is the Runtime's: without `library` registered there, it lists
-the owner's own courses only.
+**When you upgrade:** the web app's course list used to be `GET /api/stages`,
+which is removed. A provider can no longer hide an owner's own courses or choose
+their order. The web app's list is the Runtime's: without `library` registered
+there, it lists the owner's own courses only.
 
 **Redirect egress.** The built-in layers are unchanged (S3 signs; the
 PostgreSQL column falls back to direct bytes). A configured store that does not
@@ -1185,7 +1181,7 @@ memory has one copy in each process; keep what both need in your own database.
 |---|---|---|
 | Owner auth methods | Every request of a browser, also those it forwards to the Runtime | |
 | `courses.authorizeCreate`, `courses.onCreated` | A course that a page saves | A course that a generation, the agent or `/v1/courses` creates |
-| `library` | `GET /api/stages` | `/v1/courses`, which the web app lists its courses through |
+| `library` | Opening a project of a course that is not the learner's own | `/v1/courses`, which the web app lists its courses through, and every other read of a course that is not the reader's own |
 | `beforeAssetAllocate` | Every upload | |
 | `configureAssetByteStore` | Uploads and downloads | Generated media, and the collector |
 | `authorizeStart` | `POST /api/generate-classroom` | Every other start |

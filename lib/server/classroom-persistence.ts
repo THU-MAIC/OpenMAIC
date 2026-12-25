@@ -23,7 +23,7 @@ import { sanitizeSceneContent } from '@/lib/server/sanitize-scene-content';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene, Stage } from '@/lib/types/stage';
 
-/** A fresh course id, in the same `stage-` family as `POST /api/stages`. */
+/** A fresh course id, in the same `stage-` family as the Runtime's `createCourse`. */
 export function generateClassroomId(): string {
   return `stage-${randomBytes(9).toString('base64url')}`;
 }

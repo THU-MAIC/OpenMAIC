@@ -75,14 +75,6 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
       const route = await import('@/app/api/v1/[...path]/route');
       return method === 'POST' ? route.POST(request) : route.GET(request);
     }
-    if (path === '/api/stages') {
-      const route = await import('@/app/api/stages/route');
-      return route.GET(request as never);
-    }
-    if (path === '/api/folders') {
-      const route = await import('@/app/api/folders/route');
-      return route.GET(request as never);
-    }
     if (path === '/api/identity/legacy-import-binding') {
       const route = await import('@/app/api/identity/legacy-import-binding/route');
       return route.POST(request);
@@ -100,8 +92,8 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
   }
 
   async function libraryIds(): Promise<string[]> {
-    const body = (await (await call('/api/stages')).json()) as { stages: { id: string }[] };
-    return body.stages.map((stage) => stage.id).sort();
+    const body = (await (await call('/api/v1/courses')).json()) as { courses: { id: string }[] };
+    return body.courses.map((course) => course.id).sort();
   }
 
   async function assetText(id: string): Promise<string> {
@@ -148,7 +140,7 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
     const databaseUrl = `${contractUrl}${contractUrl!.includes('?') ? '&' : '?'}application_name=legacy-browser-import`;
     process.env.DATABASE_URL = databaseUrl;
     process.env.ASSET_S3_BUCKET = '';
-    // Prime the provider for this URL so the library and folder routes use
+    // Prime the provider for this URL so the Runtime uses
     // this schema's pool too.
     await getServerPersistenceProvider(databaseUrl, () => pool);
     runtime = await startTestRuntime();
@@ -223,15 +215,15 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
     expect(sessions.map((session) => session.kind).sort()).toEqual(['quizAttempt', 'whiteboard']);
 
     // Folders and membership, as the library lists them.
-    const folders = (await (await call('/api/folders')).json()) as {
+    const folders = (await (await call('/api/v1/folders')).json()) as {
       folders: { id: string; name: string }[];
     };
     expect(folders.folders.map((folder) => folder.name).sort()).toEqual(['Empty', 'Physics']);
-    const listing = (await (await call('/api/stages')).json()) as {
-      stages: { id: string; folderId?: string }[];
+    const listing = (await (await call('/api/v1/courses')).json()) as {
+      courses: { id: string; folderId?: string }[];
     };
     const physics = folders.folders.find((folder) => folder.name === 'Physics')!;
-    expect(listing.stages.find((stage) => stage.id === TABLES_COURSE)?.folderId).toBe(physics.id);
+    expect(listing.courses.find(({ id }) => id === TABLES_COURSE)?.folderId).toBe(physics.id);
 
     expect(await dumpLegacyDatabases()).toEqual(legacyBefore);
 
@@ -400,7 +392,7 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
     // held until after the importer has bound the browser, and only then
     // reaches the browser.
     const [slow, fast] = await Promise.all([
-      call('/api/stages'),
+      call('/api/v1/courses'),
       call('/api/persistence/learner-key'),
     ]);
     arrive(fast);

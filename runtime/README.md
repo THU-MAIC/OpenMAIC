@@ -82,9 +82,7 @@ The course list, and renaming, moving and deleting courses and folders, go
 through one client, `lib/course-library-client.ts`. It reads every page of the
 list before it answers, and sends a command whose answer was lost once more with
 the same `Idempotency-Key`. Opening and saving a course still use
-`/api/persistence/**` and `/api/stages/{id}/**`. The pages no longer call the
-list, rename, move and delete routes under `/api/stages` and `/api/folders`:
-they stay for pages that were open during an upgrade and for other clients.
+`/api/persistence/**` and `/api/stages/{id}/**`.
 
 A page holds one notification stream (`lib/owner-notifications-client.ts`), and
 the course lists, the open course and the generation that produces it share it.
@@ -93,8 +91,7 @@ An open course that is named reads its snapshot and then only the scenes whose
 closes them again. Only the generation preview holds the event stream of its
 generation instead. Whatever the stream says, each of them also reads at least
 every 30 seconds, which is all that is left while the stream is refused or the
-Runtime is away. The pages no longer call `/api/stages/{id}/manifest`,
-`/freshness` and `/scenes`, which stay for the same reason as above.
+Runtime is away.
 
 ## The build
 
@@ -334,10 +331,7 @@ its own courses, and lists those the host's `library.list` adds. Whoever knows
 the id of a course may read it (`owned: false`) and learn in it, listed or not:
 reading goes by the same function as the document route the classroom opens a
 course through (`decideDocumentAccess`). Changing another owner's course, and a
-missing or deleted course, answer `404 NOT_FOUND` without saying why. The web
-routes (`/api/stages/**`,
-`/api/folders/**`) keep their own rules for now and write through the same
-commands.
+missing or deleted course, answer `404 NOT_FOUND` without saying why.
 
 - **`seq`.** A course's is its document revision, raised by every write of the
   course or a page of it, whoever writes. The snapshot has one per page as well,

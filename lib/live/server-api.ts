@@ -4,9 +4,9 @@ import { createLogger } from '@/lib/logger';
 const log = createLogger('ServerAPI');
 
 /**
- * Course-name cap, shared with the Runtime contract, `PATCH /api/stages/:id`
- * and the publish dialog. Enforced client-side too so a too-long name is
- * refused at the keyboard rather than by a 400.
+ * Course-name cap, shared with the Runtime contract and the publish dialog.
+ * Enforced client-side too so a too-long name is refused at the keyboard rather
+ * than by a 400.
  */
 export const STAGE_NAME_MAX_LENGTH = 120;
 

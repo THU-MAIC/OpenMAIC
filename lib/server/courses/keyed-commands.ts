@@ -1,8 +1,8 @@
 /**
- * The course and folder commands of the Runtime contract: `./commands.ts`,
- * each applied once per idempotency key. The key's record and the change share
- * one transaction (`lib/persistence/runtime-commands.ts`), so every refusal
- * throws, and gives the key back:
+ * The course and folder commands of the Runtime contract, each applied once per
+ * idempotency key. The key's record and the change share one transaction
+ * (`lib/persistence/runtime-commands.ts`), so every refusal throws, and gives
+ * the key back:
  *
  * - `CommandKeyReusedError`: the key was accepted for another command.
  * - `DocumentNotFoundError`: no such course of the owner's, whether it is

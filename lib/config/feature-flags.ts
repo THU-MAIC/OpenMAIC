@@ -46,8 +46,8 @@ export function isAgentRuntimeConfigured(): boolean {
  * records one for every course, so those facts exist whether or not the runtime
  * is enabled.
  *
- * The course library and folder routes (`/api/stages/**`, `/api/folders/**`)
- * gate on this too: they need the database and nothing the runtime adds.
+ * The course routes (`/api/stages/**`, `/api/stage-meta/**`) gate on this too:
+ * they need the database and nothing the runtime adds.
  */
 export function isServerPersistenceConfigured(): boolean {
   return Boolean(process.env.DATABASE_URL?.trim());

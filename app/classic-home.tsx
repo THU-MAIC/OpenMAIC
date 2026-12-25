@@ -241,7 +241,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   const [preparingGenerate, setPreparingGenerate] = useState(false);
   const [classrooms, setClassrooms] = useState<StageListItem[]>([]);
   // First-slide thumbnails load lazily, per card near the viewport: the list
-  // renders as soon as /api/stages answers, never behind every course's
+  // renders as soon as the course list answers, never behind every course's
   // document and media.
   const { thumbnails, requestThumbnail, retainThumbnails } = useCourseThumbnails();
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
