@@ -23,6 +23,8 @@ describe('what a paused run says', () => {
         message: 'QWEN_VC_RECLONE_REQUIRED',
       }),
     ).toEqual({ key: 'generation.qwenCloneNewGenerationHint' });
+    expect(enUS.generation.qwenCloneNewGenerationHint).toContain('start a new generation');
+    expect(enUS.generation.qwenCloneNewGenerationHint).not.toMatch(/retry/i);
   });
 
   const at = (step: string, extra: Record<string, unknown> = {}) =>

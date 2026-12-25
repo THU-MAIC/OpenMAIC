@@ -1243,7 +1243,8 @@
     "courseMaterialBundleLimit": "1講座につき最大{{count}}ファイル、合計{{size}}まで"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "この保存済み音声は再クローンが必要です。音声設定で適切な参考音声をアップロードし、新しい音声を選んでから新しく生成を開始してください。この一時停止中の処理を再試行すると、元の音声が使われます。",
+    "qwenCloneNewGenerationHint": "この保存済み音声は再クローンが必要です。音声設定で適切な参考音声をアップロードし、新しい音声を選んでから新しく生成を開始してください。",
+
     "pdfLoadFailed": "PDFファイルの読み込みに失敗しました。もう一度お試しください",
     "pdfParseFailed": "PDFの解析に失敗しました",
     "courseMaterialLoadFailed": "教材の読み込みに失敗しました。もう一度お試しください",

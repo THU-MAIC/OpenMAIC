@@ -1243,7 +1243,8 @@
     "courseMaterialBundleLimit": "Tối đa {{count}} tệp mỗi khóa học, tổng cộng {{size}}"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "Giọng đã lưu này cần được nhân bản lại. Hãy tải âm thanh tham chiếu phù hợp lên phần cài đặt giọng nói, chọn giọng mới rồi bắt đầu một lần tạo mới. Thử lại tác vụ đang tạm dừng vẫn dùng giọng ban đầu.",
+    "qwenCloneNewGenerationHint": "Giọng đã lưu này cần được nhân bản lại. Hãy tải âm thanh tham chiếu phù hợp lên phần cài đặt giọng nói, chọn giọng mới rồi bắt đầu một lần tạo mới.",
+
     "pdfLoadFailed": "Không nạp được tệp PDF, vui lòng thử lại",
     "pdfParseFailed": "Đọc PDF không thành công",
     "courseMaterialLoadFailed": "Không nạp được tài liệu bài học, vui lòng thử lại",

@@ -1243,7 +1243,8 @@
     "courseMaterialBundleLimit": "每堂課最多 {{count}} 個檔案，合計不超過 {{size}}"
   },
   "generation": {
-    "qwenCloneNewGenerationHint": "此已儲存音色需要重新複刻。請在音色設定中上傳合適的參考音訊，選擇新音色後重新開始產生。重試此暫停任務仍會使用原音色。",
+    "qwenCloneNewGenerationHint": "此已儲存音色需要重新複刻。請在音色設定中上傳合適的參考音訊，選擇新音色後重新開始產生。",
+
     "pdfLoadFailed": "無法載入 PDF 檔案，請重試",
     "pdfParseFailed": "PDF 解析失敗",
     "courseMaterialLoadFailed": "無法載入課程材料，請重試",
