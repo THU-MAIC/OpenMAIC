@@ -1,15 +1,11 @@
 /**
  * Configuration of the durable video export queue.
  *
- * `RENDER_DURABLE_QUEUE=true` moves video export jobs out of the render
- * service's memory: the app keeps each job in PostgreSQL and its archive and
- * MP4 in the asset byte store, and a runner in every app process sends jobs
- * to the render service only while its `/health` reports `accepting`. Off by
- * default; with it off the export routes relay to the render service as
- * before.
+ * Every video export waits here rather than in the render service's memory: the
+ * app keeps each job in PostgreSQL and its archive and MP4 in the asset byte
+ * store, and a runner in the Runtime sends jobs to the render service
+ * (`RENDER_SERVICE_URL`) only while its `/health` reports `accepting`.
  */
-import { getRenderServiceUrl } from '@/lib/server/render-service';
-
 const DEFAULT_MAX_JOBS = 20;
 
 function nonNegativeIntegerFromEnv(name: string, fallback: number): number {
@@ -20,11 +16,6 @@ function nonNegativeIntegerFromEnv(name: string, fallback: number): number {
     throw new Error(`${name} must be a non-negative integer, got ${JSON.stringify(raw)}`);
   }
   return value;
-}
-
-/** The durable queue is on, and there is a render service to send jobs to. */
-export function isRenderDurableQueueEnabled(): boolean {
-  return process.env.RENDER_DURABLE_QUEUE?.trim() === 'true' && getRenderServiceUrl() !== null;
 }
 
 export interface RenderQueueConfig {

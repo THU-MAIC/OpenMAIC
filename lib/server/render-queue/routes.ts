@@ -1,8 +1,6 @@
 /**
- * The export routes' answers when the durable queue is on
- * (`RENDER_DURABLE_QUEUE=true`). Same request and response shapes as the relay
- * to the render service, read from and written to PostgreSQL and the byte
- * store instead: the browser cannot tell the two apart.
+ * The export routes' answers, read from and written to PostgreSQL and the byte
+ * store. Only the runner calls the render service.
  */
 import { NextResponse, type NextRequest } from 'next/server';
 
@@ -180,7 +178,19 @@ export async function downloadQueuedRender(jobId: string, ownerId: string): Prom
   }
 }
 
-/** Room in the queue, for the capability answer (the render service's own queue is not it). */
-export async function queuedRenderAccepting(): Promise<boolean> {
-  return (await countUnfinishedRenderJobs()) < renderQueueConfig().maxJobs;
+/**
+ * The queue's part of the capability answer: off when the byte store cannot
+ * hold a job, else whether there is room (the render service's own queue is
+ * not it).
+ */
+export async function queuedRenderCapability(): Promise<{ enabled: boolean; accepting?: boolean }> {
+  try {
+    const { pool } = await renderQueuePersistence();
+    await assertRenderQueueStorage(pool);
+    const accepting = (await countUnfinishedRenderJobs()) < renderQueueConfig().maxJobs;
+    return { enabled: true, accepting };
+  } catch (error) {
+    log.warn('The render queue is not available:', error);
+    return { enabled: false };
+  }
 }

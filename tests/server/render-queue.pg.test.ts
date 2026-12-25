@@ -1,7 +1,7 @@
 /**
- * The durable video export queue on PostgreSQL: the four export routes with
- * RENDER_DURABLE_QUEUE=true, the runner that sends queued jobs to the render
- * service and follows them, and the sweep that deletes what they stored. The
+ * The durable video export queue on PostgreSQL: the four export routes, the
+ * runner that sends queued jobs to the render service and follows them, and the
+ * sweep that deletes what they stored. The
  * render service is a fake behind `proxyFetch`; everything else is real, the
  * byte store included (no bucket, so parts land in `asset_prefixed_bytes`).
  */
@@ -59,6 +59,7 @@ import { GET as CAPABILITY } from '@/app/api/export-video/capability/route';
 import { POST } from '@/app/api/export-video/render/route';
 import { DELETE as CANCEL, GET as POLL } from '@/app/api/export-video/render/[jobId]/route';
 import { GET as DOWNLOAD } from '@/app/api/export-video/render/[jobId]/download/route';
+import { claimOwner } from '@/lib/persistence/owner-claims';
 import { ensureOwnerMergeSchema } from '@/lib/persistence/owner-merges';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import type { AssetByteStore } from '@openmaic/storage/asset/pg';
@@ -310,7 +311,6 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     mocks.resolveRequestOwnerId.mockReset();
     mocks.resolveRequestOwnerId.mockReturnValue(OWNER);
     vi.stubEnv('RENDER_SERVICE_URL', RENDER_URL);
-    vi.stubEnv('RENDER_DURABLE_QUEUE', 'true');
     vi.stubEnv('RENDER_QUEUE_MAX_JOBS', '20');
     vi.stubEnv('RENDER_QUEUE_MAX_JOBS_PER_OWNER', '0');
     await pool.query('DELETE FROM render_jobs').catch(() => undefined);
@@ -556,7 +556,7 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     await fakeRenderFetch(`${RENDER_URL}/owner-bound/render`, {
       method: 'POST',
       body: 'x',
-      headers: { 'x-openmaic-render-owner': OWNER },
+      headers: { 'x-openmaic-render-owner': jobId },
     });
 
     runner = startRenderQueueRunner({ config: FAST });
@@ -596,7 +596,7 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     const accepted = await fakeRenderFetch(`${RENDER_URL}/owner-bound/render`, {
       method: 'POST',
       body: 'x',
-      headers: { 'x-openmaic-render-owner': OWNER },
+      headers: { 'x-openmaic-render-owner': jobId },
     });
     const { jobId: renderJobId } = (await accepted.json()) as { jobId: string };
     expect(await markRenderJobDispatched(claim.lease, RENDER_URL, renderJobId)).toBe(true);
@@ -635,6 +635,44 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     expect((await CANCEL(jobRequest(jobId, 'DELETE'), context(jobId))).status).toBe(404);
     expect((await row(jobId))?.status).toBe('queued');
     expect((await poll('not-a-job-id')).status).toBe(404);
+  });
+
+  it('finishes for the account an export a visitor started before signing in', async () => {
+    // A visitor of its own: once claimed, it can write nothing more.
+    const visitor = 'anon:5c3e7f10-8a9b-4c2d-9e1f-2a3b4c5d6e7f';
+    mocks.resolveRequestOwnerId.mockReturnValue(visitor);
+    const { jobId } = await submit();
+    runner = startRenderQueueRunner({ config: FAST });
+    await vi.waitFor(async () => expect((await row(jobId))?.status).toBe('running'), UNTIL);
+    const claimed = await claimOwner(visitor, 'user:alice');
+    expect(claimed).toMatchObject({ status: 'claimed', moved: { 'render-jobs': 1 } });
+
+    // Another process takes the job over and still finds it at the render service.
+    await runner.stop({ timeoutMs: 5000 });
+    runner = startRenderQueueRunner({ config: FAST });
+    mocks.resolveRequestOwnerId.mockReturnValue('user:alice');
+    render.finish();
+    await vi.waitFor(async () => expect((await poll(jobId)).body.status).toBe('succeeded'), UNTIL);
+    expect(render.received).toHaveLength(1);
+    expect((await DOWNLOAD(jobRequest(`${jobId}/download`), context(jobId))).status).toBe(200);
+  });
+
+  it('keeps a job queued while the render service is too old to bind jobs to an owner', async () => {
+    const { jobId } = await submit();
+    let posts = 0;
+    mocks.proxyFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return fakeRenderFetch(url, init);
+      posts += 1;
+      return Response.json({ jobId: 'unbound' }, { status: 202 });
+    });
+    runner = startRenderQueueRunner({ config: FAST });
+    await vi.waitFor(() => expect(posts).toBeGreaterThan(1), UNTIL);
+    expect(await row(jobId)).toMatchObject({ status: 'queued', render_job_id: null });
+  });
+
+  it('offers no export when the byte store has no isolated namespaces', async () => {
+    mocks.externalBytes = { read: vi.fn(), write: vi.fn(), delete: vi.fn() };
+    expect(await (await CAPABILITY()).json()).toEqual({ success: true, enabled: false });
   });
 
   it('uses the default deployment limit of 20 when both limits are set to zero', async () => {

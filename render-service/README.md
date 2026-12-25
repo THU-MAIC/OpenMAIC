@@ -58,6 +58,12 @@ including a namespace 404 from an old instance, is reported as a service error.
 A reverse proxy must never add this marker; it is an assertion made by the
 render service itself.
 
+The app keeps every export in its own queue in PostgreSQL and sends one only
+while `/health` reports `accepting`. Set `RENDER_MAX_QUEUE` to
+`RENDER_MAX_CONCURRENCY`, as the Compose deployment does, so that waiting
+exports stay in the app's queue and survive a restart of this service. The owner
+the app names is the id of the job in that queue.
+
 ### Admission: 429s and `/health`
 
 Admission rejections are machine-readable. `POST /owner-bound/render` answers `429` with a

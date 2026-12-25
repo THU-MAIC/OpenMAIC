@@ -159,12 +159,10 @@ jobs:
           fi
           echo "Tracked package files match the commit under test."
 
-      # Both suites import the standalone service and need its locked dependencies.
-      # The mixed pool also loads an earlier revision from Git history.
+      # Imports the standalone service and needs its locked dependencies.
       - name: Render service integration tests
         run: >-
           pnpm exec vitest run
-          tests/api/export-video-render-mixed-pool.test.ts
           tests/agent-runtime/scene-preview-self-contained.test.ts
 
       # These do not share state. Sequential they were ~2 minutes; the
@@ -198,7 +196,6 @@ jobs:
       - name: Unit Tests
         run: >-
           pnpm exec vitest run --shard=${{ matrix.shard }}/4
-          --exclude tests/api/export-video-render-mixed-pool.test.ts
           --exclude tests/agent-runtime/scene-preview-self-contained.test.ts
 
   package-tests:

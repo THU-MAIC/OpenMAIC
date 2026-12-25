@@ -56,11 +56,10 @@ export async function startBackgroundWorkers(
     console.error('[instrumentation] Generation runner startup failed', error);
   }
   try {
-    // The durable video export queue (RENDER_DURABLE_QUEUE=true): this
-    // process sends queued exports to the render service and follows them.
-    // Off, the export routes relay to the render service as before.
-    const { isRenderDurableQueueEnabled } = await import('@/lib/server/render-queue/config');
-    if (isRenderDurableQueueEnabled()) {
+    // The video export queue: this process sends queued exports to the render
+    // service and follows them.
+    const { isRenderServiceConfigured } = await import('@/lib/server/render-service');
+    if (isRenderServiceConfigured()) {
       const { startRenderQueueRunner } = await import('@/lib/server/render-queue/runner');
       workers.renderQueueRunner = startRenderQueueRunner();
     }
