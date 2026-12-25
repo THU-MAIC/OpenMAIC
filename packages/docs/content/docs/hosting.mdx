@@ -1470,7 +1470,9 @@ configureServiceCalls({
 | `kind` | `llm`, `tts`, `asr`, `image`, `video`, `web-search`, `web-fetch` or `document`. |
 | `purpose` | What it is for within its kind: `agent-runtime` is the agent's answer, `conversation-title` the request that names a conversation, `quiz-grade` a grade. A test from the settings is `verify-model` or `connection-test`. New values may appear in any release, so treat one you do not know like the rest of its kind. |
 | `ownerId` | Whose usage it is. In the background it is the account that a visitor's work was claimed into, once it was. |
-| `runId`, `sessionId`, `materialId`, `courseId` | The generation, the conversation, the uploaded file and the course it belongs to, when there is one. A call that a page makes by itself names only its owner. |
+| `runId`, `sessionId`, `materialId`, `courseId` | The generation, the conversation, the uploaded file and the course it belongs to, when there is one. A call that a page makes by itself names its owner and, in a classroom, the course. That course is the one the page says it shows: look it up before you charge anybody but `ownerId` for it. |
+| `headers` | For a call that a page makes by itself: the headers of its request, without `authorization`, `cookie` and the Runtime's credentials, as for `authorizeSessionTurn`. Absent for everything else. |
+| `document` | For `document` only. `id` is the same for every request of one parsing of a document. A long PDF may be sent to a self-hosted MinerU in parts (`PDF_MINERU_CHUNK_PAGES`); `pages` then has the `first` and `last` page of the part, counted from 1. Without `pages` the document is sent whole. |
 | `callId`, `followUp` | See [which requests are new work](#which-requests-are-new-work). |
 
 - **Changing a request.** Set headers on `request`, or call `next` with another
@@ -1532,7 +1534,8 @@ work that the request pays for, so a ledger can use it as its key:
 | What follows the accepted submission: polling, uploading the file, fetching the result | That of the submission | `true` |
 | A generation's video that is waited for again after a restart | That of the submission, which is stored with it | `true` |
 
-A document that is sent in parts is one submission for each part.
+A document that is sent in parts is one submission for each part, with a `callId` of
+its own and the same `document.id`.
 
 Do not refuse a request with `followUp: true`: the work it belongs to was accepted
 and may have been charged. A request that failed or was answered with an error is

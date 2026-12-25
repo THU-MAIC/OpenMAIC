@@ -11,6 +11,7 @@ import {
   MaterialExtractionError,
   MaterialSourceRefusedError,
 } from '@/lib/server/material-extraction/errors';
+import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
 import { runServiceCall } from '@/lib/server/service-calls/scope';
 import type { ParsedPdfContent } from '@/lib/types/pdf';
 
@@ -260,7 +261,11 @@ export async function parseMinerUPdfChunks(
           try {
             // Each part, and each attempt at one, is work of its own to the service.
             const result = await runServiceCall(
-              { kind: 'document', purpose: 'document-parsing' },
+              {
+                kind: 'document',
+                purpose: 'document-parsing',
+                pages: { first: start + 1, last: end },
+              },
               () => parse(chunkBytes, `pages-${start + 1}-${end}.pdf`, signal),
             );
             signal.throwIfAborted();
@@ -268,6 +273,7 @@ export async function parseMinerUPdfChunks(
             break;
           } catch (error) {
             signal.throwIfAborted();
+            if (serviceCallRefusal(error)) throw error;
             if (error instanceof MaterialSourceRefusedError)
               throw chunkFailure(error, start, end, attempt + 1);
             if (attempt === 1)

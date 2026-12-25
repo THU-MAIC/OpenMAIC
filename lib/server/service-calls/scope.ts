@@ -5,9 +5,10 @@
  * one function that calls each kind of service).
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 
 import { serviceCallRefusal, type ServiceCallRefusedError } from './refusal';
-import type { ServiceCaller, ServiceCallKind } from './types';
+import type { ServiceCallDocument, ServiceCaller, ServiceCallKind } from './types';
 
 interface CallerScope {
   caller: ServiceCaller;
@@ -18,6 +19,7 @@ interface CallerScope {
 export interface ServiceScope {
   readonly kind: ServiceCallKind;
   readonly purpose: string;
+  readonly document?: ServiceCallDocument;
   /** The accepted work the next requests of this call follow up. */
   acceptedCallId?: string;
   refused?: ServiceCallRefusedError;
@@ -53,17 +55,32 @@ export function updateServiceCaller(change: Partial<ServiceCaller>): void {
  * `web-fetch` call are each work of their own. For the other kinds the call is
  * one piece of work: what is sent after the service accepted it follows it up.
  * `resume` is the id of work accepted earlier, possibly in another process.
+ * `pages` are those of a part of the document the call around this one parses.
  *
  * A refusal of the host is what the call fails with, whatever the adapter made
  * of it.
  */
 export async function runServiceCall<T>(
-  service: { kind: ServiceCallKind; purpose: string; resume?: string },
+  service: {
+    kind: ServiceCallKind;
+    purpose: string;
+    resume?: string;
+    pages?: ServiceCallDocument['pages'];
+  },
   call: () => Promise<T>,
 ): Promise<T> {
+  const { kind, purpose, pages } = service;
   const scope: ServiceScope = {
-    kind: service.kind,
-    purpose: service.purpose,
+    kind,
+    purpose,
+    ...(kind === 'document'
+      ? {
+          document: {
+            id: serviceScope()?.document?.id ?? randomUUID(),
+            ...(pages ? { pages } : {}),
+          },
+        }
+      : {}),
     ...(service.resume ? { acceptedCallId: service.resume } : {}),
   };
   try {

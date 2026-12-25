@@ -3,12 +3,14 @@
  * for, and the answer when the host refuses it.
  */
 import { apiError } from '@/lib/server/api-response';
+import { withoutCredentials } from '@/lib/server/generation-run-hooks/admission';
 import { resolveRequestOwner } from '@/lib/server/identity/resolve';
 import type { OwnerAuthRequest } from '@/lib/server/identity/types';
 import {
   attachOwnerCookies,
   invalidOwnerCredentialResponse,
 } from '@/lib/server/identity/with-owner';
+import { courseNamedBy } from '@/lib/service-course';
 import { hostErrorCode } from '@/runtime/contract/schema/error-codes';
 
 import type { ServiceCallRefusedError } from './refusal';
@@ -37,16 +39,23 @@ export async function withRequestServiceCaller(
   if (!getServiceCallHooks()) return handler();
   const owner = await resolveRequestOwner(req);
   if (!owner.ok) return invalidOwnerCredentialResponse();
-  const response = await answerForOwner(owner.principal.ownerId, handler);
+  const response = await answerForOwner(req, owner.principal.ownerId, handler);
   return attachOwnerCookies(response, owner.setCookies);
 }
 
 /** {@link withRequestServiceCaller} for a route that resolved the owner itself. */
 export function answerForOwner(
+  req: OwnerAuthRequest,
   ownerId: string,
   handler: () => Promise<Response>,
 ): Promise<Response> {
-  return withServiceCaller({ ownerId }, async () => {
+  const courseId = courseNamedBy(req.headers);
+  const caller = {
+    ownerId,
+    ...(courseId ? { courseId } : {}),
+    headers: withoutCredentials(req.headers),
+  };
+  return withServiceCaller(caller, async () => {
     const answer = await handler();
     const refused = callerScope()?.refused;
     return refused && answer.status >= 400 ? serviceCallRefusalResponse(refused) : answer;

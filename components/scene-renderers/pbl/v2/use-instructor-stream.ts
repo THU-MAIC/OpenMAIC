@@ -50,6 +50,8 @@ import { normalizeProjectRuntime } from '@/lib/pbl/v2/operations/kernel/progress
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { errorText } from '@/lib/i18n/error-text';
 import { createLogger } from '@/lib/logger';
+import { courseHeader } from '@/lib/service-course';
+import { useStageStore } from '@/lib/store/stage';
 import { applyInstructorEvent } from './apply-instructor-event';
 
 const log = createLogger('PBL v2 InstructorStream');
@@ -295,7 +297,10 @@ export async function runOneStream(args: OneStreamArgs): Promise<PBLProjectV2> {
   let workingProject = startingProject;
 
   // The server runs the workspace's classroom model.
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...courseHeader(useStageStore.getState().stage?.id),
+  };
   // PBL Planner already reads `x-user-locale` from this header for
   // generation-time language lock; the evaluator route does NOT
   // need it (the project already carries `language`) but forwarding

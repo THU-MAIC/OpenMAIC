@@ -21,6 +21,8 @@ import { ensureStageMetaSchema, claimStageMeta } from '@/lib/persistence/stage-m
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import { ensurePBLProjectSchema } from '@/lib/persistence/pbl-projects';
+import { callerScope } from '@/lib/server/service-calls/scope';
+import type { ServiceCaller } from '@/lib/server/service-calls/types';
 import { installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
 import {
   packageBuiltin,
@@ -6755,7 +6757,11 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   it('recovers one expired report from its saved input without a sandbox or client', async () => {
     const row = await completedStudyWithoutSandbox();
     expect(row.environment_id).toBeNull();
-    mocked.reportAnalysis.mockReset().mockResolvedValue({ findings: [], omitted: false });
+    let caller: ServiceCaller | undefined;
+    mocked.reportAnalysis.mockReset().mockImplementation(async () => {
+      caller = callerScope()?.caller;
+      return { findings: [], omitted: false };
+    });
     const signal = new AbortController().signal;
     // Drop the scheduled callback as if the process stopped after committing the claim.
     await generateLearningReport(principal, row.id, signal, () => {});
@@ -6773,6 +6779,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     await recoverLearningReport();
     expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
     expect(mocked.reportAnalysis.mock.calls[0][1]).toEqual(saved.document);
+    expect(caller).toEqual({ ownerId: principal.ownerId, courseId: row.stage_id });
     expect((await learningReport(principal, row.id)).analysis?.status).toBe('ready');
   });
 

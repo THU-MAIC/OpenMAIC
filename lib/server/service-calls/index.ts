@@ -2,6 +2,7 @@
 export { configureServiceCalls } from './registry';
 export type {
   ServiceCallContext,
+  ServiceCallDocument,
   ServiceCallHooks,
   ServiceCallKind,
   ServiceCallRefusal,

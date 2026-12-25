@@ -23,7 +23,7 @@ const log = createLogger('Verify Model');
 export async function POST(req: NextRequest) {
   const owner = await resolveRequestOwner(req);
   if (!owner.ok) return invalidOwnerCredentialResponse();
-  const answer = await answerForOwner(owner.principal.ownerId, () => verify(req));
+  const answer = await answerForOwner(req, owner.principal.ownerId, () => verify(req));
   return attachOwnerCookies(answer, owner.setCookies);
 }
 

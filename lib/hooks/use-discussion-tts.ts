@@ -34,6 +34,8 @@ import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { TTSProviderId } from '@/lib/audio/types';
 import type { AudioIndicatorState } from '@/components/roundtable/audio-indicator';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { courseHeader } from '@/lib/service-course';
+import { useStageStore } from '@/lib/store/stage';
 import { resolveTTSModelForVoice } from '@/lib/audio/constants';
 import { splitNarrationText } from '@/lib/audio/tts-utils';
 import { isVoiceUnavailableCode } from '@/lib/audio/provider-error';
@@ -474,7 +476,10 @@ export function useDiscussionTTS({
       const requestScope = playbackSettingsRef.current.accountScope;
       const res = await fetch('/api/generate/tts', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...courseHeader(useStageStore.getState().stage?.id),
+        },
         // The tts slot names the provider and model on the server.
         body: JSON.stringify({
           ...(item.requestMetadata && { metadata: item.requestMetadata }),

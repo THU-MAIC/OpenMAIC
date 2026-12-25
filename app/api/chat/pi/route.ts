@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
   // renewal), errors included; the stream gets them on its headers before
   // its body starts.
   const { principal } = owner;
-  const answer = await answerForOwner(principal.ownerId, () => chat(req, principal));
+  const answer = await answerForOwner(req, principal.ownerId, () => chat(req, principal));
   return attachOwnerCookies(answer, owner.setCookies);
 }
 

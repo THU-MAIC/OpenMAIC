@@ -10,7 +10,6 @@ import {
   assertWorkspaceModelsAuthorized,
 } from '@/lib/server/model-config/runtime';
 import { slotLanguageModel } from '@/lib/server/model-config/llm';
-import { withServiceCaller } from '@/lib/server/service-calls/scope';
 
 const finding = z
   .object({
@@ -156,15 +155,11 @@ export function validateReportFindings(text: string, report: LearningReport): Re
   if (!validated.length) throw new Error('No supported report findings.');
   return validated;
 }
-export function analyzeLearningReport(
+export async function analyzeLearningReport(
   ownerId: string,
   report: LearningReport,
   signal: AbortSignal,
 ) {
-  return withServiceCaller({ ownerId }, () => analyze(ownerId, report, signal));
-}
-
-async function analyze(ownerId: string, report: LearningReport, signal: AbortSignal) {
   const workspaceId = await backgroundWorkspaceId(ownerId);
   await assertWorkspaceModelsAuthorized(workspaceId, ['agent']);
   const resolution = await lookupSlot('agent', workspaceId);

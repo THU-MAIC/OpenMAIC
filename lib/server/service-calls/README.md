@@ -20,7 +20,7 @@ goes through `serviceSdkCall`.
 
 | Work that starts in | Is attributed by |
 |---|---|
-| A page's route | `withRequestServiceCaller(req, handler)`, which also answers with a refusal. `answerForOwner` for a route that resolved the owner itself. |
+| A page's route | `withRequestServiceCaller(req, handler)`, which also answers with a refusal. `answerForOwner` for a route that resolved the owner itself. Both read the course from the header that the page sets with `courseHeader` (`lib/service-course.ts`). |
 | A request of the Runtime | `runtime/server/http.ts`, for every operation |
 | A claimed execution in the background | `runGenerationExecution`, from its context |
 | Anything else that outlives its request | `withServiceCaller({ ownerId, … }, work)` |

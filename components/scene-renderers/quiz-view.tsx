@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { courseHeader } from '@/lib/service-course';
+import { useStageStore } from '@/lib/store/stage';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('QuizView');
@@ -99,7 +101,10 @@ async function gradeShortAnswerQuestion(
   const pts = q.points ?? 1;
   try {
     // The server grades with the workspace's classroom model.
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const headers = {
+      'Content-Type': 'application/json',
+      ...courseHeader(useStageStore.getState().stage?.id),
+    };
 
     const res = await fetch('/api/quiz-grade', {
       method: 'POST',
@@ -452,6 +457,7 @@ function ShortAnswerQuestion({
             className="w-full min-h-[100px] p-3 pb-10 rounded-xl border border-gray-200 dark:border-gray-600 text-sm resize-none focus:outline-none focus:border-violet-300 dark:focus:border-violet-600 focus:ring-2 focus:ring-violet-100 dark:focus:ring-violet-900/50 transition-all disabled:bg-gray-50 dark:disabled:bg-gray-800 disabled:text-gray-500 dark:bg-gray-800/50 dark:text-gray-200 dark:placeholder:text-gray-500"
           />
           <SpeechButton
+            inCourse
             size="sm"
             disabled={disabled}
             className="absolute bottom-3 left-3"

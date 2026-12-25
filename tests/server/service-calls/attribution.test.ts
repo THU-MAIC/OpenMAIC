@@ -14,18 +14,20 @@ import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { providerFetch } from '@/lib/server/provider-fetch';
 import { resetServiceCallsForTests } from '@/lib/server/service-calls/registry';
 import { runServiceCall } from '@/lib/server/service-calls/scope';
+import { COURSE_HEADER, courseHeader } from '@/lib/service-course';
 import { json } from '@/runtime/server/handler';
 import { listen } from '@/runtime/server/http';
 
 import { REFUSAL, registerHost } from './_service';
 
-const post = (path: string, body: unknown) =>
+const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   new NextRequest(`http://localhost${path}`, {
     method: 'POST',
+    headers,
     body: body instanceof FormData ? body : JSON.stringify(body),
   });
-const quiz = () =>
-  post('/api/quiz-grade', { question: 'Why tides?', userAnswer: 'The moon', points: 5 });
+const quiz = (headers?: Record<string, string>) =>
+  post('/api/quiz-grade', { question: 'Why tides?', userAnswer: 'The moon', points: 5 }, headers);
 
 beforeEach(() => {
   resetServiceCallsForTests();
@@ -58,6 +60,16 @@ describe('a request of a page', () => {
     ]);
     expect(calls[0].ownerId).toBeTruthy();
     expect(response.headers.get('set-cookie')).toBeTruthy();
+  });
+
+  it('names the course the page shows, with its headers but not its credentials', async () => {
+    const calls = registerHost(async () => REFUSAL);
+    await gradeQuiz(quiz({ ...courseHeader('course/1 ü'), 'x-tenant': 'north', cookie: 'a=b' }));
+    await gradeQuiz(quiz({ [COURSE_HEADER]: '%' }));
+    expect(calls[0].courseId).toBe('course/1 ü');
+    expect(calls[0].headers?.get('x-tenant')).toBe('north');
+    expect(calls[0].headers?.has('cookie')).toBe(false);
+    expect(calls[1]).not.toHaveProperty('courseId');
   });
 
   it.each([

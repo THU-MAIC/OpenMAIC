@@ -101,8 +101,10 @@ export async function serviceFetch<Input extends string | URL | Request>(
   const followUp = service.acceptedCallId !== undefined;
   const context: ServiceCallContext = Object.freeze({
     ...caller?.caller,
+    ...(caller?.caller.headers ? { headers: new Headers(caller.caller.headers) } : {}),
     kind: service.kind,
     purpose: service.purpose,
+    ...(service.document ? { document: service.document } : {}),
     callId: service.acceptedCallId ?? randomUUID(),
     followUp,
   });

@@ -1,4 +1,5 @@
 /** Every kind of service reaches the hook through the function the application calls it with. */
+import { PDFDocument } from 'pdf-lib';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { transcribeAudio } from '@/lib/audio/asr-providers';
@@ -102,7 +103,11 @@ const CALLS: Record<string, { told: object; call: () => Promise<unknown> }> = {
       } as never),
   },
   'document parsing': {
-    told: { kind: 'document', purpose: 'document-parsing' },
+    told: {
+      kind: 'document',
+      purpose: 'document-parsing',
+      document: { id: expect.any(String) },
+    },
     call: () => parsePDF({ providerId: 'olive-document', ...connection() }, pdf),
   },
 };
@@ -181,6 +186,43 @@ describe('a video', () => {
       [callId, true],
       ['grok-video:task-1', true],
     ]);
+  });
+});
+
+describe('a PDF that is sent in parts', () => {
+  const parse = async () => {
+    const long = await PDFDocument.create();
+    for (let page = 0; page < 5; page += 1) long.addPage();
+    return parsePDF({ providerId: 'mineru', ...connection() }, Buffer.from(await long.save()));
+  };
+  beforeEach(() => {
+    vi.stubEnv('PDF_MINERU_CHUNK_PAGES', '2');
+    vi.stubEnv('PDF_MINERU_CHUNK_CONCURRENCY', '1');
+    service.answer = (_request, response) =>
+      sendJson(response, { results: { document: { md_content: 'Text', content_list: [] } } });
+  });
+
+  it('is one document, whose parts name their pages', async () => {
+    const calls = registerHost();
+    await parse();
+    await parse();
+    const [first, second] = [calls.slice(0, 3), calls.slice(3)];
+    expect(first.map(({ document }) => document?.pages)).toEqual([
+      { first: 1, last: 2 },
+      { first: 3, last: 4 },
+      { first: 5, last: 5 },
+    ]);
+    expect(new Set(first.map(({ document }) => document?.id)).size).toBe(1);
+    expect(new Set(first.map(({ callId }) => callId)).size).toBe(3);
+    expect(first.every(({ followUp }) => !followUp)).toBe(true);
+    expect(second[0].document?.id).not.toBe(first[0].document?.id);
+  });
+
+  it('ends with the first part the host refuses', async () => {
+    const calls = registerHost(async () => REFUSAL);
+    const error = await parse().catch((caught: unknown) => caught);
+    expect(serviceCallRefusal(error)).toMatchObject({ code: 'QUOTA_USED_UP' });
+    expect(calls).toHaveLength(1);
   });
 });
 

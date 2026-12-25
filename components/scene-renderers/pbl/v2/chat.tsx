@@ -710,6 +710,7 @@ export function PBLV2Chat({
             style={{ fontFamily: 'inherit' }}
           />
           <SpeechButton
+            inCourse
             onTranscription={(text) => {
               if (!text.trim()) return;
               setInput((prev) => (prev ? `${prev} ${text}` : text));

@@ -27,8 +27,24 @@ export interface ServiceCaller {
   readonly sessionId?: string;
   /** The uploaded file. */
   readonly materialId?: string;
-  /** The course, once there is one. A request a page makes by itself does not name it. */
+  /**
+   * The course, once there is one. For a request of a page ({@link headers}) it is
+   * the one the page says it shows; nothing has checked that the owner may open it.
+   */
   readonly courseId?: string;
+  /**
+   * The headers of the page's request, without its credentials (`authorization`,
+   * `cookie`). Absent in the background and for requests of the Runtime.
+   */
+  readonly headers?: Headers;
+}
+
+/** The document a `document` request is part of. */
+export interface ServiceCallDocument {
+  /** The same for every request of one parsing of a document, those of its parts included. */
+  readonly id: string;
+  /** The pages this part holds, counted from 1, of a PDF that is sent in parts. */
+  readonly pages?: { readonly first: number; readonly last: number };
 }
 
 /** What {@link ServiceCallHooks.fetch} is told of a request. */
@@ -53,6 +69,8 @@ export interface ServiceCallContext extends Partial<ServiceCaller> {
    * again, and refusing it loses what was paid for.
    */
   readonly followUp: boolean;
+  /** Set for `document` only. */
+  readonly document?: ServiceCallDocument;
 }
 
 /** The answer that keeps a request from being sent. It is not tried again by itself. */
