@@ -51,7 +51,11 @@ import type { ResolvedVoice } from '@/lib/audio/voice-resolver';
 
 import { splitLongSpeechActions } from '@/lib/audio/tts-utils';
 import { validateAppScene } from '@/lib/document-store/validators';
-import { sceneCarriesMediaReference } from '@/lib/media/generated-media-references';
+import {
+  courseCarriesMediaReference,
+  sceneCarriesMediaReference,
+  stageCarriesMediaReference,
+} from '@/lib/media/generated-media-references';
 import { buildVideoManifestFromOutlines } from '@/lib/media/video-manifest';
 import { createLogger } from '@/lib/logger';
 import { BUILT_IN_AGENTS } from '@/lib/orchestration/registry/built-in';
@@ -86,6 +90,7 @@ import {
   isRunCourseDeleted,
   loadRunCourse,
   mutateRunScene,
+  mutateRunStage,
   RunCourseDeletedError,
   touchRunCourseIn,
 } from './document';
@@ -107,6 +112,7 @@ import {
   mediaEvent,
   ownerAssetExists,
   placeInScene,
+  placeOnWhiteboard,
   runMediaLane,
 } from './media';
 import {
@@ -1300,10 +1306,11 @@ async function executeClaimedRun(
 
   /**
    * Place a Retry's media into a course that has completed, which its author
-   * may be editing meanwhile. Each scene that holds the placeholder now is
+   * may be editing meanwhile. Each scene that holds the placeholder now, and
+   * the course's whiteboard when it does, is
    * read and rewritten in one transaction (only the matched slots change),
    * and the stage row is touched so an open editor reloads. The item is done
-   * with the last scene written, so a crash in between leaves it stored and
+   * with the last of them written, so a crash in between leaves it stored and
    * the next execution places the rest. When the author removed the element
    * (or its scene), the result is dropped and its bytes released: the item
    * fails as {@link MEDIA_ELEMENT_REMOVED}, final, so the element is not
@@ -1318,13 +1325,12 @@ async function executeClaimedRun(
       owner = await refreshedOwner();
       const stageId = run.stageId!;
       const course = await loadRunCourse({ ownerId: owner, lease, stageId });
-      const candidates = course.scenes.filter((scene) =>
-        sceneCarriesMediaReference(scene as Scene, elementId),
-      );
-      // Placed before an interruption: a scene already names these bytes.
-      let placed = course.scenes.some((scene) =>
-        sceneCarriesMediaReference(scene as Scene, checkpoint.assetId),
-      );
+      const candidates: ({ sceneId: string } | 'whiteboard')[] = course.scenes
+        .filter((scene) => sceneCarriesMediaReference(scene, elementId))
+        .map(({ id }) => ({ sceneId: id }));
+      if (stageCarriesMediaReference(course.stage, elementId)) candidates.push('whiteboard');
+      // Placed before an interruption: the course already names these bytes.
+      let placed = courseCarriesMediaReference(course, checkpoint.assetId);
       const finish = async (tx: Queryable) => {
         await commitGenerationRunIn(tx, lease, {
           step: { id: mediaStepId(elementId), output: checkpoint },
@@ -1333,27 +1339,40 @@ async function executeClaimedRun(
       };
       for (const [position, candidate] of candidates.entries()) {
         const last = position === candidates.length - 1;
-        await mutateRunScene({
+        const write = {
           ownerId: owner,
           lease,
           stageId,
-          sceneId: candidate.id,
-          mutate: (scene) => {
-            if (!scene) return null;
-            const next = structuredClone(scene) as Scene;
-            return placeInScene(next, elementId, checkpoint) ? next : null;
-          },
-          after: async (tx, wrote) => {
+          after: async (tx: Queryable, wrote: boolean) => {
             if (wrote) {
               await touchRunCourseIn(tx, stageId);
               placed = true;
             }
             if (last && placed) await finish(tx);
           },
+        };
+        if (candidate === 'whiteboard') {
+          await mutateRunStage({
+            ...write,
+            mutate: (stage) => {
+              const next = structuredClone(stage);
+              return placeOnWhiteboard(next, elementId, checkpoint) ? next : null;
+            },
+          });
+          continue;
+        }
+        await mutateRunScene({
+          ...write,
+          sceneId: candidate.sceneId,
+          mutate: (scene) => {
+            if (!scene) return null;
+            const next = structuredClone(scene) as Scene;
+            return placeInScene(next, elementId, checkpoint) ? next : null;
+          },
         });
       }
       if (placed) {
-        // Placed before an interruption, with no scene left to write: done now.
+        // Placed before an interruption, with nothing left to write: done now.
         if (candidates.length === 0) {
           await commit({ step: { id: mediaStepId(elementId), output: checkpoint }, events });
         }
@@ -1387,7 +1406,7 @@ async function executeClaimedRun(
   const wanted = async (elementId: string): Promise<boolean> => {
     if (run.state !== 'completed') return true;
     const course = await loadRunCourse({ ownerId: owner, lease, stageId: run.stageId! });
-    return course.scenes.some((scene) => sceneCarriesMediaReference(scene as Scene, elementId));
+    return courseCarriesMediaReference(course, elementId);
   };
 
   /** Where stored media goes: the generated scenes, or a completed course as it is now. */

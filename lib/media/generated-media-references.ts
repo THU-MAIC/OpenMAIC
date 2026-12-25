@@ -136,3 +136,14 @@ export function stageCarriesMediaReference(
     [...slideMediaReferenceSlots(slide)].some((slot) => slot.read() === placeholderRef),
   );
 }
+
+/** Whether a course still holds this placeholder, on a page or on its whiteboard. */
+export function courseCarriesMediaReference(
+  course: { stage: Pick<Stage, 'whiteboard'>; scenes: readonly Scene[] },
+  placeholderRef: string,
+): boolean {
+  return (
+    stageCarriesMediaReference(course.stage, placeholderRef) ||
+    course.scenes.some((scene) => sceneCarriesMediaReference(scene, placeholderRef))
+  );
+}

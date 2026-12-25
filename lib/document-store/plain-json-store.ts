@@ -84,6 +84,20 @@ export function withPlainJsonDocumentWrites<TStore extends DocumentStore<AppScen
         ),
     });
   }
+  if (typeof createOnly.mutateStage === 'function') {
+    const mutateStage = createOnly.mutateStage.bind(store);
+    Object.assign(methods, {
+      mutateStage: (...[stageId, mutate, ...rest]: Parameters<typeof mutateStage>) =>
+        mutateStage(
+          stageId,
+          (stage) => {
+            const next = mutate(stage);
+            return next ? omitUndefinedObjectMembers(next) : null;
+          },
+          ...rest,
+        ),
+    });
+  }
   if (typeof createOnly.createDocument === 'function') {
     const createDocument = createOnly.createDocument.bind(store);
     Object.assign(methods, {

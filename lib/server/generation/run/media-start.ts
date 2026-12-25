@@ -11,7 +11,7 @@
  * compaction. It also never makes the course read-only or unfinished.
  */
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
-import { sceneCarriesMediaReference } from '@/lib/media/generated-media-references';
+import { courseCarriesMediaReference } from '@/lib/media/generated-media-references';
 import type { MediaGenerationRequest } from '@/lib/media/types';
 import { withOwnerDocuments } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { authorizeCourseWriteIn } from '@/lib/server/courses/access';
@@ -125,7 +125,7 @@ export async function startMediaGenerationOnce(
       await authorizeCourseWriteIn(transaction, courseId);
       const document = await documents.loadDocument(courseId);
       const waitsFor = (elementId: string) =>
-        document?.scenes.some((scene) => sceneCarriesMediaReference(scene, elementId)) === true;
+        document !== null && courseCarriesMediaReference(document, elementId);
 
       const runs = await lockCourseRunsIn(tx, ownerId, courseId);
       // The scenes of a course still being generated may not be there yet.

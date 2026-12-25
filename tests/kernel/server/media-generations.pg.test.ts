@@ -24,6 +24,7 @@ import {
   assertCourseWritableIn,
   claimNextGenerationRun,
   createGenerationRun,
+  generateRunId,
 } from '@/lib/server/generation/run/store';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
@@ -285,6 +286,34 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('media-only generations', () => {
     expect(after.scenes).toHaveLength(3);
   });
 
+  it.each(['a current', 'an older'])('writes onto the whiteboard of %s course', async (age) => {
+    const user = owner();
+    const id = await course(user);
+    const store = await getOwnerScopedDocumentStore(user);
+    const { stage, scenes } = (await store.loadDocument(id))!;
+    const board = structuredClone(
+      (scenes[2]!.content as unknown as { canvas: { elements: object[] } }).canvas,
+    );
+    board.elements = [imageElement('gen_img_2')];
+    await store.putStage(id, { ...stage, whiteboard: [board] } as never);
+    // On the whiteboard alone.
+    await edit(user, id, 0, [imageElement('gen_img_1')]);
+    if (age === 'an older') {
+      await kernel.pool.query(
+        `UPDATE document_stages SET data = jsonb_set(data, '{dslVersion}', '"0.1.0"') WHERE id = $1`,
+        [id],
+      );
+    }
+    const { resource } = await start(user, id, ['gen_img_2']);
+    expect(await drive(resource.id, media().services)).toBe('completed');
+    const { assetId, ...rest } = (await mediaOf(user, resource.id)).gen_img_2!;
+    expect(rest).toMatchObject({ status: 'done' });
+    const after = await load(user, id);
+    expect(after.stage.whiteboard![0]!.elements).toMatchObject([{ src: assetId }]);
+    expect(elements(after, 0).map(({ src }) => src)).toEqual(['gen_img_1']);
+    expect(after.stage.name).toBe('Plants');
+  });
+
   it('answers a repeated key with the generation it started, also once it is done', async () => {
     const user = owner();
     const id = await course(user);
@@ -366,7 +395,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('media-only generations', () => {
         agents: { mode: 'auto' },
         outlineReview: 'auto',
       },
-      { maxActiveRunsPerOwner: 50, maxWaitingRunsPerOwner: 50 },
+      { id: generateRunId(), maxActiveRunsPerOwner: 50, maxWaitingRunsPerOwner: 50 },
     );
     const failed = { mediaType: 'image', status: 'failed', message: 'provider down' };
     await kernel.pool.query(
@@ -621,6 +650,20 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('media-only generations', () => {
       expect(told.map(({ type }) => type).sort()).toEqual(['completed', 'started']),
     );
     expect(told.every((event) => event.attributes.plan === 'pro')).toBe(true);
+
+    // A refused new generation leaves the one that failed the other element alone,
+    // and a retry there is no start: neither the host nor the limit is asked.
+    const down = async () => {
+      throw new Error('provider down');
+    };
+    await drive(resource.id, media({ generateImage: down }).services);
+    allow = false;
+    expect(await refusal(start(user, id, ['gen_img_1', 'gen_img_2']))).toMatchObject({
+      code: 'NO_CREDIT',
+    });
+    expect((await mediaOf(user, resource.id)).gen_img_1).toMatchObject({ status: 'failed' });
+    expect((await start(user, id, ['gen_img_1'])).resource).toEqual(resource);
+    expect(asked).toHaveLength(3);
   });
 
   it('ends with its course', async () => {

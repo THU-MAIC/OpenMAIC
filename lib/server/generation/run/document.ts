@@ -133,6 +133,23 @@ export async function mutateRunScene(input: {
   }
 }
 
+/** {@link mutateRunScene} for the course's own fields, its whiteboard among them. */
+export async function mutateRunStage(input: {
+  ownerId: string;
+  lease: RunLease;
+  stageId: string;
+  mutate: (stage: Stage) => Stage | null;
+  after: (queryable: Queryable, wrote: boolean) => Promise<void>;
+}): Promise<boolean> {
+  const store = await fencedStore(input.ownerId, input.lease, input.stageId);
+  try {
+    return await store.mutateStage(input.stageId, input.mutate, input.after);
+  } catch (error) {
+    if (courseGone(error)) throw new RunCourseDeletedError(input.stageId);
+    throw error;
+  }
+}
+
 /** The course's current document, as the run's owner reads it. */
 export async function loadRunCourse(input: { ownerId: string; lease: RunLease; stageId: string }) {
   const store = await fencedStore(input.ownerId, input.lease, input.stageId);

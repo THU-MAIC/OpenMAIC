@@ -25,7 +25,10 @@ import { ModelAuthorizationError } from '@/lib/server/model-config/model-authori
 import { isAbortError } from '@openmaic/generation';
 import { toAssetId } from '@openmaic/storage';
 
-import { rewriteSceneMediaReference } from '@/lib/media/generated-media-references';
+import {
+  rewriteSceneMediaReference,
+  rewriteStageMediaReference,
+} from '@/lib/media/generated-media-references';
 import { ASSET_QUOTA_EXCEEDED } from '@/lib/media/media-failure';
 import type { MediaGenerationRequest } from '@/lib/media/types';
 import { createLogger } from '@/lib/logger';
@@ -34,7 +37,7 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 import { classifyHostFailure } from '@/lib/server/generation-run-hooks/runtime';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { storeGeneratedAsset } from '@/lib/server/store-generated-asset';
-import type { Scene } from '@/lib/types/stage';
+import type { Scene, Stage } from '@/lib/types/stage';
 
 import {
   hostErrorCode,
@@ -202,12 +205,22 @@ export function placeInScene(
   elementId: string,
   stored: { assetId: string; posterAssetId?: string },
 ): boolean {
-  return rewriteSceneMediaReference(scene, {
-    placeholderRef: elementId,
-    assetId: stored.assetId,
-    ...(stored.posterAssetId ? { posterAssetId: stored.posterAssetId } : {}),
-  });
+  return rewriteSceneMediaReference(scene, rewriteOf(elementId, stored));
 }
+
+/** {@link placeInScene} for the whiteboard of the course itself. */
+export function placeOnWhiteboard(
+  stage: Stage,
+  elementId: string,
+  stored: { assetId: string; posterAssetId?: string },
+): boolean {
+  return rewriteStageMediaReference(stage, rewriteOf(elementId, stored));
+}
+
+const rewriteOf = (
+  elementId: string,
+  { assetId, posterAssetId }: { assetId: string; posterAssetId?: string },
+) => ({ placeholderRef: elementId, assetId, ...(posterAssetId ? { posterAssetId } : {}) });
 
 /** What the lane needs from the engine executing its run. */
 export interface MediaLaneContext {

@@ -231,6 +231,15 @@ export interface CreateOnlyDocumentStore<TScene extends SceneLike, TStage extend
     after?: SceneMutationHook,
     options?: SceneMutationOptions,
   ): Promise<boolean>;
+  /**
+   * `mutateScene` for the course's own fields: null leaves them as they are. A
+   * course an older version stored is migrated with the write.
+   */
+  mutateStage(
+    stageId: string,
+    mutate: (stage: TStage) => TStage | null,
+    after?: SceneMutationHook,
+  ): Promise<boolean>;
 }
 
 export interface SceneMutationOptions {
@@ -568,6 +577,32 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         }
         await after?.(queryable, next !== null);
         return next !== null;
+      }),
+    );
+  }
+
+  mutateStage(
+    stageId: string,
+    mutate: (stage: TStage) => TStage | null,
+    after?: SceneMutationHook,
+  ): Promise<boolean> {
+    return this.tagged({ stageId, mode: 'mutate', content: true }, () =>
+      this.runTransaction(async (queryable) => {
+        const pinned = this.pinnedToTransaction(queryable);
+        const document = await pinned.loadDocument(stageId);
+        const next = document && mutate(document.stage);
+        if (next) {
+          try {
+            await pinned.putStage(stageId, sanitizeSceneContent(next));
+          } catch (error) {
+            if (!(error instanceof DocumentVersionError) || error.kind !== 'not-current') {
+              throw error;
+            }
+            await pinned.saveDocument(sanitizedDocument({ ...document, stage: next }));
+          }
+        }
+        await after?.(queryable, Boolean(next));
+        return Boolean(next);
       }),
     );
   }
