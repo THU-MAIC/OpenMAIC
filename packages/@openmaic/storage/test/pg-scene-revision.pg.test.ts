@@ -102,7 +102,7 @@ describe.skipIf(!contractUrl)('per-scene monotonic revisions (freshness)', () =>
   const readManifest = (stageId: string): Promise<StageFreshnessManifest | null> =>
     ownerStore.readFreshnessManifest(stageId);
 
-  it('HTTP route write (saveDocument) bumps the scene revisions of the stage and nothing else', async () => {
+  it('HTTP route write (saveDocument) bumps the scenes it changes and nothing else', async () => {
     const stageId = 'http-route-stage';
     const otherStage = 'http-route-other';
     await ownerStore.saveDocument(
@@ -121,8 +121,8 @@ describe.skipIf(!contractUrl)('per-scene monotonic revisions (freshness)', () =>
       ],
     });
 
-    // A second coarse save rewrites every scene row of this stage, so every
-    // scene's revision strictly increases...
+    // A second coarse save changes the revision of the scene it moved, and of
+    // the stage...
     await ownerStore.saveDocument(
       makeDoc(stageId, [
         { id: 's1', order: 3 },
@@ -130,9 +130,28 @@ describe.skipIf(!contractUrl)('per-scene monotonic revisions (freshness)', () =>
       ]),
     );
     const second = (await readManifest(stageId))!;
-    expect(second.rev).toBe(6);
+    expect(second.rev).toBe(5);
     expect(second.scenes.find((scene) => scene.id === 's1')!.rev).toBe(2);
-    expect(second.scenes.find((scene) => scene.id === 's2')!.rev).toBe(2);
+    expect(second.scenes.find((scene) => scene.id === 's2')!.rev).toBe(1);
+
+    // ...so a page added, or changed in place, is the only one to read again.
+    const added = makeDoc(stageId, [
+      { id: 's1', order: 3 },
+      { id: 's2', order: 2 },
+      { id: 's3', order: 4 },
+    ]);
+    await ownerStore.saveDocument(added);
+    await ownerStore.saveDocument({
+      ...added,
+      scenes: added.scenes.map((scene) =>
+        scene.id === 's2' ? { ...scene, title: 'Renamed' } : scene,
+      ),
+    });
+    expect((await readManifest(stageId))!.scenes).toEqual([
+      { id: 's2', order: 2, rev: 2 },
+      { id: 's1', order: 3, rev: 2 },
+      { id: 's3', order: 4, rev: 1 },
+    ]);
 
     // ...while an unrelated stage's revisions are untouched.
     expect(await readManifest(otherStage)).toEqual({
