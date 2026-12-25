@@ -322,23 +322,12 @@ async function validateBootConfiguration(role: 'next' | 'standalone'): Promise<v
   // is treated as unset, so this only rejects values that are present and
   // unusable.
   //
-  // A host that brings its own identity registers its owner auth methods
-  // here, in the order they are asked, before validation and before the
-  // server serves a request, and with them any host extension hooks (course
-  // creation, library listing, upload admission, the asset byte store, and
-  // the admission, execution context and notifications of generation runs):
-  //
-  //   const { configureOwnerAuthentication } = await import('@/lib/server/identity');
-  //   configureOwnerAuthentication({ methods: [myOwnerAuthMethod] });
-  //   const { configurePersistenceHooks, configureAssetByteStore } =
-  //     await import('@/lib/server/persistence-hooks');
-  //   configurePersistenceHooks(myPersistenceHooks);
-  //   configureAssetByteStore(myAssetByteStore);
-  //   const { configureGenerationRunHooks } = await import('@/lib/server/generation-run-hooks');
-  //   configureGenerationRunHooks(myGenerationRunHooks);
-  //
-  // A registration that throws stops the process too, reported as a startup
-  // failure with its stack (it is host code, not a setting).
+  // A host registers its owner auth methods and hooks in host/server.ts, called
+  // before they are validated and before the server serves a request. A throw
+  // there stops the process too, reported as a startup failure with its stack
+  // (it is host code, not a setting).
+  const { registerHost } = await import('@/host/server');
+  await registerHost(role);
   const { validateOwnerIdentityConfiguration } = await import('@/lib/server/identity/registry');
   runConfigurationCheck(validateOwnerIdentityConfiguration);
 

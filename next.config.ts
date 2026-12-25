@@ -1,6 +1,8 @@
 import type { NextConfig } from 'next';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 
+import { extendNextConfig } from './host/next';
+
 const nextConfig: NextConfig = {
   // Keep Next dev from creating or rewriting repository agent instructions.
   agentRules: false,
@@ -143,5 +145,5 @@ export default function config(phase: string): NextConfig {
         'ask them to make this change.',
     );
   }
-  return nextConfig;
+  return extendNextConfig(nextConfig);
 }

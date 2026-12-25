@@ -3,7 +3,7 @@ title: Hosting and identity
 description: What the server stores, who owns it, and how a host adds accounts, storage and product hooks.
 ---
 
-This page collects what an operator or an embedding host needs beyond a first start: what the server stores and who may read it, how assets are reclaimed, which settings stop the server, how requests are attributed to owners, and the extension points a host registers from `instrumentation.ts`. For installing and upgrading, start with [Deployment](./deployment.mdx); for models, [Configuration](./configuration.mdx).
+This page collects what an operator or an embedding host needs beyond a first start: what the server stores and who may read it, how assets are reclaimed, which settings stop the server, how requests are attributed to owners, and the [`host/` directory](#the-host-directory) where a host registers its extension points. For installing and upgrading, start with [Deployment](./deployment.mdx); for models, [Configuration](./configuration.mdx).
 
 ## Docker Compose as a personal installation
 
@@ -390,6 +390,121 @@ defaults to 30 s, while Docker's `stop_grace_period` defaults to 10 s, which the
 default wait fills. To wait longer, raise the grace with it; the bundled Compose
 setup waits 25 s within a 30 s grace.
 
+## The host directory
+
+A deployment keeps its own code in `host/`, at the root of the repository.
+OpenMAIC calls four files there and ships them empty. Replace what they export and
+add any other files beside them; nothing else has to be edited, so an upgrade
+has nothing to conflict with. New pages and routes are new files under `app/`.
+
+| File | Exports | Called |
+|---|---|---|
+| `host/server.ts` | `registerHost(role)` | Once at the start of each server process, with `'next'` in the web server and `'standalone'` in the Runtime |
+| `host/web.tsx` | `HostProviders`, `errorSentences`, `metadata` | By the root layout, for every page |
+| `host/proxy.ts` | `hostProxy(request)` | First for every page and API request |
+| `host/next.ts` | `extendNextConfig(config)` | When Next.js reads its configuration |
+
+The types are in `lib/host/types.ts`. All four are part of the build: run
+`pnpm build` (or build the image) after a change. `pnpm dev` picks up
+`host/web.tsx` and `host/proxy.ts` while it runs; restart it for the other two.
+
+**`host/server.ts`** registers owner auth methods and hooks, which the rest of this
+page describes. It runs after the built-in settings were checked and before the
+registrations are. Both processes load it, so keep React and other browser code out
+of it. A throw or a rejection stops the process with exit code `1`.
+
+```ts
+// host/server.ts
+import type { RegisterHost } from '@/lib/host/types';
+import { configureOwnerAuthentication } from '@/lib/server/identity';
+import { accountMethod } from './account';
+
+export const registerHost: RegisterHost = () => {
+  configureOwnerAuthentication({ methods: [accountMethod] });
+};
+```
+
+**`host/web.tsx`** is a server module: `HostProviders` may be `async` and read cookies.
+Components with state, and [extensions of the workbench](#agent-workbench-and-runtime)
+that contain functions or icons, belong in a `'use client'` file of your own that it
+renders. `HostProviders` is outside the `ACCESS_CODE` dialog, so do not put anything
+in it that needs the code. `metadata` replaces the title, description, icons and
+so on; `errorSentences` is described in
+[Sentences for your own codes](#sentences-for-your-own-codes).
+
+```tsx
+// host/web.tsx
+import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
+import type { ErrorSentences } from '@/lib/i18n/error-text';
+import { SchoolShell } from './school-shell'; // 'use client'
+
+export function HostProviders({ children }: { children: ReactNode }) {
+  return <SchoolShell>{children}</SchoolShell>;
+}
+export const errorSentences: ErrorSentences = {};
+export const metadata: Metadata = { title: 'Our school' };
+```
+
+**`host/proxy.ts`** runs before the anonymous owner is established and before
+`ACCESS_CODE` is checked. Return
+
+- a `Response` to answer the request: a redirect, or a `403` for an unknown domain.
+  Someone without the access code sees it too;
+- `{ requestHeaders?, setCookies?, anonymousOwner? }` to let it go on changed.
+  `requestHeaders` replaces all headers of the request, so copy them first. Everything
+  that handles this request sees the new values, cookies included.
+  `anonymousOwner: false` creates no anonymous owner, for a request that one
+  of your auth methods recognizes;
+- `undefined` to let it go on unchanged.
+
+If you give visitors an identity of your own, issue it here. Their first page and
+every request it sends then carry it, and one of your
+[auth methods](#registering-owner-auth-methods) reads it from the cookie:
+
+```ts
+// host/proxy.ts
+import type { HostProxy } from '@/lib/host/types';
+import { hasVisitor, newVisitor } from './visitor';
+
+export const hostProxy: HostProxy = async (request) => {
+  if (await hasVisitor(request.cookies.get('my_visitor')?.value)) return { anonymousOwner: false };
+  if (request.headers.get('sec-fetch-dest') !== 'document') return undefined;
+  const visitor = await newVisitor(); // a signed value
+  const requestHeaders = new Headers(request.headers);
+  const cookie = request.headers.get('cookie');
+  requestHeaders.set('cookie', `${cookie ? `${cookie}; ` : ''}my_visitor=${visitor}`);
+  return {
+    requestHeaders,
+    setCookies: [`my_visitor=${visitor}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000`],
+    anonymousOwner: false,
+  };
+};
+```
+
+The proxy is bundled apart from the server: a variable that `registerHost` set is not
+visible here. The sandbox preview's own machine route is never passed to it.
+
+**`host/next.ts`** gets OpenMAIC's configuration and returns the one to use, for example
+with more `experimental.serverActions.allowedOrigins`. Import by relative path here, not
+`@/`. The Docker image uses what the build saw.
+
+```ts
+// host/next.ts
+import type { ExtendNextConfig } from '../lib/host/types';
+
+export const extendNextConfig: ExtendNextConfig = (config) => ({
+  ...config,
+  experimental: {
+    ...config.experimental,
+    serverActions: { allowedOrigins: ['learn.example.org'] },
+  },
+});
+```
+
+If you registered your code in `lib/server/instrumentation-node.ts`, `app/layout.tsx`,
+`proxy.ts` or `next.config.ts` before, move it here and restore those files.
+
 ## Owner identity
 
 Courses, folders, materials, agent sessions and skills are partitioned by an
@@ -490,9 +605,8 @@ last resort includes `singleUserAuthMethod()` (exported from
 ### Registering owner auth methods
 
 A host with its own accounts writes a method per credential it accepts and
-registers them once at startup. In `lib/server/instrumentation-node.ts`, add
-the registration in `validateBootConfiguration()` before
-`validateOwnerIdentityConfiguration()`:
+registers them once at startup, in `registerHost()` of
+[`host/server.ts`](#the-host-directory):
 
 ```ts
 const { configureOwnerAuthentication } = await import('@/lib/server/identity');
@@ -549,10 +663,10 @@ configureOwnerAuthentication({
     warns at startup when this registration leaves pre-minting on.
   - With the anonymous fallback on (the default), keep pre-minting: without
     it, an anonymous visitor's first API requests each mint their own owner
-    again. To avoid a claim candidate beside your credential, skip
-    `anonymousOwnerForNavigation` in `proxy.ts` only for the requests your
-    methods authenticate themselves (a page request carrying your session
-    cookie, say).
+    again. To avoid a claim candidate beside your credential, answer
+    `anonymousOwner: false` in [`host/proxy.ts`](#the-host-directory) only for
+    the requests your methods authenticate themselves (a page request carrying
+    your session cookie, say).
 - `issuesAnonymousOwners: true` with `clearCredential()` is only for a method
   that authenticates anonymous principals itself with a cookie: those
   `Set-Cookie` values ride every `403 OWNER_RETIRED`. Core never calls
@@ -595,14 +709,13 @@ app around the gateway. Common sources:
 
 The sketch below uses the [`jose`](https://github.com/panva/jose) library, which
 the host adds as its own dependency. **It is a recipe the host owns and must
-test**, not code OpenMAIC ships or maintains. Put the file in
-`lib/server/identity/host/`: the boundary test
-(`tests/server/identity/cookie-guard.test.ts`) fails on reads of gateway
-identity headers or of an incoming `Authorization` header anywhere else, core
-identity files included. Register the method at startup as described above.
+test**, not code OpenMAIC ships or maintains. Put the file in `host/`: the
+boundary test (`tests/server/identity/cookie-guard.test.ts`) fails on reads of
+gateway identity headers or of an incoming `Authorization` header in core,
+core identity files included. Register the method at startup as described above.
 
 ```ts
-// lib/server/identity/host/gateway-jwt.ts (host code)
+// host/gateway-jwt.ts
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 
 import type { OwnerAuthMethod } from '@/lib/server/identity';
@@ -675,10 +788,14 @@ export const gatewayJwtMethod: OwnerAuthMethod = {
 ```
 
 ```ts
-// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
-const { configureOwnerAuthentication } = await import('@/lib/server/identity');
-const { gatewayJwtMethod } = await import('@/lib/server/identity/host/gateway-jwt');
-configureOwnerAuthentication({ methods: [gatewayJwtMethod], anonymousFallback: false });
+// host/server.ts
+import type { RegisterHost } from '@/lib/host/types';
+import { configureOwnerAuthentication } from '@/lib/server/identity';
+import { gatewayJwtMethod } from './gateway-jwt';
+
+export const registerHost: RegisterHost = () => {
+  configureOwnerAuthentication({ methods: [gatewayJwtMethod], anonymousFallback: false });
+};
 ```
 
 Notes for the host:
@@ -880,7 +997,7 @@ register a plain object. With
 nothing registered, every point behaves exactly as described above.
 
 ```ts
-// lib/server/instrumentation-node.ts, inside validateBootConfiguration(), next to configureOwnerAuthentication
+// host/server.ts, inside registerHost(), next to configureOwnerAuthentication
 const { configurePersistenceHooks, configureAssetByteStore } =
   await import('@/lib/server/persistence-hooks');
 
@@ -1030,8 +1147,8 @@ with direct bytes, like the built-in fallback; the collector never signs.
 ### Registering hooks in both processes
 
 The web server and the Runtime are two processes, and each asks the hooks
-registered in itself. Put every registration in `validateBootConfiguration()`,
-as the examples here do: it runs at the start of both. A hook that keeps state in
+registered in itself. Put every registration in `registerHost()`, as the examples
+here do: it runs at the start of both. A hook that keeps state in
 memory has one copy in each process; keep what both need in your own database.
 
 | Hook | Web server | Runtime |
@@ -1061,13 +1178,12 @@ messages `authorizeSessionTurn`, its runs `wrapExecution` and `classifyFailure`.
 So do uploaded files: `authorizeUpload` before the upload, `authorizeMaterial`
 before anything uses them.
 
-The Runtime runs the generations, and `validateBootConfiguration()` below runs
-there too. A registration in the web server alone would only see
+The Runtime runs the generations, and `registerHost()` below runs there too. A registration in the web server alone would only see
 `POST /api/generate-classroom` and the runs that a deleted course ends. See
 [Registering hooks in both processes](#registering-hooks-in-both-processes).
 
 ```ts
-// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
+// host/server.ts, inside registerHost()
 const { configureGenerationRunHooks } = await import('@/lib/server/generation-run-hooks');
 
 configureGenerationRunHooks({
@@ -1140,17 +1256,13 @@ that the failed step called are left out of the technical details.
 
 #### Sentences for your own codes
 
-Pass them to `I18nProvider` in `app/layout.tsx`, by language and code:
+Export them from [`host/web.tsx`](#the-host-directory), by language and code:
 
 ```tsx
-<I18nProvider
-  initialLocale={locale}
-  initialResources={resources}
-  errorSentences={{
-    'en-US': { QUOTA_EXHAUSTED: 'Your balance is used up. Top up to continue.' },
-    'fr-FR': { QUOTA_EXHAUSTED: 'Votre solde est épuisé. Rechargez votre compte pour continuer.' },
-  }}
->
+export const errorSentences: ErrorSentences = {
+  'en-US': { QUOTA_EXHAUSTED: 'Your balance is used up. Top up to continue.' },
+  'fr-FR': { QUOTA_EXHAUSTED: 'Votre solde est épuisé. Rechargez votre compte pour continuer.' },
+};
 ```
 
 The web app shows them wherever a failure carries the code: a course that does not

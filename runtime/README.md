@@ -119,7 +119,9 @@ writes it with esbuild.
 - **Worker threads** are built beside it. Start one as
   `new Worker(join(process.cwd(), 'lib/….mjs'), …)`, which this build and Next's
   both recognize; any other form fails the build.
-- **A host** that starts the Runtime from an entry of its own builds that:
+- **A host's hooks** are in it: `host/server.ts` is part of the start
+  ([Hosting](../packages/docs/content/docs/hosting.mdx#the-host-directory)). A host
+  that passes options to `startRuntime()` starts it from an entry of its own:
   `node scripts/build-runtime.mjs host/main.ts`. `pnpm runtime` then starts it, and
   builds it again when it changed.
 

@@ -3,7 +3,7 @@
  *
  * A host with its own identity writes an {@link OwnerAuthMethod} per
  * credential it accepts and registers them in order at startup in
- * `lib/server/instrumentation-node.ts`.
+ * `host/server.ts`.
  *
  * ```ts
  * const { configureOwnerAuthentication } = await import('@/lib/server/identity');
