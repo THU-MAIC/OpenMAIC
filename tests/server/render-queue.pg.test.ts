@@ -1,18 +1,17 @@
 /**
- * The durable video export queue on PostgreSQL: the four export routes, the
- * runner that sends queued jobs to the render service and follows them, and the
- * sweep that deletes what they stored. The
- * render service is a fake behind `proxyFetch`; everything else is real, the
- * byte store included (no bucket, so parts land in `asset_prefixed_bytes`).
+ * Video exports on PostgreSQL: the `renders` resource over the Runtime's HTTP
+ * entry, the runner that sends queued jobs to the render service and follows
+ * them, and the sweep that deletes what they stored. The render service is a
+ * fake behind `proxyFetch`; everything else is real, the byte store included
+ * (no bucket, so parts land in `asset_prefixed_bytes`).
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { NextRequest } from 'next/server';
-import { Pool } from 'pg';
+import { Value } from 'typebox/value';
+import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   proxyFetch: vi.fn(),
-  resolveRequestOwnerId: vi.fn(),
   /** An object store to use instead of the PostgreSQL byte layer. */
   externalBytes: null as null | import('@openmaic/storage/asset/pg').AssetByteStore,
   /** Runs before each write to a namespace of the PostgreSQL byte layer. */
@@ -49,23 +48,16 @@ vi.mock('@/lib/persistence/asset-byte-store', async (importOriginal) => {
   };
 });
 vi.mock('@/lib/server/proxy-fetch', () => ({ proxyFetch: mocks.proxyFetch }));
-vi.mock('@/lib/server/identity/resolve', async () =>
-  (await import('../helpers/owner-resolution-mock')).ownerResolveModule(
-    mocks.resolveRequestOwnerId,
-  ),
-);
 
-import { GET as CAPABILITY } from '@/app/api/export-video/capability/route';
-import { POST } from '@/app/api/export-video/render/route';
-import { DELETE as CANCEL, GET as POLL } from '@/app/api/export-video/render/[jobId]/route';
-import { GET as DOWNLOAD } from '@/app/api/export-video/render/[jobId]/download/route';
+import { RENDER_ARCHIVE_MAX_BYTES, RENDER_PART_BYTES, RenderList } from '@/runtime/contract';
+import {
+  RuntimeApiError,
+  type NotificationFrame,
+  type RuntimeClient,
+} from '@/runtime/contract/generated/sdk';
 import { claimOwner } from '@/lib/persistence/owner-claims';
-import { ensureOwnerMergeSchema } from '@/lib/persistence/owner-merges';
-import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import type { AssetByteStore } from '@openmaic/storage/asset/pg';
-import { RenderPartStoreError, writeRenderParts } from '@/lib/server/render-queue/bytes';
 import type { RenderQueueConfig } from '@/lib/server/render-queue/config';
-import { submitQueuedRender } from '@/lib/server/render-queue/routes';
 import {
   startRenderQueueRunner,
   sweepRenderJobs,
@@ -74,14 +66,12 @@ import {
 import {
   beginRenderJobDispatch,
   claimRenderJob,
-  createRenderJob,
   markRenderJobDispatched,
-  recordRenderInputPart,
   resetRenderJobSchemaForTests,
 } from '@/lib/server/render-queue/store';
 
-const contractUrl = process.env.PG_CONTRACT_URL;
-const TEST_SCHEMA = 'openmaic_render_queue_test';
+import { bootKernel, framesUntil, type Kernel } from '../kernel/server/_kernel';
+
 const OWNER = 'anon:4a1f2c3d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
 const OTHER = 'anon:7b6a5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d';
 const RENDER_URL = 'http://render-service:9000';
@@ -231,51 +221,49 @@ async function fakeRenderFetch(url: string, init: RequestInit = {}): Promise<Res
   );
 }
 
-/** A multipart export upload, with the exact bytes it sends. */
-async function upload(projectBytes = 64 * 1024) {
-  const form = new FormData();
-  form.set('fps', '30');
-  form.set('quality', 'draft');
-  form.set('project', new Blob([randomBytes(projectBytes)]), 'project.zip');
-  const encoded = new Request('http://localhost/x', { method: 'POST', body: form });
-  const contentType = encoded.headers.get('content-type')!;
-  const bytes = new Uint8Array(await encoded.arrayBuffer());
-  const request = () =>
-    new NextRequest('http://localhost/api/export-video/render', {
-      method: 'POST',
-      body: bytes,
-      headers: { 'content-type': contentType, 'content-length': String(bytes.byteLength) },
-    });
-  return { bytes, contentType, request };
+const BODY = { courseId: 'course-1', name: '潮汐 Tides.mp4', fps: 60, quality: 'draft' } as const;
+
+let serial = 0;
+const newKey = () => `key-${(serial += 1)}`;
+
+async function refusal(call: Promise<unknown>) {
+  const error = await call.then(
+    () => undefined,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(RuntimeApiError);
+  const { status, code } = error as RuntimeApiError;
+  return { status, code };
 }
+const NOT_FOUND = { status: 404, code: 'NOT_FOUND' };
 
-const context = (jobId: string) => ({ params: Promise.resolve({ jobId }) });
-const jobRequest = (jobId: string, method = 'GET') =>
-  new NextRequest(`http://localhost/api/export-video/render/${jobId}`, { method });
+const partOf = (file: Buffer<ArrayBuffer>, number: number) =>
+  file.subarray((number - 1) * RENDER_PART_BYTES, number * RENDER_PART_BYTES);
 
-async function submit(
-  projectBytes?: number,
-): Promise<{ jobId: string; bytes: Uint8Array; contentType: string }> {
-  const payload = await upload(projectBytes);
-  const response = await POST(payload.request());
-  expect(response.status).toBe(202);
-  const body = (await response.json()) as { jobId: string };
-  return { jobId: body.jobId, bytes: payload.bytes, contentType: payload.contentType };
-}
-
-async function poll(jobId: string) {
-  const response = await POLL(jobRequest(jobId), context(jobId));
-  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
-}
-
-describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => {
-  let admin: Pool;
+describe.skipIf(!process.env.PG_CONTRACT_URL)('video exports on PostgreSQL', () => {
+  let kernel: Kernel;
   let pool: Pool;
+  let client: RuntimeClient;
   let runner: RenderQueueRunnerHandle | undefined;
-  const previousEnv = {
-    DATABASE_URL: process.env.DATABASE_URL,
-    ASSET_S3_BUCKET: process.env.ASSET_S3_BUCKET,
-  };
+
+  const register = async (bytes: number, as = client) =>
+    (await as.registerRender({ idempotencyKey: newKey(), body: { ...BODY, bytes } })).resource.id;
+  const put = (id: string, number: number, body: Buffer<ArrayBuffer>, as = client) =>
+    as.putRenderPart({ id, number: String(number), body });
+  const complete = (id: string, as = client) => as.completeRender({ id, idempotencyKey: newKey() });
+  const cancel = (id: string, as = client) => as.cancelRender({ id, idempotencyKey: newKey() });
+  const poll = (id: string, as = client) => as.getRenderSnapshot({ id });
+
+  /** An archive registered, sent and queued. */
+  async function submit(projectBytes = 64 * 1024, as = client) {
+    const archive = Buffer.from(randomBytes(projectBytes));
+    const jobId = await register(projectBytes, as);
+    for (let number = 1; (number - 1) * RENDER_PART_BYTES < projectBytes; number += 1) {
+      await put(jobId, number, partOf(archive, number), as);
+    }
+    await complete(jobId, as);
+    return { jobId, archive };
+  }
 
   const row = async (jobId: string) =>
     (await pool.query('SELECT * FROM render_jobs WHERE id = $1', [jobId])).rows[0] as
@@ -292,24 +280,16 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     );
 
   beforeAll(async () => {
-    admin = new Pool({ connectionString: contractUrl });
-    await admin.query(`DROP SCHEMA IF EXISTS ${TEST_SCHEMA} CASCADE`);
-    await admin.query(`CREATE SCHEMA ${TEST_SCHEMA}`);
-    pool = new Pool({ connectionString: contractUrl, options: `-c search_path=${TEST_SCHEMA}` });
-    const databaseUrl = `${contractUrl}${contractUrl!.includes('?') ? '&' : '?'}application_name=render-queue`;
-    process.env.DATABASE_URL = databaseUrl;
-    process.env.ASSET_S3_BUCKET = '';
     resetRenderJobSchemaForTests();
-    await getServerPersistenceProvider(databaseUrl, () => pool);
-    await ensureOwnerMergeSchema(pool);
+    kernel = await bootKernel('openmaic_render_queue_test');
+    pool = kernel.pool;
+    client = kernel.as(OWNER);
   });
 
   beforeEach(async () => {
     render.reset();
     mocks.proxyFetch.mockReset();
     mocks.proxyFetch.mockImplementation(fakeRenderFetch);
-    mocks.resolveRequestOwnerId.mockReset();
-    mocks.resolveRequestOwnerId.mockReturnValue(OWNER);
     vi.stubEnv('RENDER_SERVICE_URL', RENDER_URL);
     vi.stubEnv('RENDER_QUEUE_MAX_JOBS', '20');
     vi.stubEnv('RENDER_QUEUE_MAX_JOBS_PER_OWNER', '0');
@@ -326,37 +306,43 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
   });
 
   afterAll(async () => {
-    for (const [name, value] of Object.entries(previousEnv)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
+    await kernel?.close();
     resetRenderJobSchemaForTests();
-    await pool.end();
-    await admin.query(`DROP SCHEMA IF EXISTS ${TEST_SCHEMA} CASCADE`);
-    await admin.end();
   });
 
   it('queues, renders, downloads and then deletes everything the job stored', async () => {
-    const { jobId, bytes, contentType } = await submit(9 * 1024 * 1024);
+    const { jobId, archive } = await submit(9 * 1024 * 1024);
     // Stored in 8 MiB parts in the job's own namespace, never as a course asset.
     expect(await storedParts(jobId)).toBe(2);
     expect((await pool.query('SELECT 1 FROM asset_blobs')).rowCount).toBe(0);
-    expect((await poll(jobId)).body).toMatchObject({ status: 'queued', queuePosition: 0 });
+    expect(await poll(jobId)).toMatchObject({ status: 'queued', queuePosition: 0 });
 
     runner = startRenderQueueRunner({ config: FAST });
     await vi.waitFor(() => expect(render.received).toHaveLength(1), UNTIL);
-    // The render service gets exactly the browser's multipart body.
-    expect(Buffer.from(render.received[0]!.bytes).equals(Buffer.from(bytes))).toBe(true);
-    expect(render.received[0]!.contentType).toBe(contentType);
+    // The render service gets the archive in the form it knows.
+    const received = render.received[0]!;
+    const form = await new Response(received.bytes as Uint8Array<ArrayBuffer>, {
+      headers: { 'content-type': received.contentType },
+    }).formData();
+    expect([form.get('fps'), form.get('quality'), form.get('format')]).toEqual([
+      '60',
+      'draft',
+      'mp4',
+    ]);
+    const project = form.get('project') as File;
+    expect(Buffer.from(await project.arrayBuffer()).equals(archive)).toBe(true);
     // One admission identity per job: owners are limited when they queue.
     expect(render.received[0]!.client).toBe(`render-queue:${jobId}`);
-    await vi.waitFor(async () => expect((await poll(jobId)).body.status).toBe('running'), UNTIL);
+    await vi.waitFor(async () => expect((await poll(jobId)).status).toBe('rendering'), UNTIL);
 
     render.finish();
-    await vi.waitFor(async () => expect((await poll(jobId)).body.status).toBe('succeeded'), UNTIL);
-    const download = await DOWNLOAD(jobRequest(`${jobId}/download`), context(jobId));
-    expect(download.status).toBe(200);
+    await vi.waitFor(async () => expect((await poll(jobId)).status).toBe('succeeded'), UNTIL);
+    const download = await client.getRenderContent({ id: jobId });
+    expect(download.headers.get('content-type')).toBe('video/mp4');
     expect(download.headers.get('content-length')).toBe(String(render.mp4.byteLength));
+    expect(download.headers.get('content-disposition')).toBe(
+      `attachment; filename="__ Tides.mp4"; filename*=UTF-8''%E6%BD%AE%E6%B1%90%20Tides.mp4`,
+    );
     expect(Buffer.from(await download.arrayBuffer()).equals(Buffer.from(render.mp4))).toBe(true);
     expect(await storedParts(jobId)).toBe(4);
 
@@ -367,7 +353,7 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
       staleUploadMs: 3_600_000,
     });
     expect(await storedParts(jobId)).toBe(2);
-    expect((await DOWNLOAD(jobRequest(`${jobId}/download`), context(jobId))).status).toBe(200);
+    expect((await client.getRenderContent({ id: jobId })).status).toBe(200);
     // ...and the MP4 and the row once the job expires.
     await sweepRenderJobs({
       ...(FAST as RenderQueueConfig),
@@ -385,10 +371,9 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     runner = startRenderQueueRunner({ config: FAST });
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(render.received).toHaveLength(0);
-    expect((await poll(second.jobId)).body).toMatchObject({ status: 'queued', queuePosition: 1 });
+    expect(await poll(second.jobId)).toMatchObject({ status: 'queued', queuePosition: 1 });
     // The queue has room, so the export menu stays usable.
-    const capability = await (await CAPABILITY()).json();
-    expect(capability).toMatchObject({ enabled: true, accepting: true });
+    expect(await client.listRenders()).toMatchObject({ available: true, accepting: true });
 
     render.accepting = true;
     // The fake records an archive before it answers 202, and the runner marks
@@ -410,13 +395,13 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     render.restart(); // answers 404 for the job from now on
     await vi.waitFor(() => expect(render.received).toHaveLength(2), UNTIL);
     await vi.waitFor(async () => expect((await row(jobId))?.attempt).toBe(2), UNTIL);
-    await vi.waitFor(async () => expect((await poll(jobId)).body.status).toBe('running'), UNTIL);
+    await vi.waitFor(async () => expect((await poll(jobId)).status).toBe('rendering'), UNTIL);
 
     render.down = true; // unreachable past lostAfterMs, at the attempt limit
     await vi.waitFor(async () => expect((await row(jobId))?.status).toBe('failed'), UNTIL);
-    expect(await row(jobId)).toMatchObject({ error_code: 'render_lost', attempt: 2 });
+    expect(await row(jobId)).toMatchObject({ error_code: 'RENDER_LOST', attempt: 2 });
     render.down = false;
-    expect((await poll(jobId)).body).toMatchObject({ status: 'failed', done: true });
+    expect(await poll(jobId)).toMatchObject({ status: 'failed' });
   });
 
   it('fails a job the render service cannot take, without holding up the next one', async () => {
@@ -427,9 +412,9 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     await vi.waitFor(async () => expect((await row(next.jobId))?.status).toBe('running'), UNTIL);
     expect(await row(refused.jobId)).toMatchObject({
       status: 'failed',
-      error_code: 'render_rejected',
+      error_code: 'RENDER_REJECTED',
     });
-    expect((await poll(refused.jobId)).body).toMatchObject({ status: 'failed', done: true });
+    expect(await poll(refused.jobId)).toMatchObject({ status: 'failed' });
     expect(render.received).toHaveLength(1);
   });
 
@@ -449,63 +434,60 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     const { jobId } = await submit();
     runner = startRenderQueueRunner({ config: FAST });
     await vi.waitFor(() => expect(render.posts).toBe(1), UNTIL);
-    await CANCEL(jobRequest(jobId, 'DELETE'), context(jobId));
+    await cancel(jobId);
     await vi.waitFor(() => expect(render.deletes).toHaveLength(1), UNTIL);
     expect([...render.jobs.values()].map((job) => job.status)).toEqual(['cancelled']);
     expect((await row(jobId))?.status).toBe('cancelled');
   });
 
   it('retries a cancel the render service failed, holding the slot until it succeeds', async () => {
-    vi.stubEnv('RENDER_QUEUE_MAX_JOBS_PER_OWNER', '1');
+    vi.stubEnv('RENDER_QUEUE_MAX_JOBS', '1');
     render.deleteFailures = [503];
     const { jobId } = await submit();
     runner = startRenderQueueRunner({ config: FAST });
     await vi.waitFor(async () => expect((await row(jobId))?.status).toBe('running'), UNTIL);
     const [renderJobId] = [...render.jobs.keys()];
 
-    await CANCEL(jobRequest(jobId, 'DELETE'), context(jobId));
+    await cancel(jobId);
     await vi.waitFor(() => expect(render.deleteFailures).toEqual([]), UNTIL);
     // The 503 left the job cancelled here and still rendering there: it keeps
-    // the id to cancel and the owner's slot.
+    // the id to cancel and the slot.
     expect(await row(jobId)).toMatchObject({ status: 'cancelled', render_job_id: renderJobId });
     expect(render.jobs.get(renderJobId!)?.status).toBe('running');
-    expect((await POST((await upload(10)).request())).status).toBe(429);
+    expect(await refusal(register(10))).toMatchObject({ status: 429 });
 
     // Retried once the lease goes stale.
     await vi.waitFor(() => expect(render.deletes).toEqual([renderJobId]), UNTIL);
     await vi.waitFor(async () => expect((await row(jobId))?.render_job_id).toBeNull(), UNTIL);
     expect(render.jobs.get(renderJobId!)?.status).toBe('cancelled');
-    expect((await POST((await upload(10)).request())).status).toBe(202);
+    await register(10);
   });
 
-  it.each(['RENDER_QUEUE_MAX_JOBS_PER_OWNER', 'RENDER_QUEUE_MAX_JOBS'])(
-    'holds %s while a cancelled dispatch is waiting for its render-service id',
-    async (limit) => {
-      vi.stubEnv(limit, '1');
-      let release!: () => void;
-      const reply = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      mocks.proxyFetch.mockImplementation(async (url: string, init?: RequestInit) => {
-        const response = await fakeRenderFetch(url, init);
-        if (response.status === 202) await reply;
-        return response;
-      });
-      const { jobId } = await submit();
-      runner = startRenderQueueRunner({ config: FAST });
-      try {
-        await vi.waitFor(() => expect(render.jobs.size).toBe(1), UNTIL);
-        await CANCEL(jobRequest(jobId, 'DELETE'), context(jobId));
-        expect(await row(jobId)).toMatchObject({ status: 'cancelled', render_job_id: null });
-        expect((await POST((await upload(10)).request())).status).toBe(429);
-      } finally {
-        release();
-      }
-      await vi.waitFor(() => expect(render.deletes).toHaveLength(1), UNTIL);
-      await vi.waitFor(async () => expect((await row(jobId))?.lease_worker_id).toBeNull(), UNTIL);
-      expect((await POST((await upload(10)).request())).status).toBe(202);
-    },
-  );
+  it('holds the slot while a cancelled dispatch is waiting for its render-service id', async () => {
+    vi.stubEnv('RENDER_QUEUE_MAX_JOBS', '1');
+    let release!: () => void;
+    const reply = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mocks.proxyFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      const response = await fakeRenderFetch(url, init);
+      if (response.status === 202) await reply;
+      return response;
+    });
+    const { jobId } = await submit();
+    runner = startRenderQueueRunner({ config: FAST });
+    try {
+      await vi.waitFor(() => expect(render.jobs.size).toBe(1), UNTIL);
+      await cancel(jobId);
+      expect(await row(jobId)).toMatchObject({ status: 'cancelled', render_job_id: null });
+      expect(await refusal(register(10))).toMatchObject({ status: 429 });
+    } finally {
+      release();
+    }
+    await vi.waitFor(() => expect(render.deletes).toHaveLength(1), UNTIL);
+    await vi.waitFor(async () => expect((await row(jobId))?.lease_worker_id).toBeNull(), UNTIL);
+    await register(10);
+  });
 
   it('keeps a job whose cancel is unconfirmed past its retention, still retrying', async () => {
     render.deleteFailures = [503, 503];
@@ -513,7 +495,7 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     runner = startRenderQueueRunner({ config: FAST });
     await vi.waitFor(async () => expect((await row(jobId))?.status).toBe('running'), UNTIL);
     const [renderJobId] = [...render.jobs.keys()];
-    await CANCEL(jobRequest(jobId, 'DELETE'), context(jobId));
+    await cancel(jobId);
     await vi.waitFor(() => expect(render.deleteFailures).toEqual([503]), UNTIL);
 
     // Past its retention, the unconfirmed cancel keeps the row...
@@ -539,7 +521,7 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     const { jobId } = await submit();
     runner = startRenderQueueRunner({ config: FAST });
     await vi.waitFor(() => expect(render.posts).toBe(1), UNTIL);
-    await CANCEL(jobRequest(jobId, 'DELETE'), context(jobId));
+    await cancel(jobId);
     await vi.waitFor(() => expect(render.deleteFailures).toEqual([]), UNTIL);
     const [renderJobId] = [...render.jobs.keys()];
     expect((await row(jobId))?.render_job_id).toBe(renderJobId);
@@ -562,7 +544,7 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     runner = startRenderQueueRunner({ config: FAST });
     await vi.waitFor(() => expect(render.received).toHaveLength(2), UNTIL);
     render.finish();
-    await vi.waitFor(async () => expect((await poll(jobId)).body.status).toBe('succeeded'), UNTIL);
+    await vi.waitFor(async () => expect((await poll(jobId)).status).toBe('succeeded'), UNTIL);
     expect((await row(jobId))?.attempt).toBe(2);
   });
 
@@ -572,7 +554,7 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     runner = startRenderQueueRunner({ config: FAST });
     await vi.waitFor(() => expect(render.received).toHaveLength(1), UNTIL);
     render.finish();
-    await vi.waitFor(async () => expect((await poll(jobId)).body.status).toBe('succeeded'), UNTIL);
+    await vi.waitFor(async () => expect((await poll(jobId)).status).toBe('succeeded'), UNTIL);
     expect(render.received).toHaveLength(1);
     expect(render.downloadAnswers).toEqual([]);
     expect((await row(jobId))?.attempt).toBe(1);
@@ -585,7 +567,7 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     await vi.waitFor(() => expect(render.received).toHaveLength(1), UNTIL);
     render.finish();
     await vi.waitFor(async () => expect((await row(jobId))?.status).toBe('failed'), UNTIL);
-    expect(await row(jobId)).toMatchObject({ error_code: 'render_output_redirect', attempt: 1 });
+    expect(await row(jobId)).toMatchObject({ error_code: 'RENDER_FAILED', attempt: 1 });
     expect(render.received).toHaveLength(1);
   });
 
@@ -603,7 +585,7 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
 
     runner = startRenderQueueRunner({ config: FAST });
     render.finish();
-    await vi.waitFor(async () => expect((await poll(jobId)).body.status).toBe('succeeded'), UNTIL);
+    await vi.waitFor(async () => expect((await poll(jobId)).status).toBe('succeeded'), UNTIL);
     // Followed where it was, not sent again.
     expect(render.received).toHaveLength(1);
     expect((await row(jobId))?.lease_generation).toBe(2);
@@ -612,16 +594,14 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
   it('cancels a queued job, and a sent one at the render service too', async () => {
     render.accepting = false;
     const queued = await submit();
-    expect(
-      await (await CANCEL(jobRequest(queued.jobId, 'DELETE'), context(queued.jobId))).json(),
-    ).toMatchObject({ cancelled: true });
-    expect((await poll(queued.jobId)).body).toMatchObject({ status: 'cancelled', done: true });
+    await cancel(queued.jobId);
+    expect(await poll(queued.jobId)).toMatchObject({ status: 'cancelled' });
 
     render.accepting = true;
     const sent = await submit();
     runner = startRenderQueueRunner({ config: FAST });
     await vi.waitFor(async () => expect((await row(sent.jobId))?.status).toBe('running'), UNTIL);
-    await CANCEL(jobRequest(sent.jobId, 'DELETE'), context(sent.jobId));
+    await cancel(sent.jobId);
     await vi.waitFor(() => expect(render.deletes).toHaveLength(1), UNTIL);
     await vi.waitFor(async () => expect((await row(sent.jobId))?.render_job_id).toBeNull(), UNTIL);
     expect(render.received).toHaveLength(1);
@@ -629,19 +609,27 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
 
   it('answers another owner as if the job did not exist', async () => {
     const { jobId } = await submit();
-    mocks.resolveRequestOwnerId.mockReturnValue(OTHER);
-    expect((await poll(jobId)).status).toBe(404);
-    expect((await DOWNLOAD(jobRequest(`${jobId}/download`), context(jobId))).status).toBe(404);
-    expect((await CANCEL(jobRequest(jobId, 'DELETE'), context(jobId))).status).toBe(404);
+    const other = kernel.as(OTHER);
+    for (const call of [
+      () => poll(jobId, other),
+      () => other.getRenderContent({ id: jobId }),
+      () => cancel(jobId, other),
+      () => complete(jobId, other),
+      () => put(jobId, 1, Buffer.alloc(1), other),
+      () => poll('unknown'),
+    ]) {
+      expect(await refusal(call())).toEqual(NOT_FOUND);
+    }
+    expect((await other.listRenders()).renders).toEqual([]);
     expect((await row(jobId))?.status).toBe('queued');
-    expect((await poll('not-a-job-id')).status).toBe(404);
+    // Nor is there a video before it is rendered.
+    expect(await refusal(client.getRenderContent({ id: jobId }))).toEqual(NOT_FOUND);
   });
 
   it('finishes for the account an export a visitor started before signing in', async () => {
     // A visitor of its own: once claimed, it can write nothing more.
     const visitor = 'anon:5c3e7f10-8a9b-4c2d-9e1f-2a3b4c5d6e7f';
-    mocks.resolveRequestOwnerId.mockReturnValue(visitor);
-    const { jobId } = await submit();
+    const { jobId } = await submit(10, kernel.as(visitor));
     runner = startRenderQueueRunner({ config: FAST });
     await vi.waitFor(async () => expect((await row(jobId))?.status).toBe('running'), UNTIL);
     const claimed = await claimOwner(visitor, 'user:alice');
@@ -650,11 +638,17 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     // Another process takes the job over and still finds it at the render service.
     await runner.stop({ timeoutMs: 5000 });
     runner = startRenderQueueRunner({ config: FAST });
-    mocks.resolveRequestOwnerId.mockReturnValue('user:alice');
+    const account = kernel.as('user:alice');
+    expect((await account.listRenders()).renders).toMatchObject([
+      { id: jobId, name: BODY.name, courseId: BODY.courseId },
+    ]);
     render.finish();
-    await vi.waitFor(async () => expect((await poll(jobId)).body.status).toBe('succeeded'), UNTIL);
+    await vi.waitFor(
+      async () => expect((await poll(jobId, account)).status).toBe('succeeded'),
+      UNTIL,
+    );
     expect(render.received).toHaveLength(1);
-    expect((await DOWNLOAD(jobRequest(`${jobId}/download`), context(jobId))).status).toBe(200);
+    expect((await account.getRenderContent({ id: jobId })).status).toBe(200);
   });
 
   it('keeps a job queued while the render service is too old to bind jobs to an owner', async () => {
@@ -672,80 +666,133 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
 
   it('offers no export when the byte store has no isolated namespaces', async () => {
     mocks.externalBytes = { read: vi.fn(), write: vi.fn(), delete: vi.fn() };
-    expect(await (await CAPABILITY()).json()).toEqual({ success: true, enabled: false });
+    expect(await client.listRenders()).toEqual({ available: false, accepting: false, renders: [] });
+    expect(await refusal(register(10))).toEqual({ status: 501, code: 'RENDER_UNAVAILABLE' });
+  });
+
+  it('offers no export without a render service, or while it does not answer', async () => {
+    const { jobId } = await submit();
+    render.down = true;
+    expect(await client.listRenders()).toMatchObject({
+      available: false,
+      accepting: false,
+      renders: [{ id: jobId }],
+    });
+    vi.stubEnv('RENDER_SERVICE_URL', '');
+    expect(await client.listRenders()).toEqual({ available: false, accepting: false, renders: [] });
+    expect(await refusal(register(10))).toEqual({ status: 501, code: 'RENDER_UNAVAILABLE' });
   });
 
   it('uses the default deployment limit of 20 when both limits are set to zero', async () => {
     vi.stubEnv('RENDER_QUEUE_MAX_JOBS', '0');
     vi.stubEnv('RENDER_QUEUE_MAX_JOBS_PER_OWNER', '0');
-    expect(await (await CAPABILITY()).json()).toMatchObject({ accepting: true });
-
-    const archive = await upload(10);
-    for (let i = 0; i < 20; i++) {
-      expect((await POST(archive.request())).status).toBe(202);
-    }
-    expect(await (await CAPABILITY()).json()).toMatchObject({ accepting: false });
-    const full = await POST(archive.request());
-    expect(full.status).toBe(429);
-    expect(await full.json()).toMatchObject({ reason: 'queue_full' });
+    expect(await client.listRenders()).toMatchObject({ accepting: true });
+    for (let i = 0; i < 20; i++) await submit(10);
+    expect(await client.listRenders()).toMatchObject({ available: true, accepting: false });
+    expect(await refusal(register(10))).toEqual({ status: 429, code: 'RENDER_QUEUE_FULL' });
   });
 
-  it('refuses beyond the per-owner and deployment limits with their reasons', async () => {
+  it('refuses beyond the per-owner and deployment limits', async () => {
     vi.stubEnv('RENDER_QUEUE_MAX_JOBS_PER_OWNER', '1');
     await submit();
-    const owner = await POST((await upload(10)).request());
-    expect(owner.status).toBe(429);
-    expect(await owner.json()).toMatchObject({ reason: 'per_identity_limit' });
+    expect(await refusal(register(10))).toEqual({ status: 429, code: 'ACTIVE_RENDER_LIMIT' });
 
     vi.stubEnv('RENDER_QUEUE_MAX_JOBS', '1');
-    mocks.resolveRequestOwnerId.mockReturnValue(OTHER);
-    const full = await POST((await upload(10)).request());
-    expect(full.status).toBe(429);
-    expect(await full.json()).toMatchObject({ reason: 'queue_full' });
-    expect(await (await CAPABILITY()).json()).toMatchObject({ enabled: true, accepting: false });
+    const other = kernel.as(OTHER);
+    expect(await refusal(register(10, other))).toEqual({ status: 429, code: 'RENDER_QUEUE_FULL' });
+    expect(await refusal(register(RENDER_ARCHIVE_MAX_BYTES + 1))).toEqual({
+      status: 413,
+      code: 'INVALID_SIZE',
+    });
   });
 
-  it('fails an oversized upload and deletes the parts it stored', async () => {
-    // The route's cap is 300 MiB; the same code path under a 16 MiB cap.
-    const payload = await upload(20 * 1024 * 1024);
-    const request = new NextRequest('http://localhost/api/export-video/render', {
-      method: 'POST',
-      body: payload.bytes,
-      headers: { 'content-type': payload.contentType },
+  it('lets an owner export again right after a cancel the render service has not confirmed', async () => {
+    vi.stubEnv('RENDER_QUEUE_MAX_JOBS_PER_OWNER', '1');
+    const { jobId } = await submit(10);
+    await pool.query(
+      `UPDATE render_jobs SET status = 'running', render_target = $2, render_job_id = 'r'
+        WHERE id = $1`,
+      [jobId, RENDER_URL],
+    );
+    await cancel(jobId);
+    await submit(10);
+    // It still holds a place of the deployment.
+    vi.stubEnv('RENDER_QUEUE_MAX_JOBS', '2');
+    expect(await refusal(register(10, kernel.as(OTHER)))).toEqual({
+      status: 429,
+      code: 'RENDER_QUEUE_FULL',
     });
-    // Arriving in 1 MiB chunks, so parts are stored before the cap trips.
-    let offset = 0;
-    const chunked = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        if (offset >= payload.bytes.byteLength) return controller.close();
-        controller.enqueue(payload.bytes.subarray(offset, offset + 1024 * 1024));
-        offset += 1024 * 1024;
-      },
+  });
+
+  it('gives an upload nobody goes on with up for a new export of its owner', async () => {
+    vi.stubEnv('RENDER_QUEUE_MAX_JOBS_PER_OWNER', '1');
+    const left = await register(10);
+    const archive = Buffer.from(randomBytes(10));
+    const next = await register(10);
+    expect((await poll(left)).status).toBe('cancelled');
+    expect(await refusal(put(left, 1, archive))).toEqual(NOT_FOUND);
+    expect(await refusal(complete(left))).toEqual(NOT_FOUND);
+    await put(next, 1, archive);
+    await complete(next);
+    expect((await poll(next)).status).toBe('queued');
+  });
+
+  it('takes the parts in order, each as often as it is sent', async () => {
+    const archive = Buffer.from(randomBytes(RENDER_PART_BYTES + 100));
+    const id = await register(archive.byteLength);
+    expect(await poll(id)).toMatchObject({
+      status: 'uploading',
+      upload: { partBytes: RENDER_PART_BYTES, receivedParts: 0 },
     });
-    const response = await submitQueuedRender(request, chunked, OWNER, 16 * 1024 * 1024);
-    expect(response.status).toBe(413);
-    const failed = (
-      await pool.query("SELECT id, error_code FROM render_jobs WHERE status = 'failed'")
-    ).rows;
-    expect(failed).toEqual([expect.objectContaining({ error_code: 'upload_too_large' })]);
-    const jobId = failed[0]!.id as string;
-    expect(await storedParts(jobId)).toBeGreaterThan(0);
-    await sweepRenderJobs({
-      ...(FAST as RenderQueueConfig),
-      retentionMs: 3_600_000,
-      staleUploadMs: 3_600_000,
-    });
-    expect(await storedParts(jobId)).toBe(0);
+    const incomplete = { status: 409, code: 'UPLOAD_INCOMPLETE' };
+    const invalid = { status: 400, code: 'INVALID_PART' };
+    expect(await refusal(put(id, 2, partOf(archive, 2)))).toEqual(incomplete);
+    expect(await refusal(put(id, 1, Buffer.alloc(10)))).toEqual(invalid);
+    // Both at once, as when the answer to the first was lost.
+    await Promise.all([put(id, 1, partOf(archive, 1)), put(id, 1, partOf(archive, 1))]);
+    expect((await poll(id)).upload?.receivedParts).toBe(1);
+    expect(await refusal(put(id, 1, Buffer.alloc(RENDER_PART_BYTES)))).toEqual(invalid);
+    expect(await refusal(complete(id))).toEqual(incomplete);
+    expect((await put(id, 2, partOf(archive, 2))).upload?.receivedParts).toBe(2);
+    expect(await refusal(put(id, 3, Buffer.alloc(0)))).toEqual(invalid);
+    expect(await storedParts(id)).toBe(2);
+    await complete(id);
+    // Completing it again changes nothing.
+    await complete(id);
+    expect((await poll(id)).status).toBe('queued');
+    expect(await refusal(put(id, 2, partOf(archive, 2)))).toEqual(NOT_FOUND);
+  });
+
+  it('applies a command once per key, and tells the owner what changed', async () => {
+    const notified = async (afterSeq?: number) =>
+      framesUntil<NotificationFrame>(
+        await client.streamNotifications(afterSeq === undefined ? { tail: true } : { afterSeq }),
+        (frame) => frame.type === 'caught_up',
+      );
+    const before = (await notified()).at(-1)!.seq;
+    const input = { idempotencyKey: newKey(), body: { ...BODY, bytes: 10 } };
+    const first = await client.registerRender(input);
+    const again = await client.registerRender(input);
+    expect(again).toEqual({ ...first, duplicate: true });
+    expect(first.resource.type).toBe('render');
+    const id = first.resource.id;
+    const cancelled = await cancel(id);
+    expect(cancelled.seq).toBeGreaterThan(first.seq);
+    // One that has ended stays as it is.
+    expect((await cancel(id)).seq).toBe(cancelled.seq);
+    expect(await notified(before)).toMatchObject([
+      { resource: { type: 'render', id }, resourceSeq: cancelled.seq },
+      { type: 'caught_up' },
+    ]);
+
+    const list = await client.listRenders();
+    expect(Value.Check(RenderList, list)).toBe(true);
+    expect(list.renders).toMatchObject([{ id, status: 'cancelled', seq: cancelled.seq }]);
+    expect(list.renders[0]!.expiresAt).toBeGreaterThan(Date.now());
   });
 
   it('ends a stalled upload, and a sweep during a part write leaves no part behind', async () => {
-    const created = await createRenderJob({
-      ownerId: OWNER,
-      inputContentType: 'multipart/form-data; boundary=x',
-      maxJobs: 20,
-      maxJobsPerOwner: 0,
-    });
-    const jobId = (created as { id: string }).id;
+    const jobId = await register(2 * RENDER_PART_BYTES);
     const sweep = (staleUploadMs: number) =>
       sweepRenderJobs({ ...(FAST as RenderQueueConfig), retentionMs: 3_600_000, staleUploadMs });
     // An upload still writing is left alone.
@@ -762,56 +809,50 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
       reached();
       await released;
     };
-    const upload = writeRenderParts(
-      jobId,
-      'input',
-      (async function* () {
-        yield new Uint8Array(randomBytes(1024));
-      })(),
-      1024 * 1024,
-      (part, _totalBytes, queryable) => recordRenderInputPart(jobId, part, queryable),
-    );
+    const part = Buffer.from(randomBytes(RENDER_PART_BYTES));
+    const sending = put(jobId, 1, part);
     await writing;
     const swept = sweep(0);
     await new Promise((resolve) => setTimeout(resolve, 100));
     release();
-    expect(await upload).toBe(1024);
+    await sending;
     await swept;
     await sweep(0);
 
-    expect(await row(jobId)).toMatchObject({ status: 'failed', error_code: 'upload_abandoned' });
+    expect(await row(jobId)).toMatchObject({ status: 'failed', error_code: 'UPLOAD_ABANDONED' });
     expect((await row(jobId))?.input_parts).toEqual([]);
     expect(await storedParts(jobId)).toBe(0);
-    // A resumed upload cannot record another part.
-    expect(await recordRenderInputPart(jobId, { hash: 'sha256-' + '0'.repeat(64), bytes: 1 })).toBe(
-      false,
-    );
+    // A client that comes back cannot go on with it.
+    expect(await refusal(put(jobId, 1, part))).toEqual(NOT_FOUND);
+    expect(await poll(jobId)).toMatchObject({ status: 'failed', errorCode: 'UPLOAD_ABANDONED' });
   });
 
   it('records no part whose bytes failed to store', async () => {
-    const created = await createRenderJob({
-      ownerId: OWNER,
-      inputContentType: 'multipart/form-data; boundary=x',
-      maxJobs: 20,
-      maxJobsPerOwner: 0,
-    });
-    const jobId = (created as { id: string }).id;
+    const jobId = await register(10);
     mocks.beforePgWrite = async () => {
       throw new Error('disk full');
     };
-    await expect(
-      writeRenderParts(
-        jobId,
-        'input',
-        (async function* () {
-          yield new Uint8Array(randomBytes(1024));
-        })(),
-        1024 * 1024,
-        (part, _totalBytes, queryable) => recordRenderInputPart(jobId, part, queryable),
-      ),
-    ).rejects.toBeInstanceOf(RenderPartStoreError);
+    expect(await refusal(put(jobId, 1, Buffer.alloc(10)))).toMatchObject({ status: 500 });
     expect((await row(jobId))?.input_parts).toEqual([]);
     expect(await storedParts(jobId)).toBe(0);
+    // Sent again once the store works.
+    mocks.beforePgWrite = null;
+    await put(jobId, 1, Buffer.alloc(10));
+    await complete(jobId);
+  });
+
+  it('sends a job queued by an earlier version as it was stored', async () => {
+    const { jobId, archive } = await submit(100);
+    await pool.query(
+      `UPDATE render_jobs SET options = NULL, input_content_type = 'multipart/form-data; boundary=x'
+        WHERE id = $1`,
+      [jobId],
+    );
+    expect((await client.listRenders()).renders).toEqual([]);
+    runner = startRenderQueueRunner({ config: FAST });
+    await vi.waitFor(() => expect(render.received).toHaveLength(1), UNTIL);
+    expect(Buffer.from(render.received[0]!.bytes).equals(archive)).toBe(true);
+    expect(render.received[0]!.contentType).toBe('multipart/form-data; boundary=x');
   });
 
   it('sends a job whose dispatches were refused at the connection, without counting them', async () => {
@@ -823,7 +864,7 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     await vi.waitFor(async () => expect((await row(jobId))?.status).toBe('running'), UNTIL);
     expect((await row(jobId))?.attempt).toBe(1);
     render.finish();
-    await vi.waitFor(async () => expect((await poll(jobId)).body.status).toBe('succeeded'), UNTIL);
+    await vi.waitFor(async () => expect((await poll(jobId)).status).toBe('succeeded'), UNTIL);
   });
 
   it('keeps copying a finished MP4 while its own storage fails, without rendering it again', async () => {
@@ -836,11 +877,11 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
       if (prefix.endsWith('/output/') && Date.now() < failUntil) throw new Error('disk full');
     };
     render.finish();
-    await vi.waitFor(async () => expect((await poll(jobId)).body.status).toBe('succeeded'), UNTIL);
+    await vi.waitFor(async () => expect((await poll(jobId)).status).toBe('succeeded'), UNTIL);
     expect(Date.now()).toBeGreaterThanOrEqual(failUntil);
     expect(render.received).toHaveLength(1);
     expect((await row(jobId))?.attempt).toBe(1);
-    const download = await DOWNLOAD(jobRequest(`${jobId}/download`), context(jobId));
+    const download = await client.getRenderContent({ id: jobId });
     expect(Buffer.from(await download.arrayBuffer()).equals(Buffer.from(render.mp4))).toBe(true);
   });
 
@@ -858,8 +899,8 @@ describe.skipIf(!contractUrl)('durable video export queue on PostgreSQL', () => 
     runner = startRenderQueueRunner({ config: FAST });
     await vi.waitFor(() => expect(render.received).toHaveLength(1), UNTIL);
     render.finish();
-    await vi.waitFor(async () => expect((await poll(jobId)).body.status).toBe('succeeded'), UNTIL);
-    const download = await DOWNLOAD(jobRequest(`${jobId}/download`), context(jobId));
+    await vi.waitFor(async () => expect((await poll(jobId)).status).toBe('succeeded'), UNTIL);
+    const download = await client.getRenderContent({ id: jobId });
     expect(Buffer.from(await download.arrayBuffer()).equals(Buffer.from(render.mp4))).toBe(true);
     const stored = objects.size;
     expect(stored).toBeGreaterThanOrEqual(3);

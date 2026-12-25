@@ -173,6 +173,10 @@ type SdkTypes = {
   MoveMaterialBody: Sdk.MoveMaterialBody;
   MaterialFolder: Sdk.MaterialFolder;
   MaterialFolderList: Sdk.MaterialFolderList;
+  RenderStatus: Sdk.RenderStatus;
+  RenderSnapshot: Sdk.RenderSnapshot;
+  RenderList: Sdk.RenderList;
+  RegisterRenderBody: Sdk.RegisterRenderBody;
   ResourceChanged: Sdk.ResourceChanged;
   NotificationFrame: Sdk.NotificationFrame;
   ConnectionFile: Sdk.ConnectionFile;

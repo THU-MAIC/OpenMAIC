@@ -8,249 +8,250 @@ const mocks = vi.hoisted(() => ({
   info: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
+  dismiss: vi.fn(),
 }));
 vi.mock('@/lib/video-export-app/build-export-zip', () => ({ buildExportZip: mocks.buildZip }));
 vi.mock('file-saver', () => ({ saveAs: mocks.saveAs }));
 vi.mock('sonner', () => ({ toast: mocks }));
-vi.mock('@/lib/logger', () => ({ createLogger: () => ({ error: vi.fn() }) }));
+vi.mock('@/lib/logger', () => ({ createLogger: () => ({ error: vi.fn(), warn: vi.fn() }) }));
 
+import { useStageStore } from '@/lib/store/stage';
 import { useVideoRenderStore } from '@/lib/store/video-render';
 import { NoScenesError } from '@/lib/video-export-app/export-options';
+import {
+  CONTENT_URL,
+  createRendersApi,
+  refusal,
+  RENDER_ID,
+  renderJob,
+} from '../video-export/_renders-api';
 
 const t = (key: string) => key;
-const start = () => useVideoRenderStore.getState().startRender(t, 'en-US');
-const fetchMock = vi.fn();
+const store = () => useVideoRenderStore.getState();
+const api = createRendersApi();
+const TOAST = { id: 'render-toast' };
 
-describe('video render failure presentation and lifecycle', () => {
+/** Start an export and go on until it is polled. */
+async function startAndFollow() {
+  const pending = store().startRender(t, 'en-US');
+  await vi.waitFor(() => expect(api.count('complete')).toBe(1));
+  await vi.advanceTimersByTimeAsync(0);
+  return pending;
+}
+/** Start an export and let every pause of it pass. */
+async function start() {
+  let ended = false;
+  const pending = store()
+    .startRender(t, 'en-US')
+    .finally(() => (ended = true));
+  while (!ended) await vi.advanceTimersByTimeAsync(3000);
+  await pending;
+}
+
+describe('the export of the open course as MP4', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
-    useVideoRenderStore.getState().reset();
+    store().reset();
+    useStageStore.setState({ stage: { id: 'stage-a', name: 'Example' } as never });
     mocks.loading.mockReturnValue('render-toast');
     mocks.buildZip.mockReset().mockResolvedValue({
       zipBlob: new Blob(['zip fixture']),
       stageName: 'Example',
+      skippedVideoCount: 0,
       missingCount: 0,
       errorCount: 0,
     });
-    fetchMock.mockReset();
-    vi.stubGlobal('fetch', fetchMock);
+    api.reset();
+    api.install();
   });
 
   afterEach(() => {
+    store().cancel();
+    store().reset();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  it.each([
-    [429, 'queue_full', 'export.videoQueueFull'],
-    [429, 'per_identity_limit', 'export.videoRenderInProgress'],
-    [413, undefined, 'export.videoTooLarge'],
-  ])(
-    'localizes rejection %i / %s without duplicating English prose',
-    async (status, reason, key) => {
-      fetchMock.mockResolvedValueOnce(
-        Response.json(
-          {
-            error: 'Rejected',
-            details: 'Service diagnostic',
-            reason,
-          },
-          { status },
-        ),
-      );
-      await start();
-      expect(mocks.error).toHaveBeenCalledWith(key, { id: 'render-toast' });
-      expect(useVideoRenderStore.getState()).toMatchObject({
-        status: 'failed',
-        error: 'Rejected: Service diagnostic',
-      });
-      expect(mocks.saveAs).not.toHaveBeenCalled();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it.each([
-    [429, undefined],
-    [429, 'future_limit'],
-    [502, undefined],
-    [502, 'queue_full'],
-  ])(
-    'keeps unrecognized %i / %s generic without exposing upstream diagnostics',
-    async (status, reason) => {
-      fetchMock.mockResolvedValueOnce(
-        Response.json(
-          {
-            error: 'Rejected',
-            details:
-              'Check PRODUCER_HEADLESS_SHELL_PATH: /srv/render/private.zip at https://internal.example/render',
-            reason,
-          },
-          { status },
-        ),
-      );
-      await start();
-      expect(mocks.error).toHaveBeenCalledWith('export.videoFailed', {
-        id: 'render-toast',
-      });
-      expect(mocks.saveAs).not.toHaveBeenCalled();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  it('retains an HTTP diagnostic for a non-JSON error response', async () => {
-    fetchMock.mockResolvedValueOnce(new Response('gateway error', { status: 502 }));
+  it('registers the archive, sends it in parts and downloads the video by its address', async () => {
     await start();
-    expect(mocks.error).toHaveBeenCalledWith('export.videoFailed', {
-      id: 'render-toast',
+    expect(api.bodies('register')).toEqual([
+      { courseId: 'stage-a', name: 'Example.mp4', bytes: 11, fps: 30, quality: 'standard' },
+    ]);
+    expect(api.bodies('part')).toEqual(['zip ', 'fixt', 'ure']);
+    expect(api.count('cancel')).toBe(0);
+    // The browser fetches the file itself; the page never holds it.
+    expect(mocks.saveAs).toHaveBeenCalledExactlyOnceWith(CONTENT_URL, 'Course.mp4');
+    expect(mocks.success).toHaveBeenCalledWith('export.videoMp4Success', TOAST);
+    expect(store()).toMatchObject({
+      status: 'succeeded',
+      error: null,
+      jobId: null,
+      ready: { id: RENDER_ID },
     });
-    expect(useVideoRenderStore.getState().error).toBe('HTTP 502');
   });
 
-  it.each(['unconfigured', 'browser-network-failure'])(
-    'preserves ZIP fallback for %s',
-    async (kind) => {
-      if (kind === 'unconfigured')
-        fetchMock.mockResolvedValueOnce(
-          Response.json({ error: 'Not configured' }, { status: 501 }),
-        );
-      else fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-      await start();
-      expect(mocks.saveAs).toHaveBeenCalledWith(expect.any(Blob), 'Example-video.zip');
-      expect(useVideoRenderStore.getState()).toMatchObject({ status: 'idle', error: null });
-      expect(mocks.info).toHaveBeenCalledWith('export.videoServiceUnavailable', {
-        id: 'render-toast',
-      });
-      expect(mocks.error).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    [429, 'RENDER_QUEUE_FULL', 'export.videoQueueFull'],
+    [429, 'ACTIVE_RENDER_LIMIT', 'export.videoRenderInProgress'],
+    [413, 'INVALID_SIZE', 'export.videoTooLarge'],
+    [413, 'HTTP_ERROR', 'export.videoTooLarge'],
+    [429, 'FUTURE_LIMIT', 'export.videoFailed'],
+    [500, 'INTERNAL_ERROR', 'export.videoFailed'],
+  ])('tells a refusal %i %s by its code, never by its message', async (status, code, key) => {
+    api.answers.register = () => refusal(status, code, 'at https://internal.example/render');
+    await start();
+    expect(mocks.error).toHaveBeenCalledExactlyOnceWith(key, TOAST);
+    expect(store().status).toBe('failed');
+    expect(mocks.saveAs).not.toHaveBeenCalled();
+    expect(api.count('register')).toBe(1);
+    expect(api.count('cancel')).toBe(0);
+  });
 
-  it('retains the compile diagnostic without exposing it in the toast', async () => {
+  it.each([
+    ['no render service', () => refusal(501, 'RENDER_UNAVAILABLE')],
+    ['no connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('hands over the project ZIP with %s', async (_name, answer) => {
+    api.answers.register = answer;
+    await start();
+    expect(mocks.saveAs).toHaveBeenCalledWith(expect.any(Blob), 'Example-video.zip');
+    expect(store()).toMatchObject({ status: 'idle', error: null });
+    expect(mocks.info).toHaveBeenCalledWith('export.videoServiceUnavailable', TOAST);
+    expect(mocks.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps the diagnosis of a failed compile out of the toast', async () => {
     mocks.buildZip.mockRejectedValueOnce(new Error('Unable to read narration audio'));
     await start();
-    expect(useVideoRenderStore.getState().error).toBe('Unable to read narration audio');
-    expect(mocks.error).toHaveBeenCalledWith('export.videoFailed', {
-      id: 'render-toast',
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(store().error).toBe('Unable to read narration audio');
+    expect(mocks.error).toHaveBeenCalledWith('export.videoFailed', TOAST);
+    expect(api.calls).toEqual([]);
   });
 
-  it('keeps the existing no-scenes message', async () => {
+  it('says when there is nothing to export', async () => {
     mocks.buildZip.mockRejectedValueOnce(new NoScenesError('No scenes to export'));
     await start();
-    expect(mocks.error).toHaveBeenCalledWith('export.videoNoScenes', { id: 'render-toast' });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.error).toHaveBeenCalledWith('export.videoNoScenes', TOAST);
+    expect(api.calls).toEqual([]);
   });
 
-  it.each([
-    ['job-failed', 'ffmpeg failed: /srv/render/jobs/private/output.mp4'],
-    ['job-cancelled', 'Producer stopped: /srv/render/jobs/private/project.zip'],
-    ['poll-http-error', 'Internal gateway: https://internal.example/render'],
-    ['poll-network-error', 'Failed to fetch'],
-    ['download-failed', 'download HTTP 502'],
-    ['timeout', 'render-video timed out after 1200 polls'],
-  ])('keeps %s generic and still cancels the accepted job', async (kind, message) => {
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') return Response.json({ jobId: 'job-1' }, { status: 202 });
-      if (init?.method === 'DELETE') return Response.json({ cancelled: true });
-      if (url.endsWith('/download')) return new Response(null, { status: 502 });
-      if (kind === 'poll-network-error') throw new TypeError(message);
-      if (kind === 'poll-http-error') return Response.json({ error: message }, { status: 502 });
-      return Response.json(
-        kind === 'job-failed'
-          ? { status: 'failed', error: message }
-          : kind === 'job-cancelled'
-            ? { status: 'cancelled', error: message }
-            : { status: kind === 'timeout' ? 'running' : 'succeeded' },
-      );
-    });
-    const pending = start();
-    await vi.dynamicImportSettled();
-    await vi.advanceTimersByTimeAsync(kind === 'timeout' ? 3_600_000 : 3000);
+  it('gives up the place in the queue of an upload that cannot go on', async () => {
+    api.answers.part = () => refusal(500, 'INTERNAL_ERROR');
+    await start();
+    expect(api.count('cancel')).toBe(1);
+    expect(store()).toMatchObject({ status: 'failed', jobId: null });
+  });
+
+  it('sends a part again whose answer was lost', async () => {
+    api.answers.part = () => {
+      delete api.answers.part;
+      throw new TypeError('Failed to fetch');
+    };
+    await start();
+    expect(api.bodies('part')).toEqual(['zip ', 'zip ', 'fixt', 'ure']);
+    expect(store().status).toBe('succeeded');
+  });
+
+  it('goes on following a queued job while the server is away', async () => {
+    api.setJob({ status: 'rendering', progress: 0.5 });
+    const pending = startAndFollow();
+    await vi.waitFor(() => expect(store().percent).toBe(50));
+    api.answers.snapshot = () => Promise.reject(new TypeError('Failed to fetch'));
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(store().status).toBe('rendering');
+    delete api.answers.snapshot;
+    api.setJob({});
+    await vi.advanceTimersByTimeAsync(3000);
     await pending;
-    expect(fetchMock).toHaveBeenCalledWith('/api/export-video/render/job-1', { method: 'DELETE' });
-    expect(mocks.error).toHaveBeenCalledWith('export.videoFailed', {
-      id: 'render-toast',
-    });
-    expect(useVideoRenderStore.getState()).toMatchObject({ status: 'failed', error: message });
+    expect(store().status).toBe('succeeded');
+    expect(api.count('cancel')).toBe(0);
+  });
+
+  it('says that a render failed, with its code for the diagnosis', async () => {
+    api.setJob({ status: 'failed', errorCode: 'RENDER_LOST' });
+    await start();
+    expect(mocks.error).toHaveBeenCalledWith('export.videoFailed', TOAST);
+    expect(store()).toMatchObject({ status: 'failed', error: 'RENDER_LOST', jobId: null });
     expect(mocks.saveAs).not.toHaveBeenCalled();
   });
 
-  it('allows a rejected submission to retry successfully without stale errors or duplicate submits', async () => {
-    fetchMock.mockResolvedValueOnce(
-      Response.json({ error: 'Busy', reason: 'queue_full' }, { status: 429 }),
-    );
-    await start();
-    expect(mocks.error).toHaveBeenLastCalledWith('export.videoQueueFull', { id: 'render-toast' });
+  it('shows the place in the queue, then the progress, and ignores a second start', async () => {
+    api.setJob({ status: 'queued', queuePosition: 2, progress: 0 });
+    const pending = startAndFollow();
+    await vi.waitFor(() => expect(store().status).toBe('queued'));
+    expect(store()).toMatchObject({ queuePosition: 2, percent: 0, etaMs: null });
+    expect(mocks.loading).toHaveBeenCalledWith('export.videoUploading', TOAST);
+    expect(mocks.loading).toHaveBeenLastCalledWith('export.videoQueuePosition', TOAST);
+    await store().startRender(t, 'en-US');
+    expect(api.count('register')).toBe(1);
 
-    fetchMock.mockReset().mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') return Response.json({ jobId: 'job-2' }, { status: 202 });
-      if (url.endsWith('/download')) return new Response(new Blob(['mp4 fixture']));
-      return Response.json({ status: 'succeeded', progress: 1 });
-    });
-    const pending = start();
-    await vi.dynamicImportSettled();
-    expect(useVideoRenderStore.getState().error).toBeNull();
-    await start(); // Ignored while the first retry is rendering.
+    api.setJob({ status: 'rendering', progress: 0.1 });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(store()).toMatchObject({ status: 'rendering', percent: 10, queuePosition: null });
+    expect(mocks.loading).toHaveBeenLastCalledWith('export.videoRendering', TOAST);
+    api.setJob({});
     await vi.advanceTimersByTimeAsync(3000);
     await pending;
-    expect(fetchMock.mock.calls.filter((args) => args[1]?.method === 'POST')).toHaveLength(1);
-    expect(fetchMock.mock.calls.filter((args) => args[1]?.method === 'DELETE')).toHaveLength(0);
-    expect(useVideoRenderStore.getState()).toMatchObject({ status: 'succeeded', error: null });
-    expect(mocks.success).toHaveBeenCalledWith('export.videoMp4Success', { id: 'render-toast' });
-    expect(mocks.saveAs).toHaveBeenCalledWith(expect.any(Blob), 'Example.mp4');
   });
 
-  it('transitions to queued with queuePosition when the poll response says queued', async () => {
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') return Response.json({ jobId: 'job-q' }, { status: 202 });
-      return Response.json({ status: 'queued', queuePosition: 2, progress: 0 });
-    });
-    const pending = start();
-    await vi.dynamicImportSettled();
-    await vi.advanceTimersByTimeAsync(3000);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(useVideoRenderStore.getState()).toMatchObject({
-      status: 'queued',
-      queuePosition: 2,
-      percent: 0,
-      etaMs: null,
-    });
-    fetchMock.mockImplementation(async () => Response.json({ status: 'queued', queuePosition: 2 }));
-    pending.catch(() => {});
+  it('cancels a job, and says nothing when another tab did', async () => {
+    api.setJob({ status: 'rendering', progress: 0.1 });
+    const pending = startAndFollow();
+    await vi.waitFor(() => expect(store().status).toBe('rendering'));
+    store().cancel();
+    await pending;
+    expect(api.count('cancel')).toBe(1);
+    expect(store()).toMatchObject({ status: 'idle', jobId: null });
+
+    api.setJob({ status: 'cancelled' });
+    await start();
+    expect(store()).toMatchObject({ status: 'idle', jobId: null });
+    expect(api.count('cancel')).toBe(1);
+    expect(mocks.dismiss).toHaveBeenCalledTimes(2);
+    expect(mocks.error).not.toHaveBeenCalled();
   });
 
-  it('shows uploading toast after compile, then queued toast with position when polled', async () => {
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') return Response.json({ jobId: 'job-toast' }, { status: 202 });
-      return Response.json({ status: 'queued', queuePosition: 1, progress: 0 });
-    });
-    const pending = start();
-    await vi.dynamicImportSettled();
-    expect(mocks.loading).toHaveBeenCalledWith('export.videoUploading', { id: 'render-toast' });
-    await vi.advanceTimersByTimeAsync(3000);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(mocks.loading).toHaveBeenCalledWith('export.videoQueuePosition', { id: 'render-toast' });
-    fetchMock.mockImplementation(async () => Response.json({ status: 'queued', queuePosition: 1 }));
-    pending.catch(() => {});
+  it('starts again after a refusal without its error', async () => {
+    api.answers.register = () => refusal(429, 'RENDER_QUEUE_FULL');
+    await start();
+    delete api.answers.register;
+    await start();
+    expect(store()).toMatchObject({ status: 'succeeded', error: null });
   });
 
-  it('updates toast to videoRendering when queued job transitions to running', async () => {
-    let calls = 0;
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') return Response.json({ jobId: 'job-run' }, { status: 202 });
-      calls += 1;
-      if (calls <= 2) return Response.json({ status: 'queued', queuePosition: 0, progress: 0 });
-      return Response.json({ status: 'running', progress: 0.1 });
+  describe('when a page opens again', () => {
+    /** The page has nothing of its own: the archive went up before the reload. */
+    beforeEach(() => {
+      api.answers.snapshot = () => Response.json(renderJob());
     });
-    const pending = start();
-    await vi.dynamicImportSettled();
-    await vi.advanceTimersByTimeAsync(3000);
-    await vi.advanceTimersByTimeAsync(3000);
-    await vi.advanceTimersByTimeAsync(3000);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(mocks.loading).toHaveBeenCalledWith('export.videoRendering', { id: 'render-toast' });
-    fetchMock.mockImplementation(async () => Response.json({ status: 'running', progress: 0.1 }));
-    pending.catch(() => {});
+
+    it('follows the job, then offers the video without downloading it', async () => {
+      store().adopt([renderJob({ status: 'rendering', progress: 0.4 })], t);
+      expect(store()).toMatchObject({ status: 'rendering', percent: 40, jobId: RENDER_ID });
+      await vi.waitFor(() => expect(store().status).toBe('succeeded'));
+      expect(store().ready).toMatchObject({ id: RENDER_ID });
+      expect(mocks.saveAs).not.toHaveBeenCalled();
+      const [, options] = mocks.success.mock.calls[0]!;
+      options.action.onClick();
+      expect(mocks.saveAs).toHaveBeenCalledWith(CONTENT_URL, 'Course.mp4');
+    });
+
+    it('offers the last video of the open course only', () => {
+      store().adopt([renderJob({ id: 'other', courseId: 'stage-b' }), renderJob()], t);
+      expect(store()).toMatchObject({ status: 'idle', ready: { id: RENDER_ID } });
+      store().adopt([renderJob({ courseId: 'stage-b' })], t);
+      expect(store().ready).toBeNull();
+    });
+
+    it('leaves an upload of another page and its own job alone', async () => {
+      store().adopt([renderJob({ status: 'uploading', progress: 0 })], t);
+      expect(store().status).toBe('idle');
+      const following = renderJob({ status: 'rendering', progress: 0.4 });
+      api.answers.snapshot = () => Response.json(following);
+      store().adopt([following], t);
+      store().adopt([following], t);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.count('snapshot')).toBe(1);
+    });
   });
 });

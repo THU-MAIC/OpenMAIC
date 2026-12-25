@@ -15,6 +15,7 @@ export const ResourceType = Type.Union(
     Type.Literal('session'),
     Type.Literal('material'),
     Type.Literal('material-folder'),
+    Type.Literal('render'),
     Type.Literal('pbl_study'),
     Type.Literal('classroom_chat'),
     Type.Literal('profile'),

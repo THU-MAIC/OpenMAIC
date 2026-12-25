@@ -4,4 +4,4 @@
  * files: minor for an addition existing clients can ignore, major for
  * anything they must react to.
  */
-export const CONTRACT_VERSION = '0.19.0';
+export const CONTRACT_VERSION = '0.20.0';

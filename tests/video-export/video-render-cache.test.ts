@@ -6,7 +6,6 @@ import { EventEmitter } from 'node:events';
 const mocks = vi.hoisted(() => ({
   build: vi.fn(),
   accessDocument: vi.fn(),
-  fetch: vi.fn(),
   saveAs: vi.fn(),
   toast: { loading: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -32,15 +31,6 @@ vi.mock('@/lib/i18n/config', async () => {
   const { EventEmitter } = await import('node:events');
   return { default: new EventEmitter() };
 });
-// Exercise the real submit/poll/download loop without its three-second sleeps.
-vi.mock('@/lib/media/polled-task', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/media/polled-task')>();
-  return {
-    ...actual,
-    runPolledTask: (options: Parameters<typeof actual.runPolledTask>[0]) =>
-      actual.runPolledTask({ ...options, intervalMs: 0 }),
-  };
-});
 
 import { useVideoRenderStore } from '@/lib/store/video-render';
 import { useStageStore } from '@/lib/store/stage';
@@ -50,8 +40,11 @@ import i18n from '@/lib/i18n/config';
 import { notifyAssetReplaced } from '@/lib/media/asset-replacement-events';
 import type { Locale } from '@/lib/i18n';
 
+import { CONTENT_URL, createRendersApi, refusal } from './_renders-api';
+
 const t = vi.fn((key: string, _options?: Record<string, unknown>) => key);
 const start = (locale: Locale = 'en-US') => useVideoRenderStore.getState().startRender(t, locale);
+const api = createRendersApi();
 const options = () => useVideoRenderStore.getState();
 const makeZip = () => ({
   zipBlob: new Blob(['archive']),
@@ -62,18 +55,12 @@ const makeZip = () => ({
 });
 const stage = (id: string) =>
   ({ id, name: 'Course' }) as NonNullable<ReturnType<typeof useStageStore.getState>['stage']>;
-function rejectSubmit(status = 429) {
-  mocks.fetch.mockResolvedValue(Response.json({ error: 'rejected' }, { status }));
+function rejectSubmit(status = 429, code = 'RENDER_QUEUE_FULL') {
+  api.answers.register = () => refusal(status, code);
 }
-function acceptAndFinish(status: 'succeeded' | 'failed' = 'succeeded') {
-  mocks.fetch
-    .mockReset()
-    .mockResolvedValueOnce(Response.json({ jobId: 'job-1' }))
-    .mockResolvedValueOnce(Response.json({ jobId: 'job-1', status, progress: 1 }))
-    .mockResolvedValue(new Response(new Blob(['mp4'])));
-}
-function uploadedForm(index: number): FormData {
-  return mocks.fetch.mock.calls[index][1].body;
+function acceptAndFinish(status: 'succeeded' | 'failed' = 'succeeded', name = 'Course.mp4') {
+  delete api.answers.register;
+  api.setJob({ status, name });
 }
 
 beforeEach(async () => {
@@ -90,10 +77,10 @@ beforeEach(async () => {
     ['audioFiles', 'mediaFiles', 'unrelated'].map((name) => db.table(name).clear()),
   );
   vi.clearAllMocks();
-  mocks.fetch.mockReset();
+  api.reset();
   mocks.accessDocument.mockReset().mockResolvedValue(undefined);
   mocks.build.mockReset().mockImplementation(async () => makeZip());
-  vi.stubGlobal('fetch', mocks.fetch);
+  api.install();
 });
 afterEach(() => {
   options().reset();
@@ -106,7 +93,6 @@ afterAll(async () => {
 
 describe('video render ZIP retry cache', () => {
   it('reuses the archive after 429, submits changed fps/quality, and preserves warnings', async () => {
-    const append = vi.spyOn(FormData.prototype, 'append');
     rejectSubmit();
     await start();
     expect(mocks.saveAs).not.toHaveBeenCalled();
@@ -115,11 +101,8 @@ describe('video render ZIP retry cache', () => {
     mocks.toast.loading.mockClear();
     await start();
     expect(mocks.build).toHaveBeenCalledOnce();
-    const projects = append.mock.calls.filter(([key]) => key === 'project');
-    expect(projects).toHaveLength(2);
-    expect(projects[1][1]).toBe(projects[0][1]);
-    expect(uploadedForm(0).get('fps')).toBe('60');
-    expect(uploadedForm(0).get('quality')).toBe('high');
+    expect(api.bodies('part').join('')).toBe('archive');
+    expect(api.bodies('register').at(-1)).toMatchObject({ bytes: 7, fps: 60, quality: 'high' });
     expect(mocks.toast.loading.mock.calls.some(([key]) => key === 'export.videoCompiling')).toBe(
       false,
     );
@@ -162,7 +145,7 @@ describe('video render ZIP retry cache', () => {
       missingCount: 0,
       errorCount: 0,
     });
-    rejectSubmit(501);
+    rejectSubmit(501, 'RENDER_UNAVAILABLE');
     await start();
     expect(mocks.saveAs).toHaveBeenCalledWith(expect.any(Blob), 'Course-video.zip');
     expect(t).toHaveBeenCalledWith('export.videoSkippedClips', { count: 2 });
@@ -211,11 +194,12 @@ describe('video render ZIP retry cache', () => {
     await start(); // Another 429 retains the freshly renamed ZIP.
     expect(mocks.build).toHaveBeenCalledTimes(2);
     expect(useStageStore.getState().stage).toBe(originalStage);
-    acceptAndFinish();
+    acceptAndFinish('succeeded', 'Renamed course.mp4');
     await start();
     expect(mocks.build).toHaveBeenCalledTimes(2);
+    expect(api.bodies('register').at(-1)).toMatchObject({ name: 'Renamed course.mp4' });
     expect(mocks.accessDocument).toHaveBeenCalledWith('stage-a');
-    expect(mocks.saveAs).toHaveBeenCalledWith(expect.any(Blob), 'Renamed course.mp4');
+    expect(mocks.saveAs).toHaveBeenCalledWith(CONTENT_URL, 'Renamed course.mp4');
   });
 
   it('rechecks a document rename that happened during the preceding compilation', async () => {
@@ -251,12 +235,12 @@ describe('video render ZIP retry cache', () => {
     await start();
     expect(mocks.accessDocument).toHaveBeenCalledOnce();
     expect(mocks.build).toHaveBeenCalledOnce();
-    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(api.count('register')).toBe(1);
     useStageStore.setState({ scenes: [] });
     finish(undefined);
     await pending;
     expect(mocks.build).toHaveBeenCalledTimes(2);
-    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(api.count('register')).toBe(2);
   });
 
   it('also compares the passed export locale, and keeps identical options reusable', async () => {
@@ -302,8 +286,12 @@ describe('video render ZIP retry cache', () => {
     expect(mocks.build).toHaveBeenCalledTimes(2);
   });
 
-  it.each([400, 413, 501])('drops the archive after submit HTTP %s', async (status) => {
-    rejectSubmit(status);
+  it.each([
+    [400, 'INVALID_REQUEST'],
+    [413, 'INVALID_SIZE'],
+    [501, 'RENDER_UNAVAILABLE'],
+  ])('drops the archive after submit HTTP %s', async (status, code) => {
+    rejectSubmit(status, code);
     await start();
     rejectSubmit();
     await start();
@@ -312,7 +300,7 @@ describe('video render ZIP retry cache', () => {
   });
 
   it('preserves network-error ZIP fallback, then recompiles rather than retaining it', async () => {
-    mocks.fetch.mockRejectedValueOnce(new TypeError('offline'));
+    api.answers.register = () => Promise.reject(new TypeError('offline'));
     await start();
     expect(mocks.saveAs).toHaveBeenCalledOnce();
     expect(mocks.saveAs.mock.calls[0][1]).toBe('Course-video.zip');
@@ -322,19 +310,17 @@ describe('video render ZIP retry cache', () => {
   });
 
   it('retains the ZIP for a retryable 503', async () => {
-    rejectSubmit(503);
+    rejectSubmit(503, 'OWNER_BUSY');
     await start();
     await start();
     expect(mocks.build).toHaveBeenCalledOnce();
     expect(mocks.saveAs).not.toHaveBeenCalled();
   });
 
-  it('retains the ZIP after a started job fails and still cancels that job', async () => {
+  it('retains the ZIP after a started job fails', async () => {
     acceptAndFinish('failed');
     await start();
-    expect(mocks.fetch).toHaveBeenCalledWith('/api/export-video/render/job-1', {
-      method: 'DELETE',
-    });
+    expect(options().status).toBe('failed');
     rejectSubmit();
     await start();
     expect(mocks.build).toHaveBeenCalledOnce();
@@ -375,15 +361,11 @@ describe('video render ZIP retry cache', () => {
 
   it('drops a cached archive when content changes while submission is pending', async () => {
     let finish!: (response: Response) => void;
-    mocks.fetch.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
+    api.answers.register = () => new Promise((resolve) => (finish = resolve));
     const pending = start();
-    await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(api.count('register')).toBe(1));
     useStageStore.setState({ scenes: [] });
-    finish(Response.json({ error: 'busy' }, { status: 429 }));
+    finish(refusal(429, 'RENDER_QUEUE_FULL'));
     await pending;
     rejectSubmit();
     await start();
@@ -395,7 +377,7 @@ describe('video render ZIP retry cache', () => {
     mocks.build.mockRejectedValueOnce(new Error('compile failed'));
     await start();
     expect(options().error).toBe('compile failed');
-    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(api.calls).toEqual([]);
     expect(unsubscribe).toHaveBeenCalledOnce();
     rejectSubmit();
     await start();

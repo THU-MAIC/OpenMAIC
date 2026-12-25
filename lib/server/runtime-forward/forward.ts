@@ -94,13 +94,7 @@ export function callerHeaders(headers: Headers): Headers {
   return without(headers, NOT_FROM_THE_CALLER);
 }
 
-const NOT_FROM_THE_RUNTIME = new Set([
-  ...CONNECTION_HEADERS,
-  // `fetch` has decoded the body.
-  'content-encoding',
-  'content-length',
-  'date',
-]);
+const NOT_FROM_THE_RUNTIME = new Set([...CONNECTION_HEADERS, 'content-encoding', 'date']);
 
 /**
  * The commands `authorizeSessionTurn` and `authorizeUpload` are asked about.
@@ -124,7 +118,10 @@ function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
 
 /** The Runtime's response headers to pass on. */
 export function answerHeaders(response: Response): Headers {
-  return without(response.headers, NOT_FROM_THE_RUNTIME);
+  const headers = without(response.headers, NOT_FROM_THE_RUNTIME);
+  // `fetch` has decoded an encoded body: its length is another one.
+  if (response.headers.has('content-encoding')) headers.delete('content-length');
+  return headers;
 }
 
 /**

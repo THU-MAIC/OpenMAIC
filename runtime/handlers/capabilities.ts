@@ -15,6 +15,7 @@ export const enabledFeatures = (): RuntimeFeature[] => [
   // Only where the agent is enabled: nobody would answer otherwise.
   ...(isAgentRuntimeConfigured() ? (['sessions'] as const) : []),
   'materials',
+  'renders',
   'notifications',
 ];
 

@@ -21,6 +21,38 @@
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { applySchemaMigrations, type SchemaMigrationSet } from '@openmaic/storage/pg-migrations';
 
+/**
+ * Version 2: exports of the Runtime contract.
+ *
+ * `options` is what the client registered. Its parts are the archive alone; a
+ * row of an earlier version has none, and its parts are the whole request body
+ * the render service gets.
+ *
+ * `seq` goes up with every change a reader sees, whoever makes it: a trigger
+ * counts. A lease or its heartbeat is not such a change.
+ */
+const RUNTIME_RENDERS = `
+ALTER TABLE render_jobs ADD COLUMN IF NOT EXISTS options JSONB;
+ALTER TABLE render_jobs ADD COLUMN IF NOT EXISTS seq BIGINT NOT NULL DEFAULT 1;
+
+CREATE OR REPLACE FUNCTION openmaic_bump_render_job_seq() RETURNS trigger AS $$
+BEGIN
+  NEW.seq := OLD.seq + 1;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS openmaic_render_job_seq_trigger ON render_jobs;
+
+CREATE TRIGGER openmaic_render_job_seq_trigger
+BEFORE UPDATE ON render_jobs
+FOR EACH ROW
+WHEN ((OLD.owner_id, OLD.status, OLD.progress)
+  IS DISTINCT FROM
+      (NEW.owner_id, NEW.status, NEW.progress))
+EXECUTE FUNCTION openmaic_bump_render_job_seq();
+`;
+
 export const RENDER_JOB_MIGRATIONS: SchemaMigrationSet = {
   store: 'render-jobs',
   migrations: [
@@ -59,6 +91,7 @@ CREATE INDEX IF NOT EXISTS render_jobs_owner_active_idx
   ON render_jobs (owner_id) WHERE status IN ('uploading','queued','dispatched','running');
 `,
     },
+    { version: 2, name: 'runtime_renders', up: RUNTIME_RENDERS },
   ],
 };
 
