@@ -251,7 +251,8 @@
       "parserUnavailable": "PPTX 导入不可用：解析器未部署。请重新执行安装/同步步骤。",
       "invalidManifest": "无效课堂文件：manifest.json 缺失或已损坏。",
       "missingData": "无效课堂文件：缺少必需的课程数据。",
-      "storageFull": "导入失败：浏览器存储空间已满，请清理旧课堂后重试。"
+      "storageFull": "导入失败：浏览器存储空间已满，请清理旧课堂后重试。",
+      "mediaTooLarge": "导入失败：课堂里有一个媒体文件过大，服务器无法接收。请在原课堂中换成较小的文件，再重新导出。"
     }
   },
   "chat": {

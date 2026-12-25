@@ -251,7 +251,8 @@
       "parserUnavailable": "A importação de PPTX está indisponível: o pacote do analisador não foi implantado. Execute install/sync novamente.",
       "invalidManifest": "Arquivo inválido: manifest.json ausente ou corrompido.",
       "missingData": "Arquivo inválido: dados obrigatórios do curso ausentes.",
-      "storageFull": "Falha na importação: armazenamento do navegador cheio. Tente apagar salas antigas."
+      "storageFull": "Falha na importação: armazenamento do navegador cheio. Tente apagar salas antigas.",
+      "mediaTooLarge": "Falha na importação: um arquivo de mídia desta sala é grande demais para o servidor. Use um arquivo menor na sala original e exporte-a novamente."
     }
   },
   "chat": {

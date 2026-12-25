@@ -251,7 +251,8 @@
       "parserUnavailable": "Der PPTX-Import ist nicht verfügbar: Das Parser-Bundle wurde nicht bereitgestellt. Führe Installation/Synchronisierung erneut aus.",
       "invalidManifest": "Ungültige Kursdatei: manifest.json fehlt oder ist beschädigt.",
       "missingData": "Ungültige Kursdatei: Erforderliche Kursdaten fehlen.",
-      "storageFull": "Import fehlgeschlagen: Der Browserspeicher ist voll. Lösche alte Kurse."
+      "storageFull": "Import fehlgeschlagen: Der Browserspeicher ist voll. Lösche alte Kurse.",
+      "mediaTooLarge": "Import fehlgeschlagen: Eine Mediendatei in diesem Kurs ist zu groß für den Server. Verwende im ursprünglichen Kurs eine kleinere Datei und exportiere ihn erneut."
     }
   },
   "chat": {

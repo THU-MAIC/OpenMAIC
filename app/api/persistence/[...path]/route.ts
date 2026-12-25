@@ -215,6 +215,13 @@ async function handleLearnerMerge(
   return withHeaders(Response.json({ moved }, { status: 200 }), responseHeaders);
 }
 
+/**
+ * The largest media file a browser may store: what a PowerPoint of the default
+ * upload size can hold, so that the exported course can be imported again. A
+ * write is held in memory whole, several times over, so this is no larger.
+ */
+const MAX_ASSET_BYTES = 50 * 1024 * 1024;
+
 /** Methods that only read; every other method may write under the owner. */
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -323,6 +330,9 @@ async function createPersistenceHandler(
       transactions: { withTransaction, storeIn: assetStoreIn },
     }),
     ...(byteEgress === undefined ? {} : { byteEgress }),
+    maxAssetBytes: MAX_ASSET_BYTES,
+    // With room for the metadata and the multipart framing.
+    maxRequestBytes: MAX_ASSET_BYTES + 1024 * 1024,
   });
 }
 

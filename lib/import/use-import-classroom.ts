@@ -589,11 +589,16 @@ export function useImportClassroom(onSuccess?: (importedStageId: string) => void
         log.error('Classroom ZIP import failed:', error);
         const isQuotaError = error instanceof DOMException && error.name === 'QuotaExceededError';
         const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+        // By the status, not the code: a proxy in front of the server can refuse it too.
+        const isTooLarge =
+          !!error && typeof error === 'object' && 'status' in error && error.status === 413;
         const message = isStorageFullFailure(typeof code === 'string' ? code : undefined)
           ? t('settings.mediaStorageFull')
-          : isQuotaError
-            ? t('import.error.storageFull')
-            : t('import.error.invalidZip');
+          : isTooLarge
+            ? t('import.error.mediaTooLarge')
+            : isQuotaError
+              ? t('import.error.storageFull')
+              : t('import.error.invalidZip');
         toast.error(message, { id: toastId });
       } finally {
         // A rejected response does not prove the atomic document write failed.

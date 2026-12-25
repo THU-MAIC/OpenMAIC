@@ -251,7 +251,8 @@
       "parserUnavailable": "PPTX import is unavailable: the parser bundle is not deployed. Re-run install/sync.",
       "invalidManifest": "Invalid classroom file: manifest.json is missing or corrupted.",
       "missingData": "Invalid classroom file: missing required course data.",
-      "storageFull": "Import failed: browser storage is full. Try clearing old classrooms."
+      "storageFull": "Import failed: browser storage is full. Try clearing old classrooms.",
+      "mediaTooLarge": "Import failed: a media file in this classroom is too large for the server. Use a smaller file in the original classroom, then export it again."
     }
   },
   "chat": {

@@ -34,7 +34,7 @@ class PGlitePool {
 const COOKIE = '11111111-1111-4111-8111-111111111111';
 const OWNER = `anon:${COOKIE}`;
 
-function assetForm(bytes: number[]): FormData {
+function assetForm(bytes: number[] | Uint8Array<ArrayBuffer>): FormData {
   const form = new FormData();
   form.append('meta', new Blob([JSON.stringify({})], { type: 'application/json' }), 'meta');
   form.append('bytes', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'bytes');
@@ -109,6 +109,17 @@ describe('host asset hooks', () => {
     const result = await pool.query(`SELECT COUNT(*) AS n FROM ${table}`);
     return Number((result.rows[0] as { n: number | string }).n);
   }
+
+  it('takes a file of 50 MB, as large as a PowerPoint may be, and none larger', async () => {
+    const { store } = memoryByteStore();
+    const { configureAssetByteStore } = await import('@/lib/server/persistence-hooks');
+    configureAssetByteStore({ name: 'memory', create: () => store });
+    await startProvider();
+    const post = (size: number) =>
+      call('/assets', { method: 'POST', body: assetForm(new Uint8Array(size)) });
+    expect((await post(50 * 1024 ** 2)).status).toBe(201);
+    expect((await post(50 * 1024 ** 2 + 1)).status).toBe(413);
+  });
 
   describe('beforeAssetAllocate', () => {
     it('allocates exactly as before when no hook is registered', async () => {
