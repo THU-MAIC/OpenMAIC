@@ -43,6 +43,18 @@ type SdkTypes = {
   PblStudy: Sdk.PblStudy;
   PblStudyFrame: Sdk.PblStudyFrame;
   PblStudyReceipt: Sdk.PblStudyReceipt;
+  ClassroomChatPosition: Sdk.ClassroomChatPosition;
+  ClassroomChatControllerToken: Sdk.ClassroomChatControllerToken;
+  ClassroomChatSelection: Sdk.ClassroomChatSelection;
+  ProgressClassroomChatBody: Sdk.ProgressClassroomChatBody;
+  StartClassroomChatBody: Sdk.StartClassroomChatBody;
+  AskClassroomChatBody: Sdk.AskClassroomChatBody;
+  StopClassroomChatBody: Sdk.StopClassroomChatBody;
+  ResumeClassroomChatBody: Sdk.ResumeClassroomChatBody;
+  ClassroomChatFragment: Sdk.ClassroomChatFragment;
+  ClassroomChatSnapshot: Sdk.ClassroomChatSnapshot;
+  ClassroomChatEvent: Sdk.ClassroomChatEvent;
+  ClassroomChatStreamFrame: Sdk.ClassroomChatStreamFrame;
   ErrorBody: Sdk.ErrorBody;
   ResourceRef: Sdk.ResourceRef;
   CommandReceipt: Sdk.CommandReceipt;
@@ -191,6 +203,22 @@ describe('runtime SDK types', () => {
       }),
     );
     typeOnly(() => client.startGeneration({ idempotencyKey: 'k', body: { requirement: 'r' } }));
+    typeOnly(() =>
+      client.progressClassroomChat({
+        id: 'chat',
+        idempotencyKey: 'p',
+        // @ts-expect-error playback progress needs the controlling page's credential
+        body: { turnSeq: 1, controlSeq: 1, position: null },
+      }),
+    );
+    typeOnly(async () => {
+      const turn = await client.getClassroomChatSnapshot({ id: 'chat' });
+      if (turn.kind === 'discussion') {
+        expectTypeOf(turn.discussionActionId).toBeString();
+        // @ts-expect-error a course discussion has no learner question
+        void turn.question;
+      }
+    });
     // @ts-expect-error a command needs its Idempotency-Key
     typeOnly(() => client.startGeneration({ body: { requirement: 'r' } }));
     // @ts-expect-error requirement is required

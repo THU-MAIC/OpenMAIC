@@ -18,6 +18,193 @@ import type { GenerationRunSnapshot } from '@/lib/server/generation/run/types';
 const entries = Object.entries(operations) as [string, OperationDefinition][];
 
 describe('runtime contract', () => {
+  const controllerToken = 'a'.repeat(43);
+  const selection = { sceneId: 's', agents: [{ source: 'course', id: 'teacher' }] };
+  const action = { ...selection, discussionActionId: 'discuss' };
+  const control = { turnSeq: 1, controlSeq: 2 };
+  const position = { seq: 3, event: 0, offset: 1 };
+
+  it('requires an explicit scene and agent selection and only opens discussions from a course action', () => {
+    const start = operations.startClassroomChat.body;
+    const base = { courseId: 'course', controllerToken };
+    const first = { ...base, kind: 'question', question: 'Why?', selection };
+    const discussion = { ...base, kind: 'discussion', selection: action };
+    const ask = { ...control, controllerToken, position, question: 'How?', selection };
+    for (const [schema, input] of [
+      [start, first],
+      [operations.askClassroomChat.body, ask],
+    ] as const) {
+      expect(Value.Check(schema, input)).toBe(true);
+      for (const extra of [
+        { question: ' ' },
+        { history: [] },
+        { controllerId: 'client' },
+        { selection: undefined },
+        { selection: action },
+        { selection: { ...selection, sceneId: '' } },
+        { selection: { ...selection, agents: [] } },
+        { selection: { ...selection, agents: [...selection.agents, ...selection.agents] } },
+        { selection: { ...selection, agents: [{ source: 'author', id: 'teacher' }] } },
+      ])
+        expect(Value.Check(schema, { ...input, ...extra })).toBe(false);
+    }
+    expect(Value.Check(start, discussion)).toBe(true);
+    for (const extra of [
+      { kind: undefined },
+      { question: 'Why?' },
+      { selection },
+      { selection: { ...action, discussionActionId: '' } },
+      { selection: { ...action, topic: 'override' } },
+    ])
+      expect(Value.Check(start, { ...discussion, ...extra })).toBe(false);
+  });
+
+  it('separates classroom chat playback from control and event delivery', () => {
+    const page = { ...control, controllerToken };
+    expect(Value.Check(operations.resumeClassroomChat.body, page)).toBe(true);
+    expect(Value.Check(operations.resumeClassroomChat.body, { ...page, position })).toBe(false);
+    for (const schema of [
+      operations.stopClassroomChat.body,
+      operations.progressClassroomChat.body,
+    ]) {
+      expect(Value.Check(schema, { ...page, position: null })).toBe(true);
+      expect(Value.Check(schema, { ...page, position })).toBe(true);
+      expect(Value.Check(schema, page)).toBe(false);
+      for (const extra of [
+        { turnSeq: 0 },
+        { controlSeq: 0 },
+        { controllerToken: 'short' },
+        { controllerToken: undefined },
+        { position: { ...position, offset: -1 } },
+      ])
+        expect(Value.Check(schema, { ...page, position, ...extra })).toBe(false);
+    }
+    const frame = {
+      ...control,
+      type: 'turn',
+      id: 'chat',
+      seq: 3,
+      status: 'running',
+      phase: 'live',
+      position: null,
+      fragments: [
+        { seq: 3, event: 0, messageId: 'm', agentId: 'teacher', text: 'a' },
+        { seq: 3, event: 2, messageId: 'm', agentId: 'teacher', text: 'b' },
+      ],
+    };
+    expect(Value.Check(operations.streamClassroomChatEvents.response.frame, frame)).toBe(true);
+    expect(
+      Value.Check(operations.streamClassroomChatEvents.response.frame, {
+        ...frame,
+        executionId: 'private',
+      }),
+    ).toBe(false);
+  });
+
+  it('requires a speaker on every fragment in snapshots and streamed turns', () => {
+    const state = { ...control, id: 'chat', seq: 3, status: 'running', position: null };
+    const snapshot = {
+      ...state,
+      courseId: 'course',
+      kind: 'discussion',
+      sceneId: 's',
+      discussionActionId: 'd',
+    };
+    const turn = { ...state, type: 'turn', phase: 'live' };
+    const first = { seq: 3, event: 0, messageId: 'm1', agentId: 'teacher', text: 'Why?' };
+    const second = { seq: 3, event: 2, messageId: 'm2', text: 'Because...' };
+    for (const [schema, base] of [
+      [operations.getClassroomChatSnapshot.response.schema, snapshot],
+      [operations.streamClassroomChatEvents.response.frame, turn],
+    ] as const) {
+      const valid = (fragment: object) =>
+        Value.Check(schema, { ...base, fragments: [first, fragment] });
+      expect(valid({ ...second, agentId: 'student' })).toBe(true);
+      expect(valid(second)).toBe(false);
+      expect(valid({ ...second, agentId: '' })).toBe(false);
+    }
+  });
+
+  it('distinguishes questions from course discussions in snapshots and opening events', () => {
+    const stream = operations.streamClassroomChatEvents.response.frame;
+    const first = {
+      type: 'turn_started',
+      phase: 'backlog',
+      id: 'chat',
+      seq: 1,
+      turnSeq: 1,
+      controlSeq: 1,
+      previousPosition: null,
+    };
+    const opening = { ...first, kind: 'question', question: 'Why?' };
+    const next = {
+      ...opening,
+      phase: 'live',
+      seq: 5,
+      turnSeq: 5,
+      controlSeq: 5,
+      question: 'How?',
+      previousPosition: { seq: 3, event: 2, offset: 1 },
+    };
+    const snapshot = {
+      id: 'chat',
+      courseId: 'course',
+      seq: 3,
+      ...control,
+      position,
+      status: 'running',
+      fragments: [],
+    };
+    const discussion = { kind: 'discussion', sceneId: 's', discussionActionId: 'discuss' };
+    for (const [schema, base] of [
+      [stream, first],
+      [operations.getClassroomChatSnapshot.response.schema, snapshot],
+    ] as const) {
+      expect(Value.Check(schema, { ...base, kind: 'question', question: 'Why?' })).toBe(true);
+      expect(Value.Check(schema, { ...base, ...discussion })).toBe(true);
+      for (const extra of [
+        { question: 'Why?' },
+        { discussionActionId: undefined },
+        { controllerToken },
+      ]) {
+        expect(Value.Check(schema, { ...base, ...discussion, ...extra })).toBe(false);
+      }
+    }
+    expect(Value.Check(stream, { ...first, ...discussion, previousPosition: position })).toBe(
+      false,
+    );
+    expect(Value.Check(stream, next)).toBe(true);
+    for (const field of ['question', 'previousPosition', 'seq', 'controlSeq', 'turnSeq'] as const) {
+      expect(
+        Value.Check(stream, {
+          ...next,
+          [field]: field === 'question' || field === 'previousPosition' ? undefined : 0,
+        }),
+      ).toBe(false);
+    }
+    expect(
+      Value.Check(stream, { ...next, previousPosition: { ...next.previousPosition, seq: 0 } }),
+    ).toBe(false);
+    expect(Value.Check(stream, { ...next, position: next.previousPosition })).toBe(false);
+  });
+
+  it('requires a write-only page token and documents contention on all classroom commands', () => {
+    const commands = Object.values(operations).filter(
+      (op) => op.tag === 'classroom-chats' && op.method === 'POST',
+    );
+    expect(commands).toHaveLength(5);
+    for (const op of commands) {
+      expect(op.errors).toContain(503);
+      for (const shape of 'anyOf' in op.body ? op.body.anyOf : [op.body]) {
+        expect(shape).toMatchObject({
+          required: expect.arrayContaining(['controllerToken']),
+          properties: { controllerToken: { writeOnly: true } },
+        });
+      }
+      expect(JSON.stringify(op.response)).not.toContain('controllerToken');
+    }
+  });
+
   it('commits the OpenAPI document the schemas generate', () => {
     // The exact bytes (formatting included) are checked by `pnpm check:runtime-contract`.
     expect(openapi).toEqual(buildOpenApi());
@@ -127,6 +314,26 @@ describe('runtime contract', () => {
 });
 
 describe('runtime SDK client', () => {
+  it('sends playback credentials only in the body and preserves the shared receipt sequence', async () => {
+    const receipt = {
+      idempotencyKey: 'p',
+      duplicate: true,
+      resource: { type: 'classroom_chat', id: 'chat' },
+      seq: 3,
+    };
+    const fetch = vi.fn(async () => Response.json(receipt, { status: 202 }));
+    const client = createRuntimeClient({ baseUrl: 'http://127.0.0.1:9', token: 't', fetch });
+    const body = { turnSeq: 1, controlSeq: 2, controllerToken: 'a'.repeat(43), position: null };
+    await expect(
+      client.progressClassroomChat({ id: 'chat', idempotencyKey: 'p', body }),
+    ).resolves.toEqual(receipt);
+    const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(String(url)).toBe('http://127.0.0.1:9/v1/classroom-chats/chat/progress');
+    expect(init.headers).toMatchObject({ 'idempotency-key': 'p' });
+    expect(JSON.stringify(init.headers)).not.toContain(body.controllerToken);
+    expect(JSON.parse(init.body as string)).toEqual(body);
+  });
+
   it('sends the token, the idempotency key and the body, and answers the receipt', async () => {
     const receipt = {
       idempotencyKey: 'k-1',

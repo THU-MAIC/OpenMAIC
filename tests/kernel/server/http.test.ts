@@ -62,11 +62,28 @@ function get(path: string, headers: Record<string, string> = {}, method = 'GET')
 const UNAUTHENTICATED = { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } };
 
 describe('runtime HTTP entry', () => {
+  it.each([
+    ['POST', ''],
+    ['POST', '/chat/ask'],
+    ['POST', '/chat/progress'],
+    ['POST', '/chat/stop'],
+    ['POST', '/chat/resume'],
+    ['GET', '/chat/snapshot'],
+    ['GET', '/chat/events?afterSeq=0'],
+  ])('keeps %s /v1/classroom-chats%s unavailable', async (method, suffix) => {
+    const path = '/v1/classroom-chats' + suffix;
+    expect((await get(path, {}, method)).status).toBe(401);
+    const response = await get(path, { authorization: `Bearer ${LOCAL_TOKEN}` }, method);
+    expect(response.status).toBe(501);
+    expect((await response.json()).error.code).toBe('NOT_IMPLEMENTED');
+  });
+
   it('answers capabilities for the local token as the installation owner', async () => {
     const response = await get('/v1/capabilities', { authorization: `Bearer ${LOCAL_TOKEN}` });
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
     const body = await response.json();
+    expect(body.features).not.toContain('classroom-chats');
     expect(body).toMatchObject({
       contractVersion: expect.any(String),
       runtimeVersion: expect.any(String),
