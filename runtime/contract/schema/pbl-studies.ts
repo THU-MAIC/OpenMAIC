@@ -216,6 +216,16 @@ const view = Type.Object({
   }),
   stage: Type.Object({ kind: Type.String() }),
   role: Type.Union([Type.String(), Type.Null()]),
+  guided: Type.Optional(
+    Type.Object({
+      // A read-only rendering of the lesson and the caller's own work. No command
+      // accepts this document, an evaluation, or a learner-supplied progress patch.
+      project: Type.Record(Type.String(), Type.Unknown()),
+      currentTaskId: Type.Optional(Type.String()),
+      phase: Type.Optional(Type.String()),
+      retryable: Type.Boolean(),
+    }),
+  ),
   files: Type.Optional(Type.Array(Type.String())),
   environmentId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   environment: Type.Optional(
@@ -302,7 +312,16 @@ export const PblStudy = Type.Object(
 export type PblStudy = Static<typeof PblStudy>;
 export const PblStudyFrame = Type.Union([
   Type.Object({ type: Type.Literal('snapshot'), ...PblStudy.properties }),
-  Type.Object({ type: Type.Literal('observed') }),
+  Type.Object({
+    type: Type.Literal('observed'),
+    draft: Type.Optional(
+      Type.Object({
+        revision: Seq,
+        text: Type.String(),
+        speaker: Type.Optional(Type.Union([Type.Literal('narration'), Type.Literal('character')])),
+      }),
+    ),
+  }),
 ]);
 export const PblStudyReceipt = Type.Object({
   ...CommandReceipt.properties,
@@ -318,7 +337,37 @@ const progress = { revision: Seq, uiLocale: Type.Optional(Type.String()) };
 const text = Type.String({ maxLength: 64_000 });
 const expectedTurn = Type.Optional(turn);
 const strict = { additionalProperties: false };
+const taskId = Type.String({ minLength: 1, maxLength: 1024 });
+const quizSignal = Type.Object(
+  {
+    sceneId: taskId,
+    sceneTitle: Type.String(),
+    totalQuestions: Seq,
+    correctCount: Seq,
+    incorrectCount: Seq,
+    unscoredCount: Seq,
+    accuracy: Type.Union([Type.Null(), Type.Number({ minimum: 0, maximum: 1 })]),
+  },
+  strict,
+);
 export const studyBodies = {
+  launch: Type.Object(
+    { ...progress, priorQuizResults: Type.Optional(Type.Array(quizSignal)) },
+    strict,
+  ),
+  message: Type.Object({ ...progress, microtaskId: taskId, text }, strict),
+  submit: Type.Object(
+    {
+      ...progress,
+      microtaskId: taskId,
+      kind: Type.Union([Type.Literal('text'), Type.Literal('file')]),
+      content: Type.String(),
+      filename: Type.Optional(Type.String({ maxLength: 1024 })),
+      mimeType: Type.Optional(Type.String({ maxLength: 256 })),
+      fileUrl: Type.Optional(Type.String()),
+    },
+    strict,
+  ),
   progress: Type.Object(progress, strict),
   begin: Type.Object({ ...progress, resumeOpening: Type.Optional(Type.Literal(true)) }, strict),
   chat: Type.Object(

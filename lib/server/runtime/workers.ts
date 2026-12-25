@@ -7,6 +7,7 @@ export interface BackgroundWorkers {
   assetSchedule?: Schedule;
   checkpointSchedule?: Schedule;
   learningLifecycle?: Schedule;
+  guidedRecovery?: Schedule;
   teachingWatchdog?: Schedule;
   agentRunner?: import('@/lib/server/agent-runtime/runner').AgentRunnerHandle;
   extractionRunner?: Schedule;
@@ -41,6 +42,8 @@ export async function startBackgroundWorkers(
   workers.checkpointSchedule = startCheckpointCollector();
   const { startLearningLifecycle } = await import('@/lib/server/pbl-v3/lifecycle-schedule');
   workers.learningLifecycle = startLearningLifecycle();
+  const { startGuidedRecovery } = await import('@/lib/server/guided-study/worker');
+  workers.guidedRecovery = startGuidedRecovery();
   const { startTeachingExecutionWatchdog } = await import('@/lib/server/pbl-v3/execution-watchdog');
   workers.teachingWatchdog = startTeachingExecutionWatchdog();
 

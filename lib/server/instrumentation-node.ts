@@ -95,6 +95,7 @@ export async function registerNode(
         ['Generation runner', workers.generationRunner],
         ['Render queue runner', workers.renderQueueRunner],
         ['Learning lifecycle', workers.learningLifecycle],
+        ['Guided project recovery', workers.guidedRecovery],
       ] as const;
       await Promise.all([
         ...draining.map(async ([name, worker]) => {

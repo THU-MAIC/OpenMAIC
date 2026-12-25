@@ -147,6 +147,40 @@ export const pblStudyOperations = {
     path: study + '/reset',
     summary: 'Retire this study when the host permits starting over',
   },
+  launchPblStudy: action('launch', 'Enter or resume the project workspace', studyBodies.launch),
+  messagePblStudy: action(
+    'message',
+    'Speak to the current instructor or character',
+    studyBodies.message,
+  ),
+  submitPblStudy: {
+    ...action('submit', 'Submit work for the current task', studyBodies.submit),
+    // Allow the inline image fallback and JSON encoding overhead. The service
+    // independently limits decoded image bytes and the submitted text.
+    maxBodyBytes: 10 * 1024 * 1024,
+  },
+  confirmPblTask: action(
+    'confirm-task',
+    'Confirm a task marked ready by the instructor',
+    studyBodies.progress,
+  ),
+  continuePblMilestone: action(
+    'continue-milestone',
+    'Accept a pending handover',
+    studyBodies.progress,
+  ),
+  enterPblScenario: action('enter-scenario', 'Enter the first role-play act', studyBodies.progress),
+  finishPblAct: action('finish-act', 'Finish the current role-play act', studyBodies.progress),
+  restartPblProject: action(
+    'restart',
+    'Reset progress at the observed revision',
+    studyBodies.progress,
+  ),
+  resumePblStep: action(
+    'resume-step',
+    'Retry the failed teaching step without resubmitting',
+    studyBodies.progress,
+  ),
   preparePblStudy: action('prepare', 'Prepare the project environment', studyBodies.progress),
   beginPblStudy: action('begin', 'Begin or resume the stage opening', studyBodies.begin),
   chatPblStudy: action('chat', 'Send a learner message', studyBodies.chat),
