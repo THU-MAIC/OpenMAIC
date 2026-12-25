@@ -1789,6 +1789,11 @@ function getUncataloguedThinkingBodyParams(
   config: ThinkingConfig,
   mode: ReturnType<typeof getThinkingMode>,
 ): { params: Record<string, unknown>; disablesThinking: boolean } | undefined {
+  // Deployments behind OpenAI-compatible gateways whose upstream rejects the
+  // generic vLLM-style switch (it answers 502 for chat_template_kwargs) can opt
+  // out of sending it to uncatalogued models entirely.
+  if (process.env.OPENMAIC_UNCATALOGUED_THINKING_BODY_PARAMS === 'off') return undefined;
+
   if (mode !== 'enabled' && mode !== 'disabled') return undefined;
 
   const thinkingEnabled = mode === 'enabled';

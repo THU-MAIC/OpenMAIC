@@ -611,7 +611,13 @@ RENDER_SERVICE_URL=http://render-service:9000
 LOG_LEVEL=info
 LOG_FORMAT=pretty
 LLM_THINKING_DISABLED=false
+
+# Stop sending the generic chat_template_kwargs thinking switch for models
+# missing from the built-in catalogue; for gateways whose upstream rejects it
+# OPENMAIC_UNCATALOGUED_THINKING_BODY_PARAMS=off
 ```
+
+Models that are not in the built-in catalogue receive a generic vLLM-style `chat_template_kwargs.enable_thinking` switch whenever a caller states the thinking mode explicitly — the classroom director does, to keep answers responsive. Some OpenAI-compatible gateways forward the parameter to an upstream that rejects it, and every classroom question then fails with an upstream error. Set `OPENMAIC_UNCATALOGUED_THINKING_BODY_PARAMS=off` to stop sending the switch to those backends.
 
 ## Legacy provider environment variables
 
