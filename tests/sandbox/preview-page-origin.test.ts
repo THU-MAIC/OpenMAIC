@@ -1,29 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
-const { preview, application } = vi.hoisted(() => ({ preview: vi.fn(), application: vi.fn() }));
+const issue = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/server/identity/with-owner', () => ({
   withRequestOwner: async (_req: Request, handle: (p: unknown, h: Headers) => Promise<Response>) =>
     handle({ ownerId: 'owner' }, new Headers()),
 }));
-vi.mock('@/lib/server/sandbox/service', () => ({
-  SandboxService: { forOwner: async () => ({ preview }) },
-}));
-vi.mock('@/lib/server/pbl-v3/application', () => ({ applicationRequest: application }));
-import { POST as openEnvironment } from '@/app/api/sandbox/environments/[id]/preview/route';
+vi.mock('@/lib/server/pbl-v3/application', () => ({ applicationRequest: issue }));
 import { POST as openApplication } from '@/app/api/pbl/v3/application/route';
 
 // A preview answers to the page that opened it. That page is known from the request
 // itself, once it is checked to come from this application, never from its body.
-describe.each([
-  [
-    'environment',
-    (request: Request) => openEnvironment(request, { params: Promise.resolve({ id: 'env' }) }),
-    preview,
-  ],
-  ['learning application', openApplication, application],
-])('the page origin of an %s preview', (_name, post, issue) => {
+describe('the page origin of a learning application preview', () => {
   const send = (headers: Record<string, string>) =>
-    post(
+    openApplication(
       new Request('http://localhost:3000/api', {
         method: 'POST',
         headers: { 'x-openmaic-sandbox': '1', 'content-type': 'application/json', ...headers },

@@ -2,18 +2,17 @@
 import { useTranslation } from 'react-i18next';
 import { useEffect, useRef, useState } from 'react';
 import '@xterm/xterm/css/xterm.css';
-import { sandboxApi, sandboxBase } from './client';
 import { createTerminalInput } from './terminal-input';
 
 /** Closing this view only detaches the stream. The explicit close action ends the shell. */
 export function ProjectTerminal({
   environmentId,
   terminalId,
-  transport: customTransport,
+  transport: connection,
 }: {
   environmentId: string;
   terminalId: string;
-  transport?: {
+  transport: {
     send: (
       body: { action: 'input'; data: string } | { action: 'resize'; cols: number; rows: number },
     ) => Promise<unknown>;
@@ -43,11 +42,7 @@ export function ProjectTerminal({
       term.loadAddon(fit);
       term.open(element.current);
       fit.fit();
-      const transport = createTerminalInput(
-        customTransport?.send ??
-          ((body) => sandboxApi(`/${environmentId}/terminals/${terminalId}`, 'POST', body)),
-        setError,
-      );
+      const transport = createTerminalInput(connection.send, setError);
       const input = term.onData(transport.input);
       let resizeTimer: ReturnType<typeof setTimeout>;
       const observer = new ResizeObserver(() => {
@@ -66,14 +61,10 @@ export function ProjectTerminal({
         term.dispose();
       };
       term.writeln(t('sandbox.connecting'));
-      const response = await fetch(
-        customTransport?.eventsUrl ??
-          `${sandboxBase}/${environmentId}/terminals/${terminalId}/events`,
-        {
-          headers: { 'X-OpenMAIC-Sandbox': '1' },
-          signal: controller.signal,
-        },
-      );
+      const response = await fetch(connection.eventsUrl, {
+        headers: { 'X-OpenMAIC-Sandbox': '1' },
+        signal: controller.signal,
+      });
       if (!response.ok || !response.body) {
         if (!controller.signal.aborted) setError(t('sandbox.terminalConnectFailed'));
         return;
@@ -117,7 +108,7 @@ export function ProjectTerminal({
       controller.abort();
       dispose();
     };
-  }, [environmentId, terminalId, attempt, t, customTransport]);
+  }, [environmentId, terminalId, attempt, t, connection]);
   return (
     <div className="space-y-2">
       <div ref={element} className="h-80 min-w-0 bg-black p-2" />
