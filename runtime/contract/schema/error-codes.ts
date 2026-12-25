@@ -25,12 +25,15 @@ export const ERROR_CODES = {
   IDEMPOTENCY_KEY_REUSED: 'generic',
   OWNER_RETIRED: 'copy',
   OWNER_BUSY: 'copy',
+  CONFLICT: 'generic',
 
   // Courses and folders.
   COURSE_GENERATING: 'generic',
   COURSE_NOT_FOUND: 'generic',
   COURSE_TOO_LARGE: 'generic',
   COURSE_VERSION_UNSUPPORTED: 'generic',
+  COURSE_COPY_UNSUPPORTED: 'generic',
+  COPY_LIMIT_REACHED: 'generic',
   FOLDER_NOT_FOUND: 'generic',
   FOLDER_NAME_EMPTY: 'generic',
   FOLDER_NAME_TOO_LONG: 'generic',
@@ -44,6 +47,14 @@ export const ERROR_CODES = {
   UNKNOWN_SKILL: 'generic',
   TURN_CHECK_FAILED: 'generic',
   CONTEXT_BUDGET_EXCEEDED: 'generic',
+
+  // Skills and agents.
+  SKILL_INVALID: 'generic',
+  SKILL_DUPLICATE: 'generic',
+  SKILL_LIMIT_REACHED: 'generic',
+  AGENT_EXISTS: 'generic',
+  AGENT_LIMIT_REACHED: 'generic',
+  BUILT_IN_AGENT_READ_ONLY: 'generic',
 
   // Project studies. The workbench uses the code and optional reason.
   PBL_BACKGROUND_ACCESS_REQUIRED: 'generic',
@@ -135,6 +146,26 @@ export const ERROR_CODES = {
   PROVIDER_ACTION_REQUIRED: 'generic',
   RATE_LIMITED: 'copy',
   UPSTREAM_ERROR: 'copy',
+  REDIRECT_NOT_ALLOWED: 'generic',
+  SLOT_LOCKED: 'generic',
+  UNKNOWN_SLOT: 'generic',
+  UNKNOWN_PROVIDER: 'generic',
+  INVALID_ASSIGNMENT: 'generic',
+  INVALID_PROVIDER: 'generic',
+  INVALID_SETTINGS: 'generic',
+  PROVIDER_RESERVED: 'generic',
+  PROVIDERS_NOT_ALLOWED: 'generic',
+
+  // Speech.
+  TRANSCRIPTION_FAILED: 'generic',
+  ASR_INPUT_TOO_LARGE: 'generic',
+  VOICE_CONTEXT_REQUIRED: 'generic',
+
+  // Buying from a plan.
+  RECONNECT: 'generic',
+  PHONE_REQUIRED: 'generic',
+  AGREEMENTS_CHANGED: 'generic',
+  NOT_ON_SALE: 'generic',
 } as const satisfies Record<string, 'copy' | 'generic'>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

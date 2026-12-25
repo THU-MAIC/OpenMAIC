@@ -65,6 +65,19 @@ export type CourseSceneEntry = Static<typeof CourseSceneEntry>;
 export const CourseSnapshot = Type.Object({
   ...courseFields,
   generationComplete: Type.Boolean(),
+  publishedAt: Type.Optional(
+    Type.Union([Type.Number(), Type.Null()], {
+      description: 'Milliseconds since 1970 for a public course, null for a private one.',
+    }),
+  ),
+  agentIds: Type.Optional(
+    Type.Array(Type.String(), { description: 'Who teaches it, of the owner’s agents.' }),
+  ),
+  generatedAgents: Type.Optional(
+    Type.Array(Type.Record(Type.String(), Type.Unknown()), {
+      description: 'The teachers made for this course, as the course format defines them.',
+    }),
+  ),
   scenes: Type.Array(CourseSceneEntry, { description: 'The pages, in order, without content.' }),
 });
 export type CourseSnapshot = Static<typeof CourseSnapshot>;
@@ -101,6 +114,36 @@ export const MoveCourseBody = Type.Object({
   folderId: Type.Union([FolderId, Type.Null()], { description: 'null: in no folder.' }),
 });
 export type MoveCourseBody = Static<typeof MoveCourseBody>;
+
+export const CopyCourseBody = Type.Object(
+  {
+    locale: Type.Optional(
+      Type.String({ maxLength: 35, description: 'The language of the “(copy)” in its name.' }),
+    ),
+  },
+  { additionalProperties: false },
+);
+export type CopyCourseBody = Static<typeof CopyCourseBody>;
+
+export const CourseIssues = Type.Object({
+  issues: Type.Array(
+    Type.Object({
+      id: Type.String({ description: 'The same for the same problem each time it is read.' }),
+      kind: Type.String(),
+      sceneId: Type.String(),
+      elementId: Type.Optional(Type.String()),
+      actionId: Type.Optional(Type.String()),
+      severity: Type.Union([Type.Literal('error'), Type.Literal('warning')]),
+      source: Type.Union([Type.Literal('document'), Type.Literal('run'), Type.Literal('runtime')]),
+      evidence: Type.Optional(
+        Type.Literal('local-audio-unchecked', {
+          description: 'The audio may be in the owner’s browser, where only it can look.',
+        }),
+      ),
+    }),
+  ),
+});
+export type CourseIssues = Static<typeof CourseIssues>;
 
 export const DEFAULT_COURSE_PAGE = 100;
 
