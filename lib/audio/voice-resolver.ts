@@ -49,7 +49,7 @@ type ProviderConfigMap = Record<
 /**
  * A roster can outlive its provider. Only transfer an exact ID offered by an
  * enabled provider, never the old model or a guessed voice from another account.
- * The active slot wins ties, followed by the order of the configured providers.
+ * The active slot wins ties, followed by the existing order of enabled providers.
  */
 export function replacementRosterVoice(
   bound: AgentConfig['voiceConfig'],
@@ -127,7 +127,7 @@ export function resolveNarratorVoiceBinding(
  *    agent id) whose provider is in `enabledProviders` (and the voiceId is
  *    known), use it. Next try the saved roster voice, including a registered
  *    clone or a custom voice whose personal catalogue is temporarily unavailable.
- *    If the roster provider is gone, keep its voice ID where offered or use the slot default.
+ *    If the roster provider is gone, try the same voice ID on an enabled provider.
  * 2. Otherwise, deterministically pick the first provider in the given list.
  *    When the agent's gender is male or female and the catalogue lists that
  *    gender, the index is taken inside that subset. A catalogue with no
@@ -146,7 +146,7 @@ export function resolveAgentVoice(
   enabledProviders: ProviderWithVoices[],
   overrides?: AgentVoiceOverrides,
   unverifiedProviderId?: string,
-  fallback?: ResolvedVoice,
+  preferredProviderId?: TTSProviderId,
 ): ResolvedVoice | null {
   // Candidates in priority order: the user's persisted per-agent override
   // (settings store — survives reloads; registry records for default/generated
@@ -157,10 +157,8 @@ export function resolveAgentVoice(
     const fromEnabled = enabledProviders.find((p) => p.providerId === choice.providerId);
     if (!fromEnabled) {
       if (choice === agent.voiceConfig) {
-        const replacement = replacementRosterVoice(choice, enabledProviders, fallback?.providerId);
+        const replacement = replacementRosterVoice(choice, enabledProviders, preferredProviderId);
         if (replacement) return replacement;
-        if (fallback && enabledProviders.some((p) => p.providerId === fallback.providerId))
-          return fallback;
       }
       continue;
     }
@@ -635,10 +633,7 @@ export function getEnabledProvidersWithVoices(
     });
   }
 
-  // The catalogue registry has its own order. Preserve the configuration's
-  // order for voices offered by more than one enabled service.
-  const order = Object.keys(ttsProvidersConfig);
-  return result.sort((a, b) => order.indexOf(a.providerId) - order.indexOf(b.providerId));
+  return result;
 }
 
 /** A browser SpeechSynthesisVoice, narrowed to what the picker needs. */

@@ -38,7 +38,7 @@ describe('getEnabledProvidersWithVoices', () => {
 
 describe('portable roster voices', () => {
   const bound = { providerId: 'previous', voiceId: 'warm', modelId: 'old-model' };
-  const fallback = { providerId: 'openai-tts' as const, voiceId: 'default', modelId: 'current' };
+  const fallback = { providerId: 'qwen-tts' as const, voiceId: 'default', modelId: 'current' };
   const configured = {
     isServerConfigured: true,
     modelId: 'current',
@@ -53,41 +53,53 @@ describe('portable roster voices', () => {
     const expected = { ...fallback, voiceId: 'warm' };
     expect(resolveNarratorVoiceBinding(bound, fallback, providers)).toEqual(expected);
     const choices = getEnabledProvidersWithVoices(providers);
-    expect(resolveAgentVoice(agent(bound), 0, choices, undefined, undefined, fallback)).toEqual(
-      expected,
-    );
+    expect(
+      resolveAgentVoice(agent(bound), 0, choices, undefined, undefined, fallback.providerId),
+    ).toEqual(expected);
   });
 
-  it('uses configuration order when the active provider lacks the voice', () => {
+  it('keeps the existing provider order when the active provider lacks the voice', () => {
+    expect(getEnabledProvidersWithVoices(providers).map((p) => p.providerId)).toEqual([
+      'openai-tts',
+      'qwen-tts',
+    ]);
     expect(
       resolveAgentVoice(agent(bound), 0, getEnabledProvidersWithVoices(providers)),
-    ).toMatchObject({ providerId: 'qwen-tts', voiceId: 'warm' });
+    ).toMatchObject({ providerId: 'openai-tts', voiceId: 'warm' });
     expect(
       resolveNarratorVoiceBinding(bound, { providerId: 'glm-tts', voiceId: 'other' }, providers),
-    ).toMatchObject({ providerId: 'qwen-tts', voiceId: 'warm' });
+    ).toMatchObject({ providerId: 'openai-tts', voiceId: 'warm' });
   });
 
   it('keeps the original provider while enabled', () => {
-    const original = { providerId: 'qwen-tts' as const, voiceId: 'warm' };
+    const original = { providerId: 'openai-tts' as const, voiceId: 'warm' };
     expect(resolveNarratorVoiceBinding(original, fallback, providers)).toMatchObject(original);
     expect(
       resolveAgentVoice(agent(original), 0, getEnabledProvidersWithVoices(providers)),
     ).toMatchObject(original);
   });
 
-  it('uses the default when no enabled catalogue offers that exact ID', () => {
+  it('uses the narrator fallback when no enabled catalogue offers that exact ID', () => {
     const missing = { ...bound, voiceId: 'Warm' };
     expect(resolveNarratorVoiceBinding(missing, fallback, providers)).toEqual(fallback);
-    expect(
+  });
+
+  it('keeps distinct role voices when neither saved ID exists on an enabled provider', () => {
+    const choices = getEnabledProvidersWithVoices(providers);
+    const voices = ['missing-a', 'missing-b'].map((voiceId, index) =>
       resolveAgentVoice(
-        agent(missing),
-        1,
-        getEnabledProvidersWithVoices(providers),
+        { ...agent({ ...bound, voiceId }), id: 'student-' + index },
+        index,
+        choices,
         undefined,
         undefined,
-        fallback,
+        fallback.providerId,
       ),
-    ).toEqual(fallback);
+    );
+    expect(voices).toEqual([
+      { providerId: 'openai-tts', voiceId: 'default' },
+      { providerId: 'openai-tts', voiceId: 'warm' },
+    ]);
   });
 });
 

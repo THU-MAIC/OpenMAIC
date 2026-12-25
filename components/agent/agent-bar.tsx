@@ -91,9 +91,7 @@ function AgentVoicePill({
     availableProviders,
     agentVoiceOverrides,
     unverifiedProviderId,
-    selection
-      ? { providerId: selection.providerId, voiceId: selection.voice, modelId: selection.modelId }
-      : undefined,
+    selection?.providerId,
   );
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [voiceQuery, setVoiceQuery] = useState('');
