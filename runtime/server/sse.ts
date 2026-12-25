@@ -16,9 +16,14 @@ export const SSE_HEARTBEAT_INTERVAL_MS = 25_000;
  */
 const AFTER_BACKLOG_MS = 100;
 
-function encodeSse({ frame, cursor }: StreamItem<{ type: string }>): string {
+/**
+ * As bytes, not as a string: Node 24.22 and later 24.x (26.9 to 26.13) may
+ * never emit `drain` after strings with characters outside ASCII, and the
+ * stream would stop there for good (nodejs/node#66781).
+ */
+function encodeSse({ frame, cursor }: StreamItem<{ type: string }>): Buffer {
   const id = cursor === undefined ? '' : `id: ${cursor}\n`;
-  return `${id}event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`;
+  return Buffer.from(`${id}event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`);
 }
 
 /** Resolves once the response takes more, or `signal` aborts. */

@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Bug Fixes
 
 - Workbench: importing a PowerPoint now keeps its formulas. A formula of its own became an empty picture, and one within a line of text became plain characters.
+- Runtime: a long conversation in Chinese, or any text outside ASCII, loads to its end again. On Node.js 24.22 and later 24.x, and on 26.9 to 26.13, its event stream could stop part of the way, on any operating system and in the Docker images. The workbench then went on showing the conversation as in progress, and its course could not be edited. The progress of a generation and the notifications use the same stream and are fixed as well.
 
 ## [1.7.1] - 2026-12-22
 
