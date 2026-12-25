@@ -992,6 +992,46 @@ describe('POST /api/stages/[id]/copy', () => {
     expect(recordedCaps[retryCapIndex]).toBe(MAX_IN_FLIGHT_COPY_BYTES);
   });
 
+  it('reserves aggregate capacity before awaiting resolveOwnedAsset and releases on exit', async () => {
+    let releaseFirstResolve!: () => void;
+    const firstResolvePaused = new Promise<void>((resolve) => {
+      releaseFirstResolve = resolve;
+    });
+    let firstEnteredResolve!: () => void;
+    const enteredResolve = new Promise<void>((resolve) => {
+      firstEnteredResolve = resolve;
+    });
+
+    mocks.resolveOwnedAsset.mockImplementationOnce(async () => {
+      firstEnteredResolve();
+      await firstResolvePaused;
+      return {
+        status: 'resolved',
+        buffer: Buffer.from('small-image'),
+        mimeType: 'image/png',
+      };
+    });
+
+    mocks.resolveRequestOwnerId.mockReturnValueOnce('user:owner-a');
+    const firstPromise = callCopy(SOURCE_STAGE_ID);
+    await enteredResolve;
+
+    const callsBeforeSecond = mocks.resolveOwnedAsset.mock.calls.length;
+    mocks.resolveRequestOwnerId.mockReturnValueOnce('user:owner-b');
+    const second = await callCopy(SOURCE_STAGE_ID);
+    expect(second.status).toBe(429);
+    expect((await second.json()).errorCode).toBe('CONCURRENT_COPY_LIMIT');
+    expect(mocks.resolveOwnedAsset.mock.calls.length).toBe(callsBeforeSecond);
+
+    releaseFirstResolve();
+    expect((await firstPromise).status).toBe(200);
+
+    // After the first copy completes, the full aggregate budget is released.
+    mocks.resolveRequestOwnerId.mockReturnValueOnce('user:owner-b');
+    const retry = await callCopy(SOURCE_STAGE_ID);
+    expect(retry.status).toBe(200);
+  });
+
   it('releases aggregate in-flight media bytes when storing an asset is refused', async () => {
     const recordedCaps: Array<number | undefined> = [];
     mocks.resolveOwnedAsset.mockImplementationOnce(
