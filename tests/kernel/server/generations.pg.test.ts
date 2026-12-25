@@ -273,6 +273,23 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       expect(await runCount(id)).toBe(1);
     });
 
+    it('starts nothing when the host could not be asked, and the key can be used again', async () => {
+      const id = owner();
+      const client = kernel.as(id);
+      const authorizeStart = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('the credit service is down'))
+        .mockResolvedValueOnce({ allow: false, status: 401, code: 'SIGNED_OUT', message: 'm' })
+        .mockResolvedValue({ allow: true });
+      configureGenerationRunHooks({ name: 'host', authorizeStart });
+      const start = () => client.startGeneration({ idempotencyKey: 'k', body });
+      for (let asked = 0; asked < 2; asked += 1) {
+        expect(await refusal(start())).toMatchObject({ status: 500, code: 'START_CHECK_FAILED' });
+      }
+      expect(await runCount(id)).toBe(0);
+      expect((await start()).duplicate).toBe(false);
+    });
+
     it('does not refuse a start whose key was accepted while the host was asked', async () => {
       const id = owner();
       const client = kernel.as(id);

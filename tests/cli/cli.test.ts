@@ -272,6 +272,17 @@ describe('one command, one key', () => {
     );
     expect(requests).toHaveLength(2);
   });
+
+  it('says that nothing was started when the runtime could not check a start', async () => {
+    const { origin } = await fakeRuntime({
+      '/v1/generations': (_req, res) =>
+        json(res, 500, { error: { code: 'START_CHECK_FAILED', message: 'raw words' } }),
+    });
+    connect(origin);
+    const { code, stdout, stderr } = await openmaic('generate', 'x');
+    expect({ code, stdout }).toEqual({ code: EXIT.refused, stdout: '' });
+    expect(stderr).toMatch(/nothing was started \(START_CHECK_FAILED\)\nStart it again/);
+  });
 });
 
 describe('following', () => {

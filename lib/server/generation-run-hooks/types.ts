@@ -70,7 +70,11 @@ export type GenerationStartDecision =
     }
   | {
       readonly allow: false;
-      /** The HTTP status of the refusal, 400-599. */
+      /**
+       * The HTTP status of the refusal: 400-599, but not 401, which is a
+       * malformed answer: the web server takes it for the Runtime refusing its
+       * service key.
+       */
       readonly status: number;
       /** The `errorCode` of the error body: upper-case letters, digits and `_`. */
       readonly code: string;
@@ -319,8 +323,8 @@ export interface GenerationRunHooks {
    * was accepted does not ask.
    *
    * A refusal answers the request with the refusal's status, code and message.
-   * A throw, a malformed answer or none within 5 seconds is a `500`. In either
-   * case no run is created.
+   * A throw, a malformed answer or none within 5 seconds is a
+   * `500 START_CHECK_FAILED`. In either case no run is created.
    */
   readonly authorizeStart?: (context: GenerationStartContext) => Promise<GenerationStartDecision>;
   /**

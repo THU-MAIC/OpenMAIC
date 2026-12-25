@@ -387,18 +387,19 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     expect(await runCount()).toBe(before);
   });
 
-  it('creates no run when the host throws or does not answer in time', async () => {
+  it('creates no run when the host throws, answers 401 or does not answer in time', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const answers: (() => Promise<never>)[] = [
+    const answers: NonNullable<GenerationRunHooks['authorizeStart']>[] = [
       async () => {
         throw new Error('postgres://host:secret@db');
       },
+      async () => ({ allow: false, status: 401, code: 'SIGNED_OUT', message: 'Sign in' }),
       () => {
         queueMicrotask(() => vi.advanceTimersByTime(5_000));
         return new Promise<never>(() => {});
       },
     ];
-    host({ authorizeStart: () => answers.shift()!() });
+    host({ authorizeStart: (context) => answers.shift()!(context) });
     const before = await runCount();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -406,7 +407,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
         const failed = await post('/api/generate-classroom', { requirement: 'Unanswered' });
         expect(failed.status).toBe(500);
         expect(await failed.json()).toMatchObject({
-          errorCode: 'INTERNAL_ERROR',
+          errorCode: 'START_CHECK_FAILED',
           error: expect.stringContaining('Nothing was started'),
         });
       }
