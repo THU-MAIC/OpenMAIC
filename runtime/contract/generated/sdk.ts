@@ -3,10 +3,35 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.35.0';
+export const CONTRACT_VERSION = '0.36.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
+
+export type ClassroomChatList = {
+  chats: Array<
+    | {
+        id: string;
+        courseId: string;
+        /** Milliseconds since 1970. */
+        createdAt: number;
+        kind: 'question';
+        /** First question, up to 300 Unicode code points. */
+        questionPreview: string;
+      }
+    | {
+        id: string;
+        courseId: string;
+        /** Milliseconds since 1970. */
+        createdAt: number;
+        kind: 'discussion';
+        sceneId: string;
+        /** A unique discussion action on this scene. The course supplies its topic, prompt and initiator. If the action specifies an initiator, the server rejects the request unless the selected agents include that agent. */
+        discussionActionId: string;
+      }
+  >;
+  nextCursor?: string;
+};
 
 export type ClassroomChatPosition = {
   /** One-based conversation sequence. Zero is reserved for the initial read cursor. */
@@ -2865,6 +2890,13 @@ export const OPERATIONS = {
     command: false,
     answer: 'sse',
   },
+  listClassroomChats: {
+    method: 'GET',
+    path: '/v1/classroom-chats',
+    query: ['courseId', 'limit', 'cursor'],
+    command: false,
+    answer: 'json',
+  },
   startClassroomChat: {
     method: 'POST',
     path: '/v1/classroom-chats',
@@ -3983,6 +4015,13 @@ export type StreamGenerationEventsInput = {
   afterSeq?: number;
 };
 
+export type ListClassroomChatsInput = {
+  courseId: string;
+  limit?: number;
+  /** Opaque nextCursor from the preceding page for this course. */
+  cursor?: string;
+};
+
 export type StartClassroomChatInput = {
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
@@ -4884,6 +4923,11 @@ export interface RuntimeClient {
     input: StreamGenerationEventsInput,
     options?: RequestOptions,
   ): Promise<Response>;
+  /** GET /v1/classroom-chats: The caller's classroom chats for one readable course. */
+  listClassroomChats(
+    input: ListClassroomChatsInput,
+    options?: RequestOptions,
+  ): Promise<ClassroomChatList>;
   /** POST /v1/classroom-chats: Open a classroom chat with a learner question or a course discussion. */
   startClassroomChat(
     input: StartClassroomChatInput,
