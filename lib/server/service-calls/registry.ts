@@ -28,8 +28,8 @@ const HOOK_KEYS = ['name', 'fetch'];
 
 /**
  * Register the hook around every request to a paid service. Server-only and
- * single-shot: call it once per process from `validateBootConfiguration()`
- * (`lib/server/instrumentation-node.ts`). Throws, failing the boot, when called
+ * single-shot: call it once per process from `registerHost()`
+ * (`host/server.ts`). Throws, failing the boot, when called
  * twice, after the first request, or with anything but {@link ServiceCallHooks}.
  */
 export function configureServiceCalls(hooks: ServiceCallHooks): void {

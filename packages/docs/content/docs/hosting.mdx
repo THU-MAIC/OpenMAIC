@@ -1444,7 +1444,7 @@ an account of what was used. With nothing registered, every request is sent
 exactly as before.
 
 ```ts
-// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
+// host/server.ts, inside registerHost()
 const { configureServiceCalls } = await import('@/lib/server/service-calls');
 
 configureServiceCalls({
