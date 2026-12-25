@@ -646,8 +646,8 @@ jobs:
       # rest of CI changed:
       #   - Dockerfile, .dockerignore: the stages and their build context.
       #   - package.json (any), pnpm-lock.yaml, pnpm-workspace.yaml, .npmrc,
-      #     .pnpmfile.cjs: the deps stage installs them on Alpine (musl) with
-      #     native toolchains, which no other job does.
+      #     .pnpmfile.cjs: the deps stage installs them on Debian slim without a
+      #     compiler, which no other job does.
       #   - packages/, scripts/: copied into the deps stage; the builder runs
       #     build:packages under a 1 GiB V8 heap cap (#1526) and the build
       #     scripts from scripts/.

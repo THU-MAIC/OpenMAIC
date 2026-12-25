@@ -378,10 +378,10 @@ The Compose file is a **personal installation**: it runs in [single-user mode](#
 <summary><b>Slow-network / China build acceleration</b></summary>
 
 Docker builds support two optional build arguments. Both are empty by default,
-so the standard command above keeps using the upstream Alpine and npm
+so the standard command above keeps using the upstream Debian and npm
 registries.
 
-- `ALPINE_MIRROR` is an Alpine mirror hostname without `https://`.
+- `DEBIAN_MIRROR` is a Debian mirror hostname without `http://`.
 - `NPM_REGISTRY` is a complete npm registry URL.
 
 Use public mirror endpoints only. Do not embed usernames, passwords, or access
@@ -391,7 +391,7 @@ or build provenance.
 With Docker Compose:
 
 ```bash
-ALPINE_MIRROR=mirrors.tuna.tsinghua.edu.cn \
+DEBIAN_MIRROR=mirrors.tuna.tsinghua.edu.cn \
 NPM_REGISTRY=https://registry.npmmirror.com \
 docker compose up --build
 ```
@@ -400,13 +400,13 @@ For a direct image build:
 
 ```bash
 docker build \
-  --build-arg ALPINE_MIRROR=mirrors.tuna.tsinghua.edu.cn \
+  --build-arg DEBIAN_MIRROR=mirrors.tuna.tsinghua.edu.cn \
   --build-arg NPM_REGISTRY=https://registry.npmmirror.com \
   -t openmaic:local .
 ```
 
 These arguments do not accelerate Docker Hub pulls, including the Dockerfile
-frontend and the `node:24-alpine` base image. Configure a Docker daemon registry
+frontend and the `node:24-trixie-slim` base image. Configure a Docker daemon registry
 mirror separately if those pulls are slow. The pnpm store cache is reused by the
 same BuildKit builder across builds, subject to normal cache garbage collection;
 the cache only improves performance and is not required for a correct build.

@@ -3,7 +3,7 @@ services:
     build: &app-build
       context: .
       args:
-        - ALPINE_MIRROR=${ALPINE_MIRROR:-}
+        - DEBIAN_MIRROR=${DEBIAN_MIRROR:-}
         - NPM_REGISTRY=${NPM_REGISTRY:-}
         - INTERACTIVE_ASSET_BASE_URL=${INTERACTIVE_ASSET_BASE_URL:-}
         # NEXT_PUBLIC_* values are compiled into the browser bundle. Empty values
