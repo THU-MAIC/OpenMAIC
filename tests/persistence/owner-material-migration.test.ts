@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { claimOwner } from '@/lib/persistence/owner-claims';
-import { finalizeOwnerMaterial, registerOwnerMaterial } from '@/lib/persistence/owner-materials';
+
 import { setMaterialByteStoreForTests } from '@/lib/server/materials/bytes';
 import {
   migrateOwnerMaterialsToPool,
@@ -27,6 +27,7 @@ import {
   type ExtractionHarness,
   type ExtractionScenarioPool,
 } from './_owner-extraction-scenarios';
+import { finalizeOwnerMaterial, registerOwnerMaterial } from './_owner-materials';
 
 /**
  * The PGlite pool, with a way to make one statement of a transaction fail, or
@@ -107,9 +108,6 @@ describe('backfilling pre-pool material uploads into the asset pool', { timeout:
     setMaterialByteStoreForTests({
       deletePrefix: async (prefix) => {
         for (const key of objects.keys()) if (key.startsWith(prefix)) objects.delete(key);
-      },
-      list: async () => {
-        throw new Error('Unexpected list in this byte-store fixture');
       },
       put: async (key, body) => void objects.set(key, Buffer.from(body as Uint8Array)),
       get: async (key) => {
@@ -241,47 +239,26 @@ describe('backfilling pre-pool material uploads into the asset pool', { timeout:
     expect(await readOwnerMaterialBytes(before)).toEqual(a);
   });
 
-  it('does not backfill classic originals or results, regardless of obsolete retention values', async () => {
+  it('leaves an original whose extraction finished in the older format beside its result', async () => {
     await boot();
-    for (const status of ['idle', 'failed', 'extracting', 'ready']) {
-      const id = `classic-${status}`;
-      await legacySource(id);
-      const extraction =
-        status === 'ready'
-          ? { status, resultKey: `objects/${id}.extraction/result.json` }
-          : { status };
-      await h.pool.query(
-        `UPDATE owner_material SET extraction = $2::jsonb, retention = 'library' WHERE id = $1`,
-        [id, JSON.stringify(extraction)],
-      );
-      if (status === 'ready') objects.set(extraction.resultKey!, Buffer.from('preserved result'));
+    await legacySource('finished');
+    await legacySource('failed');
+    const resultKey = 'objects/finished.extraction/result.json';
+    objects.set(resultKey, Buffer.from('preserved result'));
+    for (const [id, extraction] of [
+      ['finished', { status: 'ready', resultKey }],
+      ['failed', { status: 'failed' }],
+    ] as const) {
+      await h.pool.query(`UPDATE owner_material SET extraction = $2::jsonb WHERE id = $1`, [
+        id,
+        JSON.stringify(extraction),
+      ]);
     }
-    expect(await run()).toEqual(zero);
-    for (const status of ['idle', 'failed', 'extracting', 'ready']) {
-      expect(await rowOf(`classic-${status}`)).toMatchObject({
-        asset_id: null,
-        oss_key: `objects/classic-${status}`,
-      });
-      expect(objects.has(`objects/classic-${status}`)).toBe(true);
-    }
-    expect(objects.has('objects/classic-ready.extraction/result.json')).toBe(true);
-    expect(deletes).toEqual([]);
-  });
-
-  it('rechecks processing format before publishing a backfill selected before a retry', async () => {
-    await boot();
-    await legacySource('format-changed');
-    onRead = async () => {
-      await h.pool.query(
-        `UPDATE owner_material SET extraction = '{"status":"extracting"}' WHERE id = 'format-changed'`,
-      );
-    };
-    expect(await run()).toMatchObject({ scanned: 1, migrated: 0, skippedLost: 1 });
-    expect(await rowOf('format-changed')).toMatchObject({
-      asset_id: null,
-      oss_key: 'objects/format-changed',
-    });
-    expect(deletes).toEqual([]);
+    expect(await run()).toEqual({ ...zero, scanned: 1, migrated: 1, oldBytesRemoved: 1 });
+    expect(await rowOf('finished')).toMatchObject({ asset_id: null, oss_key: 'objects/finished' });
+    expect(objects.has('objects/finished')).toBe(true);
+    expect(objects.has(resultKey)).toBe(true);
+    expect(await rowOf('failed')).toMatchObject({ oss_key: '' });
   });
 
   it('changes nothing on a second pass', async () => {

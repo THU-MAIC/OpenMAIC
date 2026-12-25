@@ -130,12 +130,7 @@ export async function renderBgPr(
         const mediaPath = resolveMediaPath(rel.target);
         const data = ctx.presentation.media.get(mediaPath);
         if (data) {
-          const picBase64 = await resolveMediaToUrl(
-            mediaPath,
-            data,
-            ctx.mediaMode,
-            ctx.mediaUrlCache,
-          );
+          const picBase64 = await resolveMediaToUrl(mediaPath, data, ctx);
           return {
             type: 'image',
             value: { picBase64, opacity: 1 },

@@ -4,6 +4,7 @@
  * Every call is owner-scoped by the request's
  * identity; a failure throws a {@link RunApiError} carrying the error code.
  */
+import { errorText } from '@/lib/i18n/error-text';
 import { newCommandId } from '@/lib/utils/command-id';
 import { resolveWorkbenchMaterialMime } from '@/lib/workbench/material-upload-policy';
 import {
@@ -18,9 +19,9 @@ import type { GenerationRunInput, RunSnapshot } from './types';
 import type { SceneOutline } from '@/lib/types/generation';
 
 /**
- * A refused or failed call. `serverMessage` is the route's caller-facing
- * message; `fallbackKey` is the translation key that says what failed when the
- * route gave none.
+ * A refused or failed call. `serverMessage` is the server's own explanation,
+ * for technical details; `fallbackKey` is the translation key that says what
+ * failed where `errorCode` has no sentence of its own.
  */
 export class RunApiError extends Error {
   constructor(
@@ -30,18 +31,24 @@ export class RunApiError extends Error {
     readonly fallbackKey: string,
     readonly fallbackValues: Record<string, string | number> = {},
   ) {
-    super(serverMessage ?? `${fallbackKey} (HTTP ${status})`);
+    super(
+      serverMessage
+        ? `${errorCode ?? `HTTP ${status}`}: ${serverMessage}`
+        : `${fallbackKey} (HTTP ${status})`,
+    );
     this.name = 'RunApiError';
   }
 }
 
-/** What to tell the learner about a failed call. */
-export function runApiErrorText(
-  error: RunApiError,
-  t: (key: string, values?: Record<string, string | number>) => string,
+/** What to tell the learner about a failed call; `fallbackKey` when there was no answer at all. */
+export function runErrorText(
+  error: unknown,
+  t: (key: string, options?: Record<string, unknown>) => string,
+  fallbackKey: string,
 ): string {
-  if (error.errorCode === 'ACTIVE_RUN_LIMIT') return t('generation.activeRunLimit');
-  return error.serverMessage ?? t(error.fallbackKey, error.fallbackValues);
+  return error instanceof RunApiError
+    ? errorText(t, error.errorCode, error.fallbackKey, error.fallbackValues)
+    : t(fallbackKey);
 }
 
 async function failure(
@@ -78,9 +85,6 @@ const runtime = createRuntimeClient({
   fetch: (url, init) => fetch(url, { ...init, cache: 'no-store' }),
 });
 
-/** Answers whose message says no more than their status: the learner reads `fallbackKey`. */
-const UNEXPLAINED = new Set(['NOT_FOUND', 'INTERNAL_ERROR']);
-
 /** A Runtime call whose refusal is a {@link RunApiError}. */
 async function ask<T>(call: Promise<T>, fallbackKey: string): Promise<T> {
   try {
@@ -89,8 +93,7 @@ async function ask<T>(call: Promise<T>, fallbackKey: string): Promise<T> {
     if (!(error instanceof RuntimeApiError)) throw error;
     // `HTTP_<status>`: not an answer of the contract, such as a proxy's page.
     const code = error.code.startsWith('HTTP_') ? undefined : error.code;
-    const message = code && !UNEXPLAINED.has(code) ? error.message : undefined;
-    throw new RunApiError(error.status, code, message, fallbackKey);
+    throw new RunApiError(error.status, code, code && error.message, fallbackKey);
   }
 }
 

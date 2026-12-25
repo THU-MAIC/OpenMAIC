@@ -22,8 +22,6 @@ vi.mock('@/lib/ai/providers', async (original) => ({
 }));
 vi.mock('@/lib/server/provider-config', async (original) => ({
   ...(await original<typeof import('@/lib/server/provider-config')>()),
-  isServerConfiguredProvider: (_section: string, id: string) =>
-    ['openai', 'anthropic'].includes(id),
   resolveApiKey: (id: string, own: string) =>
     ['openai', 'anthropic'].includes(id) ? 'server-secret' : own,
   resolveBaseUrl: (id: string, own?: string) =>

@@ -59,10 +59,13 @@ export function Stage({
   classroomId,
   onRetryOutline,
   generationFailureMessage,
+  generationFailureDetail,
 }: {
   classroomId?: string;
   onRetryOutline?: (outlineId: string) => Promise<void>;
   generationFailureMessage?: string;
+  /** The failure behind it, for its technical details. */
+  generationFailureDetail?: { errorCode?: string; message?: string };
 }) {
   const { mode, setMode, scenes, currentSceneId, generatingOutlines, stage } = useStageStore();
   const router = useRouter();
@@ -455,6 +458,7 @@ export function Stage({
             onInteractivePickerChange={setPlaybackInteractivePicker}
             onRetryOutline={onRetryOutline}
             generationFailureMessage={generationFailureMessage}
+            generationFailureDetail={generationFailureDetail}
             canEnterProMode={isEditable}
             onEnterProMode={chromeToggleHandler}
             workbenchControls={workbenchControls}

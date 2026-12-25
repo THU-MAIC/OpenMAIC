@@ -107,8 +107,8 @@ https://github.com/user-attachments/assets/8f3f1e5f-1468-4e93-8054-afeeea683a61
 - **Node.js** >= 24
 - **pnpm** >= 10
 
-There is no database to install: macOS and Linux (glibc) get one with `pnpm install`.
-On Windows and Alpine Linux, use [a database of your own](#your-data) or
+There is no database to install: macOS, Linux (glibc) and Windows (x64) get one with
+`pnpm install`. On Alpine Linux and Windows on ARM, use [a database of your own](#your-data) or
 [Docker](#docker-deployment).
 
 ### 1. Clone & Install
@@ -323,10 +323,15 @@ differences. The commands are for PowerShell, including the Windows PowerShell
 5.1 that comes with Windows.
 
 - **Copying the examples:** `cp` works in PowerShell. In the Command Prompt use `copy`.
-- **Database:** nothing is bundled for Windows yet, so set one up before the first start.
-  Run `pnpm db:up`, which needs [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/),
-  and uncomment the local `DATABASE_URL` in `.env.local`. Without Docker, install
-  PostgreSQL 16 yourself and set its `DATABASE_URL` there.
+- **Database:** the first start creates it, which can take a minute or two. The database
+  programs are not signed. If Windows blocks them, use [a database of your own](#your-data).
+- **Backing up:** stop OpenMAIC, then copy the same two directories:
+
+  ```powershell
+  mkdir ~\openmaic-backup
+  cp -Recurse ~\.openmaic\local\<id>, data ~\openmaic-backup
+  ```
+
 - **Production build:** run the two commands one after the other:
 
   ```powershell

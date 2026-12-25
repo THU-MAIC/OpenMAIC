@@ -31,6 +31,7 @@ Guidance for coding agents working in this repository, including the automated C
 - Prompt and schema first: fix generation or model behavior at the prompt or schema boundary instead of heuristic output patching or rigid code gates; validate deterministic prerequisites upfront rather than building complex mid-run recovery.
 - Runtime and prompt hygiene: delimit authoritative runtime state from learner input, keep feature-specific rules out of global prompts, and keep docs or UI copy aligned when scope changes.
 - Server-side requests to user-supplied URLs go through the existing URL guard.
+- User-facing errors: the UI chooses a translated sentence by error code (`lib/i18n/error-text.ts`) and falls back to the surface's own generic sentence. A server, provider or exception message is never the sentence; show it only under technical details, next to a settings test, or in the CLI.
 
 ## Windows
 

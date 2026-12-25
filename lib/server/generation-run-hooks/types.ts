@@ -157,12 +157,11 @@ export type GenerationExecutionContext =
       readonly kind: 'material-extraction';
       readonly materialId: string;
       /**
-       * Where the material was uploaded: for a course (`home`, the home page
-       * and the materials API) or into the knowledge base (`library`, which
-       * includes what the agent saved there). `session` is a file attached to
-       * a conversation before those were kept in the knowledge base.
+       * `library`: a file of the knowledge base, which holds every upload and
+       * what the agent saved there. `session`: a file attached to a
+       * conversation before those were kept in the knowledge base.
        */
-      readonly origin: 'home' | 'library' | 'session';
+      readonly origin: 'library' | 'session';
       /** The owner of the material (a claim moves materials with it). */
       readonly ownerId: string;
       readonly currentOwnerId: string;

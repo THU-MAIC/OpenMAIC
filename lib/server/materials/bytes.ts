@@ -1,8 +1,8 @@
 import { serverDataRoot } from '../runtime/data-root';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { dirname, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
@@ -14,8 +14,6 @@ export interface MaterialByteStore {
   delete(key: string): Promise<void>;
   /** Delete every object whose key starts with `prefix` (a `/`-terminated folder). */
   deletePrefix(prefix: string): Promise<void>;
-  /** The objects directly under `prefix` (a `/`-terminated folder), with when each was written. */
-  list(prefix: string): Promise<Array<{ key: string; modifiedAt: number }>>;
 }
 
 function nodeReadable(body: MaterialByteInput): Readable {
@@ -62,24 +60,6 @@ export class LocalMaterialByteStore implements MaterialByteStore {
     await rm(safeLocalPath(this.root, key), { force: true });
   }
 
-  async list(prefix: string): Promise<Array<{ key: string; modifiedAt: number }>> {
-    if (!prefix.endsWith('/')) throw new Error(`invalid material object prefix: ${prefix}`);
-    const folder = safeLocalPath(this.root, prefix.slice(0, -1));
-    let names: string[];
-    try {
-      names = await readdir(folder);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw error;
-    }
-    const entries = [];
-    for (const name of names) {
-      const info = await stat(join(folder, name)).catch(() => null);
-      if (info?.isFile()) entries.push({ key: `${prefix}${name}`, modifiedAt: info.mtimeMs });
-    }
-    return entries;
-  }
-
   async deletePrefix(prefix: string): Promise<void> {
     if (!prefix.endsWith('/')) throw new Error(`invalid material object prefix: ${prefix}`);
     await rm(safeLocalPath(this.root, prefix.slice(0, -1)), { force: true, recursive: true });
@@ -97,19 +77,9 @@ export function setMaterialByteStoreForTests(store: MaterialByteStore | null): v
   sharedStore = store;
 }
 
-/**
- * Where a material's extraction results are stored, next to its bytes: one
- * immutable object per attempt (`materialExtractionResultKey`), so an attempt
- * that lost its lease can never overwrite or delete the result another
- * attempt published. They go with the material.
- */
+/** The folder holding a material's extraction results in the older format, next to its bytes. */
 export function materialExtractionResultPrefix(ossKey: string): string {
   return `${ossKey}.extraction/`;
-}
-
-/** The result object of one extraction attempt. */
-export function materialExtractionResultKey(ossKey: string, attempt: string): string {
-  return `${materialExtractionResultPrefix(ossKey)}${attempt}.json`;
 }
 
 /**

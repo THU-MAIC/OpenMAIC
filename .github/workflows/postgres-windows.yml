@@ -1,12 +1,12 @@
 name: PostgreSQL on Windows
 
-# Builds and tests the Windows package, then runs the launcher on it. It is separate from
-# publish-postgres.yml, so it cannot hold back or change a release of the other platforms.
-# Nothing here is published.
+# The launcher's own suites on Windows, with the installed PostgreSQL package.
+# local-database.yml has the first start, and publish-postgres.yml tests the package.
 on:
   pull_request:
     paths:
-      - 'tools/postgres/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
       - 'launcher/**'
       - 'runtime/bundle.mjs'
       - 'scripts/build-runtime.mjs'
@@ -22,7 +22,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'tools/postgres/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
       - 'launcher/**'
       - 'runtime/bundle.mjs'
       - 'scripts/build-runtime.mjs'
@@ -44,51 +45,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: PostgreSQL 16 (win32-x64)
-    runs-on: windows-2022
-    timeout-minutes: 45
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - name: Build and package PostgreSQL
-        run: bash tools/postgres/build.sh "$RUNNER_TEMP/pg-build"
-      - name: Record package size and digest
-        run: |
-          cd "$RUNNER_TEMP/pg-build"
-          {
-            echo "Archive bytes: $(wc -c < postgres.tgz)"
-            echo "SHA-256: $(sha256sum postgres.tgz | cut -d ' ' -f 1)"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: pg16-win32-x64
-          path: ${{ runner.temp }}/pg-build/postgres.tgz
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - run: pnpm install --frozen-lockfile
-      - name: Verify the installed archive and run database contracts
-        env:
-          PG_TEST_ACCOUNT: '1' # the runner is discarded, so the checks may create a Windows account
-        run: bash tools/postgres/verify.sh "$RUNNER_TEMP/pg-build"
-
   launcher:
     name: Local database (win32-x64)
-    needs: build
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -101,22 +59,14 @@ jobs:
           package-manager-cache: false
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: pg16-win32-x64
-          path: ${{ runner.temp }}/pg
-      # These steps use PowerShell. Programs started from Git Bash ignore Ctrl-C.
-      - name: Unpack PostgreSQL
+      - name: Use the installed PostgreSQL
         run: |
-          tar -xzf "$env:RUNNER_TEMP\pg\postgres.tgz" -C "$env:RUNNER_TEMP\pg"
-          "OPENMAIC_TEST_PG_BIN=$env:RUNNER_TEMP\pg\package\bin" >> $env:GITHUB_ENV
+          $package = Resolve-Path "node_modules\@openmaic\pg16-win32-x64"
+          $package = node -p "fs.realpathSync(process.argv[1])" "$package"
+          "OPENMAIC_TEST_PG_BIN=$package\bin" >> $env:GITHUB_ENV
           # The runner's own value has a short name (RUNNER~1), which programs report differently.
           $temp = "$env:USERPROFILE\AppData\Local\Temp"
           "TEMP=$temp", "TMP=$temp" >> $env:GITHUB_ENV
-      - name: Start, create a course, stop
-        run: node tests/launcher/first-start.mjs create
-      - name: Start again and find the course
-        run: node tests/launcher/first-start.mjs reopen
       - name: Launcher contracts
         env:
           STORAGE_PG_CONTRACT_REQUIRED: '1'

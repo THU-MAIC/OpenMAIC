@@ -149,6 +149,7 @@ export interface PlaybackChromeRootHandle {
 interface PlaybackChromeRootProps {
   readonly onRetryOutline?: (outlineId: string) => Promise<void>;
   readonly generationFailureMessage?: string;
+  readonly generationFailureDetail?: { errorCode?: string; message?: string };
   /** Whether the edit control in Header should be enabled. */
   readonly canEnterProMode?: boolean;
   /** Edit control click handler — parent coordinates teardown + mode flip. */
@@ -178,6 +179,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     {
       onRetryOutline,
       generationFailureMessage,
+      generationFailureDetail,
       canEnterProMode,
       onEnterProMode,
       workbenchControls,
@@ -2133,6 +2135,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
               }
               isGenerationInterrupted={isPendingScene && generationInterrupted}
               generationFailureMessage={generationFailureMessage}
+              generationFailureDetail={generationFailureDetail}
               onRetryGeneration={
                 onRetryOutline && generatingOutlines[0]
                   ? () => onRetryOutline(generatingOutlines[0].id)

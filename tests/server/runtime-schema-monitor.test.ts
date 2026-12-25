@@ -32,8 +32,8 @@ vi.mock('@/lib/server/agent-runtime/runner', () => ({ startAgentRunner: runtime.
 vi.mock('@/lib/server/legacy-classroom-import', () => ({
   startLegacyClassroomImport: () => ({ stop: async () => {} }),
 }));
-vi.mock('@/lib/server/materials/extraction', () => ({
-  startOwnerMaterialExtractor: () => ({ stop: runtime.materialStop }),
+vi.mock('@/lib/server/materials/cleanup', () => ({
+  startMaterialCleanup: () => ({ stop: runtime.materialStop }),
 }));
 vi.mock('@/lib/persistence/asset-collector-schedule', () => ({
   startAssetCollectorSchedule: () => ({ stop: async () => {} }),

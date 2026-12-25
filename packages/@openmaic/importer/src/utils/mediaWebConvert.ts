@@ -255,18 +255,69 @@ function isNonWebFormat(mediaPath: string): boolean {
 }
 
 /**
- * Resolve media bytes to a URL string according to the given mode.
+ * Uploads one media file of the deck and answers its URL, the same one for
+ * every use of the file. See {@link createMediaUploader}.
+ */
+export type MediaUploader = (mediaPath: string, bytes: Uint8Array) => Promise<string>;
+
+/**
+ * An uploader that hands `upload` the file's own bytes, once per file however
+ * many slides use it. Encoding them as a data URL first would take several
+ * times the file's size in memory, again for every use.
+ *
+ * A placeholder, and a file whose upload fails, stay a data URL.
+ */
+export function createMediaUploader(
+  upload: (blob: Blob, filename: string, dir: string) => Promise<string>,
+): MediaUploader {
+  const uploads = new Map<string, Promise<string>>();
+  const run = async (mediaPath: string, bytes: Uint8Array): Promise<string> => {
+    // Every deck has an `image1`: the time tells those of two decks apart.
+    let filename = `${Date.now()}_${mediaPath.split('/').pop()}`;
+    let blob: Blob;
+    if (isNonWebFormat(mediaPath)) {
+      const converted = await encodeMediaForWebDisplay(mediaPath, bytes);
+      if (isPlaceholderDataUrl(converted)) return converted;
+      blob = await (await fetch(converted)).blob();
+      filename = filename.replace(/[^.]+$/, 'png');
+    } else {
+      blob = new Blob([bytes as unknown as BlobPart], { type: getMimeType(mediaPath) });
+    }
+    try {
+      return await upload(blob, filename, 'a2m');
+    } catch (error) {
+      console.error(`Uploading ${mediaPath} failed:`, error);
+      return encodeMediaForWebDisplay(mediaPath, bytes);
+    }
+  };
+  return (mediaPath, bytes) => {
+    let url = uploads.get(mediaPath);
+    if (!url) uploads.set(mediaPath, (url = run(mediaPath, bytes)));
+    return url;
+  };
+}
+
+/** How a render context turns media bytes into URLs. */
+export interface MediaUrlOptions {
+  mediaMode: 'base64' | 'blob';
+  mediaUrlCache: Map<string, string>;
+  /** Takes the place of the data URLs of the `base64` mode. */
+  uploadMedia?: MediaUploader;
+}
+
+/**
+ * Resolve media bytes to a URL string according to the context's options.
  */
 export async function resolveMediaToUrl(
   mediaPath: string,
   data: Uint8Array | ArrayBuffer,
-  mode: 'base64' | 'blob',
-  cache: Map<string, string>,
+  { mediaMode, mediaUrlCache, uploadMedia }: MediaUrlOptions,
 ): Promise<string> {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
 
-  if (mode === 'blob') {
-    return getOrCreateBlobUrl(mediaPath, data, cache);
+  if (mediaMode === 'blob') {
+    return getOrCreateBlobUrl(mediaPath, data, mediaUrlCache);
   }
+  if (uploadMedia) return uploadMedia(mediaPath, bytes);
   return encodeMediaForWebDisplay(mediaPath, bytes);
 }

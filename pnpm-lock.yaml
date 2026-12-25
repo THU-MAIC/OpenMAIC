@@ -572,17 +572,20 @@ importers:
         version: 1.0.0
     optionalDependencies:
       '@openmaic/pg16-darwin-arm64':
-        specifier: 16.16.0
-        version: 16.16.0
+        specifier: 16.16.1
+        version: 16.16.1
       '@openmaic/pg16-darwin-x64':
-        specifier: 16.16.0
-        version: 16.16.0
+        specifier: 16.16.1
+        version: 16.16.1
       '@openmaic/pg16-linux-arm64':
-        specifier: 16.16.0
-        version: 16.16.0
+        specifier: 16.16.1
+        version: 16.16.1
       '@openmaic/pg16-linux-x64':
-        specifier: 16.16.0
-        version: 16.16.0
+        specifier: 16.16.1
+        version: 16.16.1
+      '@openmaic/pg16-win32-x64':
+        specifier: 16.16.1
+        version: 16.16.1
 
   packages/@openmaic/dsl:
     devDependencies:
@@ -3537,25 +3540,30 @@ packages:
   '@open-draft/until@2.1.0':
     resolution: {integrity: sha512-U69T3ItWHvLwGg5eJ0n3I62nWuE6ilHlmz7zM0npLBRvPRd7e6NYmg54vvRtP5mZG7kZqZCFVdsTWo7BPtBujg==}
 
-  '@openmaic/pg16-darwin-arm64@16.16.0':
-    resolution: {integrity: sha512-4jFriUD85G7yiH3UmrjDVJ4En3gZft5SYNBDLjPfVUbd3BmLWIL/YFAdppRS8kPobSVPbR4g22Nl5xrffyv9EQ==}
+  '@openmaic/pg16-darwin-arm64@16.16.1':
+    resolution: {integrity: sha512-lugvr8wC6S/PztIhZSSZh4yIif/DFd22J5A+mtbcHhVxoKu1pc+xkgeBomnWVAQlMR/IMsEnuhCB0qQt/vDung==}
     cpu: [arm64]
     os: [darwin]
 
-  '@openmaic/pg16-darwin-x64@16.16.0':
-    resolution: {integrity: sha512-CWq1d/mJqYts8QATI1bcfFpI1B7EeJUFNao9T9/1DjjjcP6wJBH4/g8x2PYptKFY+im8sgqx4lD6t/Hct2KjMQ==}
+  '@openmaic/pg16-darwin-x64@16.16.1':
+    resolution: {integrity: sha512-anhEVUQuaOWmPI1R4H3FPdtJvPbrQnteCrpZCmrkdGqReZGaodDWkb9EihfKuDgYJWmQIyaDpNHanXicYMmupQ==}
     cpu: [x64]
     os: [darwin]
 
-  '@openmaic/pg16-linux-arm64@16.16.0':
-    resolution: {integrity: sha512-4LFAJkVk4ow4bFlUmbmDW2lpqxJEUxKcMm504GgXg/E9DoIjrkMBmygR04TidiB8HJ8RbjCW3VvquYaUQCg6hQ==}
+  '@openmaic/pg16-linux-arm64@16.16.1':
+    resolution: {integrity: sha512-fCpqLCloD1AK9zNT8a8cRbRW8VzxHrDK+cTK8p7/kZiSX2iPAVjfEyxYrtrvIT/Bv2gPqqhvMOaYkxlrTl3lIw==}
     cpu: [arm64]
     os: [linux]
 
-  '@openmaic/pg16-linux-x64@16.16.0':
-    resolution: {integrity: sha512-p2MwS0EXsNKRIWtsV+KESQS3oU75IRj+7XHy3Ga7viRLsKtQrkDi+mf+1mrBwvlmXuwP0pr1US9qipiUbR0ewA==}
+  '@openmaic/pg16-linux-x64@16.16.1':
+    resolution: {integrity: sha512-fmZWKDwtNFNEjBjG/1iUHKQN71lzodZfRifzaEfTrgk/dMRFwhNFzkN8c2B3Y5lvjsDh/keiWX+0HMIxSsgwEw==}
     cpu: [x64]
     os: [linux]
+
+  '@openmaic/pg16-win32-x64@16.16.1':
+    resolution: {integrity: sha512-SGIqp0fNpNxIdRg4qSc1I8HvwHw4orFHjheKp2LXD6mfU8XIhIWMYfmqRZ0xLhRSnT6p1xD/ipxuBMPFsUUewg==}
+    cpu: [x64]
+    os: [win32]
 
   '@opentelemetry/api@1.9.0':
     resolution: {integrity: sha512-3giAOQvZiH5F9bMlMiv8+GSPMeqg0dbaeo58/0SlA9sxSqZhnUtxzX9/2FzyhS9sWQf5S0GJE0AKBrFqjpeYcg==}
@@ -15098,16 +15106,19 @@ snapshots:
 
   '@open-draft/until@2.1.0': {}
 
-  '@openmaic/pg16-darwin-arm64@16.16.0':
+  '@openmaic/pg16-darwin-arm64@16.16.1':
     optional: true
 
-  '@openmaic/pg16-darwin-x64@16.16.0':
+  '@openmaic/pg16-darwin-x64@16.16.1':
     optional: true
 
-  '@openmaic/pg16-linux-arm64@16.16.0':
+  '@openmaic/pg16-linux-arm64@16.16.1':
     optional: true
 
-  '@openmaic/pg16-linux-x64@16.16.0':
+  '@openmaic/pg16-linux-x64@16.16.1':
+    optional: true
+
+  '@openmaic/pg16-win32-x64@16.16.1':
     optional: true
 
   '@opentelemetry/api@1.9.0': {}

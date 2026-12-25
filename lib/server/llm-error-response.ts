@@ -53,6 +53,14 @@ function statusFromError(error: unknown, seen = new Set<unknown>()): number | un
   return statusFromError(error.cause, seen) ?? statusFromError(error.lastError, seen);
 }
 
+/** Whether a model call failed before the provider answered it (no connection, a broken one). */
+export function isUpstreamUnreachable(error: unknown, seen = new Set<unknown>()): boolean {
+  if (!isRecord(error) || seen.has(error)) return false;
+  seen.add(error);
+  if (APICallError.isInstance(error)) return error.statusCode === undefined;
+  return isUpstreamUnreachable(error.lastError, seen) || isUpstreamUnreachable(error.cause, seen);
+}
+
 // Explicit billing/quota codes of the OpenAI-compatible wire format, not a
 // provider's generic rate-limit signal. A vendor's native codes are its
 // adapter's to translate into ProviderQuotaExhaustedError.

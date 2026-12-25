@@ -14,7 +14,7 @@ export interface BackgroundWorkers {
   stopAgentEventNotifyBus?: () => Promise<void>;
   generationRunner?: Schedule;
   renderQueueRunner?: Schedule;
-  materialExtractor?: Schedule;
+  materialCleanup?: Schedule;
 }
 
 /**
@@ -71,12 +71,11 @@ export async function startBackgroundWorkers(
   try {
     // Uploaded materials are extracted in the background from their upload
     // on (lib/server/material-extraction/owner-extraction.ts), wherever
-    // uploads are served; the first worker finishes course uploads from
-    // before they shared the library's format, and sweeps reservations.
+    // uploads are served.
     const { isServerPersistenceConfigured } = await import('@/lib/config/feature-flags');
     if (isServerPersistenceConfigured()) {
-      const { startOwnerMaterialExtractor } = await import('@/lib/server/materials/extraction');
-      workers.materialExtractor = startOwnerMaterialExtractor();
+      const { startMaterialCleanup } = await import('@/lib/server/materials/cleanup');
+      workers.materialCleanup = startMaterialCleanup();
       const ownerExtraction = await import('@/lib/server/material-extraction/owner-extraction');
       if (!isStopping())
         workers.ownerExtractionRunner = ownerExtraction.startOwnerExtractionRunner();

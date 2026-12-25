@@ -55,7 +55,7 @@ See [Configuration](./configuration.mdx) for complete provider, image/video gene
 
 ## Run
 
-There is no database to install on macOS and Linux (glibc): the first start creates one for this checkout and prints where it is. On Windows and Alpine Linux, or to use a database of your own, set `DATABASE_URL` in `.env.local` first; `pnpm db:up` starts a development database in Docker. See [Your data](https://github.com/THU-MAIC/OpenMAIC#your-data) for backups.
+There is no database to install on macOS, Linux (glibc) and Windows (x64): the first start creates one for this checkout and prints where it is. On Alpine Linux and Windows on ARM, or to use a database of your own, set `DATABASE_URL` in `.env.local` first; `pnpm db:up` starts a development database in Docker. See [Your data](https://github.com/THU-MAIC/OpenMAIC#your-data) for backups.
 
 Start the development server:
 

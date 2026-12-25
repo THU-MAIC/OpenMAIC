@@ -1,17 +1,14 @@
 /**
- * The PPTX worker path has to be a literal inside `new Worker(...)`.
+ * The path of a worker the server starts has to be a literal inside
+ * `new Worker(...)`.
  *
- * Turbopack rewrites that shape into the bundled worker chunk, which is the only
- * reason a standalone deployment can run the worker: the chunk carries `linkedom`
- * and `@openmaic/importer` with it, so neither the raw `.mjs` nor a `node_modules`
+ * Turbopack rewrites that shape into a bundled worker chunk, which is the only
+ * reason a standalone deployment can run the worker: the chunk carries the
+ * worker's packages with it, so neither the raw `.mjs` nor a `node_modules`
  * beside it is needed. Compute the path first and pass it in -- `const file =
  * join(...); new Worker(file)` -- and the bundler sees nothing, so the deployment
- * spawns the raw file, whose `linkedom/worker` import has nothing to resolve from
- * and PRO-mode import fails with "Cannot find package 'linkedom'".
- *
- * `document-image-parser.ts` has had this shape all along, which is why the
- * document-image worker never hit the same failure. This case keeps the two
- * symmetric: it is the whole fix, and it is invisible in a type check.
+ * starts the raw file, whose imports have nothing to resolve from. It is
+ * invisible in a type check.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -22,10 +19,6 @@ import { describe, expect, it } from 'vitest';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 const CASES = [
-  {
-    source: 'lib/server/agent-runtime/import-pptx.ts',
-    worker: 'lib/server/agent-runtime/import-pptx-worker.mjs',
-  },
   {
     source: 'lib/server/material-extraction/document-image-parser.ts',
     worker: 'lib/server/material-extraction/document-image-worker.mjs',

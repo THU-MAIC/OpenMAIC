@@ -620,7 +620,7 @@ describe('the host hooks around an extraction (session chain)', () => {
   const turn = () =>
     runNextMaterialExtraction(materials, 'worker-1', (claim) =>
       extractClaimedSessionMaterial(claim, {
-        services: { document: null, documentStatus: 'unassigned' },
+        services: { document: null },
         configuredProviderIds: () => ['mineru'],
         providers: () => [
           {

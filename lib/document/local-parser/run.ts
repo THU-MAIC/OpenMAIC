@@ -14,10 +14,23 @@
  * tried again; a process that ends for no known reason is worth another try.
  */
 import { spawn } from 'node:child_process';
-import { access, mkdtemp, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdtemp,
+  open,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+  type FileHandle,
+} from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { Slide } from '@openmaic/dsl';
+
+import { slideMediaReferenceSlots } from '@/lib/media/slide-media-slots';
 import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
 import type { ParsedPdfContent } from '@/lib/types/pdf';
 import { MAX_DOCUMENT_IMAGES } from '../extractors/images';
@@ -177,34 +190,50 @@ async function runProcess(directory: string, limit: Limits, signal?: AbortSignal
 
 const DIRECTORY_PREFIX = 'openmaic-parse-';
 
-interface LocalParseOutput extends Omit<LocalParseResult, 'images' | 'texts'> {
+interface LocalParseOutput extends Omit<LocalParseResult, 'images' | 'texts' | 'media'> {
   texts: Array<{ pageNumber?: number; text: string }>;
   images: Array<{ pageNumber: number; width: number; height: number; src: string }>;
   /** The whole output file, for a cut PDF. */
   pdf?: Buffer;
 }
 
-async function readOutput(directory: string): Promise<LocalParseOutput> {
-  const path = (name: keyof typeof LOCAL_PARSE_FILES) => join(directory, LOCAL_PARSE_FILES[name]);
-  const report = JSON.parse(await readFile(path('report'), 'utf8')) as LocalParseReport;
+const outputFile = (directory: string) => join(directory, LOCAL_PARSE_FILES.output);
+
+async function readReport(directory: string): Promise<LocalParseResult> {
+  const report = JSON.parse(
+    await readFile(join(directory, LOCAL_PARSE_FILES.report), 'utf8'),
+  ) as LocalParseReport;
   if (!report.ok) {
     const { name, message, reasonCode } = report.error;
     if (reasonCode) throw new MaterialExtractionError(message, false, { reasonCode });
     throw Object.assign(new Error(message), { name });
   }
-  const { images, texts, ...result } = report.result;
-  if (result.cut) return { ...result, images: [], texts: [], pdf: await readFile(path('output')) };
-  const file = await open(path('output'), 'r');
+  return report.result;
+}
+
+/** Part of the output file: read in pieces, so the server answers others in between. */
+async function readPiece(file: FileHandle, start: number, length: number): Promise<Buffer> {
+  const buffer = Buffer.allocUnsafe(length);
+  for (let at = 0; at < length; ) {
+    const { bytesRead } = await file.read(buffer, at, length - at, start + at);
+    if (bytesRead === 0) throw new Error('The parser output is incomplete');
+    at += bytesRead;
+  }
+  return buffer;
+}
+
+async function readOutput(directory: string): Promise<LocalParseOutput> {
+  const { images, texts, media: _media, ...result } = await readReport(directory);
+  if (result.cut) {
+    return { ...result, images: [], texts: [], pdf: await readFile(outputFile(directory)) };
+  }
+  const file = await open(outputFile(directory), 'r');
   try {
-    // One piece at a time, so the server answers others in between.
+    let at = 0;
     const read = async (bytes: number) => {
-      const buffer = Buffer.allocUnsafe(bytes);
-      for (let at = 0; at < bytes; ) {
-        const { bytesRead } = await file.read(buffer, at, bytes - at);
-        if (bytesRead === 0) throw new Error('The parser output is incomplete');
-        at += bytesRead;
-      }
-      return buffer;
+      const piece = await readPiece(file, at, bytes);
+      at += bytes;
+      return piece;
     };
     const output: LocalParseOutput = { ...result, images: [], texts: [] };
     for (const { bytes, ...image } of images) {
@@ -219,11 +248,13 @@ async function readOutput(directory: string): Promise<LocalParseOutput> {
   }
 }
 
-async function runLocalParser(
+/** Parse a file; `read` takes what the process left in the directory, which is then deleted. */
+async function runLocalParser<T>(
   job: LocalParseJob,
-  input: Buffer,
-  caller: Caller = {},
-): Promise<LocalParseOutput> {
+  input: Uint8Array,
+  caller: Caller,
+  read: (directory: string) => Promise<T>,
+): Promise<T> {
   const { signal } = caller;
   signal?.throwIfAborted();
   const limit = limits();
@@ -235,7 +266,7 @@ async function runLocalParser(
     await writeFile(join(directory, LOCAL_PARSE_FILES.input), input, { mode: 0o600 });
     await writeFile(join(directory, LOCAL_PARSE_FILES.job), JSON.stringify(job), { mode: 0o600 });
     await runProcess(directory, limit, signal);
-    return await readOutput(directory);
+    return await read(directory);
   } finally {
     if (directory) {
       await rm(directory, { recursive: true, force: true }).catch(() => {});
@@ -251,7 +282,12 @@ export async function parsePdfLocally(
   options: { textOnly?: boolean; derivedImages?: boolean } & Caller = {},
 ): Promise<ParsedPdfContent> {
   const { textOnly = false, derivedImages = false, ...caller } = options;
-  const parsed = await runLocalParser({ kind: 'pdf', textOnly, derivedImages }, pdf, caller);
+  const parsed = await runLocalParser(
+    { kind: 'pdf', textOnly, derivedImages },
+    pdf,
+    caller,
+    readOutput,
+  );
   const pdfImages = parsed.images.map(({ src, pageNumber, width, height }, index) => ({
     id: `img_${index + 1}`,
     src,
@@ -287,7 +323,12 @@ export async function parsePptxLocally(
   pptx: Buffer,
   { signal, onWaiting }: Caller = {},
 ): Promise<{ pageCount: number; blocks: DocumentBlock[] }> {
-  const { pageCount, texts } = await runLocalParser({ kind: 'pptx' }, pptx, { signal, onWaiting });
+  const { pageCount, texts } = await runLocalParser(
+    { kind: 'pptx' },
+    pptx,
+    { signal, onWaiting },
+    readOutput,
+  );
   return {
     pageCount,
     blocks: texts.map(({ pageNumber, text }) => ({
@@ -299,13 +340,105 @@ export async function parsePptxLocally(
   };
 }
 
+/**
+ * The most media the slides may hold as data URLs. A browser saves a course in
+ * one request of at most 32 MiB, and base64 takes a third more than the bytes.
+ */
+const MAX_EMBEDDED_MEDIA_BYTES = 20 * 1024 * 1024;
+
+export interface SlideMedia {
+  kind: 'image' | 'audio' | 'video';
+  mimeType: string;
+  bytes: Uint8Array;
+}
+
+/**
+ * A presentation's first `maxSlides` slides in the course format, with their
+ * layout. `storeMedia` gets their pictures, sounds and videos, each once and
+ * one after the other, and answers what the slides refer to it by.
+ *
+ * Two things stay in the slides as data URLs: media where a course does not
+ * look for stored media, such as the picture a shape is filled with, and an
+ * SVG file, which the asset routes serve as a download: no browser shows it
+ * without its type.
+ */
+export async function importPptxLocally(
+  pptx: Uint8Array,
+  {
+    maxSlides,
+    storeMedia,
+    ...caller
+  }: { maxSlides: number; storeMedia: (media: SlideMedia) => Promise<string> } & Caller,
+): Promise<{ pageCount: number; slides: Slide[] }> {
+  return runLocalParser({ kind: 'pptx-slides' }, pptx, caller, async (directory) => {
+    const { pageCount, media, texts } = await readReport(directory);
+    const file = await open(outputFile(directory), 'r');
+    try {
+      let at = 0;
+      const files = new Map(
+        media.map(({ ref, mimeType, bytes }) => {
+          const start = at;
+          at += bytes;
+          return [ref, { mimeType, bytes, read: () => readPiece(file, start, bytes) }];
+        }),
+      );
+      const stored = new Map<string, string>();
+      let embedded = 0;
+      /** `value` with the references that are left in it replaced by data URLs. */
+      const embed = async (value: unknown): Promise<unknown> => {
+        if (value && typeof value === 'object') {
+          const parent = value as Record<string, unknown>;
+          for (const key of Object.keys(parent)) parent[key] = await embed(parent[key]);
+        }
+        const found = typeof value === 'string' && files.get(value);
+        if (!found) return value;
+        embedded += found.bytes;
+        if (embedded > MAX_EMBEDDED_MEDIA_BYTES) {
+          throw tooComplex(
+            `The pictures that shapes of this file are filled with take more than ${MAX_EMBEDDED_MEDIA_BYTES / 1024 / 1024} MB; split the file`,
+          );
+        }
+        return `data:${found.mimeType};base64,${(await found.read()).toString('base64')}`;
+      };
+      const slides: Slide[] = [];
+      for (const { bytes } of texts.slice(0, maxSlides)) {
+        const slide = JSON.parse((await readPiece(file, at, bytes)).toString('utf8')) as Slide;
+        at += bytes;
+        for (const slot of slideMediaReferenceSlots(slide)) {
+          const ref = slot.read() ?? '';
+          const found = files.get(ref);
+          if (!found) continue;
+          const kind =
+            slot.kind === 'video-src' ? 'video' : slot.kind === 'audio-src' ? 'audio' : 'image';
+          if (kind === 'image' && found.mimeType === 'image/svg+xml') continue;
+          if (!stored.has(ref)) {
+            caller.signal?.throwIfAborted();
+            const { mimeType } = found;
+            stored.set(ref, await storeMedia({ kind, mimeType, bytes: await found.read() }));
+          }
+          slot.write(stored.get(ref));
+        }
+        slides.push((await embed(slide)) as Slide);
+      }
+      return { pageCount, slides };
+    } finally {
+      await file.close();
+    }
+  });
+}
+
 /** The first `maxPages` pages of a PDF, or null when it has no more than that. */
 export async function cutPdfPages(
   pdf: Buffer,
   maxPages: number,
   signal?: AbortSignal,
 ): Promise<Buffer | null> {
-  const { pdf: cut } = await runLocalParser({ kind: 'pdf-first-pages', maxPages }, pdf, { signal });
+  const { pdf: cut } = await runLocalParser(
+    { kind: 'pdf-first-pages', maxPages },
+    pdf,
+    { signal },
+    readOutput,
+  );
   return cut ?? null;
 }
 

@@ -17,14 +17,8 @@ import {
   runSourceExtraction,
 } from '@/lib/server/material-extraction/extract';
 import { runNextMaterialExtraction } from '@/lib/server/material-extraction/runner';
-import { runClaimedOwnerMaterialExtraction } from '@/lib/server/materials/extraction';
 import { buildFetchUrlTool } from '@/lib/server/agent-runtime/fetch-url';
-import type { OwnerMaterialRecord } from '@/lib/persistence/owner-materials';
 import type { MediaExtractorProvider } from '@/lib/document';
-const mocks = vi.hoisted(() => ({
-  settle: vi.fn(async () => true),
-  host: vi.fn(() => ({ errorCode: 'HOST_FAILURE', retryable: true })),
-}));
 vi.mock('@/lib/persistence/server-provider', () => ({
   getServerPersistenceProvider: async () => ({ pool: {} }),
 }));
@@ -32,20 +26,8 @@ vi.mock('@/lib/persistence/owner-merges', () => ({
   isOwnerRetired: async () => false,
   canonicalizeStoredOwner: async (ownerId: string) => ownerId,
 }));
-vi.mock('@/lib/persistence/owner-materials', async (original) => ({
-  ...(await original<typeof import('@/lib/persistence/owner-materials')>()),
-  findReusableOwnerMaterialExtraction: async () => null,
-  heartbeatOwnerMaterialExtraction: async () => true,
-  settleOwnerMaterialExtraction: mocks.settle,
-}));
-vi.mock('@/lib/server/generation-run-hooks/runtime', async (original) => ({
-  ...(await original<typeof import('@/lib/server/generation-run-hooks/runtime')>()),
-  classifyHostFailure: mocks.host,
-}));
 let db: PGlite | undefined;
 beforeEach(() => {
-  mocks.settle.mockClear();
-  mocks.host.mockClear();
   vi.stubEnv('DATABASE_URL', '');
   setDeploymentConfigForTests({
     layer: {
@@ -170,46 +152,4 @@ it('session worker settles an ASR refusal as non-retryable with the fixed messag
     status: 'pending',
     attempts: 0,
   });
-});
-it('owner worker settles ASR authorization with 403 before host classification', async () => {
-  const material = {
-    id: 'source',
-    ownerId: 'owner',
-    ossKey: 'raw',
-    originalName: 'clip.wav',
-    mime: 'audio/wav',
-    bytes: 5,
-  } as OwnerMaterialRecord;
-  await runClaimedOwnerMaterialExtraction(
-    { material, lease: 'worker', attempt: 'attempt' },
-    {
-      heartbeatIntervalMs: 10000,
-      byteStore: {
-        put: async () => {},
-        get: async () => Buffer.from('audio'),
-        delete: async () => {},
-        deletePrefix: async () => {},
-        list: async () => [],
-      },
-      services: (owner) => resolveExtractionServices(owner, { forward: false }),
-      analyze: async (input) => {
-        await runSourceExtraction(
-          await planSourceExtraction({ bytes: Buffer.from('audio'), mime: 'audio/wav' }, null, {
-            services: input.services,
-            mediaProviders: () => [unavailableMedia],
-          }),
-          null,
-        );
-        throw Error('must fail ASR');
-      },
-    },
-  );
-  expect(mocks.settle).toHaveBeenCalledWith({}, 'source', 'worker', {
-    status: 'failed',
-    error: new ModelAuthorizationError().message,
-    errorCode: 'PROVIDER_DISABLED',
-    httpStatus: 403,
-    retryable: false,
-  });
-  expect(mocks.host).not.toHaveBeenCalled();
 });

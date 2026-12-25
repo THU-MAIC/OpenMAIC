@@ -44,7 +44,7 @@ To avoid duplicate effort, please **comment on an issue** to claim it before you
 
 - [Node.js](https://nodejs.org/) >= 24
 - [pnpm](https://pnpm.io/) (latest)
-- On Windows and Alpine Linux: [Docker](https://docs.docker.com/get-docker/) for a local PostgreSQL database (`pnpm db:up`), or any PostgreSQL 16 you can point `DATABASE_URL` at. On macOS and other Linux systems `pnpm install` brings a database
+- On Alpine Linux and Windows on ARM: [Docker](https://docs.docker.com/get-docker/) for a local PostgreSQL database (`pnpm db:up`), or any PostgreSQL 16 you can point `DATABASE_URL` at. On macOS, other Linux systems and Windows (x64) `pnpm install` brings a database
 - A copy of `.env.local` — see [`.env.example`](.env.example) for reference
 
 ## Getting Started

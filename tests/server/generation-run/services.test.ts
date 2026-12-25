@@ -8,11 +8,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   resolveModel: vi.fn(),
   searchWeb: vi.fn(),
+  generateAgentProfiles: vi.fn(),
   synthesizeNarration: vi.fn(),
   storeGeneratedAsset: vi.fn(),
 }));
 
 vi.mock('@/lib/server/resolve-model', () => ({ resolveModel: mocks.resolveModel }));
+vi.mock('@/lib/server/generation/steps/agent-profiles', () => ({
+  generateAgentProfiles: mocks.generateAgentProfiles,
+}));
 vi.mock('@/lib/server/generation/steps/narration', () => ({
   synthesizeNarration: mocks.synthesizeNarration,
 }));
@@ -40,6 +44,12 @@ describe('run step services', () => {
       model: { id: 'test-model' },
       modelInfo: {},
       modelString: 'test:model',
+      resolution: {
+        registryId: 'openai',
+        apiKey: 'sk-primary',
+        baseUrl: 'https://models.example.test/v1',
+        fallback: { registryId: 'openai', apiKey: 'sk-fallback' },
+      },
       serverManaged: true,
     });
   });
@@ -99,6 +109,17 @@ describe('run step services', () => {
       stage: 'scene-content:slide',
       workspaceId: 'user:a',
     });
+  });
+
+  it('leaves the keys and addresses of the model and its fallback out of a failure', async () => {
+    mocks.generateAgentProfiles.mockRejectedValue(
+      new Error(
+        'POST https://models.example.test/v1/chat with sk-primary, then https://api.openai.com/v1 with sk-fallback',
+      ),
+    );
+    await expect(
+      defaultRunStepServices.agentProfiles('user:a', {} as never, { log }),
+    ).rejects.toThrow('POST [address]/chat with [key], then [address] with [key]');
   });
 
   it('resolves an unknown type through course.content and reaches the content refusal', async () => {

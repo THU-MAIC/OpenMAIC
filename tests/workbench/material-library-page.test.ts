@@ -74,6 +74,7 @@ interface Extra {
   mime?: string;
   bytes?: number;
   folderId?: string | null;
+  textChars?: number;
   extraction?: {
     status: string;
     reasonCode?: string;
@@ -412,6 +413,26 @@ describe('the list', () => {
     expect(page.query('kb-status-done-spinner')).toBeNull();
     // The backend's own text is not shown in the row.
     expect(page.container.textContent).not.toContain('MinerU');
+    await page.dispose();
+  });
+
+  it('says uploaded, not searchable, for a finished image no text was read from', async () => {
+    library = () =>
+      json({
+        materials: [
+          source('photo', { mime: 'image/jpeg', textChars: 0 }),
+          source('scan', { mime: 'image/jpeg', textChars: 12 }),
+          source('unknown', { mime: 'image/jpeg' }),
+          source('empty-pdf', { textChars: 0 }),
+        ],
+        limits: LIMITS,
+      });
+    const page = await openPage();
+    const status = (id: string) => page.query(`kb-status-${id}`);
+    expect(status('photo')?.textContent).toBe('workspace.knowledgeBase.status.uploaded');
+    expect(status('photo')?.getAttribute('data-status')).toBe('done');
+    for (const id of ['scan', 'unknown', 'empty-pdf'])
+      expect(status(id)?.textContent).toBe('workspace.knowledgeBase.status.searchable');
     await page.dispose();
   });
 

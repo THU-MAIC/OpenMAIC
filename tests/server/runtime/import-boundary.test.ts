@@ -16,7 +16,6 @@ const serverExceptions = [
   'folder-name-errors.ts -> next/server',
   'identity/anonymous-cookie.ts -> next/headers',
   'identity/resolve.ts -> next/headers',
-  'materials/library-routes.ts -> next/server',
   'media-origin.ts -> next/server',
   'render-queue/routes.ts -> next/server',
   'resolve-model.ts -> next/server',

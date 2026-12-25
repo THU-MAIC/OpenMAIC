@@ -9,9 +9,12 @@ import { AudioProviderError, TTSVoiceUnavailableError } from '@/lib/audio/provid
 import { QwenVoiceCloneError } from '@/lib/audio/qwen-voice-clone';
 import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
+import { createHash } from 'node:crypto';
+
 import { createOpenAI } from '@ai-sdk/openai';
 import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
+import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** A hook into the run's completion, for a command that lands in its window. */
@@ -75,10 +78,14 @@ import {
   nodePostgresTransaction,
   type ConnectableQueryable,
 } from '@openmaic/storage/server/reference';
+import type { DocumentArtifact } from '@/lib/document/types';
+import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
+import { runNextOwnerExtraction } from '@/lib/server/material-extraction/owner-extraction';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
 
 import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
+import { finalizeOwnerMaterial, registerOwnerMaterial } from '../persistence/_owner-materials';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generation_runs_test';
@@ -812,8 +819,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   });
 
   it('releases the materials uploaded for a run when it completes or ends, not while it waits', async () => {
-    const { ensureOwnerMaterialSchema, registerOwnerMaterial, finalizeOwnerMaterial } =
-      await import('@/lib/persistence/owner-materials');
+    const { ensureOwnerMaterialSchema } = await import('@/lib/persistence/owner-materials');
     await ensureOwnerMaterialSchema(pool);
     const material = async (owner: string) => {
       const id = `mat_${crypto.randomUUID().replace(/-/g, '').slice(0, 26)}`;
@@ -2974,7 +2980,6 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     async function uploadedMaterials() {
       const owner = await import('@/lib/persistence/owner-materials');
       const bytesModule = await import('@/lib/server/materials/bytes');
-      const extraction = await import('@/lib/server/materials/extraction');
       await owner.ensureOwnerMaterialSchema(pool);
       const objects = new Map<string, Buffer>();
       const byteStore = {
@@ -2992,53 +2997,79 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         deletePrefix: async (prefix: string) => {
           for (const key of [...objects.keys()]) if (key.startsWith(prefix)) objects.delete(key);
         },
-        list: async () => [],
       };
       bytesModule.setMaterialByteStoreForTests(byteStore);
       const upload = async (name: string) => {
         const id = `mat_${crypto.randomUUID().replace(/-/g, '').slice(0, 26)}`;
         const ossKey = `materials/test/${id}`;
-        await owner.registerOwnerMaterial(
+        // A content of its own: an owner's earlier result for the same bytes is reused.
+        const bytes = Buffer.from(name);
+        await registerOwnerMaterial(
           pool,
           {
             id,
             ownerId: OWNER,
             kind: 'source',
             mime: 'text/plain',
-            bytes: 4,
+            bytes: bytes.length,
             originalName: name,
             ossKey,
           },
           { maxCount: 100, maxTotalBytes: 1_000_000 },
         );
-        await byteStore.put(ossKey, Buffer.from('text'));
-        await owner.finalizeOwnerMaterial(pool, id, 4, `sha-${id}`, { extract: true });
+        await byteStore.put(ossKey, bytes);
+        await finalizeOwnerMaterial(
+          pool,
+          id,
+          bytes.length,
+          createHash('sha256').update(bytes).digest('hex'),
+        );
+        await owner.startOwnerMaterialExtractions(pool, OWNER, [id], ['idle']);
         return { id, ossKey };
       };
-      const extract = (analyze: () => Promise<unknown>) =>
-        extraction.runNextOwnerMaterialExtraction('extractor', {
-          byteStore,
-          services: async () => ({ document: null, documentStatus: 'unassigned' }),
-          analyze: analyze as never,
-          leaseTtlMs: 60_000,
-          heartbeatIntervalMs: 1_000,
-        });
-      const parsedWithImage = async () => ({
-        text: 'material text [img_1]',
-        images: [],
-        metadata: {
-          pageCount: 1,
-          pdfImages: [
+      const persistence = await getServerPersistenceProvider(process.env.DATABASE_URL!);
+      const extract = (parse: () => Promise<DocumentArtifact>) =>
+        runNextOwnerExtraction({
+          persistence,
+          services: { document: null },
+          mediaProviders: () => [],
+          providers: () => [
             {
-              id: 'img_1',
-              src: `data:image/png;base64,${Buffer.from(IMAGE_BYTES).toString('base64')}`,
-              pageNumber: 2,
-              description: 'A chloroplast',
-              width: 640,
-              height: 480,
+              id: 'test-parser',
+              displayName: 'Test parser',
+              version: '1',
+              supportedMimeTypes: ['text/plain'],
+              capabilities: {
+                text: true,
+                images: true,
+                layout: false,
+                tables: false,
+                ocr: false,
+                formulas: false,
+                async: false,
+              },
+              extract: parse,
             },
           ],
-        },
+        });
+      const picture = await sharp({
+        create: { width: 64, height: 48, channels: 3, background: '#336699' },
+      })
+        .png()
+        .toBuffer();
+      const parsedWithImage = async (): Promise<DocumentArtifact> => ({
+        metadata: { pageCount: 1 },
+        blocks: [{ id: 'b1', type: 'markdown', text: 'material text\n\n![](images/fig-1.png)' }],
+        assets: [
+          {
+            id: 'fig-1',
+            type: 'image',
+            data: `data:image/png;base64,${picture.toString('base64')}`,
+            pageNumber: 2,
+            description: 'A chloroplast',
+            metadata: { path: 'images/fig-1.png' },
+          },
+        ],
       });
       return { owner, bytesModule, objects, byteStore, upload, extract, parsedWithImage };
     }
@@ -3095,7 +3126,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         };
         // The same checkpoint extracting during the run produced.
         const assetId = checkpoint.imageMapping.img_1!;
-        expect(checkpoint.pdfText).toContain('material text [img_1]');
+        expect(checkpoint.pdfText).toContain('material text\n\n![](img_1)');
         expect(checkpoint.pdfImages).toEqual([
           expect.objectContaining({ id: 'img_1', src: '', assetId, description: 'A chloroplast' }),
         ]);
@@ -3133,7 +3164,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         await expect.poll(() => eventTypes(run.id), UNTIL).toContain('material_kinds');
         expect(
           await materials.extract(async () => {
-            throw new Error('document extraction failed (unpdf: no text)');
+            throw new MaterialExtractionError('unpdf: no text', false);
           }),
         ).toBe(true);
         expect(await execution).toBe('paused');
@@ -3148,7 +3179,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
           "SELECT extraction->>'status' AS status FROM owner_material WHERE id = $1",
           [material.id],
         );
-        expect(rows.rows[0]!.status).toBe('extracting');
+        expect(rows.rows[0]!.status).toBe('pending');
         expect(await materials.extract(materials.parsedWithImage)).toBe(true);
         expect(await drive(run.id, materialServices().services)).toBe('completed');
       } finally {

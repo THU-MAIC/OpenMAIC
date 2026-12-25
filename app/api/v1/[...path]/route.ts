@@ -9,7 +9,12 @@
  *
  *     503 `RUNTIME_UNAVAILABLE` while the Runtime cannot be reached.
  */
-import { IDEMPOTENCY_KEY_HEADER, operations, type OperationDefinition } from '@/runtime/contract';
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  operations,
+  type ErrorCode,
+  type OperationDefinition,
+} from '@/runtime/contract';
 import { matchRoute } from '@/runtime/server/router';
 import { resolveSetCookies } from '@/lib/server/identity/set-cookie';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
@@ -24,7 +29,7 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function refuse(status: number, code: string, message: string, headers: Headers) {
+function refuse(status: number, code: ErrorCode, message: string, headers: Headers) {
   headers.set('cache-control', 'no-store');
   return Response.json({ error: { code, message } }, { status, headers });
 }

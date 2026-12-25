@@ -1,10 +1,9 @@
 /** Built like the Runtime, and run by runtime-build.test.ts: what needs a file or a native package. */
 import { readFileSync } from 'node:fs';
 
-import { parsePptxBuffer } from '@/lib/server/agent-runtime/import-pptx';
 import { runDocumentImageWorker } from '@/lib/server/material-extraction/document-image-parser';
 import { parseWithDeepSeekOCR } from '@/lib/pdf/deepseek-ocr';
-import { parsePdfLocally } from '@/lib/document/local-parser/run';
+import { importPptxLocally, parsePdfLocally } from '@/lib/document/local-parser/run';
 import { closeLoopbackServers, startLoopback } from '../../helpers/loopback-servers';
 import { pdfWithImages, textPdf } from '../../helpers/pdf';
 
@@ -12,7 +11,10 @@ async function main() {
   const bytes = readFileSync(
     'packages/@openmaic/importer/test/fixtures/rendering-regression-demo.pptx',
   );
-  const slides = await parsePptxBuffer(new Uint8Array(bytes).buffer);
+  const { slides } = await importPptxLocally(bytes, {
+    maxSlides: 1,
+    storeMedia: async () => 'asset',
+  });
 
   const rewritten = await runDocumentImageWorker({
     kind: 'rewrite',

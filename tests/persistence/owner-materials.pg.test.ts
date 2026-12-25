@@ -7,11 +7,11 @@ import {
   ensureOwnerMaterialSchema,
   MaterialQuotaExceededError,
   ownerMaterialQuotaLockKey,
-  registerOwnerMaterial,
   type RegisterOwnerMaterialInput,
 } from '@/lib/persistence/owner-materials';
 
 import { UPGRADE_SCENARIOS } from './_owner-material-upgrade-scenarios';
+import { registerOwnerMaterial } from './_owner-materials';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 

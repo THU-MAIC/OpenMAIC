@@ -44,7 +44,7 @@ import { resolveModel } from '@/lib/server/resolve-model';
 export const CLASSROOM_JOB_POLL_INTERVAL_MS = 5000;
 
 const PDF_CONTENT_REMOVED_MESSAGE =
-  'pdfContent is no longer accepted: upload the document with POST /api/materials and pass the returned materialId in materialIds';
+  'pdfContent is no longer accepted: upload the document through /api/v1/materials and pass the returned materialId in materialIds';
 
 export type ParsedClassroomJobBody =
   | { ok: true; input: GenerationRunInput }

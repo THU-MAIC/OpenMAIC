@@ -6,6 +6,7 @@
  */
 export * from './schema/common';
 export * from './schema/pbl-studies';
+export * from './schema/error-codes';
 export * from './schema/capabilities';
 export * from './schema/generations';
 export * from './schema/courses';

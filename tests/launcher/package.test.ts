@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { bundledBin } from '@/launcher/postgres/package';
 import packageJson from '@/package.json';
-import { PLATFORMS, VERSION, packageName } from '@/tools/postgres/targets.mjs';
+import { PLATFORMS, packageName } from '@/tools/postgres/targets.mjs';
 import { onWindows } from './system';
 
 let project: string;
@@ -45,9 +45,12 @@ const refusal = (system = here) => {
 };
 
 it('locks one exact version of every published build', () => {
-  expect(packageJson.optionalDependencies).toEqual(
-    Object.fromEntries(PLATFORMS.map((platform) => [packageName(platform), VERSION])),
-  );
+  const { optionalDependencies: locked } = packageJson;
+  expect(Object.keys(locked)).toEqual(PLATFORMS.map(packageName));
+  // Not VERSION: a release raises that before its packages are on npm.
+  const [version, ...others] = new Set(Object.values(locked));
+  expect(version).toMatch(/^16\.\d+\.\d+$/);
+  expect(others).toEqual([]);
 });
 
 it('finds the package of this computer, in a directory with spaces', () => {
@@ -55,7 +58,7 @@ it('finds the package of this computer, in a directory with spaces', () => {
 });
 
 it.each([
-  [{ platform: 'win32', arch: 'x64', musl: false }, 'win32-x64'],
+  [{ platform: 'win32', arch: 'arm64', musl: false }, 'win32-arm64'],
   [{ ...here, musl: true }, 'linux-x64 (musl)'],
 ])('names the alternatives where there is no build (%o)', (system, name) => {
   const message = refusal(system);

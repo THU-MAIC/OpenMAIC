@@ -9,7 +9,7 @@ import {
   listActiveGenerationRuns,
   ownerNotificationsUrl,
   RunApiError,
-  runApiErrorText,
+  runErrorText,
   startGenerationRun,
 } from '@/lib/generation-run-client/api';
 
@@ -62,30 +62,23 @@ describe('the run calls', () => {
     expect(fetchMock.mock.lastCall![0]).toBe(`/api/v1/generations/${RUN}/cancel`);
   });
 
-  it('say what the server refused, or the translated fallback when it explained nothing', async () => {
-    const t = (key: string) => `t:${key}`;
+  it('say a refusal by its code, and keep what the server wrote for technical details', async () => {
+    const t = (key: string) => (key === 'errors.RUN_STATE_CONFLICT' ? '' : `t:${key}`);
     refused(429, 'ACTIVE_RUN_LIMIT');
     const limit = (await failure(startGenerationRun({} as never)))!;
     expect(limit).toBeInstanceOf(RunApiError);
-    expect(runApiErrorText(limit, t)).toBe('t:generation.activeRunLimit');
+    expect(runErrorText(limit, t, 'x')).toBe('t:errors.ACTIVE_RUN_LIMIT');
 
     refused(409, 'RUN_STATE_CONFLICT');
     const conflict = (await failure(holdRunOutline(RUN, { commandId: 'c' })))!;
     expect(conflict.errorCode).toBe('RUN_STATE_CONFLICT');
-    expect(runApiErrorText(conflict, t)).toBe('Said by the server');
+    expect(conflict.serverMessage).toBe('Said by the server');
+    expect(runErrorText(conflict, t, 'x')).toBe('t:generation.outlineGenerateFailed');
 
-    for (const [status, code] of [
-      [404, 'NOT_FOUND'],
-      [500, 'INTERNAL_ERROR'],
-    ] as const) {
-      refused(status, code);
-      const error = (await failure(holdRunOutline(RUN, { commandId: 'c' })))!;
-      expect(runApiErrorText(error, t)).toBe('t:generation.outlineGenerateFailed');
-    }
     fetchMock.mockImplementation(async () => new Response('<html>', { status: 502 }));
     const proxied = (await failure(startGenerationRun({} as never)))!;
     expect(proxied.errorCode).toBeUndefined();
-    expect(runApiErrorText(proxied, t)).toBe('t:upload.generateFailed');
+    expect(runErrorText(proxied, t, 'x')).toBe('t:upload.generateFailed');
   });
 });
 

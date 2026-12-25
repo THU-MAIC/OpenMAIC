@@ -3,9 +3,9 @@ import { extractionFinished } from '@/lib/persistence/material-extraction-format
  * Uploaded materials for a generation run (`POST /api/generation-runs`,
  * `POST /api/generate-classroom`).
  *
- * A caller uploads each file with `POST /api/materials` (the owner-scoped
- * material library) and passes the returned ids as `materialIds`; any source
- * of the library can be used, wherever it was uploaded. The route
+ * A caller uploads each file to the owner's knowledge base and passes the
+ * returned ids as `materialIds`; any source of it can be used, wherever it was
+ * uploaded. The route
  * checks the selection up front ({@link resolveClassroomMaterials}); the run's
  * material-analysis step checks it again, then extracts and bundles the
  * uploads in the order given, as classic browser generation bundles several

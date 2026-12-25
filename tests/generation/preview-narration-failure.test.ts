@@ -106,7 +106,7 @@ describe('the preview when a run pauses at narration', () => {
     [
       'provider quota guidance',
       { errorCode: 'PROVIDER_QUOTA_EXHAUSTED', message: 'insufficient balance', statusCode: 429 },
-      enUS.generation.quotaExhausted,
+      enUS.errors.PROVIDER_QUOTA_EXHAUSTED,
     ],
     [
       'provider action message',
@@ -121,6 +121,16 @@ describe('the preview when a run pauses at narration', () => {
     render({ step: 'scene:0:narration', ...patch });
     expect(host.querySelector('h2')?.textContent).toBe(enUS.generation.speechFailed);
     expect(host.querySelector('p')?.textContent).toBe(description);
+  });
+
+  it('explains a refused key, with the code and original text one click away', () => {
+    render({ step: 'outline', message: 'Incorrect API key', errorCode: 'PROVIDER_AUTH_FAILED' });
+    expect(host.querySelector('p')?.textContent).toBe(enUS.errors.PROVIDER_AUTH_FAILED);
+    expect(host.textContent).not.toContain('Incorrect API key');
+    act(() => host.querySelector<HTMLElement>('[aria-expanded="false"]')!.click());
+    expect(host.querySelector('[data-testid="technical-details"]')?.textContent).toBe(
+      'PROVIDER_AUTH_FAILED\nIncorrect API key',
+    );
   });
 
   it('avoids repeating Speech generation failed for generic narration errors', () => {

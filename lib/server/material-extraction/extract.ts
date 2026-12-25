@@ -65,12 +65,21 @@ export interface MaterialExtractionExecutionDependencies extends ExtractorRegist
   complete?: (input: CompleteMaterialExtractionInput) => Promise<boolean>;
 }
 
+/** Nothing but references to uncaptioned images: a caption is text read from the file. */
+const ONLY_IMAGE_REFERENCES = /^(?:\s|!\[\]\([^()\s]*\))*$/;
+
+/**
+ * What the provider read, as Markdown. For a picture without text some
+ * services answer only a reference to the picture itself: that is no text.
+ */
 function artifactText(artifact: DocumentArtifact): string {
-  return artifact.blocks
+  const text = artifact.blocks
     .filter((block) => block.type === 'text' || block.type === 'markdown')
     .map((block) => block.text?.trim())
     .filter((text): text is string => Boolean(text))
     .join('\n\n');
+  const isImage = artifact.metadata.mimeType?.startsWith('image/');
+  return isImage && ONLY_IMAGE_REFERENCES.test(text) ? '' : text;
 }
 
 function markerTime(timeMs: number): string {

@@ -32,7 +32,7 @@
 `POST {url}/api/generate-classroom` accepts exactly two fields:
 
 - `requirement` (string, required) — what the classroom should teach. The course language follows the requirement (and any uploaded material); there is no `language` field.
-- `materialIds` (string array, optional) — up to 5 ids returned by `POST {url}/api/materials`, used as source documents in the order given.
+- `materialIds` (string array, optional) — up to 5 ids of uploaded files (see [Generation From Local Files](#generation-from-local-files)), used as source documents in the order given.
 
 Nothing else is a request field. Web search, image generation, video generation and TTS narration are attempted automatically whenever their slot (`webSearch`, `image`, `video`, `tts`) resolves to a provider in the server's model configuration for the caller's workspace; they cannot be switched on or off per request, and requests never carry provider choices or API keys. Other fields are ignored, except `pdfContent`, which is rejected with `400 INVALID_REQUEST` (upload the document instead, see below).
 
@@ -82,7 +82,7 @@ GET {url}/api/generate-classroom/capabilities
 
 `capabilities` says which optional features the server has a provider configured for; nothing needs to be sent back. A search that fails continues without its context. An image or video that fails does not fail the job: the classroom completes with a placeholder there, and `result.warning` counts the failures. Narration is part of each scene: a narration provider failure the server's retries cannot overcome fails the job like any other step (see the polling loop for Retry), while a clip the server could not store (the owner's asset storage is full) is left silent and counted in `result.warning`.
 
-`materials.formats` lists the upload types this server can extract with its current configuration (plain text, Markdown and PDF always; Office documents, images, audio and video only when a matching extraction service or local media pipeline is configured). Classroom generation uses the extracted text of each material, and the images the extraction finds in documents are stored with the classroom and can be placed on its slides. With the local media pipeline (ffmpeg) but no server ASR provider, video is listed and audio is not: a video without an audio track extracts, but contributes almost nothing (its text is just "No audio track"), and a video with an audio track fails when the job runs, because its speech cannot be transcribed. `maxCount` and `maxTotalBytes` bound one request's `materialIds`; the byte limits apply per file (`maxMediaBytes` for audio/video, `maxDocumentBytes` for everything else). `POST /api/materials` may accept more types than are listed here, but a submission with a material of an unlisted type is refused.
+`materials.formats` lists the upload types this server can extract with its current configuration (plain text, Markdown and PDF always; Office documents, images, audio and video only when a matching extraction service or local media pipeline is configured). Classroom generation uses the extracted text of each material, and the images the extraction finds in documents are stored with the classroom and can be placed on its slides. With the local media pipeline (ffmpeg) but no server ASR provider, video is listed and audio is not: a video without an audio track extracts, but contributes almost nothing (its text is just "No audio track"), and a video with an audio track fails when the job runs, because its speech cannot be transcribed. `maxCount` and `maxTotalBytes` bound one request's `materialIds`; the byte limits apply per file (`maxMediaBytes` for audio/video, `maxDocumentBytes` for everything else). An upload may accept more types than are listed here, but a submission with a material of an unlisted type is refused.
 
 ## Requirement-Only Generation
 
@@ -125,42 +125,88 @@ Use this when the user wants the classroom built from their own files. Check `ma
 
 1. Resolve the absolute path of each file.
 2. Confirm before reading the files.
-3. Upload each file as the raw request body (not multipart):
+3. Upload each file in three steps. The two commands (register and complete) need `Content-Type: application/json`, even without a body, and an `Idempotency-Key` header: a new value for each action, such as a UUID, and the same value again when you repeat a request whose answer was lost.
 
-```text
-POST {url}/api/materials
-Content-Type: <the file's MIME type, e.g. application/pdf>
-X-Material-Filename: <the file name, percent-encoded if it is not ASCII>
-<raw file bytes>
-```
+   1. Register it. `mimeType` may be left out; the file name decides then.
 
-For example, with curl:
+      ```text
+      POST {url}/api/v1/materials
+      Content-Type: application/json
+      Idempotency-Key: <uuid>
+
+      { "name": "lecture-notes.pdf", "bytes": 1048576, "mimeType": "application/pdf" }
+      ```
+
+      The answer names the new material: `{ "resource": { "type": "material", "id": "mat_01..." }, ... }`.
+
+   2. Send its bytes in parts of 8 MiB (8388608 bytes), numbered from 1. The last part holds the rest, so a smaller file is one part.
+
+      ```text
+      PUT {url}/api/v1/materials/{id}/parts/{number}
+      <raw bytes of the part>
+      ```
+
+   3. Complete it.
+
+      ```text
+      POST {url}/api/v1/materials/{id}/complete
+      Content-Type: application/json
+      Idempotency-Key: <uuid>
+      ```
+
+For example, with curl and jq:
 
 ```bash
-curl -sS -c cookies.txt -b cookies.txt \
-  -H 'Content-Type: application/pdf' \
-  -H 'X-Material-Filename: lecture-notes.pdf' \
-  --data-binary @/path/to/lecture-notes.pdf \
-  {url}/api/materials
+file=/path/to/lecture-notes.pdf
+api={url}/api/v1/materials
+
+id=$(jq -n --arg name "$(basename "$file")" --argjson bytes "$(wc -c < "$file")" \
+    '{name: $name, bytes: $bytes}' |
+  curl -sS --fail-with-body -c cookies.txt -b cookies.txt "$api" \
+    -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+    --data-binary @- | jq -r .resource.id)
+
+parts=$(mktemp -d)
+split -b 8388608 "$file" "$parts/part-"
+number=0
+for part in "$parts"/part-*; do
+  number=$((number + 1))
+  curl -sS --fail-with-body -c cookies.txt -b cookies.txt -X PUT \
+    -H 'Content-Type: application/octet-stream' \
+    --data-binary @"$part" "$api/$id/parts/$number"
+done
+rm -r "$parts"
+
+curl -sS --fail-with-body -c cookies.txt -b cookies.txt -X POST \
+  -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+  "$api/$id/complete"
 ```
 
-A successful upload answers `201` with `{ "materialId": "...", "originalName": "...", "bytes": ..., "mime": "...", "mediaKind": "document", "extraction": { "status": "extracting" } }` (`mediaKind` is `media` for audio and video). Other answers: `413` (the file exceeds the limit; the body's `maxBytes` gives it), `415` (unsupported type), `429` (the owner's material library is full — it holds a bounded number of files and bytes per owner, 100 files and 2 GiB by default; delete materials you no longer need, see below), `507` (the owner's asset storage quota is used up).
+An error answers `{ "error": { "code": "...", "message": "..." } }`:
 
-The server starts extracting the file (parsing a document, transcribing audio or video) right after the upload, in the background. Its state is on the material:
+- `413 INVALID_SIZE` — the file is larger than its type may be; the message gives the limit;
+- `415 UNSUPPORTED_TYPE`;
+- `429 MATERIAL_QUOTA_EXCEEDED` — the owner's material library is full. It holds a bounded number of files and bytes per owner, 100 files and 2 GiB by default; delete materials you no longer need, see below;
+- `507 ASSET_QUOTA_EXCEEDED` — the owner's asset storage quota is used up;
+- `409 UPLOAD_INCOMPLETE` on completing — parts are missing; `upload.parts` of the snapshot below lists the ones received;
+- `409 CONTENT_MISMATCH` on completing — the content does not look like the file's type.
+
+The server starts extracting the file (parsing a document, transcribing audio or video) as soon as the upload is complete, in the background. Its state is on the material:
 
 ```text
-GET {url}/api/materials/{materialId}
+GET {url}/api/v1/materials/{id}/snapshot
 ```
 
-answers `{ "material": { "materialId": "...", ..., "extraction": { "status": "..." } } }`, where `status` is:
+`processing` is one of:
 
-- `extracting` — still running;
-- `ready` — done; `textChars`, `pageCount` and `imageCount` say what it found, and `truncated` (when present) what a classroom leaves out of this file: `textChars` (only that many characters of its text are used) and `images` (`total` found, the first `max` looked at). `extractor` names the parser that read the file; `fallback` (when present) says that the configured parsing service failed and the parser built into the server read the file instead, so scanned pages and formulas may be missing — tell the user;
-- `failed` — `error` says why in a fixed sentence, and `reasonCode` (when the reason is known) names it: `service_unreachable`, `service_credentials` (the service's key or quota: ask the server's administrator), `service_unavailable` (no service is configured for this type), `file_unreadable` (damaged or password-protected), `too_complex`, `too_many_pages`, `pages_failed`, `no_text_extracted`, `pptx_no_text`, `media_too_long`, `storage_full`, `source_unavailable` or `processing_interrupted`. `POST {url}/api/materials/{materialId}/extraction` extracts it again; or delete it and upload a fixed file.
+- `pending` — waiting for its turn; `running` — being extracted;
+- `done` — `textChars`, `pageCount` and `images` say what was found. `parsedLocally: true` says that the configured parsing service failed and the parser built into the server read the file instead, so scanned pages and formulas may be missing: tell the user;
+- `failed` — `failure.message` says why in a fixed sentence, and `failure.reasonCode` (when the reason is known) names it: `service_unreachable`, `service_credentials` (the service's key or quota: ask the server's administrator), `service_unavailable` (no service is configured for this type), `file_unreadable` (damaged or password-protected), `too_complex`, `too_many_pages`, `pages_failed`, `no_text_extracted`, `pptx_no_text`, `media_too_long`, `storage_full`, `source_unavailable` or `processing_interrupted`. `POST {url}/api/v1/materials/{id}/process` (with the headers of a command, as above) extracts it again; or delete it and upload a fixed file;
+- `idle` — its extraction was stopped or never asked for; `process` starts it.
 
-Waiting for `ready` before submitting is optional: a job whose material is still extracting waits for that extraction (it is not extracted twice), and a job whose material failed to extract fails with the same reason. Polling the material every few seconds before submitting lets you report a bad file before a job is created. Uploading the same file again reuses its finished extraction. `GET {url}/api/materials` (with no `sessionId` parameter) lists the owner's uploads with their extraction; with `sessionId` it lists an agent session's materials instead, and an empty `sessionId` answers `400`. The files and their extractions count against the owner's asset storage quota, when the server sets one.
+Waiting for `done` before submitting is optional: a job whose material is still being extracted waits for it (it is not extracted twice), and a job whose material failed to extract fails with the same reason. Polling the snapshot every few seconds before submitting lets you report a bad file before a job is created. Uploading the same file again reuses its finished extraction. The files and their extractions count against the owner's asset storage quota, when the server sets one.
 
-An upload stays in the owner's library, the knowledge base of the web app, until it is deleted. Any file already there can be used too: pass its `materialId`.
+An upload stays in the owner's library, the knowledge base of the web app, until it is deleted. Any file already there can be used too: `GET {url}/api/v1/materials` lists them, newest first, with their `id`; `nextCursor`, when present, is the `cursor` parameter of the next page.
 
 4. Submit the job with the returned ids, in the order the documents should be read:
 
@@ -182,10 +228,12 @@ If a material cannot be extracted (its extraction failed, see above), the job fa
 5. After the job reaches `succeeded`, or `failed` with no Retry planned, delete the uploads you no longer need:
 
 ```text
-DELETE {url}/api/materials/{materialId}
+POST {url}/api/v1/materials/{id}/delete
+Content-Type: application/json
+Idempotency-Key: <uuid>
 ```
 
-It answers `200` with `{ "materialId": "...", "deleted": true }`, or a plain `404` for an id the owner does not have — including one already deleted, so a `404` after an earlier successful delete just means it is gone. Do not delete before the job is finished: the job reads the files when it runs, and a job whose material was deleted fails. Deleting frees the owner's library quota; with a shared team owner every caller shares that one quota, so cleaning up matters.
+A `404` for an id you deleted earlier just means it is gone. Do not delete before the job is finished: the job reads the files when it runs, and a job whose material was deleted fails. Deleting frees the owner's library quota; with a shared team owner every caller shares that one quota, so cleaning up matters.
 
 ### URLs Are Not Accepted
 

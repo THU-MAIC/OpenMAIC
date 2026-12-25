@@ -6,7 +6,7 @@
  *   override) reads a source in the pool and one from before it; the service
  *   is still not started by the app, this pins the reader it will use;
  * - a claim between an upload's allocation and its publication refuses the
- *   publication, and the cleanup follows the reservation to the account;
+ *   publication;
  * - a reader holding an owner from before a claim still reads the source.
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -19,13 +19,7 @@ import { isOwnerRetiredError } from '@/lib/persistence/owner-merges';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { readOwnerMaterialBytes } from '@/lib/server/materials/owner-material-bytes';
-import {
-  abandonOwnerMaterial,
-  allocateOwnerMaterialBytes,
-  finalizeOwnerMaterial,
-  publishOwnerMaterialUpload,
-  registerOwnerMaterial,
-} from '@/lib/persistence/owner-materials';
+import {} from '@/lib/persistence/owner-materials';
 import { setMaterialByteStoreForTests } from '@/lib/server/materials/bytes';
 
 import {
@@ -38,6 +32,12 @@ import {
   type ExtractionHarness,
   type ExtractionScenarioPool,
 } from './_owner-extraction-scenarios';
+import {
+  allocateOwnerMaterialBytes,
+  finalizeOwnerMaterial,
+  publishOwnerMaterialUpload,
+  registerOwnerMaterial,
+} from './_owner-materials';
 
 class PGlitePool implements ExtractionScenarioPool {
   constructor(readonly db: PGlite) {}
@@ -100,9 +100,6 @@ describe('owner material pool uploads with extraction and claims', () => {
       deletePrefix: async () => {
         throw new Error('Unexpected deletePrefix in this byte-store fixture');
       },
-      list: async () => {
-        throw new Error('Unexpected list in this byte-store fixture');
-      },
       put: async () => undefined,
       get: async (key) => {
         throw new Error(`no object ${key}`);
@@ -131,9 +128,6 @@ describe('owner material pool uploads with extraction and claims', () => {
     setMaterialByteStoreForTests({
       deletePrefix: async () => {
         throw new Error('Unexpected deletePrefix in this byte-store fixture');
-      },
-      list: async () => {
-        throw new Error('Unexpected list in this byte-store fixture');
       },
       put: async () => undefined,
       get: async (key) => {
@@ -164,9 +158,6 @@ describe('owner material pool uploads with extraction and claims', () => {
       deletePrefix: async () => {
         throw new Error('Unexpected deletePrefix in this byte-store fixture');
       },
-      list: async () => {
-        throw new Error('Unexpected list in this byte-store fixture');
-      },
       put: async () => undefined,
       get: async (key) => {
         const value = objects.get(key);
@@ -185,7 +176,7 @@ describe('owner material pool uploads with extraction and claims', () => {
     expect(h.documentExtract).not.toHaveBeenCalled();
   }, 20_000);
 
-  it('refuses a publication after a claim moved the reservation, and the cleanup follows it', async () => {
+  it('refuses a publication after a claim moved the reservation', async () => {
     const h = await boot();
     const bytes = Buffer.from('%PDF-claimed-mid-upload');
     await registerOwnerMaterial(
@@ -219,14 +210,6 @@ describe('owner material pool uploads with extraction and claims', () => {
       ['src-mid-claim'],
     );
     expect(roots.rows).toEqual([]);
-
-    // The route's cleanup runs under the request's (retired) owner and
-    // follows the claim to the account, where the reservation now is.
-    await abandonOwnerMaterial(h.provider, ANON, 'src-mid-claim');
-    const left = await h.pool.query('SELECT 1 FROM owner_material WHERE id = $1', [
-      'src-mid-claim',
-    ]);
-    expect(left.rows).toEqual([]);
     // The unpublished entry is the account's now, pending, left to expire.
     const entry = await h.pool.query<{ principal: string; committed_at: unknown }>(
       'SELECT principal, committed_at FROM asset_entries WHERE id = $1',

@@ -12,8 +12,6 @@ const mode = process.argv[2];
 assert(['create', 'reopen'].includes(mode), 'Usage: first-start.mjs create|reopen');
 const name = 'First start';
 const { DATABASE_URL: _url, OPENMAIC_PG_BIN: _bin, ...env } = process.env;
-// A platform without a published package.
-if (env.OPENMAIC_TEST_PG_BIN) env.OPENMAIC_PG_BIN = env.OPENMAIC_TEST_PG_BIN;
 const onWindows = process.platform === 'win32';
 const child = spawn('pnpm dev', {
   env,

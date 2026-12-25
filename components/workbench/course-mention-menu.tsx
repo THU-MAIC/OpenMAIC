@@ -395,7 +395,11 @@ export function CourseMentionMenu({
                 // ready to read look different (RFC #1716 §4).
                 const unavailable = !materialAttachable(candidate.extractionStatus);
                 const status = t(
-                  extractionLabelKey(candidate.extractionStatus, candidate.reasonCode),
+                  extractionLabelKey(
+                    candidate.extractionStatus,
+                    candidate.reasonCode,
+                    candidate.textless,
+                  ),
                 );
                 // The folder only when it is in one; nothing, and no separator, at the top level.
                 const where = [candidate.folderName, status].filter(Boolean).join(' · ');
