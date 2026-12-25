@@ -34,6 +34,15 @@ export function providerFailureText(failure: {
     return { key: 'errors.PROVIDER_QUOTA_EXHAUSTED' };
 }
 
+/**
+ * The owner's asset pool had no room for what the run produced. Checked before
+ * the step, because the sentence is the same wherever the run ran out.
+ */
+export function storageFullText(failure: { errorCode?: string }): FailureText | undefined {
+  if (failure.errorCode === 'ASSET_QUOTA_EXCEEDED') return { key: 'generation.storageFull' };
+  return undefined;
+}
+
 export function isNarrationFailureStep(step: string | null | undefined): boolean {
   return typeof step === 'string' && /^scene:\d+:narration$/.test(step);
 }
@@ -59,6 +68,8 @@ export function pendingSceneFailureText(
   if (failure.errorCode === 'QWEN_VC_RECLONE_REQUIRED') {
     return { key: 'generation.qwenCloneNewGenerationHint' };
   }
+  const storage = storageFullText(failure);
+  if (storage) return storage;
   const provider = providerFailureText(failure);
   if (provider) return provider;
   if (isNarrationFailureStep(failure.step)) return { key: 'generation.speechFailed' };
@@ -71,6 +82,8 @@ export function sceneFailureText(failure: {
   errorCode?: string;
   messageKey?: string;
 }): FailureText {
+  const storage = storageFullText(failure);
+  if (storage) return storage;
   const provider = providerFailureText(failure);
   if (provider) return provider;
   if (failure.errorCode === 'GENERATION_FAILED') {
@@ -84,6 +97,8 @@ export function runFailureText(
 ): FailureText {
   if (failure.errorCode === 'QWEN_VC_RECLONE_REQUIRED')
     return { key: 'generation.qwenCloneNewGenerationHint' };
+  const storage = storageFullText(failure);
+  if (storage) return storage;
   const provider = providerFailureText(failure);
   if (provider) return provider;
   const step = failure.step ?? '';

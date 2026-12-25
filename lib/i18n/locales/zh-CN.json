@@ -1338,7 +1338,8 @@
     "runLoadFailed": "无法加载此次生成",
     "runLoadRetrying": "正在重试…",
     "mediaGenerationFailed": "媒体生成失败",
-    "mediaGenerationDisabled": "生成已禁用"
+    "mediaGenerationDisabled": "生成已禁用",
+    "storageFull": "存储空间已满，课程媒体无法保存。请释放空间后重试。"
   },
   "settings": {
     "title": "设置",

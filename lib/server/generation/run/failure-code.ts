@@ -23,6 +23,9 @@ import {
 import { StepRefusal } from '../steps/context';
 import { StepTimeoutError } from './deadline';
 
+/** The code `AssetStorageFullError` carries (`@/lib/server/store-generated-asset`). */
+const ASSET_STORAGE_FULL_CODE = 'ASSET_STORAGE_FULL';
+
 /** Public codes include adapter-owned actionable failures; never raw provider bodies. */
 export type RunFailureErrorCode = RunFailureCode['errorCode'];
 
@@ -60,6 +63,16 @@ export function runFailureCode(error: unknown): RunFailureCode {
   // A step that refused its own output (no usable content): the content and
   // actions routes answer it as GENERATION_FAILED.
   if (error instanceof StepRefusal) return { errorCode: 'GENERATION_FAILED' };
+  // The owner's asset pool had no room. Matched on the declared code rather
+  // than the class, like the tools that report it: the code is the part that
+  // survives another module realm. It keeps the code the browser's media
+  // failure table already reads, and 507, the status the upload route answers.
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === ASSET_STORAGE_FULL_CODE
+  )
+    return { errorCode: 'ASSET_QUOTA_EXCEEDED', statusCode: 507 };
   const provider = providerActionRequired(error);
   if (provider)
     return {

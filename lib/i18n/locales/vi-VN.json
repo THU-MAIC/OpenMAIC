@@ -1338,7 +1338,8 @@
     "runLoadFailed": "Không thể tải lần tạo này",
     "runLoadRetrying": "Đang thử lại…",
     "mediaGenerationFailed": "Tạo nội dung đa phương tiện thất bại",
-    "mediaGenerationDisabled": "Đã tắt chức năng tạo"
+    "mediaGenerationDisabled": "Đã tắt chức năng tạo",
+    "storageFull": "Bộ nhớ đã đầy nên không thể lưu phương tiện của khóa học. Hãy giải phóng dung lượng rồi thử lại."
   },
   "settings": {
     "title": "Cài đặt",

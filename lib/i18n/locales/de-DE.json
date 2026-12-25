@@ -1338,7 +1338,8 @@
     "runLoadFailed": "Diese Generierung konnte nicht geladen werden",
     "runLoadRetrying": "Neuer Versuch…",
     "mediaGenerationFailed": "Mediengenerierung fehlgeschlagen",
-    "mediaGenerationDisabled": "Generierung deaktiviert"
+    "mediaGenerationDisabled": "Generierung deaktiviert",
+    "storageFull": "Der Speicher ist voll, daher konnten die Medien des Kurses nicht gespeichert werden. Gib Speicherplatz frei und versuche es erneut."
   },
   "settings": {
     "title": "Einstellungen",

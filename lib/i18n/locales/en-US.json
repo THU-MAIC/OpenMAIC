@@ -1338,7 +1338,8 @@
     "runLoadFailed": "Couldn't load this generation",
     "runLoadRetrying": "Trying again…",
     "mediaGenerationFailed": "Media generation failed",
-    "mediaGenerationDisabled": "Generation disabled"
+    "mediaGenerationDisabled": "Generation disabled",
+    "storageFull": "Storage is full, so the course's media could not be saved. Free up space, then try again."
   },
   "settings": {
     "title": "Settings",
