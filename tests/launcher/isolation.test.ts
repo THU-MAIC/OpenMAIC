@@ -22,7 +22,7 @@ vi.mock('@/lib/config/feature-flags', () => ({
   isServerPersistenceConfigured: () => false,
   isAgentRuntimeConfigured: () => false,
 }));
-vi.mock('@/lib/server/render-queue/config', () => ({ isRenderDurableQueueEnabled: () => false }));
+vi.mock('@/lib/server/render-service', () => ({ isRenderServiceConfigured: () => false }));
 
 afterEach(() => {
   vi.unstubAllEnvs();

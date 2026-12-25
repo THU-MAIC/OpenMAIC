@@ -37,6 +37,7 @@ import {
   forwardOwnerWrite,
   isOwnerRetiredError,
 } from '@/lib/persistence/owner-merges';
+import { ensureRenderJobSchema } from '@/lib/persistence/render-jobs';
 import {
   getServerPersistenceProvider,
   type ServerPersistenceProvider,
@@ -260,6 +261,12 @@ export async function seedAnonymousWork(h: ClaimHarness, owner = ANON): Promise<
      VALUES ($1, $1, 'plan', now() + interval '15 minutes')`,
     [owner],
   );
+  await ensureRenderJobSchema(h.pool);
+  await h.pool.query(
+    `INSERT INTO render_jobs (id, owner_id, status, input_content_type)
+     VALUES ($1, $1, 'running', 'multipart/form-data')`,
+    [owner],
+  );
   return { assetId, sessionId: session.id, skillId: skill.id };
 }
 
@@ -270,6 +277,7 @@ export async function rowsUnder(pool: ClaimScenarioPool, owner: string) {
       (await pool.query<{ n: string | number }>(`SELECT COUNT(*)::text AS n FROM ${sql}`, [value]))
         .rows[0]!.n,
     );
+  await ensureRenderJobSchema(pool);
   return {
     courses: await count('stage_meta WHERE owner_id = $1'),
     folders: await count('document_folders WHERE owner_id = $1'),
@@ -283,6 +291,7 @@ export async function rowsUnder(pool: ClaimScenarioPool, owner: string) {
     workspaceModelConfig: await count('workspace_model_config WHERE owner_id = $1'),
     customAgents: await count('owner_agents WHERE owner_id = $1'),
     planAccountSignIns: await count('plan_account_sign_ins WHERE owner_id = $1'),
+    renderJobs: await count('render_jobs WHERE owner_id = $1'),
     // The retired ownership column, where an installation still has it.
     legacyDocumentOwners: (await hasLegacyOwnerColumn(pool))
       ? await count('document_stages WHERE owner_id = $1')
@@ -319,6 +328,7 @@ const NOTHING = {
   workspaceModelConfig: 0,
   customAgents: 0,
   planAccountSignIns: 0,
+  renderJobs: 0,
   legacyDocumentOwners: 0,
 };
 
@@ -391,6 +401,7 @@ export async function fullClaimScenario(h: ClaimHarness): Promise<void> {
       // The account kept its own "study-buddy".
       'custom-agents': 1,
       'plan-account-sign-ins': 1,
+      'render-jobs': 1,
     },
   });
   expect(await rowsUnder(h.pool, ANON)).toEqual(NOTHING);

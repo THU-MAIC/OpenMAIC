@@ -1,6 +1,6 @@
 /**
- * The process-scoped worker of the durable video export queue, started from
- * `instrumentation.ts` when `RENDER_DURABLE_QUEUE=true`.
+ * The process-scoped worker of the durable video export queue, started in the
+ * Runtime when a render service is configured.
  *
  * It follows the generation runner's loop (`lib/server/generation/run/runner.ts`):
  * scan for claimable jobs up to a local concurrency, act on each under a
@@ -14,6 +14,11 @@
  * the job's namespace of the byte store. A job the render service lost (it
  * answers 404, or stays unreachable past `lostAfterMs`) is sent again from the
  * start until `maxAttempts`, then fails with `render_lost`.
+ *
+ * The render service binds each job to the owner it was submitted under. Here
+ * that is the queue's job id, not the account: the account may change while
+ * the job renders (`lib/persistence/owner-claims.ts`), and who may read a job
+ * is decided by its row.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -130,14 +135,14 @@ async function acceptingTarget(): Promise<string | null> {
 async function cancelAtRender(
   target: string,
   renderJobId: string,
-  ownerId: string,
+  jobId: string,
 ): Promise<boolean> {
   try {
     const response = await proxyFetch(
       `${target}/owner-bound/render/${encodeURIComponent(renderJobId)}`,
       {
         method: 'DELETE',
-        headers: renderServiceOwnerHeaders(ownerId),
+        headers: renderServiceOwnerHeaders(jobId),
         signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
       },
     );
@@ -200,7 +205,7 @@ async function dispatch(
         // the job is queued, so the render service's per-identity limit must
         // not hold back jobs of different owners behind one address.
         'x-openmaic-client': `render-queue:${job.id}`,
-        ...renderServiceOwnerHeaders(job.ownerId),
+        ...renderServiceOwnerHeaders(job.id),
       },
       signal: AbortSignal.any([signal, AbortSignal.timeout(DISPATCH_TIMEOUT_MS)]),
     } as RequestInit);
@@ -234,7 +239,7 @@ async function dispatch(
       return { outcome: 'cancelled', renderJobId: data.jobId };
     }
     // Taken over meanwhile: this accepted job duplicates one the new holder sends.
-    await cancelAtRender(target, data.jobId, job.ownerId);
+    await cancelAtRender(target, data.jobId, job.id);
     return { outcome: 'lease_lost' };
   }
   if (response.status === 429 || response.status === 503) {
@@ -293,7 +298,7 @@ async function collect(
       {
         method: 'GET',
         redirect: 'manual',
-        headers: renderServiceOwnerHeaders(job.ownerId),
+        headers: renderServiceOwnerHeaders(job.id),
         signal: controller.signal,
       },
     );
@@ -387,7 +392,7 @@ export async function runClaimedRenderJob(
   heartbeat.unref?.();
 
   const endCancelled = async (target: string | null, renderJobId: string | null) => {
-    if (target && renderJobId && !(await cancelAtRender(target, renderJobId, job.ownerId))) {
+    if (target && renderJobId && !(await cancelAtRender(target, renderJobId, job.id))) {
       // Kept with its render_job_id and this lease: another claim retries
       // the cancel once the lease goes stale.
       return 'cancel_pending' as const;
@@ -439,7 +444,7 @@ export async function runClaimedRenderJob(
           `${target}/owner-bound/render/${encodeURIComponent(renderJobId)}`,
           {
             method: 'GET',
-            headers: renderServiceOwnerHeaders(job.ownerId),
+            headers: renderServiceOwnerHeaders(job.id),
             signal: AbortSignal.any([signal, AbortSignal.timeout(STATUS_TIMEOUT_MS)]),
           },
         );

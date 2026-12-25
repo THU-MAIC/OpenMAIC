@@ -1,7 +1,7 @@
 /**
- * The table behind the durable video export queue (`RENDER_DURABLE_QUEUE`);
- * the queue itself lives in `lib/server/render-queue/`. This module only owns
- * the schema.
+ * The table behind the durable video export queue; the queue itself lives in
+ * `lib/server/render-queue/`. This module only owns the schema and the claim
+ * step.
  *
  * `render_jobs` holds one row per export. `owner_id` decides who may read,
  * download and cancel it. The uploaded archive and the rendered MP4 are kept
@@ -65,4 +65,17 @@ CREATE INDEX IF NOT EXISTS render_jobs_owner_active_idx
 /** Create the table, or bring it up to date. Safe on every start. */
 export async function ensureRenderJobSchema(queryable: Queryable): Promise<void> {
   await applySchemaMigrations(queryable, RENDER_JOB_MIGRATIONS);
+}
+
+/** The claim step (`./owner-claims.ts`): an export under way finishes for the account. */
+export async function rekeyRenderJobs(
+  tx: Queryable,
+  fromOwnerId: string,
+  toOwnerId: string,
+): Promise<number> {
+  const moved = await tx.query(
+    'UPDATE render_jobs SET owner_id = $2 WHERE owner_id = $1 RETURNING id',
+    [fromOwnerId, toOwnerId],
+  );
+  return moved.rows.length;
 }
