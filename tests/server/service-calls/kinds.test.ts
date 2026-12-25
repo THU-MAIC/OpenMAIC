@@ -53,7 +53,7 @@ beforeEach(() => {
   service.answer = (_request, response) => sendJson(response, {});
 });
 afterEach(() => {
-  vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   resetServiceCallsForTests();
 });
@@ -165,7 +165,11 @@ describe('a video', () => {
     );
 
   it('keeps the id of its submission while it is waited for, after a restart too', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true, advanceTimeDelta: 1_000 });
+    // Only the wait between two polls is cut short: the requests go over a real socket.
+    const later = globalThis.setTimeout;
+    vi.stubGlobal('setTimeout', (run: () => void, delay?: number, ...rest: []) =>
+      later(run, delay === 10_000 ? 0 : delay, ...rest),
+    );
     service.answer = answerVideo;
     const calls = registerHost();
     let task: VideoProviderTask | undefined;
