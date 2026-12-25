@@ -520,6 +520,18 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
     },
   );
 
+  it('pauses the sound of a slide when a question is sent before the lecture has started', async () => {
+    mocks.engineMode = 'idle';
+    await renderOwner();
+    const audio = document.createElement('audio');
+    Object.defineProperty(audio, 'paused', { value: false });
+    audio.pause = vi.fn();
+    container.querySelector('[data-playback-stage]')!.append(audio);
+    const send = mocks.roundtableProps!.onMessageSend as (message: string) => void;
+    await act(async () => send('Why?'));
+    expect(audio.pause).toHaveBeenCalledOnce();
+  });
+
   it('notifies only the current frame before speech without awaiting a reply', async () => {
     mocks.sendFrameMessage.mockReturnValue(new Promise(() => {}));
     await renderOwner();

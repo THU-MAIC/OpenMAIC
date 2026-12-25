@@ -2267,6 +2267,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                     setSpeakingAgentId(null);
                   }
                   setChatIsSoftClosing(false);
+                  pauseEmbeddedMedia();
                   // User interrupts during playback — handleUserInterrupt triggers
                   // onUserInterrupt callback which already calls sendMessage, so skip
                   // the direct sendMessage below to avoid sending twice.
@@ -2277,7 +2278,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                     engineRef.current &&
                     (engineMode === 'playing' || engineMode === 'live' || engineMode === 'paused')
                   ) {
-                    pauseEmbeddedMedia();
                     pendingInterruptOptionsRef.current = options;
                     try {
                       engineRef.current.handleUserInterrupt(msg);
