@@ -540,7 +540,13 @@ RENDER_SERVICE_URL=http://render-service:9000
 LOG_LEVEL=info
 LOG_FORMAT=pretty
 LLM_THINKING_DISABLED=false
+
+# 对不在内置目录中的模型停止发送通用 chat_template_kwargs 思考开关；
+# 适用于上游拒绝该参数的网关
+# OPENMAIC_UNCATALOGUED_THINKING_BODY_PARAMS=off
 ```
+
+不在内置目录中的模型，在调用方显式声明思考模式时会收到一个通用的 vLLM 风格 `chat_template_kwargs.enable_thinking` 开关（课堂编排就是这样保持回答流畅的）。部分 OpenAI 兼容网关会把该参数转发给不认识它的上游，导致课堂提问全部报错。设置 `OPENMAIC_UNCATALOGUED_THINKING_BODY_PARAMS=off` 可以对这些后端停止发送该开关。
 
 ## 旧版服务商环境变量
 
