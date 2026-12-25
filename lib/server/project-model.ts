@@ -13,6 +13,7 @@ export interface ProjectModelContext {
 
 export interface ProjectModelProvider {
   baseUrl(): string;
+  /** Return a nonblank OPENAI_API_KEY and any additional sandbox variables. */
   issue(context: ProjectModelContext): Promise<Record<string, string>>;
   verify(context: ProjectModelContext): Promise<void>;
 }
@@ -61,10 +62,11 @@ export function projectModelEndpoint(provider: ProjectModelProvider) {
       url.protocol !== 'https:' ||
       url.username ||
       url.password ||
-      !/^[a-z0-9.-]+$/.test(url.hostname)
+      !/^[a-z0-9.-]+$/.test(url.hostname) ||
+      !/\/v1\/*$/.test(url.pathname)
     )
       throw unavailable();
-    return url;
+    return { baseUrl: raw, hostname: url.hostname };
   } catch {
     throw unavailable();
   }
@@ -90,7 +92,6 @@ export async function issueProjectModel(
     if (!values || typeof values !== 'object' || Array.isArray(values)) throw unavailable();
     const entries = Object.entries(values);
     if (
-      !entries.length ||
       entries.some(
         ([name, value]) =>
           !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
@@ -100,9 +101,16 @@ export async function issueProjectModel(
     )
       throw unavailable();
     const envs = Object.fromEntries(entries);
-    if (envs.OPENAI_BASE_URL !== undefined && new URL(envs.OPENAI_BASE_URL).href !== endpoint.href)
+    if (
+      !envs.OPENAI_API_KEY?.trim() ||
+      (envs.OPENAI_BASE_URL !== undefined && envs.OPENAI_BASE_URL !== endpoint.baseUrl) ||
+      (envs.OPENAI_MODEL !== undefined && envs.OPENAI_MODEL !== 'project')
+    )
       throw unavailable();
-    return { envs, hostname: endpoint.hostname };
+    return {
+      envs: { ...envs, OPENAI_BASE_URL: endpoint.baseUrl, OPENAI_MODEL: 'project' },
+      hostname: endpoint.hostname,
+    };
   } catch {
     throw unavailable();
   }

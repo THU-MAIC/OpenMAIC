@@ -1600,23 +1600,21 @@ regular code image. Register the same provider in both server processes.
 import { configureProjectModelProvider } from '@/lib/server/project-model';
 
 export const registerHost = () => {
-  const baseUrl = 'https://models.example.org/api/v1';
   configureProjectModelProvider({
-    baseUrl: () => baseUrl,
-    issue: async (context) => ({
-      OPENAI_BASE_URL: baseUrl,
-      OPENAI_MODEL: 'project',
-      OPENAI_API_KEY: await issueScopedToken(context),
-    }),
-    verify: async (context) => {
-      await assertTokenValid(context);
-    },
+    baseUrl: () => 'https://models.example.org/api/v1',
+    issue: async (context) => ({ OPENAI_API_KEY: await issueScopedToken(context) }),
+    verify: assertTokenValid,
   });
 };
 ```
 
 Implement both helpers in the host. Each receives `studyId`, `environmentId`,
 `ownerId` and `stageId`. Return the same variables on retries for one environment.
+Only `OPENAI_API_KEY` is required from `issue`. The Runtime sets `OPENAI_BASE_URL`
+from `baseUrl()` (an HTTPS URL ending in `/v1`) and `OPENAI_MODEL` to `project`.
+You can supply additional variables. A missing or blank key or a conflicting
+value for either fixed variable stops preparation before allocation.
+
 Preparing an existing environment only verifies its token. Either hook can throw
 a `SandboxError` with a public refusal. For a custom code, use
 `hostErrorCode('PROJECT_TOKEN_EXPIRED')` from `@/runtime/contract/schema/error-codes`

@@ -49,6 +49,29 @@ it('keeps the template fallback and skips hooks for ordinary projects', async ()
   expect(provider.issue).not.toHaveBeenCalled();
 });
 
+it('fills the project client settings and preserves additional host variables', async () => {
+  const { prepare, service, provider } = fixture();
+  provider.issue
+    .mockResolvedValueOnce({ OPENAI_API_KEY: secret })
+    .mockResolvedValueOnce({ OPENAI_API_KEY: secret, EXTRA: 'value' });
+  await prepare('env');
+  await prepare('new');
+  expect(service.create.mock.calls[0]![3].envs).toEqual(envs);
+  expect(service.create.mock.calls[1]![3].envs).toEqual({ ...envs, EXTRA: 'value' });
+});
+
+it.each([
+  ['missing key', { OPENAI_BASE_URL: endpoint, OPENAI_MODEL: 'project' }],
+  ['blank key', { OPENAI_API_KEY: '  ' }],
+  ['conflicting URL', { ...envs, OPENAI_BASE_URL: 'https://elsewhere.example.org/v1' }],
+  ['conflicting model', { ...envs, OPENAI_MODEL: 'other' }],
+] as const)('rejects a %s before allocation', async (_reason, variables) => {
+  const { prepare, service, provider } = fixture();
+  provider.issue.mockResolvedValue(variables);
+  await expect(prepare('env')).rejects.toThrow('Retry preparation');
+  expect(service.create).not.toHaveBeenCalled();
+});
+
 it('supplies launch variables on each unallocated retry and after replacement', async () => {
   const { prepare, service, provider, env } = fixture();
   service.create.mockRejectedValueOnce(new Error('reservation failed'));
@@ -85,12 +108,13 @@ it('verifies a recovered allocation, preserves public refusals and skips destroy
 });
 
 it.each([
-  'http://models.example.org',
-  'https://user:key@models.example.org',
-  'https://*.example.org',
-  'https://models.example.org/*',
-  'https://models.example.org/%2A',
-  'https://models.example.org/?token=value',
+  'https://models.example.org/api',
+  'http://models.example.org/v1',
+  'https://user:key@models.example.org/v1',
+  'https://*.example.org/v1',
+  'https://models.example.org/*/v1',
+  'https://models.example.org/%2A/v1',
+  'https://models.example.org/v1?token=value',
 ])('rejects %s before allocation', async (url) => {
   const { prepare, provider, service } = fixture();
   provider.baseUrl.mockReturnValue(url);
@@ -105,11 +129,10 @@ it('keeps secrets out of failures and logs, including timeouts and invalid varia
   );
   provider.issue
     .mockRejectedValueOnce(new Error(secret))
-    .mockResolvedValueOnce({ 'invalid-name': secret })
-    .mockResolvedValueOnce({ OPENAI_BASE_URL: 'https://elsewhere.example.org' })
+    .mockResolvedValueOnce({ ...envs, 'invalid-name': secret })
     .mockImplementationOnce(() => new Promise(() => {}));
-  for (let i = 0; i < 4; i++) {
-    if (i === 3) vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+  for (let i = 0; i < 3; i++) {
+    if (i === 2) vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
     await expect(prepare('env')).rejects.toMatchObject({
       status: 503,
       message: 'Project model unavailable. Retry preparation.',
