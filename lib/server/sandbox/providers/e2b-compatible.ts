@@ -878,7 +878,7 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
               error.stderr,
             )?.[1]
           : undefined;
-      const codes: Record<string, string> = {
+      const codes: Record<string, SandboxError['code']> = {
         limit: 'CHECKPOINT_ARCHIVE_LIMIT',
         unsupported: 'CHECKPOINT_UNSUPPORTED_FILES',
         changed: 'CHECKPOINT_CHANGED',

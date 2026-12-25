@@ -445,7 +445,9 @@ it('answers the generated SDK as the Runtime does', async () => {
 it('keeps project reads and commands behind the same-origin browser boundary', async () => {
   const path = '/pbl-studies/' + BROWSER_ID + '/file?path=main.py';
   const headers = { 'x-openmaic-sandbox': '1' };
-  expect((await browser(path)).status).toBe(403);
+  const refused = await browser(path);
+  expect(refused.status).toBe(403);
+  expect(await refused.json()).toMatchObject({ error: { code: 'SANDBOX_CSRF' } });
   expect(
     (await browser(path, { headers: { ...headers, 'sec-fetch-site': 'cross-site' } })).status,
   ).toBe(403);

@@ -1,3 +1,5 @@
+import type { ErrorCode } from '@/runtime/contract/schema/error-codes';
+
 export type SandboxErrorReason =
   | 'ENVIRONMENT_UNAVAILABLE'
   | 'ENVIRONMENT_BUSY'
@@ -26,7 +28,7 @@ export type SandboxErrorReason =
 /** Only these fixed messages cross the HTTP boundary; SDK errors can contain credentials. */
 export class SandboxError extends Error {
   constructor(
-    readonly code: string,
+    readonly code: ErrorCode,
     readonly status: number,
     message: string,
     readonly reason?: SandboxErrorReason,

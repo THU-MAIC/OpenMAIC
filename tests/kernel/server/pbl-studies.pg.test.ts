@@ -306,7 +306,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
     await expect(author.getPblStudy({ id })).rejects.toMatchObject({ status: 404 });
     await expect(author.cancelPblStudy(cancel)).rejects.toMatchObject({ status: 404 });
     listed = false;
-    await expect(learner.getPblStudy({ id })).rejects.toMatchObject({ status: 404 });
+    await expect(learner.getPblStudy({ id })).rejects.toMatchObject({
+      status: 404,
+      code: 'PBL_NOT_FOUND',
+    });
     await expect(learner.streamPblStudyEvents({ id })).rejects.toMatchObject({ status: 404 });
     await expect(learner.cancelPblStudy(cancel)).rejects.toMatchObject({ status: 404 });
     await expect(learner.openPblStudy(input)).rejects.toMatchObject({ status: 404 });
