@@ -26,7 +26,9 @@ const run = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({
+    t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key,
+  }),
 }));
 vi.mock('@/components/stage', () => ({
   Stage: (props: Record<string, unknown>) => {

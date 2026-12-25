@@ -44,6 +44,12 @@ export const MaterialFailure = Type.Object({
       description: 'Counts that explain the reason, such as `pages` and `maxPages`.',
     }),
   ),
+  errorCode: Type.Optional(
+    Type.String({
+      description:
+        'The code this installation gave a failure of its own, such as a refused extraction.',
+    }),
+  ),
   message: Type.String({ description: 'For people; never parse it.' }),
 });
 export type MaterialFailure = Static<typeof MaterialFailure>;

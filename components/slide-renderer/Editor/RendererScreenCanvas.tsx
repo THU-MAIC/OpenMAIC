@@ -13,7 +13,7 @@ import { useResolvedSlideMedia, type ResolvedSlideMediaEntry } from '../use-reso
 import { retryMediaTask } from '@/lib/media/media-orchestrator';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { createLogger } from '@/lib/logger';
-import { mediaFailureNoticeKey } from '@/lib/media/media-failure';
+import { mediaFailureNotice } from '@/lib/media/media-failure';
 import { mediaResolutionCanRetry, type MediaResolution } from '@/lib/media/resolve-media-ref';
 import { SCREEN_ELEMENT_ID_PREFIX } from '../element-dom';
 
@@ -45,7 +45,7 @@ export function PlaybackVideoContent({
   const showError = media?.resolution.kind === 'failed';
   const canRetry = mediaResolutionCanRetry(media?.resolution);
   // A refusal shows why instead of a Retry that would fail the same way.
-  const failureNotice = mediaFailureNoticeKey(task?.errorCode);
+  const failureNotice = mediaFailureNotice(t, task?.errorCode);
 
   const finishVideo = useCallback(() => {
     const canvas = useCanvasStore.getState();
@@ -107,7 +107,7 @@ export function PlaybackVideoContent({
         {failureNotice ? (
           <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
             <ShieldAlert className="h-3 w-3 shrink-0" />
-            <span>{t(failureNotice)}</span>
+            <span>{failureNotice}</span>
           </div>
         ) : null}
         {canRetry ? (
@@ -207,7 +207,7 @@ export function PlaybackImageContent({
   const state = getPlaybackImageState(media?.resolution ?? { kind: 'placeholder' });
   const canRetry = mediaResolutionCanRetry(media?.resolution);
   // A refusal shows why instead of a Retry that would fail the same way.
-  const failureNotice = mediaFailureNoticeKey(task?.errorCode);
+  const failureNotice = mediaFailureNotice(t, task?.errorCode);
 
   if (state === 'pending') {
     return (
@@ -249,7 +249,7 @@ export function PlaybackImageContent({
         {failureNotice ? (
           <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
             <ShieldAlert className="h-3 w-3 shrink-0" />
-            <span>{t(failureNotice)}</span>
+            <span>{failureNotice}</span>
           </div>
         ) : null}
         {canRetry ? (

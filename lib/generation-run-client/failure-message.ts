@@ -3,7 +3,7 @@
  * the failed scene's card: a sentence chosen by the step and the error code
  * the run recorded for it. The run's own message is for technical details.
  */
-import { errorText } from '@/lib/i18n/error-text';
+import { errorText, hostErrorText } from '@/lib/i18n/error-text';
 import type { GenerationRunFailure } from '@/lib/server/generation/run/types';
 
 export type FailureText =
@@ -14,7 +14,10 @@ export type FailureText =
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
-export function translateFailureText(text: FailureText, t: Translate): string {
+/** `code` is the failure's own: a sentence the host has for it comes before any other. */
+export function translateFailureText(text: FailureText, t: Translate, code?: string): string {
+  const host = hostErrorText(t, code);
+  if (host) return host;
   if ('general' in text) return errorText(t, text.code, text.general);
   return 'key' in text ? t(text.key, { defaultValue: text.fallback }) : text.text;
 }

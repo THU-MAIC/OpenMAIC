@@ -40,11 +40,15 @@ import {
 
 export type CourseMaterialStatus = 'uploading' | 'extracting' | 'ready' | 'failed';
 
-/** A translatable message: a key with its values, or the server's own text. */
+/**
+ * A translatable message: a key with its values, or the server's own text. A
+ * sentence the host has for `code` comes before both.
+ */
 export interface CourseMaterialMessage {
   key?: string;
   values?: Record<string, string | number>;
   text?: string;
+  code?: string;
 }
 
 export interface CourseMaterialEntry extends SelectedCourseMaterial {
@@ -96,10 +100,14 @@ function policyFailure(error: unknown): CourseMaterialMessage {
 
 /** Why an extraction failed, in the reader's language. */
 function extractionFailure(material: MaterialSnapshot): CourseMaterialMessage {
-  const { reasonCode, reasonValues } = extractionOf(material);
-  if (!reasonCode) return { key: 'toolbar.materialFailed' };
+  const { reasonCode, reasonValues, errorCode: code } = extractionOf(material);
+  if (!reasonCode) return { key: 'toolbar.materialFailed', ...(code ? { code } : {}) };
   const { key, values } = extractionFailureDescription(reasonCode, reasonValues);
-  return { key: `workspace.knowledgeBase.failure.${reasonCode}.${key}`, values };
+  return {
+    key: `workspace.knowledgeBase.failure.${reasonCode}.${key}`,
+    values,
+    ...(code ? { code } : {}),
+  };
 }
 
 /** The entry as the server knows its material; `null`: it is no longer in the library. */

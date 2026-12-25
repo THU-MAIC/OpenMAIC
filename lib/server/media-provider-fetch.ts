@@ -119,9 +119,9 @@ export function withVideoProviderFetch<T extends object>(
 
 /**
  * Runs a call to an image or video provider over the transport of `config`.
- * What an adapter throws is only a text; here it gets the HTTP status of the
- * answer it gave up on, and a request without an answer fails as the AI SDK's
- * own do, with an `APICallError` that has none, so that a failed image is
+ * What an adapter throws is only a text; here it gets the HTTP status and body
+ * of the answer it gave up on, and a request without an answer fails as the AI
+ * SDK's own do, with an `APICallError` that has none, so that a failed image is
  * told by the same codes as any other model call.
  */
 export async function callMediaProvider<C extends { fetchImpl?: MediaProviderFetch }, T>(
@@ -130,12 +130,12 @@ export async function callMediaProvider<C extends { fetchImpl?: MediaProviderFet
 ): Promise<T> {
   const { fetchImpl } = config;
   if (!fetchImpl) return call(config);
-  let refusedWith: number | undefined;
+  let refusal: Response | undefined;
   const watched: MediaProviderFetch = async (input, init) => {
-    refusedWith = undefined;
+    refusal = undefined;
     try {
       const response = await fetchImpl(input, init);
-      if (!response.ok) refusedWith = response.status;
+      if (!response.ok) refusal = response.clone();
       return response;
     } catch (error) {
       if (init?.signal?.aborted || isAbortError(error)) throw error;
@@ -151,8 +151,9 @@ export async function callMediaProvider<C extends { fetchImpl?: MediaProviderFet
   try {
     return await call({ ...config, fetchImpl: watched });
   } catch (error) {
-    if (refusedWith !== undefined && error instanceof Error) {
-      Object.assign(error, { statusCode: refusedWith });
+    if (refusal && error instanceof Error) {
+      const responseBody = await refusal.text().catch(() => undefined);
+      Object.assign(error, { statusCode: refusal.status, responseBody });
     }
     throw error;
   }

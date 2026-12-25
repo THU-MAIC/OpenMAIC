@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   searchWeb: vi.fn(),
   generateAgentProfiles: vi.fn(),
   synthesizeNarration: vi.fn(),
+  generateImageStep: vi.fn(),
+  generateVideoStep: vi.fn(),
   storeGeneratedAsset: vi.fn(),
 }));
 
@@ -20,6 +22,14 @@ vi.mock('@/lib/server/generation/steps/agent-profiles', () => ({
 vi.mock('@/lib/server/generation/steps/narration', () => ({
   synthesizeNarration: mocks.synthesizeNarration,
 }));
+vi.mock('@/lib/server/generation/steps/image', async (original) => ({
+  ...(await original<typeof import('@/lib/server/generation/steps/image')>()),
+  generateImageStep: mocks.generateImageStep,
+}));
+vi.mock('@/lib/server/generation/steps/video', async (original) => ({
+  ...(await original<typeof import('@/lib/server/generation/steps/video')>()),
+  generateVideoStep: mocks.generateVideoStep,
+}));
 vi.mock('@/lib/server/store-generated-asset', () => ({
   storeGeneratedAsset: mocks.storeGeneratedAsset,
 }));
@@ -29,6 +39,9 @@ vi.mock('@/lib/web-search', async (original) => ({
   searchWeb: mocks.searchWeb,
 }));
 
+import { configureGenerationRunHooks } from '@/lib/server/generation-run-hooks';
+import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
+import { mediaFailure } from '@/lib/server/generation/run/media';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { defaultRunStepServices } from '@/lib/server/generation/run/services';
@@ -56,6 +69,7 @@ describe('run step services', () => {
 
   afterEach(() => {
     setDeploymentConfigForTests();
+    resetGenerationRunHooksForTests();
     vi.unstubAllEnvs();
   });
 
@@ -121,6 +135,43 @@ describe('run step services', () => {
       defaultRunStepServices.agentProfiles('user:a', {} as never, { log }),
     ).rejects.toThrow('POST [address]/chat with [key], then [address] with [key]');
   });
+
+  it.each(['image', 'video'] as const)(
+    'leaves the key and address of the service out of a failed %s a host classifies',
+    async (kind) => {
+      configureGenerationRunHooks({
+        name: 'host',
+        classifyFailure: () => ({ errorCode: 'BALANCE_USED_UP', retryable: false }),
+      });
+      const failure = new Error(
+        'POST https://media.example.test/v1/generate with Bearer sk-media: balance used up',
+      );
+      mocks.generateImageStep.mockRejectedValue(failure);
+      mocks.generateVideoStep.mockRejectedValue(failure);
+      const input = {
+        request: { type: kind, prompt: 'A fox', elementId: 'gen_1' },
+        stageId: 'stage-1',
+        connection: {
+          providerId: kind === 'image' ? 'openai-image' : 'seedance',
+          apiKey: 'sk-media',
+          baseUrl: 'https://media.example.test/v1',
+        } as MediaConnection,
+        onProviderTask: async () => undefined,
+      };
+      const failed =
+        kind === 'image'
+          ? defaultRunStepServices.generateImage('user:a', input, { log })
+          : defaultRunStepServices.generateVideo('user:a', input, { log });
+      const error = await failed.then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      expect(mediaFailure(error, kind)).toEqual({
+        message: 'POST [address]/generate with Bearer [key]: balance used up',
+        errorCode: 'BALANCE_USED_UP',
+      });
+    },
+  );
 
   it('resolves an unknown type through course.content and reaches the content refusal', async () => {
     const result = defaultRunStepServices.sceneContent(

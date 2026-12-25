@@ -616,71 +616,77 @@ export const defaultRunStepServices: RunStepServices = {
   },
 
   async generateImage(_ownerId, input, ctx) {
-    // What a media Retry sends POST /api/generate/image.
-    const result = await generateImageStep(
-      {
-        options: {
-          prompt: input.request.prompt,
-          ...(input.request.aspectRatio ? { aspectRatio: input.request.aspectRatio } : {}),
-          ...(input.request.style ? { style: input.request.style } : {}),
-          stageId: input.stageId,
-          ...(ctx.signal ? { signal: ctx.signal } : {}),
+    const connections = [addressed('image', input.connection.providerId, input.connection)];
+    return hidingConnections(connections, async () => {
+      // What a media Retry sends POST /api/generate/image.
+      const result = await generateImageStep(
+        {
+          options: {
+            prompt: input.request.prompt,
+            ...(input.request.aspectRatio ? { aspectRatio: input.request.aspectRatio } : {}),
+            ...(input.request.style ? { style: input.request.style } : {}),
+            stageId: input.stageId,
+            ...(ctx.signal ? { signal: ctx.signal } : {}),
+          },
+          connection: input.connection,
         },
-        connection: input.connection,
-      },
-      ctx,
-    );
-    if (result.base64) {
-      const bytes = Buffer.from(result.base64, 'base64');
-      if (bytes.byteLength === 0) throw new Error('The image provider returned empty image data');
-      if (bytes.byteLength > MAX_REMOTE_IMAGE_BYTES) {
-        throw new Error(`The generated image exceeds the ${MAX_REMOTE_IMAGE_BYTES}-byte limit`);
+        ctx,
+      );
+      if (result.base64) {
+        const bytes = Buffer.from(result.base64, 'base64');
+        if (bytes.byteLength === 0) throw new Error('The image provider returned empty image data');
+        if (bytes.byteLength > MAX_REMOTE_IMAGE_BYTES) {
+          throw new Error(`The generated image exceeds the ${MAX_REMOTE_IMAGE_BYTES}-byte limit`);
+        }
+        return { bytes, mimeType: result.mimeType || 'image/png' };
       }
-      return { bytes, mimeType: result.mimeType || 'image/png' };
-    }
-    if (!result.url) throw new Error('No image URL in response');
-    return downloadResult(result.url, {
-      maxBytes: MAX_REMOTE_IMAGE_BYTES,
-      fallbackType: 'image/png',
-      ...(ctx.signal ? { signal: ctx.signal } : {}),
+      if (!result.url) throw new Error('No image URL in response');
+      return downloadResult(result.url, {
+        maxBytes: MAX_REMOTE_IMAGE_BYTES,
+        fallbackType: 'image/png',
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      });
     });
   },
 
   async generateVideo(_ownerId, input, ctx) {
-    // What a media Retry sends POST /api/generate/video.
-    const result = await generateVideoStep(
-      {
-        fromOutline: true,
-        options: {
-          prompt: input.request.prompt,
-          aspectRatio: input.request.aspectRatio,
-          ...(ctx.signal ? { signal: ctx.signal } : {}),
+    const connections = [addressed('video', input.connection.providerId, input.connection)];
+    return hidingConnections(connections, async () => {
+      // What a media Retry sends POST /api/generate/video.
+      const result = await generateVideoStep(
+        {
+          fromOutline: true,
+          options: {
+            prompt: input.request.prompt,
+            aspectRatio: input.request.aspectRatio,
+            ...(ctx.signal ? { signal: ctx.signal } : {}),
+          },
+          connection: input.connection,
+          onProviderTask: input.onProviderTask,
+          ...(input.resume ? { resume: input.resume } : {}),
         },
-        connection: input.connection,
-        onProviderTask: input.onProviderTask,
-        ...(input.resume ? { resume: input.resume } : {}),
-      },
-      ctx,
-    );
-    if (!result.url) throw new Error('No video URL in response');
-    const video = await downloadResult(result.url, {
-      maxBytes: MAX_GENERATED_VIDEO_BYTES,
-      fallbackType: 'video/mp4',
-      ...(ctx.signal ? { signal: ctx.signal } : {}),
+        ctx,
+      );
+      if (!result.url) throw new Error('No video URL in response');
+      const video = await downloadResult(result.url, {
+        maxBytes: MAX_GENERATED_VIDEO_BYTES,
+        fallbackType: 'video/mp4',
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      });
+      // A poster that cannot be fetched costs the poster only.
+      const poster = result.poster
+        ? await downloadResult(result.poster, {
+            maxBytes: MAX_REMOTE_IMAGE_BYTES,
+            fallbackType: 'image/jpeg',
+            budget: new DownloadByteBudget(MAX_REMOTE_IMAGE_BATCH_BYTES),
+            ...(ctx.signal ? { signal: ctx.signal } : {}),
+          }).catch((error) => {
+            ctx.log.warn('The video poster could not be downloaded:', error);
+            return undefined;
+          })
+        : undefined;
+      return { video, ...(poster ? { poster } : {}) };
     });
-    // A poster that cannot be fetched costs the poster only.
-    const poster = result.poster
-      ? await downloadResult(result.poster, {
-          maxBytes: MAX_REMOTE_IMAGE_BYTES,
-          fallbackType: 'image/jpeg',
-          budget: new DownloadByteBudget(MAX_REMOTE_IMAGE_BATCH_BYTES),
-          ...(ctx.signal ? { signal: ctx.signal } : {}),
-        }).catch((error) => {
-          ctx.log.warn('The video poster could not be downloaded:', error);
-          return undefined;
-        })
-      : undefined;
-    return { video, ...(poster ? { poster } : {}) };
   },
 
   parallelSceneConcurrency: getParallelSceneConcurrency,

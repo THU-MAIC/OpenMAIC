@@ -82,6 +82,7 @@ export interface LibraryMaterial {
     readonly status: MaterialExtractionStatus;
     readonly reasonCode?: MaterialExtractionReasonCode;
     readonly reasonValues?: MaterialExtractionReasonValues;
+    readonly errorCode?: string;
     /** Read by the server's own parser because the configured service failed. */
     readonly parsedLocally?: true;
     /** An image no text was read from: there is nothing in it to search for. */
@@ -160,6 +161,8 @@ export interface MaterialExtractionState {
   readonly status: MaterialExtractionStatus;
   readonly reasonCode?: MaterialExtractionReasonCode;
   readonly reasonValues?: MaterialExtractionReasonValues;
+  /** The code a host gave its own failure. */
+  readonly errorCode?: string;
 }
 
 export function extractionOf({ processing, failure }: MaterialListItem): MaterialExtractionState {
@@ -169,6 +172,7 @@ export function extractionOf({ processing, failure }: MaterialListItem): Materia
     status: processing,
     ...(reasonCode ? { reasonCode } : {}),
     ...(reasonValues ? { reasonValues } : {}),
+    ...(failure?.errorCode ? { errorCode: failure.errorCode } : {}),
   };
 }
 
