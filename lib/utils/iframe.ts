@@ -398,12 +398,7 @@ export function patchHtmlForIframe(
   observation?: ObservationIdentity,
   options?: { processed?: boolean; mediaId?: string },
 ): string {
-  if (!options?.processed) {
-    html = postProcessInteractiveHtml(html);
-    // The papercraft player was once served as immutable. The query gives
-    // browsers that kept that copy a new address, for existing books too.
-    html = html.replaceAll('/popbook@1.0.0/popbook.js"', '/popbook@1.0.0/popbook.js?revalidate"');
-  }
+  if (!options?.processed) html = postProcessInteractiveHtml(html);
   const iframeCss = `<style data-iframe-patch>
   html, body {
     width: 100%;

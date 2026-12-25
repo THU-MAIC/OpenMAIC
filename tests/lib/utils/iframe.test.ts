@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { patchHtmlForIframe } from '@/lib/utils/iframe';
 
@@ -9,18 +8,6 @@ describe('patchHtmlForIframe', () => {
     );
     expect(out).toContain('data-iframe-storage-shim');
     expect(out).toContain('data-iframe-patch');
-  });
-
-  it('gives the papercraft player a new address, so no browser plays a book with an old copy', () => {
-    const page = readFileSync(
-      'skills/agent-runtime/papercraft-genui/references/page-template.html',
-      'utf8',
-    );
-    const player = '/vendor/interactive/popbook@1.0.0/popbook.js';
-    expect(page).toContain(`"${player}"`);
-    expect(patchHtmlForIframe(page)).toContain(`"${player}?revalidate"`);
-    // Exported and rendered pages read the file by its plain address.
-    expect(patchHtmlForIframe(page, undefined, { processed: true })).toContain(`"${player}"`);
   });
 
   it('runs the storage shim before the page scripts', () => {
