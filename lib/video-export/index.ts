@@ -8,9 +8,10 @@
  * is a downstream consumer of the IR, added in a later phase.
  *
  * Purity is machine-enforced by an eslint boundary on `lib/video-export/**`
- * (allows only `@openmaic/dsl`, `zod`, in-folder relatives, and the sibling
- * `lib/choreography` spec — no `@/` host paths, no React/DOM/render backend), so
- * the compiler stays interpretable in pure Node.
+ * (allows only `@openmaic/dsl`, `typebox`, in-folder relatives, the sibling
+ * `lib/choreography` spec, and the schema helpers of `lib/utils/typebox` — no `@/`
+ * host paths, no React/DOM/render backend), so the compiler stays interpretable in
+ * pure Node.
  *
  * @example
  *   const ir = compileVideoTimeline(

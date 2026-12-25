@@ -1,4 +1,6 @@
-import { z } from 'zod';
+import { Type, type Static } from 'typebox';
+
+import { text } from '../utils/typebox';
 
 export const RUNTIME_DIAGNOSTIC_CODES = [
   'interactive-load-failure',
@@ -8,12 +10,12 @@ export const RUNTIME_DIAGNOSTIC_CODES = [
   'interactive-runtime-failure',
 ] as const;
 
-export const RuntimeDiagnosticCodeSchema = z.enum(RUNTIME_DIAGNOSTIC_CODES);
-export type RuntimeDiagnosticCode = z.infer<typeof RuntimeDiagnosticCodeSchema>;
+export const RuntimeDiagnosticCodeSchema = Type.Enum(RUNTIME_DIAGNOSTIC_CODES);
+export type RuntimeDiagnosticCode = Static<typeof RuntimeDiagnosticCodeSchema>;
 
-export const RuntimeDiagnosticSchema = z.object({
-  sceneId: z.string().min(1),
+export const RuntimeDiagnosticSchema = Type.Object({
+  sceneId: text({ min: 1 }),
   code: RuntimeDiagnosticCodeSchema,
-  message: z.string().max(1200),
+  message: text({ max: 1200 }),
 });
-export type RuntimeDiagnostic = z.infer<typeof RuntimeDiagnosticSchema>;
+export type RuntimeDiagnostic = Static<typeof RuntimeDiagnosticSchema>;

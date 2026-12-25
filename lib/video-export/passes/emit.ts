@@ -12,24 +12,25 @@
  *
  * Pure: validation only, no IO.
  */
+import { Type, type Static } from 'typebox';
+
+import { parseSchemaOrThrow } from '../../utils/typebox';
 import { type VideoTimeline, VideoTimelineSchema } from '../ir';
 import { RuntimeDiagnosticSchema } from '../runtime-diagnostics';
 
-export const VideoExportManifestSchema = VideoTimelineSchema.extend({
-  runtimeDiagnostics: RuntimeDiagnosticSchema.array(),
+export const VideoExportManifestSchema = Type.Object({
+  ...VideoTimelineSchema.properties,
+  runtimeDiagnostics: Type.Array(RuntimeDiagnosticSchema),
 });
-export type VideoExportManifest = ReturnType<typeof VideoExportManifestSchema.parse>;
+export type VideoExportManifest = Static<typeof VideoExportManifestSchema>;
 
 /**
- * Validate and return the IR as a manifest object. Throws (via zod) if the IR
+ * Validate and return the IR as a manifest object. Throws if the IR
  * does not satisfy {@link VideoTimelineSchema} — a compiler bug, since the IR is
  * assembled internally, so failing loud is correct.
  */
 export function emitManifest(ir: VideoTimeline): VideoExportManifest {
-  return VideoExportManifestSchema.parse({
-    ...VideoTimelineSchema.parse(ir),
-    runtimeDiagnostics: [],
-  });
+  return { ...parseSchemaOrThrow(VideoTimelineSchema, ir), runtimeDiagnostics: [] };
 }
 
 /** Serialize the manifest to a JSON string (pretty-printed by default). */

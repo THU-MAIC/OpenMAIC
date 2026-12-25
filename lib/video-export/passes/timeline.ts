@@ -32,6 +32,7 @@ import {
 } from '../../choreography';
 import type { CompilerScene } from '../deps';
 import { splitCues } from '../split-cue';
+import { parseSchema } from '../../utils/typebox';
 import { WidgetMessageSchema } from '../ir';
 import type {
   Diagnostic,
@@ -268,7 +269,7 @@ function dispatchSegment(
     default: {
       // Keep the existing marker timing and carry replayable widget messages.
       const type = WIDGET_MESSAGE_TYPES[action.type];
-      const message = type && WidgetMessageSchema.safeParse({ ...action, type });
+      const message = type && parseSchema(WidgetMessageSchema, { ...action, type });
       if (message && !message.success) {
         diagnostics.push({
           severity: 'warn',

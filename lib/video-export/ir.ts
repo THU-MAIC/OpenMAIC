@@ -18,15 +18,17 @@
  *   unresolved elements and unsupported scenes are all recorded, so the manifest
  *   doubles as an export report and nothing is ever silently dropped.
  *
- * The schema is authored with zod and the TS types are inferred from it (single
+ * The schema is authored with TypeBox and the TS types are inferred from it (single
  * source), mirroring the descriptor model in `lib/choreography/descriptors`. A
  * consumer (or the `emit` pass' own self-check) can validate any emitted JSON
  * against {@link VideoTimelineSchema}.
  *
- * Pure: depends only on `@openmaic/dsl` (the `SceneType` set) and `zod`.
+ * Pure: depends only on `@openmaic/dsl` (the `SceneType` set) and TypeBox.
  */
-import { z } from 'zod';
+import { Type, type Static } from 'typebox';
 import { SCENE_TYPES } from '@openmaic/dsl';
+
+import { integer, record } from '../utils/typebox';
 
 /** Manifest `schema` tag — stable across versions; the shape is versioned by {@link VIDEO_TIMELINE_VERSION}. */
 export const VIDEO_TIMELINE_SCHEMA = 'openmaic.videoTimeline';
@@ -46,17 +48,17 @@ export const VIDEO_TIMELINE_COMPILER = 'openmaic-video-timeline';
  * descriptors and the runtime spotlight/laser overlays use. Mirrors the
  * `PercentageGeometry` shape produced by the pure geometry helper.
  */
-export const PercentageGeometrySchema = z.object({
-  x: z.number(),
-  y: z.number(),
-  w: z.number(),
-  h: z.number(),
-  centerX: z.number(),
-  centerY: z.number(),
+export const PercentageGeometrySchema = Type.Object({
+  x: Type.Number(),
+  y: Type.Number(),
+  w: Type.Number(),
+  h: Type.Number(),
+  centerX: Type.Number(),
+  centerY: Type.Number(),
 });
 
 /** Severity of a compile {@link Diagnostic}. */
-export const DiagnosticSeveritySchema = z.enum(['info', 'warn', 'error']);
+export const DiagnosticSeveritySchema = Type.Enum(['info', 'warn', 'error']);
 
 /**
  * Stable diagnostic codes. Every non-fatal degradation the compiler makes gets
@@ -77,7 +79,7 @@ export const DiagnosticSeveritySchema = z.enum(['info', 'warn', 'error']);
  * - `interactive-html-packaging` — HTML preparation failed or exceeded its bound.
  * - `unresolved-interactive-resource` — an external/relative resource remained.
  */
-export const DiagnosticCodeSchema = z.enum([
+export const DiagnosticCodeSchema = Type.Enum([
   'estimated-duration',
   'missing-audio',
   'unresolved-element',
@@ -94,12 +96,12 @@ export const DiagnosticCodeSchema = z.enum([
 ]);
 
 /** A recorded compile-time degradation or note. Never thrown away — first-class in the IR. */
-export const DiagnosticSchema = z.object({
+export const DiagnosticSchema = Type.Object({
   severity: DiagnosticSeveritySchema,
   code: DiagnosticCodeSchema,
-  sceneId: z.string().optional(),
-  actionId: z.string().optional(),
-  message: z.string(),
+  sceneId: Type.Optional(Type.String()),
+  actionId: Type.Optional(Type.String()),
+  message: Type.String(),
 });
 
 // ---------------------------------------------------------------------------
@@ -107,118 +109,121 @@ export const DiagnosticSchema = z.object({
 // ---------------------------------------------------------------------------
 
 /** Where a segment's audio duration came from. */
-export const DurationSourceSchema = z.enum(['stored', 'estimated']);
+export const DurationSourceSchema = Type.Enum(['stored', 'estimated']);
 
 /** The scene's visual base layer. */
-export const BaseSegmentSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('slide-snapshot'),
+export const BaseSegmentSchema = Type.Union([
+  Type.Object({
+    kind: Type.Literal('slide-snapshot'),
     /** Asset-plan path for the base frame image, when one is planned. */
-    assetRef: z.string().optional(),
+    assetRef: Type.Optional(Type.String()),
   }),
-  z.object({ kind: z.literal('visual-segments') }),
-  z.object({
-    kind: z.literal('placeholder'),
+  Type.Object({ kind: Type.Literal('visual-segments') }),
+  Type.Object({
+    kind: Type.Literal('placeholder'),
     /** Why a placeholder was used (unsupported scene family or failed HTML capture). */
-    reason: z.string().optional(),
+    reason: Type.Optional(Type.String()),
   }),
-  z.object({
-    kind: z.literal('interactive-html'),
+  Type.Object({
+    kind: Type.Literal('interactive-html'),
     /** Stable prepared-content identity; the asset pass maps it to assetRef. */
-    assetId: z.string(),
+    assetId: Type.String(),
     /** Asset-plan path for the packaged HTML page. */
-    assetRef: z.string().optional(),
+    assetRef: Type.Optional(Type.String()),
     /** SHA-256 of the exact packaged HTML bytes. */
-    contentHash: z.string(),
+    contentHash: Type.String(),
     /** Bounded load/readiness deadline used by the emitted parent bridge. */
-    readyTimeoutMs: z.number().int().positive(),
+    readyTimeoutMs: integer({ min: 1 }),
     /** Quiet period before the child page is frozen. */
-    settleMs: z.number().int().nonnegative(),
+    settleMs: integer({ min: 0 }),
   }),
 ]);
 
-const TimedVisualSegmentSchema = z.object({
-  startMs: z.number(),
-  durationMs: z.number(),
+const TimedVisualSegmentSchema = Type.Object({
+  startMs: Type.Number(),
+  durationMs: Type.Number(),
 });
 
 /** Static Quiz title card. Questions/answers stay out of the cover IR by design. */
-export const QuizCoverVisualSchema = TimedVisualSegmentSchema.extend({
-  kind: z.literal('quiz-cover'),
-  title: z.string(),
-  questionCount: z.number(),
-  totalPoints: z.number(),
+export const QuizCoverVisualSchema = Type.Object({
+  ...TimedVisualSegmentSchema.properties,
+  kind: Type.Literal('quiz-cover'),
+  title: Type.String(),
+  questionCount: Type.Number(),
+  totalPoints: Type.Number(),
 });
 
 /** One learner-visible option on the exported static Quiz question list. */
-export const QuizQuestionListOptionSchema = z.object({
-  value: z.string(),
-  label: z.string(),
+export const QuizQuestionListOptionSchema = Type.Object({
+  value: Type.String(),
+  label: Type.String(),
 });
 
 /**
  * Safe, display-only Quiz projection. Correct answers, analysis, grading
  * prompts, points and learner runtime state are deliberately not representable.
  */
-export const QuizQuestionListQuestionSchema = z.object({
-  id: z.string(),
-  type: z.enum(['single', 'multiple', 'short_answer']),
-  question: z.string(),
-  options: z.array(QuizQuestionListOptionSchema).optional(),
+export const QuizQuestionListQuestionSchema = Type.Object({
+  id: Type.String(),
+  type: Type.Enum(['single', 'multiple', 'short_answer']),
+  question: Type.String(),
+  options: Type.Optional(Type.Array(QuizQuestionListOptionSchema)),
 });
 
 /** Measured and fully timed static Quiz question-list visual. */
-export const QuizQuestionListVisualSchema = TimedVisualSegmentSchema.extend({
-  kind: z.literal('quiz-question-list'),
-  title: z.string(),
-  questions: z.array(QuizQuestionListQuestionSchema),
-  contentHeightPx: z.number(),
-  viewportHeightPx: z.number(),
-  scrollDistancePx: z.number(),
-  pixelsPerSecond: z.number(),
-  transitionDurationMs: z.number(),
-  topHoldDurationMs: z.number(),
-  scrollDurationMs: z.number(),
-  bottomHoldDurationMs: z.number(),
+export const QuizQuestionListVisualSchema = Type.Object({
+  ...TimedVisualSegmentSchema.properties,
+  kind: Type.Literal('quiz-question-list'),
+  title: Type.String(),
+  questions: Type.Array(QuizQuestionListQuestionSchema),
+  contentHeightPx: Type.Number(),
+  viewportHeightPx: Type.Number(),
+  scrollDistancePx: Type.Number(),
+  pixelsPerSecond: Type.Number(),
+  transitionDurationMs: Type.Number(),
+  topHoldDurationMs: Type.Number(),
+  scrollDurationMs: Type.Number(),
+  bottomHoldDurationMs: Type.Number(),
 });
 
 /** Static PBL Hero-style card built only from authored, learner-visible design fields. */
-export const PblCoverVisualSchema = TimedVisualSegmentSchema.extend({
-  kind: z.literal('pbl-cover'),
-  title: z.string(),
-  description: z.string(),
-  gains: z.array(z.string()),
-  stageCount: z.number(),
-  taskCount: z.number(),
-  instructorName: z.string().optional(),
-  instructorDescription: z.string().optional(),
-  scenarioCharacterName: z.string().optional(),
+export const PblCoverVisualSchema = Type.Object({
+  ...TimedVisualSegmentSchema.properties,
+  kind: Type.Literal('pbl-cover'),
+  title: Type.String(),
+  description: Type.String(),
+  gains: Type.Array(Type.String()),
+  stageCount: Type.Number(),
+  taskCount: Type.Number(),
+  instructorName: Type.Optional(Type.String()),
+  instructorDescription: Type.Optional(Type.String()),
+  scenarioCharacterName: Type.Optional(Type.String()),
 });
 
 /**
- * Timed visual layers are a discriminated union so later slices can add visual
+ * Timed visual layers are a union told apart by `kind`, so later slices can add visual
  * states (for example #986's Quiz question list) without changing scene timing.
  */
-export const VisualSegmentSchema = z.discriminatedUnion('kind', [
+export const VisualSegmentSchema = Type.Union([
   QuizCoverVisualSchema,
   QuizQuestionListVisualSchema,
   PblCoverVisualSchema,
 ]);
 
 /** Narration (speech) segment — one authored `speech` action laid on the wall-clock. */
-export const NarrationSegmentSchema = z.object({
-  actionId: z.string().optional(),
-  actionIndex: z.number(),
-  startMs: z.number(),
-  durationMs: z.number(),
-  text: z.string(),
-  audio: z.object({
-    assetId: z.string().optional(),
+export const NarrationSegmentSchema = Type.Object({
+  actionId: Type.Optional(Type.String()),
+  actionIndex: Type.Number(),
+  startMs: Type.Number(),
+  durationMs: Type.Number(),
+  text: Type.String(),
+  audio: Type.Object({
+    assetId: Type.Optional(Type.String()),
     /** Asset-plan path, present only when the clip is bundled. */
-    assetRef: z.string().optional(),
-    durationMs: z.number(),
+    assetRef: Type.Optional(Type.String()),
+    durationMs: Type.Number(),
     source: DurationSourceSchema,
-    present: z.boolean(),
+    present: Type.Boolean(),
   }),
 });
 
@@ -234,19 +239,19 @@ export const NarrationSegmentSchema = z.object({
  * laser `color`). An IR-only emitter reads these directly — descriptor defaults
  * alone cannot recover an authored override.
  */
-export const EffectSegmentSchema = z.object({
-  actionId: z.string().optional(),
-  actionIndex: z.number(),
-  type: z.enum(['spotlight', 'laser']),
+export const EffectSegmentSchema = Type.Object({
+  actionId: Type.Optional(Type.String()),
+  actionIndex: Type.Number(),
+  type: Type.Enum(['spotlight', 'laser']),
   /** Versioned descriptor id, e.g. `spotlight.v1`, resolved against `DESCRIPTORS`. */
-  descriptorId: z.string(),
-  startMs: z.number(),
-  durationMs: z.number(),
-  elementId: z.string(),
-  geometry: PercentageGeometrySchema.nullable(),
+  descriptorId: Type.String(),
+  startMs: Type.Number(),
+  durationMs: Type.Number(),
+  elementId: Type.String(),
+  geometry: Type.Union([PercentageGeometrySchema, Type.Null()]),
   /** Effective params: descriptor defaults merged with authored overrides. */
-  params: z.record(z.string(), z.union([z.number(), z.string()])),
-  degraded: z.boolean(),
+  params: record(Type.Union([Type.Number(), Type.String()])),
+  degraded: Type.Boolean(),
 });
 
 /**
@@ -265,81 +270,96 @@ export const EffectSegmentSchema = z.object({
  *   segment occupies **0ms** so later actions are not shifted (skip + diagnostic),
  *   or a short beat when nothing else on the page would keep it on screen.
  */
-export const VideoSegmentSchema = z.object({
-  actionId: z.string().optional(),
-  actionIndex: z.number(),
-  startMs: z.number(),
-  durationMs: z.number(),
-  elementId: z.string(),
-  geometry: PercentageGeometrySchema.nullable(),
+export const VideoSegmentSchema = Type.Object({
+  actionId: Type.Optional(Type.String()),
+  actionIndex: Type.Number(),
+  startMs: Type.Number(),
+  durationMs: Type.Number(),
+  elementId: Type.String(),
+  geometry: Type.Union([PercentageGeometrySchema, Type.Null()]),
   /** Element rotation in degrees; 0 when unresolved. */
-  rotate: z.number(),
-  assetId: z.string().optional(),
-  assetRef: z.string().optional(),
-  present: z.boolean(),
+  rotate: Type.Number(),
+  assetId: Type.Optional(Type.String()),
+  assetRef: Type.Optional(Type.String()),
+  present: Type.Boolean(),
   /** True when the target element's geometry could not be resolved. */
-  degraded: z.boolean(),
-  durationSource: z.enum(['stored', 'capped', 'zero', 'skipped']),
+  degraded: Type.Boolean(),
+  durationSource: Type.Enum(['stored', 'capped', 'zero', 'skipped']),
 });
 
-const widgetContent = { content: z.string().nullish() };
-const widgetTarget = { ...widgetContent, target: z.string() };
-export const WidgetMessageSchema = z.discriminatedUnion('type', [
-  z.object({
-    type: z.literal('SET_WIDGET_STATE'),
-    state: z.record(z.string(), z.json()),
+/** Any JSON value. */
+const JsonSchema = Type.Cyclic(
+  {
+    Json: Type.Union([
+      Type.String(),
+      Type.Number(),
+      Type.Boolean(),
+      Type.Null(),
+      Type.Array(Type.Ref('Json')),
+      record(Type.Ref('Json')),
+    ]),
+  },
+  'Json',
+);
+
+const widgetContent = { content: Type.Optional(Type.Union([Type.String(), Type.Null()])) };
+const widgetTarget = { ...widgetContent, target: Type.String() };
+export const WidgetMessageSchema = Type.Union([
+  Type.Object({
+    type: Type.Literal('SET_WIDGET_STATE'),
+    state: record(JsonSchema),
     ...widgetContent,
   }),
-  z.object({ type: z.literal('REVEAL_ELEMENT'), ...widgetTarget }),
-  z.object({ type: z.literal('HIGHLIGHT_ELEMENT'), ...widgetTarget }),
-  z.object({ type: z.literal('ANNOTATE_ELEMENT'), ...widgetTarget }),
+  Type.Object({ type: Type.Literal('REVEAL_ELEMENT'), ...widgetTarget }),
+  Type.Object({ type: Type.Literal('HIGHLIGHT_ELEMENT'), ...widgetTarget }),
+  Type.Object({ type: Type.Literal('ANNOTATE_ELEMENT'), ...widgetTarget }),
 ]);
 
 /** Other timed beats, including widget messages that can be replayed in the iframe. */
-export const MarkerSchema = z.object({
-  actionId: z.string().optional(),
-  actionIndex: z.number(),
+export const MarkerSchema = Type.Object({
+  actionId: Type.Optional(Type.String()),
+  actionIndex: Type.Number(),
   /** The action `type`, or a synthetic kind (`unsupported-scene` / `implicit-wb-open` / `empty-scene`). */
-  kind: z.string(),
-  startMs: z.number(),
-  durationMs: z.number(),
-  note: z.string().optional(),
-  widgetMessage: WidgetMessageSchema.optional(),
+  kind: Type.String(),
+  startMs: Type.Number(),
+  durationMs: Type.Number(),
+  note: Type.Optional(Type.String()),
+  widgetMessage: Type.Optional(WidgetMessageSchema),
 });
 
 // ---------------------------------------------------------------------------
 // Scene + top-level schemas
 // ---------------------------------------------------------------------------
 
-export const VideoTimelineSceneSchema = z.object({
-  id: z.string(),
-  index: z.number(),
-  title: z.string(),
-  type: z.enum(SCENE_TYPES),
-  startMs: z.number(),
-  durationMs: z.number(),
+export const VideoTimelineSceneSchema = Type.Object({
+  id: Type.String(),
+  index: Type.Number(),
+  title: Type.String(),
+  type: Type.Enum(SCENE_TYPES),
+  startMs: Type.Number(),
+  durationMs: Type.Number(),
   /** False for scene families the compiler cannot render or that failed preparation. */
-  supported: z.boolean(),
+  supported: Type.Boolean(),
   base: BaseSegmentSchema,
-  visuals: z.array(VisualSegmentSchema),
-  narration: z.array(NarrationSegmentSchema),
-  effects: z.array(EffectSegmentSchema),
-  videos: z.array(VideoSegmentSchema),
-  markers: z.array(MarkerSchema),
+  visuals: Type.Array(VisualSegmentSchema),
+  narration: Type.Array(NarrationSegmentSchema),
+  effects: Type.Array(EffectSegmentSchema),
+  videos: Type.Array(VideoSegmentSchema),
+  markers: Type.Array(MarkerSchema),
 });
 
 /** One subtitle cue — one per non-empty `speech` action. */
-export const SubtitleCueSchema = z.object({
-  index: z.number(),
-  sceneId: z.string(),
-  actionId: z.string().optional(),
-  startMs: z.number(),
-  endMs: z.number(),
-  text: z.string(),
+export const SubtitleCueSchema = Type.Object({
+  index: Type.Number(),
+  sceneId: Type.String(),
+  actionId: Type.Optional(Type.String()),
+  startMs: Type.Number(),
+  endMs: Type.Number(),
+  text: Type.String(),
 });
 
 /** The kind of asset a plan entry bundles. */
-export const AssetKindSchema = z.enum(['audio', 'image', 'video', 'poster', 'frame', 'html']);
+export const AssetKindSchema = Type.Enum(['audio', 'image', 'video', 'poster', 'frame', 'html']);
 
 /**
  * A single planned asset in the export zip. The plan is layout + naming only —
@@ -347,80 +367,80 @@ export const AssetKindSchema = z.enum(['audio', 'image', 'video', 'poster', 'fra
  * phase (P1d). `dedupOf` points a later reference at the first entry that owns
  * the shared asset id.
  */
-export const AssetPlanEntrySchema = z.object({
-  assetId: z.string(),
+export const AssetPlanEntrySchema = Type.Object({
+  assetId: Type.String(),
   kind: AssetKindSchema,
   /** Path within the export zip, e.g. `audio/001-intro/speech-001.mp3`. */
-  path: z.string(),
+  path: Type.String(),
   /** Whether the source has the bytes; false → `skipped-media` diagnostic. */
-  present: z.boolean(),
+  present: Type.Boolean(),
   /** Set on a duplicate reference: the `assetId` of the first entry that owns it. */
-  dedupOf: z.string().optional(),
+  dedupOf: Type.Optional(Type.String()),
 });
 
-export const AssetPlanSchema = z.object({
-  entries: z.array(AssetPlanEntrySchema),
+export const AssetPlanSchema = Type.Object({
+  entries: Type.Array(AssetPlanEntrySchema),
 });
 
-export const CanvasSchema = z.object({
+export const CanvasSchema = Type.Object({
   /** 0–100 percentage space (matches descriptors + geometry). */
-  viewBox: z.object({ width: z.number(), height: z.number() }),
+  viewBox: Type.Object({ width: Type.Number(), height: Type.Number() }),
   /** Pixel base the runtime uses to compute percentages (1000 × 562.5, 16:9). */
-  pixelBase: z.object({ width: z.number(), height: z.number() }),
-  aspectRatio: z.string(),
+  pixelBase: Type.Object({ width: Type.Number(), height: Type.Number() }),
+  aspectRatio: Type.String(),
 });
 
 /** The determinism inputs the timeline was resolved under. */
-export const TimelineConfigSchema = z.object({
-  playbackSpeed: z.number(),
+export const TimelineConfigSchema = Type.Object({
+  playbackSpeed: Type.Number(),
   /** Whether any narration had stored TTS audio (vs. all durations estimated). */
-  ttsEnabled: z.boolean(),
-  whiteboardInitiallyOpen: z.boolean(),
+  ttsEnabled: Type.Boolean(),
+  whiteboardInitiallyOpen: Type.Boolean(),
 });
 
 /** The full IR / manifest. */
-export const VideoTimelineSchema = z.object({
-  schema: z.literal(VIDEO_TIMELINE_SCHEMA),
-  version: z.literal(VIDEO_TIMELINE_VERSION),
-  compiler: z.string(),
-  stage: z.object({ id: z.string(), name: z.string() }),
+export const VideoTimelineSchema = Type.Object({
+  schema: Type.Literal(VIDEO_TIMELINE_SCHEMA),
+  version: Type.Literal(VIDEO_TIMELINE_VERSION),
+  compiler: Type.String(),
+  stage: Type.Object({ id: Type.String(), name: Type.String() }),
   canvas: CanvasSchema,
   config: TimelineConfigSchema,
-  totalDurationMs: z.number(),
-  scenes: z.array(VideoTimelineSceneSchema),
-  subtitles: z.array(SubtitleCueSchema),
+  totalDurationMs: Type.Number(),
+  scenes: Type.Array(VideoTimelineSceneSchema),
+  subtitles: Type.Array(SubtitleCueSchema),
   assets: AssetPlanSchema,
-  diagnostics: z.array(DiagnosticSchema),
+  diagnostics: Type.Array(DiagnosticSchema),
 });
 
 // ---------------------------------------------------------------------------
 // Inferred types (schema is the single source)
 // ---------------------------------------------------------------------------
 
-export type PercentageGeometry = z.infer<typeof PercentageGeometrySchema>;
-export type DiagnosticSeverity = z.infer<typeof DiagnosticSeveritySchema>;
-export type DiagnosticCode = z.infer<typeof DiagnosticCodeSchema>;
-export type Diagnostic = z.infer<typeof DiagnosticSchema>;
-export type DurationSource = z.infer<typeof DurationSourceSchema>;
-export type BaseSegment = z.infer<typeof BaseSegmentSchema>;
-export type QuizCoverVisual = z.infer<typeof QuizCoverVisualSchema>;
-export type QuizQuestionListOption = z.infer<typeof QuizQuestionListOptionSchema>;
-export type QuizQuestionListQuestion = z.infer<typeof QuizQuestionListQuestionSchema>;
-export type QuizQuestionListVisual = z.infer<typeof QuizQuestionListVisualSchema>;
-export type PblCoverVisual = z.infer<typeof PblCoverVisualSchema>;
-export type VisualSegment = z.infer<typeof VisualSegmentSchema>;
-export type NarrationSegment = z.infer<typeof NarrationSegmentSchema>;
-export type EffectSegment = z.infer<typeof EffectSegmentSchema>;
-export type VideoSegment = z.infer<typeof VideoSegmentSchema>;
-export type Marker = z.infer<typeof MarkerSchema>;
-export type VideoTimelineScene = z.infer<typeof VideoTimelineSceneSchema>;
-export type SubtitleCue = z.infer<typeof SubtitleCueSchema>;
-export type AssetKind = z.infer<typeof AssetKindSchema>;
-export type AssetPlanEntry = z.infer<typeof AssetPlanEntrySchema>;
-export type AssetPlan = z.infer<typeof AssetPlanSchema>;
-export type Canvas = z.infer<typeof CanvasSchema>;
-export type TimelineConfig = z.infer<typeof TimelineConfigSchema>;
-export type VideoTimeline = z.infer<typeof VideoTimelineSchema>;
+export type PercentageGeometry = Static<typeof PercentageGeometrySchema>;
+export type DiagnosticSeverity = Static<typeof DiagnosticSeveritySchema>;
+export type DiagnosticCode = Static<typeof DiagnosticCodeSchema>;
+export type Diagnostic = Static<typeof DiagnosticSchema>;
+export type DurationSource = Static<typeof DurationSourceSchema>;
+export type BaseSegment = Static<typeof BaseSegmentSchema>;
+export type QuizCoverVisual = Static<typeof QuizCoverVisualSchema>;
+export type QuizQuestionListOption = Static<typeof QuizQuestionListOptionSchema>;
+export type QuizQuestionListQuestion = Static<typeof QuizQuestionListQuestionSchema>;
+export type QuizQuestionListVisual = Static<typeof QuizQuestionListVisualSchema>;
+export type PblCoverVisual = Static<typeof PblCoverVisualSchema>;
+export type VisualSegment = Static<typeof VisualSegmentSchema>;
+export type NarrationSegment = Static<typeof NarrationSegmentSchema>;
+export type EffectSegment = Static<typeof EffectSegmentSchema>;
+export type VideoSegment = Static<typeof VideoSegmentSchema>;
+export type Marker = Static<typeof MarkerSchema>;
+export type VideoTimelineScene = Static<typeof VideoTimelineSceneSchema>;
+export type SubtitleCue = Static<typeof SubtitleCueSchema>;
+export type AssetKind = Static<typeof AssetKindSchema>;
+export type AssetPlanEntry = Static<typeof AssetPlanEntrySchema>;
+export type AssetPlan = Static<typeof AssetPlanSchema>;
+export type Canvas = Static<typeof CanvasSchema>;
+export type TimelineConfig = Static<typeof TimelineConfigSchema>;
+export type VideoTimeline = Static<typeof VideoTimelineSchema>;
 
 /** The canvas constants the runtime renders at (16:9, 1000px base). */
 export const CANVAS: Canvas = {

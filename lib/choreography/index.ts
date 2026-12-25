@@ -10,11 +10,11 @@
  * - **Cursor** — {@link resolvePlaybackCursor}, the scene/action walk.
  * - **Timeline** — {@link resolveActionTimeline}, the index→time expansion.
  * - **Descriptors** — versioned, declarative animation descriptors
- *   ({@link DESCRIPTORS}, e.g. `spotlight.v1`) + their zod schema.
+ *   ({@link DESCRIPTORS}, e.g. `spotlight.v1`) + their TypeBox schema.
  *
  * Kept in `lib/` (not a package) because these semantics co-evolve with the
  * playback engine. Purity is machine-enforced: these modules import only
- * `@openmaic/dsl` (types + the fire-and-forget partition), `zod` (descriptor
+ * `@openmaic/dsl` (types + the fire-and-forget partition), `typebox` (descriptor
  * schema), and pure helpers — no React / DOM / GSAP / framer-motion / render
  * backend, so the exporter can interpret them in a pure Node environment. The
  * eslint `@/`-boundary block on `lib/choreography/**` keeps host-app paths out.

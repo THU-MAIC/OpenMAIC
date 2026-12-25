@@ -1,3 +1,4 @@
+import { Check } from 'typebox/value';
 import { describe, expect, it } from 'vitest';
 import { compileVideoTimeline, VideoTimelineSchema } from '@/lib/video-export';
 import { NO_ASSETS, NO_PROBE, interactive, speech, stubInteractiveHtml } from './helpers';
@@ -23,7 +24,7 @@ describe('compileVideoTimeline — static interactive HTML', () => {
       },
     );
 
-    expect(() => VideoTimelineSchema.parse(ir)).not.toThrow();
+    expect(Check(VideoTimelineSchema, ir)).toBe(true);
     expect(ir.scenes[0]).toMatchObject({
       supported: true,
       base: {
@@ -134,7 +135,7 @@ describe('compileVideoTimeline — static interactive HTML', () => {
     if (!list || list.kind !== 'quiz-question-list') throw new Error('Quiz list not planned');
 
     expect(ir.version).toBe(4);
-    expect(() => VideoTimelineSchema.parse(ir)).not.toThrow();
+    expect(Check(VideoTimelineSchema, ir)).toBe(true);
     expect(ir.scenes[1]).toMatchObject({
       startMs: baseline.scenes[1].startMs + list.durationMs,
       supported: true,

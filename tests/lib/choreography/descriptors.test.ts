@@ -1,3 +1,4 @@
+import { Check } from 'typebox/value';
 import { describe, expect, it } from 'vitest';
 import {
   DESCRIPTORS,
@@ -24,15 +25,15 @@ describe('animation descriptor registry', () => {
   });
 });
 
-describe('every shipped descriptor conforms to the zod schema', () => {
+describe('every shipped descriptor conforms to the schema', () => {
   for (const [key, d] of Object.entries(DESCRIPTORS)) {
     it(`${key} validates`, () => {
-      expect(() => AnimationDescriptorSchema.parse(d)).not.toThrow();
+      expect(Check(AnimationDescriptorSchema, d)).toBe(true);
     });
   }
 
   it('rejects a descriptor missing required fields', () => {
-    expect(AnimationDescriptorSchema.safeParse({ id: 'x.v1', version: 1 }).success).toBe(false);
+    expect(Check(AnimationDescriptorSchema, { id: 'x.v1', version: 1 })).toBe(false);
   });
 
   it('rejects an unknown easing type', () => {
@@ -53,7 +54,7 @@ describe('every shipped descriptor conforms to the zod schema', () => {
         },
       ],
     };
-    expect(AnimationDescriptorSchema.safeParse(bad).success).toBe(false);
+    expect(Check(AnimationDescriptorSchema, bad)).toBe(false);
   });
 });
 

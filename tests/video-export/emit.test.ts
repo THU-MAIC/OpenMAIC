@@ -1,4 +1,6 @@
+import { Check } from 'typebox/value';
 import { describe, expect, it } from 'vitest';
+import { parseSchemaOrThrow } from '@/lib/utils/typebox';
 import {
   compileVideoTimeline,
   emitManifest,
@@ -22,7 +24,7 @@ describe('emitManifest', () => {
     const manifest = emitManifest(sampleIr());
     expect(manifest.schema).toBe(VIDEO_TIMELINE_SCHEMA);
     expect(manifest.version).toBe(VIDEO_TIMELINE_VERSION);
-    expect(() => VideoTimelineSchema.parse(manifest)).not.toThrow();
+    expect(Check(VideoTimelineSchema, manifest)).toBe(true);
   });
 
   it('produces JSON-serializable output', () => {
@@ -35,7 +37,7 @@ describe('emitManifest', () => {
 
   it('models runtime diagnostic codes instead of accepting arbitrary strings', () => {
     expect(
-      RuntimeDiagnosticSchema.parse({
+      parseSchemaOrThrow(RuntimeDiagnosticSchema, {
         sceneId: 'widget',
         code: 'interactive-runtime-failure',
         message: 'fixture boom',
@@ -46,7 +48,7 @@ describe('emitManifest', () => {
       message: 'fixture boom',
     });
     expect(() =>
-      RuntimeDiagnosticSchema.parse({
+      parseSchemaOrThrow(RuntimeDiagnosticSchema, {
         sceneId: 'widget',
         code: 'arbitrary-string',
         message: 'fixture boom',

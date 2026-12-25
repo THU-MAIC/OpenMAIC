@@ -273,35 +273,35 @@ const eslintConfig = defineConfig([
             'lib/choreography must not reference a host-app path (@/…) in a template literal. Depend only on @openmaic/dsl and relative siblings.',
         },
         // Import allowlist (static imports/re-exports): the ONLY permitted
-        // sources are `@openmaic/dsl`(/subpaths), `zod`, and in-folder relatives
+        // sources are `@openmaic/dsl`(/subpaths), `typebox`, and in-folder relatives
         // (`./…`). Anything else — a parent-escape `../…` reaching back into the
         // app, or any other bare package — fails. Enforced on Import/Export
         // source string nodes via a negative-lookahead so the guard is a true
         // allowlist, not a blocklist of known-bad names.
         {
           selector:
-            'ImportDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|zod(\\/|$)|\\.\\/).+/]',
+            'ImportDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|typebox(\\/|$)|\\.\\/).+/]',
           message:
-            'lib/choreography may import only from @openmaic/dsl, zod, or in-folder relatives (./…). No parent-escape (../…) into the app and no other packages — keep it pure so the exporter runs in plain Node.',
+            'lib/choreography may import only from @openmaic/dsl, typebox, or in-folder relatives (./…). No parent-escape (../…) into the app and no other packages — keep it pure so the exporter runs in plain Node.',
         },
         {
           selector:
-            'ExportNamedDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|zod(\\/|$)|\\.\\/).+/]',
+            'ExportNamedDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|typebox(\\/|$)|\\.\\/).+/]',
           message:
-            'lib/choreography may re-export only from @openmaic/dsl, zod, or in-folder relatives (./…).',
+            'lib/choreography may re-export only from @openmaic/dsl, typebox, or in-folder relatives (./…).',
         },
         {
           selector:
-            'ExportAllDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|zod(\\/|$)|\\.\\/).+/]',
+            'ExportAllDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|typebox(\\/|$)|\\.\\/).+/]',
           message:
-            'lib/choreography may re-export only from @openmaic/dsl, zod, or in-folder relatives (./…).',
+            'lib/choreography may re-export only from @openmaic/dsl, typebox, or in-folder relatives (./…).',
         },
         // No dynamic import() or require() — they bypass the static allowlist and
         // can pull in a render backend at runtime.
         {
           selector: 'ImportExpression',
           message:
-            'lib/choreography must not use dynamic import() — it bypasses the static import allowlist. Use a top-level import from @openmaic/dsl, zod, or a relative sibling.',
+            'lib/choreography must not use dynamic import() — it bypasses the static import allowlist. Use a top-level import from @openmaic/dsl, typebox, or a relative sibling.',
         },
         {
           selector: "CallExpression[callee.name='require']",
@@ -349,8 +349,9 @@ const eslintConfig = defineConfig([
   // duplicated verbatim.
   //
   // Root files — lib/video-export/*.ts: relative imports may only be `./…`
-  // (children) or the declared cross-module dep `../choreography`. Any other
-  // `../…` (e.g. `../action/engine`) escapes the module and is rejected.
+  // (children) or the declared cross-module deps `../choreography` and
+  // `../utils/typebox`. Any other `../…` (e.g. `../action/engine`) escapes the
+  // module and is rejected.
   {
     files: ['lib/video-export/*.{ts,tsx,js,jsx,mjs,cjs}'],
     rules: {
@@ -359,35 +360,35 @@ const eslintConfig = defineConfig([
         {
           selector: 'Literal[value=/^@\\//]',
           message:
-            'lib/video-export must not reference a host-app path (@/…). Live app state enters only through the injected TimingProbe / AssetSource — depend only on @openmaic/dsl, zod, ../choreography, and relative siblings, so the compiler runs in pure Node.',
+            'lib/video-export must not reference a host-app path (@/…). Live app state enters only through the injected TimingProbe / AssetSource — depend only on @openmaic/dsl, typebox, ../choreography, ../utils/typebox, and relative siblings, so the compiler runs in pure Node.',
         },
         {
           selector: 'TemplateElement[value.cooked=/^@\\//]',
           message:
-            'lib/video-export must not reference a host-app path (@/…) in a template literal. Depend only on @openmaic/dsl, zod, ../choreography, and relative siblings.',
+            'lib/video-export must not reference a host-app path (@/…) in a template literal. Depend only on @openmaic/dsl, typebox, ../choreography, ../utils/typebox, and relative siblings.',
         },
         {
           selector:
-            'ImportDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|zod(\\/|$)|\\.\\/|\\.\\.\\/choreography(\\/|$)).+/]',
+            'ImportDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|typebox(\\/|$)|\\.\\/|\\.\\.\\/choreography(\\/|$)|\\.\\.\\/utils\\/typebox$).+/]',
           message:
-            'lib/video-export root files may import only from @openmaic/dsl, zod, ../choreography, or in-module children (./…). A ../… into anything but ../choreography escapes the module and is rejected.',
+            'lib/video-export root files may import only from @openmaic/dsl, typebox, ../choreography, ../utils/typebox, or in-module children (./…). A ../… into anything else escapes the module and is rejected.',
         },
         {
           selector:
-            'ExportNamedDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|zod(\\/|$)|\\.\\/|\\.\\.\\/choreography(\\/|$)).+/]',
+            'ExportNamedDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|typebox(\\/|$)|\\.\\/|\\.\\.\\/choreography(\\/|$)|\\.\\.\\/utils\\/typebox$).+/]',
           message:
-            'lib/video-export root files may re-export only from @openmaic/dsl, zod, ../choreography, or in-module children (./…).',
+            'lib/video-export root files may re-export only from @openmaic/dsl, typebox, ../choreography, ../utils/typebox, or in-module children (./…).',
         },
         {
           selector:
-            'ExportAllDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|zod(\\/|$)|\\.\\/|\\.\\.\\/choreography(\\/|$)).+/]',
+            'ExportAllDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|typebox(\\/|$)|\\.\\/|\\.\\.\\/choreography(\\/|$)|\\.\\.\\/utils\\/typebox$).+/]',
           message:
-            'lib/video-export root files may re-export only from @openmaic/dsl, zod, ../choreography, or in-module children (./…).',
+            'lib/video-export root files may re-export only from @openmaic/dsl, typebox, ../choreography, ../utils/typebox, or in-module children (./…).',
         },
         {
           selector: 'ImportExpression',
           message:
-            'lib/video-export must not use dynamic import() — it bypasses the static import allowlist. Use a top-level import from @openmaic/dsl, zod, ../choreography, or a relative sibling.',
+            'lib/video-export must not use dynamic import() — it bypasses the static import allowlist. Use a top-level import from @openmaic/dsl, typebox, ../choreography, ../utils/typebox, or a relative sibling.',
         },
         {
           selector: "CallExpression[callee.name='require']",
@@ -421,7 +422,8 @@ const eslintConfig = defineConfig([
   },
   // Nested files — lib/video-export/{passes,legacy}/**: one level deeper, so a single `../…`
   // reaches a module-root file and STAYS inside the module; only a two-level
-  // `../../…` escapes, and that is allowed solely for `../../choreography`.
+  // `../../…` escapes, and that is allowed solely for `../../choreography` and
+  // `../../utils/typebox`.
   {
     files: [
       'lib/video-export/passes/**/*.{ts,tsx,js,jsx,mjs,cjs}',
@@ -433,38 +435,38 @@ const eslintConfig = defineConfig([
         {
           selector: 'Literal[value=/^@\\//]',
           message:
-            'lib/video-export must not reference a host-app path (@/…). Live app state enters only through the injected TimingProbe / AssetSource — depend only on @openmaic/dsl, zod, ../../choreography, and relative siblings, so the compiler runs in pure Node.',
+            'lib/video-export must not reference a host-app path (@/…). Live app state enters only through the injected TimingProbe / AssetSource — depend only on @openmaic/dsl, typebox, ../../choreography, ../../utils/typebox, and relative siblings, so the compiler runs in pure Node.',
         },
         {
           selector: 'TemplateElement[value.cooked=/^@\\//]',
           message:
-            'lib/video-export must not reference a host-app path (@/…) in a template literal. Depend only on @openmaic/dsl, zod, ../../choreography, and relative siblings.',
+            'lib/video-export must not reference a host-app path (@/…) in a template literal. Depend only on @openmaic/dsl, typebox, ../../choreography, ../../utils/typebox, and relative siblings.',
         },
         // `./…` (children) and a single `../…` (a pass reaching a module-root
         // file, which stays inside lib/video-export) are allowed; a two-level
-        // `../../…` escape is rejected UNLESS it is exactly `../../choreography`.
+        // `../../…` escape is rejected UNLESS it is one of the two named above.
         {
           selector:
-            'ImportDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|zod(\\/|$)|\\.\\/|\\.\\.\\/\\.\\.\\/choreography(\\/|$)|\\.\\.\\/(?!\\.\\.\\/)).+/]',
+            'ImportDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|typebox(\\/|$)|\\.\\/|\\.\\.\\/\\.\\.\\/choreography(\\/|$)|\\.\\.\\/\\.\\.\\/utils\\/typebox$|\\.\\.\\/(?!\\.\\.\\/)).+/]',
           message:
-            'lib/video-export passes may import only from @openmaic/dsl, zod, ../../choreography, or in-module relatives (./… or a single ../… that stays inside the module). A ../../ escape into the rest of the app is rejected.',
+            'lib/video-export passes may import only from @openmaic/dsl, typebox, ../../choreography, ../../utils/typebox, or in-module relatives (./… or a single ../… that stays inside the module). A ../../ escape into the rest of the app is rejected.',
         },
         {
           selector:
-            'ExportNamedDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|zod(\\/|$)|\\.\\/|\\.\\.\\/\\.\\.\\/choreography(\\/|$)|\\.\\.\\/(?!\\.\\.\\/)).+/]',
+            'ExportNamedDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|typebox(\\/|$)|\\.\\/|\\.\\.\\/\\.\\.\\/choreography(\\/|$)|\\.\\.\\/\\.\\.\\/utils\\/typebox$|\\.\\.\\/(?!\\.\\.\\/)).+/]',
           message:
-            'lib/video-export passes may re-export only from @openmaic/dsl, zod, ../../choreography, or in-module relatives.',
+            'lib/video-export passes may re-export only from @openmaic/dsl, typebox, ../../choreography, ../../utils/typebox, or in-module relatives.',
         },
         {
           selector:
-            'ExportAllDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|zod(\\/|$)|\\.\\/|\\.\\.\\/\\.\\.\\/choreography(\\/|$)|\\.\\.\\/(?!\\.\\.\\/)).+/]',
+            'ExportAllDeclaration > Literal.source[value=/^(?!@openmaic\\/dsl(\\/|$)|typebox(\\/|$)|\\.\\/|\\.\\.\\/\\.\\.\\/choreography(\\/|$)|\\.\\.\\/\\.\\.\\/utils\\/typebox$|\\.\\.\\/(?!\\.\\.\\/)).+/]',
           message:
-            'lib/video-export passes may re-export only from @openmaic/dsl, zod, ../../choreography, or in-module relatives.',
+            'lib/video-export passes may re-export only from @openmaic/dsl, typebox, ../../choreography, ../../utils/typebox, or in-module relatives.',
         },
         {
           selector: 'ImportExpression',
           message:
-            'lib/video-export must not use dynamic import() — it bypasses the static import allowlist. Use a top-level import from @openmaic/dsl, zod, ../../choreography, or a relative sibling.',
+            'lib/video-export must not use dynamic import() — it bypasses the static import allowlist. Use a top-level import from @openmaic/dsl, typebox, ../../choreography, ../../utils/typebox, or a relative sibling.',
         },
         {
           selector: "CallExpression[callee.name='require']",
