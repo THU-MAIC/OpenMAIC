@@ -578,28 +578,46 @@ export async function POST(req: NextRequest, { params }: Params) {
           const limitedByGlobal = globalRemaining < perCourseRemaining;
           const readCap = limitedByGlobal ? globalRemaining : perCourseRemaining;
 
-          let resolution = await resolveOwnedAsset(ref, access.ownerId, connectionString, readCap);
-          if (resolution.status === 'missing' && access.ownerId !== ownerId) {
-            resolution = await resolveOwnedAsset(ref, ownerId, connectionString, readCap);
-          }
-
-          if (resolution.status === 'too_large') {
-            if (limitedByGlobal) {
-              throw new CopyInFlightLimitError();
+          // Reserve synchronously before awaiting resolution so concurrent copies
+          // cannot each compute the same readCap and materialize buffers beyond
+          // MAX_IN_FLIGHT_COPY_BYTES. Once resolved, shrink the reservation to
+          // the actual byte length; release the rest in finally.
+          let reservedBytes = readCap;
+          inFlightMediaBytes += reservedBytes;
+          try {
+            let resolution = await resolveOwnedAsset(
+              ref,
+              access.ownerId,
+              connectionString,
+              readCap,
+            );
+            if (resolution.status === 'missing' && access.ownerId !== ownerId) {
+              resolution = await resolveOwnedAsset(ref, ownerId, connectionString, readCap);
             }
-            throw new CopyPayloadTooLargeError();
-          }
 
-          if (resolution.status === 'resolved') {
-            const byteLength = resolution.buffer.byteLength;
-            if (totalMediaBytes + byteLength > MAX_COPY_MEDIA_BYTES) {
+            if (resolution.status === 'too_large') {
+              if (limitedByGlobal) {
+                throw new CopyInFlightLimitError();
+              }
               throw new CopyPayloadTooLargeError();
             }
-            if (byteLength > MAX_IN_FLIGHT_COPY_BYTES - inFlightMediaBytes) {
-              throw new CopyInFlightLimitError();
-            }
-            inFlightMediaBytes += byteLength;
-            try {
+
+            if (resolution.status === 'resolved') {
+              const byteLength = resolution.buffer.byteLength;
+              if (totalMediaBytes + byteLength > MAX_COPY_MEDIA_BYTES) {
+                throw new CopyPayloadTooLargeError();
+              }
+              if (byteLength <= reservedBytes) {
+                inFlightMediaBytes = Math.max(0, inFlightMediaBytes - (reservedBytes - byteLength));
+                reservedBytes = byteLength;
+              } else {
+                const delta = byteLength - reservedBytes;
+                if (delta > MAX_IN_FLIGHT_COPY_BYTES - inFlightMediaBytes) {
+                  throw new CopyInFlightLimitError();
+                }
+                inFlightMediaBytes += delta;
+                reservedBytes = byteLength;
+              }
               totalMediaBytes += byteLength;
 
               const generatedKind: GeneratedAssetKind =
@@ -626,9 +644,9 @@ export async function POST(req: NextRequest, { params }: Params) {
               refToNewAssetId.set(ref, stored.assetId);
               allocations.push(stored.assetId);
               return stored.assetId;
-            } finally {
-              inFlightMediaBytes = Math.max(0, inFlightMediaBytes - byteLength);
             }
+          } finally {
+            inFlightMediaBytes = Math.max(0, inFlightMediaBytes - reservedBytes);
           }
         }
 
