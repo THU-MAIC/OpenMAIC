@@ -90,6 +90,76 @@ describe('workspace media endpoints', () => {
       managed: true,
     });
   });
+
+  it('allows workspace openai-compatible-image with a public endpoint and marks userEndpoint', async () => {
+    workspaces.set('user:alice', {
+      providers: {
+        flux: {
+          preset: 'openai-compatible-image',
+          baseUrl: 'https://images.example.com/v1',
+          models: ['flux-schnell'],
+        },
+      },
+      slots: { image: 'flux:flux-schnell' },
+    });
+    const connection = await resolveMediaSlot('image', { workspaceId: 'user:alice' });
+    expect(connection).toMatchObject({
+      providerId: 'openai-image',
+      serviceId: 'flux',
+      baseUrl: 'https://images.example.com/v1',
+      modelId: 'flux-schnell',
+      managed: false,
+      userEndpoint: true,
+      apiKeyOptional: true,
+      trustsModelCatalogue: false,
+    });
+  });
+
+  it('refuses a local endpoint for workspace openai-compatible-image', async () => {
+    workspaces.set('user:alice', {
+      providers: {
+        'local-sd': {
+          preset: 'openai-compatible-image',
+          baseUrl: 'http://127.0.0.1:8080/v1',
+          models: ['sdxl'],
+        },
+      },
+      slots: { image: 'local-sd:sdxl' },
+    });
+    await expect(resolveMediaSlot('image', { workspaceId: 'user:alice' })).rejects.toBeInstanceOf(
+      WorkspaceEndpointError,
+    );
+  });
+
+  it('allows a local endpoint for deployment-configured openai-compatible-image', async () => {
+    runtime.setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: {
+            sdcpp: {
+              preset: 'openai-compatible-image',
+              baseUrl: 'http://127.0.0.1:8080/v1',
+              models: ['sdxl'],
+            },
+          },
+          slots: { image: 'sdcpp:sdxl' },
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
+    const connection = await resolveMediaSlot('image', { workspaceId: null });
+    expect(connection).toMatchObject({
+      providerId: 'openai-image',
+      baseUrl: 'http://127.0.0.1:8080/v1',
+      modelId: 'sdxl',
+      managed: true,
+      userEndpoint: false,
+      apiKeyOptional: true,
+      trustsModelCatalogue: false,
+    });
+  });
 });
 
 describe('serverMediaConnection forwarding', () => {

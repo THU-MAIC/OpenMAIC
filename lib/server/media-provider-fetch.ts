@@ -36,6 +36,12 @@ const MEDIA_PROVIDER_POLICY: ProviderFetchPolicy = {
   maxResponseBytes: MAX_MEDIA_PROVIDER_RESPONSE_BYTES,
 };
 
+const PUBLIC_MEDIA_PROVIDER_POLICY: ProviderFetchPolicy = {
+  allowLocalNetworks: false,
+  rejectRedirects: true,
+  maxResponseBytes: MAX_MEDIA_PROVIDER_RESPONSE_BYTES,
+};
+
 const MANAGED_MEDIA_PROVIDER_POLICY: ProviderFetchPolicy = {
   allowLocalNetworks: true,
   rejectRedirects: true,
@@ -45,6 +51,10 @@ const MANAGED_MEDIA_PROVIDER_POLICY: ProviderFetchPolicy = {
 /** Transport for a caller-supplied (or catalog default) provider base URL. */
 export const mediaProviderFetch: MediaProviderFetch = (input, init) =>
   providerFetch(input, init, MEDIA_PROVIDER_POLICY);
+
+/** Strict public-only transport for workspace-configured custom media endpoints. */
+export const publicMediaProviderFetch: MediaProviderFetch = (input, init) =>
+  providerFetch(input, init, PUBLIC_MEDIA_PROVIDER_POLICY);
 
 /** Transport for a server-managed provider, whose base URL is operator configuration. */
 export const managedMediaProviderFetch: MediaProviderFetch = (input, init) =>
@@ -78,8 +88,16 @@ export const managedMediaDownloadFetch: MediaProviderFetch = (input, init) =>
 export function withMediaProviderFetch<T extends object>(
   config: T,
   managed: boolean,
+  userEndpoint = false,
 ): T & { fetchImpl: MediaProviderFetch } {
-  return { ...config, fetchImpl: managed ? managedMediaProviderFetch : mediaProviderFetch };
+  return {
+    ...config,
+    fetchImpl: managed
+      ? managedMediaProviderFetch
+      : userEndpoint
+        ? publicMediaProviderFetch
+        : mediaProviderFetch,
+  };
 }
 
 /**

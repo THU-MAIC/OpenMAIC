@@ -18,7 +18,11 @@ import type { WebSearchProviderId } from '@/lib/web-search/types';
 import { assertDeploymentModelAuthorized, selectsUpstreamModel } from './model-authorization';
 import { presetIdFor } from '@/lib/config/preset-ids';
 import { getSlot, type SlotCapability, type SlotId } from '@/lib/config/model-slots';
-import { registryDefaultBaseUrl } from '@/lib/config/provider-presets';
+import {
+  getProviderPreset,
+  OPENAI_COMPATIBLE_IMAGE_PRESET_ID,
+  registryDefaultBaseUrl,
+} from '@/lib/config/provider-presets';
 import { apiError, modelAuthorizationResponse } from '@/lib/server/api-response';
 import { InvalidOwnerCredentialError } from '@/lib/server/identity/resolve';
 import { invalidOwnerCredentialResponse } from '@/lib/server/identity/with-owner';
@@ -94,6 +98,10 @@ export interface MediaConnection {
    * it runs under the strict public-network policy.
    */
   userEndpoint: boolean;
+  /** True when the preset marks API keys as optional (e.g. custom OpenAI-compatible image). */
+  apiKeyOptional?: boolean;
+  /** False when the registry catalogue does not describe this endpoint's models. */
+  trustsModelCatalogue?: false;
   /** Whether the connection came from a configured slot or a legacy default. */
   origin: 'configuration' | 'default';
 }
@@ -137,6 +145,14 @@ export function acceptsWorkspaceToolBaseUrl(
   );
 }
 
+/** Whether a workspace provider may supply a custom public endpoint for this capability/preset. */
+export function isWorkspaceCustomImagePreset(
+  capability: SlotCapability,
+  presetId: string,
+): boolean {
+  return capability === 'image' && presetId === OPENAI_COMPATIBLE_IMAGE_PRESET_ID;
+}
+
 async function fromTarget(
   slot: MediaSlot,
   target: ResolvedModelTarget,
@@ -148,12 +164,14 @@ async function fromTarget(
     throw new SlotDisabledError(slot);
   }
   const managed = target.providerSource !== 'workspace';
+  const capability = getSlot(slot).capability;
+  const customImageEndpoint = isWorkspaceCustomImagePreset(capability, target.presetId);
   if (!managed) {
     // Media, search and document adapters each connect their own way; a
-    // workspace provider reaches them only at the preset's own endpoints. A
-    // custom endpoint (and a proxy) is the deployment's to configure; for chat
-    // a workspace endpoint goes through the pinned, redirect-refusing
-    // transport instead (lib/server/model-config/llm.ts).
+    // workspace provider reaches them only at the preset's own endpoints
+    // (or, for custom OpenAI-compatible image providers, a public-only user
+    // endpoint validated against SSRF and pinned without redirects). A proxy
+    // is always the deployment's to configure.
     if (target.proxy) {
       throw new WorkspaceEndpointError(
         'A proxy can only be configured by the deployment (openmaic.yml)',
@@ -161,21 +179,24 @@ async function fromTarget(
     }
     if (
       target.customBaseUrl &&
-      !acceptsWorkspaceToolBaseUrl(getSlot(slot).capability, target.registryId, target.baseUrl)
+      !customImageEndpoint &&
+      !acceptsWorkspaceToolBaseUrl(capability, target.registryId, target.baseUrl)
     ) {
       throw new WorkspaceEndpointError(
         `A custom endpoint for ${slot} can only be configured by the deployment (openmaic.yml)`,
       );
     }
-    // A self-hosted preset's default endpoint is on the server's own network.
-    const endpoint =
-      target.baseUrl ?? registryDefaultBaseUrl(getSlot(slot).capability, target.registryId);
+    // A self-hosted preset's default endpoint or a local custom endpoint is on
+    // the server's own network: only the deployment (openmaic.yml) may configure it.
+    const endpoint = target.baseUrl ?? registryDefaultBaseUrl(capability, target.registryId);
     if (endpoint && isLocalEndpoint(endpoint)) {
       throw new WorkspaceEndpointError(
         `The ${target.presetId} preset runs on the server's own network; only the deployment (openmaic.yml) can configure it`,
       );
     }
   }
+  const preset = getProviderPreset(target.presetId);
+  const userEndpoint = !managed && Boolean(target.customBaseUrl) && customImageEndpoint;
   return {
     providerId: target.registryId,
     serviceId: target.providerId,
@@ -187,12 +208,10 @@ async function fromTarget(
     ...(target.proxy !== undefined ? { proxy: target.proxy } : {}),
     ...(target.voices !== undefined ? { voices: target.voices } : {}),
     ...(target.options !== undefined ? { options: target.options } : {}),
+    ...(preset?.apiKeyOptional ? { apiKeyOptional: true } : {}),
+    ...(preset?.trustsModelCatalogue === false ? { trustsModelCatalogue: false as const } : {}),
     managed,
-    // A workspace provider reaches only its preset's own public endpoint (a
-    // custom one and a local-default preset are refused above), exactly the
-    // endpoint a deployment's default would use: registry-approved endpoints, so
-    // the transports keep the operator's policy.
-    userEndpoint: false,
+    userEndpoint,
     origin,
   };
 }

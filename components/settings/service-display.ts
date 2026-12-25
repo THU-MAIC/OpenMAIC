@@ -9,8 +9,8 @@ import { MONO_LOGO_PROVIDERS, PROVIDERS } from '@/lib/ai/providers';
 import { ASR_PROVIDERS, TTS_PROVIDERS } from '@/lib/audio/constants';
 import { resolveASRProviderName, resolveTTSProviderName } from '@/lib/audio/provider-display';
 import type { SlotCapability } from '@/lib/config/model-slots';
+import { OPENAI_COMPATIBLE_IMAGE_PRESET_ID, tokenPlanPresetId } from '@/lib/config/preset-ids';
 import { TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
-import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
 import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import type { ModelSettingsView } from '@/lib/model-settings/client';
@@ -138,7 +138,7 @@ export function entryName(entry: ServiceEntry, capability: SlotCapability, t: T)
     return REGISTRY_INFO[capability].name(entry.serviceId ?? entry.registryId, t);
   }
   const presetName =
-    provider.preset === 'openai-compatible'
+    provider.preset === 'openai-compatible' || provider.preset === OPENAI_COMPATIBLE_IMAGE_PRESET_ID
       ? t('settings.serverConfig.openaiCompatible')
       : (entry.metadata?.name ?? REGISTRY_INFO[capability].name(entry.registryId, t));
   return `${presetName} · ${provider.id}`;
@@ -150,14 +150,24 @@ export function entryIcon(entry: ServiceEntry, capability: SlotCapability): stri
   const plan = entry.provider ? PLAN_BY_PRESET.get(entry.provider.preset) : undefined;
   if (plan) return plan.icon;
   if (entry.serviceId) return REGISTRY_INFO[capability].icon(entry.serviceId);
-  if (entry.provider?.preset === 'openai-compatible') return undefined;
+  if (
+    entry.provider?.preset === 'openai-compatible' ||
+    entry.provider?.preset === OPENAI_COMPATIBLE_IMAGE_PRESET_ID
+  )
+    return undefined;
   return REGISTRY_INFO[capability].icon(entry.registryId);
 }
 
 export function isEntryConfigured(entry: ServiceEntry, capability: SlotCapability): boolean {
+  const keyOptional =
+    entry.provider?.preset === 'openai-compatible' ||
+    entry.provider?.preset === OPENAI_COMPATIBLE_IMAGE_PRESET_ID;
   return entryConfigured(
     entry,
-    entry.metadata?.requiresApiKey ?? REGISTRY_INFO[capability].requiresApiKey(entry.registryId),
+    keyOptional
+      ? false
+      : (entry.metadata?.requiresApiKey ??
+          REGISTRY_INFO[capability].requiresApiKey(entry.registryId)),
   );
 }
 

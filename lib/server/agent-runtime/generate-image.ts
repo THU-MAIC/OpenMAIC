@@ -4,7 +4,11 @@ import { Type, type Static } from 'typebox';
 
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
 import { generateImage } from '@/lib/server/media/image-registry';
-import { managedMediaProviderFetch, mediaProviderFetch } from '@/lib/server/media-provider-fetch';
+import {
+  managedMediaProviderFetch,
+  mediaProviderFetch,
+  publicMediaProviderFetch,
+} from '@/lib/server/media-provider-fetch';
 import { serverMediaConnection, type MediaConnection } from '@/lib/server/model-config/media';
 import type {
   ImageGenerationConfig,
@@ -204,9 +208,22 @@ function slotImageProvider(ownerId: string | undefined) {
         providerId,
         apiKey: resolved.apiKey ?? '',
         ...(resolved.baseUrl ? { baseUrl: resolved.baseUrl } : {}),
-        // A slot without a model uses the provider's first catalogue model.
-        model: resolved.modelId ?? IMAGE_PROVIDERS[providerId]?.models?.[0]?.id,
-        fetchImpl: resolved.managed ? managedMediaProviderFetch : mediaProviderFetch,
+        // A slot without a model uses the provider's first catalogue model
+        // unless its preset distrusts the built-in catalogue.
+        model:
+          resolved.modelId ??
+          (resolved.trustsModelCatalogue === false
+            ? undefined
+            : IMAGE_PROVIDERS[providerId]?.models?.[0]?.id),
+        ...(resolved.apiKeyOptional ? { apiKeyOptional: true } : {}),
+        ...(resolved.trustsModelCatalogue === false
+          ? { trustsModelCatalogue: false as const }
+          : {}),
+        fetchImpl: resolved.managed
+          ? managedMediaProviderFetch
+          : resolved.userEndpoint
+            ? publicMediaProviderFetch
+            : mediaProviderFetch,
       };
     },
   };
@@ -229,8 +246,18 @@ function slotImageConfig(
     providerId,
     apiKey: connection.apiKey ?? '',
     ...(connection.baseUrl ? { baseUrl: connection.baseUrl } : {}),
-    model: connection.modelId ?? IMAGE_PROVIDERS[providerId]?.models?.[0]?.id,
-    fetchImpl: connection.managed ? managedMediaProviderFetch : mediaProviderFetch,
+    model:
+      connection.modelId ??
+      (connection.trustsModelCatalogue === false
+        ? undefined
+        : IMAGE_PROVIDERS[providerId]?.models?.[0]?.id),
+    ...(connection.apiKeyOptional ? { apiKeyOptional: true } : {}),
+    ...(connection.trustsModelCatalogue === false ? { trustsModelCatalogue: false as const } : {}),
+    fetchImpl: connection.managed
+      ? managedMediaProviderFetch
+      : connection.userEndpoint
+        ? publicMediaProviderFetch
+        : mediaProviderFetch,
   };
 }
 
@@ -355,7 +382,7 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
         );
       }
       const providerConfig = await resolveProviderConfig(providerId);
-      if (provider.requiresApiKey && !providerConfig.apiKey) {
+      if (provider.requiresApiKey && !providerConfig.apiKeyOptional && !providerConfig.apiKey) {
         log.warn(
           `[${toolCallId}] Image generation unavailable: no API key configured for provider ${providerId}`,
         );
@@ -384,23 +411,28 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
         );
       }
 
+      const rawOptions: ImageGenerationOptions = {
+        prompt: params.styleHint
+          ? `${prompt}\nStyle direction: ${params.styleHint.trim()}`
+          : prompt,
+        aspectRatio: params.aspectRatio ?? '16:9',
+      };
       let options: ImageGenerationOptions;
-      try {
-        options = validateImageSize(providerId, model, {
-          prompt: params.styleHint
-            ? `${prompt}\nStyle direction: ${params.styleHint.trim()}`
-            : prompt,
-          aspectRatio: params.aspectRatio ?? '16:9',
-        }).options;
-      } catch (error) {
-        if (!(error instanceof UnsupportedImageSizeError)) throw error;
-        // The provider and model stay in the server log; the agent gets the
-        // size and what the model accepts, and can call again with valid ones.
-        log.warn(`[${toolCallId}] Image generation rejected: ${error.message}`);
-        return errorResult(formatImageSizeIssues(error.issues), {
-          stageId,
-          reason: MEDIA_TOOL_ERROR_REASONS.invalidOptions,
-        });
+      if (providerConfig.trustsModelCatalogue === false) {
+        options = rawOptions;
+      } else {
+        try {
+          options = validateImageSize(providerId, model, rawOptions).options;
+        } catch (error) {
+          if (!(error instanceof UnsupportedImageSizeError)) throw error;
+          // The provider and model stay in the server log; the agent gets the
+          // size and what the model accepts, and can call again with valid ones.
+          log.warn(`[${toolCallId}] Image generation rejected: ${error.message}`);
+          return errorResult(formatImageSizeIssues(error.issues), {
+            stageId,
+            reason: MEDIA_TOOL_ERROR_REASONS.invalidOptions,
+          });
+        }
       }
       const ioSignal = combineSignals(callerSignal, deps.timeoutMs ?? GENERATE_IMAGE_TIMEOUT_MS);
 
