@@ -257,6 +257,27 @@ for (const mode of ['embedded', 'external'] as const) {
       expect(await openmaic('runs', 'cancel', id).exited).toBe(0);
     });
 
+    test('finishes and opens a course whose command line went away', async ({ page }) => {
+      const watched = watch(page);
+      const started = openmaic('generate', 'Teach the tides', '--follow');
+      // It follows the generation once it has printed an event after the receipt.
+      await expect.poll(() => started.stdout().split('\n').length).toBeGreaterThan(2);
+      started.child.kill('SIGKILL');
+      expect(await started.exited).not.toBe(0);
+      const [receipt = ''] = started.stdout().split('\n');
+      const { id } = (JSON.parse(receipt) as { resource: { id: string } }).resource;
+
+      // Its outline waits for its owner, so it cannot be over before the page is there.
+      await page.goto(`${origin}/generation-preview?run=${id}`);
+      const preview = new GenerationPreviewPage(page);
+      await expect(preview.confirmOutlinesButton).toBeEnabled({ timeout: 30_000 });
+      await preview.confirmOutlines();
+      await preview.waitForRedirectToClassroom();
+      expect(watched.called).toContain(`/api/v1/generations/${id}/events`);
+      await expect(page.getByText('Plants make sugar').first()).toBeVisible({ timeout: 30_000 });
+      await expectFollowed(openmaic('runs', 'follow', id), page, id);
+    });
+
     test('keeps an open editor current with what happens to its course elsewhere', async ({
       page,
     }) => {
