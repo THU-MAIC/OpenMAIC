@@ -247,7 +247,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
       image: {
         providerId: 'seedream',
         baseUrl: 'https://tokendance.space/gateway/ark/v3',
-        defaultModels: ['seedream-5.0-lite', 'seedream-5.0-pro'],
+        defaultModels: ['seedream-5.0-flash', 'seedream-5.0-pro'],
       },
       video: {
         providerId: 'minimax-video',
