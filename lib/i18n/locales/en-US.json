@@ -9,6 +9,12 @@
     "retry": "Retry",
     "close": "Close"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "The image service rejected the current API key. Check it in Settings.",
+    "PROVIDER_NOT_FOUND": "The image service could not find this model or API address. Check both in Settings.",
+    "PROVIDER_UNREACHABLE": "Could not connect to the image service. Check your network and the API address in Settings, or try again later.",
+    "UPSTREAM_ERROR": "The image service returned an error. Try again later."
+  },
   "errors": {
     "UNAUTHENTICATED": "Your session has expired. Sign in again.",
     "RUNTIME_UNAVAILABLE": "The service is not responding. Try again later.",

@@ -9,6 +9,12 @@
     "retry": "Erneut versuchen",
     "close": "Schließen"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "Der Bilddienst hat den aktuellen API-Schlüssel abgelehnt. Prüfen Sie ihn in den Einstellungen.",
+    "PROVIDER_NOT_FOUND": "Der Bilddienst hat dieses Modell oder diese API-Adresse nicht gefunden. Prüfen Sie beides in den Einstellungen.",
+    "PROVIDER_UNREACHABLE": "Keine Verbindung zum Bilddienst. Prüfen Sie Ihr Netzwerk und die API-Adresse in den Einstellungen oder versuchen Sie es später erneut.",
+    "UPSTREAM_ERROR": "Der Bilddienst hat einen Fehler zurückgegeben. Versuchen Sie es später erneut."
+  },
   "errors": {
     "UNAUTHENTICATED": "Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an.",
     "RUNTIME_UNAVAILABLE": "Der Dienst antwortet nicht. Versuchen Sie es später erneut.",

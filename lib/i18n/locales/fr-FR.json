@@ -9,6 +9,12 @@
     "retry": "Réessayer",
     "close": "Fermer"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "Le service d’images a refusé la clé API actuelle. Vérifiez-la dans les paramètres.",
+    "PROVIDER_NOT_FOUND": "Le service d’images n’a pas trouvé ce modèle ou cette adresse d’API. Vérifiez-les dans les paramètres.",
+    "PROVIDER_UNREACHABLE": "Impossible de se connecter au service d’images. Vérifiez votre réseau et l’adresse de l’API dans les paramètres, ou réessayez plus tard.",
+    "UPSTREAM_ERROR": "Le service d’images a renvoyé une erreur. Réessayez plus tard."
+  },
   "errors": {
     "UNAUTHENTICATED": "Votre session a expiré. Reconnectez-vous.",
     "RUNTIME_UNAVAILABLE": "Le service ne répond pas. Réessayez plus tard.",

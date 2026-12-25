@@ -88,12 +88,17 @@ export function isStorageFullFailure(errorCode: string | undefined): boolean {
 export function mediaFailureNotice(
   t: (key: string, options?: Record<string, unknown>) => string,
   errorCode: string | undefined,
+  type: 'image' | 'video',
 ): string | undefined {
   const host = hostErrorText(t, errorCode);
   if (host) return host;
   if (errorCode === 'CONTENT_SENSITIVE') return t('settings.mediaContentSensitive');
   if (errorCode === ASSET_QUOTA_EXCEEDED) return t('settings.mediaStorageFull');
-  // A refused key, a used-up quota and the like: the sentence every screen says.
   const codes: Record<string, string> = ERROR_CODES;
-  return errorCode && codes[errorCode] === 'copy' ? t(`errors.${errorCode}`) : undefined;
+  if (!errorCode || codes[errorCode] !== 'copy') return undefined;
+  if (type === 'image') {
+    const image = t(`imageErrors.${errorCode}`, { defaultValue: '', fallbackLng: false });
+    if (image) return image;
+  }
+  return t(`errors.${errorCode}`);
 }

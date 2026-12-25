@@ -9,6 +9,12 @@
     "retry": "重试",
     "close": "关闭"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "图片服务拒绝了当前 API 密钥，请前往设置检查。",
+    "PROVIDER_NOT_FOUND": "图片服务未找到该模型或接口地址，请前往设置核对。",
+    "PROVIDER_UNREACHABLE": "无法连接图片服务，请检查网络及设置中的接口地址，或稍后重试。",
+    "UPSTREAM_ERROR": "图片服务返回异常，请稍后重试。"
+  },
   "errors": {
     "UNAUTHENTICATED": "登录已失效，请重新登录。",
     "RUNTIME_UNAVAILABLE": "服务暂时无响应，请稍后重试。",
