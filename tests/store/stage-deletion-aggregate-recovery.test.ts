@@ -60,17 +60,14 @@ const { fakeStore, dbMock, prepareMock } = vi.hoisted(() => {
 
 vi.mock('@/lib/document-store', () => ({
   accessDocument: vi.fn(),
-  clearCurrentScene: vi.fn().mockResolvedValue(undefined),
   getDocumentStore: vi.fn(),
   getLegacyDocumentStore: vi.fn(),
-  loadCurrentScene: vi.fn().mockResolvedValue(null),
   mutateDocument: vi.fn(
     async (
       _stageId: string,
       callback: (existing: undefined, store: typeof fakeStore) => Promise<unknown>,
     ) => callback(undefined, fakeStore),
   ),
-  saveCurrentScene: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/lib/utils/chat-storage', () => ({
   ChatStorageLockUnavailableError: class ChatStorageLockUnavailableError extends Error {},
@@ -88,7 +85,11 @@ vi.mock('@/lib/device-storage/database', () => ({ db: dbMock }));
 vi.mock('@/lib/media/asset-pool', () => ({
   removeAsset: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock('@/lib/playback/cursor', () => ({ clearCursor: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('@/lib/playback/position', () => ({
+  forgetPosition: vi.fn().mockResolvedValue(undefined),
+  loadPosition: vi.fn().mockResolvedValue(null),
+  moveToPage: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/lib/quiz/persistence', () => ({ clearAllForScene: vi.fn() }));
 vi.mock('@/lib/runtime/store', () => ({
   beginStageRuntimeDeletionSafely: vi.fn(() => ({
@@ -113,7 +114,7 @@ import {
 } from '@/lib/store/stage';
 import { deleteStageData } from '@/lib/utils/stage-storage';
 import { isStageDeleted, unmarkStageDeleted } from '@/lib/utils/deleted-stages';
-import { saveCurrentScene } from '@/lib/document-store';
+import { moveToPage } from '@/lib/playback/position';
 import type { Scene, Stage } from '@/lib/types/stage';
 
 let stageCounter = 0;
@@ -195,7 +196,7 @@ describe('failed-deletion recovery of direct aggregate saves', () => {
     expect(savedDocument.outline.generationComplete).toBe(true);
     expect(savedDocument.scenes.map((scene) => scene.id)).toEqual(['scene-1']);
     // The re-mark spans the whole aggregate: the cursor tail flushes too.
-    expect(saveCurrentScene).toHaveBeenCalledWith(stageId, 'scene-1');
+    expect(moveToPage).toHaveBeenCalledWith(stageId, 'scene-1');
   });
 
   it('re-persists an edit refused during the deletion window after the deletion fails', async () => {
@@ -237,6 +238,6 @@ describe('failed-deletion recovery of direct aggregate saves', () => {
     expect(fakeStore.saveDocument).not.toHaveBeenCalled();
     expect(fakeStore.putStage).not.toHaveBeenCalled();
     expect(fakeStore.putScene).not.toHaveBeenCalled();
-    expect(saveCurrentScene).not.toHaveBeenCalled();
+    expect(moveToPage).not.toHaveBeenCalled();
   });
 });

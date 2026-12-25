@@ -295,6 +295,20 @@ describe('what a browser can send to the Runtime', () => {
     expect(received).toHaveLength(1);
   });
 
+  it('the JSON of a PUT that takes JSON, as JSON', async () => {
+    respond = (_req, res) => json(res, 200, { position: null });
+    const body = JSON.stringify({ sceneId: 'p1', actionIndex: 0 });
+    const response = await browser('/courses/c1/progress', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    expect(response.status).toBe(200);
+    expect(received[0]).toMatchObject({ method: 'PUT', url: '/v1/courses/c1/progress' });
+    expect(received[0]!.headers['content-type']).toBe('application/json');
+    expect(received[0]!.bytes.toString()).toBe(body);
+  });
+
   it('no body beyond the operation’s limit, declared or not', async () => {
     const chunk = new Uint8Array(1024 * 1024).fill(32);
     let pulled = 0;

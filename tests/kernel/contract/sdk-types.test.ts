@@ -140,6 +140,9 @@ type SdkTypes = {
   CourseSnapshot: Sdk.CourseSnapshot;
   CourseScene: Sdk.CourseScene;
   CourseScenes: Sdk.CourseScenes;
+  LearningPosition: Sdk.LearningPosition;
+  CourseProgress: Sdk.CourseProgress;
+  PutCourseProgressBody: Sdk.PutCourseProgressBody;
   CreateCourseBody: Sdk.CreateCourseBody;
   RenameCourseBody: Sdk.RenameCourseBody;
   MoveCourseBody: Sdk.MoveCourseBody;

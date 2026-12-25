@@ -37,11 +37,4 @@ export {
   type LegacyDocumentStore,
 } from './migration';
 export { bumpGeneration, readGeneration } from './storage-generation';
-export {
-  clearCurrentScene,
-  loadCurrentScene,
-  saveCurrentScene,
-  type CurrentSceneDeps,
-  type CurrentSceneValue,
-} from './current-scene';
 export { validateAppScene, validateAppStage } from './validators';

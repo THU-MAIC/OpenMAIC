@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const { deleteDocument, clearCurrentScene, clearAllForScene } = vi.hoisted(() => ({
+const { deleteDocument, forgetPosition, clearAllForScene } = vi.hoisted(() => ({
   deleteDocument: vi.fn().mockResolvedValue(undefined),
-  clearCurrentScene: vi.fn().mockResolvedValue(undefined),
+  forgetPosition: vi.fn().mockResolvedValue(undefined),
   clearAllForScene: vi.fn(),
 }));
 
+vi.mock('@/lib/playback/position', () => ({ forgetPosition }));
 vi.mock('@/lib/document-store', () => ({
-  clearCurrentScene,
   mutateDocument: vi.fn(async (_stageId, work) =>
     work(
       {
@@ -75,7 +75,7 @@ describe('deleteStageData runtime cascade', () => {
     expect(vi.mocked(beginStageRuntimeDeletionSafely)).toHaveBeenCalledExactlyOnceWith('stage-7');
     expect(vi.mocked(withRuntimeStorageExclusiveLockUntilSettled)).toHaveBeenCalledOnce();
     expect(deleteDocument).toHaveBeenCalledExactlyOnceWith('stage-7');
-    expect(clearCurrentScene).toHaveBeenCalledExactlyOnceWith('stage-7');
+    expect(forgetPosition).toHaveBeenCalledExactlyOnceWith('stage-7');
     expect(clearAllForScene).toHaveBeenCalledExactlyOnceWith('new-scene');
   });
 });

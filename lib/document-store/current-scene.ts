@@ -1,4 +1,7 @@
-/** Device-scoped editor position, separate from the canonical document. */
+/**
+ * The page an earlier version kept as where the learner was. Only read, and
+ * cleared once the Runtime has it (`lib/playback/position.ts`).
+ */
 import { BrowserKVStore, type KVStore } from '@openmaic/storage';
 
 export interface CurrentSceneValue {
@@ -55,19 +58,6 @@ export function loadCurrentScene(
   deps: CurrentSceneDeps = {},
 ): Promise<CurrentSceneValue | null> {
   return loadCurrentSceneValue(stageId, resolveKv(deps.kv));
-}
-
-/** Last-write-wins device position. */
-export function saveCurrentScene(
-  stageId: string,
-  sceneId: string | null,
-  deps: CurrentSceneDeps = {},
-): Promise<void> {
-  return saveCurrentSceneValue(
-    stageId,
-    { sceneId, updatedAt: new Date().toISOString() },
-    resolveKv(deps.kv),
-  );
 }
 
 export function clearCurrentScene(stageId: string, deps: CurrentSceneDeps = {}): Promise<void> {

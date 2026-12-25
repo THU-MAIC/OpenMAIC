@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.20.0';
+export const CONTRACT_VERSION = '0.21.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -633,6 +633,26 @@ export type CourseScenes = {
   scenes: CourseScene[];
   /** Pages asked for that did not fit into this answer: ask for them next. */
   remaining: string[];
+};
+
+/** Where a learner left a course. */
+export type LearningPosition = {
+  /** The page. It may have been deleted since: then start from the first one. */
+  sceneId: string;
+  /** The step of the page’s lecture, from 0. It may be past the end of an edited page. */
+  actionIndex: number;
+  /** Milliseconds since 1970. */
+  updatedAt: number;
+};
+
+export type CourseProgress = {
+  /** null: nothing was saved yet. */
+  position: LearningPosition | null;
+};
+
+export type PutCourseProgressBody = {
+  sceneId: string;
+  actionIndex: number;
 };
 
 export type CreateCourseBody = {
@@ -2314,6 +2334,8 @@ export interface OperationInfo {
   query: readonly string[];
   command: boolean;
   answer: 'json' | 'sse' | 'bytes';
+  /** A `PUT` whose body is JSON, not raw bytes. */
+  json?: true;
 }
 
 export const OPERATIONS = {
@@ -2730,6 +2752,21 @@ export const OPERATIONS = {
     query: ['ids'],
     command: false,
     answer: 'json',
+  },
+  getCourseProgress: {
+    method: 'GET',
+    path: '/v1/courses/{id}/progress',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  putCourseProgress: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/progress',
+    query: [],
+    command: false,
+    answer: 'json',
+    json: true,
   },
   renameCourse: {
     method: 'POST',
@@ -3754,6 +3791,15 @@ export type GetCourseScenesInput = {
   ids: string;
 };
 
+export type GetCourseProgressInput = {
+  id: string;
+};
+
+export type PutCourseProgressInput = {
+  id: string;
+  body: PutCourseProgressBody;
+};
+
 export type RenameCourseInput = {
   id: string;
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
@@ -4561,6 +4607,16 @@ export interface RuntimeClient {
   ): Promise<CourseSnapshot>;
   /** GET /v1/courses/{id}/scenes: The content of some pages of a course. */
   getCourseScenes(input: GetCourseScenesInput, options?: RequestOptions): Promise<CourseScenes>;
+  /** GET /v1/courses/{id}/progress: Where the caller left a course. */
+  getCourseProgress(
+    input: GetCourseProgressInput,
+    options?: RequestOptions,
+  ): Promise<CourseProgress>;
+  /** PUT /v1/courses/{id}/progress: Save where the caller is in a course. */
+  putCourseProgress(
+    input: PutCourseProgressInput,
+    options?: RequestOptions,
+  ): Promise<CourseProgress>;
   /** POST /v1/courses/{id}/rename: Rename a course. */
   renameCourse(input: RenameCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** POST /v1/courses/{id}/move: File a course in a folder, or in none. */
@@ -4817,6 +4873,8 @@ export interface RuntimeClientOptions {
 
 export interface RequestOptions {
   signal?: AbortSignal;
+  /** Let the request finish when the page is left. Browsers limit its body to 64 KiB. */
+  keepalive?: boolean;
 }
 
 /** A non-2xx answer. */
@@ -4931,7 +4989,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
     if (operation.command) headers[IDEMPOTENCY_KEY_HEADER] = String(input.idempotencyKey);
     if (operation.answer === 'sse') headers.accept = 'text/event-stream';
     let body: BodyInit | undefined;
-    if (operation.method === 'POST') {
+    if (operation.method === 'POST' || operation.json) {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(input.body ?? {});
     } else if (operation.method === 'PUT') {
@@ -4943,6 +5001,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
       headers,
       body,
       signal: request.signal,
+      ...(request.keepalive ? { keepalive: true } : {}),
     });
     if (!response.ok) throw await errorOf(response);
     if (operation.answer !== 'json') return response;

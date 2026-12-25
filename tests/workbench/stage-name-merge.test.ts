@@ -26,7 +26,11 @@ vi.mock('@/lib/document-store', async (importOriginal) => ({
     }
     return work(await store.loadDocument(stageId), store);
   },
-  saveCurrentScene: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('@/lib/playback/position', () => ({
+  forgetPosition: vi.fn().mockResolvedValue(undefined),
+  loadPosition: vi.fn().mockResolvedValue(null),
+  moveToPage: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/lib/pbl/v2/runtime/document-persistence', () => ({
   preparePBLScenesForDocumentPersistence: async (_stageId: string, scenes: unknown[]) => scenes,

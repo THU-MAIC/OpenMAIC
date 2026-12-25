@@ -49,12 +49,12 @@ function readCapped(req: IncomingMessage, maxBytes: number): Promise<Buffer | nu
   });
 }
 
-/** The body of an operation that has one: the bytes of a `PUT`, else JSON. */
+/** The body of an operation that has one: JSON, or the bytes of a `PUT` without a schema. */
 export async function readBody(
   req: IncomingMessage,
   operation: OperationDefinition,
 ): Promise<Parsed<unknown>> {
-  const raw = operation.method === 'PUT';
+  const raw = operation.method === 'PUT' && !operation.body;
   if (!operation.body && !raw) return { value: undefined };
   const maxBytes = operation.maxBodyBytes ?? 64 * 1024;
   const bytes = await readCapped(req, maxBytes);

@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * the document before writing, keepalive requests, and a body budget that
  * defers what does not fit.
  */
-const { accessDocument, loadDocument, mutateDocument, putScene, putStage, saveCurrentScene } =
-  vi.hoisted(() => {
+const { accessDocument, loadDocument, mutateDocument, putScene, putStage, moveToPage } = vi.hoisted(
+  () => {
     const store = {
       putScene: vi.fn(),
       putStage: vi.fn(),
@@ -24,16 +24,19 @@ const { accessDocument, loadDocument, mutateDocument, putScene, putStage, saveCu
       ),
       putScene: store.putScene,
       putStage: store.putStage,
-      saveCurrentScene: vi.fn().mockResolvedValue(undefined),
+      moveToPage: vi.fn().mockResolvedValue(undefined),
     };
-  });
+  },
+);
 
 vi.mock('@/lib/document-store', () => ({
   accessDocument,
   mutateDocument,
-  saveCurrentScene,
-  loadCurrentScene: vi.fn().mockResolvedValue(null),
   getDocumentStore: () => ({ putScene, putStage, loadDocument }),
+}));
+vi.mock('@/lib/playback/position', () => ({
+  loadPosition: vi.fn().mockResolvedValue(null),
+  moveToPage,
 }));
 vi.mock('@/lib/pbl/v2/runtime/document-persistence', () => ({
   preparePBLScenesForDocumentPersistence: async (_stageId: string, scenes: unknown[]) => scenes,
@@ -120,7 +123,7 @@ beforeEach(() => {
   mutateDocument.mockClear();
   putScene.mockReset().mockResolvedValue(undefined);
   putStage.mockReset().mockResolvedValue(undefined);
-  saveCurrentScene.mockReset().mockResolvedValue(undefined);
+  moveToPage.mockReset().mockResolvedValue(undefined);
 });
 
 describe('writeStageChangesForUnload', () => {
@@ -145,7 +148,7 @@ describe('writeStageChangesForUnload', () => {
     expect(putStage).toHaveBeenCalledWith('stage-1', expect.objectContaining({ id: 'stage-1' }), {
       keepalive: true,
     });
-    expect(saveCurrentScene).toHaveBeenCalledWith('stage-1', 'scene-1');
+    expect(moveToPage).toHaveBeenCalledWith('stage-1', 'scene-1');
     expect(loadDocument).not.toHaveBeenCalled();
     expect(mutateDocument).not.toHaveBeenCalled();
     expect(result.deferred).toEqual([]);
