@@ -11,7 +11,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 const driver = vi.hoisted(() => ({ model: undefined as unknown }));
 vi.mock('@/lib/server/agent-runtime/agent-driver-model', () => ({
   resolveAgentDriverModel: async () => ({
-    connection: { model: driver.model, modelString: 'test:driver' },
+    connection: {
+      model: driver.model,
+      modelString: 'test:driver',
+      resolution: { registryId: 'openai' },
+    },
     piModel: {
       api: 'openai-completions',
       provider: 'test',
@@ -269,7 +273,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('wrapExecution of an agent run', (
       throw new Error('Unknown model');
     };
     expect(await run(other)).toMatchObject({ status: 'failed', attempt: 1 });
-    expect(await lastEnd(other)).not.toHaveProperty('errorCode');
+    expect(await lastEnd(other)).toMatchObject({
+      error: 'Unknown model',
+      errorCode: 'INTERNAL_ERROR',
+    });
   });
 
   it('keeps the outcome of a run whose wrapper fails after it', async () => {

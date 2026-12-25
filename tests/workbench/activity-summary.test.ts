@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { summarizeActivity } from '@/components/workbench/chat/activity-summary';
+import { defaultWorkbenchTranslator } from '@/lib/i18n/workbench';
 import type { ChatNode } from '@/lib/workbench/session-store';
 
 const done = (key: string, startedAt = 0, endedAt = 0): ChatNode => ({
@@ -49,10 +50,10 @@ describe('summarizeActivity', () => {
     expect(summary.failureReason).toBeUndefined();
   });
 
-  it('gives the reason when the stretch stopped on the failure', () => {
+  it('says that it failed when the stretch stopped on the failure', () => {
     const summary = summarizeActivity([done('a'), failed('b')]);
     expect(summary.status).toBe('done');
-    expect(summary.failureReason).toContain('语音没能合成');
+    expect(summary.failureReason).toBe(defaultWorkbenchTranslator('workbench.tool.error.generic'));
   });
 
   it('names the running step rather than a count', () => {

@@ -103,7 +103,7 @@ function explanation({ code, message }: RuntimeApiError, resource: Resource): Ex
     : code === 'INVALID_REQUEST' && / at \/(name|title)$/.test(message)
       ? NAME_NOT_ALLOWED[resource]
       : undefined;
-  return known ?? [plain(message)];
+  return known ?? ['The runtime refused this', `Details: ${plain(message)}`];
 }
 
 export function refusalText(error: RuntimeApiError, resource: Resource): string {

@@ -258,7 +258,12 @@ vi.mock('@/lib/server/agent-runtime/voice-clone-tools', async (importActual) => 
 // reads the stream, so nothing touches a real model gateway.
 vi.mock('@/lib/server/agent-runtime/agent-driver-model', () => ({
   resolveAgentDriverModel: vi.fn(async () => ({
-    connection: { model: { id: 'wakeup-test' }, modelId: 'wakeup-test', providerId: 'test' },
+    connection: {
+      model: { id: 'wakeup-test' },
+      modelId: 'wakeup-test',
+      providerId: 'test',
+      resolution: { registryId: 'openai' },
+    },
     piModel: {
       id: 'wakeup-test',
       name: 'wakeup-test',

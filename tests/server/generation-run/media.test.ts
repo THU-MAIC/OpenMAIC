@@ -37,6 +37,8 @@ vi.mock('@/lib/server/generation/steps/video', () => ({
   generateVideoStep: mocks.generateVideoStep,
 }));
 
+import type { MediaProviderFetch } from '@/lib/media/types';
+import { callMediaProvider } from '@/lib/server/media-provider-fetch';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { parseRetry } from '@/lib/server/generation/run/input';
 import { mediaFailure, runMediaLane, runMediaStates } from '@/lib/server/generation/run/media';
@@ -94,10 +96,48 @@ describe('the media lane', () => {
     expect(
       mediaFailure(new StepRefusal('invalid-options', 'Unsupported video options: …'), 'video'),
     ).toEqual({ message: 'Unsupported video options: …', errorCode: 'INVALID_REQUEST' });
+    expect(
+      mediaFailure(new StepRefusal('missing-model', 'No image model'), 'image').errorCode,
+    ).toBe('MODEL_CONFIG_INVALID');
     const timeout = Object.assign(new Error('media:gen_vid_1 did not finish within 300 s'), {
       name: 'StepTimeoutError',
     });
     expect(mediaFailure(timeout, 'video')).toEqual({ message: timeout.message });
+  });
+
+  it('says by the status of the provider why an item failed', async () => {
+    const answered = (status: number) =>
+      callMediaProvider(
+        {
+          fetchImpl: (async () =>
+            new Response('{"error":"sk-secret"}', { status })) as MediaProviderFetch,
+        },
+        async ({ fetchImpl }) => {
+          const response = await fetchImpl('https://images.example.test/v1');
+          throw new Error(`Image API ${response.status}: ${await response.text()}`);
+        },
+      ).catch((error: unknown) => mediaFailure(error, 'image'));
+    const message = 'Image generation failed';
+    expect(await answered(401)).toEqual({ message, errorCode: 'PROVIDER_AUTH_FAILED' });
+    expect(await answered(404)).toEqual({ message, errorCode: 'PROVIDER_NOT_FOUND' });
+    expect(await answered(429)).toEqual({ message, errorCode: 'RATE_LIMITED' });
+    expect(await answered(500)).toEqual({ message, errorCode: 'UPSTREAM_ERROR' });
+    // The provider answered; what went wrong after that is not its refusal.
+    expect(await answered(200)).toEqual({ message });
+  });
+
+  it('tells a provider that gave no answer from a call that was cancelled', async () => {
+    const failing = (error: Error) =>
+      callMediaProvider(
+        { fetchImpl: (() => Promise.reject(error)) as MediaProviderFetch },
+        ({ fetchImpl }) => fetchImpl('https://images.example.test/v1'),
+      ).catch((thrown: unknown) => thrown);
+    expect(mediaFailure(await failing(new TypeError('fetch failed')), 'video')).toEqual({
+      message: 'Video generation failed',
+      errorCode: 'PROVIDER_UNREACHABLE',
+    });
+    const aborted = new DOMException('Aborted', 'AbortError');
+    expect(await failing(aborted)).toBe(aborted);
   });
 
   it('reports the states a client renders, with the Retry rule of the browser', () => {

@@ -5,6 +5,10 @@
  * nothing is guessed from the look of the text.
  */
 
+import { registryDefaultBaseUrl } from '@/lib/config/provider-presets';
+import type { SlotCapability } from '@/lib/config/model-slots';
+import type { SlotResolvedModel } from '@/lib/server/model-config/llm';
+
 /** What a call used to reach its service; a resolved slot has this shape. */
 export interface CallConnection {
   apiKey?: string;
@@ -12,6 +16,25 @@ export interface CallConnection {
   credentials?: Record<string, string>;
   baseUrl?: string;
   proxy?: string;
+}
+
+/** A connection with the address it goes to when it names none: the provider's own. */
+export function addressed(
+  capability: SlotCapability,
+  providerId: string,
+  connection: CallConnection,
+): CallConnection {
+  const baseUrl = connection.baseUrl ?? registryDefaultBaseUrl(capability, providerId);
+  return { ...connection, baseUrl };
+}
+
+/** What a call with this model may reach: the slot's model, and the fallback a retry goes to. */
+export function connectionsOf({
+  resolution,
+}: Pick<SlotResolvedModel, 'resolution'>): CallConnection[] {
+  return [resolution, resolution.fallback].flatMap((target) =>
+    target ? [addressed('chat', target.registryId, target)] : [],
+  );
 }
 
 /** Shorter values are parts of ordinary words, and no service's key. */
@@ -63,6 +86,16 @@ function socketAddresses(error: unknown): CallConnection[] {
   return found;
 }
 
+/** `error` with neither the keys nor the addresses of `connections` in its text. */
+export function hideConnections<T>(error: T, connections: readonly CallConnection[]): T {
+  if (typeof error === 'string') return withoutConnections(error, connections) as T;
+  if (error instanceof Error) {
+    const message = withoutConnections(error.message, [...connections, ...socketAddresses(error)]);
+    if (message !== error.message) error.message = message;
+  }
+  return error;
+}
+
 /** Run a call to `connections`; what it throws has neither their keys nor their addresses in its message. */
 export async function hidingConnections<T>(
   connections: readonly CallConnection[],
@@ -71,13 +104,6 @@ export async function hidingConnections<T>(
   try {
     return await call();
   } catch (error) {
-    if (error instanceof Error) {
-      const message = withoutConnections(error.message, [
-        ...connections,
-        ...socketAddresses(error),
-      ]);
-      if (message !== error.message) error.message = message;
-    }
-    throw error;
+    throw hideConnections(error, connections);
   }
 }

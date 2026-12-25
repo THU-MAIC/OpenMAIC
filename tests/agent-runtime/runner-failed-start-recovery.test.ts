@@ -203,7 +203,7 @@ function makeAgent(received: string[]) {
 }
 
 const DRIVER = {
-  connection: { model: undefined, thinkingConfig: undefined },
+  connection: { model: undefined, thinkingConfig: undefined, resolution: { registryId: 'openai' } },
   piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
   wireMaxOutputTokens: undefined,
   reservedOutputTokens: 8192,

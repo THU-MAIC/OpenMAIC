@@ -10,6 +10,7 @@ import type {
   GenerationState,
 } from '../runtime/contract/generated/sdk';
 
+import { detailsText, problemText, remedyText } from './failures';
 import { fitted } from './text-width';
 
 export interface Writer {
@@ -110,7 +111,9 @@ function eventDescription(type: GenerationEvent['type'], data: GenerationEvent['
     case 'step_retry':
       return `Trying ${step} again (${data.attempt} of ${data.maxAttempts}): ${plain(data.reason)}`;
     case 'step_failed':
-      return `Failed ${step}: ${plain(data.message)}`;
+      return [`Failed ${step}: ${problemText(data, 'it did not work')}`, detailsText(data)]
+        .filter(Boolean)
+        .join('. ');
     case 'research_sources':
       return `Found ${count(data.sources)} sources`;
     case 'outline_reset':
@@ -179,7 +182,8 @@ export function snapshotText(snapshot: GenerationSnapshot): string {
   return [
     `${snapshot.id}  ${shortened(titleOf(snapshot), 100)}`,
     `State: ${stateText(snapshot.state)}${snapshot.step ? ` (${plain(snapshot.step)})` : ''}, ${progressText(snapshot)}, event ${snapshot.seq}`,
-    ...(error ? [`Error: ${plain(error.message)}`] : []),
+    ...(error ? [`Error: ${problemText(error, 'the step failed')}`] : []),
+    ...((error && [detailsText(error)].filter(Boolean)) || []),
     ...(snapshot.stageId ? [`Course: ${snapshot.stageId}`] : []),
     ...(snapshot.outline ? [outlineText(snapshot)] : []),
   ].join('\n');
@@ -196,9 +200,14 @@ export function nextStep(snapshot: GenerationSnapshot): string | null {
     ].join('\n');
   }
   if (state === 'paused') {
+    const failure = error ?? {};
+    const remedy = remedyText(failure);
+    const details = detailsText(failure);
     return [
-      `The generation paused${error?.step ? ` at ${plain(error.step)}` : ''}: ${plain(error?.message)}`,
+      `The generation paused${error?.step ? ` at ${plain(error.step)}` : ''}: ${problemText(failure, 'the step failed')}`,
+      ...(remedy ? [`  ${remedy}`] : []),
       `  Try that step again: openmaic runs retry ${id}`,
+      ...(details ? [`  ${details}`] : []),
     ].join('\n');
   }
   return null;

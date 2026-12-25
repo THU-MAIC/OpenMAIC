@@ -242,7 +242,11 @@ beforeEach(() => {
   mocks.listUserSkills.mockResolvedValue([]);
   mocks.findUserSkillByRef.mockResolvedValue(null);
   mocks.resolveAgentDriverModel.mockResolvedValue({
-    connection: { model: undefined, thinkingConfig: undefined },
+    connection: {
+      model: undefined,
+      thinkingConfig: undefined,
+      resolution: { registryId: 'openai' },
+    },
     piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
     wireMaxOutputTokens: undefined,
     reservedOutputTokens: 8192,

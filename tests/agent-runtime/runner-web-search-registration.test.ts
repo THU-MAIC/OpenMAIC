@@ -257,7 +257,11 @@ beforeEach(() => {
   mocks.listSessionMaterials.mockResolvedValue([]);
   mocks.resolvedMaterials.mockResolvedValue(null);
   mocks.resolveAgentDriverModel.mockResolvedValue({
-    connection: { model: undefined, thinkingConfig: undefined },
+    connection: {
+      model: undefined,
+      thinkingConfig: undefined,
+      resolution: { registryId: 'openai' },
+    },
     piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
     wireMaxOutputTokens: undefined,
     reservedOutputTokens: 8192,
@@ -303,6 +307,7 @@ describe('web_search runner registration', () => {
       mocks.resolveAgentDriverModel.mockResolvedValue({
         connection: {
           model: {},
+          resolution: { registryId: 'openai' },
           modelInfo: vision === undefined ? null : { capabilities: { vision } },
         },
         piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
@@ -332,6 +337,7 @@ describe('web_search runner registration', () => {
         mocks.resolveAgentDriverModel.mockResolvedValue({
           connection: {
             model: {},
+            resolution: { registryId: 'openai' },
             modelInfo: vision === undefined ? null : { capabilities: { vision } },
           },
           piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },

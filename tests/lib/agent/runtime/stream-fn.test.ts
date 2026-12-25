@@ -1,6 +1,7 @@
 /**
  * Tests for the promoted stream-fn adapter — `toModelMessages` conversion.
  */
+import { MockLanguageModelV3 } from 'ai/test';
 import { describe, it, expect } from 'vitest';
 import {
   toModelMessages,
@@ -451,5 +452,31 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
     );
     expect(assistant?.reasoning_content).toBeUndefined();
     expect(String(assistant?.content ?? '')).not.toContain('openmaic:kimi-reasoning');
+  });
+});
+
+describe('createCallLlmStreamFn — a failed request', () => {
+  it('reports the failure without the key and the address it went to', async () => {
+    const reported: unknown[] = [];
+    const streamFn = createCallLlmStreamFn({
+      languageModel: new MockLanguageModelV3({
+        doStream: async () => {
+          throw new Error('Incorrect API key sk-secret-1 at https://models.example.test/v1');
+        },
+      }),
+      connections: [{ apiKey: 'sk-secret-1', baseUrl: 'https://models.example.test/v1' }],
+      onError: (error) => reported.push(error),
+    });
+    const events: AssistantMessageEvent[] = [];
+    for await (const event of streamFn(
+      { id: 'maic-connector' } as never,
+      { messages: [{ role: 'user', content: 'Go', timestamp: 0 }] },
+      undefined,
+    ) as unknown as AsyncIterable<AssistantMessageEvent>) {
+      events.push(event);
+    }
+    const text = 'Incorrect API key [key] at [address]';
+    expect(events.at(-1)).toMatchObject({ type: 'error', error: { errorMessage: text } });
+    expect(reported).toMatchObject([{ message: text }]);
   });
 });

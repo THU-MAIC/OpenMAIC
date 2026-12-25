@@ -276,7 +276,12 @@ beforeEach(() => {
   mocks.courseToolDeps.length = 0;
   summaryCalls = 0;
   mocks.resolveAgentDriverModel.mockResolvedValue({
-    connection: { model: undefined, thinkingConfig: undefined, modelString: 'test:driver-model' },
+    connection: {
+      model: undefined,
+      thinkingConfig: undefined,
+      resolution: { registryId: 'openai' },
+      modelString: 'test:driver-model',
+    },
     piModel: {
       api: 'openai-completions',
       provider: 'test',

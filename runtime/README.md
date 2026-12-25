@@ -202,7 +202,8 @@ Each business area is a resource: `generations`, `courses`, `folders`,
 
 Errors are `{ "error": { "code", "message" } }` with a stable `code`. The
 Runtime's own codes are listed in `contract/schema/error-codes.ts`, the ones a
-failed generation reports as `errorCode` included; a host may add its own.
+failed generation or a failed run of the agent reports as `errorCode` included; a
+host may add its own.
 `message` is English and for diagnosis: a client chooses what to tell its user
 by the code, and has a general sentence for a code it does not know.
 

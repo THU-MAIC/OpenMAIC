@@ -1,7 +1,7 @@
 import { APICallError, RetryError } from 'ai';
 import { describe, expect, it } from 'vitest';
 
-import { hidingConnections, withoutConnections } from '@/lib/server/connection-text';
+import { connectionsOf, hidingConnections, withoutConnections } from '@/lib/server/connection-text';
 
 const connection = { apiKey: 'sk-a/b+c==', baseUrl: 'https://models.example.test:8443/v1/' };
 
@@ -37,6 +37,22 @@ describe('the text of a failed call', () => {
     expect(
       withoutConnections('Cannot connect to the api', [{ apiKey: 'x', baseUrl: 'http://api:80' }]),
     ).toBe('Cannot connect to the api');
+  });
+
+  it('covers the fallback model, and the address a provider has by itself', () => {
+    const connections = connectionsOf({
+      resolution: {
+        registryId: 'openai',
+        apiKey: 'sk-first',
+        fallback: { registryId: 'custom', apiKey: 'sk-second', baseUrl: 'https://second.test/v1' },
+      },
+    } as unknown as Parameters<typeof connectionsOf>[0]);
+    expect(
+      withoutConnections(
+        'sk-first at https://api.openai.com/v1, then sk-second at https://second.test/v1',
+        connections,
+      ),
+    ).toBe('[key] at [address], then [key] at [address]');
   });
 
   it('rewrites the thrown error itself, with the address its socket failed at', async () => {

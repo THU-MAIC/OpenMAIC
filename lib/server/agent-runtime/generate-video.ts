@@ -14,7 +14,9 @@ import {
   type VideoOptionChoices,
   type VideoOptionField,
 } from '@/lib/media/video-capabilities';
+import { mediaFailure } from '@/lib/server/generation/run/media';
 import { generateVideo, videoConfigForSlot } from '@/lib/server/media/video-registry';
+import { callMediaProvider } from '@/lib/server/media-provider-fetch';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import type {
   VideoAspectRatio,
@@ -879,8 +881,13 @@ async function runVideoGenerationJob(input: VideoJobInput): Promise<void> {
         error,
       );
     }
-    settlePendingMedia(ref, { status: 'failed', errorCode: reason });
-    await emit({ ref, stageId, status: 'failed', errorCode: reason });
+    // The code the slide says why by, where the failure has one.
+    const errorCode =
+      reason === MEDIA_TOOL_ERROR_REASONS.generationFailed
+        ? (mediaFailure(error, 'video').errorCode ?? reason)
+        : reason;
+    settlePendingMedia(ref, { status: 'failed', errorCode });
+    await emit({ ref, stageId, status: 'failed', errorCode });
   }
 }
 
@@ -915,7 +922,9 @@ export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<T
   promptBlock: string;
 } {
   const { getConfigured, resolveConfig } = videoProviderSource(deps);
-  const callProvider = deps.generateConfiguredVideo ?? generateVideo;
+  const callProvider: GenerateConfiguredVideo =
+    deps.generateConfiguredVideo ??
+    ((config, options) => callMediaProvider(config, (watched) => generateVideo(watched, options)));
   const persist = deps.persistGeneratedVideo ?? defaultPersistGeneratedVideo;
   const { videoOptions } = deps;
   const { parameters, summary } = configuredVideoParams(getConfigured, resolveConfig, videoOptions);

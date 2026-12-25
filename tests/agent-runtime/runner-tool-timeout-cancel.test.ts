@@ -246,7 +246,11 @@ beforeEach(() => {
   mocks.resolveAgentDriverModel.mockResolvedValue({
     // A truthy model stub: the real stream-fn adapter reads `.provider` off
     // the language model while mapping the first turn.
-    connection: { model: {} as never, thinkingConfig: undefined },
+    connection: {
+      model: {} as never,
+      thinkingConfig: undefined,
+      resolution: { registryId: 'openai' },
+    },
     piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
     wireMaxOutputTokens: undefined,
     reservedOutputTokens: 8192,
@@ -575,7 +579,7 @@ describe('runner: unbounded V3 teaching turns', () => {
       const session = await makeEntryTree(),
         store = makeStore(meta);
       mocks.resolveAgentDriverModel.mockResolvedValue({
-        connection: { model: {} as never },
+        connection: { model: {} as never, resolution: { registryId: 'openai' } },
         piModel: {
           api: 'openai-completions',
           provider: 'openai',
@@ -621,7 +625,7 @@ describe('runner: unbounded V3 teaching turns', () => {
     const session = await makeEntryTree(),
       store = makeStore(meta);
     mocks.resolveAgentDriverModel.mockResolvedValue({
-      connection: { model: {} as never },
+      connection: { model: {} as never, resolution: { registryId: 'openai' } },
       piModel: {
         api: 'openai-completions',
         provider: 'openai',
@@ -684,7 +688,7 @@ describe('runner: unbounded V3 teaching turns', () => {
       ];
       for (const message of original) await session.appendMessage(message);
       mocks.resolveAgentDriverModel.mockResolvedValue({
-        connection: { model: {} as never },
+        connection: { model: {} as never, resolution: { registryId: 'openai' } },
         piModel: {
           api: 'openai-completions',
           provider: 'openai',
@@ -772,7 +776,7 @@ describe('runner: unbounded V3 teaching turns', () => {
       session = await makeEntryTree(),
       store = makeStore(meta);
     mocks.resolveAgentDriverModel.mockResolvedValue({
-      connection: { model: {} as never },
+      connection: { model: {} as never, resolution: { registryId: 'openai' } },
       piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
       wireMaxOutputTokens: undefined,
     });

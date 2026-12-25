@@ -118,7 +118,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => mocks.router,
   useSearchParams: () => mocks.searchParams,
 }));
-vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+vi.mock('@/lib/hooks/use-i18n', () => {
+  const t = (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key;
+  return { useI18n: () => ({ t }) };
+});
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
 vi.mock('@/lib/hooks/use-home-discovery', () => ({
   useHomeDiscovery: () => mocks.courses,
@@ -721,7 +724,7 @@ describe('a draft message still on its way when the next hand-over arrives', () 
     const sendingA = await sendAboutA();
     await act(async () => sendingA.reject(new Error('send A failed')));
     expect(composerText(textarea())).toBe('About A');
-    expect(mocks.toastError).toHaveBeenCalledWith('send A failed');
+    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
   });
 
   it('a late success stays in the rail and does not take the new draft over', async () => {
@@ -761,7 +764,7 @@ describe('a draft message still on its way when the next hand-over arrives', () 
     await type(textarea(), 'Typing about B');
 
     await act(async () => sendingA.reject(new Error('send A failed')));
-    expect(mocks.toastError).toHaveBeenCalledWith('send A failed');
+    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
     expect(composerText(textarea())).toBe('Typing about B');
     expect(container!.textContent).toContain('B.pdf');
     expect(container!.textContent).not.toContain('A.pdf');
@@ -998,7 +1001,7 @@ describe('a request still on its way when the teacher switches conversation', ()
 
     await act(async () => sendingA.reject(new Error('send A failed')));
     await followPanes();
-    expect(mocks.toastError).toHaveBeenCalledWith('send A failed');
+    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
     expect(attachedTo('session-A')).toBe(false);
     expect(composerText(textarea())).toBe(B_DRAFT);
     expect(container!.textContent).toContain('b-notes.pdf');
@@ -1213,7 +1216,7 @@ describe('a request still on its way when the teacher switches conversation', ()
       await type(textarea(), 'A new chat');
 
       await act(async () => sendingA.reject(new Error('send A failed')));
-      expect(mocks.toastError).toHaveBeenCalledWith('send A failed');
+      expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
       expect(composerText(textarea())).toBe('A new chat');
       expect(container!.textContent).not.toContain('a-notes.pdf');
     });

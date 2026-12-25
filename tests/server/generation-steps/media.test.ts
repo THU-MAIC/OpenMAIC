@@ -424,6 +424,20 @@ describe('video step', () => {
       expect(mocks.generateVideo).not.toHaveBeenCalled();
     });
 
+    it('answers a refusal of the provider with its code', async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(fast);
+      mocks.generateVideo.mockRejectedValue(
+        Object.assign(new Error('Incorrect API key sk-1'), { statusCode: 401 }),
+      );
+      const { POST } = await import('@/app/api/generate/video/route');
+      const response = await POST(
+        jsonRequest('http://localhost/api/generate/video', { prompt: 'A river' }),
+      );
+      const body = await response.json();
+      expect(body).toMatchObject({ errorCode: 'PROVIDER_AUTH_FAILED' });
+      expect(JSON.stringify(body)).not.toContain('sk-1');
+    });
+
     it('leaves any other failure on its existing path', async () => {
       mocks.resolveMediaSlot.mockResolvedValue(fast);
       mocks.generateVideo.mockRejectedValue(new Error('upstream exploded'));

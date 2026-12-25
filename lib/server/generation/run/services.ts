@@ -86,9 +86,7 @@ import { LLM_STAGES, type LlmStage } from '@/lib/server/model-routes';
 import { getParallelSceneConcurrency } from '@/lib/server/provider-config';
 import type { SlotResolvedModel } from '@/lib/server/model-config/llm';
 import { resolveModel } from '@/lib/server/resolve-model';
-import { hidingConnections, type CallConnection } from '@/lib/server/connection-text';
-import { registryDefaultBaseUrl } from '@/lib/config/provider-presets';
-import type { SlotCapability } from '@/lib/config/model-slots';
+import { addressed, connectionsOf, hidingConnections } from '@/lib/server/connection-text';
 import { storeGeneratedAsset } from '@/lib/server/store-generated-asset';
 import { resolveWebSearchConnection } from '@/lib/server/web-search-config';
 
@@ -247,23 +245,6 @@ function narrationMimeType(format: string): string | undefined {
   if (format.toLowerCase() === 'webm') return 'audio/webm';
   const mimeType = classroomMediaMimeType(`.${format}`);
   return mimeType?.startsWith('audio/') ? mimeType : undefined;
-}
-
-/** A connection with the address it goes to when it names none: the provider's own. */
-function addressed(
-  capability: SlotCapability,
-  providerId: string,
-  connection: CallConnection,
-): CallConnection {
-  const baseUrl = connection.baseUrl ?? registryDefaultBaseUrl(capability, providerId);
-  return { ...connection, baseUrl };
-}
-
-/** What a call with this model may reach: the slot's model, and the fallback a retry goes to. */
-function connectionsOf({ resolution }: SlotResolvedModel): CallConnection[] {
-  return [resolution, resolution.fallback].flatMap((target) =>
-    target ? [addressed('chat', target.registryId, target)] : [],
-  );
 }
 
 /** The model of `stage` for the owner the run works for now (a claim may have moved it). */

@@ -1,5 +1,6 @@
 import { providerActionRequired } from './llm-error-response';
 import { ModelAuthorizationError } from './model-config/model-authorization';
+import type { ErrorCode, HostErrorCode } from '@/runtime/contract/schema/error-codes';
 import { NextResponse } from 'next/server';
 
 export const API_ERROR_CODES = {
@@ -63,7 +64,7 @@ export type ApiErrorCode = (typeof API_ERROR_CODES)[keyof typeof API_ERROR_CODES
 
 export interface ApiErrorBody {
   success: false;
-  errorCode: ApiErrorCode;
+  errorCode: ApiErrorCode | ErrorCode | HostErrorCode;
   error: string;
   details?: string;
   reason?: string;
@@ -71,7 +72,7 @@ export interface ApiErrorBody {
 }
 
 export function apiError(
-  code: ApiErrorCode,
+  code: ApiErrorBody['errorCode'],
   status: number,
   error: string,
   details?: string,

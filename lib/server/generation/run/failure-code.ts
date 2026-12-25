@@ -1,7 +1,7 @@
 /**
- * The error code of a failed step, as the 1.1.x generation routes answered the
- * same failure, so a client shows the same sentence for it as it did when it
- * called those routes itself.
+ * The error code of a failed step of a generation, and of a failed turn of the
+ * agent: what the call behind it answered, by its HTTP status and the type of
+ * the error, never by its text.
  */
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { audioFailureKind, AudioProviderError } from '@/lib/audio/provider-error';
@@ -12,6 +12,7 @@ import {
   upstreamHttpStatus,
 } from '@/lib/server/llm-error-response';
 import { ModelConfigurationError } from '@/lib/server/model-config/llm';
+import { SlotDisabledError, SlotUnassignedError } from '@/lib/server/model-config/runtime';
 import { WebSearchConfigError } from '@/lib/server/web-search-config';
 
 import {
@@ -57,6 +58,8 @@ export function runFailureCode(error: unknown): RunFailureCode {
   if (error instanceof ModelConfigurationError || error instanceof WebSearchConfigError) {
     return { errorCode: error.code };
   }
+  if (error instanceof SlotDisabledError) return { errorCode: 'PROVIDER_DISABLED' };
+  if (error instanceof SlotUnassignedError) return { errorCode: 'MODEL_CONFIG_INVALID' };
   // A step that refused its own output (no usable content): the content and
   // actions routes answer it as GENERATION_FAILED.
   if (error instanceof StepRefusal) return { errorCode: 'GENERATION_FAILED' };

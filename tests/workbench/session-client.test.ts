@@ -2,10 +2,10 @@ import i18n from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  commandFailureText,
   createSessionClient,
   isQuestionClosed,
   isUnknownSkill,
-  sendFailureText,
 } from '@/lib/workbench/session-client';
 
 const receipt = (extra: object = {}) => ({
@@ -209,17 +209,20 @@ describe('messages', () => {
     expect(reasons.map(isUnknownSkill)).toEqual([false, true]);
   });
 
-  it('says why a host refused, in its words, and nothing of a fault', async () => {
+  it('says why a message was refused by the code, never by the text of the server', async () => {
     const { client } = clientAnswering(
-      refused(402, 'NO_CREDIT'),
-      refused(500, 'TURN_CHECK_FAILED'),
+      refused(429, 'RATE_LIMITED'),
+      refused(402, 'HOST_NO_CREDIT'),
     );
+    const sentences: Record<string, string> = { 'errors.RATE_LIMITED': 'Too many requests' };
+    const t = (key: string, options?: Record<string, unknown>) =>
+      sentences[key] ?? String(options?.defaultValue ?? key);
     const told = () =>
       client
         .sendMessage('s1', { text: 'Go on' })
-        .catch((error) => sendFailureText(error, 'Failed'));
-    expect(await told()).toBe('refused: NO_CREDIT');
-    expect(await told()).toBe('Failed');
+        .catch((error) => commandFailureText(error, t, 'workbench.chat.sendFailed'));
+    expect(await told()).toBe('Too many requests');
+    expect(await told()).toBe('workbench.chat.sendFailed');
   });
 
   describe('sent again', () => {

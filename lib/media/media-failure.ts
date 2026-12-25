@@ -26,6 +26,8 @@
  * as a `failed` task instead of being paid for again.
  */
 
+import { ERROR_CODES } from '@/runtime/contract/schema/error-codes';
+
 /** The store is full. Raised by the asset layer, not by a generation route. */
 export const ASSET_QUOTA_EXCEEDED = 'ASSET_QUOTA_EXCEEDED';
 
@@ -85,5 +87,7 @@ export function isStorageFullFailure(errorCode: string | undefined): boolean {
 export function mediaFailureNoticeKey(errorCode: string | undefined): string | undefined {
   if (errorCode === 'CONTENT_SENSITIVE') return 'settings.mediaContentSensitive';
   if (errorCode === ASSET_QUOTA_EXCEEDED) return 'settings.mediaStorageFull';
-  return undefined;
+  // A refused key, a used-up quota and the like: the sentence every screen says.
+  const codes: Record<string, string> = ERROR_CODES;
+  return errorCode && codes[errorCode] === 'copy' ? `errors.${errorCode}` : undefined;
 }

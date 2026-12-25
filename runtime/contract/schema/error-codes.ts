@@ -1,6 +1,7 @@
 /**
  * Every error code of the Runtime's own: what a refused request answers
- * (`error.code`) and what a failed generation reports (`errorCode`). A code
+ * (`error.code`) and what a failed generation or a failed turn of the agent
+ * reports (`errorCode`). A code
  * marked `copy` has a sentence of its own in the `errors` group of
  * `lib/i18n/locales` (`pnpm check:i18n-keys` compares the two); for a
  * `generic` one, the user can do nothing particular about it or the screen
@@ -42,6 +43,7 @@ export const ERROR_CODES = {
   INVALID_ANSWER: 'generic',
   UNKNOWN_SKILL: 'generic',
   TURN_CHECK_FAILED: 'generic',
+  CONTEXT_BUDGET_EXCEEDED: 'generic',
 
   // Project studies. The workbench uses the code and optional reason.
   PBL_BACKGROUND_ACCESS_REQUIRED: 'generic',
@@ -114,8 +116,11 @@ export const ERROR_CODES = {
   RUN_STATE_CONFLICT: 'generic',
   GENERATION_FAILED: 'generic',
   QWEN_VC_RECLONE_REQUIRED: 'generic',
+  CONTENT_SENSITIVE: 'generic',
+  MEDIA_PLACEMENT_FAILED: 'generic',
+  TASK_CONNECTION_CHANGED: 'generic',
 
-  // The model services a generation calls, and their settings.
+  // The model services a generation or the agent calls, and their settings.
   MISSING_API_KEY: 'copy',
   MISSING_REQUIRED_FIELD: 'generic',
   MODEL_CONFIG_INVALID: 'copy',

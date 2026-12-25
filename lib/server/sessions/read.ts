@@ -128,7 +128,7 @@ export async function listSessions(
 
 export interface SessionState extends SessionSummary {
   readonly question?: AskUserQuestion & { readonly seq: number };
-  readonly error?: string;
+  readonly error?: { readonly message: string; readonly errorCode?: string };
   readonly cancelRequested: boolean;
   readonly queueWait: boolean;
 }
@@ -145,12 +145,17 @@ export async function readSession(
   ).query<
     SummaryRow & {
       error: string | null;
+      error_code: string | null;
       cancel_requested: boolean;
       question_seq: number | null;
       question: AskUserQuestion | null;
     }
   >(
     `SELECT ${SUMMARY_COLUMNS}, error, cancel_requested_at IS NOT NULL AS cancel_requested,
+            CASE WHEN error IS NOT NULL THEN
+              (SELECT data->>'errorCode' FROM agent_session_events
+                WHERE session_id = sessions.id AND type = 'session_end'
+                ORDER BY seq DESC LIMIT 1) END AS error_code,
             open_question_seq AS question_seq,
             (SELECT data FROM agent_session_events
               WHERE session_id = sessions.id AND seq = sessions.open_question_seq) AS question,
@@ -167,7 +172,14 @@ export async function readSession(
     ...(row.awaiting_answer && row.question
       ? { question: { ...row.question, seq: Number(row.question_seq) } }
       : {}),
-    ...(row.error ? { error: row.error } : {}),
+    ...(row.error
+      ? {
+          error: {
+            message: row.error,
+            ...(row.error_code ? { errorCode: row.error_code } : {}),
+          },
+        }
+      : {}),
     cancelRequested: row.cancel_requested,
     queueWait: row.status === 'queued' && (await sessionQueueWait(await getAgentSessionStore())),
   };
