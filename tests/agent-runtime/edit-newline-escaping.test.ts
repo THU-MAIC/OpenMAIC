@@ -35,4 +35,17 @@ describe('agent edit newline escaping', () => {
     expect(result.ok).toBe(false);
     expect(source.html).toBe('split("\\n")');
   });
+
+  it('inserts replacement text containing $-patterns verbatim in single-match mode', () => {
+    const replacement = "$$x^2 + y^2 = r^2$$ ($& / $` / $' / $1)";
+    const source = { content: 'Formula: PLACEHOLDER end' };
+    const result = applyStrReplace(source, {
+      path: '/content',
+      oldText: 'PLACEHOLDER',
+      newText: replacement,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value.content).toBe(`Formula: ${replacement} end`);
+  });
 });
