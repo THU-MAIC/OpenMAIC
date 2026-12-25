@@ -206,7 +206,7 @@ export async function registerNode(
     return schemaRetirement;
   };
 
-  if (role === 'standalone' || process.env.OPENMAIC_RUNTIME_MODE?.trim() !== 'external') {
+  if (role === 'standalone') {
     await startBackgroundWorkers(
       workers,
       retireOnSchemaRefusal,
@@ -236,6 +236,9 @@ export async function registerNode(
     });
   };
   process.once('SIGTERM', onSignal(143));
+  // A process manager may send it to every process while the launcher asks for the same
+  // (launcher/lifetime.mjs): the second one must not end the process before its shutdown has.
+  process.on('SIGTERM', () => {});
   process.once('SIGINT', onSignal(130));
   // The terminal was closed. Next.js does not listen for that, so pass it on as
   // SIGTERM. It can arrive twice, from the system and from the shell: the second
@@ -271,18 +274,9 @@ async function validateBootConfiguration(role: 'next' | 'standalone'): Promise<v
   // `docker compose up` for a deployment).
   const { requireDatabaseUrl } = await import('@/lib/server/database-requirement');
   runConfigurationCheck(() => requireDatabaseUrl());
-  runConfigurationCheck(() => {
-    const mode = process.env.OPENMAIC_RUNTIME_MODE?.trim();
-    if (mode && mode !== 'embedded' && mode !== 'external') {
-      throw new Error('OPENMAIC_RUNTIME_MODE must be embedded or external');
-    }
-  });
   if (role === 'next') {
-    const { isRuntimeExternal, readExternalEndpoint } =
-      await import('@/lib/server/runtime-forward/endpoint');
-    runConfigurationCheck(() => {
-      if (isRuntimeExternal()) readExternalEndpoint();
-    });
+    const { runtimeEndpoint } = await import('@/lib/server/runtime-forward/endpoint');
+    runConfigurationCheck(() => runtimeEndpoint());
   }
   const { pblIdleTimeoutMs, pblArchiveFailureGraceMs } =
     await import('@/lib/server/pbl-v3/lifecycle-config');

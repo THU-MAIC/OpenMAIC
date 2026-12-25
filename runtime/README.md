@@ -11,7 +11,6 @@ runtime/
 ├── run.mjs          `pnpm runtime`: starts the build of it
 ├── bundle.mjs       Which build that is; builds again when the sources changed
 ├── start.ts         startRuntime({ identity, admission, models, events }): workers + HTTP + connection file
-├── embedded.ts      Transitional: the same HTTP entry inside the web server's process
 ├── extensions.ts    The extension point types and their open-source defaults
 ├── server/          Transport and authentication
 │   ├── http.ts      Node HTTP listener: authenticate, route, call the handler
@@ -43,19 +42,17 @@ it imports the generated SDK and nothing else from here.
 
 The web app is a client too. Its pages use the generated SDK against
 `/api/v1/*`, and the web server forwards those requests to a Runtime over HTTP
-(`lib/server/runtime-forward/`, `app/api/v1/[...path]/route.ts`). There are two
-modes, and the same requests in both:
+(`lib/server/runtime-forward/`, `app/api/v1/[...path]/route.ts`). The web server
+does not start without `OPENMAIC_RUNTIME_URL` and `OPENMAIC_RUNTIME_SERVICE_KEY`:
 
-| `OPENMAIC_RUNTIME_MODE` | The Runtime | Address and key |
-| --- | --- | --- |
-| `embedded` (default) | In the web server's process (`embedded.ts`): the same HTTP entry, on loopback and a free port. The workers are the web server's | Both made up at startup; the service key exists in memory only |
-| `external` | `pnpm runtime`, a process of its own | `OPENMAIC_RUNTIME_URL` and `OPENMAIC_RUNTIME_SERVICE_KEY`; the web server does not start without them |
+- **By default the launcher sets them.** `pnpm dev`, `pnpm start` and the Docker
+  image start the Runtime, then the web server with its address and a key that
+  exists in memory only ([`launcher/`](../launcher/README.md)).
+- **With `OPENMAIC_RUNTIME_URL` in the configuration** they start the web server
+  alone, and the operator runs `pnpm runtime`.
 
-The embedded mode is **transitional** and will be removed before v1.8.0: delete
-`embedded.ts`, its call in `instrumentation.ts`, and the embedded half of
-`lib/server/runtime-forward/endpoint.ts`. Under `next dev` the listener survives
-hot reloads, with the code it started with: restart the dev server after a
-change to `runtime/`.
+Hot reloads of `next dev` do not reach the Runtime: restart it after a change to
+what it runs.
 
 What the forwarder does:
 
@@ -158,8 +155,8 @@ resolved with its own identity methods in `x-openmaic-principal` (base64url
 JSON of a contract `Principal`). The runtime trusts that header only together
 with the correct key, and refuses a malformed one.
 
-**One file, several runtimes.** A web server next to `pnpm runtime`, or several
-web servers on one data directory, use the same connection file. They serve the
+**One file, several runtimes.** Several runtimes on one data directory, each next
+to a web server for example, use the same connection file. They serve the
 same database, so any of them will do for a client, and the file always names
 one that runs: a runtime that starts leaves the file of one that answers alone;
 one that stops removes only its own; and every running one checks the file every
@@ -178,9 +175,9 @@ The generation run hooks (`lib/server/generation-run-hooks`) keep working:
 `generation-runs`. Its `request` carries the caller's headers without
 `authorization` and `x-openmaic-principal`: the transport removes the
 runtime's own credentials before any handler sees the headers.
-`authorizeSessionTurn` is asked before each message to the agent. The hooks are
-registered in the process that is the Runtime: the web server by default,
-`pnpm runtime` in external mode.
+`authorizeSessionTurn` is asked before each message to the agent. Hooks are
+registered where both processes run them; [Hosting](../packages/docs/content/docs/hosting.mdx#registering-hooks-in-both-processes)
+says which process asks which hook.
 
 Handlers only see a transport-independent context (`server/handler.ts`), so
 another transport can be added without touching them. A stream operation

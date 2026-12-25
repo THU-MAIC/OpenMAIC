@@ -84,7 +84,7 @@ import { runNextOwnerExtraction } from '@/lib/server/material-extraction/owner-e
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
 
-import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
+import { startTestRuntime } from '../helpers/web-runtime';
 import { finalizeOwnerMaterial, registerOwnerMaterial } from '../persistence/_owner-materials';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
@@ -329,7 +329,7 @@ function cookie(value: string) {
 describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
-  let runtime: Awaited<ReturnType<typeof startTestEmbeddedRuntime>>;
+  let runtime: Awaited<ReturnType<typeof startTestRuntime>>;
   const previousEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
     ASSET_S3_BUCKET: process.env.ASSET_S3_BUCKET,
@@ -346,7 +346,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     process.env.ASSET_S3_BUCKET = '';
     resetGenerationRunSchemaForTests();
     await getServerPersistenceProvider(databaseUrl, () => pool);
-    runtime = await startTestEmbeddedRuntime();
+    runtime = await startTestRuntime();
   });
 
   beforeEach(() => {

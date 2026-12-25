@@ -3,8 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// register() is exercised for its model configuration check only.
-// register() starts the background workers. Real ones keep polling the
+// The Runtime's boot is exercised for its model configuration check only.
+// The Runtime's boot starts the background workers. Real ones keep polling the
 // database after the file's tests end and log into a closing worker.
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
   startLearningLifecycle: vi.fn(),
@@ -85,9 +85,9 @@ function configFile(text: string): string {
 describe('model configuration at boot', () => {
   it('exits the server when the configuration file is invalid, before anything starts', async () => {
     vi.stubEnv('OPENMAIC_CONFIG', configFile('slots:\n  llm: ghost:model\n'));
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await expect(register()).rejects.toThrow(/Invalid model configuration/);
+    await expect(registerNode('standalone')).rejects.toThrow(/Invalid model configuration/);
 
     expect(exit).toHaveBeenCalledOnce();
     expect(exit).toHaveBeenCalledWith(1);
@@ -100,9 +100,9 @@ describe('model configuration at boot', () => {
   it('boots unchanged without a configuration file', async () => {
     vi.stubEnv('OPENMAIC_CONFIG', '');
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await expect(register()).resolves.toBeUndefined();
+    await expect(registerNode('standalone')).resolves.toBeUndefined();
 
     expect(exit).not.toHaveBeenCalled();
     expect(startAssetCollectorSchedule).toHaveBeenCalledOnce();
@@ -112,11 +112,11 @@ describe('model configuration at boot', () => {
     vi.stubEnv('OPENMAIC_CONFIG', '');
     vi.spyOn(process, 'cwd').mockReturnValue(dir);
     vi.stubEnv('MODEL_ROUTES', '{"scene-content":"openai:gpt-5.6"}');
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
     vi.stubEnv('LOG_LEVEL', 'error');
     const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await expect(register()).resolves.toBeUndefined();
+    await expect(registerNode('standalone')).resolves.toBeUndefined();
 
     expect(exit).not.toHaveBeenCalled();
     expect(logError.mock.calls.flat().join(' ')).toContain(
@@ -134,11 +134,11 @@ describe('model configuration at boot', () => {
       path.join(dir, 'server-providers.yml'),
       'tts:\n  azure-tts: { enabled: false }\n',
     );
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
     vi.stubEnv('LOG_LEVEL', 'error');
     const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await expect(register()).resolves.toBeUndefined();
+    await expect(registerNode('standalone')).resolves.toBeUndefined();
 
     expect(exit).not.toHaveBeenCalled();
     const logged = logError.mock.calls.flat().join(' ');
@@ -152,9 +152,9 @@ describe('model configuration at boot', () => {
   it('boots with MODEL_ROUTES left over next to a configuration file', async () => {
     vi.stubEnv('MODEL_ROUTES', '{"scene-content":"openai:gpt-5.6"}');
     vi.stubEnv('OPENMAIC_CONFIG', configFile('slots:\n  video: null\n'));
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await expect(register()).resolves.toBeUndefined();
+    await expect(registerNode('standalone')).resolves.toBeUndefined();
 
     expect(exit).not.toHaveBeenCalled();
   });
@@ -167,9 +167,9 @@ describe('model configuration at boot', () => {
         'providers:\n  minimax:\n    preset: minimax\n    apiKey: ${MINIMAX_API_KEY}\nslots:\n  llm: minimax:MiniMax-M3\n',
       ),
     );
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await expect(register()).resolves.toBeUndefined();
+    await expect(registerNode('standalone')).resolves.toBeUndefined();
 
     expect(exit).not.toHaveBeenCalled();
     expect(startAssetCollectorSchedule).toHaveBeenCalledOnce();

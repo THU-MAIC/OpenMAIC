@@ -69,15 +69,15 @@ services:
     # On `docker compose down` or a redeploy, give running agent sessions time
     # to finish their turn before SIGKILL (Docker's default grace is 10 s). The
     # app exits once they have and open requests have had up to 10 s; the grace
-    # is only the upper bound.
+    # is only the upper bound. The Runtime and the web server stop at the same time.
     # Pairs with OPENMAIC_AGENT_RUNTIME_STOP_TIMEOUT_MS in
     # docker-compose.defaults.env, which must stay below it.
     stop_grace_period: 30s
 
-  # The Runtime as a process of its own instead of inside `openmaic`. Opt-in: set
-  # these in .env.local, then `docker compose --profile runtime up --build`.
+  # The Runtime in a container of its own. `openmaic` runs one next to the web
+  # server, unless OPENMAIC_RUNTIME_URL is set. Opt-in: set these in .env.local,
+  # then `docker compose --profile runtime up --build`.
   #
-  #   OPENMAIC_RUNTIME_MODE=external
   #   OPENMAIC_RUNTIME_URL=http://runtime:4000
   #   OPENMAIC_RUNTIME_SERVICE_KEY=   # the output of: openssl rand -base64 48
   #

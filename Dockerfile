@@ -87,7 +87,7 @@ RUN NODE_OPTIONS=--max-old-space-size=1024 pnpm run build:packages
 
 RUN pnpm build
 
-# The Runtime as a process of its own (`node runtime/run.mjs`), in the same tree.
+# The Runtime (`node runtime/run.mjs`) and the launcher of both, in the same tree.
 RUN node scripts/collect-runtime.mjs .next/standalone
 
 # ---- Stage 4: Runner ----
@@ -130,4 +130,5 @@ USER nextjs
 
 EXPOSE 3000
 
-CMD ["node", "server.js"]
+# The web server and the Runtime, each in a process of its own.
+CMD ["node", "launcher/standalone.mjs"]

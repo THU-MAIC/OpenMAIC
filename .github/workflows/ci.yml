@@ -361,6 +361,7 @@ jobs:
           tests/cli/cli-smoke.pg.test.ts
           tests/kernel/server/course-generation.pg.test.ts
           tests/kernel/server/runtime-process.test.ts
+          tests/launcher/start.test.ts
           tests/document/local-parser.test.ts
           tests/persistence/workbench-tool-asset-references.pg.test.ts
 
@@ -655,8 +656,8 @@ jobs:
       #     scripts from scripts/.
       #   - next.config.*, tsconfig*.json: the standalone output and the
       #     production tsconfig the builder's `next build` uses.
-      #   - lib/document/local-parser/, runtime/, docker-compose.yml and its
-      #     defaults: what the last steps run in the image.
+      #   - lib/document/local-parser/, runtime/, launcher/, docker-compose.yml
+      #     and its defaults: what the last steps run in the image.
       #   - .github/workflows/ci.yml: this job itself.
       # Other app sources go through the same `pnpm build` in the e2e job on
       # every pull request. What that does not catch is an app source that
@@ -685,7 +686,7 @@ jobs:
               -e '^(Dockerfile|\.dockerignore|docker-compose(\.defaults\.env|\.yml)|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs)$' \
               -e '^(next\.config\.[^/]+|tsconfig[^/]*\.json)$' \
               -e '^(packages|scripts)/' \
-              -e '^(lib/document/local-parser|runtime)/' \
+              -e '^(lib/document/local-parser|runtime|launcher)/' \
               -e '^\.github/workflows/ci\.yml$' \
               -e '(^|/)package\.json$' || true)"
             if [ -n "$inputs" ]; then
@@ -747,10 +748,15 @@ jobs:
           # No pnpm in this job.
           package-manager-cache: false
 
-      - name: Generate a course with the web server and the Runtime in two containers
+      - name: Generate a course with the default Compose configuration
         if: steps.changes.outputs.changed == 'true'
         timeout-minutes: 8
         run: node scripts/smoke-test-runtime-compose.mjs openmaic:ci
+
+      - name: Generate a course with the web server and the Runtime in two containers
+        if: steps.changes.outputs.changed == 'true'
+        timeout-minutes: 8
+        run: node scripts/smoke-test-runtime-compose.mjs openmaic:ci runtime
 
       # The bundled database is for source checkouts. The image always gets a DATABASE_URL.
       - name: The image has no PostgreSQL package

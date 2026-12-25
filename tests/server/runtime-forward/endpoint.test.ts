@@ -1,38 +1,20 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import {
-  isRuntimeExternal,
-  readExternalEndpoint,
-  runtimeEndpoint,
-  setEmbeddedEndpoint,
-} from '@/lib/server/runtime-forward/endpoint';
+import { runtimeEndpoint } from '@/lib/server/runtime-forward/endpoint';
 
 const KEY = 'k'.repeat(40);
 const env = (url?: string, key: string | undefined = KEY) => ({
-  OPENMAIC_RUNTIME_MODE: 'external',
   OPENMAIC_RUNTIME_URL: url,
   OPENMAIC_RUNTIME_SERVICE_KEY: key,
 });
 
-afterEach(() => setEmbeddedEndpoint(undefined));
-
 describe('the Runtime the web server calls', () => {
-  it('is the one of its own process unless the mode is external', () => {
-    expect(isRuntimeExternal({})).toBe(false);
-    expect(isRuntimeExternal({ OPENMAIC_RUNTIME_MODE: 'embedded' })).toBe(false);
-    expect(isRuntimeExternal({ OPENMAIC_RUNTIME_MODE: ' external ' })).toBe(true);
-    expect(runtimeEndpoint()).toBeUndefined();
-    const endpoint = { url: 'http://127.0.0.1:1', serviceKey: KEY };
-    setEmbeddedEndpoint(endpoint);
-    expect(runtimeEndpoint()).toBe(endpoint);
-  });
-
-  it('is the configured one in external mode, with or without a path prefix', () => {
-    expect(readExternalEndpoint(env('http://127.0.0.1:4000/'))).toEqual({
+  it('is the configured one, with or without a path prefix', () => {
+    expect(runtimeEndpoint(env('http://127.0.0.1:4000/'))).toEqual({
       url: 'http://127.0.0.1:4000',
       serviceKey: KEY,
     });
-    expect(readExternalEndpoint(env('https://runtime.internal/openmaic/')).url).toBe(
+    expect(runtimeEndpoint(env('https://runtime.internal/openmaic/')).url).toBe(
       'https://runtime.internal/openmaic',
     );
   });
@@ -45,7 +27,7 @@ describe('the Runtime the web server calls', () => {
     ['another protocol', env('ftp://127.0.0.1'), 'must be an http or https address'],
     ['credentials', env('http://user:pass@127.0.0.1'), 'without credentials'],
     ['a query', env('http://127.0.0.1/?a=1'), 'without credentials, query'],
-  ])('refuses external mode with %s', (_name, settings, message) => {
-    expect(() => readExternalEndpoint(settings)).toThrow(message);
+  ])('refuses to start with %s', (_name, settings, message) => {
+    expect(() => runtimeEndpoint(settings)).toThrow(message);
   });
 });

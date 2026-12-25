@@ -21,7 +21,7 @@ import { freshStageId } from '@/lib/legacy-browser-import/ids';
 import { LEDGER_KEY, loadLedger } from '@/lib/legacy-browser-import/ledger';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 
-import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
+import { startTestRuntime } from '../helpers/web-runtime';
 import { MemoryStorage, NOW, course, dumpLegacyDatabases, freshBrowser } from './harness';
 import { DOCS_COURSE, GEN_IMAGE, NARRATION, TABLES_COURSE, seedLatestBrowser } from './fixtures';
 
@@ -34,7 +34,7 @@ const OWNER_A = `anon:${COOKIE_A}`;
 describe.skipIf(!contractUrl)('the legacy browser importer against the app routes', () => {
   let admin: Pool;
   let pool: Pool;
-  let runtime: Awaited<ReturnType<typeof startTestEmbeddedRuntime>>;
+  let runtime: Awaited<ReturnType<typeof startTestRuntime>>;
   /** The browser's owner cookie; `undefined` is a browser that holds none. */
   let cookie: string | undefined = COOKIE_A;
   let storage: MemoryStorage;
@@ -151,7 +151,7 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
     // Prime the provider for this URL so the library and folder routes use
     // this schema's pool too.
     await getServerPersistenceProvider(databaseUrl, () => pool);
-    runtime = await startTestEmbeddedRuntime();
+    runtime = await startTestRuntime();
   });
 
   afterAll(async () => {

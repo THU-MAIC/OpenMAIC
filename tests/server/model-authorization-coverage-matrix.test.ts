@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 
-import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
+import { startTestRuntime } from '../helpers/web-runtime';
 
 const mocks = vi.hoisted(() => ({
   upstream: vi.fn(),
@@ -399,12 +399,12 @@ afterEach(() => {
   runtime.setWorkspaceLayerLoaderForTests();
 });
 
-// The generation routes forward to the Runtime of the web server's process.
-let embedded: Awaited<ReturnType<typeof startTestEmbeddedRuntime>>;
+// The generation routes forward to a Runtime.
+let kernel: Awaited<ReturnType<typeof startTestRuntime>>;
 beforeAll(async () => {
-  embedded = await startTestEmbeddedRuntime();
+  kernel = await startTestRuntime();
 });
-afterAll(() => embedded.close());
+afterAll(() => kernel.close());
 
 describe('server model authorization coverage matrix', () => {
   it.each(ROUTES)(

@@ -19,7 +19,6 @@ import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hoo
 import { configureOwnerAuthentication } from '@/lib/server/identity';
 import { resetOwnerAuthenticationForTests } from '@/lib/server/identity/registry';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
-import { setEmbeddedEndpoint } from '@/lib/server/runtime-forward/endpoint';
 
 import {
   bootKernel,
@@ -42,11 +41,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
 
   beforeAll(async () => {
     kernel = await bootKernel('openmaic_runtime_forward_test');
-    setEmbeddedEndpoint({ url: kernel.connection.url, serviceKey: SERVICE_KEY });
   });
   beforeEach(() => {
     vi.stubEnv('OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER', '50');
     vi.stubEnv('OWNER_SINGLE_USER', undefined);
+    vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
+    vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
     setDeploymentConfigForTests(MODEL_CONFIG);
   });
   afterEach(() => {
@@ -55,7 +55,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     resetOwnerAuthenticationForTests();
   });
   afterAll(async () => {
-    setEmbeddedEndpoint(undefined);
     setDeploymentConfigForTests();
     await kernel?.close();
   });
@@ -294,14 +293,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     });
   });
 
-  describe.each(['embedded', 'external'])('the course library, %s', (mode) => {
-    beforeEach(() => {
-      vi.stubEnv('OPENMAIC_RUNTIME_MODE', mode);
-      if (mode === 'embedded') return;
-      vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
-      vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
-    });
-
+  describe('the course library', () => {
     const command = (path: string, headers: Headers, body: object = {}) =>
       v1('POST', path, { 'idempotency-key': `course-${(key += 1)}`, ...headers }, body);
     async function created(path: string, headers: Headers, name: string): Promise<string> {
@@ -571,22 +563,18 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     });
 
     it('answer 503 in their own envelope while the Runtime is away', async () => {
-      setEmbeddedEndpoint(undefined);
-      try {
-        const { GET } = await import('@/app/api/generation-runs/route');
-        const response = await GET(request('GET', '/api/generation-runs?active=1', browser()));
-        expect(response.status).toBe(503);
-        expect(response.headers.get('retry-after')).toBe('5');
-        expect(await response.json()).toMatchObject({
-          success: false,
-          errorCode: 'RUNTIME_UNAVAILABLE',
-        });
-        const events = await import('@/app/api/generation-runs/events/route');
-        const stream = await events.GET(request('GET', '/api/generation-runs/events', browser()));
-        expect(stream.status).toBe(503);
-      } finally {
-        setEmbeddedEndpoint({ url: kernel.connection.url, serviceKey: SERVICE_KEY });
-      }
+      vi.stubEnv('OPENMAIC_RUNTIME_URL', 'http://127.0.0.1:9');
+      const { GET } = await import('@/app/api/generation-runs/route');
+      const response = await GET(request('GET', '/api/generation-runs?active=1', browser()));
+      expect(response.status).toBe(503);
+      expect(response.headers.get('retry-after')).toBe('5');
+      expect(await response.json()).toMatchObject({
+        success: false,
+        errorCode: 'RUNTIME_UNAVAILABLE',
+      });
+      const events = await import('@/app/api/generation-runs/events/route');
+      const stream = await events.GET(request('GET', '/api/generation-runs/events', browser()));
+      expect(stream.status).toBe(503);
     });
   });
 });

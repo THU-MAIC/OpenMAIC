@@ -6,9 +6,9 @@ import { startRuntime } from './start';
 
 startRuntime().then(
   () => {
-    // The worker schedules unref their timers because Next normally owns the
-    // event loop. After a signal the listener closes at once while the
-    // workers drain; this keeps the process up until their exit hold ends it.
+    // The worker schedules unref their timers. After a signal the listener
+    // closes at once while the workers drain; this keeps the process up until
+    // their exit hold ends it.
     setInterval(() => {}, 60_000);
   },
   async (error: unknown) => {

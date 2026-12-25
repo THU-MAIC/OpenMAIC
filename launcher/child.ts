@@ -12,10 +12,10 @@ async function boot() {
   const { registerNode } = await import('@/lib/server/instrumentation-node');
   await registerNode('standalone', true);
   const { startRuntime } = await import('@/runtime/start');
-  const listener = await startRuntime({ workers: false });
+  // Sends its address to the launcher, which then reads the connection file.
+  await startRuntime({ workers: false, localClients: 'required' });
   // Keep the event loop alive through worker shutdown, as in runtime/main.ts.
   setInterval(() => {}, 60000);
-  process.send!({ url: listener.url });
 }
 
 boot().catch((error) => {

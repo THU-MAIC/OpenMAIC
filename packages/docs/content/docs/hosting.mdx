@@ -328,9 +328,9 @@ Invalid configuration stops the server. The `register()` hook of
 
 For any of these, the Node.js server prints a single line,
 `[boot] Invalid server configuration; the server will not start:` followed by
-the reason, and exits with code `1` (under `next start` and the standalone
-`server.js` alike), so a supervisor or container runtime sees the failure
-instead of a process that listens and answers every request with `500`. Any
+the reason, and exits with code `1` (`pnpm start` and the Docker image alike,
+whichever of their two processes refuses), so a supervisor or container runtime
+sees the failure instead of a process that listens and answers every request with `500`. Any
 other failure during boot, such as a module missing from the build or a host
 registration call that throws, also exits with code `1`, printed as
 `[boot] Server startup failed; the server will not start:` with its stack.
@@ -341,7 +341,7 @@ never stop the server.
 
 The workbench is a course-building surface that, once enabled, is the home
 page itself (the classic home is used while it is off). Its collapsible
-navigation rail, conversation pane, and tabbed classroom pane share the Runtime API (`/api/v1/*`) and an in-process session runner.
+navigation rail, conversation pane, and tabbed classroom pane share the Runtime API (`/api/v1/*`) and the session runner of the Runtime.
 It is off by default. Enable its build-time entry point and the server runtime;
 it uses the same PostgreSQL connection as the rest of the app:
 
@@ -977,9 +977,9 @@ to it; `m.owner_id` is its owner now, after any claim. Do not make an owner's
 access to its own course depend on `onCreated`: core lists and serves an
 owner's courses from its own ownership records.
 
-**Register the hooks in every process that creates courses.** With
-`OPENMAIC_RUNTIME_MODE=external` that is both the web server and `pnpm runtime`.
-`validateBootConfiguration()` runs in both.
+**Both processes create courses**: the web server for a save from a page, the
+Runtime for a generation, the agent and `/v1/courses`. See
+[Registering hooks in both processes](#registering-hooks-in-both-processes).
 
 #### Moving from the transaction hooks
 
@@ -1014,8 +1014,8 @@ A provider that keeps including `ownedStageIds()` lists the same courses in both
 
 **When you upgrade:** the web app's course list used to be `GET /api/stages`. A
 provider can no longer hide an owner's own courses there or choose their order.
-With `OPENMAIC_RUNTIME_MODE=external`, register `library` in `pnpm runtime` too:
-without it there, the web app lists the owner's own courses only.
+The web app's list is the Runtime's: without `library` registered there, it lists
+the owner's own courses only.
 
 **Redirect egress.** The built-in layers are unchanged (S3 signs; the
 PostgreSQL column falls back to direct bytes). A configured store that does not
@@ -1023,6 +1023,25 @@ declare `signsReadUrls: true` stops the server at boot under
 `ASSET_BYTE_EGRESS=redirect`, instead of being discovered by the first read. One
 that declares it but turns out to have no `signReadUrl` is logged and served
 with direct bytes, like the built-in fallback; the collector never signs.
+
+### Registering hooks in both processes
+
+The web server and the Runtime are two processes, and each asks the hooks
+registered in itself. Put every registration in `validateBootConfiguration()`,
+as the examples here do: it runs at the start of both. A hook that keeps state in
+memory has one copy in each process; keep what both need in your own database.
+
+| Hook | Web server | Runtime |
+|---|---|---|
+| Owner auth methods | Every request of a browser, also those it forwards to the Runtime | |
+| `courses.authorizeCreate`, `courses.onCreated`, and the deprecated `authorizeCreate`, `onCreate` | A course that a page saves | A course that a generation, the agent or `/v1/courses` creates |
+| `library` | `GET /api/stages` | `/v1/courses`, which the web app lists its courses through |
+| `beforeAssetAllocate` | Every upload | |
+| `configureAssetByteStore` | Uploads and downloads | Generated media, and the collector |
+| `authorizeStart` | `POST /api/generate-classroom` | Every other start |
+| `authorizeSessionTurn` | | Every message to the agent |
+| `wrapExecution`, `classifyFailure` | | Every generation, extraction and run of the agent |
+| `onRunEvent` | A start through `POST /api/generate-classroom`, and a run ended because its course was deleted there | Everything else |
 
 ### Generation run hooks
 
@@ -1036,12 +1055,10 @@ registered, runs behave exactly as before.
 The agent of the workbench passes the hooks registered with them too: its
 messages `authorizeSessionTurn`, its runs `wrapExecution` and `classifyFailure`.
 
-Register them in the process that runs the generations. By default that is the
-web server, and the place below is the right one. With
-`OPENMAIC_RUNTIME_MODE=external` it is `pnpm runtime`: `validateBootConfiguration()`
-runs there too, so the same registration works, but it has to be in the code and
-environment that `pnpm runtime` starts with. One in the web server alone would
-only see `POST /api/generate-classroom`.
+The Runtime runs the generations, and `validateBootConfiguration()` below runs
+there too. A registration in the web server alone would only see
+`POST /api/generate-classroom` and the runs that a deleted course ends. See
+[Registering hooks in both processes](#registering-hooks-in-both-processes).
 
 ```ts
 // lib/server/instrumentation-node.ts, inside validateBootConfiguration()
@@ -1154,8 +1171,7 @@ attached to that. They are never sent to a client. The row follows the
 conversation when its owner is claimed into an account, and is removed when the
 conversation is deleted.
 
-Register the hook in the process that serves the commands: the web server, or
-`pnpm runtime` with `OPENMAIC_RUNTIME_MODE=external`.
+The Runtime asks this hook.
 
 #### Runs of the agent
 

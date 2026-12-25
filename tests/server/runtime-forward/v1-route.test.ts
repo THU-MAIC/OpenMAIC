@@ -66,7 +66,6 @@ afterAll(stop);
 beforeEach(() => {
   received.length = 0;
   respond = (_req, res) => json(res, 200, { generations: [] });
-  vi.stubEnv('OPENMAIC_RUNTIME_MODE', 'external');
   vi.stubEnv('OPENMAIC_RUNTIME_URL', `http://127.0.0.1:${port}`);
   vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
   vi.stubEnv('DATABASE_URL', undefined);

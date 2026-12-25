@@ -1,4 +1,33 @@
-# Managed launcher contract
+# Launcher
+
+`pnpm dev`, `pnpm start` and the Docker image start two processes: the Runtime
+(`runtime/run.mjs`) and the web server.
+
+| File | |
+| --- | --- |
+| `next.mjs` | `pnpm dev` and `pnpm start` |
+| `standalone.mjs` | The Docker image's command |
+| `start.mjs` | Starts both with a configured database |
+| `supervisor.ts` | Starts both, and more, with the local database (the rest of this page) |
+| `processes.mjs`, `lifetime.mjs` | What the two share: starting processes, and stopping them together |
+
+With a configured database (`start.mjs`):
+
+- The Runtime starts first and reports its address. The web server then gets that
+  and a service key that is made up at every start and kept in memory. So a page is
+  never served before the Runtime answers.
+- When one of them ends by itself, the other is shut down and the launcher exits
+  with 1. It restarts nothing: Docker, a process manager or the user does.
+- SIGINT, SIGTERM or SIGHUP stops both at the same time and exits with 0. The
+  launcher disconnects from its processes, which start their ordinary shutdown on
+  that, also on Windows. Each limits its own shutdown
+  (`lib/server/instrumentation-node.ts`); the launcher adds no limit.
+- When the launcher itself is killed, both stop too. On macOS and Linux they still
+  shut down in the ordinary way; Windows ends them at once.
+- With `OPENMAIC_RUNTIME_URL` set, the web server runs alone, in the launcher's
+  process.
+
+# Local database contract
 
 `pnpm dev`, `pnpm start` and `openmaic serve` use this path when no `DATABASE_URL`
 is set and nothing marks a deployment: a container, an identity mode other than
