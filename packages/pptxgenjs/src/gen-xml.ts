@@ -692,54 +692,38 @@ function slideObjectToXml (slide: PresSlide | SlideLayout): string {
 			case SLIDE_OBJECT_TYPES.formula: {
 				const fmtFontSz = slideItemObj.options?.fontSize ? ` sz="${Math.round(slideItemObj.options.fontSize * 100)}"` : ''
 				const mjcVal = slideItemObj.formulaAlign === 'left' ? 'left' : slideItemObj.formulaAlign === 'right' ? 'right' : 'centerGroup'
-				strSlideXml += '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
-				strSlideXml += '<mc:Choice Requires="a14">'
-				strSlideXml += '<p:sp>'
-				strSlideXml += ' <p:nvSpPr>'
-				strSlideXml += `  <p:cNvPr id="${idx + 2}" name="${slideItemObj.options?.objectName || ''}"/>`
-				strSlideXml += '  <p:cNvSpPr/>'
-				strSlideXml += '  <p:nvPr/>'
-				strSlideXml += ' </p:nvSpPr>'
-				strSlideXml += ' <p:spPr>'
-				strSlideXml += `  <a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`
-				strSlideXml += '  <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-				strSlideXml += ' </p:spPr>'
-				strSlideXml += ' <p:txBody>'
+				let formulaXml = ''
+				formulaXml += ' <p:nvSpPr>'
+				formulaXml += `  <p:cNvPr id="${idx + 2}" name="${slideItemObj.options?.objectName || ''}"/>`
+				formulaXml += '  <p:cNvSpPr/>'
+				formulaXml += '  <p:nvPr/>'
+				formulaXml += ' </p:nvSpPr>'
+				formulaXml += ' <p:spPr>'
+				formulaXml += `  <a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`
+				formulaXml += '  <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+				formulaXml += ' </p:spPr>'
+				formulaXml += ' <p:txBody>'
 				// Zero insets: omitted lIns/rIns default to 0.1in and make the text frame
 				// narrower than the element. wrap="none" plus spAutoFit keeps a long
 				// OMML equation on one line (PowerPoint and WPS wrap "square").
-				strSlideXml += '  <a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0"><a:spAutoFit/></a:bodyPr>'
-				strSlideXml += '  <a:lstStyle/>'
-				strSlideXml += '  <a:p>'
-				strSlideXml += `   <a:pPr><a:defRPr${fmtFontSz}/></a:pPr>`
-				strSlideXml += '   <a14:m>'
-				strSlideXml += '    <m:oMathPara>'
-				strSlideXml += `     <m:oMathParaPr><m:jc m:val="${mjcVal}"/></m:oMathParaPr>`
-				strSlideXml += `     ${slideItemObj.formula}`
-				strSlideXml += '    </m:oMathPara>'
-				strSlideXml += '   </a14:m>'
-				strSlideXml += '  </a:p>'
-				strSlideXml += ' </p:txBody>'
-				strSlideXml += '</p:sp>'
-				strSlideXml += '</mc:Choice>'
-				strSlideXml += '<mc:Fallback>'
-				strSlideXml += '<p:sp>'
-				strSlideXml += ' <p:nvSpPr>'
-				strSlideXml += `  <p:cNvPr id="${idx + 2}" name="${slideItemObj.options?.objectName || ''}"/>`
-				strSlideXml += '  <p:cNvSpPr/>'
-				strSlideXml += '  <p:nvPr/>'
-				strSlideXml += ' </p:nvSpPr>'
-				strSlideXml += ' <p:spPr>'
-				strSlideXml += `  <a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`
-				strSlideXml += '  <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-				strSlideXml += ' </p:spPr>'
-				strSlideXml += ' <p:txBody>'
-				strSlideXml += '  <a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0"><a:spAutoFit/></a:bodyPr>'
-				strSlideXml += '  <a:lstStyle/>'
-				strSlideXml += '  <a:p><a:r><a:rPr lang="en-US" dirty="0"/><a:t>[Formula]</a:t></a:r></a:p>'
-				strSlideXml += ' </p:txBody>'
-				strSlideXml += '</p:sp>'
-				strSlideXml += '</mc:Fallback>'
+				formulaXml += '  <a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0"><a:spAutoFit/></a:bodyPr>'
+				formulaXml += '  <a:lstStyle/>'
+				formulaXml += '  <a:p>'
+				formulaXml += `   <a:pPr><a:defRPr${fmtFontSz}/></a:pPr>`
+				formulaXml += '   <a14:m>'
+				formulaXml += '    <m:oMathPara>'
+				formulaXml += `     <m:oMathParaPr><m:jc m:val="${mjcVal}"/></m:oMathParaPr>`
+				formulaXml += `     ${slideItemObj.formula}`
+				formulaXml += '    </m:oMathPara>'
+				formulaXml += '   </a14:m>'
+				formulaXml += '  </a:p>'
+				formulaXml += ' </p:txBody>'
+				formulaXml += '</p:sp>'
+				// PowerPoint and WPS read the choice. LibreOffice reads the fallback, and draws
+				// the same equation there. A program that does not know it skips it (Ignorable).
+				strSlideXml += '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+				strSlideXml += `<mc:Choice Requires="a14"><p:sp>${formulaXml}</mc:Choice>`
+				strSlideXml += `<mc:Fallback><p:sp mc:Ignorable="a14">${formulaXml}</mc:Fallback>`
 				strSlideXml += '</mc:AlternateContent>'
 				break
 			}
