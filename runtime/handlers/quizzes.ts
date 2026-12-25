@@ -24,7 +24,8 @@ import {
 
 import { commonRefusal, unstorable } from './owner-command';
 
-const shown = (attempt: QuizAttemptView) => json<'putQuizDraft'>(200, attempt as unknown as QuizAttempt);
+const shown = (attempt: QuizAttemptView) =>
+  json<'putQuizDraft'>(200, attempt as unknown as QuizAttempt);
 
 const unstorableAnswers = (sceneId: string, answers: Record<string, string | string[]> = {}) =>
   unstorable(sceneId, ...Object.entries(answers).flat(2));
