@@ -10,7 +10,7 @@ import { ASR_PROVIDERS, TTS_PROVIDERS } from '@/lib/audio/constants';
 import { resolveASRProviderName, resolveTTSProviderName } from '@/lib/audio/provider-display';
 import type { SlotCapability } from '@/lib/config/model-slots';
 import { OPENAI_COMPATIBLE_IMAGE_PRESET_ID, tokenPlanPresetId } from '@/lib/config/preset-ids';
-import { TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
+import { isAccountPlanService, TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
 import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import type { ModelSettingsView } from '@/lib/model-settings/client';
@@ -43,6 +43,7 @@ const VIDEO_PROVIDER_ICONS: Record<string, string> = {
   'grok-video': '/logos/grok.svg',
   'openrouter-video': '/logos/openrouter.svg',
   happyhorse: '/logos/qwen.svg',
+  'olive-video': '/logos/olive.svg',
 };
 
 interface RegistryInfo {
@@ -203,9 +204,11 @@ export function registryIdsFor(
   view: ModelSettingsView,
   capability: SlotCapability,
 ): readonly string[] {
-  return capability === 'webFetch'
-    ? (view.webFetchProviders ?? []).map((provider) => provider.id)
-    : REGISTRY_INFO[capability].ids;
+  const ids =
+    capability === 'webFetch'
+      ? (view.webFetchProviders ?? []).map((provider) => provider.id)
+      : REGISTRY_INFO[capability].ids;
+  return ids.filter((id) => !isAccountPlanService(id));
 }
 
 export function registryInfoFor(view: ModelSettingsView, capability: SlotCapability): RegistryInfo {

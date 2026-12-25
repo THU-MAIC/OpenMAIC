@@ -1441,13 +1441,23 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "القارئ المدمج",
-      "chatgpt-plan": "خطة ChatGPT"
+      "chatgpt-plan": "خطة ChatGPT",
+      "olive": "Olive"
     },
     "planAccount": {
       "connected": "تم الاتصال بـ {{name}}",
       "notConnected": "لم يتم الاتصال بـ {{name}}",
       "cancelled": "أُلغي الاتصال.",
-      "failed": "تعذّر إكمال الاتصال. حاول مرة أخرى في OpenMAIC."
+      "failed": "تعذّر إكمال الاتصال. حاول مرة أخرى في OpenMAIC.",
+      "hint": "سجّل الدخول إلى {{name}} لاستخدام النماذج برصيد اشتراكك. لا حاجة إلى مفتاح API.",
+      "enterCode": "أدخل هذا الرمز في صفحة {{name}}.",
+      "copyAndOpen": "نسخ وفتح {{name}}",
+      "waitingForCode": "في انتظار الاتصال · صالح لمدة {{minutes}} دقيقة",
+      "expired": "انتهت صلاحية الاتصال",
+      "expiredHint": "انتهت صلاحية اتصالك بـ {{name}}. أعد الاتصال لمتابعة الاستخدام.",
+      "reconnect": "إعادة الاتصال",
+      "retry": "لم يكتمل الاتصال. حاول مرة أخرى.",
+      "managed": "تم الاتصال بتسجيل الدخول. يمكنك إدارته في Token Plan."
     },
     "chatgptPlan": {
       "usageLimit": "بلغ OpenMAIC الحد المخصص له في خطة ChatGPT لديك. راجع استخدامك في إعدادات ChatGPT. https://chatgpt.com/settings/usage",
@@ -2051,9 +2061,16 @@
       "routeInvalid": "الإعداد الافتراضي غير صالح",
       "stageRoutes": "(+{{n}} مراحل)",
       "moreModels": "+{{n}} أخرى",
-      "alsoProvides": "يوفّر المفتاح نفسه أيضًا {{list}}.",
+      "alsoProvides": "توفّر هذه الخطة أيضًا {{list}}.",
       "modelsRouting": "النماذج والتوجيه الافتراضي",
-      "viewStats": "عرض الإحصاءات"
+      "viewStats": "عرض الإحصاءات",
+      "creditsTitle": "الرصيد المتبقي",
+      "creditsWeek": "هذا الأسبوع",
+      "creditsExtra": "رصيد إضافي",
+      "creditsExtraNote": "يُستخدم بعد نفاد رصيد الأسبوع",
+      "creditsUsedUp": "نفد الرصيد",
+      "noSubscription": "لا يوجد اشتراك {{name}} نشط لهذا الحساب.",
+      "subscriptionLink": "اشتراك {{name}}"
     },
     "skills": {
       "nav": "المهارات",

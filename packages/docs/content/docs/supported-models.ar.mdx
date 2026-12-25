@@ -22,10 +22,13 @@ description: قائمة النماذج المدمجة ومزودي الخدمة 
 | `xiaomi-intl` | Xiaomi MiMo Token Plan (الدولي) | المحادثة وTTS وASR |
 | `kimi-coding-plan` | Kimi coding plan | المحادثة والبحث على الويب وجلب صفحات الويب |
 | `deepseek-token-plan` | DeepSeek | المحادثة وTTS وASR وتحليل المستندات والبحث على الويب وجلب صفحات الويب |
+| `olive` | Olive | المحادثة والصور والفيديو وTTS وASR وتحليل المستندات والبحث على الويب وجلب الصفحات |
 
 يوصي ربط Kimi Coding Plan في **الإعدادات ← Token Plan** بالمحادثة والبحث على الويب وجلب الصفحات معًا، باستخدام مفتاح الخطة والعنوان `https://api.kimi.com/coding/v1`. إذا كان الجلب يستخدم القارئ المدمج الافتراضي الضمني فقط، فإن الربط يعيّن Kimi مباشرةً دون تأكيد تعارض، حتى عند الاحتفاظ بالإعدادات الحالية. تخضع اختيارات مساحة العمل الصريحة (بما فيها `null`) والقارئ غير المدمج أو `null` المحددان في إعداد النشر لخيارات التعارض الحالية. يزيل قطع الاتصال تعيينات الخطة ويعيد القيمة الافتراضية للخادم (القارئ المدمج عند عدم إعداد قارئ آخر)، ولا يعيد اختيارًا صريحًا سابقًا لمساحة العمل. تبقى الخانات المقفلة دون تغيير، ولا تغيّر الخطط التي لا تعلن جلب الصفحات هذه الخانة.
 
 يوصي ربط DeepSeek في **الإعدادات ← Token Plan** بالمحادثة (افتراضيًا `deepseek-flash`) وTTS (`deepseek-tts`) وASR (`deepseek-asr`) وتحليل المستندات (`deepseek-ocr`) والبحث على الويب وجلب الصفحات معًا، باستخدام مفتاح DeepSeek API واحد والعنوان `https://api.deepseek.com/v1`. لا تشمل الخطة الصور والفيديو. هذا هو حساب الدفع حسب الاستخدام والعنوان نفسهما في الإعداد المسبق `deepseek`؛ وتستخدم الخطة إعدادها المسبق الخاص `deepseek-token-plan`، لذا فإن فصلها يزيل مزوّد الخطة وتعييناتها فقط ويترك مزوّد `deepseek` المنفصل دون تغيير.
+
+يُربط Olive بتسجيل الدخول لا بمفتاح: في **الإعدادات ← Token Plan** اختر Olive ووافق على الربط في صفحته. إذا كان OpenMAIC مفتوحًا على `localhost` يعود المتصفح تلقائيًا، وعلى أي عنوان آخر تُدخل رمزًا قصيرًا في صفحة Olive. تستخدم هذه القدرات كلها رصيد اشتراكك في Olive، وتعرض صفحة الإعدادات المتبقي منه. لا يوجد مفتاح API يوضع في `openmaic.yml`. فك الربط يلغي الربط لدى Olive أيضًا.
 
 يُبقي معالج الإعداد الأولي جلب الصفحات على القارئ المدمج؛ ولا تُطبّق توصية الخطة للجلب إلا عند ربطها عبر صفحة إعدادات Token Plan.
 
@@ -216,6 +219,11 @@ These IDs belong to the plan endpoint, independently of the direct provider cata
 
 | Preset | Modality | Model IDs |
 | --- | --- | --- |
+| `olive` | llm | `olive-chat` |
+| `olive` | image | `olive-image` |
+| `olive` | video | `olive-video` |
+| `olive` | tts | `olive-tts` |
+| `olive` | asr | `olive-asr` |
 | `tokendance` | llm | `deepseek-v4.1-flash`, `deepseek-v4-pro`, `glm-5.3`, `kimi-k3`, `qwen3.8-max`, `seed-2.1-pro`, `minimax-m3` |
 | `tokendance` | image | `seedream-5.0-lite`, `seedream-5.0-pro` |
 | `tokendance` | video | `minimax-h3`, `minimax-h3-max` |

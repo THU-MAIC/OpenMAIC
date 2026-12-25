@@ -27,6 +27,7 @@
  * - supportedLanguages: Languages supported by the provider (ASR only)
  */
 
+import { OLIVE_API_BASE_URL } from '@/lib/config/olive';
 import type {
   BuiltInTTSProviderId,
   TTSProviderId,
@@ -908,6 +909,25 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
     supportsSpeed: false,
   },
 
+  'olive-tts': {
+    id: 'olive-tts',
+    name: 'Olive',
+    requiresApiKey: true,
+    defaultBaseUrl: OLIVE_API_BASE_URL,
+    endpointPath: '/audio/speech',
+    icon: '/logos/olive.svg',
+    models: [{ id: 'olive-tts', name: 'Olive Speech' }],
+    defaultModelId: 'olive-tts',
+    voices: [
+      { id: 'teacher', name: '老师 (Teacher)', language: 'zh-CN' },
+      { id: 'lively', name: '活泼 (Lively)', language: 'zh-CN' },
+      { id: 'broadcast', name: '播报 (Broadcast)', language: 'zh-CN' },
+      { id: 'history', name: '历史 (History)', language: 'zh-CN' },
+    ],
+    supportedFormats: ['mp3', 'wav'],
+    supportsSpeed: false,
+  },
+
   'voxcpm-tts': {
     id: VOXCPM_TTS_PROVIDER_ID,
     name: 'VoxCPM2',
@@ -1710,6 +1730,7 @@ export const DEFAULT_TTS_VOICES: Record<BuiltInTTSProviderId, string> = {
   'minimax-tts': 'female-yujie',
   'xiaomi-tts': 'mimo_default',
   'deepseek-tts': 'stella',
+  'olive-tts': 'teacher',
   'google-tts': 'Kore',
   'lemonade-tts': 'af_heart',
   'browser-native-tts': 'default',
@@ -1726,6 +1747,7 @@ export const DEFAULT_TTS_MODELS: Record<BuiltInTTSProviderId, string> = {
   'minimax-tts': 'speech-2.8-hd',
   'xiaomi-tts': 'mimo-v2.5-tts',
   'deepseek-tts': '',
+  'olive-tts': 'olive-tts',
   'google-tts': 'gemini-3.8-flash-lite-tts',
   'lemonade-tts': 'kokoro-v1',
   'browser-native-tts': '',

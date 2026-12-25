@@ -4,7 +4,8 @@
 // asked once per workspace provider while the page is open and shared by the
 // plan list (a one-line summary) and the selected plan (a card of meters or
 // balances). A vendor without a query, or one that does not answer, reads
-// "unavailable": the page cannot tell which.
+// "unavailable": the page cannot tell which. Credits are shown as the vendor
+// wrote them, never converted or added up.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, Info, Loader2, RefreshCw } from 'lucide-react';
@@ -116,6 +117,19 @@ export function QuotaSummary({ entry }: { entry: QuotaEntry | undefined }) {
   if (quota.status === 'unavailable') {
     return <span className="text-muted-foreground">{t(`${tp}.quotaNa`)}</span>;
   }
+  // The selected plan's page says what to do about it.
+  if (quota.status === 'expired' || quota.status === 'no-subscription') {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  if (quota.status === 'credits') {
+    if (quota.week.remaining !== '0') {
+      return <>{`${t(`${tp}.creditsWeek`)} ${quota.week.remaining}`}</>;
+    }
+    if (quota.extra && quota.extra !== '0') {
+      return <>{`${t(`${tp}.creditsExtra`)} ${quota.extra}`}</>;
+    }
+    return <span className="text-destructive">{t(`${tp}.creditsUsedUp`)}</span>;
+  }
   const lowest = lowestWindow(quota);
   if (lowest) {
     const remaining = lowest.remainingPercent!;
@@ -132,6 +146,29 @@ export function QuotaSummary({ entry }: { entry: QuotaEntry | undefined }) {
   const balance = quota.balances.find((entry) => Number(entry.amount) > 0) ?? quota.balances[0];
   if (balance) return <span className="font-mono">{`${balance.amount} ${balance.currency}`}</span>;
   return <span className="text-muted-foreground">{t(`${tp}.quotaNa`)}</span>;
+}
+
+function CreditCard({
+  label,
+  remaining,
+  limit,
+  note,
+}: {
+  label: string;
+  remaining: string;
+  limit?: string;
+  note: string;
+}) {
+  return (
+    <div className="space-y-1 rounded-lg border border-border/70 bg-muted/40 p-3">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="text-xl font-semibold tabular-nums">
+        {remaining}
+        {limit && <span className="text-xs font-normal text-muted-foreground"> / {limit}</span>}
+      </dd>
+      <dd className="text-[11px] leading-4 text-muted-foreground">{note}</dd>
+    </div>
+  );
 }
 
 /**
@@ -189,7 +226,13 @@ export function PlanQuotaCard({
     <section className="space-y-3 rounded-xl border bg-background p-4">
       <div className="flex items-center justify-between gap-2">
         <h5 className="text-[13px] font-semibold">
-          {t(balanceOnly ? `${tp}.balanceTitle` : `${tp}.quotaTitle`)}
+          {t(
+            balanceOnly
+              ? `${tp}.balanceTitle`
+              : quota?.status === 'credits' || quota?.status === 'no-subscription'
+                ? `${tp}.creditsTitle`
+                : `${tp}.quotaTitle`,
+          )}
         </h5>
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           {/* No time for a quota that cannot be looked up: most such vendors are never asked. */}
@@ -231,6 +274,31 @@ export function PlanQuotaCard({
           </div>
           {accountLink(t(`${tp}.checkBalance`))}
         </div>
+      ) : quota.status === 'no-subscription' ? (
+        // The plan's header links to the subscription page.
+        <p className="rounded-lg border border-border/70 bg-muted/40 p-3 text-xs leading-5">
+          {t(`${tp}.noSubscription`, { name })}
+        </p>
+      ) : quota.status === 'expired' ? null : quota.status === 'credits' ? (
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <CreditCard
+            label={t(`${tp}.creditsWeek`)}
+            remaining={quota.week.remaining}
+            limit={quota.week.limit}
+            note={
+              time(quota.week.resetsAt)
+                ? t(`${tp}.quotaResetsAt`, { time: time(quota.week.resetsAt) })
+                : t(`${tp}.quotaResetUnknown`)
+            }
+          />
+          {quota.extra && (
+            <CreditCard
+              label={t(`${tp}.creditsExtra`)}
+              remaining={quota.extra}
+              note={t(`${tp}.creditsExtraNote`)}
+            />
+          )}
+        </dl>
       ) : (
         <>
           {quota.windows.length > 0 && (

@@ -1441,13 +1441,23 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "Встроенный сервис чтения",
-      "chatgpt-plan": "Подписка ChatGPT"
+      "chatgpt-plan": "Подписка ChatGPT",
+      "olive": "Olive"
     },
     "planAccount": {
       "connected": "{{name}}: подключено",
       "notConnected": "{{name}}: не подключено",
       "cancelled": "Подключение отменено.",
-      "failed": "Не удалось завершить подключение. Повторите попытку в OpenMAIC."
+      "failed": "Не удалось завершить подключение. Повторите попытку в OpenMAIC.",
+      "hint": "Войдите в {{name}}, чтобы использовать модели за кредиты подписки. Ключ API не нужен.",
+      "enterCode": "Введите этот код на странице {{name}}.",
+      "copyAndOpen": "Скопировать и открыть {{name}}",
+      "waitingForCode": "Ожидание подключения · Срок действия: {{minutes}} мин",
+      "expired": "Подключение истекло",
+      "expiredHint": "Подключение к {{name}} истекло. Подключитесь снова, чтобы продолжить.",
+      "reconnect": "Подключить снова",
+      "retry": "Подключение не завершено. Повторите попытку.",
+      "managed": "Подключено через вход в аккаунт. Управляйте подключением в разделе Token Plan."
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC исчерпал выделенный ему лимит вашего тарифа ChatGPT. Проверьте расход в настройках ChatGPT. https://chatgpt.com/settings/usage",
@@ -2051,9 +2061,16 @@
       "routeInvalid": "Настройка по умолчанию недействительна",
       "stageRoutes": "(+{{n}} этапов)",
       "moreModels": "ещё {{n}}",
-      "alsoProvides": "Тот же ключ также даёт: {{list}}.",
+      "alsoProvides": "Этот тариф также даёт: {{list}}.",
       "modelsRouting": "Модели и маршрутизация по умолчанию",
-      "viewStats": "Смотреть статистику"
+      "viewStats": "Смотреть статистику",
+      "creditsTitle": "Остаток кредитов",
+      "creditsWeek": "На этой неделе",
+      "creditsExtra": "Дополнительные кредиты",
+      "creditsExtraNote": "Расходуются, когда закончатся кредиты за неделю",
+      "creditsUsedUp": "Кредиты закончились",
+      "noSubscription": "У этого аккаунта нет активной подписки {{name}}.",
+      "subscriptionLink": "Подписка {{name}}"
     },
     "skills": {
       "nav": "Навыки",

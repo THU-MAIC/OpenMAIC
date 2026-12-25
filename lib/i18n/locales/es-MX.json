@@ -1441,13 +1441,23 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "Lector integrado",
-      "chatgpt-plan": "Plan de ChatGPT"
+      "chatgpt-plan": "Plan de ChatGPT",
+      "olive": "Olive"
     },
     "planAccount": {
       "connected": "{{name}} está conectado",
       "notConnected": "{{name}} no está conectado",
       "cancelled": "Se canceló la conexión.",
-      "failed": "No se pudo completar la conexión. Inténtalo de nuevo en OpenMAIC."
+      "failed": "No se pudo completar la conexión. Inténtalo de nuevo en OpenMAIC.",
+      "hint": "Inicia sesión en {{name}} para usar los modelos con los créditos de tu suscripción. No necesitas una clave de API.",
+      "enterCode": "Ingresa este código en la página de {{name}}.",
+      "copyAndOpen": "Copiar y abrir {{name}}",
+      "waitingForCode": "Esperando la conexión · Válido por {{minutes}} minutos",
+      "expired": "Conexión vencida",
+      "expiredHint": "Tu conexión con {{name}} venció. Vuelve a conectarte para seguir usándolo.",
+      "reconnect": "Volver a conectar",
+      "retry": "La conexión no se completó. Inténtalo de nuevo.",
+      "managed": "Conectado con tu cuenta. Administra la conexión en Token Plan."
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC alcanzó el límite de tu plan de ChatGPT. Revisa el consumo en la configuración de ChatGPT. https://chatgpt.com/settings/usage",
@@ -2051,9 +2061,16 @@
       "routeInvalid": "Configuración predeterminada no válida",
       "stageRoutes": "(+{{n}} etapas)",
       "moreModels": "+{{n}} más",
-      "alsoProvides": "La misma clave también ofrece {{list}}.",
+      "alsoProvides": "Este plan también ofrece {{list}}.",
       "modelsRouting": "Modelos y enrutamiento predeterminado",
-      "viewStats": "Ver estadísticas"
+      "viewStats": "Ver estadísticas",
+      "creditsTitle": "Créditos restantes",
+      "creditsWeek": "Esta semana",
+      "creditsExtra": "Créditos adicionales",
+      "creditsExtraNote": "Se usan cuando se agotan los créditos de la semana",
+      "creditsUsedUp": "Créditos agotados",
+      "noSubscription": "Esta cuenta no tiene una suscripción activa a {{name}}.",
+      "subscriptionLink": "Suscripción a {{name}}"
     },
     "skills": {
       "nav": "Skills",

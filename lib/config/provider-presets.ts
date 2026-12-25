@@ -24,6 +24,7 @@ import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import { PDF_PROVIDERS } from '@/lib/pdf/constants';
 import { WEB_SEARCH_PROVIDERS } from '@/lib/web-search/constants';
 import {
+  isAccountPlanService,
   TOKEN_PLAN_PRESETS,
   type TokenPlanModality,
   type TokenPlanPreset,
@@ -127,6 +128,7 @@ function singlePresets(): ProviderPreset[] {
     Record<string, RegistryEntry>,
   ][]) {
     for (const [registryId, entry] of Object.entries(registry)) {
+      if (isAccountPlanService(registryId)) continue;
       const requiresBaseUrl =
         entry.requiresBaseUrl === true || !!REQUIRES_BASE_URL[capability]?.includes(registryId);
       if (capability === 'webFetch' && WEB_FETCH_PROVIDERS[registryId].credentialPresets?.length)

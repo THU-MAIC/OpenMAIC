@@ -11,7 +11,8 @@ export type PDFProviderId =
   | 'mineru-cloud'
   | 'alidocmind'
   | 'minicpm-ocr'
-  | 'deepseek-ocr';
+  | 'deepseek-ocr'
+  | 'olive-document';
 
 /**
  * PDF Provider Configuration

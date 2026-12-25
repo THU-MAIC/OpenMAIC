@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import { parseDeepseekBalance } from '@/lib/server/plan-status/deepseek';
 import { parseKimiUsages } from '@/lib/server/plan-status/kimi';
 import { parseMinimaxRemains } from '@/lib/server/plan-status/minimax';
+import { parseOliveAccount } from '@/lib/server/plan-status/olive';
 
 const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/server/media-provider-fetch', () => ({ mediaProviderFetch: fetchMock }));
@@ -173,6 +175,62 @@ describe('MiniMax remains', () => {
       parseMinimaxRemains({ model_remains: [], base_resp: { status_code: 0 } }),
     ).toBeUndefined();
     expect(parseMinimaxRemains('nope')).toBeUndefined();
+  });
+});
+
+describe('Olive account', () => {
+  const account = (entitlement: Record<string, unknown>) => ({ entitlement });
+  const amount = (display: string) => ({ credits: Number.parseInt(display, 10) || 0, display });
+
+  it('shows the credits as the service wrote them', () => {
+    const status = parseOliveAccount(
+      account({
+        status: 'active',
+        week: { next_reset_at: 1795632546 },
+        credits: {
+          week: { limit: amount('1000'), remaining: amount('<1') },
+          addon: amount('200'),
+        },
+      }),
+    );
+    expect(status).toEqual({
+      quota: {
+        status: 'credits',
+        week: {
+          remaining: '<1',
+          limit: '1000',
+          resetsAt: new Date(1795632546 * 1000).toISOString(),
+        },
+        extra: '200',
+      },
+    });
+  });
+
+  it('tells an account without a subscription from an answer it does not know', () => {
+    for (const state of ['expired', 'none']) {
+      expect(parseOliveAccount(account({ status: state }))).toEqual({
+        quota: { status: 'no-subscription' },
+      });
+    }
+    expect(parseOliveAccount(account({ status: 'active' }))).toBeUndefined();
+    expect(parseOliveAccount({})).toBeUndefined();
+    expect(parseOliveAccount(null)).toBeUndefined();
+  });
+
+  it('reports a refused sign-in as expired, for account plans only', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 401 }));
+    const { fetchPlanStatus } = await import('@/lib/server/plan-status');
+    expect(await fetchPlanStatus(tokenPlanPresetId('olive'), 'token')).toEqual({
+      quota: { status: 'expired' },
+    });
+    expect(await fetchPlanStatus(tokenPlanPresetId('kimi'), 'key')).toEqual({
+      quota: { status: 'unavailable' },
+    });
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 500 }));
+    expect(await fetchPlanStatus(tokenPlanPresetId('olive'), 'token')).toEqual({
+      quota: { status: 'unavailable' },
+    });
+    fetchMock.mockReset();
   });
 });
 

@@ -1441,13 +1441,23 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "Integrierter Leser",
-      "chatgpt-plan": "ChatGPT-Abo"
+      "chatgpt-plan": "ChatGPT-Abo",
+      "olive": "Olive"
     },
     "planAccount": {
       "connected": "{{name}} ist verbunden",
       "notConnected": "{{name}} ist nicht verbunden",
       "cancelled": "Die Verbindung wurde abgebrochen.",
-      "failed": "Die Verbindung konnte nicht hergestellt werden. Versuchen Sie es in OpenMAIC erneut."
+      "failed": "Die Verbindung konnte nicht hergestellt werden. Versuchen Sie es in OpenMAIC erneut.",
+      "hint": "Melde dich bei {{name}} an, um Modelle mit deinem Abo-Guthaben zu nutzen. Kein API-Schlüssel nötig.",
+      "enterCode": "Gib diesen Code auf der Seite von {{name}} ein.",
+      "copyAndOpen": "Kopieren und {{name}} öffnen",
+      "waitingForCode": "Warten auf die Verbindung · {{minutes}} Minuten gültig",
+      "expired": "Verbindung abgelaufen",
+      "expiredHint": "Deine Verbindung zu {{name}} ist abgelaufen. Verbinde dich erneut, um es weiter zu nutzen.",
+      "reconnect": "Erneut verbinden",
+      "retry": "Die Verbindung wurde nicht abgeschlossen. Versuche es erneut.",
+      "managed": "Per Anmeldung verbunden. Verwalte die Verbindung unter Token Plan."
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC hat sein Nutzungslimit in deinem ChatGPT-Abo erreicht. Prüfe die Nutzung in den ChatGPT-Einstellungen. https://chatgpt.com/settings/usage",
@@ -2051,9 +2061,16 @@
       "routeInvalid": "Standardeinstellung ungültig",
       "stageRoutes": "(+{{n}} Phasen)",
       "moreModels": "+{{n}} weitere",
-      "alsoProvides": "Derselbe Schlüssel bietet auch {{list}}.",
+      "alsoProvides": "Dieser Plan bietet auch {{list}}.",
       "modelsRouting": "Modelle und Standard-Routing",
-      "viewStats": "Statistik ansehen"
+      "viewStats": "Statistik ansehen",
+      "creditsTitle": "Verbleibendes Guthaben",
+      "creditsWeek": "Diese Woche",
+      "creditsExtra": "Zusatzguthaben",
+      "creditsExtraNote": "Wird genutzt, wenn das Wochenguthaben aufgebraucht ist",
+      "creditsUsedUp": "Guthaben aufgebraucht",
+      "noSubscription": "Dieses Konto hat kein aktives {{name}}-Abo.",
+      "subscriptionLink": "{{name}}-Abo"
     },
     "skills": {
       "nav": "Skills",

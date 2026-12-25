@@ -6,7 +6,9 @@ import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
 import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import { PDF_PROVIDERS } from '@/lib/pdf/constants';
 import { WEB_SEARCH_PROVIDERS } from '@/lib/web-search/constants';
+import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import {
+  isAccountPlanPreset,
   MODALITY_ORDER,
   TOKEN_PLAN_PRESETS,
   tokenPlanInRegion,
@@ -118,6 +120,17 @@ describe('provider presets', () => {
       'webFetch',
       'webSearch',
     ]);
+  });
+
+  it('offers the services of an account plan through the plan only', () => {
+    const ids = PROVIDER_PRESETS.map((preset) => preset.id).filter((id) => id.includes('olive'));
+    expect(ids).toEqual([tokenPlanPresetId('olive')]);
+    expect(getProviderPreset('olive')!.recommended).toMatchObject({
+      webSearch: 'olive',
+      webFetch: 'olive',
+    });
+    expect(isAccountPlanPreset(tokenPlanPresetId('olive'))).toBe(true);
+    expect(isAccountPlanPreset(tokenPlanPresetId('tokendance'))).toBe(false);
   });
 
   it('carries plan recommendations onto slots', () => {
@@ -301,6 +314,7 @@ describe('token plan regions', () => {
       'deepseek',
     ]);
     expect(idsIn('domestic')).toEqual([
+      'olive',
       'tokendance',
       'minimax',
       'volcengine-ark',

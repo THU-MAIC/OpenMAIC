@@ -9,6 +9,7 @@
  */
 
 import type { VideoCapabilities, VideoProviderConfig, VideoProviderId } from './types';
+import { OLIVE_API_BASE_URL } from '@/lib/config/olive';
 import { OPENROUTER_DEFAULT_BASE_URL } from './openrouter-defaults';
 
 /**
@@ -104,6 +105,14 @@ const HAPPYHORSE_1_0: VideoCapabilities = {
   resolutions: ['480p', '720p', '1080p'],
   aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '4:5', '5:4', '9:21', '21:9'],
   durations: { min: 3, max: 15 },
+  defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
+};
+
+/** Whole seconds 4–15; one quality tier. An unset field is what the service itself uses. */
+const OLIVE_VIDEO: VideoCapabilities = {
+  resolutions: ['720p'],
+  aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+  durations: { min: 4, max: 15 },
   defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
 };
 
@@ -220,6 +229,14 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     ],
     // Any other model id: the 1.0 values.
     videoCapabilities: HAPPYHORSE_1_0,
+  },
+  'olive-video': {
+    id: 'olive-video',
+    name: 'Olive',
+    requiresApiKey: true,
+    defaultBaseUrl: OLIVE_API_BASE_URL,
+    models: [{ id: 'olive-video', name: 'Olive Video', videoCapabilities: OLIVE_VIDEO }],
+    videoCapabilities: OLIVE_VIDEO,
   },
   'openrouter-video': {
     id: 'openrouter-video',
