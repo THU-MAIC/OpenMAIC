@@ -75,6 +75,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)(
     it('rejects unstorable discussion references and hides provider details without consuming the key', async () => {
       const { input, courseId, selection } = await runtime.course();
       const req = input();
+      const warn = vi.spyOn(console, 'warn');
+      const error = vi.spyOn(console, 'error');
       await expect(
         runtime.client.startClassroomChat({
           ...req,
@@ -109,14 +111,19 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)(
           },
         }),
       ).rejects.toMatchObject({ status: 409 });
-      const failure = new Error('private model detail ' + A);
-      const log = vi.spyOn(console, 'error');
+      expect(warn.mock.calls.flat().join(' ')).not.toContain('ClassroomCommands');
+      const failure = new TypeError('private model detail ' + A);
       vi.spyOn(models, 'resolveModel').mockRejectedValueOnce(failure);
       await expect(runtime.client.startClassroomChat(req)).rejects.toMatchObject({
         status: 503,
         message: 'Classroom unavailable',
       });
-      expect(log.mock.calls.flat().map(String).join(' ')).not.toContain(A);
+      const warnings = warn.mock.calls.flat().join(' ');
+      expect(warnings).toContain('errorClass');
+      expect(warnings).toContain('TypeError');
+      const logs = [warnings, ...error.mock.calls.flat()].join(' ');
+      expect(logs).not.toContain('private model detail');
+      expect(logs).not.toContain(A);
       const result = await runtime.client.startClassroomChat(req);
       expect(result.duplicate).toBe(false);
       await generated(result.resource.id);

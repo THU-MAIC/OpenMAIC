@@ -1,13 +1,17 @@
 import { createHash } from 'node:crypto';
+import { createLogger } from '@/lib/logger';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import {
   ClassroomCapacityError,
   type createClassroomHost,
 } from '@/lib/server/native-chat/classroom-host';
+import { executionFailure } from '@/lib/server/native-chat/execution-failure';
 import { NativeRecordTooLarge, TurnConflict, Unavailable } from '@/lib/server/native-chat/turn-log';
 import type { ClassroomChatPosition, ResumeClassroomChatBody } from '@/runtime/contract';
 import { refuse, type HandlerTable, type RuntimeRequestContext } from '@/runtime/server/handler';
 import { commonRefusal, notFound, ownerCommand, unstorable } from './owner-command';
+
+const log = createLogger('ClassroomCommands');
 
 type Host = ReturnType<typeof createClassroomHost>;
 type Submission = Parameters<Host['submit']>;
@@ -27,9 +31,12 @@ function refusal(error: unknown) {
     return refuse(413, 'INVALID_REQUEST', 'Classroom command record too large');
   if (error instanceof ClassroomCapacityError)
     return refuse(429, 'ACTIVE_RUN_LIMIT', 'No classroom capacity', { 'retry-after': '2' });
+  const known = commonRefusal(error);
+  if (known) return known;
   // A library or model provider may throw sensitive details, even after commit.
   // Keep the original key for retries and never forward the underlying error.
-  return commonRefusal(error) ?? refuse(503, 'RUNTIME_UNAVAILABLE', 'Classroom unavailable');
+  log.warn('Classroom command failed', executionFailure(undefined, error));
+  return refuse(503, 'RUNTIME_UNAVAILABLE', 'Classroom unavailable');
 }
 
 function identity({ caller, body, idempotencyKey }: RuntimeRequestContext<Write>) {
