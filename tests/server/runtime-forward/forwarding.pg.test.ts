@@ -323,12 +323,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       expect((await v1('GET', '/courses?limit=0', who)).status).toBe(400);
       const scenes = await v1('GET', `/courses/${first}/scenes?ids=a,b`, who);
       expect(await scenes.json()).toEqual({ scenes: [], remaining: [] });
+      // Its link lets another browser read a course, and nothing more.
+      expect((await v1('GET', `/courses/${first}/snapshot`, other)).status).toBe(200);
       const answers = [
-        await v1('GET', `/courses/${first}/snapshot`, other),
         await command(`/courses/${first}/delete`, other),
         await command(`/folders/${folderId}/delete`, other),
       ];
-      expect(answers.map(({ status }) => status)).toEqual([404, 404, 404]);
+      expect(answers.map(({ status }) => status)).toEqual([404, 404]);
       expect((await command(`/courses/${first}/delete`, who)).status).toBe(202);
     });
 
