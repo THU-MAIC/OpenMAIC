@@ -120,7 +120,7 @@ import { useImportClassroom } from '@/lib/import/use-import-classroom';
 import { isPptxImportEnabled, shouldShowVocationalTestUi } from '@/lib/config/feature-flags';
 import { useImportPptx } from '@/lib/import/use-import-pptx';
 import { InteractiveModeButton } from '@/components/generation/interactive-mode-button';
-import { useIsHidden } from '@/lib/workbench/shell-extensions';
+import { useIsHidden, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import { ErrorAction } from '@/components/error-action';
 import { useBrand } from '@/lib/brand/brand-context';
 
@@ -200,6 +200,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   const showVocationalTestUi = shouldShowVocationalTestUi();
   const [form, setForm] = useState<FormState>(initialFormState);
   const settingsHidden = useIsHidden('settings');
+  const { classicHome: slots } = useWorkbenchShellExtensions();
   const brand = useBrand();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<
@@ -817,6 +818,12 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           )}
         </div>
 
+        {slots?.tools ? (
+          <>
+            <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
+            {slots.tools}
+          </>
+        ) : null}
         {!settingsHidden ? (
           <>
             <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
@@ -832,6 +839,9 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           </>
         ) : null}
       </div>
+      {slots?.corner && !mobile ? (
+        <div className="fixed top-4 left-4 z-50">{slots.corner}</div>
+      ) : null}
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={(open) => {
@@ -888,6 +898,11 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
               </span>
             </div>
           )}
+          {slots?.badge ? (
+            <div className="absolute start-full top-0 ms-1.5 mt-2.5 md:ms-2 md:mt-3.5">
+              {slots.badge}
+            </div>
+          ) : null}
         </div>
 
         {mobile && <h1 className="home-mobile-heading">{t('home.mobileTitle')}</h1>}
@@ -1650,7 +1665,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           libraryUnavailable ? 'pt-5' : 'pt-12',
         )}
       >
-        OpenMAIC Open Source Project
+        {slots?.footer ?? 'OpenMAIC Open Source Project'}
       </div>
     </div>
   );
