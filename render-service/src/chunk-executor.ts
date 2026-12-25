@@ -208,13 +208,34 @@ async function settleProducer<T>(operation: Promise<T>, signal?: AbortSignal): P
   return result;
 }
 
-function terminateChild(child: ChildProcess): void {
+/** How long a cancelled worker gets to end by itself before its group is killed. */
+const WORKER_EXIT_GRACE_MS = 5_000;
+
+function killWorkerGroup(child: ChildProcess): void {
   if (!child.pid) return;
   try {
     process.kill(-child.pid, 'SIGKILL');
   } catch {
     child.kill('SIGKILL');
   }
+}
+
+/**
+ * End a worker together with its browser. Puppeteer starts the browser in a
+ * process group of its own, which killing the worker's group does not reach,
+ * and kills that group when the worker exits by itself. So the worker is asked
+ * to exit, and killed only when it does not. A message, not a signal: Windows
+ * ends a signalled process at once, without its exit handlers.
+ */
+function terminateChild(child: ChildProcess): void {
+  if (!child.connected) return killWorkerGroup(child);
+  child.send({ type: 'cancel' }, () => {});
+  const timer = setTimeout(() => killWorkerGroup(child), WORKER_EXIT_GRACE_MS);
+  child.once('exit', () => {
+    clearTimeout(timer);
+    // What the worker started in its own group, such as FFmpeg.
+    killWorkerGroup(child);
+  });
 }
 
 export function renderChunkInTerminatedProcess(
