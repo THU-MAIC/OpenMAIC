@@ -3070,7 +3070,7 @@
       "retry": "Reintentar",
       "loading": "Cargando…",
       "failed": "No se pudo guardar la configuración del sandbox.",
-      "saved": "Configuración guardada. Las nuevas solicitudes la usan de inmediato; no se creó ningún sandbox. Abre el espacio de trabajo del proyecto para comprobar la ejecución.",
+      "saved": "Configuración guardada.",
       "deployment": "Se usa la configuración de la implementación",
       "locked": "La implementación bloqueó la configuración del sandbox. Se aplican sus valores; los cambios guardados en la web se ignoran.",
       "reset": "Restablecer la configuración de la implementación"

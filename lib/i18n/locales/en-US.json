@@ -3070,7 +3070,7 @@
       "retry": "Retry",
       "loading": "Loading…",
       "failed": "Unable to save sandbox configuration.",
-      "saved": "Configuration saved. New requests use it immediately; no sandbox was created. Open the project workspace to verify execution.",
+      "saved": "Configuration saved.",
       "deployment": "Using deployment configuration",
       "locked": "Sandbox settings are locked by the deployment. Deployment values apply; saved web overrides are ignored.",
       "reset": "Reset to deployment configuration"

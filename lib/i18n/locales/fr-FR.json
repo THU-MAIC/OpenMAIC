@@ -3070,7 +3070,7 @@
       "retry": "Réessayer",
       "loading": "Chargement…",
       "failed": "Impossible d’enregistrer la configuration du bac à sable.",
-      "saved": "Configuration enregistrée. Les nouvelles demandes l’utilisent immédiatement ; aucun bac à sable n’a été créé. Ouvrez l’espace de travail du projet pour vérifier l’exécution.",
+      "saved": "Configuration enregistrée.",
       "deployment": "Configuration du déploiement utilisée",
       "locked": "Les paramètres du bac à sable sont verrouillés par le déploiement. Ses valeurs s’appliquent ; les modifications enregistrées sur le web sont ignorées.",
       "reset": "Rétablir la configuration du déploiement"

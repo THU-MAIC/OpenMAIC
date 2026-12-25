@@ -3070,7 +3070,7 @@
       "retry": "Erneut versuchen",
       "loading": "Wird geladen…",
       "failed": "Die Sandbox-Konfiguration konnte nicht gespeichert werden.",
-      "saved": "Konfiguration gespeichert. Neue Anfragen verwenden sie sofort; es wurde keine Sandbox erstellt. Öffne den Projekt-Arbeitsbereich, um die Ausführung zu prüfen.",
+      "saved": "Konfiguration gespeichert.",
       "deployment": "Konfiguration des Deployments wird verwendet",
       "locked": "Die Sandbox-Einstellungen sind durch das Deployment gesperrt. Es gelten die Werte des Deployments; im Web gespeicherte Änderungen werden ignoriert.",
       "reset": "Auf Konfiguration des Deployments zurücksetzen"

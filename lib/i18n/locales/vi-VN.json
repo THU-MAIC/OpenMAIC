@@ -3070,7 +3070,7 @@
       "retry": "Thử lại",
       "loading": "Đang tải…",
       "failed": "Không thể lưu cấu hình sandbox.",
-      "saved": "Đã lưu cấu hình. Các yêu cầu mới dùng ngay; chưa tạo sandbox nào. Hãy mở không gian làm việc của dự án để kiểm tra việc chạy.",
+      "saved": "Đã lưu cấu hình.",
       "deployment": "Đang dùng cấu hình của bản triển khai",
       "locked": "Cài đặt sandbox bị khóa bởi bản triển khai. Giá trị của bản triển khai được áp dụng; các thay đổi lưu trên web bị bỏ qua.",
       "reset": "Đặt lại theo cấu hình bản triển khai"

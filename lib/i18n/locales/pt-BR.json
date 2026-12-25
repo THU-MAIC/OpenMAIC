@@ -3070,7 +3070,7 @@
       "retry": "Tentar novamente",
       "loading": "Carregando…",
       "failed": "Não foi possível salvar a configuração do sandbox.",
-      "saved": "Configuração salva. As novas solicitações já a utilizam; nenhum sandbox foi criado. Abra o espaço de trabalho do projeto para verificar a execução.",
+      "saved": "Configuração salva.",
       "deployment": "Usando a configuração da implantação",
       "locked": "As configurações do sandbox estão bloqueadas pela implantação. Valem os valores dela; as alterações salvas na web são ignoradas.",
       "reset": "Restaurar a configuração da implantação"
