@@ -128,6 +128,13 @@ export type WorkbenchShellEntry =
   | 'about'
   | 'guide';
 
+/** A finished reply of the agent, as `messageActions` is given it. */
+export interface WorkbenchShellMessage {
+  /** Unique within the conversation, and the same after a reload. */
+  readonly id: string;
+  readonly text: string;
+}
+
 export interface WorkbenchShellExtensions {
   /**
    * Built-in entries to leave out. Only the buttons, links and menu items go: it
@@ -184,6 +191,21 @@ export interface WorkbenchShellExtensions {
   /** Content under the home composer, such as a featured-course strip. */
   readonly homeSection?: ReactNode;
   /**
+   * Beside the built-in actions in the header of an open course, on the
+   * standalone classroom page and in the workspace.
+   */
+  readonly courseActions?: (course: { readonly id: string; readonly name: string }) => ReactNode;
+  /** Beside the page number while a course is shown, for the page on screen. */
+  readonly sceneActions?: (courseId: string, sceneId: string) => ReactNode;
+  /** Under the last text of each finished reply in a workspace conversation. */
+  readonly messageActions?: (sessionId: string, message: WorkbenchShellMessage) => ReactNode;
+  /**
+   * Beside the sentence of a failure that has an error code: a refused message or
+   * generation, a failed page, a failed run. Return nothing for other codes.
+   * `retry` does what failed again; absent where the page itself offers no retry.
+   */
+  readonly errorAction?: (code: string, retry?: () => void) => ReactNode;
+  /**
    * The guide course seeded into every owner's library the first time it
    * loads (see `lib/workbench/guide-course.ts`). `false` seeds nothing (and
    * the first-run tour leaves out its steps); `{ src }` seeds other documents,
@@ -221,6 +243,10 @@ export function mergeWorkbenchShellExtensions(
     accountBadge: inner.accountBadge ?? outer.accountBadge,
     identity: inner.identity ?? outer.identity,
     homeSection: inner.homeSection ?? outer.homeSection,
+    courseActions: inner.courseActions ?? outer.courseActions,
+    sceneActions: inner.sceneActions ?? outer.sceneActions,
+    messageActions: inner.messageActions ?? outer.messageActions,
+    errorAction: inner.errorAction ?? outer.errorAction,
     guideCourse: inner.guideCourse ?? outer.guideCourse,
   };
 }

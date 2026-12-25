@@ -291,6 +291,7 @@ export function CanvasArea({
                         <TechnicalDetails
                           code={generationFailureDetail?.errorCode}
                           message={generationFailureDetail?.message}
+                          onRetry={onRetryGeneration}
                         />
                       </div>
                     )}

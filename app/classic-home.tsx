@@ -63,7 +63,7 @@ import {
   courseGenerationUsable,
   requireModelCapabilities,
 } from '@/lib/model-settings/capabilities';
-import { discardGenerationRun, runErrorText } from '@/lib/generation-run-client/api';
+import { discardGenerationRun, RunApiError, runErrorText } from '@/lib/generation-run-client/api';
 import { RunStartRefusedError, startClassicRun } from '@/lib/generation-run-client/start';
 import {
   useCourseMaterials,
@@ -121,6 +121,7 @@ import { isPptxImportEnabled, shouldShowVocationalTestUi } from '@/lib/config/fe
 import { useImportPptx } from '@/lib/import/use-import-pptx';
 import { InteractiveModeButton } from '@/components/generation/interactive-mode-button';
 import { useIsHidden } from '@/lib/workbench/shell-extensions';
+import { ErrorAction } from '@/components/error-action';
 
 const log = createLogger('Home');
 
@@ -236,7 +237,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   }, []);
 
   const [themeOpen, setThemeOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; code?: string } | null>(null);
   // True while the Generate click starts the run. Doubles as the guard flag
   // that freezes the course material set for the duration of the start and as
   // the switch that disables the toolbar's add/remove/Retry affordances, so
@@ -597,7 +598,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // surfaces through the toolbar's single Configure-Provider affordance.
     if (preparingGenerate) return;
     if (!form.requirement.trim()) {
-      setError(t('upload.requirementRequired'));
+      setError({ text: t('upload.requirementRequired') });
       return;
     }
 
@@ -627,8 +628,11 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       log.error('Error starting generation:', err);
       setError(
         err instanceof RunStartRefusedError
-          ? t(err.reason, err.values)
-          : runErrorText(err, t, 'upload.generateFailed'),
+          ? { text: t(err.reason, err.values) }
+          : {
+              text: runErrorText(err, t, 'upload.generateFailed'),
+              code: err instanceof RunApiError ? err.errorCode : undefined,
+            },
       );
     } finally {
       // Unfreeze the set once prep settles (navigation unmounts this page, so
@@ -1059,7 +1063,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
               exit={{ opacity: 0, height: 0 }}
               className="home-error mt-3 w-full p-3 bg-destructive/10 border border-destructive/20 rounded-lg"
             >
-              <p className="text-sm text-destructive">{error}</p>
+              <p className="text-sm text-destructive">{error.text}</p>
+              <ErrorAction code={error.code} onRetry={handleGenerate} />
             </motion.div>
           )}
         </AnimatePresence>

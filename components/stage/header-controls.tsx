@@ -53,7 +53,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { StageMode } from '@/lib/types/stage';
 import { ClassroomModeSwitch } from '@/components/workbench/ClassroomModeSwitch';
-import { useIsHidden } from '@/lib/workbench/shell-extensions';
+import { useIsHidden, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 
 function useSafeRouter() {
   try {
@@ -167,6 +167,7 @@ export function HeaderControls({
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
   const router = useSafeRouter();
+  const { courseActions } = useWorkbenchShellExtensions();
   const settingsHidden = useIsHidden('settings');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [videoDialogOpen, setVideoDialogOpen] = useState(false);
@@ -615,6 +616,8 @@ export function HeaderControls({
           ) : null}
         </div>
       ) : null}
+
+      {showCourseActions && stage?.id ? courseActions?.({ id: stage.id, name: stage.name }) : null}
 
       {/* Viewer course creation / copy actions:
           - Both `makeOwnCourseHref` and `showCopyAction`: single "Make your own course"

@@ -547,7 +547,11 @@ function GenerationPreviewContent() {
                     <p className="text-muted-foreground text-base">
                       {error ? error : statusMessage || t(activeStep.description)}
                     </p>
-                    <TechnicalDetails code={failure?.code} message={failure?.message} />
+                    <TechnicalDetails
+                      code={failure?.code}
+                      message={failure?.message}
+                      onRetry={paused ? handleRetry : undefined}
+                    />
                   </motion.div>
                 </AnimatePresence>
               </div>
