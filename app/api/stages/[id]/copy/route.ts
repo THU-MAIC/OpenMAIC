@@ -251,7 +251,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       const { id: sourceStageId } = await params;
 
       // Check course access and tombstone status.
-      const access = await resolveStageAccess(sourceStageId);
+      const access = await resolveStageAccess(sourceStageId, principal);
       if (!access || access.deletedAt !== null) {
         return ownerNotFound(responseHeaders);
       }

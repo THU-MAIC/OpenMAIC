@@ -332,8 +332,9 @@ unchanged.
 its own courses, and lists those the host's `library.list` adds. Whoever knows
 the id of a course may read it (`owned: false`) and learn in it, listed or not:
 reading goes by the same function as the document route the classroom opens a
-course through (`decideDocumentAccess`). Changing another owner's course, and a
-missing or deleted course, answer `404 NOT_FOUND` without saying why.
+course through (`decideDocumentAccess`), which a host can narrow with
+`courses.authorizeRead`. Changing another owner's course, and a missing or
+deleted course, answer `404 NOT_FOUND` without saying why.
 
 - **`seq`.** A course's is its document revision, raised by every write of the
   course or a page of it, whoever writes. The snapshot has one per page as well,

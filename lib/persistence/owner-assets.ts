@@ -16,12 +16,15 @@
  * ({@link assetReferencePrincipalsForOwner}), so naming another owner's id in
  * a course records nothing. The owner check in the read rule is defense in
  * depth on top of that: a reference row that did not come from the entry's
- * owner (restored out of band, say) still exposes nothing.
+ * owner (restored out of band, say) still exposes nothing. A host that decides
+ * who may read a course (`courses.authorizeRead`) decides it for the media too:
+ * one of the courses that make an entry readable must be readable to the caller.
  *
  * Entries written before per-owner partitions existed all live under the one
  * deployment-wide principal {@link LEGACY_SHARED_ASSET_PRINCIPAL}:
  *
- * - They stay readable by id to every owner, exactly as before.
+ * - They stay readable by id to every owner, exactly as before, unless a host
+ *   refuses the courses that reference them.
  * - They can be replaced or deleted by an owner who owns every course that
  *   references them (at least one). Nobody else can prove a claim on them, so
  *   nobody else may mutate them. The check and the mutation run in one
@@ -47,6 +50,12 @@ import {
 } from '@openmaic/storage';
 import type { AssetMeta, AssetRef, BinaryBlob } from '@openmaic/dsl';
 import type { Queryable, WithTransaction } from '@openmaic/storage/document/pg';
+
+import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import {
+  hostAllowsCourseRead,
+  hostAuthorizesCourseReads,
+} from '@/lib/server/persistence-hooks/course-read';
 
 import { fenceOwnerWrite } from './owner-merges';
 
@@ -99,6 +108,7 @@ async function foreignReadablePrincipal(
   queryable: OwnerAssetQueryable,
   ref: string,
   callerKey: string,
+  reader: OwnerPrincipal | string,
 ): Promise<string | undefined> {
   if (!isQueryableId(ref)) return undefined;
   const result = await queryable.query(
@@ -124,7 +134,86 @@ async function foreignReadablePrincipal(
     [ref, callerKey, LEGACY_SHARED_ASSET_PRINCIPAL, OWNER_ASSET_PRINCIPAL_PREFIX],
   );
   const row = result.rows[0] as { principal?: unknown } | undefined;
-  return typeof row?.principal === 'string' ? row.principal : undefined;
+  if (typeof row?.principal !== 'string') return undefined;
+  return (await hostAllowsAssetRead(queryable, ref, row.principal, reader))
+    ? row.principal
+    : undefined;
+}
+
+/**
+ * Where a host decides who may read a course: whether the reader may read one
+ * of the live courses that make `ref` readable. A legacy shared entry that no
+ * course references belongs to none, so there is nothing to ask about.
+ */
+async function hostAllowsAssetRead(
+  queryable: OwnerAssetQueryable,
+  ref: string,
+  entryPrincipal: string,
+  reader: OwnerPrincipal | string,
+  /** A course whose reference does not count: the one being written. */
+  exceptCourseId: string | null = null,
+): Promise<boolean> {
+  if (!hostAuthorizesCourseReads()) return true;
+  const legacy = entryPrincipal === LEGACY_SHARED_ASSET_PRINCIPAL;
+  const { rows } = await queryable.query(
+    `SELECT m.stage_id, m.owner_id, m.deleted_at IS NULL AS live
+       FROM document_asset_refs r
+       JOIN stage_meta m ON m.stage_id = r.stage_id
+      WHERE r.asset_id = $1 AND ($2::boolean OR $3 || m.owner_id = $4)
+        AND ($5::text IS NULL OR m.stage_id <> $5)
+      ORDER BY m.stage_id`,
+    [ref, legacy, OWNER_ASSET_PRINCIPAL_PREFIX, entryPrincipal, exceptCourseId],
+  );
+  const courses = rows as { stage_id: string; owner_id: string; live: boolean }[];
+  if (legacy && courses.length === 0) return true;
+  for (const { stage_id: courseId, owner_id: ownerId, live } of courses) {
+    if (live && (await hostAllowsCourseRead(reader, { courseId, ownerId }))) return true;
+  }
+  return false;
+}
+
+async function legacyAssetsNamedBy(db: OwnerAssetQueryable, courseId: string): Promise<string[]> {
+  const { rows } = await db.query(
+    `SELECT DISTINCT r.asset_id
+       FROM document_asset_refs r
+       JOIN asset_entries e ON e.id = r.asset_id
+      WHERE r.stage_id = $1 AND r.scope <> 'retained' AND e.principal = $2`,
+    [courseId, LEGACY_SHARED_ASSET_PRINCIPAL],
+  );
+  return (rows as { asset_id: string }[]).map((row) => row.asset_id);
+}
+
+/**
+ * Write a course in its transaction. Where a host decides who may read a
+ * course, a legacy shared entry the write newly names is held to the read rule
+ * above: if the writer may read none of the courses that use it, naming it
+ * records no reference, as naming another owner's entry never does. Otherwise
+ * the writer's own course would make it readable. What the course named before
+ * stays.
+ */
+export async function writeWithinReadableAssets<T>(
+  db: OwnerAssetQueryable,
+  courseId: string,
+  writer: OwnerPrincipal | string,
+  write: () => Promise<T>,
+): Promise<T> {
+  if (!hostAuthorizesCourseReads()) return write();
+  const before = new Set(await legacyAssetsNamedBy(db, courseId));
+  const result = await write();
+  const refused: string[] = [];
+  for (const ref of await legacyAssetsNamedBy(db, courseId)) {
+    if (before.has(ref)) continue;
+    if (!(await hostAllowsAssetRead(db, ref, LEGACY_SHARED_ASSET_PRINCIPAL, writer, courseId)))
+      refused.push(ref);
+  }
+  if (refused.length > 0) {
+    await db.query(
+      `DELETE FROM document_asset_refs
+        WHERE stage_id = $1 AND scope <> 'retained' AND asset_id = ANY($2::text[])`,
+      [courseId, refused],
+    );
+  }
+  return result;
 }
 
 type EntryOwnership = 'own' | 'legacy' | 'foreign';
@@ -194,6 +283,8 @@ export interface OwnerAssetTransactions {
 export interface OwnerAssetStoreOptions {
   /** The owner every principal passed to this store was derived from. */
   ownerId: string;
+  /** That owner as its request resolved it, which a host that decides reads is told; else only its id. */
+  reader?: OwnerPrincipal;
   queryable: OwnerAssetQueryable;
   /**
    * Required to allocate or to mutate legacy entries. Every `put` runs in a
@@ -223,6 +314,7 @@ export function createOwnerAssetStore(
   options: OwnerAssetStoreOptions,
 ): AssetStore {
   const { ownerId, queryable, transactions } = options;
+  const reader = options.reader ?? ownerId;
 
   /**
    * Run `mutate` under the principal the caller may mutate `ref` as, or return
@@ -254,7 +346,7 @@ export function createOwnerAssetStore(
   ): Promise<T | null> {
     const own = await read(principal);
     if (own !== null) return own;
-    const foreign = await foreignReadablePrincipal(queryable, ref, principal.key);
+    const foreign = await foreignReadablePrincipal(queryable, ref, principal.key, reader);
     return foreign === undefined ? null : read({ key: foreign });
   }
 
@@ -300,7 +392,7 @@ export function createOwnerAssetStore(
       const own = await resolveIndirect(principal, ref, request);
       // `undefined` is "this byte layer cannot sign", independent of the entry.
       if (own !== null) return own;
-      const foreign = await foreignReadablePrincipal(queryable, ref, principal.key);
+      const foreign = await foreignReadablePrincipal(queryable, ref, principal.key, reader);
       return foreign === undefined ? null : resolveIndirect({ key: foreign }, ref, request);
     };
   }
