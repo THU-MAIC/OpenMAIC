@@ -58,7 +58,7 @@ server receipts install learning progress, outcomes and file-operation results.
 Reports already open their page and generation status before awaiting a response.
 Projects with a declared `runtime.application` expose a collapsible application
 panel between the IDE and assistant. Launch commands and ports come from the
-validated course package, and the isolated gateway uses study-specific grants;
+validated course package, and the isolated preview uses study-specific grants;
 generic sandbox preview access remains separate.
 
 ## Editing boundaries

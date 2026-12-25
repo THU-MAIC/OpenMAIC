@@ -14,7 +14,8 @@ runtime/
 ├── embedded.ts      Transitional: the same HTTP entry inside the web server's process
 ├── extensions.ts    The extension point types and their open-source defaults
 ├── server/          Transport and authentication
-│   ├── http.ts      Node HTTP listener: authenticate, route, call the handler
+│   ├── http.ts      Node HTTP listener: tell previews from the API, authenticate, route, call the handler
+│   ├── preview.ts   Serves the previews of sandbox projects (preview-shell.mjs, preview-transport.ts)
 │   ├── request.ts   Reads and checks the body, the query, the Idempotency-Key and the cursor
 │   ├── sse.ts       Writes a handler's frames as server-sent events
 │   ├── router.ts    Method + path → operation, from the contract's table
@@ -134,12 +135,19 @@ directory, instance secret, model configuration).
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `OPENMAIC_RUNTIME_HOST` | `127.0.0.1` | Listen address. A non-loopback address needs a credential for remote callers (the service key, or a host identity that checks one); otherwise the runtime refuses to start |
-| `OPENMAIC_RUNTIME_PORT` | `0` | Listen port; `0` picks a free one |
+| `OPENMAIC_RUNTIME_PORT` | `0` | Listen port; `0` picks a free one. A preview domain (`OPENMAIC_SANDBOX_PREVIEW_ORIGIN`) needs a fixed one |
 | `OPENMAIC_RUNTIME_CONNECTION_FILE` | `data/runtime/connection.json` | Where the connection file is written |
 | `OPENMAIC_RUNTIME_SERVICE_KEY` | unset | The service key (at least 32 characters) |
 
-Every request is authenticated before it is routed. A missing or wrong
+Every request for the API is authenticated before it is routed. A missing or wrong
 credential answers `401 UNAUTHENTICATED` with no details.
+
+**Previews.** The same port serves the previews of sandbox projects, each under a
+host of its own ([sandbox README](../lib/server/sandbox/README.md#isolated-browser-preview)).
+`http.ts` looks at the `Host` header before authentication: a preview host only ever
+reaches `preview.ts`, which asks for the preview's own token, and any other host only the
+API. A repeated `Host`, or a preview host in another spelling, reaches neither (`403`).
+Only previews have WebSockets; an `Upgrade` for any other host is refused (`403`).
 
 **Local token.** At startup the runtime generates a fresh token and writes it,
 with its address, to the connection file (mode 0600, replaced atomically,
@@ -225,7 +233,7 @@ owner may hold as many streams as `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER`
 allows per process; one more answers `429 TOO_MANY_STREAMS` with
 `Retry-After`. A comment every 25 seconds keeps an idle stream open, and one follows a
 backlog, whose end WebKit would otherwise hold back until then. When the
-runtime stops, it ends the open streams at once, and a client goes on from its
+runtime stops, it ends the open streams and previews at once, and a client goes on from its
 last `seq` when the runtime is back. Other open requests get up to 10 seconds.
 
 **Notifications.** A resource's own `seq`, committed with the change, is the

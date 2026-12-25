@@ -82,7 +82,10 @@ services:
   #   OPENMAIC_RUNTIME_SERVICE_KEY=   # the output of: openssl rand -base64 48
   #
   # It is the same image with the same configuration and data. Its port is not
-  # published: only `openmaic` calls it.
+  # published: only `openmaic` calls it. It also serves the previews of coding
+  # projects: a reverse proxy for a preview domain (OPENMAIC_SANDBOX_PREVIEW_ORIGIN)
+  # forwards to this port, from the same network or through a port published to it,
+  # `ports: ['127.0.0.1:4000:4000']`.
   runtime:
     profiles:
       - runtime

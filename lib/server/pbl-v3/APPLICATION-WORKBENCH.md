@@ -4,13 +4,13 @@ The optional application panel sits between the IDE and learning assistant. Narr
 
 ## Running and presenting a project
 
-A declared application runs in the learner's sandbox. The workbench embeds the isolated preview gateway and sends commands to the existing application endpoint. The gateway serves either the program's own HTTP document or an optional protected HTML file from the pinned package. Business requests from either page reach the sandbox service. Both document types use the same process lifecycle.
+A declared application runs in the learner's sandbox. The workbench embeds the isolated preview and sends commands to the existing application endpoint. The Runtime serves either the program's own HTTP document or an optional protected HTML file from the pinned package. Business requests from either page reach the sandbox service. Both document types use the same process lifecycle.
 
 - The server publishes `applicationRuntime` with the workbench. Its source sequence changes on committed workspace operations that can affect the application. It also reports the current supervised run, command state, launch admission and conflicting resources. Before cancelling a live process, the sandbox signals the stop on its existing lock connection. The first durable terminal command result also wakes the stream. A slower observation from before the notification cannot publish an obsolete frame. The snapshot is scoped to the study, environment and epoch. Older clients and hosts can still use the teaching revision for compatibility.
 - A source signal asks the host to compare the saved files with the running application's fingerprint. Editing an unsaved buffer, reading code, changing a teaching step and playing narration leave the healthy document alone. Opening is idempotent: it reuses a current process, or starts the saved version when necessary. The learner's Restart control explicitly requests a replacement. The study and sandbox locks fence admission, while slow provider dispatch and HTTP observation run after releasing the study lock.
 - Assessment execution follows the runner's resource contract. Snapshot tests use a fingerprint-verified copy and can run alongside an existing application. Tests that need the live workspace use exclusive access. The host retains the execution mode and version in the assessment receipt. File writes and strictly exclusive operations can still stop the program. The browser and the teaching assistant use the same fixed HTTP and source-hash probe. It runs under the caller’s workspace permission and leaves command slots and input available. An ordinary read-only version confirmation can also keep the application running. Reports read previously accepted evidence.
 - The browser pauses input for an observed stop, replacement or resource conflict and waits for a verified service and its current document. A health response establishes that the endpoint responds. Correct business results are still checked by the project's tests. The workspace can keep drafts and focus on an unchanged document. A fresh document or process has its own client or server memory.
-- A process-served page receives a fresh document after a run change. A fixed HTML page can declare `<meta name="openmaic-preview-reconnect" content="refresh">` when it handles `openmaic-preview-refresh` from the gateway shell by reading state from the new service. The shell reports this capability with the document's readiness. Otherwise the workbench reloads the fixed page on a run change. Reconnection never repeats an unconfirmed form submission.
+- A process-served page receives a fresh document after a run change. A fixed HTML page can declare `<meta name="openmaic-preview-reconnect" content="refresh">` when it handles `openmaic-preview-refresh` from the preview shell by reading state from the new service. The shell reports this capability with the document's readiness. Otherwise the workbench reloads the fixed page on a run change. Reconnection never repeats an unconfirmed form submission.
 - The panel respects explicit collapse and retries interrupted launches only under their original binding. Environment replacement discards obsolete tickets and pending responses. An open, visible fixed document can exchange a new owner-authorized grant in place. A ready process-served page can do so while it is available for interaction and its run and saved sources still match. The exchange keeps the existing iframe and leaves the provider lease and learner activity clock unchanged. A new tab uses fixed expiry. Reopening a released environment requires an explicit restore.
 - The first-entry callback requires the current running service and loaded document. A guide or report can temporarily cover the preview without changing that readiness. Reading a completed project's report allocates no environment, and its source stays read-only.
 
@@ -34,7 +34,7 @@ If parsing/autofocus still moves focus into an unready or paused frame, a deferr
 ownership check returns it only to a connected, usable host target (or the owning
 workbench region). It never pulls focus back from another host control or an
 inactive window, and does not provide the keyboard security boundary.
-Old hosts omit the flag and retain their existing gateway behavior. Direct-HTML
+Old hosts omit the flag and retain their existing preview behavior. Direct-HTML
 fixtures exercise legacy parent-frame handling, not this production input bridge.
 An unchanged `starting` process receives bounded,
 read-only status retries; exhaustion keeps its document with a nonfatal starting
@@ -59,7 +59,7 @@ document still keeps its client state
 when the process is unchanged. Explicit reopen rechecks pending source recovery, including
 when its preceding automatic status response crossed the grant-expiry boundary.
 
-The owned gateway shell loads standalone HTML from the root URL with a reserved query selector. Root API requests and ordinary forms reach the application; the selector is stripped from implicit POST submissions. Standalone bootstrap checks the signed binding before setting the cookie. Serving the document still validates the live provider. Legacy applications still load from their own root. The shell reports readiness only after its nested same-origin HTML
+The owned preview shell loads standalone HTML from the root URL with a reserved query selector. Root API requests and ordinary forms reach the application; the selector is stripped from implicit POST submissions. Standalone bootstrap checks the signed binding before setting the cookie. Serving the document still validates the live provider. Legacy applications still load from their own root. The shell reports readiness only after its nested same-origin HTML
 document completes. Workbench promotion checks the exact current candidate window
 and isolated origin; an application frame's own messages cannot promote it. Shell
 load and authorization alone are insufficient. Auth/load failures retain the old
@@ -72,8 +72,8 @@ violation reports. Removing or changing the policy element cannot relax the appl
 policy. The nested app is a separate document and retains its own script policy.
 This hardens shell script-injection readiness claims; it does not introduce a new
 isolation boundary between the same-origin app and its shell.
-Deploy the main app and preview gateway from the same revision. An old workbench
-ignores new readiness messages; a new workbench with an old gateway reaches that
+Deploy the main app and the Runtime from the same revision. An old workbench
+ignores new readiness messages; a new workbench with an old Runtime reaches that
 bounded failure rather than silently discarding the previous page or waiting forever.
 
 ## Course guidance

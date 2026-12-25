@@ -560,17 +560,17 @@ Unsubmitted choices and free-text decisions are not displayed. This also require
 `pbl-v3-decision-context@1`; old packages need no new fields or migration.
 
 The header's **Open application** starts the saved code and opens the existing protected,
-isolated preview gateway. Deployment must configure the preview origin, app origin,
-backend origin and gateway key described in the sandbox README; no same-origin proxy
+isolated preview, served by the Runtime. Deployment must configure the preview origin and
+app origin described in the sandbox README; no same-origin proxy
 or provider credential is exposed to the iframe. Native and SDK transports retain their
 existing provider requirements. App launch/inspection use study ownership, revision,
 environment generation, release admission and managed workspace scopes. Generic sandbox
-routes still cannot launch a managed project or mint its preview grants. Gateway grant
+routes still cannot launch a managed project or mint its preview grants. Grant
 resolution rechecks the owned study, current environment and declared port, including
 release/recovery; normal grant expiration and epoch revocation still apply. The
 embedded application panel stays inside expanded and native-fullscreen workbenches.
-In the workbench, the gateway's isolated shell observes trusted pointer/keyboard/wheel
-input inside the app, coalescing it through the signed gateway to the existing study
+In the workbench, the preview's isolated shell observes trusted pointer/keyboard/wheel
+input inside the app, coalescing it through the authorized preview to the existing study
 activity clock. Activity requires a private shell capability in addition to the preview
 cookie; application scripts cannot mint it using their cookie alone. Loading, observing,
 authorization checks and silent viewing do not renew activity. The private capability is
@@ -581,7 +581,7 @@ The host checks the same run, source version and environment before issuing a gr
 This refresh neither extends the provider lease nor records learner activity. A
 collapsed, expired or replaced process page cannot resume through a late refresh.
 Service-worker script requests remain blocked by
-the gateway before proxying; apps cannot register a worker to intercept shell requests.
+the Runtime before proxying; apps cannot register a worker to intercept shell requests.
 The new-tab fallback
 authorizes and navigates directly to the application, preserving top-level behavior and
 supporting applications that refuse framing. Standalone input cannot be observed by the

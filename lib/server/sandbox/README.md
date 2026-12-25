@@ -20,12 +20,11 @@ integration surface, not the completed PBL v3 course UI.
 - `components/sandbox/`: reusable project editor, command results and ANSI terminal.
 - `app/project-workspace/[workspaceId]/`: opt-in host surface using those components.
 - `app/sandbox-lab/`: low-level developer tools including optional desktop actions.
-- `scripts/sandbox-preview-gateway.mjs`: optional isolated HTTP/WS transport.
+- `runtime/server/preview.ts`: isolated HTTP/WS transport of previews, on the Runtime's port.
 
 Uses the existing PostgreSQL, owner identity and Agent runtime. No additional scheduler,
-queue, model configuration tree or course DSL. Browser preview adds one small stateless
-Node HTTP/WS gateway on a separate browser site; deployments that omit preview do not
-need that process. A small per-command Python supervisor runs **inside**
+queue, model configuration tree or course DSL. The Runtime serves browser previews on its
+own port, on a separate browser site. A small per-command Python supervisor runs **inside**
 the sandbox; runtime templates must include Python 3 and a POSIX shell even when the
 learner's project uses another language. This is an adapter requirement, not a language
 restriction in the shared provider contract.
@@ -463,7 +462,7 @@ discard an unknown allocation. The workspace keeps unresolved terminals visible 
 SSE disconnection, slow clients or the 110-second stream deadline detach the reader, not
 the terminal. Reconnect to resume **new** output; offline output replay is not implemented.
 The project component uses xterm with bounded input/output queues; the lab remains a line console. Reverse proxies must disable
-stream buffering and permit the stream duration. PTY uses SSE plus authenticated input requests. Application WebSockets use the preview gateway.
+stream buffering and permit the stream duration. PTY uses SSE plus authenticated input requests. Application WebSockets use the browser preview.
 
 ### Agent tools
 
@@ -586,13 +585,23 @@ DBs need their own flush/backup procedure. These are file checkpoints, not live 
 
 ## Isolated browser preview
 
-Configure the origins and gateway key in `.env.example`. Start `pnpm sandbox:preview`
-next to the app. The standalone deployment must package the gateway script separately;
-it is not part of Next's standalone entry point. Reverse-proxy wildcard preview DNS/TLS
-to that listener, preserve Host/Upgrade and disable buffering. App and preview must use
-**different registrable domains**, not sibling subdomains sharing a parent cookie scope.
-For Chromium-based local development use `http://localhost:3200` and
-`http://{id}.localhost:3201`. These are still cross-site: preview authorization
+The Runtime serves previews on the port of its API. It tells them apart by the `Host`
+header before it authenticates anything: a preview host never reaches the API, whatever
+its path and credentials, and no other host reaches a preview. Another spelling of a
+preview host (case, trailing dot, port) and a repeated `Host` are refused.
+
+On a personal machine set `OPENMAIC_APP_ORIGIN` to the page's address, for example
+`http://localhost:3000` (the launcher does it). Previews are then at
+`http://{id}.localhost:<port>`, the port the Runtime really listens on; browsers resolve
+`*.localhost` by themselves. If that port changes, an open preview is loaded again from its new
+address when the page renews it, at most fourteen minutes later.
+
+A deployment sets `OPENMAIC_SANDBOX_PREVIEW_ORIGIN` as well, and points the reverse proxy
+of that wildcard domain (DNS and TLS) at a Runtime with a fixed port; keep `Host` and
+`Upgrade`, and disable buffering. The steps are in
+[Deployment](../../../packages/docs/content/docs/deployment.mdx#project-previews). App and
+preview must use **different registrable domains**, not sibling subdomains sharing a parent
+cookie scope. The app and its previews are cross-site locally too: preview authorization
 uses a host-only `HttpOnly; SameSite=None; Secure; Partitioned` cookie, including
 on loopback. `SameSite=Lax` cannot authorize the embedded frame. Chromium accepts
 Secure cookies on trustworthy localhost origins; browsers that do not (including
@@ -612,7 +621,7 @@ establish embedded-preview correctness.
 URL on an origin unique to that environment/port and revocation epoch. Renewed access
 keeps application cookies/storage; revocation changes the origin. Service-worker registration
 is disabled so project code cannot intercept future authorization bootstrap requests. Its fragment is exchanged for an HttpOnly cookie and removed
-before project HTML loads. The thin gateway checks OpenMAIC grants and forwards traffic to
+before project HTML loads. The Runtime checks OpenMAIC grants and forwards traffic to
 the provider's protected native port. **Native is the default**; set
 `OPENMAIC_SANDBOX_PREVIEW_TRANSPORT=sdk` only for the optional stdin/stdout fallback.
 
@@ -621,23 +630,22 @@ provider may forward it into the student's HTTP application. This is accepted fo
 sandbox wholly owned by that student, who already has arbitrary shell access. Do not put
 teacher/admin/service credentials, a higher-privilege Agent, or multiple users' workloads
 inside that sandbox. Reassess native ingress if this trust boundary changes. OpenMAIC
-revocation blocks the gateway grant; it does not rotate the provider's traffic token. A
+revocation blocks the preview grant; it does not rotate the provider's traffic token. A
 student-extracted native token can remain usable until provider expiry/deletion.
 
 Project servers must listen on `0.0.0.0` inside the sandbox. Frameworks with host
 validation (for example Vite) must allow the configured provider ingress hostname:
 the native transport uses that hostname in the upstream `Host` header. Configure
-this in the project's development-server settings; the gateway does not rewrite
+this in the project's development-server settings; the Runtime does not rewrite
 student source files or disable framework host checks.
 
-Ports 1024–65535 are allowed except runtime control port 49983. Machine-authenticated
-`/api/sandbox/preview/resolve` provides the gateway's transport descriptor and scoped
-token; it is not returned by the browser API. The gateway does not hold a Team management
-key or database connection. Separate browser-site isolation, wildcard routing and HTTPS
+Ports 1024–65535 are allowed except runtime control port 49983. The
+provider's address and scoped token stay in the Runtime; neither the browser API nor a
+preview returns them. Separate browser-site isolation, wildcard routing and HTTPS
 are still required for untrusted project HTML. Deployments without preview configuration
 report it unavailable; files, commands and checkpoints continue working.
 
-The gateway filters transport/control headers, restricts redirects to the selected target,
+The Runtime filters transport/control headers, restricts redirects to the selected target,
 removes upstream cookie Domain attributes, and preserves a student's own application
 Authorization header. Every new HTTP request and WebSocket upgrade revalidates authorization against the host; there is no authorization cache.
 Native HTML responses with a bare `Content-Disposition: attachment` are rendered inline
@@ -646,13 +654,11 @@ downloads and non-HTML attachments remain unchanged (a bare HTML attachment from
 student app is indistinguishable from ingress and is also rendered inline). Existing
 connections recheck every five seconds; a failed check closes the stream (lookup deadline
 30 seconds). HTTP streams have a two-minute ceiling and WebSockets a one-minute ceiling;
-clients reconnect through authorization. `DELETE …/:id/preview` revokes gateway grants.
+clients reconnect through authorization. `DELETE …/:id/preview` revokes preview grants.
 A shared preview URL delegates access until expiry/revocation.
 
 The optional SDK fallback opens one Python TCP relay per connection inside the sandbox.
-It adds runtime/SDK hops and requires request buffering disabled on
-`/api/sandbox/preview/tunnel`. Only this HMAC-authenticated route bypasses middleware.
-Relays are bounded to 16 MiB output, 17 MiB input and 120 seconds, with eight connections
+It adds runtime/SDK hops. Relays are bounded to 16 MiB output, 17 MiB input and 120 seconds, with eight connections
 per environment / 32 per host process; capacity exhaustion answers 429. These are process
 limits, not a measured production capacity guarantee. Native transport does not use the
 SDK tunnel or these relay processes. Neither mode is a general hosting service.

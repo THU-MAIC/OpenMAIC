@@ -472,7 +472,7 @@ published package. A verified edit keeps the same study, workspace and running
 sandbox. Normal idle release and recovery still apply. Unpublished drafts and
 repeated publication of identical content leave learning progress intact.
 
-- The gateway reloads the standalone frontend independently of the files on
+- The Runtime reloads the standalone frontend independently of the files on
   disk. Frontend changes, browser probes and private proofs do not invalidate
   accepted work. A reload may reset transient state inside the preview.
 - A changed grading script or test case invalidates existing verdicts and

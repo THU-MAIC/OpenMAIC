@@ -68,11 +68,10 @@ Learner code runs only in that sandbox, never on this machine.
   `OPENMAIC_SANDBOX_CHECKPOINT_S3_BUCKET`, `ASSET_S3_BUCKET` or a host byte store
   sends new checkpoints there. If that backend fails, saving fails. Existing
   checkpoints stay readable where they were saved.
-- `scripts/sandbox-preview-gateway.mjs` runs as another supervised child, on
-  loopback only, with a new key at every start. It listens 201 above the web
-  port (3201 beside 3000), or on `OPENMAIC_PREVIEW_LISTEN_PORT`. An occupied port
-  stops startup. If the gateway exits, everything stops. To run your own gateway,
-  set `OPENMAIC_SANDBOX_PREVIEW_ORIGIN` and `OPENMAIC_PREVIEW_GATEWAY_KEY`.
+- The Runtime serves project previews on its own port, at
+  `http://{id}.localhost:<port>`. That port changes at every start; an open
+  preview gets its new address when it is renewed. Do not set
+  `OPENMAIC_SANDBOX_PREVIEW_ORIGIN` here: it names a fixed address.
 - Open the printed `127.0.0.1` address, or `localhost` with the same port: preview
   renewal accepts both. When `OPENMAIC_APP_ORIGIN` names another host, it accepts
   only that origin.
