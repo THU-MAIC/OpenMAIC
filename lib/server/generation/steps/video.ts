@@ -27,7 +27,7 @@ import type {
 } from '@/lib/media/types';
 import { resolveVideoModel } from '@/lib/server/provider-config';
 import type { MediaConnection } from '@/lib/server/model-config/media';
-import { withVideoProviderFetch } from '@/lib/server/media-provider-fetch';
+import { callMediaProvider, withVideoProviderFetch } from '@/lib/server/media-provider-fetch';
 import { recordGenerationUsage } from '@/lib/server/usage-storage';
 
 import { StepRefusal, type StepContext } from './context';
@@ -158,15 +158,16 @@ export async function generateVideoStep(
       `requested={${describeVideoOptions(input.options)}}, resolved={${describeVideoOptions(options)}}`,
   );
 
-  const result =
+  const result = await callMediaProvider(config, (watched) =>
     onProviderTask || resume
-      ? await generateVideo(config, options, {
+      ? generateVideo(watched, options, {
           onSubmitted: onProviderTask
             ? (taskId) => onProviderTask({ taskId, providerId, model, endpoint })
             : undefined,
           resumeTaskId: resume?.taskId,
         })
-      : await generateVideo(config, options);
+      : generateVideo(watched, options),
+  );
 
   ctx.log.info(
     `Video generated: url=${result.url ? 'yes' : 'no'}, ${result.width}x${result.height}, ${result.duration}s`,

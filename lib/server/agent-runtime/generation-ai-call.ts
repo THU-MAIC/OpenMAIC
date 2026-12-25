@@ -2,6 +2,7 @@ import type { AICallFn } from '@openmaic/generation';
 
 import { backgroundWorkspaceId } from '@/lib/server/model-config/runtime';
 import { createGenerationAiCall } from '@/lib/server/generation/ai-call';
+import { connectionsOf, hidingConnections } from '@/lib/server/connection-text';
 import type { LlmStage } from '@/lib/server/model-routes';
 import { resolveModel } from '@/lib/server/resolve-model';
 
@@ -23,14 +24,14 @@ export function createGenerationAiCallFactory(options?: {
     if (cached) return cached;
     let aiCall: AICallFn | undefined;
     const call: AICallFn = async (systemPrompt, userPrompt) => {
-      aiCall ??= createGenerationAiCall(
-        await resolveModel({
+      if (!aiCall) {
+        const model = await resolveModel({
           stage,
           workspaceId: options?.ownerId ? await backgroundWorkspaceId(options.ownerId) : null,
-        }),
-        stage,
-        options,
-      );
+        });
+        const callModel = createGenerationAiCall(model, stage, options);
+        aiCall = (...prompt) => hidingConnections(connectionsOf(model), () => callModel(...prompt));
+      }
       return aiCall(systemPrompt, userPrompt);
     };
     calls.set(stage, call);

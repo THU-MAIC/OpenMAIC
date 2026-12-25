@@ -10,7 +10,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { isUnknownSkill, sendFailureText, workbenchSessions } from '@/lib/workbench/session-client';
+import {
+  commandFailureText,
+  isUnknownSkill,
+  workbenchSessions,
+} from '@/lib/workbench/session-client';
 import type { WorkbenchMaterial } from '@/lib/workbench/session-store';
 import type { CourseRef } from '@/lib/workbench/course-refs';
 import { workspaceHref } from '@/lib/workbench/workspace-panes';
@@ -93,17 +97,14 @@ export function WorkbenchLaunchBridge() {
           setAttempt((current) => current + 1);
           return;
         }
-        setError(sendFailureText(cause, t('workbench.launch.createFailed')));
+        setError(commandFailureText(cause, t, 'workbench.launch.createFailed'));
       });
   }, [attempt, intent, router, skill, t]);
 
   if (error) {
     return (
       <main className="flex min-h-screen w-full flex-col items-center justify-center gap-4 bg-background px-6 text-center">
-        {/* The text may be a host's, in a language other than the page's. */}
-        <p dir="auto" className="text-sm text-destructive">
-          {error}
-        </p>
+        <p className="text-sm text-destructive">{error}</p>
         <button
           type="button"
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"

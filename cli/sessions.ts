@@ -9,6 +9,7 @@ import type {
 import { send, usage, wholeNumber, type Command, type Context, type Values } from './command';
 import type { RuntimeConnection } from './connection';
 import { CliError, EXIT } from './errors';
+import { detailsText, problemText } from './failures';
 import type { FollowContext } from './follow';
 import { MATERIAL_OPTIONS, materialsOf } from './materials';
 import { counted, dateText, plain, shortened } from './output';
@@ -55,7 +56,12 @@ function sessionText(session: SessionSnapshot): string {
     titleOf(session),
     `ID:          ${session.id}`,
     `State:       ${stateText(session)}${session.cancelRequested ? ', stopping' : ''}`,
-    ...(error ? [`Error:       ${plain(error)}`] : []),
+    ...(error
+      ? [
+          `Error:       ${problemText(error, 'the turn did not finish')}`,
+          `             ${detailsText(error)}`,
+        ]
+      : []),
     ...(skill ? [`Skill:       ${plain(skill)}`] : []),
     `Created:     ${dateText(session.createdAt)}`,
     `Last active: ${dateText(session.activityAt)}`,

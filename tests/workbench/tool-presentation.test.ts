@@ -604,6 +604,22 @@ describe('material library rows', () => {
   });
 });
 
+describe('a failed tool', () => {
+  it.each(['generate_image', 'web_search', 'clip_audio', 'register_voice', 'import_pptx'])(
+    'says in one sentence that %s failed, and keeps the raw result in the opened card',
+    (toolName) => {
+      const card = presentTool(
+        toolNode({ toolName, toolState: 'failed', toolResultText: 'gateway 524: timed out' }),
+        [],
+        createWorkbenchTranslator('en-US'),
+      );
+      expect(card.errorText).toBeTruthy();
+      expect(card.errorText).not.toContain('gateway');
+      expect(card.hidePayload ?? false).toBe(false);
+    },
+  );
+});
+
 describe('allowlist ↔ presentation reconciliation', () => {
   it('keeps draft payloads collapsed and explains capacity without suggesting payment', () => {
     const card = presentTool(

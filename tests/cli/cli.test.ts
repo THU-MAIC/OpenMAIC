@@ -267,7 +267,9 @@ describe('one command, one key', () => {
     connect(origin);
     const { code, stdout, stderr } = await openmaic('generate', 'x', '--json');
     expect({ code, stdout }).toEqual({ code: EXIT.refused, stdout: '' });
-    expect(stderr).toBe('Error: Too many  [31mruns (ACTIVE_RUN_LIMIT)\n');
+    expect(stderr).toBe(
+      'Error: The runtime refused this (ACTIVE_RUN_LIMIT)\nDetails: Too many  [31mruns\n',
+    );
     expect(requests).toHaveLength(2);
   });
 });

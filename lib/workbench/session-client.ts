@@ -18,13 +18,17 @@ import {
   type SessionSnapshot,
   type SessionStatus,
 } from '@/runtime/contract/generated/sdk';
+import { errorText } from '@/lib/i18n/error-text';
 import { supportedLocaleOf } from '@/lib/i18n/types';
+import { createLogger } from '@/lib/logger';
 import { newCommandId } from '@/lib/utils/command-id';
 import { isAnswerLost, sendCommand } from '@/lib/utils/runtime-command';
 import type { CourseRef } from './course-refs';
 import type { ElementRef } from './element-refs';
 import { newestFirst, type ProHomeSessionItem } from './pro-home-data';
 import type { QuestionAnswer } from './question-answer';
+
+const log = createLogger('SessionClient');
 
 /** The most a page of the list may hold: the list is always read whole. */
 const SESSIONS_PER_PAGE = 200;
@@ -51,14 +55,18 @@ export const isQuestionClosed = (error: unknown): boolean =>
   error instanceof RuntimeApiError && error.code === 'QUESTION_CLOSED';
 
 /**
- * What the user is told of a message that did not go: why it was refused, in
- * the words of the server or its host, or `fallback` for a fault. It is plain
- * text; show it as such.
+ * What the user is told of a command that did not go through: by the code of
+ * the refusal, or `fallbackKey`. The server's own text goes to the console.
  */
-export const sendFailureText = (error: unknown, fallback: string): string =>
-  error instanceof Error && !(error instanceof RuntimeApiError && error.status === 500)
-    ? error.message
-    : fallback;
+export function commandFailureText(
+  error: unknown,
+  t: Parameters<typeof errorText>[0],
+  fallbackKey: string,
+): string {
+  const code = error instanceof RuntimeApiError ? error.code : undefined;
+  log.warn(`A command of the conversation failed (${code ?? 'no answer'}):`, error);
+  return errorText(t, code, fallbackKey);
+}
 
 export const isUnknownSkill = (error: unknown): boolean =>
   error instanceof RuntimeApiError && error.code === 'UNKNOWN_SKILL';

@@ -133,7 +133,8 @@ vi.mock('@/lib/server/agent-runtime/store', () => ({
   withAgentSessionClaim: async <T>(operation: (store: PgAgentSessionStore) => Promise<T>) =>
     operation(mocked.agents as PgAgentSessionStore),
 }));
-vi.mock('@/lib/server/model-config/runtime', () => ({
+vi.mock('@/lib/server/model-config/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/model-config/runtime')>()),
   assertWorkspaceModelsAuthorized: async () => {},
   backgroundWorkspaceId: async (owner: string) => owner,
 }));
@@ -355,7 +356,7 @@ vi.mock('@/lib/server/sandbox/providers/e2b-compatible', () => ({
 }));
 vi.mock('@/lib/server/agent-runtime/agent-driver-model', () => ({
   resolveAgentDriverModel: async () => ({
-    connection: { model: {} },
+    connection: { model: {}, resolution: { registryId: 'openai' } },
     // The large-reply replay fixtures below deliberately fit a 1M-window model.
     // Small-window compaction has separate boundary and projection regressions.
     piModel: {

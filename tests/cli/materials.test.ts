@@ -117,7 +117,7 @@ it('says how to give up an upload that failed or was interrupted', async () => {
   await runtime({ 'POST /v1/materials/m1/complete': refusal(409, 'CONTENT_MISMATCH') });
   const failed = await openmaic(['materials', 'upload', file]);
   expect(failed).toMatchObject({ code: EXIT.refused, stdout: '' });
-  expect(failed.stderr).toContain(`${HINT}Error: Said by the runtime (CONTENT_MISMATCH)`);
+  expect(failed.stderr).toContain(`${HINT}Error: The runtime refused this (CONTENT_MISMATCH)`);
 
   const interrupted = new AbortController();
   await runtime({}, (at) => {

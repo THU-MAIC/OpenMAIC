@@ -14,7 +14,7 @@ import type {
 } from '@/lib/media/types';
 import { resolveImageModel } from '@/lib/server/provider-config';
 import type { MediaConnection } from '@/lib/server/model-config/media';
-import { withMediaProviderFetch } from '@/lib/server/media-provider-fetch';
+import { callMediaProvider, withMediaProviderFetch } from '@/lib/server/media-provider-fetch';
 import {
   formatImageSizeIssues,
   UnsupportedImageSizeError,
@@ -107,13 +107,13 @@ export async function generateImageStep(
       `prompt="${sizedOptions.prompt.slice(0, 80)}...", size=${sizedOptions.width ?? 'auto'}x${sizedOptions.height ?? 'auto'}`,
   );
 
-  const result = await generateImage(
+  const result = await callMediaProvider(
     withMediaProviderFetch(
       { providerId, apiKey: apiKey ?? '', baseUrl, model },
       managed,
       connection.userEndpoint,
     ),
-    sizedOptions,
+    (config) => generateImage(config, sizedOptions),
   );
 
   void recordGenerationUsage({

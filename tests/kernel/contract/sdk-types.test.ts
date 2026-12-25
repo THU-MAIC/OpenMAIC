@@ -95,6 +95,7 @@ type SdkTypes = {
   SessionStatus: Sdk.SessionStatus;
   SessionListItem: Sdk.SessionListItem;
   SessionList: Sdk.SessionList;
+  SessionFailure: Sdk.SessionFailure;
   SessionQuestion: Sdk.SessionQuestion;
   SessionSnapshot: Sdk.SessionSnapshot;
   SessionCourseRef: Sdk.SessionCourseRef;

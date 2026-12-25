@@ -5,6 +5,7 @@ import type {
   SessionSnapshot,
 } from '../runtime/contract/generated/sdk';
 
+import { detailsText, problemText, remedyText } from './failures';
 import { plain, prose, shortened, type Output } from './output';
 import { table } from './text-width';
 
@@ -134,7 +135,15 @@ export class Transcript {
         break;
       case 'session_end':
         this.written = '';
-        if (data.status === 'failed') this.step(`failed: ${plain(data.error)}`);
+        if (data.status === 'failed') {
+          const failure = { message: data.error, errorCode: data.errorCode };
+          const lines = [
+            `failed: ${problemText(failure, 'the turn did not finish')}`,
+            remedyText(failure),
+            detailsText(failure),
+          ];
+          this.step(lines.filter(Boolean).join('\n  '));
+        }
         if (data.status === 'cancelled') this.step('stopped');
         break;
     }

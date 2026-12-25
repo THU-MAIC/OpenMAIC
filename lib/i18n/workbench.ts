@@ -1026,7 +1026,7 @@ export function createWorkbenchTranslator(locale: string): WorkbenchTranslator {
   return (key, options) => {
     const path = key.replace(/^workbench\./, '').split('.');
     const value = readPath(resource, path);
-    if (typeof value !== 'string') return key;
+    if (typeof value !== 'string') return String(options?.defaultValue ?? key);
     return value.replace(/{{(\w+)}}/g, (_, name: string) => String(options?.[name] ?? ''));
   };
 }

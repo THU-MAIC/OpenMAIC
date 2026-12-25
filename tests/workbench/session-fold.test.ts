@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ContextBudgetError } from '@/lib/agent/runtime/context-budget-error';
+import enUS from '@/lib/i18n/locales/en-US.json';
 import { createWorkbenchTranslator } from '@/lib/i18n/workbench';
 import { presentSystemNotice } from '@/components/workbench/chat/system-notice';
 
@@ -311,6 +312,29 @@ describe('lifecycle events', () => {
     expect(end.hint).toBe('可以再说一句让它重试');
     expect(end.detail).toBe('provider 502');
     expect(end.text).not.toContain('provider 502');
+  });
+
+  it('says why a run failed by its code, with the code and the cause in the details', () => {
+    const cause = 'Incorrect API key provided';
+    const state = foldAll([
+      ev('session_end', { status: 'failed', error: cause, errorCode: 'PROVIDER_AUTH_FAILED' }),
+    ]);
+    const workbench = createWorkbenchTranslator('en-US');
+    const sentences: Record<string, string> = enUS.errors;
+    const t: typeof workbench = (key, options) =>
+      sentences[key.replace(/^errors\./, '')] ?? workbench(key, options);
+    expect(presentSystemNotice(state.chat.at(-1)!, t)).toMatchObject({
+      summary: enUS.errors.PROVIDER_AUTH_FAILED.replace(/\.$/, ''),
+      detail: `PROVIDER_AUTH_FAILED\n${cause}`,
+    });
+    // A code of the host's has no sentence here: the general one, and the code in the details.
+    const refused = foldAll([
+      ev('session_end', { status: 'failed', error: 'No credit left', errorCode: 'NO_CREDIT' }),
+    ]);
+    expect(presentSystemNotice(refused.chat.at(-1)!, t)).toMatchObject({
+      summary: t('workbench.system.runFailed'),
+      detail: 'NO_CREDIT\nNo credit left',
+    });
   });
 
   it('a failure without a cause carries no technical detail', () => {

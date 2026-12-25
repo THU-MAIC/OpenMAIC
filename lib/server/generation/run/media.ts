@@ -36,7 +36,14 @@ import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { storeGeneratedAsset } from '@/lib/server/store-generated-asset';
 import type { Scene } from '@/lib/types/stage';
 
+import {
+  hostErrorCode,
+  type ErrorCode,
+  type HostErrorCode,
+} from '@/runtime/contract/schema/error-codes';
+
 import { withDeadline } from './deadline';
+import { runFailureCode } from './failure-code';
 import { isRetryableRunMedia, mediaStepId, type RunMediaItem } from './plan';
 import type { RunMediaConnections, RunStepServices } from './services';
 import {
@@ -130,16 +137,15 @@ export function mayGenerate(
 }
 
 /**
- * What a failed item is remembered by: the code and the fixed message the
- * browser's generation route answers with (a provider's own error text is
- * only logged), so the element shows the same state and the same Retry rule.
+ * What a failed item is remembered by: its code, which the element says why
+ * by, and a fixed message (a provider's own error text is only logged).
  * A failure the host classified as its own keeps the host's code and message
  * (and its Retry).
  */
 export function mediaFailure(
   error: unknown,
   mediaType: 'image' | 'video',
-): { message: string; errorCode?: string } {
+): { message: string; errorCode?: ErrorCode | HostErrorCode } {
   if (error instanceof ModelAuthorizationError)
     return { message: error.message, errorCode: error.code };
   const label = mediaType === 'image' ? 'Image' : 'Video';
@@ -148,13 +154,13 @@ export function mediaFailure(
     return {
       message:
         error instanceof Error && error.message ? error.message : `${label} generation failed`,
-      errorCode: host.errorCode,
+      errorCode: hostErrorCode(host.errorCode),
     };
   }
   if (error instanceof StepRefusal) {
-    const codes: Record<string, string> = {
+    const codes: Record<string, ErrorCode> = {
       'missing-api-key': 'MISSING_API_KEY',
-      'missing-model': 'MISSING_MODEL',
+      'missing-model': 'MODEL_CONFIG_INVALID',
       'task-connection-changed': 'TASK_CONNECTION_CHANGED',
       'invalid-options': 'INVALID_REQUEST',
     };
@@ -171,7 +177,11 @@ export function mediaFailure(
       errorCode: 'CONTENT_SENSITIVE',
     };
   }
-  return { message: `${label} generation failed` };
+  const { errorCode } = runFailureCode(error);
+  return {
+    message: `${label} generation failed`,
+    ...(errorCode !== 'INTERNAL_ERROR' ? { errorCode } : {}),
+  };
 }
 
 /** Whether the owner's asset pool still holds an allocation (a pending one expires). */

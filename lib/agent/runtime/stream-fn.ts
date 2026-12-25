@@ -1,4 +1,5 @@
 import { llmExecutionContext } from '@/lib/ai/thinking-context';
+import { hideConnections, type CallConnection } from '@/lib/server/connection-text';
 import { MODEL_REQUEST_IDLE_TIMEOUT, modelRequestFailure } from './request-failure';
 /**
  * MAIC Agent — pi StreamFn adapter (promoted from PoC).
@@ -175,6 +176,8 @@ export interface CallLlmStreamFnOptions {
   onProgress?: () => void;
   /** The request failure before Pi reduces it to its errorMessage string. */
   onError?: (error: unknown) => void;
+  /** What the requests reach: a failure is reported without the keys and addresses of these. */
+  connections?: readonly CallConnection[];
   source?: string;
   /** Optional abort signal forwarded to the underlying streamLLM call. */
   abortSignal?: AbortSignal;
@@ -295,7 +298,7 @@ export function createCallLlmStreamFn(opts: CallLlmStreamFnOptions): StreamFn {
     const stream = new LocalAssistantEventStream();
     const run = () => pump(stream, context, opts, streamOptions);
     void (opts.unbounded ? llmExecutionContext.run({ unbounded: true }, run) : run()).catch(
-      (error) => stream.fail(error),
+      (error) => stream.fail(hideConnections(error, opts.connections ?? [])),
     );
     return stream as unknown as AssistantMessageEventStream;
   }) as StreamFn;
@@ -369,6 +372,7 @@ async function pump(
   const settleError = (reason: 'error' | 'aborted', error: unknown): boolean => {
     if (settled) return false;
     settled = true;
+    error = hideConnections(error, opts.connections ?? []);
     // Settling the local stream must also release a still-open provider request.
     // Mark settled first because abort synchronously invokes our own listener.
     requestAbort.abort(error);

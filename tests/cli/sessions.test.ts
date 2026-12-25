@@ -284,17 +284,23 @@ describe('following', () => {
         event(3, 'user_message', { text: 'Primary' }, 'backlog'),
         caughtUp(0, 3),
         updated(4, 'running'),
-        event(5, 'session_end', { status: 'failed', error: 'No\ncredit' }),
+        event(5, 'session_end', {
+          status: 'failed',
+          error: 'No\ncredit',
+          errorCode: 'PROVIDER_QUOTA_EXHAUSTED',
+        }),
         updated(6, 'failed'),
       ]),
       [SNAPSHOT]: [
         session({ status: 'queued', seq: 3, queueWait: true }),
-        session({ status: 'failed', seq: 6, error: 'No\ncredit' }),
+        session({ status: 'failed', seq: 6, error: { message: 'No\ncredit' } }),
       ],
     });
     const { code, stdout, stderr } = await openmaic('sessions', 'follow', ID);
     expect(code).toBe(EXIT.unfinished);
-    expect(stdout).toMatch(/> Primary\n\n\* failed: No credit\n$/);
+    expect(stdout).toMatch(
+      /> Primary\n\n\* failed: the quota of the model service is used up \(PROVIDER_QUOTA_EXHAUSTED\)\n  Check the plan.*\n  Details: No credit\n$/,
+    );
     expect(stderr).toMatch(/^Every worker is busy.*\nThe agent failed\. Go on with: .* send s1 /);
   });
 
