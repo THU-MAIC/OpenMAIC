@@ -42,6 +42,8 @@ openmaic runs confirm <id>                         # the outline waits for you
 - `--file <path>` uploads a file to the library and teaches from it;
   `--material <id>` teaches from one that is there. Both may be repeated. The
   generation waits until they are processed. No other local file is sent.
+  When the runtime refuses one of several files, none of them stays in the
+  library.
 
 ### Conversations
 

@@ -81,11 +81,14 @@ async function checkedFile(file: string): Promise<LocalFile> {
   return { file, bytes: found.size };
 }
 
-/**
- * Uploads a file and answers with the receipt of its completion. A part whose
- * answer was lost is sent again, so a restart of the runtime only delays it.
- */
-async function upload({ connection, out }: Context, { file, bytes }: LocalFile) {
+/** A file the library has registered, whose content is not sent yet. */
+interface Registered extends LocalFile {
+  readonly name: string;
+  readonly id: string;
+}
+
+/** Registers a file: the runtime refuses here what it does not take, by type, size or quota. */
+async function register({ connection }: Context, { file, bytes }: LocalFile): Promise<Registered> {
   const name = path.basename(file);
   const registered = await send(
     connection,
@@ -93,32 +96,74 @@ async function upload({ connection, out }: Context, { file, bytes }: LocalFile) 
     (client, command, options) => client.registerMaterial(command, options),
     'material',
   );
-  const { id } = registered.resource;
+  return { file, bytes, name, id: registered.resource.id };
+}
+
+/**
+ * Sends the content of a registered file and answers with the receipt of its
+ * completion. A part whose answer was lost is sent again, so a restart of the
+ * runtime only delays it.
+ */
+async function sendContent({ connection, out }: Context, { file, bytes, name, id }: Registered) {
   out.notice(`Uploading ${plain(name)} as ${id}`);
-  try {
-    const { partBytes } = (await readMaterial(connection, id)).upload!;
-    const content = await readFile(file).catch((error: unknown) => {
-      throw fileProblem(error);
-    });
-    const count = Math.ceil(bytes / partBytes);
-    for (let number = 1; number <= count; number += 1) {
-      const body = content.subarray((number - 1) * partBytes, number * partBytes);
-      await connection.request(
-        (client, options) => client.putMaterialPart({ id, number: String(number), body }, options),
-        'material',
-      );
-      out.notice(`Sent part ${number} of ${count}`);
-    }
-    return await send(
-      connection,
-      { id },
-      (client, command, options) => client.completeMaterial(command, options),
+  const { partBytes } = (await readMaterial(connection, id)).upload!;
+  const content = await readFile(file).catch((error: unknown) => {
+    throw fileProblem(error);
+  });
+  const count = Math.ceil(bytes / partBytes);
+  for (let number = 1; number <= count; number += 1) {
+    const body = content.subarray((number - 1) * partBytes, number * partBytes);
+    await connection.request(
+      (client, options) => client.putMaterialPart({ id, number: String(number), body }, options),
       'material',
     );
+    out.notice(`Sent part ${number} of ${count}`);
+  }
+  return send(
+    connection,
+    { id },
+    (client, command, options) => client.completeMaterial(command, options),
+    'material',
+  );
+}
+
+const noticeIncomplete = ({ out }: Context, id: string) =>
+  out.notice(`The upload is not complete. Give it up with: ${deleteCommand(id)}`);
+
+/**
+ * Uploads the files of one command and answers with their ids. All of them are
+ * registered before any content is sent, and when one is refused, none stays in
+ * the library: the command they were for does not run.
+ */
+async function uploadAll(context: Context, files: readonly LocalFile[]): Promise<string[]> {
+  const registered: Registered[] = [];
+  let completed = 0;
+  try {
+    for (const file of files) registered.push(await register(context, file));
+    for (const file of registered) {
+      await sendContent(context, file);
+      completed += 1;
+    }
   } catch (error) {
-    out.notice(`The upload is not complete. Give it up with: ${deleteCommand(id)}`);
+    // A runtime that is gone, or a command that was interrupted, deletes nothing.
+    let answers =
+      error instanceof CliError &&
+      (error.exitCode === EXIT.refused || error.exitCode === EXIT.usage);
+    for (const [index, { id }] of registered.entries()) {
+      answers &&= await send(
+        context.connection,
+        { id },
+        (client, command, options) => client.deleteMaterial(command, options),
+        'material',
+      ).then(
+        () => true,
+        () => false,
+      );
+      if (!answers && index >= completed) noticeIncomplete(context, id);
+    }
     throw error;
   }
+  return registered.map(({ id }) => id);
 }
 
 export const MATERIAL_OPTIONS = {
@@ -161,7 +206,7 @@ export async function materialsOf(
       );
     }
   }
-  for (const file of files) materialIds.push((await upload(context, file)).resource.id);
+  materialIds.push(...(await uploadAll(context, files)));
   return materialIds.length ? { materialIds } : {};
 }
 
@@ -169,8 +214,12 @@ const COMMANDS: Record<string, Command> = {
   'materials upload': {
     arguments: ['<file>'],
     async run(context, [file = '']) {
-      const receipt = await upload(context, await checkedFile(file));
-      const { id } = receipt.resource;
+      const registered = await register(context, await checkedFile(file));
+      const { id } = registered;
+      const receipt = await sendContent(context, registered).catch((error: unknown) => {
+        noticeIncomplete(context, id);
+        throw error;
+      });
       context.out.result(receipt, id);
       context.out.notice(`See whether it is processed with: openmaic materials show ${id}`);
       return EXIT.ok;

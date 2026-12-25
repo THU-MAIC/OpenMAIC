@@ -153,6 +153,76 @@ it.each([
   expect(requests).toHaveLength(1);
 });
 
+it('registers every file before it sends the content of one', async () => {
+  const requests = await runtime();
+  await openmaic(['generate', 'Teach it', '--file', file, '--file', file]);
+  const sent = requests.map(({ at }) => at).filter((at) => !at.startsWith('GET'));
+  expect(sent.slice(0, 3)).toEqual([
+    'POST /v1/materials',
+    'POST /v1/materials',
+    'PUT /v1/materials/m1/parts/1',
+  ]);
+});
+
+/** Answers `at` with a refusal from its `nth` time on. */
+async function refusing(at: string, nth: number, status: number, code: string) {
+  let times = 0;
+  const answers: Record<string, ReturnType<typeof refusal>> = {};
+  return runtime(answers, (asked) => {
+    if (asked === at && (times += 1) === nth) answers[at] = refusal(status, code);
+    return true;
+  });
+}
+
+it.each([
+  ['its type', 'POST /v1/materials', 3, 'UNSUPPORTED_TYPE', false],
+  ['its content', 'POST /v1/materials/m2/complete', 1, 'CONTENT_MISMATCH', true],
+] as const)('keeps no file when one is refused for %s', async (_, at, nth, reason, uploads) => {
+  const requests = await refusing(at, nth, 409, reason);
+  const files = [file, file, file].flatMap((name) => ['--file', name]);
+  const { code, stdout, stderr } = await openmaic(['generate', 'Teach it', ...files]);
+  expect({ code, stdout }).toEqual({ code: EXIT.refused, stdout: '' });
+  expect(stderr).toContain(reason);
+  expect(stderr).not.toContain('Give it up');
+  const sent = requests.map((request) => request.at);
+  expect(sent.some((asked) => asked.startsWith('PUT'))).toBe(uploads);
+  expect(sent.filter((asked) => asked.endsWith('/delete'))).toEqual(
+    (uploads ? ['m1', 'm2', 'm3'] : ['m1', 'm2']).map((id) => `POST /v1/materials/${id}/delete`),
+  );
+  expect(sent).not.toContain('POST /v1/generations');
+});
+
+it.each([
+  [429, 'PLAN_LIMIT'],
+  [500, 'UPLOAD_CHECK_FAILED'],
+])('keeps no file when the host does not let one through: %i %s', async (status, reason) => {
+  const requests = await refusing('POST /v1/materials', 2, status, reason);
+  const files = [file, file, file].flatMap((name) => ['--file', name]);
+  const { code, stderr } = await openmaic(['generate', 'Teach it', ...files]);
+  expect(code).toBe(EXIT.refused);
+  expect(stderr).toContain(reason);
+  expect(requests.map(({ at }) => at)).toEqual([
+    'POST /v1/materials',
+    'POST /v1/materials',
+    'POST /v1/materials/m1/delete',
+  ]);
+});
+
+it('says how to give up the files that are not complete when it is interrupted', async () => {
+  const interrupted = new AbortController();
+  await runtime({}, (at) => {
+    if (at === 'PUT /v1/materials/m2/parts/1') interrupted.abort();
+    return true;
+  });
+  const files = [file, file, file].flatMap((name) => ['--file', name]);
+  const stopped = await openmaic(['generate', 'Teach it', ...files], interrupted.signal);
+  expect(stopped).toMatchObject({ code: EXIT.interrupted, stdout: '' });
+  expect(stopped.stderr.match(/materials delete m\d/g)).toEqual([
+    'materials delete m2',
+    'materials delete m3',
+  ]);
+});
+
 it('sends nothing when one of the files cannot be uploaded', async () => {
   const requests = await runtime();
   const empty = path.join(directory, 'empty.pdf');

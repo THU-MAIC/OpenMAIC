@@ -428,6 +428,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
 
     const notes = path.join(folder, '笔记 notes.md');
     fs.writeFileSync(notes, '# Leaves\n\nLeaves are green.');
+    // A file the runtime does not take: the one before it does not stay either.
+    const unknown = path.join(folder, '资料 data.xyz');
+    fs.writeFileSync(unknown, 'data');
+    const files = ['--file', notes, '--file', unknown];
+    expect((await finished(['generate', 'Teach this', ...files])).code).toBe(4);
+    expect((await finished(['materials', 'list'])).lines).toMatchObject([{ materials: [] }]);
+
     const { code, lines } = await finished([
       ...['generate', 'Teach this', '--file', notes, '--follow', '--outline-review', 'auto'],
     ]);
