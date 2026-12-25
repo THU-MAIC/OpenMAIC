@@ -2,11 +2,19 @@
 const DEFAULT_POOL_MAX = 10;
 
 /**
+ * The smallest pool that cannot run dry by itself. Some work holds a connection
+ * for its lock and queries through another: sandbox operations (at most half the
+ * pool), project operations (a quarter, at least one) and the import of classroom
+ * files at startup (one). With 5 that is 4 held and one left.
+ */
+const MIN_POOL_MAX = 5;
+
+/**
  * How many connections this process's persistence pool may open: `PG_POOL_MAX`,
  * and for the Runtime `OPENMAIC_RUNTIME_PG_POOL_MAX` before it, because one
  * command starts both processes with the same environment.
  *
- * Read at startup, so a value that is not a positive integer stops the process
+ * Read at startup, so a value that cannot work stops the process
  * instead of failing its first query.
  */
 export function resolvePersistencePoolMax(): number {
@@ -17,9 +25,9 @@ export function resolvePersistencePoolMax(): number {
   for (const name of names) {
     const raw = process.env[name]?.trim();
     if (!raw) continue;
-    if (!/^[1-9]\d{0,4}$/.test(raw)) {
+    if (!/^[1-9]\d{0,4}$/.test(raw) || Number(raw) < MIN_POOL_MAX) {
       throw new Error(
-        `${name} must be a whole number of connections from 1 to 99999; received ${JSON.stringify(raw)}.`,
+        `${name} must be a whole number of connections from ${MIN_POOL_MAX} to 99999; received ${JSON.stringify(raw)}.`,
       );
     }
     return Number(raw);

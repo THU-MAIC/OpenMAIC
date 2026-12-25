@@ -310,7 +310,7 @@ Invalid configuration stops the server. The `register()` hook of
 - a missing `DATABASE_URL`;
 - a malformed `ASSET_QUOTA_BYTES`, `ASSET_PENDING_TTL_MS`,
   `OWNER_WRITE_LOCK_WAIT_MS` or `OWNER_CLAIM_LOCK_WAIT_MS`;
-- `PG_POOL_MAX` or `OPENMAIC_RUNTIME_PG_POOL_MAX` that is not a positive whole number;
+- `PG_POOL_MAX` or `OPENMAIC_RUNTIME_PG_POOL_MAX` that is not a whole number of at least 5;
 - `OWNER_CLAIM_TRIGGER` set to anything but `explicit` or `auto`;
 - `OWNER_ANONYMOUS_PREMINT` that is not a boolean;
 - the removed `OWNER_AUTHENTICATOR` / `TRUSTED_PROXY_*` variables, when set;

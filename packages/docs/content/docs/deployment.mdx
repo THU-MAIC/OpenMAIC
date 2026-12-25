@@ -112,7 +112,7 @@ The web server and the Runtime each keep a pool of at most 10 connections to Pos
 | `PG_POOL_MAX` | `10` | Connections of each process |
 | `OPENMAIC_RUNTIME_PG_POOL_MAX` | `PG_POOL_MAX` | Connections of the Runtime, when it needs another number |
 
-Both take a positive whole number; anything else stops the server at startup. PostgreSQL has to allow the sum over both processes of every instance, plus about 5 more per instance for background work, or it refuses connections. Its `max_connections` is 100 unless you changed it. With PgBouncer, use session pooling.
+Both take a whole number of at least 5, because some work holds one connection while it uses another; anything else stops the server at startup. PostgreSQL has to allow the sum over both processes of every instance, plus about 5 more per instance for background work, or it refuses connections. Its `max_connections` is 100 unless you changed it. With PgBouncer, use session pooling.
 
 ## Generation runs
 
