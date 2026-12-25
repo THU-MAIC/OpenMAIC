@@ -48,7 +48,9 @@ the art library and the pen. No CDN, external images, fonts or audio. Aim for
 30 KB or less and at most 90 pieces. The runtime renders the fixed controls.
 For non-English lessons, pass translated strings in `labels` alongside `subtitle`
 for `hint`, `loading`, `close`, `open`, `reset`, `sound`, `hide`, `show`, `back`,
-`next`, `restart`, `saved` and `note`. Pass a neutral `quiz.explanation` for
+`next`, `restart`, `saved`, `note` and `flat`. `flat` is the sentence shown when
+the browser has no WebGL: "This browser cannot show the 3D book. Its pieces are
+laid out flat here." Pass a neutral `quiz.explanation` for
 a teacher reveal without a learner answer.
 
 ## Write the book
