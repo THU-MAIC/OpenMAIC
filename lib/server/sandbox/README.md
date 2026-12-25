@@ -594,7 +594,7 @@ On a personal machine set `OPENMAIC_APP_ORIGIN` to the page's address, for examp
 `http://localhost:3000` (the launcher does it). Previews are then at
 `http://{id}.localhost:<port>`, the port the Runtime really listens on; browsers resolve
 `*.localhost` by themselves. If that port changes, an open preview is loaded again from its new
-address when the page renews it, at most fourteen minutes later.
+address as soon as the project page is connected to the server again.
 
 A deployment sets `OPENMAIC_SANDBOX_PREVIEW_ORIGIN` as well, and points the reverse proxy
 of that wildcard domain (DNS and TLS) at a Runtime with a fixed port; keep `Host` and

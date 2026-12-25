@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, Fragment, StrictMode } from 'react';
+import { act, createElement, Fragment, StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LearningView } from '@/lib/pbl/v3/types';
@@ -193,6 +193,137 @@ describe('embedded preview renewal', () => {
       expect(exchange.mock.calls[0][0].origin).toBe('http://id.localhost:4200');
       expect(f.host.querySelector('iframe')).toBe(after);
       expect(mocks.request.mock.calls.filter(([, body]) => body.action === 'open')).toHaveLength(1);
+    },
+  );
+
+  describe.each(['fixed HTML', 'process'] as const)(
+    'when the connection of the page is restored (%s)',
+    (kind) => {
+      const current = kind === 'fixed HTML' ? fixedPage : view;
+      const asked = () =>
+        mocks.request.mock.calls.filter(([action]) => action !== 'open' && action !== 'status');
+      let port: number;
+      let initial: number;
+      const show = (props: Partial<Parameters<typeof Harness>[0]> = {}) =>
+        act(async () =>
+          f.root.render(createElement(Harness, { current, runtime: displayedRuntime, ...props })),
+        );
+      const ready = (frame: HTMLIFrameElement) =>
+        act(async () => {
+          window.dispatchEvent(
+            new MessageEvent('message', {
+              source: frame.contentWindow,
+              origin: new URL(frame.src).origin,
+              data: { type: 'openmaic-preview-ready' },
+            }),
+          );
+        });
+      const answer = (id: string) => ({
+        ...running,
+        preview: {
+          url: `http://id.localhost:${port}/__openmaic_preview#${id}`,
+          expiresAt: Date.now() + 900_000,
+        },
+      });
+      let frame: HTMLIFrameElement;
+      beforeEach(async () => {
+        port = 4100;
+        mocks.request.mockImplementation(async (_action, input) => answer(input.id));
+        await show();
+        await f.click();
+        frame = f.host.querySelector('iframe')!;
+        await ready(frame);
+        initial = asked().length;
+      });
+      const frames = () => [...f.host.querySelectorAll('iframe')];
+
+      it('loads the page at once from its new address', async () => {
+        await show({ connected: false });
+        port = 4200;
+        expect(asked()).toHaveLength(initial);
+        await show({ connected: true });
+        expect(asked()).toHaveLength(initial + 1);
+        const after = frames().at(-1)!;
+        expect(new URL(after.src).origin).toBe('http://id.localhost:4200');
+        await ready(after);
+        expect(frames()).toEqual([after]);
+        expect(after.hidden || after.hasAttribute('inert')).toBe(false);
+        await advance(60_000);
+        expect(asked()).toHaveLength(initial + 1);
+      });
+
+      it('leaves the page alone at the same address', async () => {
+        const { src } = frame;
+        await show({ connected: false });
+        await show({ connected: true });
+        expect(asked()).toHaveLength(initial + 1);
+        await advance(60_000);
+        expect(asked()).toHaveLength(initial + 1);
+        expect(frames()).toEqual([frame]);
+        expect(frame.src).toBe(src);
+        expect(frame.hidden || frame.hasAttribute('inert')).toBe(false);
+        expect(exchange).not.toHaveBeenCalled();
+        // Its renewal comes when it was due.
+        await advance(780_000);
+        expect(exchange).toHaveBeenCalledOnce();
+      });
+
+      it('asks once at a time, and once more for what was restored meanwhile', async () => {
+        const answers: (() => void)[] = [];
+        mocks.request.mockImplementation(
+          (_action, input) =>
+            new Promise((resolve) => answers.push(() => resolve(answer(input.id)))),
+        );
+        for (let i = 0; i < 4; i++) {
+          await show({ connected: false });
+          await show({ connected: true });
+        }
+        expect(asked()).toHaveLength(initial + 1);
+        await act(async () => answers[0]());
+        expect(asked()).toHaveLength(initial + 2);
+        port = 4200;
+        await act(async () => answers[1]());
+        expect(new URL(frames().at(-1)!.src).port).toBe('4200');
+        await advance(1_000);
+        expect(asked()).toHaveLength(initial + 2);
+      });
+
+      it('leaves a failed check to the next renewal', async () => {
+        mocks.request.mockRejectedValueOnce(new SandboxRequestError('Busy', 503));
+        await show({ connected: false });
+        await show({ connected: true });
+        await advance(60_000);
+        expect(asked()).toHaveLength(initial + 1);
+        expect(frames()).toEqual([frame]);
+        expect(frame.hidden).toBe(false);
+      });
+
+      it('makes up for a renewal that came due during the check', async () => {
+        await advance(835_000);
+        const { promise, resolve } = Promise.withResolvers<object>();
+        mocks.request.mockReturnValueOnce(promise);
+        await show({ connected: false });
+        await show({ connected: true });
+        await advance(10_000);
+        expect(exchange).not.toHaveBeenCalled();
+        await act(async () => resolve(answer('check')));
+        await advance(0);
+        expect(exchange).toHaveBeenCalledOnce();
+        expect(frames()).toEqual([frame]);
+      });
+
+      it('asks also when the state of the program is confirmed only later', async () => {
+        await show({ connected: false });
+        port = 4200;
+        const unknown = { ...displayedRuntime, runState: 'unknown' as const };
+        await show({ connected: true, runtime: unknown });
+        await show({ connected: true });
+        await advance(0);
+        expect(new URL(frames().at(-1)!.src).port).toBe('4200');
+        // One that the change of state interrupted was cancelled before the next.
+        const interrupted = asked().slice(initial, -1) as [string, object, AbortSignal][];
+        expect(interrupted.every(([, , signal]) => signal.aborted)).toBe(true);
+      });
     },
   );
 
@@ -1256,6 +1387,7 @@ function Harness({
   runtime,
   stoppedApplicationRunIds,
   onFrameSettled,
+  connected = true,
 }: {
   current?: LearningView;
   epoch?: number;
@@ -1268,6 +1400,7 @@ function Harness({
   runtime?: LearningWorkbench['applicationRuntime'];
   stoppedApplicationRunIds?: string[];
   onFrameSettled?: (ready: boolean) => void;
+  connected?: boolean;
 }) {
   const preview = useApplicationPreview(
     current,
@@ -1286,6 +1419,8 @@ function Harness({
     automatic,
     previewChecksum,
   );
+  const { observeConnection } = preview;
+  useEffect(() => observeConnection(connected), [observeConnection, connected]);
   return createElement(
     Fragment,
     null,

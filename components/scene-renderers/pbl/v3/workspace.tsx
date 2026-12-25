@@ -457,6 +457,11 @@ function PBLV3WorkspaceContent({
     [observeMessage, receive],
   );
   const stream = useLearningStream(studyId, receiveSnapshot);
+  const { observeConnection } = applicationPreview;
+  useEffect(
+    () => observeConnection(stream.status === 'connected'),
+    [observeConnection, stream.status],
+  );
   const refresh = useCallback(async () => {
     const baseline = latestView.current;
     if (studyId) {

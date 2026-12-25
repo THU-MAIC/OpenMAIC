@@ -685,6 +685,27 @@ it('lets the learner reopen the board after a code handoff and keeps it for an u
   expectBoard(true);
 });
 
+it('checks the address of an open preview once its event stream is back', async () => {
+  const view = fourStageStudy(2, {
+    environmentId: 'environment',
+    application: { title: 'Preview', description: 'Saved page', standaloneFrontend: true },
+  });
+  await mount(view);
+  const frame = await showRunningPreview(view);
+  const grants = () =>
+    vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/application/frontend'));
+  const before = grants().length;
+  const stream = async (status: string) => {
+    mocks.stream = status;
+    await showRunningPreview({ ...view });
+  };
+  await stream('connecting');
+  expect(grants()).toHaveLength(before);
+  await stream('connected');
+  expect(grants()).toHaveLength(before + 1);
+  expect(container.querySelector('[data-testid="pbl-application-panel"] iframe')).toBe(frame);
+});
+
 it('reports a preview target only when the open frame locates the current cue', async () => {
   mocks.renderCompanion = true;
   const view = fourStageStudy(2, {

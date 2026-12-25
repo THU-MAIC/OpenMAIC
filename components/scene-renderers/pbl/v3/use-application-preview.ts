@@ -14,6 +14,7 @@ interface PreviewSchedule {
   checkBy: number;
   channel?: BroadcastChannel;
   rearm?: () => void;
+  checkOrigin?: () => void;
   revoked?: boolean;
   exchangedAt?: number;
   nextAttempt?: number;
@@ -426,6 +427,17 @@ export function useApplicationPreview(
   const documentDeadline = renewableDocument?.expiresAt;
   const url = document?.url;
   const scheduleRef = useRef<PreviewSchedule>({ checkBy: Infinity });
+  const connection = useRef({ connected: false, lost: false, restored: false });
+  /** Told by the page's event stream. A server that was away may serve previews elsewhere. */
+  const observeConnection = useCallback((connected: boolean) => {
+    const state = connection.current;
+    if (state.connected && !connected) state.lost = true;
+    state.connected = connected;
+    if (!connected || !state.lost) return;
+    state.lost = false;
+    state.restored = true;
+    scheduleRef.current.checkOrigin?.();
+  }, []);
   useLayoutEffect(() => {
     const schedule: PreviewSchedule = { checkBy: Infinity };
     scheduleRef.current = schedule;
@@ -454,11 +466,13 @@ export function useApplicationPreview(
     const abort = new AbortController();
     const hostDocument = window.document;
     const plan = scheduleRef.current;
+    const link = connection.current;
     plan.nextAttempt ??= renewalRun ? 0 : Date.now() + 15_000;
     const checkBy = () => Math.min(documentDeadline, plan.checkBy);
     const renewAt = () => checkBy() - 60_000;
     let timer: ReturnType<typeof setTimeout>;
     let renewing = false;
+    let answersRestore = false;
     // Leave time for another exchange on a short lease. Keep a floor for
     // repeated identical caps and the existing backoff on an expired page.
     const retryDelay = () => {
@@ -481,9 +495,12 @@ export function useApplicationPreview(
           previewDeadline.current !== documentDeadline ||
           documentDeadline <= Date.now() ||
           replacementNeeded.current));
-    const refreshGrant = async () => {
+    const refreshGrant = async (onlyIfMoved = false) => {
       if (stale() || renewing || hostDocument.visibilityState === 'hidden') return;
       renewing = true;
+      answersRestore = link.restored;
+      link.restored = false;
+      let moved = false;
       try {
         const command = { id: frontendStudy, idempotencyKey: crypto.randomUUID() };
         const body = { environmentId: frontendEnvironment, epoch: frontendEpoch, revision: 0 };
@@ -508,6 +525,7 @@ export function useApplicationPreview(
         if (fresh.origin !== new URL(documentUrl).origin) {
           // The server that serves previews came back on another port. Nothing answers
           // at the old address, so the page is loaded again from the new one.
+          moved = true;
           setExpiredAt(null);
           if (renewalRun) {
             replacementNeeded.current = true;
@@ -517,6 +535,7 @@ export function useApplicationPreview(
           setFrameVersion((value) => value + 1);
           return;
         }
+        if (onlyIfMoved) return;
         const response = await fetch(new URL('/__openmaic_renew', fresh.origin), {
           method: 'POST',
           credentials: 'include',
@@ -565,7 +584,8 @@ export function useApplicationPreview(
         }
         if (expiresAt === documentDeadline) schedule(retryDelay());
       } catch (error) {
-        if (stale()) return;
+        // A check leaves every failure to the renewal that is due anyway.
+        if (stale() || onlyIfMoved) return;
         if (error instanceof SandboxRequestError) {
           if (
             [401, 403].includes(error.status) ||
@@ -584,6 +604,11 @@ export function useApplicationPreview(
         if (Date.now() < documentDeadline) schedule(retryDelay());
       } finally {
         renewing = false;
+        if (!abort.signal.aborted && !moved) {
+          // A renewal that came due during the check was skipped.
+          if (onlyIfMoved) plan.rearm?.();
+          if (link.restored) void refreshGrant(true);
+        }
       }
     };
     const onVisible = () => {
@@ -599,11 +624,16 @@ export function useApplicationPreview(
       schedule(Math.max(0, cooldown, renewAt() - now));
     };
     plan.rearm();
+    plan.checkOrigin = () => void refreshGrant(true);
+    // The connection can be back before the page may ask.
+    if (link.restored) plan.checkOrigin();
     hostDocument.addEventListener('visibilitychange', onVisible);
     window.addEventListener('pageshow', onVisible);
     window.addEventListener('online', onVisible);
     return () => {
       plan.rearm = undefined;
+      plan.checkOrigin = undefined;
+      if (renewing && answersRestore) link.restored = true;
       abort.abort();
       clearTimeout(timer);
       hostDocument.removeEventListener('visibilitychange', onVisible);
@@ -1204,6 +1234,7 @@ export function useApplicationPreview(
     toggle,
     load,
     renew,
+    observeConnection,
     openNewTab,
   };
 }

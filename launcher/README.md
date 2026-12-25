@@ -70,7 +70,7 @@ Learner code runs only in that sandbox, never on this machine.
   checkpoints stay readable where they were saved.
 - The Runtime serves project previews on its own port, at
   `http://{id}.localhost:<port>`. That port changes at every start; an open
-  preview gets its new address when it is renewed. Do not set
+  preview gets its new address when the page is connected again. Do not set
   `OPENMAIC_SANDBOX_PREVIEW_ORIGIN` here: it names a fixed address.
 - Open the printed `127.0.0.1` address, or `localhost` with the same port: preview
   renewal accepts both. When `OPENMAIC_APP_ORIGIN` names another host, it accepts
