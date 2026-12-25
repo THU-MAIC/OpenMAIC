@@ -56,12 +56,19 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export const metadata: Metadata = {
-  title: 'OpenMAIC',
-  description:
-    'The open-source AI interactive classroom. Upload a PDF to instantly generate an immersive, multi-agent learning experience.',
-  ...hostMetadata,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: 'OpenMAIC',
+    description:
+      'The open-source AI interactive classroom. Upload a PDF to instantly generate an immersive, multi-agent learning experience.',
+    ...(await valueOf<Metadata>(hostMetadata)),
+  };
+}
+
+/** What the host gives as a value, or as a function called for each request. */
+function valueOf<T extends object>(given: T | (() => T | Promise<T>)): T | Promise<T> {
+  return typeof given === 'function' ? given() : given;
+}
 
 export default async function RootLayout({
   children,

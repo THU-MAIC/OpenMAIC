@@ -446,6 +446,22 @@ export const errorSentences: ErrorSentences = {};
 export const metadata: Metadata = { title: 'Our school' };
 ```
 
+For one deployment served from several domains, `metadata` can be a function instead, async or
+not. It is called for each request, and `headers()` from `next/headers` gives it the domain:
+
+```tsx
+export async function metadata(): Promise<Metadata> {
+  const domain = (await headers()).get('host');
+  if (domain !== 'north.example.com') return { title: 'South School' };
+  return {
+    metadataBase: new URL('https://north.example.com'), // share images need a full address
+    title: 'North School',
+    icons: '/north.png',
+    openGraph: { images: '/north-share.png' },
+  };
+}
+```
+
 **`host/proxy.ts`** runs before the anonymous owner is established and before
 `ACCESS_CODE` is checked. Return
 
