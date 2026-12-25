@@ -88,4 +88,18 @@ describe('Security response headers', () => {
     expect(cache).toMatch(/max-age=[1-9]/);
     expect(cache).not.toContain('immutable');
   });
+
+  it('has browsers check the papercraft player for changes, not the pinned libraries', async () => {
+    const headerGroups = await (await loadConfig()).headers!();
+    const cacheRules = headerGroups.flatMap(({ source, headers }) =>
+      headers
+        .filter(({ key }) => key === 'Cache-Control' && source.startsWith('/vendor/interactive/'))
+        .map(({ value }) => [source, value]),
+    );
+    // Next applies matching rules in order, so the last one decides.
+    expect(cacheRules).toEqual([
+      ['/vendor/interactive/:path*', 'public, max-age=31536000, immutable'],
+      ['/vendor/interactive/popbook@1.0.0/:path*', 'no-cache'],
+    ]);
+  });
 });

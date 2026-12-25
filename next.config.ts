@@ -95,6 +95,12 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The papercraft player is our own file and is edited in place, unlike
+        // the pinned libraries next to it. The later rule wins.
+        source: '/vendor/interactive/popbook@1.0.0/:path*',
+        headers: [{ key: 'Cache-Control', value: 'no-cache' }],
+      },
+      {
         source: '/(.*)',
         headers: [
           // X-Frame-Options only supports SAMEORIGIN (no allow-list),
