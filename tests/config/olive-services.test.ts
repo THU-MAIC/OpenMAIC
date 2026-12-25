@@ -90,7 +90,7 @@ describe('Olive speech', () => {
         apiKey: 'token',
         baseUrl: base(),
       },
-      '你好',
+      'Welcome to the café',
     );
 
   it('takes the audio from the answer', async () => {
@@ -99,7 +99,7 @@ describe('Olive speech', () => {
     expect(format).toBe('wav');
     expect(audio.length).toBeGreaterThan(1000);
     expect(seen[0]).toMatchObject({ path: '/v1/audio/speech', authorization: 'Bearer token' });
-    expect(json(0)).toEqual({ model: 'olive-tts', input: '你好', voice: 'lively' });
+    expect(json(0)).toEqual({ model: 'olive-tts', input: 'Welcome to the café', voice: 'lively' });
   });
 
   it('follows a link to the audio without sending the credential along', async () => {
@@ -181,19 +181,23 @@ describe('Olive documents', () => {
     parseWithOliveDocument(
       { providerId: 'olive-document', apiKey: 'token', baseUrl: base() },
       Buffer.from('%PDF-1.7'),
-      { fileName: '讲义.pdf', mimeType: 'application/pdf' },
+      { fileName: 'Résumé.pdf', mimeType: 'application/pdf' },
     );
 
   it('uploads the file and reads its result', async () => {
     answers = [
-      { body: { results: { 讲义: { md_content: '# 第一章', content_list: '[]', images: {} } } } },
+      {
+        body: {
+          results: { Résumé: { md_content: '# Naïve Bayes', content_list: '[]', images: {} } },
+        },
+      },
     ];
     const parsed = await parse();
-    expect(parsed.text).toContain('第一章');
+    expect(parsed.text).toContain('Naïve Bayes');
     expect(parsed.metadata?.parser).toBe('olive-document');
     expect(seen[0]).toMatchObject({ path: '/v1/pdf/parse', authorization: 'Bearer token' });
     const sent = seen[0].body.toString();
-    expect(sent).toContain('name="files"; filename="讲义.pdf"');
+    expect(sent).toContain('name="files"; filename="Résumé.pdf"');
     expect(sent).toContain('olive-document');
   });
 
@@ -239,7 +243,7 @@ describe('Olive search', () => {
       },
     ];
     const { sources } = await searchWithOlive({
-      query: '光合作用',
+      query: 'Schrödinger equation',
       apiKey: 'token',
       baseUrl: base(),
     });
@@ -248,6 +252,6 @@ describe('Olive search', () => {
       ['https://example.com/2', 'https://example.com/2', 'text'],
     ]);
     expect(seen[0]).toMatchObject({ path: '/v1/tools/search', authorization: 'Bearer token' });
-    expect(json(0)).toEqual({ query: '光合作用' });
+    expect(json(0)).toEqual({ query: 'Schrödinger equation' });
   });
 });
