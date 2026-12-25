@@ -59,11 +59,14 @@ learner's environment. Unconfirmed releases continue to count toward capacity.
 
 ### In-app models
 
-Optional. Set `OPENMAIC_PROJECT_MODEL_TEMPLATE` only to a dedicated code template
-with a host-managed, sandbox-local model relay. Without this capability, the host rejects
-model-enabled designs. A declared model
-project cannot start in a generic template. Other projects and verification
-continue to use the regular code image.
+A [project model provider](../../../packages/docs/content/docs/hosting.mdx#model-access-for-learner-projects)
+supplies a scoped credential at creation, so the regular code image needs no local
+relay. Each connection checks its single allowed hostname and default deny rule.
+Verification stays offline.
+
+Without a provider, set `OPENMAIC_PROJECT_MODEL_TEMPLATE` only to a dedicated code
+template with a sandbox-local model relay. Without either option, the host rejects
+model-enabled designs.
 
 The operator supplies the relay. Keep Internet access disabled, use a
 host-controlled transport and provision a new limited credential per sandbox.

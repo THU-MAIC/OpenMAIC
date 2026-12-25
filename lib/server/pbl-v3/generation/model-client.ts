@@ -1,7 +1,8 @@
 import 'server-only';
+import { getProjectModelProvider } from '@/lib/server/project-model';
 
 export function projectModelEnabled(): boolean {
-  return !!process.env.OPENMAIC_PROJECT_MODEL_TEMPLATE?.trim();
+  return !!getProjectModelProvider() || !!process.env.OPENMAIC_PROJECT_MODEL_TEMPLATE?.trim();
 }
 
 // Protected application files. Only the host supplies the scoped token and endpoint at launch.
