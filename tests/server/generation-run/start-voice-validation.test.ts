@@ -1,11 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
+import type { RunNarrationTarget } from '@/lib/server/generation/run/narration-voice';
 import {
   assertNarratorVoiceCompatibility,
   collectNarratorVoiceCandidates,
   QWEN_VOICE_SETTINGS_URL,
   startRefusal,
 } from '@/lib/server/generation/run/start';
+import type { MediaConnection } from '@/lib/server/model-config/media';
+
+const cosyVoiceTarget: RunNarrationTarget = {
+  connection: {
+    providerId: 'qwen-tts',
+    managed: true,
+    userEndpoint: false,
+    origin: 'configuration',
+  } as MediaConnection,
+  providerId: 'qwen-tts',
+  modelId: 'cosyvoice-v3.5-plus',
+};
 
 describe('generation-start narrator voice validation', () => {
   it('refuses an incompatible voice before generation work and names it with a Settings link', () => {
@@ -103,20 +116,9 @@ describe('generation-start narrator voice validation', () => {
   });
 
   it('validates both preference and preset fallback voices in auto mode', () => {
-    const target = {
-      connection: {
-        providerId: 'qwen-tts',
-        modelId: 'cosyvoice-v3.5-plus',
-        baseUrl: 'https://dashscope.aliyuncs.com',
-        apiKey: 'test-key',
-      },
-      providerId: 'qwen-tts' as const,
-      modelId: 'cosyvoice-v3.5-plus',
-    };
-
     const candidates = collectNarratorVoiceCandidates({
       mode: 'auto',
-      target,
+      target: cosyVoiceTarget,
       preference: {
         providerId: 'qwen-tts',
         voiceId: 'qwen-tts-vc-stale-global',
@@ -149,21 +151,10 @@ describe('generation-start narrator voice validation', () => {
   });
 
   it('validates only the effective voice in preset mode and deduplicates auto mode', () => {
-    const target = {
-      connection: {
-        providerId: 'qwen-tts',
-        modelId: 'cosyvoice-v3.5-plus',
-        baseUrl: 'https://dashscope.aliyuncs.com',
-        apiKey: 'test-key',
-      },
-      providerId: 'qwen-tts' as const,
-      modelId: 'cosyvoice-v3.5-plus',
-    };
-
     expect(
       collectNarratorVoiceCandidates({
         mode: 'preset',
-        target,
+        target: cosyVoiceTarget,
         preference: {
           providerId: 'qwen-tts',
           voiceId: 'qwen-tts-vc-unused-global',
@@ -190,7 +181,7 @@ describe('generation-start narrator voice validation', () => {
     expect(
       collectNarratorVoiceCandidates({
         mode: 'auto',
-        target,
+        target: cosyVoiceTarget,
         preference: {
           providerId: 'qwen-tts',
           voiceId: 'cosyvoice-v3.5-plus-shared',
