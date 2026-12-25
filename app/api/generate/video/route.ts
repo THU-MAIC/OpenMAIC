@@ -6,7 +6,7 @@
  *
  * POST /api/generate/video
  *
- * Body: { prompt, duration?, aspectRatio?, resolution? }
+ * Body: { prompt, duration?, aspectRatio?, resolution?, fromOutline? }
  * Response: { success: boolean, result?: VideoGenerationResult, error?: string }
  */
 import { modelAuthorizationResponse } from '@/lib/server/api-response';
@@ -21,6 +21,7 @@ import {
   type MediaConnection,
 } from '@/lib/server/model-config/media';
 import { requestWorkspaceId } from '@/lib/server/model-config/runtime';
+import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { generateVideoStep, type VideoRefusal } from '@/lib/server/generation/steps/video';
 
@@ -38,9 +39,11 @@ const REFUSAL_RESPONSES: Record<
 
 export async function POST(request: NextRequest) {
   try {
-    const body = (await request.json()) as VideoGenerationOptions;
+    const { fromOutline, ...options } = (await request.json()) as VideoGenerationOptions & {
+      fromOutline?: boolean;
+    };
 
-    if (!body.prompt) {
+    if (!options.prompt) {
       return apiError('MISSING_REQUIRED_FIELD', 400, 'Missing prompt');
     }
 
@@ -58,7 +61,8 @@ export async function POST(request: NextRequest) {
     try {
       result = await generateVideoStep(
         {
-          options: body,
+          options,
+          fromOutline: fromOutline === true,
           connection,
         },
         { log },
@@ -87,6 +91,6 @@ export async function POST(request: NextRequest) {
       );
     }
     log.error(`Video generation failed: ${message}`, error);
-    return apiError('INTERNAL_ERROR', 500, 'Video generation failed');
+    return apiError(runFailureCode(error).errorCode, 500, 'Video generation failed');
   }
 }

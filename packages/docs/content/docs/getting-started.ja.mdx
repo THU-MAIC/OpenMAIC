@@ -7,7 +7,7 @@ OpenMAIC は自分のマシンで動かせる Next.js アプリケーション�
 
 ## 前提条件
 
-- **Node.js** 22.19.0 以上
+- **Node.js** 24 以上
 - **pnpm** 10.28.0（未インストールの場合は `npm install -g pnpm@10.28.0`）
 - 少なくとも 1 つの LLM プロバイダーを設定。クラウドのプロバイダーは通常 API key が必要、ローカルの Ollama や Lemonade は API key 不要
 
@@ -55,15 +55,7 @@ slots:
 
 ## 実行
 
-授業は PostgreSQL に保存され、`DATABASE_URL` がないとサーバーは起動を拒否します。まずローカル開発用データベース（Docker 上の独立した PostgreSQL、`127.0.0.1:5432`、このマシン上のすべてのチェックアウトで共有。別のポートは `OPENMAIC_DB_PORT` で指定）を起動し、`.env.local` に `DATABASE_URL` を設定します：
-
-```bash
-pnpm db:up
-```
-
-```bash title=".env.local"
-DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
-```
+macOS、Linux（glibc）、Windows（x64）ではデータベースのインストールは不要です。初回起動時にこのチェックアウト用のデータベースが作成され、その場所が表示されます。Alpine Linux と ARM 版 Windows の場合、または自分のデータベースを使う場合は、先に `.env.local` に `DATABASE_URL` を設定してください。`pnpm db:up` は開発用データベースを Docker で起動します。バックアップ方法は [Your data](https://github.com/THU-MAIC/OpenMAIC#your-data)（英語）を参照してください。
 
 開発サーバーを起動します。
 
@@ -71,7 +63,7 @@ DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
 pnpm dev
 ```
 
-[http://localhost:3000](http://localhost:3000) を開くと OpenMAIC の授業生成ツールが表示されます。トピックを入力するか学習資料をアップロードし、「生成」をクリックすると、AI 教師が完全なマルチシーン授業を構築します。対応する資料形式は選択したパーサーに依存し、通常は PDF、Office 文書、Markdown／プレーンテキスト、画像、一部の音声・動画を含みます。
+[http://127.0.0.1:3000](http://127.0.0.1:3000) を開くと OpenMAIC の授業生成ツールが表示されます。トピックを入力するか学習資料をアップロードし、「生成」をクリックすると、AI 教師が完全なマルチシーン授業を構築します。対応する資料形式は選択したパーサーに依存し、通常は PDF、Office 文書、Markdown／プレーンテキスト、画像、一部の音声・動画を含みます。
 
 ## 教室をエクスポートする
 
@@ -90,7 +82,7 @@ pnpm dev
 
 ```bash
 pnpm build
-DATABASE_URL=postgres://... pnpm start
+pnpm start
 ```
 
 または Docker や自分のサーバーにデプロイできます。詳しくは[デプロイガイド](./deployment.mdx)を参照してください。

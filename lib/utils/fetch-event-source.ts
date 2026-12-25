@@ -114,6 +114,14 @@ function utf8AsByteString(value: string): string {
   return Array.from(new TextEncoder().encode(value), (byte) => String.fromCharCode(byte)).join('');
 }
 
+/** The `error.code` of a refusal in this app's JSON form, or null. */
+async function refusalCodeOf(response: Response, mime: string | undefined): Promise<string | null> {
+  if (mime !== 'application/json') return null;
+  const body = (await response.json().catch(() => null)) as { error?: { code?: unknown } } | null;
+  const code = body?.error?.code;
+  return typeof code === 'string' ? code : null;
+}
+
 type Handler = ((event: Event) => void) | null;
 
 export class FetchEventSource extends EventTarget {
@@ -126,6 +134,8 @@ export class FetchEventSource extends EventTarget {
   readonly url: string;
   readonly withCredentials = false;
   readyState = FetchEventSource.CONNECTING;
+  /** Why the server refused the stream, once it is CLOSED for that. Native does not tell. */
+  refusalCode: string | null = null;
 
   private readonly handlers = new Map<string, Handler>();
   private controller: AbortController | null = null;
@@ -243,7 +253,10 @@ export class FetchEventSource extends EventTarget {
       }
       const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
       if (response.status !== 200 || mime !== 'text/event-stream' || !response.body) {
-        void response.body?.cancel().catch(() => {});
+        const code = await refusalCodeOf(response, mime);
+        if (!response.bodyUsed) void response.body?.cancel().catch(() => {});
+        if (controller.signal.aborted) return;
+        this.refusalCode = code;
         // A definite answer from the server: native gives up here, and callers
         // rely on it (the freshness stream stops on a 404).
         this.giveUp();

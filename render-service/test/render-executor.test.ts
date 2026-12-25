@@ -7,7 +7,7 @@ const options = { fps: 30, quality: 'standard', format: 'mp4' } as const;
 const runtimeVersions: RuntimeVersions = {
   service: '0.1.0',
   producer: '0.7.60',
-  node: 'v22.22.2',
+  node: 'v24.24.0',
   chromium: 'Chromium 151.0.7922.71',
   chromiumPath: '/usr/bin/chromium-headless-shell',
   ffmpeg: 'ffmpeg version 5.1.9-0+deb12u1',

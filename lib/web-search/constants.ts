@@ -2,7 +2,9 @@
  * Web Search Provider Constants
  */
 
+import { OLIVE_API_BASE_URL } from '@/lib/config/olive';
 import { FIRECRAWL_DEFAULT_BASE_URL, FIRECRAWL_OFFICIAL_BASE_URLS } from './firecrawl-endpoint';
+import { JINA_OFFICIAL_BASE_URLS, JINA_SEARCH_DEFAULT_BASE_URL } from './jina-endpoint';
 import type { WebSearchProviderId, WebSearchProviderConfig } from './types';
 
 /** The provider a search that names none means when the server configures none. */
@@ -43,6 +45,17 @@ export const WEB_SEARCH_PROVIDERS: Record<WebSearchProviderId, WebSearchProvider
     requiresApiKey: true,
     defaultBaseUrl: FIRECRAWL_DEFAULT_BASE_URL,
     endpointPath: '/v2/search',
+  },
+  jina: {
+    id: 'jina',
+    name: 'Jina AI',
+    // Shares the `jina` provider (one key) with web fetch.
+    officialBaseUrls: JINA_OFFICIAL_BASE_URLS,
+    legacyEnvPrefix: 'JINA',
+    requiresApiKey: true,
+    defaultBaseUrl: JINA_SEARCH_DEFAULT_BASE_URL,
+    endpointPath: '/',
+    icon: '/logos/jina.svg',
   },
   bocha: {
     id: 'bocha',
@@ -128,6 +141,14 @@ export const WEB_SEARCH_PROVIDERS: Record<WebSearchProviderId, WebSearchProvider
     defaultBaseUrl: 'https://api.deepseek.com/v1',
     endpointPath: '/tools/search',
     icon: '/logos/deepseek.svg',
+  },
+  olive: {
+    id: 'olive',
+    name: 'Olive',
+    requiresApiKey: true,
+    defaultBaseUrl: OLIVE_API_BASE_URL,
+    endpointPath: '/tools/search',
+    icon: '/logos/olive.svg',
   },
 };
 

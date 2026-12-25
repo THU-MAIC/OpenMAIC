@@ -18,6 +18,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import {
   readWorkspacePanes,
   samePanes,
@@ -51,16 +52,27 @@ export interface WorkspacePaneNavigation {
 export function useWorkspacePaneNavigation(initialPanes: WorkspacePanes): WorkspacePaneNavigation {
   const [panes, setPanes] = useState(initialPanes);
   const panesRef = useRef(initialPanes);
+  const { preservePathname } = useWorkbenchShellExtensions();
 
-  const commit = useCallback((next: WorkspacePanes, mode: WorkspacePaneHistoryMode) => {
-    if (samePanes(next, panesRef.current)) return;
-    panesRef.current = next;
-    setPanes(next);
+  const commit = useCallback(
+    (next: WorkspacePanes, mode: WorkspacePaneHistoryMode) => {
+      if (samePanes(next, panesRef.current)) return;
+      panesRef.current = next;
+      setPanes(next);
 
-    const href = workspaceHref(next);
-    if (mode === 'push') window.history.pushState(null, '', href);
-    else window.history.replaceState(null, '', href);
-  }, []);
+      // An embedded shell must still enter through its host on reload. Keep
+      // only the pathname: pane parameters are owned by the workspace.
+      let href = workspaceHref(next);
+      if (preservePathname) {
+        const url = new URL(href, window.location.origin);
+        url.pathname = window.location.pathname;
+        href = url.href;
+      }
+      if (mode === 'push') window.history.pushState(null, '', href);
+      else window.history.replaceState(null, '', href);
+    },
+    [preservePathname],
+  );
 
   useEffect(() => {
     const restoreFromHistory = () => {

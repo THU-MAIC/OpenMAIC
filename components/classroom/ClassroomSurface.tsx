@@ -31,11 +31,13 @@ import { ThemeProvider } from '@/lib/hooks/use-theme';
 import { useStageStore } from '@/lib/store';
 import { useSettingsStore } from '@/lib/store/settings';
 import { claimStageSceneLoadToken, isCurrentStageSceneLoadToken } from '@/lib/store/stage';
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { NativeChatContext } from './native-chat-context';
+import { useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { useNarrationAdoption } from '@/lib/audio/use-narration-adoption';
 import { createLogger } from '@/lib/logger';
 import { MediaStageProvider } from '@/lib/contexts/media-stage-context';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
 import { FileQuestion, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
@@ -57,7 +59,6 @@ import { PblActivityProvider } from '@/components/scene-renderers/pbl/v3/activit
 const log = createLogger('Classroom');
 
 type ClassroomLoadOutcome = 'loaded' | 'unavailable' | 'absent' | 'failed' | 'cancelled';
-const LOAD_UNAVAILABLE_ERROR = 'load-unavailable';
 
 // stage_link can become visible shortly before its document. Probe only that
 // explicit availability gap, with a small bounded backoff; media conversion
@@ -77,13 +78,15 @@ function ClassroomSurfaceContent({
   readonly classroomId: string;
   readonly variant?: 'page' | 'pane';
 }) {
+  const nativeChat = useContext(NativeChatContext);
   const { loadFromStorage } = useStageStore();
   const loadedClassroomId = useStageStore((s) => s.stage?.id ?? null);
   const { t } = useI18n();
+  const hostExitHref = useClassroomExitHref();
+  const exitHref = variant === 'page' ? hostExitHref : undefined;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [loadUnavailable, setLoadUnavailable] = useState(false);
   /**
    * The load resolved and no source has this course. A TERMINAL state, kept
    * separate from `error`: an error offers a retry, and there is nothing here
@@ -110,7 +113,7 @@ function ClassroomSurfaceContent({
           loadToken,
           isCurrent,
           loadFromStorage: async (id, token) => {
-            await loadFromStorage(id, token);
+            await loadFromStorage(id, token, nativeChat);
             // `?scene=<id>` opens the page at that scene (links from exported
             // decks). Applied before the rest of the load so the opening
             // scene's media is the one hydrated first. The pane lives inside
@@ -156,8 +159,7 @@ function ClassroomSurfaceContent({
         // store still must not become not-found.
         if (useStageStore.getState().stage?.id !== classroomId) {
           if (variant === 'pane') return 'unavailable';
-          setLoadUnavailable(true);
-          setError(LOAD_UNAVAILABLE_ERROR);
+          setError('The course is not the one loaded');
           setLoading(false);
           return 'failed';
         }
@@ -165,14 +167,13 @@ function ClassroomSurfaceContent({
       } catch (error) {
         log.error('Failed to load classroom:', error);
         if (isCurrent()) {
-          setLoadUnavailable(false);
           setError(error instanceof Error ? error.message : 'Failed to load classroom');
           setLoading(false);
         }
         return isCurrent() ? 'failed' : 'cancelled';
       }
     },
-    [classroomId, loadFromStorage, variant],
+    [classroomId, loadFromStorage, nativeChat, variant],
   );
 
   const retryClassroom = useCallback(() => {
@@ -181,7 +182,6 @@ function ClassroomSurfaceContent({
     const isCurrent = () =>
       activeClassroomIdRef.current === classroomId && loadEpochRef.current === loadEpoch;
     setError(null);
-    setLoadUnavailable(false);
     setNotFound(false);
     setLoading(true);
 
@@ -196,8 +196,7 @@ function ClassroomSurfaceContent({
         if (outcome === 'absent') {
           setNotFound(true);
         } else {
-          setLoadUnavailable(true);
-          setError(LOAD_UNAVAILABLE_ERROR);
+          setError('The course is not the one loaded');
         }
       }
     });
@@ -218,7 +217,6 @@ function ClassroomSurfaceContent({
     /* eslint-disable react-hooks/set-state-in-effect -- Course switch must hide stale Stage before async load */
     setLoading(true);
     setError(null);
-    setLoadUnavailable(false);
     setNotFound(false);
     /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -254,8 +252,7 @@ function ClassroomSurfaceContent({
           }
           setLoading(false);
           if (lastGap === 'unavailable') {
-            setLoadUnavailable(true);
-            setError(LOAD_UNAVAILABLE_ERROR);
+            setError('The course is not the one loaded');
           } else {
             setNotFound(true);
           }
@@ -343,10 +340,10 @@ function ClassroomSurfaceContent({
                 <p className="text-lg font-medium">{t('classroom.notFound')}</p>
                 <p className="text-sm text-muted-foreground">{t('classroom.notFoundDesc')}</p>
                 <Link
-                  href="/"
+                  href={exitHref ?? '/'}
                   className="mt-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
                 >
-                  {t('classroom.backToHome')}
+                  {t(exitHref ? 'workbench.common.backToWorkspace' : 'classroom.backToHome')}
                 </Link>
               </div>
             </div>
@@ -356,21 +353,10 @@ function ClassroomSurfaceContent({
               data-testid="classroom-load-error"
             >
               <div className="text-center">
-                <p className="text-destructive mb-4">
-                  {loadUnavailable ? (
-                    t('classroom.loadUnavailable')
-                  ) : (
-                    <>
-                      {t('common.errorPrefix')}
-                      {error}
-                    </>
-                  )}
+                <p className="text-destructive mb-4">{t('classroom.loadUnavailable')}</p>
+                <p className="mb-4 text-sm text-muted-foreground">
+                  {t('classroom.loadUnavailableDesc')}
                 </p>
-                {loadUnavailable ? (
-                  <p className="mb-4 text-sm text-muted-foreground">
-                    {t('classroom.loadUnavailableDesc')}
-                  </p>
-                ) : null}
                 <button
                   onClick={retryClassroom}
                   className="px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
@@ -382,7 +368,10 @@ function ClassroomSurfaceContent({
           ) : (
             <Stage
               classroomId={classroomId}
-              generationFailureMessage={failureText && translateFailureText(failureText, t)}
+              generationFailureMessage={
+                failureText && translateFailureText(failureText, t, runCourse.failure?.errorCode)
+              }
+              generationFailureDetail={failureText && (runCourse.failure ?? undefined)}
               onRetryOutline={mayGenerate && runCourse.runId ? runCourse.retryOutline : undefined}
             />
           )}

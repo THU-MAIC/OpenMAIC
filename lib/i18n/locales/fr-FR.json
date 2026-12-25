@@ -5,10 +5,26 @@
     "confirm": "Confirmer",
     "cancel": "Annuler",
     "loading": "Chargement…",
-    "errorPrefix": "Erreur : ",
     "loadingClassroom": "Chargement de la classe…",
     "retry": "Réessayer",
     "close": "Fermer"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "Votre session a expiré. Reconnectez-vous.",
+    "RUNTIME_UNAVAILABLE": "Le service ne répond pas. Réessayez plus tard.",
+    "OWNER_RETIRED": "Les données actuelles sont désormais associées à votre compte. Connectez-vous pour continuer.",
+    "OWNER_BUSY": "Une autre modification est en cours d’enregistrement. Réessayez plus tard.",
+    "ACTIVE_RUN_LIMIT": "Le nombre maximal de cours générés simultanément est atteint. Réessayez lorsque l’un d’eux sera terminé.",
+    "MISSING_API_KEY": "Aucune clé API n’est configurée pour ce service. Ajoutez-la dans les paramètres.",
+    "MODEL_CONFIG_INVALID": "La configuration du modèle est incorrecte. Vérifiez-la dans les paramètres.",
+    "INVALID_URL": "L’adresse de l’API dans les paramètres n’est pas valide. Vérifiez-la, puis réessayez.",
+    "PROVIDER_DISABLED": "Le modèle actuel n’est pas disponible. Choisissez-en un autre dans les paramètres.",
+    "PROVIDER_AUTH_FAILED": "Le service de modèles a refusé la clé API actuelle. Vérifiez-la dans les paramètres.",
+    "PROVIDER_NOT_FOUND": "Le service de modèles n’a pas trouvé ce modèle ou cette adresse d’API. Vérifiez-les dans les paramètres.",
+    "PROVIDER_UNREACHABLE": "Impossible de se connecter au service de modèles. Vérifiez votre réseau et l’adresse de l’API dans les paramètres, ou réessayez plus tard.",
+    "PROVIDER_QUOTA_EXHAUSTED": "Le quota de génération est épuisé. Vérifiez le quota de votre forfait ou le solde de votre compte, ou contactez l’administrateur avant de réessayer.",
+    "RATE_LIMITED": "Trop de requêtes. Réessayez plus tard.",
+    "UPSTREAM_ERROR": "Le service de modèles a renvoyé une erreur. Réessayez plus tard."
   },
   "home": {
     "resumeGeneration": "Poursuivre la génération",
@@ -172,6 +188,7 @@
     "videoQueued": "Dans la file d’attente de rendu...",
     "videoQueuePosition": "Dans la file, position {{position}}",
     "videoWarnings": "Rapport d’export : {{assets}} ressources manquantes et {{diagnostics}} problèmes.",
+    "videoSkippedClips": "Clips vidéo non inclus : {{count}}. Les diapositives concernées gardent leur image fixe et leur narration.",
     "videoMp4Success": "Vidéo générée",
     "videoServiceUnavailable": "Service de rendu non configuré. Le ZIP du projet a été téléchargé pour un rendu local.",
     "videoResolution": "Résolution",
@@ -359,6 +376,8 @@
     "openInWorkspaceHint": "Ouvrir dans l’espace de travail pour continuer ce cours en conversation",
     "makeOwnCourse": "Créer mon cours",
     "makeOwnCourseHint": "Créer votre propre cours dans l’espace de travail",
+    "createNewCourse": "Créer un nouveau cours",
+    "createNewCourseDesc": "Ouvrir l'espace de travail pour créer un cours de zéro",
     "dock": {
       "collapse": "Replier la barre",
       "expand": "Déplier la barre",
@@ -508,8 +527,6 @@
       "deckLabel": "Scènes",
       "moreActions": "Autres actions",
       "rename": "Renommer",
-      "sceneIncomplete": "Le contenu de cette page est incomplet",
-      "sceneHasErrors": "Cette page contient des erreurs",
       "addPage": "Ajouter une page",
       "nextPage": "Page suivante",
       "prevPage": "Page précédente"
@@ -788,6 +805,29 @@
     "dock": {
       "elementRefHint": "Références d’éléments — choisissez les éléments à joindre au prochain message",
       "globalTools": "Outils globaux"
+    },
+    "issues": {
+      "buttonLabel": "Problèmes du cours",
+      "buttonLabelWithCount": "Problèmes du cours ({{count}})",
+      "summary": "{{count}} problèmes",
+      "summary_one": "{{count}} problème",
+      "summary_other": "{{count}} problèmes",
+      "empty": "Aucun problème trouvé dans ce cours.",
+      "goToPage": "Voir {{page}}",
+      "pageLabel": "Page {{index}} · {{title}}",
+      "untitledPage": "Page sans titre",
+      "kind": {
+        "speechWithoutAudio": "La narration n’a pas d’audio",
+        "mediaNotGenerated": "L’image ou la vidéo n’a pas été générée",
+        "danglingCue": "Une action vise un élément qui n’existe plus",
+        "emptyActions": "La page n’a aucune action",
+        "emptySpeech": "Le texte de narration est vide",
+        "unboundCue": "Une action n’est associée à aucun élément",
+        "emptyDiscussion": "La discussion n’a pas de sujet"
+      },
+      "fixWithAgent": "Corriger avec l'IA",
+      "fixPrefill": "Veuillez corriger les problèmes de ce cours.",
+      "loadFailed": "Impossible de vérifier les problèmes de ce cours."
     }
   },
   "whiteboard": {
@@ -809,7 +849,11 @@
     "mobileEmpty": "Pas encore de notes au tableau",
     "mobileEmptyHint": "Les démonstrations, formules et schémas ajoutés par l’enseignant apparaîtront ici",
     "zoomIn": "Zoom avant",
-    "zoomOut": "Zoom arrière"
+    "zoomOut": "Zoom arrière",
+    "copyAllText": "Copier tout le texte",
+    "copySuccess": "Tout le texte copié dans le presse-papiers",
+    "copyError": "Échec de la copie du texte",
+    "copyEmpty": "Aucun texte à copier"
   },
   "quiz": {
     "title": "Quiz",
@@ -1095,6 +1139,15 @@
     "notReady": "Disponible une fois la génération terminée"
   },
   "classroom": {
+    "copyToMyCourses": "Copier dans mes cours",
+    "copyToMyCoursesDesc": "Dupliquer ce cours dans votre bibliothèque pour le modifier directement",
+    "copying": "Copie en cours...",
+    "copySuccess": "Cours copié dans vos cours",
+    "copyFailed": "Échec de la copie du cours",
+    "copyQuotaRefused": "Quota de stockage dépassé",
+    "copyPblV3Unsupported": "Les cours contenant des projets PBL ne peuvent pas être copiés",
+    "copyRateLimited": "Trop de demandes de copie. Veuillez patienter un instant puis réessayer.",
+    "copyGenerating": "Ce cours est encore en cours de génération. Réessayez lorsqu'il sera prêt.",
     "recentClassrooms": "Récents",
     "today": "Aujourd’hui",
     "yesterday": "Hier",
@@ -1106,6 +1159,7 @@
     "rename": "Renommer",
     "renamePlaceholder": "Saisissez le nom de la classe",
     "renameFailed": "Échec du renommage de la classe",
+    "deleteFailed": "Échec de la suppression de la classe",
     "saveRefused": "Vos modifications n’ont pas été enregistrées : vous n’avez pas le droit de modifier ce cours.",
     "searchPlaceholder": "Rechercher un cours…",
     "searchAriaLabel": "Rechercher un cours",
@@ -1120,12 +1174,15 @@
     "deleteFolderTitle": "Supprimer le dossier « {{name}} »",
     "emptyFolderHint": "Ce dossier est vide",
     "emptyLibraryHint": "Aucun cours pour le moment — créez-en un ci-dessus, ou importez un cours.",
+    "libraryUnavailable": "Impossible de charger les cours",
+    "libraryRefreshFailed": "Impossible d'actualiser les cours",
     "folderBadge": "Dossier",
     "folderCountLimit": "Limite de dossiers atteinte.",
     "folderCourseCountUnit": "cours",
     "folderCreate": "Créer",
     "folderCreateFailed": "Échec de la création du dossier",
     "folderDeleteFailed": "Échec de la suppression du dossier",
+    "folderCoursesDeleteFailed": "{{deleted}} cours sur {{total}} supprimés, puis un cours n’a pas pu l’être. Le dossier et les cours restants sont toujours là.",
     "folderNameEmpty": "Le nom du dossier ne peut pas être vide",
     "folderNameExists": "Un dossier avec ce nom existe déjà.",
     "folderNameHint": "Caractères larges et étroits acceptés ; les espaces comptent.",
@@ -1170,7 +1227,6 @@
   },
   "generation": {
     "qwenCloneNewGenerationHint": "Cette voix enregistrée doit être clonée à nouveau. Importez un enregistrement de référence adapté dans les paramètres vocaux, sélectionnez la nouvelle voix, puis lancez une nouvelle génération. Réessayer cette génération en pause conserve la voix initiale.",
-    "quotaExhausted": "Le quota de génération est épuisé. Vérifiez le quota de votre forfait ou le solde de votre compte, ou contactez l’administrateur avant de réessayer.",
     "pdfLoadFailed": "Échec du chargement du fichier PDF, veuillez réessayer",
     "pdfParseFailed": "Échec de l’analyse du PDF",
     "courseMaterialLoadFailed": "Échec du chargement du support de cours, veuillez réessayer",
@@ -1205,9 +1261,6 @@
     "customAgentsUnavailable": "Impossible de charger vos agents personnalisés. Veuillez réessayer.",
     "outlineGenerateFailed": "Échec de la génération du plan, veuillez réessayer plus tard",
     "sceneGenerateFailed": "Échec de la génération de la scène, veuillez réessayer plus tard",
-    "sceneGenerateAuthFailed": "La génération de la scène a échoué : le fournisseur de modèle a rejeté les identifiants. Vérifiez la configuration de votre modèle.",
-    "sceneGenerateRateLimited": "La génération de scène est limitée en débit. Patientez un instant et réessayez.",
-    "sceneGenerateProviderUnavailable": "Le fournisseur de modèle est temporairement indisponible. Veuillez réessayer plus tard.",
     "sceneGenerateInvalidResponse": "Le modèle n’a pas renvoyé de contenu de scène valide. Essayez un autre modèle ou ajustez vos attentes pour le cours.",
     "reviewOutlineTitle": "Vérifiez votre plan",
     "reviewOutlineDesc": "Modifiez, réordonnez, supprimez ou ajoutez des scènes avant que la génération du contenu ne commence.",
@@ -1279,14 +1332,14 @@
     "outlinesReadyCount": "{{ready}} / {{total}} sections prêtes",
     "jumpToBlankTitle": "Aller à une section dont le titre manque encore",
     "modelSettingsUnavailable": "Les réglages des modèles n'ont pas pu être lus : la génération s'est arrêtée. Réessayez.",
-    "activeRunLimit": "Le nombre maximal de cours en cours de génération est atteint. Attendez qu'un cours se termine, puis réessayez.",
     "outlineConfirmedElsewhere": "Ce plan a déjà été confirmé ailleurs ; vos modifications ici n'ont pas été appliquées.",
     "outlineAlreadyContinued": "La génération du cours a déjà repris : le plan ne peut plus être modifié.",
     "runChangedElsewhere": "La génération a déjà avancé ailleurs.",
     "runLoadFailed": "Impossible de charger cette génération",
     "runLoadRetrying": "Nouvelle tentative…",
     "mediaGenerationFailed": "Échec de la génération du média",
-    "mediaGenerationDisabled": "Génération désactivée"
+    "mediaGenerationDisabled": "Génération désactivée",
+    "storageFull": "L'espace de stockage est plein : les médias du cours n'ont pas pu être enregistrés. Libérez de l'espace, puis réessayez."
   },
   "settings": {
     "title": "Paramètres",
@@ -1382,13 +1435,67 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "Bocha",
       "brave": "Brave Search",
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "Lecteur intégré",
-      "chatgpt-plan": "Forfait ChatGPT"
+      "chatgpt-plan": "Forfait ChatGPT",
+      "olive": "Olive"
+    },
+    "planAccount": {
+      "connected": "{{name}} est connecté",
+      "notConnected": "{{name}} n’est pas connecté",
+      "cancelled": "La connexion a été annulée.",
+      "failed": "La connexion n’a pas pu aboutir. Réessayez dans OpenMAIC.",
+      "hint": "Connectez-vous à {{name}} pour utiliser les modèles avec les crédits de votre abonnement. Aucune clé API requise.",
+      "enterCode": "Saisissez ce code sur la page {{name}}.",
+      "copyAndOpen": "Copier et ouvrir {{name}}",
+      "waitingForCode": "En attente de connexion · Valable {{minutes}} minutes",
+      "expired": "Connexion expirée",
+      "expiredHint": "Votre connexion à {{name}} a expiré. Reconnectez-vous pour continuer à l'utiliser.",
+      "reconnect": "Se reconnecter",
+      "retry": "La connexion n'a pas abouti. Réessayez.",
+      "managed": "Connecté avec votre compte. Gérez la connexion dans Token Plan."
+    },
+    "planPurchase": {
+      "title": "S'abonner à {{name}}",
+      "creditsTitle": "Acheter des crédits supplémentaires",
+      "buy": "Acheter",
+      "monthly": "Mensuel",
+      "yearly": "Annuel",
+      "weekly": "{{credits}} crédits par semaine",
+      "firstMonth": "le premier mois",
+      "laterPrice": "Puis {{price}} par mois",
+      "perMonth": "/ mois",
+      "perYear": "/ an",
+      "credits": "{{credits}} crédits",
+      "method": "Moyen de paiement",
+      "wechat": "WeChat",
+      "alipay": "Alipay",
+      "agree": "J'accepte",
+      "agreementTitle": "{{title}}",
+      "agreeFirst": "Acceptez les conditions pour afficher le code",
+      "due": "Total",
+      "scanWechat": "Scanner avec WeChat",
+      "scanAlipay": "Scanner avec Alipay",
+      "openAlipay": "Payer sur Alipay",
+      "expired": "Ce code a expiré.",
+      "refreshCode": "Obtenir un nouveau code",
+      "confirming": "Payé. Ajout à votre compte…",
+      "paid": "Paiement reçu",
+      "done": "Paiement reçu. Votre abonnement est actif.",
+      "creditsDone": "Paiement reçu. Vos crédits supplémentaires sont disponibles.",
+      "useComputer": "Ouvrez cette page sur un ordinateur, puis scannez le code avec votre téléphone pour payer.",
+      "reconnect": "Reconnectez-vous pour acheter ici.",
+      "phoneRequired": "Ajoutez un numéro de téléphone à votre compte {{name}} avant d'acheter.",
+      "openAccount": "Ouvrir {{name}}",
+      "agreementsChanged": "Les conditions ont changé. Veuillez les relire.",
+      "notOnSale": "Cet article n'est pas en vente pour le moment.",
+      "reload": "Recharger",
+      "unavailable": "La commande n'a pas pu être passée. Réessayez."
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC a atteint la limite qui lui est allouée dans votre abonnement ChatGPT. Consultez votre utilisation dans les paramètres de ChatGPT. https://chatgpt.com/settings/usage",
@@ -1486,7 +1593,7 @@
     "asrProvider": "Fournisseur de reconnaissance vocale",
     "asrLanguage": "Langue de reconnaissance",
     "browserNativeNote": "La reconnaissance vocale native du navigateur ne demande aucune configuration et est entièrement gratuite",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS compatible OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1598,8 +1705,6 @@
     "noTranscriptionResult": "Aucun résultat de transcription",
     "baseUrlOptional": "URL de base (facultative)",
     "defaultValue": "Par défaut",
-    "voiceMarin": "Recommandée - meilleure qualité",
-    "voiceCedar": "Recommandée - meilleure qualité",
     "voiceAlloy": "Neutre, équilibrée",
     "voiceAsh": "Posée, professionnelle",
     "voiceBallad": "Élégante, lyrique",
@@ -1996,9 +2101,17 @@
       "routeInvalid": "Réglage par défaut invalide",
       "stageRoutes": "(+{{n}} étapes)",
       "moreModels": "+{{n}} autres",
-      "alsoProvides": "La même clé fournit aussi {{list}}.",
+      "alsoProvides": "Ce forfait fournit aussi {{list}}.",
       "modelsRouting": "Modèles et routage par défaut",
-      "viewStats": "Voir les statistiques"
+      "viewStats": "Voir les statistiques",
+      "creditsTitle": "Crédits restants",
+      "creditsWeek": "Cette semaine",
+      "creditsExtra": "Crédits supplémentaires",
+      "creditsExtraNote": "Utilisés une fois les crédits de la semaine épuisés",
+      "creditsUsedUp": "Crédits épuisés",
+      "noSubscription": "Ce compte n'a pas d'abonnement {{name}} actif.",
+      "notSubscribed": "Non abonné",
+      "subscriptionLink": "Abonnement {{name}}"
     },
     "skills": {
       "nav": "Skills",
@@ -2420,11 +2533,11 @@
         },
         "no_text_extracted": {
           "label": "Aucun texte extrait",
-          "description": "Aucun texte exploitable n’a été extrait cette fois. Vérifiez le contenu ou essayez un autre fichier."
+          "description": "Aucun texte exploitable. Essayez un autre fichier"
         },
         "pptx_no_text": {
           "label": "Aucun texte trouvé dans le PPTX",
-          "description": "Cette présentation ne contient ni texte modifiable ni notes du présentateur. Pour les diapositives composées uniquement d’images, configurez un service de traitement de documents compatible avec l’OCR pour PPTX."
+          "description": "Aucun texte à extraire. Les diapositives en images nécessitent un service avec OCR"
         },
         "processing_interrupted": {
           "label": "Analyse non terminée",
@@ -2440,10 +2553,27 @@
           "description": "Ce PDF compte {{pages}} pages, au-delà de la limite d’analyse de {{maxPages}} pages. Divisez-le avant de l’importer, ou importez uniquement les chapitres nécessaires.",
           "descriptionWithoutCount": "Ce PDF dépasse la limite d’analyse de {{maxPages}} pages. Divisez-le avant de l’importer, ou importez uniquement les chapitres nécessaires.",
           "descriptionWithoutLimit": "Ce PDF compte plus de pages que le service d’analyse n’en accepte. Divisez-le avant de l’importer, ou importez uniquement les chapitres nécessaires."
+        },
+        "too_complex": {
+          "label": "Fichier trop complexe",
+          "description": "Fichier trop complexe. Divisez-le avant de l’importer"
+        },
+        "service_unreachable": {
+          "label": "Service d'analyse injoignable",
+          "description": "Service d’analyse injoignable. Réessayez plus tard"
+        },
+        "service_credentials": {
+          "label": "Problème de clé ou de quota du service d'analyse",
+          "description": "Problème de clé ou de quota du service d’analyse. Contactez votre administrateur"
+        },
+        "file_unreadable": {
+          "label": "Fichier endommagé ou protégé",
+          "description": "Fichier endommagé ou protégé. Importez une autre copie"
         }
       },
       "status": {
         "uploading": "Importation",
+        "uploaded": "Importé",
         "stored": "Enregistré · non analysé",
         "parsing": "Analyse en cours",
         "searchable": "Consultable",
@@ -2484,10 +2614,8 @@
         "folderNameEmpty": "Saisissez un nom de dossier",
         "folderNameTooLong": "Ce nom de dossier est trop long",
         "folderLimit": "Vous avez atteint le nombre maximal de dossiers",
-        "notMovable": "Ce document ne peut pas être déplacé",
         "gone": "Il n’existe plus",
         "save": "L’opération a échoué. Réessayez",
-        "notEmpty": "Ce dossier contient encore des documents. Déplacez-les d’abord",
         "materialNotFound": "Document introuvable ou inaccessible.",
         "folderNotFound": "Dossier introuvable ou inaccessible.",
         "textUnavailable": "Le texte du document est indisponible.",
@@ -2530,7 +2658,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "Aucun service d’analyse n’est configuré pour ce type de fichier. Demandez à un administrateur d’en configurer un."
-      }
+      },
+      "parsedLocally": "Analysé localement ; des pages numérisées et des formules peuvent manquer"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2552,7 +2681,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "Le serveur est temporairement indisponible. Veuillez réessayer dans un instant.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "Classes",
@@ -2563,7 +2691,7 @@
       "materialAttached": "Déjà dans cette conversation",
       "materialStaged": "Déjà dans ce message",
       "materialsCapped": "Les {{count}} premiers documents — continuez à taper pour affiner",
-      "materialUnavailableGuidance": "Impossible de joindre {{name}}. {{guidance}} Vous pouvez gérer ce document sur la page de la base de connaissances."
+      "materialUnavailableGuidance": "Impossible de joindre {{name}}. Vous pouvez gérer ce document sur la page de la base de connaissances. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

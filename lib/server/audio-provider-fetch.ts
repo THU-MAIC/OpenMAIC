@@ -50,6 +50,7 @@ import {
 
 import { isIP } from 'node:net';
 
+import { limitResponseBody } from '@/lib/media/bounded-download';
 import { createValidatedDispatcher } from '@/lib/server/pinned-dispatcher';
 import {
   allowLocalNetworksEnabled,
@@ -99,7 +100,34 @@ export type AudioProviderFetchPolicy = Partial<SsrfValidationPolicy> & {
    */
   headersTimeout?: number;
   bodyTimeout?: number;
+  /**
+   * Ceiling on the decoded size of the final response body, in bytes. The
+   * client decodes `Content-Encoding` transparently, so this counts what a
+   * reader receives, not what crossed the wire; past it the body errors with
+   * `DownloadSizeLimitError`. A function chooses the ceiling from the
+   * response (for example by content type). Unset applies
+   * {@link DEFAULT_MAX_PROVIDER_RESPONSE_BYTES}; callers that know their
+   * payload pass a tighter value.
+   */
+  maxResponseBytes?: number | ((response: Response) => number);
 };
+
+/**
+ * The decoded-body ceiling every provider response gets unless its caller
+ * sets a tighter one. It sits at the largest payload a provider call reads
+ * (a document parser's result archive), so no existing call is cut short,
+ * while no response can grow without bound.
+ */
+export const DEFAULT_MAX_PROVIDER_RESPONSE_BYTES = 256 * 1024 * 1024;
+
+function boundedProviderResponse(response: Response, policy: AudioProviderFetchPolicy): Response {
+  const configured = policy.maxResponseBytes;
+  const maxBytes =
+    typeof configured === 'function'
+      ? configured(response)
+      : (configured ?? DEFAULT_MAX_PROVIDER_RESPONSE_BYTES);
+  return limitResponseBody(response, maxBytes, 'Provider response');
+}
 
 /** A `fetch`-shaped provider transport bound to one address policy. */
 export type AudioProviderFetch = (input: string | URL, init?: RequestInit) => Promise<Response>;
@@ -252,15 +280,19 @@ export async function audioProviderFetch(
     // 3xx must stay a hard failure. Issue the request directly with the pinned
     // dispatcher and the caller's `redirect: 'error'`; never hand it to the
     // per-hop loop, which would follow the redirect.
+    //
+    // Either way only the final response is bounded: intermediate hops are
+    // handled (and their bodies released) by the redirect loop itself.
     if (policy.rejectRedirects) {
-      return await transport(input, {
+      const response = await transport(input, {
         ...(normalizedInit ?? {}),
         redirect: 'error',
         dispatcher,
       } as RequestInit);
+      return boundedProviderResponse(response, policy);
     }
     const hopAllowLocalNetworks = policy.redirectAllowLocalNetworks ?? allowLocalNetworks;
-    return await fetchWithRedirectValidation(input, normalizedInit, {
+    const response = await fetchWithRedirectValidation(input, normalizedInit, {
       fetchImpl: transport,
       dispatcher,
       allowLocalNetworks,
@@ -272,6 +304,7 @@ export async function audioProviderFetch(
         : {}),
       ...(policy.requireHttps ? { requireHttps: true } : {}),
     });
+    return boundedProviderResponse(response, policy);
   } catch (error) {
     // Undici reports a connect-time lookup refusal as `TypeError: fetch failed`
     // with the guard error as `cause`; surface the typed refusal so routes can

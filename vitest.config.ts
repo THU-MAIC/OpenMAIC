@@ -9,6 +9,7 @@ export default defineConfig({
   },
   test: {
     include: ['tests/**/*.test.ts'],
+    globalSetup: ['tests/build-local-parser.ts'],
     setupFiles: ['tests/setup-env.ts', 'tests/pg-contract-database.ts'],
   },
 });

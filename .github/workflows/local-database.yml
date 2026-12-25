@@ -1,0 +1,70 @@
+name: Bundled database
+
+# A new user's first start on every platform with a PostgreSQL package: install from npm,
+# `pnpm dev` without DATABASE_URL, create a course, and find it again after a reinstall.
+# storage-pg-contract.yml and postgres-windows.yml have the launcher's own suites.
+
+on:
+  pull_request:
+    paths:
+      - 'launcher/**'
+      - 'runtime/bundle.mjs'
+      - 'scripts/build-runtime.mjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'tests/launcher/first-start.mjs'
+      - '.github/workflows/local-database.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'launcher/**'
+      - 'runtime/bundle.mjs'
+      - 'scripts/build-runtime.mjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'tests/launcher/first-start.mjs'
+      - '.github/workflows/local-database.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-database-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  first-start:
+    name: First start (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: darwin-arm64, runner: macos-15 }
+          - { platform: darwin-x64, runner: macos-15-intel }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: win32-x64, runner: windows-2022 }
+    # On Windows the default shell is PowerShell. Programs started from Git Bash ignore Ctrl-C.
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-workspace
+        with:
+          build-cache: 'false'
+
+      - name: Only this platform's package is installed
+        shell: bash
+        run: test "$(ls node_modules/@openmaic | grep '^pg16-')" = "pg16-${{ matrix.platform }}"
+
+      - name: Start, create a course, stop
+        run: node tests/launcher/first-start.mjs create
+
+      - name: Reinstall offline from the frozen lockfile
+        shell: bash
+        run: |
+          rm -rf node_modules
+          pnpm install --frozen-lockfile --offline --ignore-scripts
+
+      - name: Start again and find the course
+        run: node tests/launcher/first-start.mjs reopen

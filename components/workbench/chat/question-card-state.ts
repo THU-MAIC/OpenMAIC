@@ -26,6 +26,13 @@ import {
   type QuestionAnswer,
   type QuestionAnswerHandler,
 } from '@/lib/workbench/question-answer';
+import {
+  FREE_TEXT_OPTION_ID,
+  isFreeTextOption,
+  multiAnswerSeparator,
+} from '@/lib/workbench/question-answer-text';
+
+export { FREE_TEXT_OPTION_ID, isFreeTextOption, multiAnswerSeparator };
 
 /**
  * What kind of question this is. Driven by the envelope alone:
@@ -62,32 +69,6 @@ export function isQuestionLocked(input: {
 /** Toggle one option id in a multi-select set, preserving click order. */
 export function togglePicked(picked: readonly string[], id: string): string[] {
   return picked.includes(id) ? picked.filter((current) => current !== id) : [...picked, id];
-}
-
-/**
- * How several picked labels become one message. Locale-scoped: the answer lands
- * in the user's own bubble, so it reads with the CJK enumeration comma in
- * Chinese and "A, B" elsewhere.
- */
-export function multiAnswerSeparator(t: WorkbenchTranslator): string {
-  return t('workbench.question.multiAnswerSeparator');
-}
-
-/**
- * The option id the agent uses for its own free-text choice (`ask_user`'s
- * schema says so). That option IS the form's "other…" row — with the agent's
- * label — rather than a second free-text row beside it. Matched on the id,
- * never on wording.
- */
-export const FREE_TEXT_OPTION_ID = 'other';
-
-/**
- * Whether an option is the agent's free-text choice. Its label is a prompt to
- * write, never an answer: every surface (the form, the preview's form, the
- * transcript card) routes it to text entry through this one rule.
- */
-export function isFreeTextOption(id: string): boolean {
-  return id === FREE_TEXT_OPTION_ID;
 }
 
 /**
@@ -215,7 +196,7 @@ export function useQuestionAnswer(
       const optionIds = options.filter((o) => picked.includes(o.id)).map((o) => o.id);
       send(
         [labels, written].filter(Boolean).join(multiAnswerSeparator(t)),
-        questionAnswerFor(node.key, written ? 'free_text' : 'option', optionIds),
+        questionAnswerFor(node.key, written ? 'free_text' : 'option', optionIds, written),
       );
     },
   };

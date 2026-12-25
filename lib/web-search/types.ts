@@ -9,6 +9,7 @@ export type WebSearchProviderId =
   | 'tavily'
   | 'exa'
   | 'firecrawl'
+  | 'jina'
   | 'bocha'
   | 'brave'
   | 'baidu'
@@ -17,7 +18,8 @@ export type WebSearchProviderId =
   | 'kimi'
   | 'minimax'
   | 'doubao'
-  | 'searxng';
+  | 'searxng'
+  | 'olive';
 
 /**
  * Baidu sub-source toggles
@@ -37,6 +39,8 @@ export interface WebSearchProviderConfig {
   requiresApiKey: boolean;
   /** Chat account whose server credentials also serve this search provider. */
   sharedChatProviderId?: string;
+  /** Prefix for retired credential variables and the operator force-off switch. */
+  legacyEnvPrefix?: string;
   /** Explicit legacy opt-in before shared chat credentials activate search. */
   enableEnvVar?: string;
   /** Official account bases accepted by search settings and client requests. */

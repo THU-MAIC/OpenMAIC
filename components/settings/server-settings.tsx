@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { SlotCapability } from '@/lib/config/model-slots';
+import { isAccountPlanPreset } from '@/lib/config/token-plan-presets';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type {
   ApplyChange,
@@ -174,7 +175,7 @@ export function CredentialStorageHint() {
 /**
  * A write-only API key: the stored key is never shown, only its mask. Typing
  * a key and leaving the field (or pressing Enter) saves it; "Remove key"
- * removes the stored one.
+ * removes the stored one. A plan connected by signing in has no key to type.
  */
 export function ApiKeyField({
   provider,
@@ -210,6 +211,10 @@ export function ApiKeyField({
     // Only a key the server took leaves the field; a refused one stays to fix.
     if (await onSave(trimmed)) setValue('');
   };
+
+  if (provider && isAccountPlanPreset(provider.preset)) {
+    return <p className="text-xs text-muted-foreground">{t('settings.planAccount.managed')}</p>;
+  }
 
   return (
     <div className="space-y-1.5">

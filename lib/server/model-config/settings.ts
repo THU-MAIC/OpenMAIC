@@ -29,6 +29,7 @@ import {
   type SlotId,
 } from '@/lib/config/model-slots';
 import {
+  OPENAI_COMPATIBLE_IMAGE_PRESET_ID,
   PROVIDER_PRESETS,
   catalogueModel,
   getProviderPreset,
@@ -38,13 +39,18 @@ import {
   type CatalogueModel,
   type ProviderPreset,
 } from '@/lib/config/provider-presets';
-import { validateClientBaseUrl } from '@/lib/server/ssrf-guard';
+import { validateClientBaseUrl, validatePublicUrlForSSRF } from '@/lib/server/ssrf-guard';
 import {
   presetOfficialRegionalEndpoint,
   presetRegionalEndpointTemplate,
 } from '@/lib/config/official-endpoints';
 
-import { acceptsWorkspaceToolBaseUrl, isForceDisabled, isLocalEndpoint } from './media';
+import {
+  acceptsWorkspaceToolBaseUrl,
+  isForceDisabled,
+  isLocalEndpoint,
+  isWorkspaceCustomImagePreset,
+} from './media';
 import { serverLanguageModelAdapter } from './server-adapters';
 import { isPersonalInstallationOwner, type OwnerPrincipal } from '@/lib/server/identity';
 import {
@@ -341,6 +347,7 @@ function capabilityModels(
     if (
       chatOnly &&
       capability !== 'chat' &&
+      !isWorkspaceCustomImagePreset(capability, preset.id) &&
       !acceptsWorkspaceToolBaseUrl(capability, preset.capabilities[capability]!.registryId, baseUrl)
     )
       continue;
@@ -348,12 +355,17 @@ function capabilityModels(
     const registryId = preset.capabilities[capability]?.registryId;
     if (registryId && isForceDisabled(capability, registryId)) continue;
     const offered = preset.trustsModelCatalogue === false ? [] : presetModels(preset, capability);
-    // A provider's own model list narrows (or names) the chat models it serves.
+    // A provider's own model list narrows (or names) the models it serves.
     const allowed =
       providerId && registryId
         ? providerModelAllowlist(deployment, providerId, registryId, capability)
         : undefined;
-    let ids = capability === 'chat' && pinned?.length ? pinned : undefined;
+    let ids =
+      (capability === 'chat' ||
+        (capability === 'image' && preset.trustsModelCatalogue === false)) &&
+      pinned?.length
+        ? pinned
+        : undefined;
     if (allowed) ids = workspace ? ids?.filter((id) => allowed.includes(id)) : allowed;
     const models = ids
       ? ids.map(
@@ -443,7 +455,11 @@ function workspacePresetProblem(preset: ProviderPreset): string | undefined {
   if (preset.requiresCredentials) {
     return `${preset.name} authenticates with a key pair, which only the deployment (openmaic.yml) can configure`;
   }
-  if (preset.requiresBaseUrl && !preset.capabilities.chat) {
+  if (
+    preset.requiresBaseUrl &&
+    !preset.capabilities.chat &&
+    preset.id !== OPENAI_COMPATIBLE_IMAGE_PRESET_ID
+  ) {
     return `A custom endpoint for ${preset.name} can only be configured by the deployment (openmaic.yml)`;
   }
   for (const [capability, target] of Object.entries(preset.capabilities) as [
@@ -688,7 +704,10 @@ export function modelSettingsView(
           kind: preset.kind,
           capabilities,
           requiresBaseUrl: needsOwnEndpoint(preset),
-          customEndpoint: Boolean(preset.capabilities.chat) || regionalEndpoint !== undefined,
+          customEndpoint:
+            Boolean(preset.capabilities.chat) ||
+            preset.id === OPENAI_COMPATIBLE_IMAGE_PRESET_ID ||
+            regionalEndpoint !== undefined,
           ...(regionalEndpoint ? { regionalEndpoint } : {}),
           // Only what can be assigned: a capability the operator switched off is out.
           recommended: Object.fromEntries(
@@ -727,7 +746,8 @@ async function checkProvider(id: string, provider: Provider): Promise<void> {
   // (lib/server/model-config/media.ts refuses anything else at run time). A
   // regional service's own endpoint names its region on the official host.
   const regional = presetRegionalEndpointTemplate(preset);
-  if (provider.baseUrl && !preset.capabilities.chat) {
+  const customImagePreset = preset.id === OPENAI_COMPATIBLE_IMAGE_PRESET_ID;
+  if (provider.baseUrl && !preset.capabilities.chat && !customImagePreset) {
     if (regional && presetOfficialRegionalEndpoint(preset, provider.baseUrl)) return;
     throw new ModelSettingsError(
       'INVALID_PROVIDER',
@@ -754,8 +774,25 @@ async function checkProvider(id: string, provider: Provider): Promise<void> {
         'Put credentials in the API key, not in the base URL',
       );
     }
-    const problem = await validateClientBaseUrl(provider.baseUrl);
-    if (problem) throw new ModelSettingsError('INVALID_PROVIDER', problem);
+    if (customImagePreset) {
+      if (provider.baseUrl.includes('?') || provider.baseUrl.includes('#')) {
+        throw new ModelSettingsError(
+          'INVALID_PROVIDER',
+          'Base URL must not contain a query string or fragment',
+        );
+      }
+      if (isLocalEndpoint(provider.baseUrl)) {
+        throw new ModelSettingsError(
+          'INVALID_PROVIDER',
+          `The ${preset.name} preset cannot target a local network from workspace settings; configure local endpoints in openmaic.yml`,
+        );
+      }
+      const problem = await validatePublicUrlForSSRF(provider.baseUrl);
+      if (problem) throw new ModelSettingsError('INVALID_PROVIDER', problem);
+    } else {
+      const problem = await validateClientBaseUrl(provider.baseUrl);
+      if (problem) throw new ModelSettingsError('INVALID_PROVIDER', problem);
+    }
   }
   void id;
 }
@@ -980,11 +1017,13 @@ export async function applyModelSettingsChange(
     // when the provider itself is removed.
     if (change.apiKey === '') {
       const preset = getProviderPreset(provider.preset)!;
-      dropAssignmentsNaming(slots, change.id, (slot) => {
-        const capability = getSlot(slot).capability;
-        const registryId = preset.capabilities[capability]?.registryId;
-        return !registryId || registryRequiresApiKey(capability, registryId);
-      });
+      if (!preset.apiKeyOptional) {
+        dropAssignmentsNaming(slots, change.id, (slot) => {
+          const capability = getSlot(slot).capability;
+          const registryId = preset.capabilities[capability]?.registryId;
+          return !registryId || registryRequiresApiKey(capability, registryId);
+        });
+      }
     }
   } else {
     if (!Object.hasOwn(providers, change.id)) {
@@ -1056,14 +1095,12 @@ export async function applyModelSettingsChange(
       }
       if (resolution.status === 'assigned' && getSlot(slot as SlotId).capability !== 'chat') {
         for (const target of [resolution, resolution.fallback]) {
+          const capability = getSlot(slot as SlotId).capability;
           if (
             target?.providerSource === 'workspace' &&
             target.customBaseUrl &&
-            !acceptsWorkspaceToolBaseUrl(
-              getSlot(slot as SlotId).capability,
-              target.registryId,
-              target.baseUrl,
-            )
+            !isWorkspaceCustomImagePreset(capability, target.presetId) &&
+            !acceptsWorkspaceToolBaseUrl(capability, target.registryId, target.baseUrl)
           ) {
             throw new ModelSettingsError(
               'INVALID_ASSIGNMENT',

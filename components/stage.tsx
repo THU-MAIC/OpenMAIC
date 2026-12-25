@@ -2,7 +2,7 @@
 
 import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStageStore, useCanvasStore } from '@/lib/store';
@@ -28,7 +28,15 @@ import { enterEditMode } from '@/lib/edit/enter-edit-mode';
 import { isEditorPreloaded, preloadEditor } from '@/lib/edit/preload-editor';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
 import { useWorkbenchPanelState } from '@/lib/workbench/panel-context';
+import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
+import { isCourseWriteLocked } from '@/lib/workbench/course-read-only';
 import { workspaceHref } from '@/lib/workbench/workspace-panes';
+import {
+  AgentFixContext,
+  stageAgentFixForWorkspace,
+  type AgentFixAccess,
+  type AgentFixRequest,
+} from '@/lib/workbench/agent-fix-handoff';
 
 /**
  * Stage — top-level classroom container. Standalone classrooms dispatch
@@ -51,10 +59,13 @@ export function Stage({
   classroomId,
   onRetryOutline,
   generationFailureMessage,
+  generationFailureDetail,
 }: {
   classroomId?: string;
   onRetryOutline?: (outlineId: string) => Promise<void>;
   generationFailureMessage?: string;
+  /** The failure behind it, for its technical details. */
+  generationFailureDetail?: { errorCode?: string; message?: string };
 }) {
   const { mode, setMode, scenes, currentSceneId, generatingOutlines, stage } = useStageStore();
   const router = useRouter();
@@ -65,22 +76,7 @@ export function Stage({
   const [proRuntime, setProRuntime] = useState<'pending' | 'on' | 'off'>(
     proWorkbenchFlag ? 'pending' : 'off',
   );
-  useEffect(() => {
-    if (!proWorkbenchFlag) return;
-    let cancelled = false;
-    fetch('/api/agent/runtime')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body) => {
-        if (!cancelled) setProRuntime(body?.enabled === true ? 'on' : 'off');
-      })
-      .catch(() => {
-        if (!cancelled) setProRuntime('off');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [proWorkbenchFlag]);
-  const proWorkbenchEntry = proWorkbenchFlag && proRuntime === 'on';
+  const [serverPersistence, setServerPersistence] = useState(false);
   const currentScene = useStageStore((s) => s.getCurrentScene());
   // The reference implementation makes editing owner-only. `isOwner` is true for the stage creator,
   // so this gate hides Pro mode from visitors / bookmarked viewers — their saves
@@ -91,6 +87,8 @@ export function Stage({
   // completes (the server refuses its edits): the Pro switch shows, disabled,
   // as it does while the browser generates.
   const courseGenerating = useStageStore((s) => s.courseGenerating);
+  const agentBuilding = useAgentBuildingCourse(classroomId ?? stage?.id);
+  const writeLocked = isCourseWriteLocked({ courseGenerating, agentBuilding });
   const canEditOwnedStage = !mobile && isOwner && !readOnly;
 
   // Hosted by the Pro workspace's classroom pane. Ambient rather than a prop
@@ -103,6 +101,26 @@ export function Stage({
   const workbenchPanel = useWorkbenchPanelState();
   const inWorkspacePane = workbenchPanel.hosted;
   const hosted = proWorkbenchFlag && inWorkspacePane;
+  useEffect(() => {
+    if (!proWorkbenchFlag && (hosted || isOwner)) return;
+    let cancelled = false;
+    fetch('/api/agent/runtime')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (cancelled) return;
+        if (proWorkbenchFlag) setProRuntime(body?.enabled === true ? 'on' : 'off');
+        setServerPersistence(body?.persistence === true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        if (proWorkbenchFlag) setProRuntime('off');
+        setServerPersistence(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [proWorkbenchFlag, hosted, isOwner]);
+  const proWorkbenchEntry = proWorkbenchFlag && proRuntime === 'on';
   // Pane view state comes from the pane boundary, not from the attached-chat
   // fold. `attach()` intentionally rebuilds that fold when Chat changes; using
   // its panelOpen bit here made the keyed edit/playback roots swap for one
@@ -117,7 +135,7 @@ export function Stage({
   // edit-mode entry that would immediately auto-exit.
   const isEditable =
     canEditOwnedStage &&
-    !courseGenerating &&
+    !writeLocked &&
     isCurrentSceneEditable({
       currentSceneId,
       sceneCount: scenes.length,
@@ -125,12 +143,12 @@ export function Stage({
       hasCurrentScene: !!currentScene,
     });
 
-  // Hosted agent edits are page-scoped; a server generation run still locks
-  // the whole course through courseGenerating below.
+  // Hosted agent edits are page-scoped for later outlines; a generation run
+  // or a live Workbench agent write still locks the whole course.
   const currentStageMatchesHost = !classroomId || stage?.id === classroomId;
   const hostedSceneEditable = isHostedSceneEditable({
     editorEnabled,
-    isOwner: canEditOwnedStage && !courseGenerating,
+    isOwner: canEditOwnedStage && !writeLocked,
     stageMatchesHost: currentStageMatchesHost,
     currentSceneId,
     sceneCount: scenes.length,
@@ -242,7 +260,7 @@ export function Stage({
       hosted &&
       workbenchPanel.visible &&
       (workbenchPanel.learning ||
-        courseGenerating ||
+        writeLocked ||
         (workbenchShowingClassroom && editorPreloadState === 'playback')),
     isEditable: chromeEditable,
     hasCurrentScene: !!currentScene,
@@ -353,6 +371,43 @@ export function Stage({
   const openInWorkspace =
     !hosted && proWorkbenchEntry && isOwner ? handleEnterWorkbench : undefined;
   const makeOwnCourseHref = !hosted && proWorkbenchEntry && !isOwner ? '/' : undefined;
+  const hasPblScene = scenes.some((scene) => scene.content?.type === 'pbl');
+  const canCopyCourse = !hosted && !isOwner && !hasPblScene && serverPersistence;
+
+  // "Fix with agent" (issue #2329): where a course's problems can be handed to
+  // a conversation. Hosted, the pane already resolved it from the workspace's
+  // access answer (this store's `isOwner` is standalone-only knowledge).
+  // Standalone, the classroom stages the request and goes to the workspace
+  // exactly as "open in workspace" does — offered only where that conversation
+  // could change the course: its owner, with the Pro runtime on and no
+  // generation run holding the course.
+  const handOffToWorkspace = useCallback(
+    async (request: AgentFixRequest) => {
+      // Flush any pending save before opening the conversation so the agent
+      // reads the same document state the owner sees in the issues list.
+      await settlePendingStageSave();
+      stageAgentFixForWorkspace(request);
+      handleEnterWorkbench();
+    },
+    [handleEnterWorkbench],
+  );
+  const agentFix = useMemo<AgentFixAccess>(
+    () => ({
+      handOff: hosted
+        ? workbenchPanel.requestAgentFix
+        : proWorkbenchEntry && canEditOwnedStage && !courseGenerating
+          ? handOffToWorkspace
+          : null,
+    }),
+    [
+      hosted,
+      workbenchPanel.requestAgentFix,
+      proWorkbenchEntry,
+      canEditOwnedStage,
+      courseGenerating,
+      handOffToWorkspace,
+    ],
+  );
 
   // Mode swap choreography — a clean opacity cross-fade. Both roots layer
   // via `absolute inset-0` so they coexist for the ~280ms window without
@@ -410,11 +465,13 @@ export function Stage({
             onInteractivePickerChange={setPlaybackInteractivePicker}
             onRetryOutline={onRetryOutline}
             generationFailureMessage={generationFailureMessage}
+            generationFailureDetail={generationFailureDetail}
             canEnterProMode={isEditable}
             onEnterProMode={chromeToggleHandler}
             workbenchControls={workbenchControls}
             onOpenInWorkspace={openInWorkspace}
             makeOwnCourseHref={makeOwnCourseHref}
+            canCopyCourse={canCopyCourse}
             hideHeader={hosted}
           />
         </motion.div>
@@ -431,30 +488,32 @@ export function Stage({
 
   const [classroomHost, setClassroomHost] = useState<HTMLDivElement | null>(null);
   return (
-    <div
-      ref={setClassroomHost}
-      data-classroom-stage
-      data-mobile={
-        mobile && (!workbenchPanel.hosted || workbenchPanel.visible) && chromeMode !== 'edit'
-      }
-      className="relative flex flex-1 overflow-hidden"
-    >
-      {/* The edit-mode guard has been removed (#1961 decision change 2026-08-23): a
-          new agent version directly replaces the canvas, except a scene with an
-          edit not yet saved, which the freshness sync leaves alone until it is
-          (see useStageFreshnessSync). There is no longer an "agent modified this
-          page" banner or a manual reload entry. */}
-      {classroomChrome}
-      {/* Keep-alive host for interactive scene iframes (#619). Lives here, above
-          the mode-swap subtree, so its iframes survive Pro mode toggles and
-          scene switches instead of reloading on every remount. */}
-      <InteractiveIframeHost
-        portalContainer={classroomHost}
-        onMediaPlay={handleInteractiveMediaPlay}
-        playbackPicker={playbackInteractivePicker}
-        onPlaybackPick={handlePlaybackInteractivePick}
-        onPlaybackCancel={handlePlaybackInteractiveCancel}
-      />
-    </div>
+    <AgentFixContext.Provider value={agentFix}>
+      <div
+        ref={setClassroomHost}
+        data-classroom-stage
+        data-mobile={
+          mobile && (!workbenchPanel.hosted || workbenchPanel.visible) && chromeMode !== 'edit'
+        }
+        className="relative flex flex-1 overflow-hidden"
+      >
+        {/* The edit-mode guard has been removed (#1961 decision change 2026-08-23): a
+            new agent version directly replaces the canvas, except a scene with an
+            edit not yet saved, which the freshness sync leaves alone until it is
+            (see useStageFreshnessSync). There is no longer an "agent modified this
+            page" banner or a manual reload entry. */}
+        {classroomChrome}
+        {/* Keep-alive host for interactive scene iframes (#619). Lives here, above
+            the mode-swap subtree, so its iframes survive Pro mode toggles and
+            scene switches instead of reloading on every remount. */}
+        <InteractiveIframeHost
+          portalContainer={classroomHost}
+          onMediaPlay={handleInteractiveMediaPlay}
+          playbackPicker={playbackInteractivePicker}
+          onPlaybackPick={handlePlaybackInteractivePick}
+          onPlaybackCancel={handlePlaybackInteractiveCancel}
+        />
+      </div>
+    </AgentFixContext.Provider>
   );
 }

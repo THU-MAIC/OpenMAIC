@@ -43,7 +43,7 @@ function question(extra: Partial<ChatNode> = {}): ChatNode {
     kind: 'question',
     text: 'Build this plan?',
     questionOptions: [
-      { id: 'go', label: 'Go ahead', recommended: true },
+      { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
       { id: 'change', label: 'Change it' },
     ],
     ...extra,
@@ -97,6 +97,17 @@ describe('canAutoConfirm', () => {
         node: question({ questionOptions: [{ id: 'a', label: 'A' }] }),
       }),
     ).toBe(false);
+  });
+
+  it('waits for the user when the recommendation is not marked autoConfirm', () => {
+    const upload = question({
+      questionOptions: [
+        { id: 'upload', label: 'I will upload a smaller file', recommended: true },
+        { id: 'skip', label: 'Go on without it' },
+      ],
+    });
+    expect(recommendedOption(upload)?.id).toBe('upload');
+    expect(canAutoConfirm({ ...eligible, node: upload })).toBe(false);
   });
 
   it('treats a multi-select question by the same rules', () => {
@@ -225,8 +236,6 @@ describe('the answer form', () => {
     useQuestionAutoConfirm.setState({
       live: live ? [key] : [],
       stopped: [],
-      autoConfirmed: [],
-      loaded: true,
     });
     await act(async () =>
       root.render(createElement(QuestionForm, { node, onAnswer, onDismiss: () => {} })),
@@ -275,7 +284,6 @@ describe('the answer form', () => {
     expect(autoSwitch()?.getAttribute('aria-checked')).toBe('true');
     await advance(DURATION);
     expect(answers).toEqual(['Go ahead']);
-    expect(useQuestionAutoConfirm.getState().autoConfirmed).toContain(key);
     // The record says the interface chose it, not the user.
     expect(provenances).toEqual([{ questionSeq: 7, source: 'auto_confirm', optionIds: ['go'] }]);
   });
@@ -303,7 +311,9 @@ describe('the answer form', () => {
       await mount(question(), false);
       await click('workbench-question-form-submit');
       expect(answers).toEqual(['Shorter, please']);
-      expect(provenances).toEqual([{ questionSeq: 7, source: 'free_text' }]);
+      expect(provenances).toEqual([
+        { questionSeq: 7, source: 'free_text', written: 'Shorter, please' },
+      ]);
     });
 
     it('canned picks with a written addition are free text that names the picks', async () => {
@@ -315,7 +325,7 @@ describe('the answer form', () => {
       await mount(question({ questionMultiSelect: true }), false);
       await click('workbench-question-form-submit');
       expect(provenances).toEqual([
-        { questionSeq: 7, source: 'free_text', optionIds: ['go', 'change'] },
+        { questionSeq: 7, source: 'free_text', optionIds: ['go', 'change'], written: 'and' },
       ]);
     });
 
@@ -416,7 +426,7 @@ describe('the answer form', () => {
   it('sends once when two forms count down for the same question', async () => {
     const node = question();
     useWorkbenchStore.setState({ sessionId: SESSION, chat: [node] } as never);
-    useQuestionAutoConfirm.setState({ live: [key], stopped: [], autoConfirmed: [], loaded: true });
+    useQuestionAutoConfirm.setState({ live: [key], stopped: [] });
     await act(async () =>
       root.render(
         createElement(
@@ -456,6 +466,24 @@ describe('the answer form', () => {
     expect(form()?.getAttribute('data-auto-confirm')).toBeNull();
     expect(autoSwitch()).toBeNull();
     await advance(DURATION * 2);
+    expect(answers).toEqual([]);
+  });
+
+  it('labels a recommendation the user has to act on, and waits for them', async () => {
+    await mount(
+      question({
+        questionOptions: [
+          { id: 'upload', label: 'I will upload a smaller file', recommended: true },
+          { id: 'skip', label: 'Go on without it' },
+        ],
+      }),
+    );
+    const label = container.querySelector('[data-testid="workbench-question-form-recommended"]');
+    expect(label).not.toBeNull();
+    expect(label?.textContent).not.toMatch(/\d+s/);
+    expect(form()?.getAttribute('data-auto-confirm')).not.toBe('running');
+    expect(autoSwitch()).toBeNull();
+    await advance(DURATION * 10);
     expect(answers).toEqual([]);
   });
 
@@ -648,13 +676,11 @@ describe('the answer form', () => {
 
   it('labels the answered card as auto-selected', async () => {
     const node = question({ questionAnswered: true });
-    useWorkbenchStore.setState({ sessionId: SESSION, chat: [node] } as never);
-    useQuestionAutoConfirm.setState({ autoConfirmed: [key], loaded: true });
-    await act(async () => root.render(createElement(QuestionCard, { node })));
+    const auto = { ...node, questionAutoConfirmed: true as const };
+    await act(async () => root.render(createElement(QuestionCard, { node: auto })));
     expect(
       container.querySelector('[data-testid="workbench-question-auto-confirmed"]'),
     ).not.toBeNull();
-    useQuestionAutoConfirm.setState({ autoConfirmed: [] });
     await act(async () => root.render(createElement(QuestionCard, { node })));
     expect(container.querySelector('[data-testid="workbench-question-auto-confirmed"]')).toBeNull();
   });

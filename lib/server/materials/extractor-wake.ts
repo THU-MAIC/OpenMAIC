@@ -1,30 +1,21 @@
 /**
- * The process's background material extractor, as the routes that start an
- * extraction reach it (an upload, a Retry): a wake makes it scan now instead
- * of at its next interval. Kept apart from the extractor so a route does not
- * load the extraction stack to wake it.
+ * This process's material extractor, as the code that starts an extraction
+ * reaches it (an upload, a Retry): a wake makes it scan now instead of at its
+ * next interval. Kept apart from the extractor so a request does not load the
+ * extraction stack to wake it.
  */
-export interface OwnerMaterialExtractorHandle {
-  workerId: string;
-  /** Scan now (an upload or a Retry started an extraction). */
-  wake(): void;
-  stop(options?: { timeoutMs?: number }): Promise<void>;
-}
-
-const EXTRACTOR_KEY = Symbol.for('openmaic.owner-materials.extractor');
-const extractorState = globalThis as typeof globalThis & {
-  [EXTRACTOR_KEY]?: OwnerMaterialExtractorHandle;
-};
+const WAKES_KEY = Symbol.for('openmaic.owner-materials.extractor-wakes');
+const wakes = ((globalThis as { [WAKES_KEY]?: Set<() => void> })[WAKES_KEY] ??= new Set());
 
 /** Ask this process's extractor to scan now (a no-op where none runs). */
 export function wakeOwnerMaterialExtractor(): void {
-  extractorState[EXTRACTOR_KEY]?.wake();
+  for (const wake of wakes) wake();
 }
 
-export function registerOwnerMaterialExtractor(handle: OwnerMaterialExtractorHandle): void {
-  extractorState[EXTRACTOR_KEY] = handle;
+export function registerMaterialExtractorWake(wake: () => void): void {
+  wakes.add(wake);
 }
 
-export function unregisterOwnerMaterialExtractor(handle: OwnerMaterialExtractorHandle): void {
-  if (extractorState[EXTRACTOR_KEY] === handle) delete extractorState[EXTRACTOR_KEY];
+export function unregisterMaterialExtractorWake(wake: () => void): void {
+  wakes.delete(wake);
 }

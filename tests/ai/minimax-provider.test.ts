@@ -17,6 +17,7 @@ describe('MiniMax provider defaults', () => {
     expect(modelIds).toEqual([
       'MiniMax-M4',
       'MiniMax-M3.1-Flash',
+      'DeepSeek-Flash',
       'MiniMax-M3',
       'MiniMax-M2.7',
       'MiniMax-M2.7-highspeed',
@@ -152,6 +153,38 @@ describe('MiniMax provider defaults', () => {
       thinking,
     );
     expect(result.text).toBe('<html>Lesson</html>');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends DeepSeek-Flash effort with its MiniMax provider identity', async () => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      expect(body.model).toBe('DeepSeek-Flash');
+      expect(body.thinking).toEqual({ type: 'adaptive' });
+      expect(body.output_config).toEqual({ effort: 'low' });
+      return new Response(
+        JSON.stringify({
+          type: 'message',
+          id: 'msg_dsflash',
+          model: 'DeepSeek-Flash',
+          content: [{ type: 'text', text: 'ok' }],
+          stop_reason: 'end_turn',
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        }),
+        { headers: { 'content-type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { model } = getModel({
+      providerId: 'minimax',
+      modelId: 'DeepSeek-Flash',
+      apiKey: 'test',
+    });
+    await callLLM({ model, prompt: 'hi', maxOutputTokens: 10 }, 'minimax-dsflash-test', undefined, {
+      mode: 'enabled',
+      effort: 'low',
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

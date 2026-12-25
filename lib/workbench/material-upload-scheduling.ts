@@ -56,25 +56,6 @@ async function mapWithConcurrency<T>(
   );
 }
 
-export async function retryMaterialUpload<T>(
-  upload: () => Promise<T>,
-  sleep: (milliseconds: number) => Promise<void> = (milliseconds) =>
-    new Promise((resolve) => setTimeout(resolve, milliseconds)),
-): Promise<T> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return await upload();
-    } catch (error) {
-      const status =
-        error && typeof error === 'object' && 'status' in error
-          ? Number((error as { status: unknown }).status)
-          : 0;
-      if (status !== 503 || attempt >= 2) throw error;
-      await sleep(250 * 2 ** attempt);
-    }
-  }
-}
-
 /**
  * The owner cookie is HttpOnly, so the browser cannot reliably tell whether a
  * batch starts without an identity. Wait for the first successful response

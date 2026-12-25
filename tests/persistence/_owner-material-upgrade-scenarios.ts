@@ -20,9 +20,9 @@ import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 import {
   ensureOwnerMaterialSchema,
   OWNER_MATERIAL_MIGRATIONS,
-  registerOwnerMaterial,
   type RegisterOwnerMaterialInput,
 } from '@/lib/persistence/owner-materials';
+import { registerOwnerMaterial } from './_owner-materials';
 
 export interface UpgradeHarness {
   /** Statements run here, one at a time, against the scenario's own database. */

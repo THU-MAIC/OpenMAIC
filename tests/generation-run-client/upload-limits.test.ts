@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatBytes, uploadMaterial } from '@/lib/generation-run-client/api';
+import { describe, expect, it } from 'vitest';
+import { formatBytes } from '@/lib/generation-run-client/api';
 import { supportedLocales } from '@/lib/i18n/locales';
 import { policyRefusal } from '@/lib/generation-run-client/use-course-materials';
 
@@ -14,8 +13,6 @@ const policy = {
 };
 const file = (size: number, type = 'text/plain') =>
   ({ name: type === 'text/plain' ? 'notes.txt' : 'talk.mp3', type, size }) as File;
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe('Classic upload limits and localized refusals', () => {
   it.each(supportedLocales)(
@@ -81,33 +78,4 @@ describe('Classic upload limits and localized refusals', () => {
       )?.key,
     ).toBe('upload.courseMaterialCountLimit');
   });
-  it.each(['<html>Too large</html>', '{}', JSON.stringify({ maxBytes: 100_000_000 })])(
-    'handles a 413 response %s',
-    async (responseText) => {
-      class Xhr {
-        upload = { onprogress: null };
-        status = 413;
-        responseText = responseText;
-        onload?: () => void;
-        open() {}
-        setRequestHeader() {}
-        send() {
-          this.onload?.();
-        }
-      }
-      vi.stubGlobal('XMLHttpRequest', Xhr);
-      const error = await uploadMaterial(file(MiB), { locale: 'fr-FR' }).catch(
-        (error: unknown) => error,
-      );
-      if (responseText.includes('maxBytes')) {
-        expect(error).toMatchObject({
-          fallbackKey: 'upload.materialTooLarge',
-          fallbackValues: { size: expect.stringMatching(/^95,3\sMo$/u) },
-        });
-      } else {
-        expect(error).toMatchObject({ fallbackKey: 'upload.fileTooLarge' });
-        expect(error).not.toHaveProperty('fallbackValues.size');
-      }
-    },
-  );
 });

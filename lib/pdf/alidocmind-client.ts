@@ -14,6 +14,7 @@ import { Config } from '@alicloud/openapi-client';
 import { RuntimeOptions } from '@alicloud/tea-util';
 import { createLogger } from '@/lib/logger';
 import { ALIDOCMIND_DEFAULT_BASE } from '@/lib/pdf/constants';
+import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
 
 const log = createLogger('AliDocMind');
 
@@ -36,6 +37,18 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     };
     signal?.addEventListener('abort', onAbort, { once: true });
   });
+
+/** The codes for a key AliDocMind does not accept and an account it no longer serves. */
+const CREDENTIAL_CODES = /accesskey|signature|permission|forbidden|unauthori|arrear|quota/i;
+
+/** `error` with the reason an administrator can act on, when `code` names one. */
+function withReason(error: Error, code: unknown): Error {
+  if (!CREDENTIAL_CODES.test(String(code ?? ''))) return error;
+  return new MaterialExtractionError(error.message, false, {
+    cause: error,
+    reasonCode: 'service_credentials',
+  });
+}
 
 // Fixed verification messages: SDK and service error text stays in the log.
 const PROBE_REJECTED_MESSAGE =
@@ -152,13 +165,20 @@ export async function parseWithAliDocMindClient(
   });
   options.signal?.throwIfAborted();
   log.info(`Submitting ${options.fileName} (${options.buffer.byteLength} bytes)`);
-  const submitRes = await client.submitDocParserJobAdvance(request, runtime);
+  const submitRes = await client
+    .submitDocParserJobAdvance(request, runtime)
+    .catch((error: Error & { code?: unknown }) => {
+      throw withReason(error, error?.code);
+    });
   // The SDK cannot abort a call: a caller that stopped waiting meanwhile gets
   // no further request (the submitted job expires on its own).
   options.signal?.throwIfAborted();
   const jobId = submitRes.body?.data?.id;
   if (!jobId) {
-    throw new Error(`AliDocMind submit returned no job id: ${JSON.stringify(submitRes.body)}`);
+    throw withReason(
+      new Error(`AliDocMind submit returned no job id: ${JSON.stringify(submitRes.body)}`),
+      submitRes.body?.code,
+    );
   }
   log.info(`Job ${jobId} submitted, polling…`);
 
@@ -179,8 +199,11 @@ export async function parseWithAliDocMindClient(
       const lower = String(code).toLowerCase();
       const benign = lower === '200' || lower === 'success';
       if (!benign) {
-        throw new Error(
-          `AliDocMind status query failed (code ${code}): ${statusRes.body?.message ?? 'unknown'}`,
+        throw withReason(
+          new Error(
+            `AliDocMind status query failed (code ${code}): ${statusRes.body?.message ?? 'unknown'}`,
+          ),
+          code,
         );
       }
     }

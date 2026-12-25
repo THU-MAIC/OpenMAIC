@@ -40,6 +40,7 @@ const REGISTRY_SOURCES: readonly RegistrySource[] = [
   { file: 'lib/server/media/image-registry.ts', declarations: ['IMAGE_REGISTRY'] },
   { file: 'lib/server/media/video-registry.ts', declarations: ['VIDEO_REGISTRY'] },
   { file: 'lib/web-search/constants.ts', declarations: ['WEB_SEARCH_PROVIDERS'] },
+  { file: 'lib/web-search/registry.ts', declarations: ['WEB_SEARCH_REGISTRY'] },
   { file: 'lib/web-fetch/registry.ts', declarations: ['WEB_FETCH_PROVIDERS'] },
   { file: 'lib/pdf/constants.ts', declarations: ['PDF_PROVIDERS'] },
   {
@@ -83,7 +84,6 @@ const PROVIDER_NEUTRAL_FILES = [
   'lib/server/generation/steps/image.ts',
   'lib/server/generation/steps/video.ts',
   'lib/server/generation/steps/research.ts',
-  'lib/server/generation/steps/material-analysis.ts',
   'lib/audio/voice-registration-client.ts',
   'lib/server/agent-runtime/fetch-url.ts',
   'lib/web-search/index.ts',
@@ -216,7 +216,7 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
       ['browser-native-tts', 2],
       ['browser-native', 3],
       ['comfyui', 2],
-      ['alidocmind', 6],
+      ['alidocmind', 2],
     ],
   ),
   ...groupedDebt(
@@ -243,16 +243,6 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
     [['local', 2]],
   ),
   ...groupedDebt(
-    'lib/server/generation/steps/material-analysis.ts',
-    'Temporary: managed document-provider configuration and fallback policy remain in material analysis.',
-    [
-      ['alidocmind', 6],
-      ['mineru', 15],
-      ['ffmpeg', 2],
-      ['local', 2],
-    ],
-  ),
-  ...groupedDebt(
     'lib/document/extractors/media-registry.ts',
     'Temporary: the media-extractor fallback chain still names concrete providers in registry and operator guidance.',
     [
@@ -268,21 +258,8 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
   ),
   ...groupedDebt(
     'lib/web-search/index.ts',
-    'Temporary: web-search execution still uses a central provider switch.',
-    [
-      ['deepseek', 4],
-      ['kimi', 4],
-      ['baidu', 4],
-      ['bocha', 4],
-      ['brave', 4],
-      ['claude', 7],
-      ['doubao', 4],
-      ['minimax', 4],
-      ['searxng', 4],
-      ['tavily', 4],
-      ['exa', 4],
-      ['firecrawl', 4],
-    ],
+    'Temporary: searchWeb still accepts the legacy claudeModelId parameter.',
+    [['claude', 2]],
   ),
   ...groupedDebt(
     'lib/server/web-search-config.ts',

@@ -28,6 +28,7 @@
  * - https://mimo.mi.com/static/docs/api/chat/openai-api.md
  */
 
+import { OLIVE_API_BASE_URL } from '@/lib/config/olive';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAzure } from '@ai-sdk/azure';
 import { createAnthropic } from '@ai-sdk/anthropic';
@@ -1112,6 +1113,13 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
         capabilities: { streaming: true, tools: true, vision: true },
       },
       {
+        id: 'DeepSeek-Flash',
+        name: 'DeepSeek Flash',
+        contextWindow: 1000000,
+        outputWindow: 393216,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
         id: 'MiniMax-M3',
         name: 'MiniMax M3',
         contextWindow: 1000000,
@@ -1516,6 +1524,25 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
             defaultEnabled: true,
           },
         },
+      },
+    ],
+  },
+
+  olive: {
+    id: 'olive',
+    name: 'Olive',
+    type: 'openai',
+    defaultBaseUrl: OLIVE_API_BASE_URL,
+    requiresApiKey: true,
+    replaysReasoning: true,
+    icon: '/logos/olive.svg',
+    models: [
+      {
+        id: 'olive-chat',
+        name: 'Olive Chat',
+        contextWindow: 1048576,
+        outputWindow: 393216,
+        capabilities: { streaming: true, tools: true, vision: true },
       },
     ],
   },
@@ -2564,7 +2591,7 @@ export function getModel(config: ModelConfig): ModelWithInfo {
                 stripReasoningContentInRequestBody(body);
               } else {
                 restoreReasoningContentInRequestBody(body);
-                if (deepseekAdapter) {
+                if (deepseekAdapter || PROVIDERS[providerId]?.replaysReasoning) {
                   for (const message of body.messages ?? []) {
                     if (message?.role === 'assistant' && message.reasoning_content === undefined) {
                       message.reasoning_content = '';
@@ -2705,6 +2732,8 @@ export function getModel(config: ModelConfig): ModelWithInfo {
         anthropicOptions.apiKey = effectiveApiKey;
       }
       if (config.providerId === 'minimax') {
+        // Keep the MiniMax identity on the SDK model so thinking options resolve for any model id.
+        anthropicOptions.name = 'minimax.messages';
         anthropicOptions.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
           const capability = getCatalogThinkingCapability(config.providerId, config.modelId);
           const thinkingCtx = (globalThis as Record<string, unknown>).__thinkingContext as
@@ -2897,6 +2926,10 @@ export function getProvider(providerId: ProviderId): ProviderConfig | undefined 
  * documents 1024k / 1024k and image input, but callers send `outputWindow` as
  * `max_tokens` without subtracting the prompt, which exceeds Ark's
  * input+output limit, so that ceiling is omitted.
+ *
+ * Xiaomi MiMo Token Plan (subscription page, 2026-11-23): UltraSpeed comes with
+ * the Pro and Max tiers; the pay-as-you-go API offers it only on request.
+ * Windows and capabilities are the model page's shared V2.6 row.
  */
 const PLAN_ONLY_MODELS: Partial<Record<ProviderId, readonly ModelInfo[]>> = {
   kimi: [
@@ -2971,6 +3004,15 @@ const PLAN_ONLY_MODELS: Partial<Record<ProviderId, readonly ModelInfo[]>> = {
       id: 'kimi-k2.8-preview',
       name: 'Kimi K2.8 Preview',
       contextWindow: 1048576,
+      capabilities: { streaming: true, tools: true, vision: true },
+    },
+  ],
+  xiaomi: [
+    {
+      id: 'mimo-v2.6-pro-ultraspeed',
+      name: 'MiMo V2.6 Pro UltraSpeed',
+      contextWindow: 1048576,
+      outputWindow: 131072,
       capabilities: { streaming: true, tools: true, vision: true },
     },
   ],

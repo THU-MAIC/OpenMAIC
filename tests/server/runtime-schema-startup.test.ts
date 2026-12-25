@@ -11,7 +11,7 @@ const startup = vi.hoisted(() => ({
   extractionStart: vi.fn(() => ({ stop: async () => {} })),
 }));
 
-// register() starts the background workers. Real ones keep polling the
+// The Runtime's boot starts the background workers. Real ones keep polling the
 // database after the file's tests end and log into a closing worker.
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
   startLearningLifecycle: vi.fn(),
@@ -25,8 +25,8 @@ vi.mock('@/lib/server/sandbox/checkpoint-collector', () => ({
 vi.mock('@/lib/server/generation/run/runner', () => ({
   startGenerationRunner: () => ({ workerId: 'test', wake: () => {}, stop: async () => {} }),
 }));
-vi.mock('@/lib/server/materials/extraction', () => ({
-  startOwnerMaterialExtractor: () => ({ workerId: 'test', wake: () => {}, stop: async () => {} }),
+vi.mock('@/lib/server/materials/cleanup', () => ({
+  startMaterialCleanup: () => ({ stop: async () => {} }),
 }));
 vi.mock('@/lib/server/legacy-classroom-import', () => ({
   startLegacyClassroomImport: () => ({ stop: async () => {} }),
@@ -81,9 +81,9 @@ it('drains and exits when the first scan refuses the schema before registration 
   vi.stubEnv('ACCESS_CODE', 'long-random-code-for-test');
   vi.spyOn(process, 'once').mockReturnValue(process);
   const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const { register } = await import('@/instrumentation');
+  const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-  await register();
+  await registerNode('standalone');
 
   // Running sessions are handed off before the drain, not drained first.
   expect(startup.handOff).toHaveBeenCalledOnce();

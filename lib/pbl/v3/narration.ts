@@ -553,6 +553,42 @@ export function replyDisplayCursor(
   };
 }
 
+/** Thinking has no playback step. Show only the cards immediately at the reading
+ * boundary, stopping before any unread words, action or pending tool result. */
+export function withAdjacentThinking(
+  entry: LearningConversationEntry,
+  cursor: ReplyDisplayCursor,
+): ReplyDisplayCursor {
+  if (cursor.replyId !== entry.id) return cursor;
+  let next = 0;
+  if (cursor.partId !== null) {
+    const at = entry.parts.findIndex((part) => part.id === cursor.partId);
+    const current = entry.parts[at];
+    if (!current) return cursor;
+    if (
+      current.kind === 'tool' ? current.status === 'running' : cursor.offset !== current.text.length
+    )
+      return cursor;
+    next = at + 1;
+  }
+  for (; next < entry.parts.length; next++) {
+    const part = entry.parts[next]!;
+    if (part.kind === 'text' && !part.text.trim()) {
+      // Ordering moves received board calls ahead of the separator but keeps its IDs.
+      if (part.afterBoardCalls?.length) {
+        const shown = entry.parts
+          .slice(0, next)
+          .filter((p) => p.kind === 'tool' && p.status !== 'running');
+        if (!part.afterBoardCalls.every((id) => shown.some((tool) => tool.id === id))) break;
+      }
+      continue;
+    }
+    if (part.kind !== 'thinking') break;
+    if (part.text.trim()) cursor = { replyId: entry.id, partId: part.id, offset: part.text.length };
+  }
+  return cursor;
+}
+
 /** A stage exit waits only for opening prose still missing from the displayed transcript.
  * A trailing tool, pause or queued audio can outlive the last visible sentence. */
 export function hasUnreadOpeningText(

@@ -12,7 +12,7 @@ OpenMAIC は Next.js アプリケーションで、常駐する Node.js プロ�
 
 ## Docker
 
-リポジトリには本番向けの `Dockerfile` が含まれています。イメージは Node.js 22 を使用しています。ビルドして実行します：
+リポジトリには本番向けの `Dockerfile` が含まれています。イメージは Node.js 24 を使用しています。ビルドして実行します：
 
 ```bash
 docker build -t openmaic .
@@ -63,7 +63,7 @@ Docker コンテナ内の `localhost` はコンテナ自身を指します。ホ
 
 ## 自前の仮想マシンでのセルフホスト
 
-ホストには Node.js `22.19.0` 以上と pnpm `10.28.0` が必要です。`pnpm` でビルドして起動します：
+ホストには Node.js `24` 以上と pnpm `10.28.0` が必要です。`pnpm` でビルドして起動します：
 
 ```bash
 pnpm install
@@ -79,7 +79,7 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 
 | 設定 | Docker Compose | Docker イメージまたは `pnpm start` |
 | --- | --- | --- |
-| `DATABASE_URL` | 同梱の PostgreSQL を指すよう設定済み | 必須。未設定ならサーバーは起動時に終了します |
+| `DATABASE_URL` | 同梱の PostgreSQL を指すよう設定済み | イメージでは必須。未設定の場合、`pnpm start` は同梱のデータベースを使います |
 | ID モード | シングルユーザー（`docker-compose.defaults.env` の `OWNER_SINGLE_USER=true`） | 未設定ならブラウザごとに匿名オーナーになります |
 | `OPENMAIC_SECRET_KEY` | 任意。生成されたシークレットは `openmaic-data` ボリュームに保存されます | 複数インスタンスの場合、または永続的な `data/` ディレクトリがない場合は必須 |
 | データディレクトリ | `/app/data` にマウントした `openmaic-data` ボリューム | 作業ディレクトリの永続的な `data/` ディレクトリ。すべてのインスタンスで共有 |
@@ -104,14 +104,14 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 | `OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER` | `2` | 1 人のオーナーが同時に進行できる生成の数。アウトラインの確認待ちや、失敗したステップで一時停止している生成は数えません。上限を超えると、開始・アウトラインの確認・リトライは `429 ACTIVE_RUN_LIMIT` を返します。 |
 | `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER` | `10` | 1 人のオーナーが同時にアウトラインの確認待ちにできる生成の数。 |
 | `OPENMAIC_GENERATION_RUN_MAX_CONCURRENT` | `4` | 1 つのプロセスが同時に実行する生成の数。 |
-| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `16` | 1 人のオーナーが 1 つのプロセスで同時に開ける生成イベントストリームの数。 |
+| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `32` | 1 人のオーナーが 1 つのプロセスで同時に開ける生成イベントストリームの数。 |
 | `OPENMAIC_GENERATION_RUN_RETENTION_HOURS` | `24` | 終了した生成が完全なイベントログを保持する時間（時間単位）。その後は圧縮されます。 |
 
 生成はエージェントランタイムのリース設定（`OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS`、`_HEARTBEAT_MS`、`_LEASE_TTL_MS`、`_MAX_ATTEMPTS`。`.env.example` を参照）を共有します。サーバーの停止や再起動（ローリングアップデートを含む）の際は、実行中の生成を別のインスタンスか再起動した同じインスタンスが、最後に完了したステップから続けます。実行中だったステップはもう一度生成されます。SIGTERM（ローリングアップデート、`docker compose down`）を受けたサーバーは終了処理の中で生成を手放すため、生成はすぐに続けられます。サーバーが異常終了した場合（クラッシュ、または終了処理が終わる前の強制終了）は、リースが切れるまで生成は再開されず、進行はリースの有効期間（既定 10 秒）ほど止まります。ステップを完了しないうちにサーバーが続けて `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` 回（既定 5 回）を超えて異常終了した生成は、そのステップで一時停止し再試行できる状態になります。終了処理で手放された生成はこの回数に数えません。
 
 ## サーバー側永続化（PostgreSQL）
 
-OpenMAIC は授業、チャット履歴、学習の進捗、生成メディアを PostgreSQL に保存するため、**`DATABASE_URL` は必須**です。未設定の場合、サーバーは `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` と対処方法を出力し、終了コード `1` で終了します。永続化用の HTTP API は OpenMAIC に組み込まれており、追加の永続化サービスは不要です。
+OpenMAIC は授業、チャット履歴、学習の進捗、生成メディアを PostgreSQL に保存するため、**デプロイでは `DATABASE_URL` が必須**です。未設定の場合、サーバーは `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` と対処方法を出力し、終了コード `1` で終了します。自分のコンピューターでは、`pnpm dev`、`pnpm start`、`openmaic serve` が代わりに[同梱のデータベース](https://github.com/THU-MAIC/OpenMAIC#your-data)を使います。永続化用の HTTP API は OpenMAIC に組み込まれており、追加の永続化サービスは不要です。
 
 `docker compose up` はアプリの横で PostgreSQL を起動し、`DATABASE_URL` を設定します。ローカル開発では、`pnpm db:up` が同じサービス定義から独立した開発用データベース（専用の Compose プロジェクトとボリューム `openmaic-dev-db`。このマシン上のすべてのチェックアウトで共有。スタックのデータベースには影響しません）を `127.0.0.1`（ポート `OPENMAIC_DB_PORT`、既定 `5432`）で起動し、`pnpm db:down` で停止します。その後 `.env.local` に接続情報を設定します：
 
@@ -165,6 +165,8 @@ Compose は `RENDER_SERVICE_URL` を通じて OpenMAIC とレンダリングサ�
 ## 環境変数
 
 モデルの設定（`openmaic.yml` とモデル設定）とすべての環境変数は[設定説明](./configuration.mdx)を参照してください。コースを生成するには、少なくとも 1 つのチャットモデルを設定する必要があります。
+
+Next.js のリクエストゲートウェイ（`proxy.ts`）は Node.js で動作します。ビルド時に `NEXT_PUBLIC_WORKBENCH_ENABLED=true` を設定しても、起動時に `OPENMAIC_AGENT_RUNTIME_ENABLED` が無効なら、ゲートウェイは `/workbench` とその配下のパスに `404` を返します。ホームはクラシックモードで開き、`/workspace` からは `/` にリダイレクトされます。
 
 ## アクセス制御
 

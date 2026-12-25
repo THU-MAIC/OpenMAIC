@@ -5,10 +5,26 @@
     "confirm": "Confirm",
     "cancel": "Cancel",
     "loading": "Loading...",
-    "errorPrefix": "Error: ",
     "loadingClassroom": "Loading classroom...",
     "retry": "Retry",
     "close": "Close"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "Your session has expired. Sign in again.",
+    "RUNTIME_UNAVAILABLE": "The service is not responding. Try again later.",
+    "OWNER_RETIRED": "This data now belongs to your account. Sign in to continue.",
+    "OWNER_BUSY": "Another change is being saved. Try again later.",
+    "ACTIVE_RUN_LIMIT": "The maximum number of courses is already being generated. Try again when one has finished.",
+    "MISSING_API_KEY": "No API key is configured for this service. Add one in Settings.",
+    "MODEL_CONFIG_INVALID": "The model configuration is invalid. Check it in Settings.",
+    "INVALID_URL": "The API address in Settings is invalid. Check it and try again.",
+    "PROVIDER_DISABLED": "The current model is unavailable. Select another model in Settings.",
+    "PROVIDER_AUTH_FAILED": "The model service rejected the current API key. Check it in Settings.",
+    "PROVIDER_NOT_FOUND": "The model service could not find this model or API address. Check both in Settings.",
+    "PROVIDER_UNREACHABLE": "Could not connect to the model service. Check your network and the API address in Settings, or try again later.",
+    "PROVIDER_QUOTA_EXHAUSTED": "Generation quota has been exhausted. Check your plan allowance or account balance, or contact your administrator before retrying.",
+    "RATE_LIMITED": "Too many requests. Try again later.",
+    "UPSTREAM_ERROR": "The model service returned an error. Try again later."
   },
   "home": {
     "resumeGeneration": "Continue generation",
@@ -172,6 +188,7 @@
     "videoQueued": "Waiting in render queue...",
     "videoQueuePosition": "In queue, position {{position}}",
     "videoWarnings": "{{assets}} asset(s) missing and {{diagnostics}} issue(s) in the export report.",
+    "videoSkippedClips": "{{count}} video clip(s) couldn't be included; those slides keep their still image and narration.",
     "videoMp4Success": "Video rendered",
     "videoServiceUnavailable": "Render service not configured — downloaded the project ZIP for local rendering.",
     "videoResolution": "Resolution",
@@ -359,6 +376,8 @@
     "openInWorkspaceHint": "Open in the workspace, to keep working on this course in a conversation",
     "makeOwnCourse": "Make your own course",
     "makeOwnCourseHint": "Start your own course in the workbench",
+    "createNewCourse": "Create a new course",
+    "createNewCourseDesc": "Open the workbench to build a new course from scratch",
     "dock": {
       "collapse": "Collapse the dock",
       "expand": "Expand the dock",
@@ -508,8 +527,6 @@
       "deckLabel": "Scenes",
       "moreActions": "More actions",
       "rename": "Rename",
-      "sceneIncomplete": "This page has incomplete content",
-      "sceneHasErrors": "This page has errors",
       "addPage": "Add page",
       "nextPage": "Next page",
       "prevPage": "Previous page"
@@ -788,6 +805,29 @@
     "dock": {
       "elementRefHint": "Element references — pick elements to send with your next message",
       "globalTools": "Global tools"
+    },
+    "issues": {
+      "buttonLabel": "Course issues",
+      "buttonLabelWithCount": "Course issues ({{count}})",
+      "summary": "{{count}} issues",
+      "summary_one": "{{count}} issue",
+      "summary_other": "{{count}} issues",
+      "empty": "No issues found in this course.",
+      "goToPage": "Go to {{page}}",
+      "pageLabel": "Page {{index}} · {{title}}",
+      "untitledPage": "Untitled page",
+      "kind": {
+        "speechWithoutAudio": "Narration has no audio",
+        "mediaNotGenerated": "Image or video was not generated",
+        "danglingCue": "An action points at an element that no longer exists",
+        "emptyActions": "Page has no actions",
+        "emptySpeech": "Narration text is empty",
+        "unboundCue": "An action is not bound to an element",
+        "emptyDiscussion": "Discussion has no topic"
+      },
+      "fixWithAgent": "Fix with AI",
+      "fixPrefill": "Please fix the issues in this course.",
+      "loadFailed": "Couldn't check this course for issues."
     }
   },
   "whiteboard": {
@@ -809,7 +849,11 @@
     "mobileEmpty": "No board notes yet",
     "mobileEmptyHint": "Derivations, formulas and diagrams the teacher adds will appear here",
     "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out"
+    "zoomOut": "Zoom out",
+    "copyAllText": "Copy all text",
+    "copySuccess": "Copied all text to clipboard",
+    "copyError": "Failed to copy text",
+    "copyEmpty": "No text to copy"
   },
   "quiz": {
     "title": "Quiz",
@@ -1095,6 +1139,15 @@
     "notReady": "Available after generation completes"
   },
   "classroom": {
+    "copyToMyCourses": "Copy to my courses",
+    "copyToMyCoursesDesc": "Duplicate this course into your library to edit it directly",
+    "copying": "Copying...",
+    "copySuccess": "Course copied to your courses",
+    "copyFailed": "Failed to copy course",
+    "copyQuotaRefused": "Storage quota exceeded",
+    "copyPblV3Unsupported": "Courses containing PBL projects cannot be copied",
+    "copyRateLimited": "Too many copy requests. Please wait a moment and try again.",
+    "copyGenerating": "This course is still generating. Try again when it's ready.",
     "recentClassrooms": "Recent",
     "today": "Today",
     "yesterday": "Yesterday",
@@ -1106,6 +1159,7 @@
     "rename": "Rename",
     "renamePlaceholder": "Enter classroom name",
     "renameFailed": "Failed to rename classroom",
+    "deleteFailed": "Failed to delete classroom",
     "saveRefused": "Your changes weren't saved: you don't have permission to edit this course.",
     "searchPlaceholder": "Search courses...",
     "searchAriaLabel": "Search courses",
@@ -1133,9 +1187,12 @@
     "folderCreateFailed": "Failed to create folder",
     "folderRenameFailed": "Failed to rename folder",
     "folderDeleteFailed": "Failed to delete folder",
+    "folderCoursesDeleteFailed": "Deleted {{deleted}} of {{total}} courses, then one could not be deleted. The folder and the remaining courses are still there.",
     "moveFailed": "Failed to move course",
     "emptyFolderHint": "This folder is empty",
     "emptyLibraryHint": "No courses yet — create one above, or import a course.",
+    "libraryUnavailable": "Couldn't load courses",
+    "libraryRefreshFailed": "Couldn't refresh courses",
     "folderNameEmpty": "Folder name cannot be empty",
     "deleteFolderOnly": "Delete folder only",
     "deleteFolderAndCourses": "Delete folder and {{count}} course",
@@ -1170,7 +1227,6 @@
   },
   "generation": {
     "qwenCloneNewGenerationHint": "This saved voice must be cloned again. Upload suitable reference audio in voice settings, select the new voice, then start a new generation. Retrying this paused run keeps its original voice.",
-    "quotaExhausted": "Generation quota has been exhausted. Check your plan allowance or account balance, or contact your administrator before retrying.",
     "pdfLoadFailed": "Failed to load PDF file, please try again",
     "pdfParseFailed": "PDF parsing failed",
     "courseMaterialLoadFailed": "Failed to load course material, please try again",
@@ -1205,9 +1261,6 @@
     "customAgentsUnavailable": "Your custom agents could not be loaded. Please try again.",
     "outlineGenerateFailed": "Outline generation failed, please try again later",
     "sceneGenerateFailed": "Scene generation failed, please try again later",
-    "sceneGenerateAuthFailed": "Scene generation failed because the model provider rejected the credentials. Please check your model configuration.",
-    "sceneGenerateRateLimited": "Scene generation is rate limited. Please wait a moment and try again.",
-    "sceneGenerateProviderUnavailable": "The model provider is temporarily unavailable. Please try again later.",
     "sceneGenerateInvalidResponse": "The model did not return valid scene content. Please try a different model or adjust the course requirements.",
     "reviewOutlineTitle": "Review your outline",
     "reviewOutlineDesc": "Edit, reorder, remove, or add scenes before content generation begins.",
@@ -1279,14 +1332,14 @@
     "outlinesReadyCount": "{{ready}} / {{total}} sections ready",
     "jumpToBlankTitle": "Jump to a section that still needs a title",
     "modelSettingsUnavailable": "The model settings could not be read, so generation stopped. Please try again.",
-    "activeRunLimit": "You already have the maximum number of courses generating. Wait for one to finish and try again.",
     "outlineConfirmedElsewhere": "This outline was already confirmed elsewhere; your edits here were not applied.",
     "outlineAlreadyContinued": "This course already continued generating, so the outline can no longer be changed.",
     "runChangedElsewhere": "The generation already moved on elsewhere.",
     "runLoadFailed": "Couldn't load this generation",
     "runLoadRetrying": "Trying again…",
     "mediaGenerationFailed": "Media generation failed",
-    "mediaGenerationDisabled": "Generation disabled"
+    "mediaGenerationDisabled": "Generation disabled",
+    "storageFull": "Storage is full, so the course's media could not be saved. Free up space, then try again."
   },
   "settings": {
     "title": "Settings",
@@ -1382,13 +1435,67 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "Bocha",
       "brave": "Brave Search",
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "Built-in reader",
-      "chatgpt-plan": "ChatGPT plan"
+      "chatgpt-plan": "ChatGPT plan",
+      "olive": "Olive"
+    },
+    "planAccount": {
+      "connected": "{{name}} is connected",
+      "notConnected": "{{name}} is not connected",
+      "cancelled": "The connection was cancelled.",
+      "failed": "The connection could not be completed. Try again in OpenMAIC.",
+      "hint": "Sign in to {{name}} to use models with your subscription credits. No API key needed.",
+      "enterCode": "Enter this code on the {{name}} page.",
+      "copyAndOpen": "Copy and open {{name}}",
+      "waitingForCode": "Waiting for you to connect · Valid for {{minutes}} minutes",
+      "expired": "Connection expired",
+      "expiredHint": "Your {{name}} connection has expired. Reconnect to keep using it.",
+      "reconnect": "Reconnect",
+      "retry": "The connection was not completed. Try again.",
+      "managed": "Connected by signing in. Manage it in Token Plan."
+    },
+    "planPurchase": {
+      "title": "Subscribe to {{name}}",
+      "creditsTitle": "Buy extra credits",
+      "buy": "Buy",
+      "monthly": "Monthly",
+      "yearly": "Yearly",
+      "weekly": "{{credits}} credits every week",
+      "firstMonth": "first month",
+      "laterPrice": "Then {{price}} a month",
+      "perMonth": "/ month",
+      "perYear": "/ year",
+      "credits": "{{credits}} credits",
+      "method": "Payment method",
+      "wechat": "WeChat",
+      "alipay": "Alipay",
+      "agree": "I agree to",
+      "agreementTitle": "{{title}}",
+      "agreeFirst": "Agree to the terms to show the code",
+      "due": "Total",
+      "scanWechat": "Scan with WeChat",
+      "scanAlipay": "Scan with Alipay",
+      "openAlipay": "Pay on Alipay",
+      "expired": "This code has expired.",
+      "refreshCode": "Get a new code",
+      "confirming": "Paid. Adding it to your account…",
+      "paid": "Payment received",
+      "done": "Payment received. Your subscription is active.",
+      "creditsDone": "Payment received. Your extra credits are ready.",
+      "useComputer": "Open this page on a computer, then scan the code with your phone to pay.",
+      "reconnect": "Reconnect to buy from here.",
+      "phoneRequired": "Add a phone number to your {{name}} account before you buy.",
+      "openAccount": "Open {{name}}",
+      "agreementsChanged": "The terms have changed. Please review them again.",
+      "notOnSale": "This is not on sale right now.",
+      "reload": "Reload",
+      "unavailable": "The order could not be placed. Try again."
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC has reached its limit on your ChatGPT plan. Check your usage in ChatGPT settings. https://chatgpt.com/settings/usage",
@@ -1486,7 +1593,7 @@
     "asrProvider": "ASR Provider",
     "asrLanguage": "Recognition Language",
     "browserNativeNote": "Browser Native ASR requires no configuration and is completely free",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "OpenAI-compatible TTS",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1598,8 +1705,6 @@
     "noTranscriptionResult": "No transcription result",
     "baseUrlOptional": "Base URL (Optional)",
     "defaultValue": "Default",
-    "voiceMarin": "Recommended - Best Quality",
-    "voiceCedar": "Recommended - Best Quality",
     "voiceAlloy": "Neutral, Balanced",
     "voiceAsh": "Steady, Professional",
     "voiceBallad": "Elegant, Lyrical",
@@ -1996,9 +2101,17 @@
       "routeInvalid": "Default setting is invalid",
       "stageRoutes": "(+{{n}} stage routes)",
       "moreModels": "+ {{n}} models",
-      "alsoProvides": "Also provides {{list}} with the same key.",
+      "alsoProvides": "This plan also provides {{list}}.",
       "modelsRouting": "Models & default routing",
-      "viewStats": "View stats"
+      "viewStats": "View stats",
+      "creditsTitle": "Credits left",
+      "creditsWeek": "This week",
+      "creditsExtra": "Extra credits",
+      "creditsExtraNote": "Used after this week's credits run out",
+      "creditsUsedUp": "Credits used up",
+      "noSubscription": "This account has no active {{name}} subscription.",
+      "notSubscribed": "Not subscribed",
+      "subscriptionLink": "{{name}} subscription"
     },
     "skills": {
       "nav": "Skills",
@@ -2420,11 +2533,11 @@
         },
         "no_text_extracted": {
           "label": "No text extracted",
-          "description": "No usable text was extracted this time. Check the content or try another file."
+          "description": "No usable text. Try another file"
         },
         "pptx_no_text": {
           "label": "No text found in the PPTX",
-          "description": "This presentation has no editable text or speaker notes. For image-only slides, configure a document service that supports PPTX OCR."
+          "description": "No text to extract. Image-only slides need a parsing service with OCR"
         },
         "processing_interrupted": {
           "label": "Parsing did not finish",
@@ -2440,10 +2553,27 @@
           "description": "This PDF has {{pages}} pages, more than the {{maxPages}}-page parsing limit. Split it and upload the parts, or upload only the chapters you need.",
           "descriptionWithoutCount": "This PDF is over the {{maxPages}}-page parsing limit. Split it and upload the parts, or upload only the chapters you need.",
           "descriptionWithoutLimit": "This PDF has more pages than the parsing service accepts. Split it and upload the parts, or upload only the chapters you need."
+        },
+        "too_complex": {
+          "label": "File too complex",
+          "description": "File too complex. Split it and upload the parts"
+        },
+        "service_unreachable": {
+          "label": "Parsing service unreachable",
+          "description": "Can’t reach the parsing service. Try again later"
+        },
+        "service_credentials": {
+          "label": "Parsing service key or quota problem",
+          "description": "Parsing service key or quota problem. Ask your administrator"
+        },
+        "file_unreadable": {
+          "label": "File damaged or protected",
+          "description": "File damaged or protected. Upload another copy"
         }
       },
       "status": {
         "uploading": "Uploading",
+        "uploaded": "Uploaded",
         "stored": "Stored · not parsed",
         "parsing": "Parsing",
         "searchable": "Searchable",
@@ -2484,10 +2614,8 @@
         "folderNameEmpty": "Enter a folder name",
         "folderNameTooLong": "This folder name is too long",
         "folderLimit": "You have reached the folder limit",
-        "notMovable": "This material cannot be moved",
         "gone": "It no longer exists",
         "save": "That did not work. Try again",
-        "notEmpty": "This folder still holds materials. Move them out first",
         "materialNotFound": "Material not found.",
         "folderNotFound": "Folder not found.",
         "textUnavailable": "Material text is unavailable.",
@@ -2530,7 +2658,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "No parser is configured for this file type. Ask an administrator to configure one."
-      }
+      },
+      "parsedLocally": "Parsed locally; scanned pages and formulas may be missing"
     },
     "untitledCourse": "Untitled course",
     "sceneCount": "{{count}} pages",
@@ -2552,7 +2681,6 @@
       "alreadyNamed": "Already referenced",
       "remove": "Remove {{name}}",
       "pillHint": "This message references {{name}}",
-      "notAccepted": "The server is temporarily unavailable. Please try again shortly.",
       "reference": "Reference {{name}}",
       "capped": "Showing the first {{count}} — keep typing to narrow it down",
       "classrooms": "Classrooms",
@@ -2563,7 +2691,7 @@
       "materialAttached": "Already in this conversation",
       "materialStaged": "Already on this message",
       "materialsCapped": "Showing the first {{count}} materials — keep typing to narrow it down",
-      "materialUnavailableGuidance": "{{name}} can't be attached. {{guidance}} You can manage it on the knowledge base page."
+      "materialUnavailableGuidance": "{{name}} can't be attached. You can manage it on the knowledge base page. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

@@ -57,6 +57,8 @@ import {
   WorkbenchDraftConversationProvider,
 } from '@/lib/workbench/panel-context';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import { libraryAnswer } from './_material-upload';
+import { sessionReceipt } from '../helpers/session-command-answers';
 
 // jsdom lays nothing out; the menu scrolls its highlighted row into view.
 Element.prototype.scrollIntoView ??= function scrollIntoView() {};
@@ -93,32 +95,14 @@ beforeEach(() => {
       if (init?.method === 'POST') {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         posts.push({ url, body });
-        if (url === '/api/agent/sessions') {
-          return Response.json({
-            id: 'ses-new',
-            stageId: 'stage-1',
-            status: 'succeeded',
-            prompt: body.prompt,
-          });
+        if (url === '/api/v1/sessions') {
+          return sessionReceipt('ses-new');
         }
-        if (url.endsWith('/messages')) {
-          return Response.json({ elementRefsAccepted: true, courseRefsAccepted: true });
-        }
+        if (url.endsWith('/send')) return sessionReceipt('ses-follow');
       }
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
-      if (url.startsWith('/api/materials/library')) {
-        return Response.json({
-          materials: [
-            {
-              materialId: 'src-doc',
-              name: 'document.pdf',
-              bytes: 3,
-              mime: 'application/pdf',
-              extraction: { status: 'done' },
-            },
-          ],
-        });
-      }
+      const listed = libraryAnswer(url, 'src-doc', 'document.pdf');
+      if (listed) return listed;
       throw new Error(`unexpected fetch ${url}`);
     }),
   );
@@ -152,7 +136,7 @@ async function mount(mode: Mode, hasCourses = true): Promise<HTMLElement> {
           ownerKey: 'draft-1',
           start: async (message: Record<string, unknown>) => {
             const started = await startConversationWithFirstMessage({
-              stageId: 'stage-1',
+              courseId: 'stage-1',
               ...message,
             } as never);
             afterDraftStart?.(started.sessionId);
@@ -218,7 +202,7 @@ describe.each(['launch', 'new', 'follow'] as const)('the %s composer', (mode) =>
         .mocked(fetch)
         .mock.calls.some(
           ([url]) =>
-            String(url).startsWith('/api/materials/library?') &&
+            String(url).startsWith('/api/v1/materials?') &&
             new URL(String(url), 'http://local').searchParams.get('query') === 'document',
         ),
     ).toBe(true);
@@ -283,7 +267,7 @@ describe.each(['launch', 'new', 'follow'] as const)('the %s composer', (mode) =>
     expect(send?.disabled).toBe(false);
     await act(async () => send!.click());
     const sent = posts.find((post) =>
-      mode === 'launch' ? post.url === '/api/agent/sessions' : post.url.endsWith('/messages'),
+      mode === 'follow' ? post.url.endsWith('/send') : post.url === '/api/v1/sessions',
     );
     expect(sent?.body.materialIds).toEqual(['src-doc']);
   });
@@ -316,7 +300,7 @@ describe.each(['launch', 'follow'] as const)('an inline mention in the %s compos
     );
     await act(async () => send!.click());
     const sent = posts.find((post) =>
-      mode === 'launch' ? post.url === '/api/agent/sessions' : post.url.endsWith('/messages'),
+      mode === 'follow' ? post.url.endsWith('/send') : post.url === '/api/v1/sessions',
     );
     expect(sent?.body.materialIds ?? []).toEqual([]);
   });
@@ -336,12 +320,10 @@ describe.each(['launch', 'follow'] as const)('an inline mention in the %s compos
     );
     await act(async () => send!.click());
     const sent = posts.find((post) =>
-      mode === 'launch' ? post.url === '/api/agent/sessions' : post.url.endsWith('/messages'),
+      mode === 'follow' ? post.url.endsWith('/send') : post.url === '/api/v1/sessions',
     );
     expect(sent?.body.materialIds).toEqual(['src-doc']);
-    expect(sent?.body[mode === 'launch' ? 'prompt' : 'text']).toBe(
-      'Teach @document.pdf to the class',
-    );
+    expect(sent?.body.text).toBe('Teach @document.pdf to the class');
   });
 });
 
@@ -376,7 +358,7 @@ describe('material picks while sending', () => {
       });
       // The first send's request is held: the session creation for a draft,
       // the message itself otherwise.
-      const heldUrl = scenario === 'draft' ? '/api/agent/sessions' : '/messages';
+      const heldUrl = scenario === 'draft' ? '/api/v1/sessions' : '/send';
       let held = false;
       let secondListing = false;
       vi.stubGlobal(
@@ -388,19 +370,8 @@ describe('material picks while sending', () => {
             posts.push({ url, body: JSON.parse(String(init.body)) });
             return pending;
           }
-          if (secondListing && url.startsWith('/api/materials/library')) {
-            return Response.json({
-              materials: [
-                {
-                  materialId: 'src-next',
-                  name: 'next.pdf',
-                  bytes: 3,
-                  mime: 'application/pdf',
-                  extraction: { status: 'done' },
-                },
-              ],
-            });
-          }
+          const listed = secondListing && libraryAnswer(url, 'src-next', 'next.pdf');
+          if (listed) return listed;
           return originalFetch(input, init);
         }),
       );
@@ -439,23 +410,14 @@ describe('material picks while sending', () => {
       );
       expect(container.textContent).toContain('next.pdf');
       await act(async () =>
-        release(
-          scenario === 'draft'
-            ? Response.json({
-                id: 'ses-new',
-                stageId: 'stage-1',
-                status: 'succeeded',
-                prompt: 'First message',
-              })
-            : Response.json({ elementRefsAccepted: true, courseRefsAccepted: true }),
-        ),
+        release(sessionReceipt(scenario === 'draft' ? 'ses-new' : 'ses-follow')),
       );
       await wait(10);
       if (scenario === 'draft') {
-        // The first message went to the new session with the first pick only.
-        expect(
-          posts.find((post) => post.url === '/api/agent/sessions/ses-new/messages')?.body,
-        ).toMatchObject({ materialIds: ['src-doc'] });
+        // The first message created the new session with the first pick only.
+        expect(posts.find((post) => post.url === '/api/v1/sessions')?.body).toMatchObject({
+          materialIds: ['src-doc'],
+        });
       }
       expect(container.textContent).toContain('next.pdf');
       expect(container.textContent).not.toContain('document.pdf');
@@ -471,7 +433,7 @@ describe('material picks while sending', () => {
       );
       const target = { same: 'ses-follow', switch: 'ses-second', draft: 'ses-new' }[scenario];
       const second = posts.at(-1);
-      expect(second?.url).toBe(`/api/agent/sessions/${target}/messages`);
+      expect(second?.url).toBe(`/api/v1/sessions/${target}/send`);
       expect(second?.body.text).toBe('@next.pdf Second message');
       expect(second?.body.materialIds).toEqual(['src-next']);
     },
@@ -544,7 +506,7 @@ describe('a message that names a course with @', () => {
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
-        if (init?.method === 'POST' && url === '/api/agent/sessions') {
+        if (init?.method === 'POST' && url === '/api/v1/sessions') {
           posts.push({ url, body: JSON.parse(String(init.body)) });
           return creating;
         }
@@ -569,13 +531,9 @@ describe('a message that names a course with @', () => {
     expect(container.querySelector('[data-testid="course-ref-pill"]')).toBeNull();
     expect(container.querySelector('[data-testid="user-bubble-course-ref"]')).toBeNull();
 
-    await act(async () =>
-      release(
-        Response.json({ id: 'ses-new', stageId: 'stage-1', status: 'succeeded', prompt: '' }),
-      ),
-    );
+    await act(async () => release(sessionReceipt('ses-new')));
     await wait(20);
-    const message = posts.find((post) => post.url === '/api/agent/sessions/ses-new/messages');
+    const message = posts.find((post) => post.url === '/api/v1/sessions');
     expect(message?.body.text).toBe('Explain @Classroom gently');
     expect(message?.body.courseRefs).toEqual([
       { kind: 'course', stageId: 'stage-1', title: 'Classroom' },
@@ -583,11 +541,18 @@ describe('a message that names a course with @', () => {
     expect(container.querySelector('[data-testid="course-ref-pill"]')).toBeNull();
   });
 
-  it('keeps a course mention working in the next conversation when the course is there', async () => {
+  it('restores a course mention only in the conversation where it was picked', async () => {
     const container = await mount('follow');
     await mentionCourse(container, 'Look at @Class');
     await act(async () => {
       useWorkbenchStore.getState().attach('ses-second', 'stage-1');
+      useWorkbenchStore.setState({ replaying: false, status: 'succeeded' });
+    });
+    await wait(10);
+    expect(composerText(container.querySelector<HTMLElement>(COMPOSER_INPUT)!)).toBe('');
+    expect(container.querySelector('.composer-chip')).toBeNull();
+    await act(async () => {
+      useWorkbenchStore.getState().attach('ses-follow', 'stage-1');
       useWorkbenchStore.setState({ replaying: false, status: 'succeeded' });
     });
     await wait(10);
@@ -599,13 +564,13 @@ describe('a message that names a course with @', () => {
       container.querySelector<HTMLButtonElement>('[data-testid="workbench-send"]')!.click(),
     );
     const sent = posts.at(-1);
-    expect(sent?.url).toBe('/api/agent/sessions/ses-second/messages');
+    expect(sent?.url).toBe('/api/v1/sessions/ses-follow/send');
     expect(sent?.body.courseRefs).toEqual([
       { kind: 'course', stageId: 'stage-1', title: 'Classroom' },
     ]);
   });
 
-  it('turns a course mention to plain text when the next conversation cannot name it', async () => {
+  it('restores plain text when the original conversation can no longer name a course', async () => {
     const container = await mount('follow');
     await mentionCourse(container, 'Look at @Class');
     // The course is no longer one this composer can name.
@@ -613,6 +578,13 @@ describe('a message that names a course with @', () => {
     try {
       await act(async () => {
         useWorkbenchStore.getState().attach('ses-second', 'stage-1');
+        useWorkbenchStore.setState({ replaying: false, status: 'succeeded' });
+      });
+      await wait(10);
+      expect(composerText(container.querySelector<HTMLElement>(COMPOSER_INPUT)!)).toBe('');
+      expect(container.querySelector('.composer-chip')).toBeNull();
+      await act(async () => {
+        useWorkbenchStore.getState().attach('ses-follow', 'stage-1');
         useWorkbenchStore.setState({ replaying: false, status: 'succeeded' });
       });
       await wait(10);

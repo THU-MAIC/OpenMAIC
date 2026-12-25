@@ -122,6 +122,10 @@ describe('fetch_url tool', () => {
     expect(result.details).not.toHaveProperty('content');
   });
 
+  it('tells the agent to judge whether the text is the article', () => {
+    expect(tool().description).toContain('verification page, login wall or error page');
+  });
+
   it('omits nextOffset when the whole page fits in the preview', async () => {
     const markdown = 'short';
     const fetch = tool({
@@ -255,6 +259,11 @@ describe('classroom fetch_url', () => {
     mode: 'classroom',
     connection: { providerId: 'builtin', managed: true, userEndpoint: false, origin: 'default' },
     workspaceId: 'workspace-a',
+  });
+
+  it('tells the agent to judge the text without naming a tool it may not have', () => {
+    expect(fetch.description).toContain('verification page, login wall or error page');
+    expect(fetch.description).not.toMatch(/web_search|material/);
   });
 
   it.each([

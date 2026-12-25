@@ -9,14 +9,14 @@ import { ThinkingBlock } from '@/components/workbench/chat/thinking-block';
 import { ReplySuggestions } from './reply-suggestions';
 import { ReplyCopyButton } from './reply-copy-button';
 import { WaitingBar } from '@/components/workbench/chat/waiting-bar';
-import { ToolActivity } from './tool-activity';
+import { ToolActivity, thinkingActionLabel } from './tool-activity';
 import { ConversationHistory } from './conversation-history';
 import { ConversationViewport } from './conversation-scroll';
 import { UserBubble } from '@/components/workbench/chat/user-bubble';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import type { LearningView } from '@/lib/pbl/v3/types';
-import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
+import { thinkingReceipts, type LearningConversationEntry } from '@/lib/pbl/v3/conversation';
 import { ROLE_PERSONAS } from '@/lib/pbl/v3/personas';
 import { AvatarDisplay } from '@/components/ui/avatar-display';
 
@@ -38,9 +38,6 @@ type ToolPart = Extract<Part, { kind: 'tool' }>;
 function groupParts(parts: Part[]) {
   const groups: (Part | ToolPart[])[] = [];
   for (const part of parts) {
-    // Streaming can reserve an empty prose slot between cards. It has no
-    // visible content and must not introduce an extra pair of flex gaps.
-    if (part.kind !== 'tool' && !part.text.trim()) continue;
     const previous = groups.at(-1);
     if (part.kind === 'tool') {
       if (Array.isArray(previous)) previous.push(part);
@@ -72,11 +69,15 @@ function AgentTurn({
   const Icon = icons[role];
   // Keep the turn visibly alive between text blocks and after completed tools.
   // Thinking and running tools already carry their own animated status.
-  const hasActiveIndicator = entry.parts.some((part) =>
+  // Ignore blank streaming placeholders both for layout and the waiting indicator.
+  const parts = entry.parts.filter((part) =>
+    part.kind === 'tool' ? !part.recovered : part.text.trim(),
+  );
+  const receipts = thinkingReceipts(entry.parts);
+  const hasActiveIndicator = parts.some((part) =>
     part.kind === 'tool' ? part.status === 'running' : part.kind === 'thinking' && part.streaming,
   );
   const copyText = entry.parts.flatMap((p) => (p.kind === 'text' ? [p.text] : [])).join('\n\n');
-  const parts = entry.parts.filter((part) => part.kind !== 'tool' || !part.recovered);
   const handoff = completionHandoff(entry, completion?.instruction, completion?.afterMention);
   const confirmed = handoff && entry.parts[handoff.part];
   if (
@@ -162,6 +163,9 @@ function AgentTurn({
             <ThinkingBlock
               key={part.id}
               text={part.text}
+              collapsedPreview={
+                part.streaming ? null : thinkingActionLabel(receipts.get(part.id), t)
+              }
               streaming={part.streaming}
               startedAt={part.startedAt}
               endedAt={part.endedAt}

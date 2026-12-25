@@ -11,6 +11,11 @@ import {
   type ProviderWithVoices,
 } from '@/lib/audio/voice-resolver';
 import { QWEN_VOICE_CLONE_GROUP_ID } from '@/lib/audio/constants';
+import {
+  RESTRICTED_VOICE,
+  RESTRICTED_VOICE_MODEL,
+  useModelRestrictedOpenAIVoice,
+} from '../helpers/model-restricted-tts-voice';
 
 const agent = (id: string, voiceConfig?: AgentConfig['voiceConfig']) =>
   ({ id, voiceConfig }) as AgentConfig;
@@ -192,29 +197,37 @@ describe('resolveAgentVoice with overrides', () => {
     ).toEqual({ providerId: 'openai-tts', voiceId: 'alloy' });
   });
 
-  it('rejects a stale legacy model when voice metadata excludes the default group', () => {
-    const openai: ProviderWithVoices = {
-      providerId: 'openai-tts',
-      providerName: 'OpenAI',
-      voices: [
-        { id: 'marin', name: 'Marin' },
-        { id: 'alloy', name: 'Alloy' },
-      ],
-      modelGroups: [
-        {
-          modelId: 'gpt-4o-mini-tts',
-          modelName: 'Default',
-          voices: [{ id: 'alloy', name: 'Alloy' }],
-        },
-      ],
-    };
-    expect(
-      resolveAgentVoice(
-        agent('legacy', { providerId: 'openai-tts', modelId: 'tts-retired', voiceId: 'marin' }),
-        1,
-        [openai],
-      ),
-    ).toEqual({ providerId: 'openai-tts', voiceId: 'alloy' });
+  describe('with a voice restricted to one model', () => {
+    useModelRestrictedOpenAIVoice();
+
+    it('rejects a stale legacy model when voice metadata excludes the default group', () => {
+      const openai: ProviderWithVoices = {
+        providerId: 'openai-tts',
+        providerName: 'OpenAI',
+        voices: [
+          { id: RESTRICTED_VOICE, name: 'Restricted' },
+          { id: 'alloy', name: 'Alloy' },
+        ],
+        modelGroups: [
+          {
+            modelId: RESTRICTED_VOICE_MODEL,
+            modelName: 'Default',
+            voices: [{ id: 'alloy', name: 'Alloy' }],
+          },
+        ],
+      };
+      expect(
+        resolveAgentVoice(
+          agent('legacy', {
+            providerId: 'openai-tts',
+            modelId: 'tts-retired',
+            voiceId: RESTRICTED_VOICE,
+          }),
+          1,
+          [openai],
+        ),
+      ).toEqual({ providerId: 'openai-tts', voiceId: 'alloy' });
+    });
   });
 
   it('falls back globally for an empty narrator voice id on every provider', () => {

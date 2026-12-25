@@ -86,7 +86,6 @@ beforeEach(() => {
         return Response.json({ id: 'ses-new', stageId: 'stage-1', status: 'succeeded' });
       }
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
-      if (url.startsWith('/api/materials/library')) return Response.json({ materials: [] });
       throw new Error(`unexpected fetch ${url}`);
     }),
   );
@@ -145,7 +144,7 @@ describe('handing a material to the home composer', () => {
     await act(async () =>
       view.container.querySelector<HTMLButtonElement>('[data-testid="pro-launch-start"]')!.click(),
     );
-    expect(posts.find((post) => post.url === '/api/agent/sessions')?.body.materialIds).toEqual([
+    expect(posts.find((post) => post.url === '/api/v1/sessions')?.body.materialIds).toEqual([
       'src-lesson',
     ]);
   });

@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Agent, AgentMessage, StreamFn } from '@earendil-works/pi-agent-core';
-import type { AssistantMessage, Context, Message } from '@earendil-works/pi-ai';
+import {
+  validateToolArguments,
+  type AssistantMessage,
+  type Context,
+  type Message,
+  type ToolCall,
+} from '@earendil-works/pi-ai';
 
 vi.mock('server-only', () => ({}));
 const mocks = vi.hoisted(() => {
@@ -71,6 +77,7 @@ import {
   teachingTurn,
   withTeachingRequest,
 } from '@/lib/server/pbl-v3/runner-tools';
+import { fourStageStudyProject } from '@/lib/server/pbl-v3/project-package';
 import { digest, filesFingerprint, stageKey } from '@/lib/server/pbl-v3/runtime';
 import { stageArtifactOnDisk, type ProduceStage } from '@/lib/server/pbl-v3/stage-artifact';
 import type { RoleBinding, Study } from '@/lib/server/pbl-v3/store';
@@ -664,7 +671,9 @@ describe('what the host records when a teaching turn ends', () => {
     startedBy: 'entry' | 'learner' = 'entry',
     alreadyOpen = false,
     milestoneIndex = 0,
+    revisedDecision = false,
   ) {
+    if (revisedDecision) course = fourStageStudyProject(course);
     const state = startOrchestration(course.definition).state;
     const milestones = course.definition.milestones;
     const milestoneId = milestones[milestoneIndex]!.id;
@@ -686,7 +695,13 @@ describe('what the host records when a teaching turn ends', () => {
     }
     disk = { ...files, ...saved };
     for (const path of absent) delete disk[path];
-    if (alreadyOpen) state.collected[milestoneId]!.openedStages = [stageIndex];
+    if (revisedDecision) {
+      const current = state.collected[milestoneId]!;
+      current.preserveExistingWork = true;
+      state.position.stageIndex = stageIndex === PLAN ? 1 : 2;
+      if (current.plan) current.plan.workspaceRevisionId = filesFingerprint(disk);
+    }
+    if (alreadyOpen) state.collected[milestoneId]!.openedStages = [state.position.stageIndex];
     row = {
       id: 'study',
       owner_id: 'owner',
@@ -746,8 +761,13 @@ describe('what the host records when a teaching turn ends', () => {
     return JSON.parse(part.type === 'text' ? part.text : '') as Record<string, unknown>;
   }
   /** The role replaces a file it has read, naming the content it saw. */
-  const write = (config: Config, path: string, text: string) =>
-    callTool(config, 'write_file', { path, text, expectedHash: digest(disk[path] ?? '') });
+  const write = async (config: Config, path: string, text: string) => {
+    const { hash } =
+      path === 'PLAN.md' && config.historyWindow.initialPlan
+        ? { hash: digest(disk[path]!) }
+        : await callTool(config, 'read_file', { path });
+    return callTool(config, 'write_file', { path, text, expectedHash: hash });
+  };
   /** The coder deletes, or renames, a source file it has read. */
   const remove = (config: Config, path: string) =>
     callTool(config, 'manage_file', { action: 'delete', path, expectedHash: digest(disk[path]!) });
@@ -776,7 +796,9 @@ describe('what the host records when a teaching turn ends', () => {
   };
   /** How often the host read the saved files to see whether the step's work is in them. */
   const workReads = (stageIndex: number) =>
-    (stageIndex === PLAN ? mocks.sandbox.readText : mocks.sandbox.readTexts).mock.calls.length;
+    stageIndex === PLAN
+      ? mocks.sandbox.readText.mock.calls.filter((call) => call[2] === input.signal).length
+      : mocks.sandbox.readTexts.mock.calls.length;
   /** A statement that looks up recorded file edits. Recording one is not a lookup. */
   const readsEditRecord = (text: unknown, params?: unknown) =>
     !String(text).startsWith('INSERT') &&
@@ -916,6 +938,294 @@ describe('what the host records when a teaching turn ends', () => {
     );
   });
   afterEach(() => vi.unstubAllEnvs());
+
+  describe('local edits and whole-file replacements', () => {
+    const path = 'src/greeting.py';
+    const source = '# heading\n'.repeat(12) + WRITTEN_CODE;
+
+    it('edits only the observed occurrence and keeps subsequent edits scoped to it', async () => {
+      const header = '# heading\r\n';
+      saved[path] = header.repeat(2) + WRITTEN_CODE;
+      const config = await turn(CODE, 'learner', true);
+      const read = (line: number) =>
+        callTool(config, 'read_file', { path, startLine: line, endLine: line });
+      const first = await read(1);
+      const second = await read(2);
+      expect(second.editHash).not.toBe(first.editHash);
+      const added = '# 任务🙂 $&\r\n';
+      const edit = (expectedHash: unknown, oldText: string, newText: string) =>
+        callTool(config, 'write_file', { path, expectedHash, edit: { oldText, newText } });
+      await expect(edit(first.editHash, header, '')).rejects.toThrow('read_file');
+      await expect(edit(second.editHash, 'greet', 'lost')).rejects.toThrow('exactly once');
+      const result = await edit(second.editHash, header, added + header);
+      expect(result).toMatchObject({ partial: true, changed: true, editHash: expect.any(String) });
+      expect(result).not.toHaveProperty('hash');
+      expect(disk[path]).toBe(header + added + header + WRITTEN_CODE);
+      await expect(edit(second.editHash, header, '')).rejects.toThrow('read_file');
+      await expect(
+        callTool(config, 'write_file', { path, expectedHash: result.editHash, text: 'truncated' }),
+      ).rejects.toThrow('read_file');
+      await expect(edit(result.editHash, 'def greet', '')).rejects.toThrow('exactly once');
+      await edit(result.editHash, added, '');
+      expect(disk[path]).toBe(saved[path]);
+      expect(recordedEdits()).toEqual([path, path]);
+    });
+
+    it('refuses ambiguous, missing, mixed and oversized edits before touching the sandbox', async () => {
+      saved[path] = 'aaa\n' + source;
+      const config = await turn(CODE, 'learner', true);
+      const { hash: expectedHash } = await callTool(config, 'read_file', { path });
+      const save = (params: Record<string, unknown>) =>
+        callTool(config, 'write_file', { path, expectedHash, ...params });
+      for (const oldText of ['', 'aa', '# heading', 'missing'])
+        await expect(save({ edit: { oldText, newText: 'x' } })).rejects.toThrow('exactly once');
+      const edit = { oldText: 'aaa', newText: 'bbb' };
+      await expect(save({ text: 'bbb', edit })).rejects.toThrow('either edit');
+      await expect(save({})).rejects.toThrow('either edit');
+      for (const invalid of ['\0', '\ud800']) {
+        await expect(save({ text: invalid })).rejects.toThrow('valid text');
+        await expect(save({ edit: { ...edit, newText: invalid } })).rejects.toThrow('valid text');
+      }
+      await expect(save({ edit: { ...edit, newText: 'x'.repeat(64000) } })).rejects.toThrow(
+        '64000',
+      );
+      expect(mocks.sandbox.compareAndWriteText).not.toHaveBeenCalled();
+      expect(recordedEdits()).toEqual([]);
+      expect(await save({ edit: { ...edit, newText: 'aaa' } })).toMatchObject({ changed: false });
+      expect(committed).toEqual([]);
+      const result = await save({ edit });
+      expect(result.hash).toBe(digest('bbb\n' + source));
+      expect(recordedEdits()).toEqual([path]);
+    });
+
+    it('checks the whole file for concurrent changes outside the excerpt', async () => {
+      saved[path] = source;
+      const config = await turn(CODE, 'learner', true);
+      const { editHash } = await callTool(config, 'read_file', { path, endLine: 1 });
+      disk[path] += '# learner\n';
+      await expect(
+        callTool(config, 'write_file', {
+          path,
+          expectedHash: editHash,
+          edit: { oldText: 'heading', newText: 'header' },
+        }),
+      ).rejects.toThrow('Hash mismatch');
+      expect(disk[path]).toBe(source + '# learner\n');
+      expect(committed).toEqual([]);
+    });
+
+    it('checks approved plan chapters on the assembled plan and keeps the current section editable', async () => {
+      const path = 'PLAN.md';
+      saved[path] = PLANS[1]!;
+      const config = await turn(PLAN, 'learner', true, 1);
+      const { hash: expectedHash } = await callTool(config, 'read_file', { path });
+      const replace = (oldText: string, newText: string) =>
+        callTool(config, 'write_file', { path, expectedHash, edit: { oldText, newText } });
+      await expect(replace('## Greeting', '## Changed')).rejects.toThrow('approved earlier plan');
+      expect(disk[path]).toBe(PLANS[1]);
+      expect(await replace('Trim the name', 'Trim surrounding spaces')).toMatchObject({
+        written: true,
+        changed: true,
+        sectionLinks: expect.any(Array),
+      });
+      expect(disk[path]).toBe(PLANS[1]!.replace('Trim the name', 'Trim surrounding spaces'));
+    });
+
+    it('rejects coerced text and unknown parameters at the model boundary', async () => {
+      const config = await turn(CODE, 'learner', true);
+      const toolCall: ToolCall = {
+        type: 'toolCall',
+        id: 'edit',
+        name: 'write_file',
+        arguments: {
+          path,
+          expectedHash: digest(source),
+          edit: { oldText: 'heading', newText: null },
+        },
+      };
+      const tool = config.tools.find((t) => t.name === 'write_file')!;
+      const args = validateToolArguments(tool, toolCall);
+      expect(
+        await config.beforeToolCall({
+          assistantMessage: assistant([toolCall], 'toolUse'),
+          toolCall,
+          context: { systemPrompt: '', messages: [] },
+          args,
+        }),
+      ).toMatchObject({ block: true });
+      expect(() =>
+        validateToolArguments(tool, {
+          ...toolCall,
+          arguments: { path, expectedHash: digest(source), text: 'part', oldText: 'heading' },
+        }),
+      ).toThrow();
+    });
+
+    it('rejects a prefix even with the current hash, then accepts a full read and edit', async () => {
+      saved[path] = source;
+      const config = await turn(CODE, 'learner', true);
+      const prefix = await callTool(config, 'read_file', { path, startLine: 1, endLine: 12 });
+      expect(prefix.text).toBe('# heading\n'.repeat(12));
+      expect(prefix).not.toHaveProperty('nextOffset');
+      await expect(
+        callTool(config, 'write_file', {
+          path,
+          text: '# edit\n' + prefix.text,
+          expectedHash: digest(source),
+        }),
+      ).rejects.toThrow('read_file');
+      expect(prefix).toMatchObject({ partial: true });
+      expect(prefix).not.toHaveProperty('hash');
+      expect(mocks.sandbox.compareAndWriteText).not.toHaveBeenCalled();
+      expect(committed).toEqual([]);
+      expect(disk[path]).toBe(source);
+
+      const full = await callTool(config, 'read_file', { path });
+      expect(full).toMatchObject({ text: source, hash: digest(source) });
+      const edited = '# edit\n' + full.text;
+      const receipt = await callTool(config, 'write_file', {
+        path,
+        text: edited,
+        expectedHash: full.hash,
+      });
+      expect(disk[path]).toBe('# edit\n' + source);
+      await callTool(config, 'write_file', {
+        path,
+        text: WRITTEN_CODE,
+        expectedHash: receipt.hash,
+      });
+      expect(disk[path]).toBe(WRITTEN_CODE);
+    });
+
+    it('compares validated paths within a batch and leaves other files alone', async () => {
+      const config = await turn(CODE, 'learner', true);
+      const read: ToolCall = {
+        type: 'toolCall',
+        id: 'r',
+        name: 'read_file',
+        arguments: { path: 123 },
+      };
+      const edit = (path: string): ToolCall => ({
+        type: 'toolCall',
+        id: path,
+        name: 'write_file',
+        arguments: { path, text: '# edit', expectedHash: digest(source) },
+      });
+      const other = edit(path);
+      const same = edit('123');
+      const assistantMessage = assistant([read, other, same], 'toolUse');
+      const before = (toolCall: ToolCall) =>
+        config.beforeToolCall({
+          assistantMessage,
+          toolCall,
+          context: { systemPrompt: '', messages: [] },
+          args: validateToolArguments(
+            config.tools.find((t) => t.name === toolCall.name)!,
+            toolCall,
+          ),
+        });
+      expect(await before(read)).toBeUndefined();
+      expect(await before(other)).toBeUndefined();
+      expect(await before(same)).toMatchObject({ block: true });
+    });
+
+    it('keeps the sandbox check for edits made after a complete read', async () => {
+      saved[path] = source;
+      const config = await turn(CODE, 'learner', true);
+      const full = await callTool(config, 'read_file', { path });
+      disk[path] = '# learner edit\n' + source;
+      await expect(
+        callTool(config, 'write_file', { path, text: WRITTEN_CODE, expectedHash: full.hash }),
+      ).rejects.toThrow('Hash mismatch');
+      expect(disk[path]).toBe('# learner edit\n' + source);
+      expect(committed).toEqual([]);
+    });
+
+    it('does not issue a hash for a byte-limited protected file even on a path-only read', async () => {
+      course = { ...course, definition: { ...course.definition, protectedPaths: [path] } };
+      saved[path] = '# heading\n'.repeat(1000);
+      const config = await turn(CODE, 'learner', true);
+      const page = await callTool(config, 'read_file', { path });
+      expect(page).toMatchObject({ partial: true, nextOffset: expect.any(Number) });
+      expect(page).not.toHaveProperty('hash');
+      expect(page).not.toHaveProperty('editHash');
+      await expect(
+        callTool(config, 'write_file', {
+          path,
+          expectedHash: digest(saved[path]!),
+          edit: { oldText: 'heading', newText: 'a' },
+        }),
+      ).rejects.toThrow('read_file');
+    });
+
+    it('invalidates the previous full read on a suffix read, even on the last page', async () => {
+      saved[path] = source;
+      const config = await turn(CODE, 'learner', true);
+      const full = await callTool(config, 'read_file', { path, startLine: 1, endLine: 99 });
+      expect(full.hash).toBe(digest(source));
+      const suffix = await callTool(config, 'read_file', { path, offset: source.indexOf('def') });
+      expect(suffix).not.toHaveProperty('hash');
+      await expect(
+        callTool(config, 'write_file', { path, text: suffix.text, expectedHash: full.hash }),
+      ).rejects.toThrow('read_file');
+      expect(disk[path]).toBe(source);
+    });
+  });
+
+  describe('reopening after the author changes a decision', () => {
+    it.each([PLAN, CODE])('preserves saved work during the opening only (%i)', async (stage) => {
+      const [path, text] = work(stage);
+      saved[path] = text;
+      const opening = await turn(stage, 'entry', false, 0, true);
+      expect(opening.initialContext).toContain('Preserve learner edits');
+      await expect(write(opening, path, 'overwrite')).rejects.toThrow('Preserve this saved file');
+      if (stage === CODE) {
+        await expect(remove(opening, path)).rejects.toThrow('Preserve this saved file');
+        await expect(rename(opening, path, 'src/moved.py')).rejects.toThrow(
+          'Preserve this saved file',
+        );
+      }
+      expect(disk[path]).toBe(text);
+      expect(await opening.continuation(answered)).toBeNull();
+      await opening.settle(answered);
+      expect(events()).toEqual([stageOpened(stage === PLAN ? 1 : 2)]);
+
+      const reply = await turn(stage, 'learner', true, 0, true);
+      await write(reply, path, 'requested change');
+      expect(disk[path]).toBe('requested change');
+    });
+
+    it.each([PLAN, CODE])('still produces missing work (%i)', async (stage) => {
+      const [path, text] = work(stage);
+      const opening = await turn(stage, 'entry', false, 0, true);
+      expect(await opening.continuation(answered)).toContain('has not been written');
+      await write(opening, path, text);
+      expect(await opening.continuation(answered)).toBeNull();
+    });
+
+    it('never counts a change to a protected file as learner code', async () => {
+      course = { ...course, definition: { ...course.definition, protectedPaths: ['src/app.py'] } };
+      saved['src/app.py'] = 'changed server';
+      const opening = await turn(CODE, 'entry', false, 0, true);
+      await expect(write(opening, 'src/app.py', 'overwrite')).rejects.toThrow(
+        'Preserve this saved file',
+      );
+      expect(await opening.continuation(answered)).toContain('has not been written');
+    });
+
+    it('keeps existing work protected when an automatic turn is recovered after opening', async () => {
+      saved['src/greeting.py'] = WRITTEN_CODE;
+      const opening = await turn(CODE, 'entry', true, 0, true);
+      await expect(write(opening, 'src/greeting.py', 'overwrite')).rejects.toThrow(
+        'Preserve this saved file',
+      );
+    });
+
+    it('does not start an automatic rewrite if the workspace could not be inspected', async () => {
+      mocks.sandbox.readTexts.mockRejectedValueOnce(new Error('unavailable'));
+      await expect(turn(CODE, 'entry', false, 0, true)).rejects.toThrow('unavailable');
+    });
+  });
 
   describe('whether the turn has a reply', () => {
     it('is settled by text the learner can read, in every step', async () => {

@@ -18,6 +18,21 @@ export function planBaseline(project: InstalledProject, state: PblSessionState):
   );
 }
 
+/** Reaccepting a plan also snapshots earlier code. Compare that code to the starter,
+ * not the newly accepted plan, and never count the provided UI or server as learner work. */
+export function existingImplementationPaths(
+  project: InstalledProject,
+  files: Record<string, string>,
+) {
+  return Object.keys(files).filter(
+    (path) =>
+      path !== 'PLAN.md' &&
+      !project.definition.protectedPaths.includes(path) &&
+      files[path]!.trim().length > 0 &&
+      files[path] !== project.files[path],
+  );
+}
+
 /**
  * The saved files hold work for this step: they are no longer what the step started from.
  *
@@ -42,6 +57,7 @@ export function stageArtifactOnDisk(
     return !!plan.trim() && digest(plan) !== planBaseline(project, state);
   }
   const collected = state.collected[currentMilestone(project.definition, state)!.id]!;
+  if (collected.preserveExistingWork) return existingImplementationPaths(project, files).length > 0;
   return (
     Object.entries(files).some(([path, text]) => path !== 'PLAN.md' && text.trim().length > 0) &&
     collected.plan?.workspaceRevisionId !== fingerprint

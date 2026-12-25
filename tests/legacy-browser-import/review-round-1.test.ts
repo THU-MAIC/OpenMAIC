@@ -6,12 +6,17 @@ import 'fake-indexeddb/auto';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AppScene } from '@/lib/types/stage';
 import { db } from '@/lib/device-storage/database';
 import { runLegacyBrowserImport } from '@/lib/legacy-browser-import';
 import { isRetryableMediaFailure } from '@/lib/media/media-failure';
 import { freshStageId } from '@/lib/legacy-browser-import/ids';
 import { LEDGER_KEY, loadLedger } from '@/lib/legacy-browser-import/ledger';
-import { readLegacyCourse, type LegacySources } from '@/lib/legacy-browser-import/sources';
+import {
+  openLegacySources,
+  readLegacyCourse,
+  type LegacySources,
+} from '@/lib/legacy-browser-import/sources';
 import { LegacyBrowserDatabase, type SceneRecord } from '@/lib/legacy-browser-storage/schema';
 
 import {
@@ -387,4 +392,36 @@ describe('legacy sources', () => {
       cause: aborted,
     });
   });
+});
+
+it('cleans historical sizing before deciding between two copies without mutating the source', async () => {
+  const legacy = new LegacyBrowserDatabase();
+  await legacy.stages.put({ id: 'both', name: 'Tables copy', createdAt: NOW, updatedAt: NOW });
+  await legacy.scenes.put(slideScene('both', { id: 'b', order: 0 }) as unknown as SceneRecord);
+  legacy.close();
+  const newer = course('both', [{ id: 'new', order: 1 }]);
+  const content = newer.scenes[0]!.content;
+  if (content.type !== 'slide') throw Error();
+  const { createDefaultTextElement } = await import('@/lib/edit/slide-edit-elements');
+  const clean = { ...createDefaultTextElement('x'), height: 182 };
+  content.canvas.elements = [
+    { ...clean, ...JSON.parse('{"autoHeight":false,"textOverflow":"old"}') },
+  ];
+  // Simulate an old writer that did not know the new field names.
+  const { BrowserDocumentStore } = await import('@openmaic/storage');
+  const old = new BrowserDocumentStore<AppScene>({
+    dbName: 'maic-documents',
+    validateScene: () => ({ valid: true, errors: [] }),
+  });
+  await old.saveDocument(newer);
+  const sources = await openLegacySources(storage);
+  const found = await readLegacyCourse(sources, 'both');
+  const untouched = await sources.documents?.loadDocument('both');
+  expect(untouched?.scenes[0].content).toMatchObject({
+    canvas: { elements: [{ autoHeight: false, textOverflow: 'old' }] },
+  });
+  await sources.close();
+  expect(found?.source).toBe('documents');
+  expect(found?.document.scenes[0]?.content).toMatchObject({ canvas: { elements: [clean] } });
+  expect(content.canvas.elements[0]).toHaveProperty('autoHeight', false);
 });

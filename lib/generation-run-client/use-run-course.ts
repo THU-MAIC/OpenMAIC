@@ -17,12 +17,13 @@ import { toast } from 'sonner';
 
 import { hasLearnerSceneChange, setServerGeneratingStage, useStageStore } from '@/lib/store/stage';
 import { useModelCapabilities } from '@/lib/model-settings/use-model-settings';
+import { useClassroomHref } from '@/lib/workbench/shell-extensions';
 import { fetchScenesByIds, fetchStageManifest } from '@/lib/workbench/stage-freshness';
 import { createLogger } from '@/lib/logger';
 import { getClientTranslation } from '@/lib/i18n';
 import type { SceneOutline } from '@/lib/types/generation';
 
-import { RunApiError } from './api';
+import { RunApiError, runErrorText } from './api';
 import { retryPausedRun, retryRunMedia } from './commands';
 import { applyRunMedia, registerRunMediaRetry } from './run-media';
 import { courseFenced, mergeServerScenes, RunCourseSceneSync } from './run-course';
@@ -106,7 +107,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
   const loadedId = useStageStore((s) => s.stage?.id ?? null);
   const runId =
     input.ready && loadedId === input.classroomId ? runIdOfCourse(producer, producerRef) : null;
-  const { view, status, refresh } = useGenerationRun(runId);
+  const { view, status, refresh } = useGenerationRun(runId, { notified: true });
   const capabilities = useModelCapabilities();
   const viewRef = useRef<RunView | null>(null);
   useEffect(() => {
@@ -255,11 +256,12 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
         useStageStore.setState({ failedOutlines: [], generationStatus: 'generating' });
       } catch (error) {
         log.warn('Retrying the run failed:', error);
-        if (error instanceof RunApiError && error.errorCode === 'ACTIVE_RUN_LIMIT') {
-          // A paused run does not count against the limit; its Retry does.
-          toast.error(getClientTranslation('generation.activeRunLimit'));
-        } else if (error instanceof RunApiError && error.errorCode === 'RUN_STATE_CONFLICT') {
+        if (error instanceof RunApiError && error.errorCode === 'RUN_STATE_CONFLICT') {
           toast.info(getClientTranslation('generation.runChangedElsewhere'));
+        } else {
+          // Such as ACTIVE_RUN_LIMIT: a paused run does not count against the
+          // limit; its Retry does.
+          toast.error(runErrorText(error, getClientTranslation, 'generation.sceneGenerateFailed'));
         }
       }
       await refresh();
@@ -267,6 +269,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     [refresh],
   );
 
+  const classroomHref = useClassroomHref();
   const runStatus = view && !finished ? courseRunStatus(view) : null;
   const pausedOutline = view
     ? pausedOutlineOfRun(view, view.outline?.outlines ?? storeOutlines)
@@ -281,7 +284,10 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
       view && runStatus
         ? {
             status: runStatus,
-            href: courseRunHref({ id: view.runId, state: view.state, stageId: input.classroomId }),
+            href: courseRunHref(
+              { id: view.runId, state: view.state, stageId: input.classroomId },
+              classroomHref,
+            ),
           }
         : null,
     retryOutline,

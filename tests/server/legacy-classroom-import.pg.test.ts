@@ -608,6 +608,34 @@ describe.skipIf(!contractUrl)('legacy classroom import on PostgreSQL', () => {
       importLegacyClassrooms({ directory: path.join(directory, 'absent'), ownerId: OWNER }),
     ).resolves.toMatchObject({ found: 0, imported: 0 });
   });
+  it('cleans old sizing collisions before validating disk documents', async () => {
+    const { createDefaultTextElement } = await import('@/lib/edit/slide-edit-elements');
+    const frame = { ...createDefaultTextElement('x'), height: 182 };
+    const dir = await freshDirectory(
+      Object.fromEntries(
+        [
+          {},
+          {
+            autoHeight: true,
+            textOverflow: { key: 'v1:' + 'b'.repeat(64), left: 0, right: 0, top: 0, bottom: 0 },
+          },
+          { autoHeight: false, textOverflow: 'legacy' },
+        ].map((extra, i) => {
+          const id = 'diskFrame' + i;
+          const file = legacyClassroom(id, 'Disk');
+          file.scenes[0]!.content.canvas.elements = [{ ...frame, ...extra }];
+          return [id + '.json', file];
+        }),
+      ),
+    );
+    await importLegacyClassrooms({ directory: dir, ownerId: OWNER });
+    for (let i = 0; i < 3; i++) {
+      const saved = await ownerStore(pool, OWNER).loadDocument('diskFrame' + i);
+      expect(
+        (saved?.scenes[0]?.content as { canvas: { elements: unknown[] } }).canvas.elements,
+      ).toEqual([frame]);
+    }
+  });
 });
 
 describe('resolveLegacyClassroomOwner', () => {

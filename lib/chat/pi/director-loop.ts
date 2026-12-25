@@ -34,6 +34,10 @@ function formatSceneEvidenceForDelegation(evidence: DirectorSceneEvidencePacket[
 
 export async function runPiDirectorLoop(opts: {
   body: StatelessChatRequest;
+  /** Set only for server replay. A discussion opener has no learner question. */
+  currentQuestionId?: string | null;
+  /** Private confirmed history, kept outside the learner message list. */
+  confirmedSummary?: { text: string; skip: number };
   elementReference?: ResolvedElementReference;
   /** Area state for the current Scene when it travels without a component reference. */
   interactiveStateNote?: string;
@@ -58,7 +62,6 @@ export async function runPiDirectorLoop(opts: {
   nativeWebFetch?: ClassroomFetchUrlOptions;
   nativeWhiteboardService?: WhiteboardRuntimeService;
   nativeWhiteboardStageId?: string;
-  nativeWhiteboardLearnerKey?: string;
   requestStartManualVisibilityRevision?: number;
   /** Per-request Native delegation budget; Legacy retains its existing policy. */
   maxNativeDelegations?: number;
@@ -221,7 +224,6 @@ export async function runPiDirectorLoop(opts: {
       nativeWebFetch: opts.nativeWebFetch,
       nativeWhiteboardService: opts.nativeWhiteboardService,
       nativeWhiteboardStageId: opts.nativeWhiteboardStageId,
-      nativeWhiteboardLearnerKey: opts.nativeWhiteboardLearnerKey,
       requestStartManualVisibilityRevision: opts.requestStartManualVisibilityRevision ?? 0,
       requestStartCurrentScene,
       isUserCued: () => userCued,
@@ -262,6 +264,12 @@ export async function runPiDirectorLoop(opts: {
     }),
   ];
 
+  // The Native tail already carries this question on every model step.
+  // Keep it in the child's window and apply summary offsets before filtering.
+  const serverReplay = opts.currentQuestionId !== undefined;
+  const history = opts.body.messages
+    .slice(opts.confirmedSummary?.skip ?? 0)
+    .filter((m) => !serverReplay || m.id !== opts.currentQuestionId);
   const director = buildAgent({
     streamFn,
     toolObserver:
@@ -285,12 +293,27 @@ export async function runPiDirectorLoop(opts: {
     ),
     tools,
     allowedToolNames: new Set(tools.map((tool) => tool.name)),
-    history: toHistoryMessages(opts.body.messages, null),
+    history: opts.confirmedSummary
+      ? [
+          {
+            role: 'compactionSummary' as const,
+            summary: opts.confirmedSummary.text,
+            tokensBefore: 0,
+            timestamp: Date.now(),
+          },
+          ...toHistoryMessages(history, null),
+        ]
+      : toHistoryMessages(history, null),
     transformContext:
       opts.childRuntimeMode === 'native'
         ? createDirectorTailStateTransform({
             preview: opts.whiteboardPreview,
-            body: opts.body,
+            body: serverReplay
+              ? {
+                  ...opts.body,
+                  messages: opts.body.messages.filter((m) => m.id === opts.currentQuestionId),
+                }
+              : opts.body,
             service: opts.nativeWhiteboardService,
             stageId: opts.nativeWhiteboardStageId,
             getAgentResponses: () => [
@@ -367,7 +390,7 @@ export async function runPiDirectorLoop(opts: {
     const directorEvidence = [opts.elementReference?.directorSummary, opts.interactiveStateNote]
       .filter(Boolean)
       .join('\n');
-    await director.prompt(buildUserPrompt(opts.body, directorEvidence || undefined));
+    await director.prompt(buildUserPrompt(opts.body, directorEvidence || undefined, serverReplay));
     await director.waitForIdle();
     if (signal.aborted) return;
 

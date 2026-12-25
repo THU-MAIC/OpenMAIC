@@ -32,6 +32,7 @@ import type { Locale } from '@/lib/i18n';
 import { useStageStore } from '@/lib/store/stage';
 import { observeExportChanges } from '@/lib/video-export-app/observe-export-changes';
 import { resolveExportStageName } from '@/lib/video-export-app/resolve-stage-name';
+import { warnAboutExportGaps } from '@/lib/video-export-app/export-warnings';
 
 type BuildExportZipResult = import('@/lib/video-export-app/build-export-zip').BuildExportZipResult;
 
@@ -219,12 +220,8 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
     });
     const toastId = toast.loading(t(cached ? 'export.videoRendering' : 'export.videoCompiling'));
 
-    let zipBlob: Blob;
-    let stageName: string;
-    let missingCount = 0;
-    let errorCount = 0;
+    let built = cached;
     try {
-      let built = cached;
       if (built && stage) {
         const currentName = await resolveExportStageName(stage);
         // The async name read can overlap an edit/reset. Never reuse a slot
@@ -243,7 +240,10 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
         built = await buildExportZip({ resolution, burnInSubtitles, locale });
         // Changes during compilation (including reset or switching away and
         // back) cannot repopulate the retry slot with an obsolete snapshot.
-        if (compileStageId && revision === exportRevision) {
+        // Neither may an archive that skipped a video: the video can finish or
+        // become fetchable with nothing here to observe it, and the retry has to
+        // pick it up.
+        if (compileStageId && revision === exportRevision && built.skippedVideoCount === 0) {
           cachedZip = {
             stageId: compileStageId,
             resolution,
@@ -253,7 +253,6 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
           };
         }
       }
-      ({ zipBlob, stageName, missingCount, errorCount } = built);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       set({ status: 'failed', error: message });
@@ -268,6 +267,7 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
       return;
     }
 
+    const { zipBlob, stageName } = built;
     const filename = `${sanitizeFilename(stageName)}.mp4`;
     // The upload to the render service starts now. Distinguishing uploading from
     // rendering lets the UI show "Uploading..." instead of a flat 0% while the
@@ -385,9 +385,7 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
       invalidateCachedZip();
       set({ status: 'succeeded', percent: 100, etaMs: 0 });
       toast.success(t('export.videoMp4Success'), { id: toastId });
-      if (missingCount > 0 || errorCount > 0) {
-        toast.warning(t('export.videoWarnings', { assets: missingCount, diagnostics: errorCount }));
-      }
+      warnAboutExportGaps(t, built);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (submittedJobId == null) {
@@ -402,6 +400,7 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
           invalidateCachedZip();
           set({ status: 'idle', percent: 0, etaMs: null });
           toast.info(t('export.videoServiceUnavailable'), { id: toastId });
+          warnAboutExportGaps(t, built);
         } else {
           if (submitStatus === 400 || submitStatus === 413) invalidateCachedZip();
           set({ status: 'failed', error: message, queuePosition: null });

@@ -43,9 +43,12 @@ export function courseRunStatus(
 }
 
 /** Where opening the card goes: the course once it exists and its outline is settled, else the run's preview. */
-export function courseRunHref(run: Pick<RunSnapshot, 'id' | 'state' | 'stageId'>): string {
+export function courseRunHref(
+  run: Pick<RunSnapshot, 'id' | 'state' | 'stageId'>,
+  classroomHref?: (stageId: string) => string,
+): string {
   if (run.stageId && run.state !== 'awaiting_outline_confirmation') {
-    return `/classroom/${encodeURIComponent(run.stageId)}`;
+    return classroomHref?.(run.stageId) ?? `/classroom/${encodeURIComponent(run.stageId)}`;
   }
   return `/generation-preview?run=${encodeURIComponent(run.id)}`;
 }

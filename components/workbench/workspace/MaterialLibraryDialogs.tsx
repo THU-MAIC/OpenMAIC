@@ -33,7 +33,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { MaterialLibraryRequestError } from '@/lib/workbench/material-library-client';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -148,13 +148,11 @@ export const menuIcons = {
 /**
  * How one delete attempt ended.
  *
- * - `deleted`: a 204 -- or a 404 after an attempt that FAILED: the deletion
+ * - `deleted`: it was accepted -- or a 404 after an attempt that FAILED: the deletion
  *   can commit and its reply still be lost (a 500), and the retry then finds
  *   nothing left to delete (#1805 review, notes for the confirmation UI).
  * - `gone`: a 404 on the first attempt. It was already deleted, elsewhere;
  *   not something this dialog did, so it is not reported as done.
- * - `notEmpty`: the folder still holds materials. The server decides, not
- *   the count the page shows.
  * - `identity`: the sign-in changed (401/403).
  * - `retry`: anything else -- busy (503), a server error, no answer. The
  *   deletion may or may not have happened; trying again settles it.
@@ -162,20 +160,17 @@ export const menuIcons = {
 export type DeleteOutcome =
   | { readonly outcome: 'deleted' }
   | {
-      readonly outcome: 'gone' | 'notEmpty' | 'identity' | 'retry';
+      readonly outcome: 'gone' | 'identity' | 'retry';
       readonly messageKey: string;
     };
 
 export function deleteOutcomeOf(error: unknown, failedBefore: boolean): DeleteOutcome {
   if (error === null) return { outcome: 'deleted' };
-  if (error instanceof MaterialLibraryRequestError) {
+  if (error instanceof RuntimeApiError) {
     if (error.status === 404) {
       return failedBefore
         ? { outcome: 'deleted' }
         : { outcome: 'gone', messageKey: 'workspace.knowledgeBase.error.gone' };
-    }
-    if (error.reason === 'not_empty') {
-      return { outcome: 'notEmpty', messageKey: 'workspace.knowledgeBase.error.notEmpty' };
     }
     if (error.status === 401 || error.status === 403) {
       return { outcome: 'identity', messageKey: 'workspace.knowledgeBase.error.identity' };

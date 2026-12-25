@@ -26,8 +26,8 @@ vi.mock('@/lib/brand/brand-context', () => ({
 vi.mock('@/components/workbench/workspace/WorkspaceAccount', () => ({
   WorkspaceAccountBlock: () => null,
 }));
-vi.mock('@/lib/workbench/workspace-actions', () => ({
-  deleteWorkspaceSession: vi.fn(async () => ({ deleted: true })),
+vi.mock('@/lib/workbench/session-client', () => ({
+  workbenchSessions: { deleteSession: vi.fn(async () => {}) },
 }));
 
 const desktop = { matches: false };
@@ -60,10 +60,12 @@ beforeAll(() => {
   );
 });
 
-afterEach(() => {
+afterEach(async () => {
   for (const root of roots.splice(0)) {
     act(() => root.unmount());
   }
+  // Let the drawer restore focus before jsdom tears down its Event constructor.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   document.body.replaceChildren();
   window.localStorage.clear();
   desktop.matches = false;
@@ -181,6 +183,30 @@ describe('WorkspaceRail as the phone sheet', () => {
 });
 
 describe('WorkspaceMobileBar', () => {
+  it('names the mobile action after the registered launch page', async () => {
+    const { container, root } = mount();
+    const value = {
+      newSessionView: 'compose',
+      preservePathname: true,
+      navItems: [{ id: 'compose', label: 'Compose', icon: Search, render: () => null }],
+    };
+    await act(async () =>
+      root.render(
+        createElement(
+          WorkbenchShellExtensionsProvider,
+          { value },
+          createElement(Mobile.WorkspaceMobileBar, {
+            onOpenMenu: vi.fn(),
+            onGoHome: vi.fn(),
+            onNewSession: vi.fn(),
+          }),
+        ),
+      ),
+    );
+    expect(q(container, 'pro-mobile-home')?.getAttribute('href')).toBe('?');
+    expect(q(container, 'pro-mobile-new-session')?.getAttribute('aria-label')).toBe('Compose');
+  });
+
   it('opens the menu, goes home from the mark and starts a conversation', async () => {
     const { container, root } = mount();
     const onOpenMenu = vi.fn();

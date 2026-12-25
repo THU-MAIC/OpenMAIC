@@ -27,6 +27,7 @@ import {
   type WorkbenchEvent,
 } from '@/lib/workbench/session-store';
 import { useQuestionHost } from '@/lib/workbench/question-host';
+import { useRunningSessions } from '@/lib/workbench/running-sessions';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 
 /** One frame of the stream, as `useWorkbenchStream` would hand it to the fold. */
@@ -53,11 +54,13 @@ const RUN_START: WorkbenchEvent = frame(1, 30_000, 'session_start', {
 const THINKING: WorkbenchEvent = frame(2, 30_500, 'message_start', {
   message: { role: 'assistant', content: [] },
 });
+/** The run ends without persisting a course page: the tab rests, still mounted. */
+const RUN_END: WorkbenchEvent = frame(5, 32_000, 'session_end', { status: 'succeeded' });
 const ASKING: WorkbenchEvent = frame(4, 31_200, 'user_question', {
   question: 'Build this plan?',
   details: '1. Light and dark\n2. A quiz',
   options: [
-    { id: 'go', label: 'Go ahead', recommended: true },
+    { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
     { id: 'change', label: 'Change it' },
   ],
 });
@@ -91,6 +94,7 @@ afterEach(async () => {
   useQuestionHost.getState().setAnswer(null);
   useQuestionHost.getState().setPreviewKey(null);
   useWorkbenchStore.setState(createInitialSessionState() as never);
+  useRunningSessions.getState().setFromSessions([]);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -101,6 +105,7 @@ const q = (id: string) => container.querySelector(`[data-testid="${id}"]`);
 
 /** Mount the preview once on a queued, just-created session and leave it mounted. */
 async function mountQueued(props: { hidden?: boolean } = {}) {
+  useRunningSessions.getState().setFromSessions([{ id: 'other-session', status: 'running' }]);
   await act(async () => {
     useWorkbenchStore.setState({
       ...createInitialSessionState(),
@@ -167,6 +172,28 @@ describe('the mounted preview follows the queued send live', () => {
     });
     expect(section()?.getAttribute('data-scene')).toBe('asking');
     expect(q('workbench-question-form')).not.toBeNull();
+  });
+
+  it('a queued → running → succeeded → queued sequence on the same mount starts the second wait unheld', async () => {
+    await mountQueued();
+    expect(section()?.getAttribute('data-scene')).toBe('queued');
+    // The run starts and ends without persisting a course page: the tab stays
+    // mounted, resting on the conversation's placeholder.
+    await lands(RUN_START, RUN_END);
+    // A follow-up send waits in the queue again — but the rail is empty now
+    // and the probe has no busy word: the stored hold must not resurrect the
+    // queued copy, and the probe must get its chance to speak.
+    await act(async () => {
+      useRunningSessions.getState().setFromSessions([]);
+      useWorkbenchStore.setState({
+        ...createInitialSessionState(),
+        sessionId: 's1',
+        status: 'queued',
+        sessionPrompt: 'Make another course',
+        replaying: false,
+      } as never);
+    });
+    expect(section()?.getAttribute('data-scene')).toBe('understanding');
   });
 });
 

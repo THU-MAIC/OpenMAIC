@@ -62,11 +62,6 @@ export function userKeysAllowed(deployment: ModelConfigLayer | null): boolean {
   return deployment?.config.allowUserKeys !== false;
 }
 
-/** Whether workspace-supplied provider settings may be used. */
-export function requestProvidersAllowed(): boolean {
-  return userKeysAllowed(deploymentConfig().layer);
-}
-
 type WorkspaceLayerLoader = (ownerId: string) => Promise<ModelConfigLayer | null>;
 let loadWorkspace: WorkspaceLayerLoader | undefined;
 

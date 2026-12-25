@@ -34,16 +34,15 @@ import {
   type QuestionAnswerHandler,
   type QuestionAnswerSource,
 } from '@/lib/workbench/question-answer';
-import {
-  isFreeTextOption,
-  isQuestionLocked,
-  questionMode,
-  togglePicked,
-  multiAnswerSeparator,
-} from './question-card-state';
+import { formAnswerText, isFreeTextOption } from '@/lib/workbench/question-answer-text';
+import { isQuestionLocked, questionMode, togglePicked } from './question-card-state';
 
-// The reserved free-text option lives with the card's rules; re-exported for the form's callers.
-export { FREE_TEXT_OPTION_ID, isFreeTextOption } from './question-card-state';
+// The answer's text has one set of rules, shared with the server; re-exported for the form's callers.
+export {
+  FREE_TEXT_OPTION_ID,
+  formAnswerText,
+  isFreeTextOption,
+} from '@/lib/workbench/question-answer-text';
 
 /**
  * The free-text row's label, and what the keyboard hint calls it — in the
@@ -139,31 +138,6 @@ export function pickOption(
 export function pickOther(state: QuestionFormPicks, multi: boolean): QuestionFormPicks {
   if (!multi) return { picked: [], otherPicked: true };
   return { picked: state.picked, otherPicked: !state.otherPicked };
-}
-
-/**
- * The message these picks send.
- *
- * ENVELOPE ORDER for the canned labels (the agent listed them in the order it
- * wants them read), and the written answer always last — the same place its row
- * sits in the list. An empty string means "nothing to send", which is exactly
- * the condition submit is disabled on: an unpicked question, or the "other" box
- * with a blank answer.
- */
-export function formAnswerText(input: {
-  mode: 'open' | 'single' | 'multi';
-  options: readonly QuestionOption[];
-  picks: QuestionFormPicks;
-  otherText: string;
-  openText: string;
-  t?: WorkbenchTranslator;
-}): string {
-  const { mode, options, picks, otherText, openText, t = defaultWorkbenchTranslator } = input;
-  if (mode === 'open') return openText.trim();
-  const labels = options.filter((o) => picks.picked.includes(o.id)).map((o) => o.label);
-  const written = picks.otherPicked ? otherText.trim() : '';
-  // Single choice can only ever produce one part, so one join serves both modes.
-  return (written ? [...labels, written] : labels).join(multiAnswerSeparator(t));
 }
 
 /**
@@ -383,7 +357,8 @@ export function useQuestionForm(
   /** The provenance of sending these picks. */
   const provenance = (next: QuestionFormPicks): QuestionAnswer | undefined => {
     const { source, optionIds } = formAnswerSource({ mode, options, picks: next, otherText });
-    return questionAnswerFor(node.key, source, optionIds);
+    const written = mode === 'open' ? openText : next.otherPicked ? otherText : '';
+    return questionAnswerFor(node.key, source, optionIds, written.trim());
   };
 
   const send = (text: string, answer: QuestionAnswer | undefined): Promise<boolean> => {

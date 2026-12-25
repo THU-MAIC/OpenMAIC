@@ -415,6 +415,22 @@ describe('declared project applications', () => {
       });
     },
   );
+  it('does not stop a replacement run for a stale application stop', async () => {
+    await applicationRequest(owner, request());
+    vi.clearAllMocks();
+    await expect(
+      applicationRequest(owner, { ...request('stop'), runId: study }),
+    ).rejects.toMatchObject({
+      reason: 'PROGRESS_CHANGED',
+    });
+    expect(mock.stop).not.toHaveBeenCalled();
+    await expect(
+      applicationRequest(owner, { ...request('stop'), runId: request().id }),
+    ).resolves.toMatchObject({
+      state: 'stopped',
+    });
+    expect(mock.stop).toHaveBeenCalledOnce();
+  });
   it('leaves an existing application intact on an oversized restart and still permits stopping it', async () => {
     await applicationRequest(owner, request());
     vi.clearAllMocks();

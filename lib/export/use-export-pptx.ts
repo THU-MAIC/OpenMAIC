@@ -39,7 +39,7 @@ export async function buildPptxBlob(
   ratioPx2Pt: number,
   stageId?: string,
   deck?: readonly PptxDeckEntry[],
-  useSdk = false,
+  useSdk = true,
 ): Promise<Blob> {
   const build = useSdk ? (await import('./sdk-pptx')).buildSdkPptxBlob : buildLegacyPptxBlob;
   return build(

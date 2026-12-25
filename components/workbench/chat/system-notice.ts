@@ -17,6 +17,7 @@
  *     five rows. The collapse is render-only — the fold keeps every marker, so
  *     the transcript remains a faithful record.
  */
+import { errorText } from '@/lib/i18n/error-text';
 import type { ChatNode, SystemTone } from '@/lib/workbench/session-store';
 import { defaultWorkbenchTranslator, type WorkbenchTranslator } from '@/lib/i18n/workbench';
 
@@ -40,7 +41,7 @@ export interface SystemNotice {
   summary: string;
   /** What the user can do next, one clause. */
   hint?: string;
-  /** The raw cause, verbatim, for the disclosure. */
+  /** The error code and the raw cause, verbatim, for the disclosure. */
   detail?: string;
   /** The way out, when the notice itself is the only place it can be offered. */
   action?: NoticeAction;
@@ -84,13 +85,22 @@ export function presentSystemNotice(
   t: WorkbenchTranslator = defaultWorkbenchTranslator,
 ): SystemNotice {
   const tone: NoticeTone = node.kind === 'boundary' ? 'stopped' : (node.tone ?? 'info');
-  const summary = oneLine(node.copyKey ? t(node.copyKey) : node.text);
+  const general = node.copyKey ?? 'workbench.system.runFailed';
+  const summary = oneLine(
+    node.errorCode
+      ? errorText(t as (key: string) => string, node.errorCode, general)
+      : node.copyKey
+        ? t(node.copyKey)
+        : node.text,
+  );
   const hint = node.hintCopyKey
     ? oneLine(t(node.hintCopyKey))
     : node.hint
       ? oneLine(node.hint)
       : '';
-  const detail = node.detail ? cleanDetail(node.detail) : '';
+  const detail = [node.errorCode, node.detail && cleanDetail(node.detail)]
+    .filter(Boolean)
+    .join('\n');
   // The length-limit notices carry the way out. `invalid_output_budget` is an
   // operator misconfiguration — a new chat hits the same limit, so no button.
   const action: NoticeAction | undefined =
@@ -118,6 +128,7 @@ export function isSameNotice(a: ChatNode, b: ChatNode): boolean {
     (a.tone ?? 'info') === (b.tone ?? 'info') &&
     (a.copyKey ?? a.text) === (b.copyKey ?? b.text) &&
     (a.detail ?? '') === (b.detail ?? '') &&
+    a.errorCode === b.errorCode &&
     (a.hintCopyKey ?? a.hint ?? '') === (b.hintCopyKey ?? b.hint ?? '')
   );
 }

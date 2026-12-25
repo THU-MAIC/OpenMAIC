@@ -30,7 +30,7 @@ import {
 } from '@/lib/persistence/owner-claims';
 import { guideCourseIdFor } from '@/lib/persistence/guide-course-id';
 import { bindLegacyImport } from '@/lib/persistence/legacy-import-bindings';
-import { reassignMaterialFolders, registerOwnerMaterial } from '@/lib/persistence/owner-materials';
+import { reassignMaterialFolders } from '@/lib/persistence/owner-materials';
 import {
   canonicalizeOwner,
   canonicalizeStoredOwner,
@@ -43,6 +43,7 @@ import {
 } from '@/lib/persistence/server-provider';
 import { createOwnerAgent } from '@/lib/server/agents/store';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { registerOwnerMaterial } from './_owner-materials';
 
 export interface ClaimScenarioPool extends TransactionSource {
   query<TRow = Record<string, unknown>>(
@@ -254,6 +255,11 @@ export async function seedAnonymousWork(h: ClaimHarness, owner = ANON): Promise<
      ON CONFLICT DO NOTHING`,
     [ACCOUNT, JSON.stringify({ ...agent('study-buddy', 'Account buddy'), id: undefined })],
   );
+  await h.pool.query(
+    `INSERT INTO plan_account_sign_ins (id, owner_id, plan, expires_at)
+     VALUES ($1, $1, 'plan', now() + interval '15 minutes')`,
+    [owner],
+  );
   return { assetId, sessionId: session.id, skillId: skill.id };
 }
 
@@ -270,14 +276,13 @@ export async function rowsUnder(pool: ClaimScenarioPool, owner: string) {
     materials: await count('owner_material WHERE owner_id = $1'),
     materialFolders: await count('material_folders WHERE owner_id = $1'),
     sessions: await count('agent_sessions WHERE owner_id = $1'),
-    sessionEvents: await count('agent_owner_session_events WHERE owner_id = $1'),
-    sessionEventCounters: await count('agent_owner_session_event_counters WHERE owner_id = $1'),
     skills: await count('agent_user_skill WHERE owner_id = $1'),
     runtime: await count('runtime_sessions WHERE learner_key = $1'),
     assets: await count('asset_entries WHERE principal = $1', assetPrincipalForOwner(owner).key),
     legacyImportBindings: await count('legacy_import_bindings WHERE owner_id = $1'),
     workspaceModelConfig: await count('workspace_model_config WHERE owner_id = $1'),
     customAgents: await count('owner_agents WHERE owner_id = $1'),
+    planAccountSignIns: await count('plan_account_sign_ins WHERE owner_id = $1'),
     // The retired ownership column, where an installation still has it.
     legacyDocumentOwners: (await hasLegacyOwnerColumn(pool))
       ? await count('document_stages WHERE owner_id = $1')
@@ -307,14 +312,13 @@ const NOTHING = {
   materials: 0,
   materialFolders: 0,
   sessions: 0,
-  sessionEvents: 0,
-  sessionEventCounters: 0,
   skills: 0,
   runtime: 0,
   assets: 0,
   legacyImportBindings: 0,
   workspaceModelConfig: 0,
   customAgents: 0,
+  planAccountSignIns: 0,
   legacyDocumentOwners: 0,
 };
 
@@ -364,7 +368,6 @@ export async function fullClaimScenario(h: ClaimHarness): Promise<void> {
     folders: 2,
     materials: 1,
     sessions: 1,
-    sessionEventCounters: 1,
     skills: 2,
     customAgents: 2,
     legacyDocumentOwners: 2,
@@ -387,6 +390,7 @@ export async function fullClaimScenario(h: ClaimHarness): Promise<void> {
       'workspace-model-config': 1,
       // The account kept its own "study-buddy".
       'custom-agents': 1,
+      'plan-account-sign-ins': 1,
     },
   });
   expect(await rowsUnder(h.pool, ANON)).toEqual(NOTHING);
@@ -429,7 +433,6 @@ export async function fullClaimScenario(h: ClaimHarness): Promise<void> {
   expect((await h.sessions.listSessionsByOwner(ACCOUNT)).map((s) => s.id)).toEqual([
     seeded.sessionId,
   ]);
-  expect(await h.sessions.readMaxId(ACCOUNT)).toBeGreaterThan(BigInt(0));
   const skills = await h.skills.list(ACCOUNT);
   // The claimed my-notes yields its handle to the account's, and skips
   // my-notes-2, which the claimed library already holds.
@@ -601,8 +604,8 @@ export async function forwardingScenario(h: ClaimHarness): Promise<void> {
     withTransaction: h.provider.withTransaction,
     resolveFinalOwner: forwardOwnerWrite,
   });
-  await expect(forwardedSessions.readRetirement(ANON)).resolves.toBe(ACCOUNT);
-  await expect(forwardedSessions.readRetirement(ACCOUNT)).resolves.toBeNull();
+  const session = await forwardedSessions.createSession({ ownerId: ANON, prompt: 'Later' });
+  expect(session.ownerId).toBe(ACCOUNT);
   await expect(canonicalizeStoredOwner(ANON)).resolves.toBe(ACCOUNT);
 
   const { getBackgroundDocumentStore } =

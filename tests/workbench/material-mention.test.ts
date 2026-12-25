@@ -18,6 +18,8 @@ vi.mock('@/lib/hooks/use-i18n', async () => {
     useI18n: () => ({
       locale: pickerCopy.locale ?? 'en-US',
       t: (key: string, values?: Record<string, unknown>) => {
+        if (key === 'hostErrors:NO_BALANCE') return 'Top up to continue.';
+        if (key.startsWith('hostErrors:')) return '';
         if (!pickerCopy.locale) return values ? `${key}${JSON.stringify(values)}` : key;
         let value: unknown = pickerCopy.locale === 'en-US' ? en : zh;
         for (const part of key.split('.')) value = (value as Record<string, unknown>)[part];
@@ -29,6 +31,15 @@ vi.mock('@/lib/hooks/use-i18n', async () => {
   };
 });
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+let changed: (type: string) => void = () => undefined;
+vi.mock('@/lib/owner-notifications-client', () => ({
+  watchOwnerNotifications: ({ onChange }: { onChange: (resource: object) => void }) => {
+    changed = (type) => onChange({ type, id: 'x' });
+    return { live: () => true, close: () => undefined };
+  },
+}));
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }));
 
 import { MEDIA_MAX_DURATION_SEC } from '@/lib/types/media-limits';
 import { CourseMentionMenu } from '@/components/workbench/course-mention-menu';
@@ -43,18 +54,40 @@ import {
   stagedMaterialOf,
   type MaterialMentionCandidate,
 } from '@/lib/workbench/material-mention';
-import { MAX_COMPOSER_MATERIALS } from '@/lib/workbench/material-upload-scheduling';
-import { useWorkbenchStore, type WorkbenchMaterial } from '@/lib/workbench/session-store';
 
-const listing = (id: string, extra: Record<string, unknown> = {}) => ({
+type LibraryListing = Parameters<typeof materialMentionCandidates>[0][number];
+import { storedMaterial } from './_material-upload';
+import { MAX_COMPOSER_MATERIALS } from '@/lib/workbench/material-upload-scheduling';
+import type { ChatNode, WorkbenchMaterial } from '@/lib/workbench/session-store';
+
+const listing = (id: string, extra: Partial<LibraryListing> = {}): LibraryListing => ({
   materialId: id,
   name: `${id}.pdf`,
   bytes: 3,
   mime: 'application/pdf',
   folderId: null,
+  opensInline: false,
   extraction: { status: 'done' },
   ...extra,
 });
+
+/** Serves one material, filed in Unit 1, and records what was asked for. */
+function serveMaterial(id: string, asked: string[] = []) {
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.startsWith('/api/v1/material-folders')) {
+      return Response.json({ folders: [{ id: 'f1', name: 'Unit 1' }] });
+    }
+    asked.push(url);
+    const item = { id, name: `${id}.pdf`, bytes: 3, mimeType: 'application/pdf', folderId: 'f1' };
+    return Response.json({ materials: [{ ...item, processing: 'done' }] });
+  });
+}
+
+/** A conversation whose message carried the material. */
+const saidWith = (materialId: string): ChatNode[] => [
+  { key: 'u1', kind: 'user', text: 'Read this', materials: [{ name: 'x.pdf', materialId }] },
+];
 
 // jsdom lays nothing out; the menu scrolls its highlighted row into view.
 Element.prototype.scrollIntoView ??= function scrollIntoView() {};
@@ -75,9 +108,6 @@ const settle = (milliseconds = 300) =>
 
 function mount() {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  // Uploads report progress through XMLHttpRequest when the page has it; here
-  // they go through the fetch mock instead.
-  vi.stubGlobal('XMLHttpRequest', undefined);
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -104,10 +134,11 @@ describe('material mention candidates', () => {
   it('maps the library listing to rows, marking attached and staged ones', () => {
     const rows = materialMentionCandidates(
       [
-        listing('a', { attached: true, folderName: 'Unit 1' }),
+        listing('a', { folderName: 'Unit 1' }),
         listing('b', { extraction: { status: 'running' } }),
-        listing('c', { extraction: undefined }),
+        listing('c', { extraction: { status: 'idle' } }),
       ],
+      new Set(['a']),
       new Set(['b']),
     );
     expect(rows).toEqual([
@@ -133,35 +164,9 @@ describe('material mention candidates', () => {
       extractionStatus: 'done',
     });
     const many = Array.from({ length: MATERIAL_MENTION_LIMIT + 5 }, (_, i) => listing(`m${i}`));
-    expect(materialMentionCandidates(many, new Set())).toHaveLength(MATERIAL_MENTION_LIMIT);
-  });
-
-  it('keeps the counts of a page-limit refusal, and only those', () => {
-    const [long, other] = materialMentionCandidates(
-      [
-        listing('long', {
-          extraction: {
-            status: 'failed',
-            reasonCode: 'too_many_pages',
-            reasonValues: { pages: 461, maxPages: 200, note: 'x' },
-          },
-        }),
-        listing('other', {
-          extraction: {
-            status: 'failed',
-            reasonCode: 'storage_full',
-            reasonValues: { pages: 461 },
-          },
-        }),
-      ],
-      new Set(),
+    expect(materialMentionCandidates(many, new Set(), new Set())).toHaveLength(
+      MATERIAL_MENTION_LIMIT,
     );
-    expect(long).toMatchObject({
-      reasonCode: 'too_many_pages',
-      reasonValues: { pages: 461, maxPages: 200 },
-    });
-    expect(long!.reasonValues).toEqual({ pages: 461, maxPages: 200 });
-    expect(other).not.toHaveProperty('reasonValues');
   });
 });
 
@@ -250,19 +255,15 @@ describe('staging a picked material', () => {
   );
 
   it('allows repicking after clear while preserving a pending upload reservation', async () => {
-    let resolveUpload!: (response: Response) => void;
-    let started = false;
-    const response = new Promise<Response>((resolve) => {
+    let resolveUpload!: (stored: ReturnType<typeof storedMaterial>) => void;
+    const response = new Promise((resolve) => {
       resolveUpload = resolve;
     });
+    upload.mockReset().mockReturnValue(response);
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         if (String(input) === '/api/agent/runtime') return Response.json({ enabled: true });
-        if (String(input) === '/api/materials?scope=library') {
-          started = true;
-          return response;
-        }
         throw new Error(`unexpected fetch ${String(input)}`);
       }),
     );
@@ -284,7 +285,7 @@ describe('staging a picked material', () => {
         sink.current!.addExisting(original);
         sink.current!.addFiles([new File(['pdf'], 'late.pdf', { type: 'application/pdf' })]);
       });
-      await vi.waitFor(() => expect(started).toBe(true));
+      await vi.waitFor(() => expect(upload).toHaveBeenCalled());
       await act(async () => sink.current!.clear());
       expect(sink.current!.materials).toEqual([]);
       expect(
@@ -303,7 +304,7 @@ describe('staging a picked material', () => {
         `after-clear-${MAX_COMPOSER_MATERIALS - 3}`,
       );
       await act(async () => {
-        resolveUpload(Response.json({ materialId: 'late-upload', originalName: 'late', bytes: 3 }));
+        resolveUpload(storedMaterial('late-upload', 'late'));
         await response;
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
@@ -325,19 +326,15 @@ describe('staging a picked material', () => {
   it.each(['removeSent', 'remove'] as const)(
     'releases both objects when a library pick precedes its upload response: %s',
     async (cleanup) => {
-      let resolveUpload!: (response: Response) => void;
-      let started = false;
-      const response = new Promise<Response>((resolve) => {
+      let resolveUpload!: (stored: ReturnType<typeof storedMaterial>) => void;
+      const response = new Promise((resolve) => {
         resolveUpload = resolve;
       });
+      upload.mockReset().mockReturnValue(response);
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: RequestInfo | URL) => {
           if (String(input) === '/api/agent/runtime') return Response.json({ enabled: true });
-          if (String(input) === '/api/materials?scope=library') {
-            started = true;
-            return response;
-          }
           throw new Error(`unexpected fetch ${String(input)}`);
         }),
       );
@@ -355,14 +352,12 @@ describe('staging a picked material', () => {
       await act(async () => {
         sink.current!.addFiles([new File(['pdf'], 'delayed.pdf', { type: 'application/pdf' })]);
       });
-      await vi.waitFor(() => expect(started).toBe(true));
+      await vi.waitFor(() => expect(upload).toHaveBeenCalled());
       await act(async () =>
         sink.current!.addExisting({ materialId: 'same-upload', name: 'library copy', bytes: 3 }),
       );
       await act(async () => {
-        resolveUpload(
-          Response.json({ materialId: 'same-upload', originalName: 'upload copy', bytes: 3 }),
-        );
+        resolveUpload(storedMaterial('same-upload', 'upload copy'));
         await response;
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
@@ -452,121 +447,90 @@ describe('staging a picked material', () => {
 });
 
 describe('listing for the menu', () => {
-  it.each(['query', 'session'] as const)(
-    'does not offer or select the previous listing after a %s change',
-    async (changed) => {
-      const fetchMock = vi.fn(async () =>
-        Response.json({ materials: [listing('unrelated', { attached: true })] }),
-      );
-      vi.stubGlobal('fetch', fetchMock);
-      const picked: string[] = [];
-      const sink: { current: MaterialMentionCandidate[] | undefined } = { current: undefined };
-      const record = recorder(sink);
-      function Harness(props: { query: string; sessionId: string }) {
-        const materials = record(
-          useMaterialMentions({
-            ...props,
-            open: true,
-            enabled: true,
-            staged: [],
-          }),
-        );
-        return createElement(
-          'div',
-          null,
-          createElement(CourseMentionMenu, {
-            candidates: [],
-            materials,
-            onPick: () => undefined,
-            onClose: () => undefined,
-            onPickMaterial: (material) => picked.push(material.materialId),
-          }),
-          createElement('textarea'),
-        );
-      }
-      const mounted = mount();
-      try {
-        await mounted.render(createElement(Harness, { query: '', sessionId: 'ses-1' }));
-        await settle();
-        expect(sink.current?.[0]).toMatchObject({ materialId: 'unrelated', attached: true });
-        fetchMock.mockImplementation(async () =>
-          Response.json({ materials: [listing('report', { attached: false })] }),
-        );
-        await mounted.render(
-          createElement(Harness, {
-            query: changed === 'query' ? 'report' : '',
-            sessionId: changed === 'session' ? 'ses-2' : 'ses-1',
-          }),
-        );
-        expect(sink.current).toEqual([]);
-        await act(async () => {
-          mounted.container
-            .querySelector('textarea')!
-            .dispatchEvent(
-              new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
-            );
-        });
-        expect(picked).toEqual([]);
-        await settle();
-        expect(sink.current?.[0]).toMatchObject({ materialId: 'report', attached: false });
-        await act(async () => {
-          mounted.container
-            .querySelector('textarea')!
-            .dispatchEvent(
-              new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
-            );
-        });
-        expect(picked).toEqual(['report']);
-      } finally {
-        await mounted.dispose();
-      }
-    },
-  );
-
-  it('fetches sources for the query and conversation while open, and again on a library change', async () => {
-    const urls: string[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        urls.push(String(input));
-        return Response.json({ materials: [listing('a', { attached: true })] });
-      }),
-    );
+  it('does not offer or select the previous listing after the query changed', async () => {
+    serveMaterial('unrelated');
+    const picked: string[] = [];
     const sink: { current: MaterialMentionCandidate[] | undefined } = { current: undefined };
     const record = recorder(sink);
-    function Harness(props: { open: boolean; query: string }) {
-      record(
-        useMaterialMentions({
-          open: props.open,
-          enabled: true,
-          query: props.query,
-          sessionId: 'ses-1',
-          staged: [{ materialId: 'a', name: 'a', bytes: 1 }],
-        }),
+    function Harness({ query }: { query: string }) {
+      const materials = record(
+        useMaterialMentions({ query, open: true, enabled: true, staged: [] }),
       );
+      return createElement(
+        'div',
+        null,
+        createElement(CourseMentionMenu, {
+          candidates: [],
+          materials,
+          onPick: () => undefined,
+          onClose: () => undefined,
+          onPickMaterial: (material) => picked.push(material.materialId),
+        }),
+        createElement('textarea'),
+      );
+    }
+    const mounted = mount();
+    const enter = () =>
+      act(async () => {
+        mounted.container
+          .querySelector('textarea')!
+          .dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+          );
+      });
+    try {
+      await mounted.render(createElement(Harness, { query: '' }));
+      await settle();
+      expect(sink.current?.[0]).toMatchObject({ materialId: 'unrelated' });
+      serveMaterial('report');
+      await mounted.render(createElement(Harness, { query: 'report' }));
+      expect(sink.current).toEqual([]);
+      await enter();
+      expect(picked).toEqual([]);
+      await settle();
+      expect(sink.current?.[0]).toMatchObject({ materialId: 'report' });
+      await enter();
+      expect(picked).toEqual(['report']);
+    } finally {
+      await mounted.dispose();
+    }
+  });
+
+  it('reads the library for the query while open, and again when it changes', async () => {
+    const asked: string[] = [];
+    serveMaterial('a', asked);
+    const sink: { current: MaterialMentionCandidate[] | undefined } = { current: undefined };
+    const record = recorder(sink);
+    type Props = Pick<Parameters<typeof useMaterialMentions>[0], 'open' | 'query' | 'chat'>;
+    const staged = [{ materialId: 'a', name: 'a', bytes: 1 }];
+    function Harness(props: Props) {
+      record(useMaterialMentions({ ...props, enabled: true, staged }));
       return null;
     }
     const mounted = mount();
     await mounted.render(createElement(Harness, { open: false, query: '' }));
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(urls).toEqual([]);
-
-    await mounted.render(createElement(Harness, { open: true, query: 'cell' }));
     await settle();
-    expect(sink.current).toHaveLength(1);
-    expect(urls).toEqual([
-      '/api/materials/library?sources=1&limit=20&limits=0&query=cell&sessionId=ses-1',
+    expect(asked).toEqual([]);
+
+    await mounted.render(
+      createElement(Harness, { open: true, query: 'cell', chat: saidWith('a') }),
+    );
+    await settle();
+    expect(asked).toEqual(['/api/v1/materials?limit=100&query=cell']);
+    expect(sink.current).toEqual([
+      expect.objectContaining({ folderName: 'Unit 1', attached: true, staged: true }),
     ]);
-    expect(sink.current![0]).toMatchObject({ attached: true, staged: true });
 
-    // A material change of this run refetches.
-    await act(async () => {
-      useWorkbenchStore.setState({
-        materialLibraryRevision: useWorkbenchStore.getState().materialLibraryRevision + 1,
-      });
-    });
+    // Another conversation, which does not have it: known without asking.
+    await mounted.render(
+      createElement(Harness, { open: true, query: 'cell', chat: saidWith('b') }),
+    );
+    expect(sink.current).toEqual([expect.objectContaining({ attached: false })]);
+    expect(asked).toHaveLength(1);
+
+    await act(async () => ['course', 'material', 'material-folder'].forEach(changed));
     await settle();
-    expect(urls).toHaveLength(2);
+    expect(asked).toHaveLength(2);
     await mounted.dispose();
   });
 
@@ -581,7 +545,6 @@ describe('listing for the menu', () => {
           open: true,
           enabled: false,
           query: '',
-          sessionId: null,
           staged: [],
         }),
       );
@@ -647,6 +610,24 @@ describe('the @ menu with the knowledge base', () => {
       target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     });
 
+  it('calls an image without text uploaded, and one with text searchable', async () => {
+    const materials = materialMentionCandidates(
+      [
+        listing('photo', { mime: 'image/png', extraction: { status: 'done', textless: true } }),
+        listing('scan', { mime: 'image/png' }),
+      ],
+      new Set(),
+      new Set(),
+    );
+    const mounted = await renderMenu({ materials, onPickMaterial: () => undefined });
+    const row = (id: string) =>
+      mounted.container.querySelector(`[data-testid="workbench-material-option-${id}"]`)!
+        .textContent;
+    expect(row('photo')).toContain('workspace.knowledgeBase.status.uploaded');
+    expect(row('photo')).not.toContain('workspace.knowledgeBase.status.searchable');
+    expect(row('scan')).toContain('workspace.knowledgeBase.status.searchable');
+  });
+
   it('shows failed files as unavailable, with the page reason, and skips them on keyboard selection', async () => {
     const onPickMaterial = vi.fn();
     const mounted = await renderMenu({
@@ -687,7 +668,8 @@ describe('the @ menu with the knowledge base', () => {
         ...(searchable ? { search: { query: '', onChange: () => undefined } } : {}),
         materials: [
           material('long', { extractionStatus: 'failed', reasonCode: 'media_too_long' }),
-          material('unknown', { extractionStatus: 'failed' }),
+          material('unknown', { extractionStatus: 'failed', errorCode: 'OTHER' }),
+          material('refused', { extractionStatus: 'failed', errorCode: 'NO_BALANCE' }),
         ],
         onPickMaterial: vi.fn(),
       });
@@ -703,6 +685,11 @@ describe('the @ menu with the knowledge base', () => {
           .querySelector('[data-testid="workbench-material-option-unknown"]')!
           .getAttribute('aria-label'),
       ).toContain('workspace.knowledgeBase.status.failed');
+      const refused = mounted.container.querySelector(
+        '[data-testid="workbench-material-option-refused"]',
+      )!;
+      expect(refused.getAttribute('aria-label')).toContain('Top up to continue.');
+      expect(refused.textContent).toContain('workspace.knowledgeBase.status.failed');
       await mounted.dispose();
     },
   );
@@ -738,7 +725,8 @@ describe('the @ menu with the knowledge base', () => {
                 : {}),
             }),
           ),
-          material('unknown', { extractionStatus: 'failed' }),
+          material('unknown', { extractionStatus: 'failed', errorCode: 'OTHER' }),
+          material('refused', { extractionStatus: 'failed', errorCode: 'NO_BALANCE' }),
         ],
         onPickMaterial: vi.fn(),
       });
@@ -761,7 +749,7 @@ describe('the @ menu with the knowledge base', () => {
         if (reason === 'service_unavailable')
           expect(label).toMatch(locale === 'zh-CN' ? /管理员/ : /administrator/i);
         if (reason === 'no_text_extracted')
-          expect(label).toMatch(locale === 'zh-CN' ? /其他文件/ : /another file/i);
+          expect(label).toMatch(locale === 'zh-CN' ? /换一份文件/ : /another file/i);
         if (reason === 'too_many_pages') {
           expect(label).toContain('461');
           expect(label).toContain('200');

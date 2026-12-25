@@ -6,10 +6,11 @@
  * extraction: reserve(identity) atomically claims a slot, submit() consumes it,
  * and release() undoes it when extraction fails.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { ArtifactStore } from './artifact-store.js';
+import { planPathForProject } from './chunk-executor.js';
 import { config } from './config.js';
 import { sanitizeFailureReason } from './failure-reason.js';
 import type { JobStore } from './job-store.js';
@@ -57,11 +58,12 @@ export class RenderRejectedError extends Error {
 const MAX_LOGGED_FONT_FAMILIES = 8;
 const MAX_LOGGED_FONT_FAMILY_LENGTH = 80;
 
-function planPathForProject(dir: string): string {
-  return join(
-    dirname(dir),
-    `.render-plan-${createHash('sha256').update(dir).digest('hex').slice(0, 12)}`,
-  );
+async function removeTemporaryPath(path: string, kind: string): Promise<void> {
+  try {
+    await rm(path, { recursive: true, force: true });
+  } catch {
+    console.warn('Failed to remove temporary render files', { kind });
+  }
 }
 
 /** An accepted admission slot, returned by RenderCoordinator.reserve. */
@@ -457,6 +459,8 @@ export class RenderCoordinator {
         return;
       }
 
+      await this.cleanupPlan(projectDir);
+
       // A resource executor publishes before returning its terminal result. A
       // cancellation can arrive while that result is in IPC transit; once the
       // atomic publication is explicit, it is the winning commit decision and
@@ -548,16 +552,20 @@ export class RenderCoordinator {
     return idx === -1 ? null : idx;
   }
 
-  /** Best-effort recursive delete of a job's unzipped project dir. */
+  private async cleanupPlan(dir: string): Promise<void> {
+    if (this.retainedProjects.has(dir)) return;
+    const plan = planPathForProject(dir);
+    await Promise.all([
+      removeTemporaryPath(plan, 'plan'),
+      removeTemporaryPath(`${plan}.local.json`, 'manifest'),
+      removeTemporaryPath(`${plan}.chunks`, 'chunks'),
+    ]);
+  }
+
   async cleanupProject(dir: string): Promise<void> {
     // Quarantined objects outlive HTTP/TTL bookkeeping and belong to the platform.
     if (this.retainedProjects.has(dir)) return;
-    await Promise.all([
-      rm(dir, { recursive: true, force: true }).catch(() => {}),
-      rm(planPathForProject(dir), { recursive: true, force: true }).catch(() => {}),
-      rm(`${planPathForProject(dir)}.local.json`, { force: true }).catch(() => {}),
-      rm(`${planPathForProject(dir)}.chunks`, { recursive: true, force: true }).catch(() => {}),
-    ]);
+    await Promise.all([removeTemporaryPath(dir, 'project'), this.cleanupPlan(dir)]);
   }
 }
 

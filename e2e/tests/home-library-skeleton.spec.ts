@@ -34,11 +34,11 @@ async function seedCourse(page: Page, name: string): Promise<void> {
   });
 }
 
-/** Hold every `GET /api/stages` until the returned release is called. */
+/** Hold every `GET /api/v1/courses` until the returned release is called. */
 async function holdLibrary(page: Page): Promise<() => Promise<void>> {
   const held: Route[] = [];
   let released = false;
-  await page.route('**/api/stages', async (route) => {
+  await page.route('**/api/v1/courses?*', async (route) => {
     if (route.request().method() !== 'GET' || released) return route.fallback();
     held.push(route);
   });
@@ -110,12 +110,12 @@ test.describe('Home library skeleton', () => {
   });
 
   test('an empty library shows the empty state, not a skeleton', async ({ page }) => {
-    await page.route('**/api/stages', (route) =>
+    await page.route('**/api/v1/courses?*', (route) =>
       route.request().method() === 'GET'
-        ? route.fulfill({ json: { stages: [] } })
+        ? route.fulfill({ json: { courses: [] } })
         : route.fallback(),
     );
-    await page.route('**/api/folders', (route) =>
+    await page.route('**/api/v1/folders', (route) =>
       route.request().method() === 'GET'
         ? route.fulfill({ json: { folders: [] } })
         : route.fallback(),
@@ -125,14 +125,44 @@ test.describe('Home library skeleton', () => {
     await expect(skeleton(page)).toHaveCount(0);
   });
 
-  test('a library that cannot be read shows the error, not a skeleton', async ({ page }) => {
-    await page.route('**/api/stages', (route) =>
-      route.request().method() === 'GET' ? route.fulfill({ status: 500 }) : route.fallback(),
+  test('a library that cannot be read says so until it can, and is not shown as empty', async ({
+    page,
+  }) => {
+    let away = true;
+    await page.route('**/api/v1/courses?*', (route) =>
+      route.fulfill(away ? { status: 503 } : { json: { courses: [] } }),
     );
     await page.goto('/');
-    await expect(
-      page.getByText('Saved classrooms could not be loaded', { exact: false }),
-    ).toBeVisible();
+    const notice = page.getByTestId('library-unavailable');
+    await expect(notice).toBeVisible();
     await expect(skeleton(page)).toHaveCount(0);
+    await expect(page.getByText(/No courses yet/)).toHaveCount(0);
+
+    await notice.getByRole('button').click();
+    await expect(notice.getByRole('button')).toBeEnabled();
+    await expect(notice).toBeVisible();
+
+    away = false;
+    await notice.getByRole('button').click();
+    await expect(page.getByText(/No courses yet/)).toBeVisible();
+    await expect(notice).toHaveCount(0);
+  });
+
+  test('courses on screen stay there when they cannot be read again', async ({ page }) => {
+    const course = { id: 'kept', name: 'Kept course', sceneCount: 0, createdAt: 1, updatedAt: 1 };
+    let away = false;
+    await page.route('**/api/v1/courses?*', (route) =>
+      route.fulfill(
+        away ? { status: 503 } : { json: { courses: [{ ...course, owned: true, seq: 1 }] } },
+      ),
+    );
+    await page.goto('/');
+    await expect(page.getByText('Kept course')).toBeVisible();
+
+    away = true;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('openmaic:library-changed')));
+    await expect(page.getByText(/Couldn't refresh courses/)).toBeVisible();
+    await expect(page.getByText('Kept course')).toBeVisible();
+    await expect(page.getByTestId('library-unavailable')).toHaveCount(0);
   });
 });

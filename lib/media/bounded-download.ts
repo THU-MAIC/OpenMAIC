@@ -116,3 +116,91 @@ export async function readResponseBodyWithLimit(
 
   return Buffer.concat(chunks, totalBytes);
 }
+
+/**
+ * Statuses with no body. A `Response` refuses a body for them, so a decoded
+ * stream is never attached.
+ */
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
+/**
+ * Headers that describe an encoded body as it crossed the wire. The fetch
+ * client has already decoded it, so the length and encoding no longer hold
+ * for the stream a caller reads. An unencoded body keeps its declared length,
+ * so a reader can still refuse an oversized one before reading it.
+ */
+const WIRE_BODY_HEADERS = ['content-encoding', 'content-length'];
+
+function isEncoded(headers: Headers): boolean {
+  const encoding = headers.get('content-encoding')?.trim().toLowerCase();
+  return !!encoding && encoding !== 'identity';
+}
+
+function responseWithBody(
+  body: ReadableStream<Uint8Array> | null,
+  status: number,
+  statusText: string,
+  headers: Headers,
+): Response {
+  try {
+    return new Response(body, { status, statusText, headers });
+  } catch {
+    // A reason phrase the constructor rejects is dropped, not trusted.
+    return new Response(body, { status, headers });
+  }
+}
+
+/**
+ * Bound the decoded size of a response body without buffering it.
+ *
+ * The fetch client decodes `Content-Encoding` transparently, so the bytes a
+ * caller reads are not the bytes that crossed the wire: a small compressed
+ * body can decode to an arbitrary size, and every whole-body reader
+ * (`json()`, `text()`, `arrayBuffer()`) would hold all of it. The returned
+ * response carries the same status, headers and URL, and its body is the
+ * original stream counted as it is read (without the wire length and
+ * encoding headers when the client decoded it). Past `maxBytes` the stream errors
+ * with {@link DownloadSizeLimitError} and the source stream is cancelled; the
+ * caller's abort signal is left alone.
+ *
+ * A response without a body is returned unchanged. A status a `Response`
+ * cannot carry (the transport passes 600-999 through) is answered as an empty
+ * 502 with the original body cancelled, so the bound cannot be bypassed and
+ * callers keep their ordinary non-2xx handling.
+ */
+export function limitResponseBody(response: Response, maxBytes: number, label?: string): Response {
+  const source = response.body;
+  if (!source) return response;
+
+  const headers = new Headers(response.headers);
+  if (isEncoded(headers)) {
+    for (const name of WIRE_BODY_HEADERS) headers.delete(name);
+  }
+
+  let limited: Response;
+  if (response.status < 200 || response.status > 599) {
+    void cancelBody(source);
+    limited = responseWithBody(null, 502, 'Bad Gateway', headers);
+  } else if (NULL_BODY_STATUSES.has(response.status)) {
+    void cancelBody(source);
+    limited = responseWithBody(null, response.status, response.statusText, headers);
+  } else {
+    let totalBytes = 0;
+    const counted = source.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          totalBytes += chunk.byteLength;
+          if (totalBytes > maxBytes) {
+            controller.error(new DownloadSizeLimitError('response', maxBytes, label));
+            return;
+          }
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+    limited = responseWithBody(counted, response.status, response.statusText, headers);
+  }
+
+  Object.defineProperty(limited, 'url', { value: response.url });
+  return limited;
+}

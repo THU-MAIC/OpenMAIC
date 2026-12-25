@@ -36,12 +36,3 @@ export async function checkClientDocumentExtractorBaseUrl(
   const ssrfError = await validateClientBaseUrl(clientBaseUrl);
   return ssrfError ? { ok: false, message: ssrfError } : { ok: true, baseUrl: clientBaseUrl };
 }
-
-/**
- * Check a client-supplied base URL for media extraction. The only media
- * extractor that reads a base URL is AliDocMind, whose SDK cannot be pinned,
- * so the official-endpoint rule applies whichever media extractor is chosen.
- */
-export function checkClientMediaExtractorBaseUrl(clientBaseUrl: string): ClientEndpointCheck {
-  return OFFICIAL_ENDPOINT_ONLY.alidocmind!(clientBaseUrl);
-}

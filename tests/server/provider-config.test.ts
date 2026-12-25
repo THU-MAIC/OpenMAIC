@@ -62,6 +62,7 @@ const ENV_PREFIXES_TO_CLEAR = [
   'VIDEO_GROK',
   'EXA',
   'FIRECRAWL',
+  'JINA',
   'BOCHA',
   'WEB_SEARCH_MINIMAX',
   'WEB_SEARCH_KIMI',
@@ -354,6 +355,28 @@ describe('provider-config', () => {
       expect(getServerWebSearchProviders().firecrawl).toEqual({ disabled: true });
     });
 
+    it('reports unused legacy Jina search settings without flagging referenced credentials', async () => {
+      const { deprecatedProviderSettings } = await import('@/lib/server/provider-config');
+      const env = {
+        JINA_API_KEY: 'jina-key',
+        JINA_BASE_URL: 'https://s.jina.ai',
+      };
+
+      expect(deprecatedProviderSettings(env, new Set())).toEqual(
+        expect.arrayContaining(['JINA_API_KEY', 'JINA_BASE_URL']),
+      );
+      expect(deprecatedProviderSettings(env, new Set(['JINA_API_KEY']))).not.toContain(
+        'JINA_API_KEY',
+      );
+    });
+
+    it('web-search: force-disables Jina AI through JINA_ENABLED=false', async () => {
+      vi.stubEnv('JINA_API_KEY', 'jina-key');
+      vi.stubEnv('JINA_ENABLED', 'false');
+      const { getServerWebSearchProviders } = await import('@/lib/server/provider-config');
+      expect(getServerWebSearchProviders().jina).toEqual({ disabled: true });
+    });
+
     it('web-search: force-disables the keyless SearXNG provider via env', async () => {
       vi.stubEnv('SEARXNG_BASE_URL', 'http://searxng.internal');
       vi.stubEnv('SEARXNG_ENABLED', 'false');
@@ -440,29 +463,6 @@ describe('provider-config', () => {
       vi.stubEnv('TTS_QWEN_VOICE_CLONE_MODEL', 'operator-vc-model');
       const { resolveQwenVoiceCloneModel } = await import('@/lib/server/provider-config');
       expect(resolveQwenVoiceCloneModel()).toBe('operator-vc-model');
-    });
-  });
-
-  describe('resolveManagedAliDocMindCredentials (AK/SK)', () => {
-    it('returns undefined when neither env nor YAML configures AliDocMind', async () => {
-      const { resolveManagedAliDocMindCredentials, isServerConfiguredProvider } =
-        await import('@/lib/server/provider-config');
-      expect(resolveManagedAliDocMindCredentials()).toBeUndefined();
-      expect(isServerConfiguredProvider('pdf', 'alidocmind')).toBe(false);
-    });
-
-    it('stays UNMANAGED when YAML sets baseUrl but no AK/SK (no lockout)', async () => {
-      // Regression: a baseUrl-only YAML entry made the generic loader create a
-      // pdf.alidocmind entry → isServerConfigured=true (managed) → but with no
-      // AK/SK the provider was locked out AND client-entered creds were dropped.
-      // With no usable server creds it must stay unmanaged so clients can supply
-      // their own.
-      yamlOverride =
-        'pdf:\n  alidocmind:\n    baseUrl: https://docmind-api.cn-beijing.aliyuncs.com\n';
-      const { resolveManagedAliDocMindCredentials, isServerConfiguredProvider } =
-        await import('@/lib/server/provider-config');
-      expect(isServerConfiguredProvider('pdf', 'alidocmind')).toBe(false);
-      expect(resolveManagedAliDocMindCredentials()).toBeUndefined();
     });
   });
 });

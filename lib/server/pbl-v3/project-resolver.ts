@@ -8,13 +8,13 @@ import {
 } from '@/lib/persistence/server-provider';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { resolveAssetPendingTtlMs } from '@/lib/persistence/asset-pending-ttl';
-import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
+import { fenceOwnerWrite, forwardOwnerWrite } from '@/lib/persistence/owner-merges';
 import { SandboxError, sandboxInvalid } from '@/lib/sandbox/errors';
 import { installedProject, type InstalledProject } from './catalog';
 import { canonicalJson, packageBuiltin, sha256, validateProjectPackage } from './project-package';
 
 const MIME = 'application/vnd.openmaic.pbl-project+json';
-const unavailable = () =>
+export const projectUnavailable = () =>
   new SandboxError(
     'PBL_PROJECT_UNAVAILABLE',
     404,
@@ -27,13 +27,29 @@ export async function installProjectPackage(
   input: unknown,
   persistence?: ServerPersistenceProvider,
 ): Promise<PBLV3Reference> {
+  return installPackage(ownerId, input, persistence, false);
+}
+
+/** Background generation can outlive a claim. Interactive imports must still fence retired owners. */
+export async function installGeneratedProjectPackage(ownerId: string, input: unknown) {
+  return installPackage(ownerId, input, undefined, true);
+}
+
+async function installPackage(
+  initialOwner: string,
+  input: unknown,
+  persistence: ServerPersistenceProvider | undefined,
+  background: boolean,
+): Promise<PBLV3Reference> {
   const { bundle } = validateProjectPackage(input);
   const bytes = canonicalJson(bundle),
     hash = `sha256-${sha256(bytes)}`;
   const store = persistence ?? (await provider());
   return store.withTransaction(async (db) => {
-    await fenceOwnerWrite(db, ownerId);
-    // Deduplicate only inside this authenticated owner's partition, including retries before publication.
+    const ownerId = background ? await forwardOwnerWrite(db, initialOwner) : initialOwner;
+    if (!background) await fenceOwnerWrite(db, ownerId);
+    // A claim can bring two identical installations into this partition. Prefer
+    // the one that can restore editing when this owner reimports the archive.
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
       `pbl-package:${ownerId}:${bundle.entry.checksum}`,
     ]);
@@ -42,7 +58,7 @@ export async function installProjectPackage(
        WHERE p.checksum=$1 AND p.content_hash=$2 AND e.content_hash=$2 AND e.principal=$3
        AND e.revision=1 AND e.unreferenced_at IS NULL
        AND (e.expires_at IS NULL OR e.expires_at>now())
-       ORDER BY e.id LIMIT 1 FOR UPDATE OF e`,
+       ORDER BY (p.published_source IS NOT NULL) DESC, e.id LIMIT 1 FOR UPDATE OF e`,
       [bundle.entry.checksum, hash, assetPrincipalForOwner(ownerId).key],
     );
     let assetId: string | undefined = existing.rows[0]?.asset_id;
@@ -125,14 +141,14 @@ async function resolveAuthorizedProject(
   persistence: ServerPersistenceProvider | undefined,
   access: { sceneId?: string; studyId?: string },
 ): Promise<InstalledProject> {
-  if (!isPBLV3Reference(ref) || ref.packageId) throw unavailable();
+  if (!isPBLV3Reference(ref) || ref.packageId) throw projectUnavailable();
   // Reads of public courses elsewhere are intentionally broader than project execution.
   const store = persistence ?? (await provider());
   const owned = await store.pool.query(
     'SELECT 1 FROM stage_meta WHERE stage_id=$1 AND owner_id=$2 AND deleted_at IS NULL',
     [stageId, ownerId],
   );
-  if (!owned.rows.length) throw unavailable();
+  if (!owned.rows.length) throw projectUnavailable();
   if (!ref.assetId) return installedProject(ref);
   const valid = await store.pool.query(
     `SELECT 1 FROM pbl_project_installations p JOIN asset_entries e ON e.id=p.asset_id
@@ -158,9 +174,9 @@ async function resolveAuthorizedProject(
       access.studyId ?? access.sceneId ?? null,
     ],
   );
-  if (!valid.rows.length) throw unavailable();
+  if (!valid.rows.length) throw projectUnavailable();
   const asset = await store.assetStore.resolve(assetPrincipalForOwner(ownerId), ref.assetId);
-  if (!asset || asset.mime !== MIME || asset.revision !== 1) throw unavailable();
+  if (!asset || asset.mime !== MIME || asset.revision !== 1) throw projectUnavailable();
   const { bundle, project } = validateProjectPackage(
     JSON.parse(new TextDecoder().decode(asset.bytes)),
     'resolve',
@@ -170,7 +186,7 @@ async function resolveAuthorizedProject(
     project.ref.id !== ref.id ||
     project.ref.version !== ref.version
   )
-    throw unavailable();
+    throw projectUnavailable();
   return { ...project, ref };
 }
 

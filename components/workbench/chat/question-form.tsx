@@ -29,11 +29,11 @@
  * (see `WorkbenchChat`). Nothing about the question changes — it just stops
  * holding the composer hostage. That is why the control reads "Collapse".
  *
- * When the agent marked an option as recommended, the form may count down and
- * send that option for a user who does not respond
+ * When the agent marked its recommended option `autoConfirm`, the form may count
+ * down and send that option for a user who does not respond
  * (`question-auto-confirm-state.ts`). The countdown lives on the recommended
  * row; the footer's "Auto-confirm" switch is the user's preference, shown only
- * when there is a recommendation to act on. Any deliberate input inside the
+ * when there is an option to auto-confirm. Any deliberate input inside the
  * form, other than that switch, stops the countdown for this question.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -61,12 +61,7 @@ import {
   countdownSeconds,
   useAutoConfirmCountdown,
 } from './question-auto-confirm-state';
-import {
-  AUTO_CONFIRM_SECONDS,
-  useQuestionAutoConfirm,
-} from '@/lib/workbench/question-auto-confirm';
-import { sessionScopedKey } from '@/lib/workbench/request-scope';
-import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import { AUTO_CONFIRM_SECONDS } from '@/lib/workbench/question-auto-confirm';
 import type { QuestionAnswerHandler } from '@/lib/workbench/question-answer';
 
 /** The keyboard legend, decoration only — the keys work whether or not it is read. */
@@ -99,7 +94,6 @@ export function QuestionForm({
 }) {
   const form = useQuestionForm(node, onAnswer, t, startInFreeText);
   const { mode, rows, locked } = form;
-  const sessionId = useWorkbenchStore((s) => s.sessionId);
   const frameRef = useRef<HTMLElement | null>(null);
   // The question's whole surface when a host draws part of it (the preview's
   // title and details), else this form's own frame.
@@ -108,14 +102,7 @@ export function QuestionForm({
     node,
     locked,
     boundaryRef: surface ?? frameRef,
-    onFire: (option) => {
-      const key = sessionScopedKey(sessionId, node.key);
-      const marks = useQuestionAutoConfirm.getState();
-      marks.markAutoConfirmed(key);
-      void form.answerWithOption(option.id, 'auto_confirm').then((ok) => {
-        if (!ok) useQuestionAutoConfirm.getState().unmarkAutoConfirmed(key);
-      });
-    },
+    onFire: (option) => void form.answerWithOption(option.id, 'auto_confirm'),
   });
   const running = countdown?.snapshot ?? null;
   const seconds = running ? countdownSeconds(running.remainingMs) : 0;

@@ -85,7 +85,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   useQuestionHost.getState().setAnswer(null);
-  useQuestionAutoConfirm.setState({ live: [], stopped: [], autoConfirmed: [] });
+  useQuestionAutoConfirm.setState({ live: [], stopped: [] });
   useWorkbenchStore.setState(createInitialSessionState() as never);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -98,7 +98,6 @@ async function show(frames: Frame[], live = false) {
   useQuestionAutoConfirm.setState({
     live: live ? [sessionScopedKey('s1', questionKey)] : [],
     stopped: [],
-    autoConfirmed: [],
   });
   await act(async () => {
     useWorkbenchStore.setState({
@@ -123,7 +122,7 @@ describe('the preview asking scene', () => {
         question: 'Build this plan?',
         details: '1. **Light**\n2. Quiz',
         options: [
-          { id: 'go', label: 'Go ahead', recommended: true },
+          { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
           { id: 'change', label: 'Change it' },
         ],
       }),
@@ -178,7 +177,7 @@ describe('the preview asking scene', () => {
         question: 'Which interactions?',
         multiSelect: true,
         options: [
-          { id: 'quiz', label: 'Quiz', recommended: true },
+          { id: 'quiz', label: 'Quiz', recommended: true, autoConfirm: true },
           { id: 'sim', label: 'Simulation' },
         ],
       }),
@@ -195,7 +194,7 @@ describe('the preview asking scene', () => {
         question: 'Build this plan?',
         details: '1. Light\n2. Quiz',
         options: [
-          { id: 'go', label: 'Go ahead', recommended: true },
+          { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
           { id: 'change', label: 'Change it' },
         ],
       });

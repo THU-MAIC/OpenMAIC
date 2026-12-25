@@ -1030,11 +1030,11 @@ describe('server-backed media retry', () => {
   });
 
   it.each([
-    ['no aspect ratio', {}, '16:9'],
-    ['an aspect ratio', { aspectRatio: '4:3' }, '4:3'],
+    ['no aspect ratio', {}],
+    ['an aspect ratio', { aspectRatio: '4:3' }],
   ] as const)(
-    'asks the video route for the outline default when the task names %s',
-    async (_case, params, expected) => {
+    'lets the video route resolve the default when the task names %s',
+    async (_case, params) => {
       serveVideo();
       mocks.stageState.mockReturnValue({
         stage: { id: stageId },
@@ -1058,7 +1058,8 @@ describe('server-backed media retry', () => {
       const call = fetchMock.mock.calls.find(([input]) => String(input) === '/api/generate/video');
       expect(JSON.parse(String((call![1] as RequestInit).body))).toEqual({
         prompt: 'A clip',
-        aspectRatio: expected,
+        fromOutline: true,
+        ...params,
       });
     },
   );

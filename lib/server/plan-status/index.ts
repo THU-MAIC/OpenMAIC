@@ -5,7 +5,7 @@
  * answers `unavailable`. The endpoints are fixed official URLs per plan, never
  * a caller's, and every call is a read.
  */
-import { TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
+import { isAccountPlanPreset, TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
 import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import type { PlanStatus } from '@/lib/model-settings/plan-status';
 import { createLogger } from '@/lib/logger';
@@ -14,6 +14,7 @@ import { mediaProviderFetch } from '@/lib/server/media-provider-fetch';
 import { DEEPSEEK_BALANCE_URLS, parseDeepseekBalance } from './deepseek';
 import { KIMI_USAGE_URLS, parseKimiUsages } from './kimi';
 import { MINIMAX_REMAINS_URLS, parseMinimaxRemains } from './minimax';
+import { OLIVE_ACCOUNT_URLS, parseOliveAccount } from './olive';
 
 const log = createLogger('PlanStatus');
 
@@ -30,6 +31,7 @@ const SOURCES: StatusSource[] = [
   { urls: MINIMAX_REMAINS_URLS, parse: parseMinimaxRemains, reportsCapabilities: true },
   { urls: KIMI_USAGE_URLS, parse: parseKimiUsages, reportsCapabilities: false },
   { urls: DEEPSEEK_BALANCE_URLS, parse: parseDeepseekBalance, reportsCapabilities: false },
+  { urls: OLIVE_ACCOUNT_URLS, parse: parseOliveAccount, reportsCapabilities: false },
 ];
 
 const UNAVAILABLE: PlanStatus = { quota: { status: 'unavailable' } };
@@ -59,7 +61,8 @@ export function reportsPlanCapabilities(presetId: string): boolean {
  * The vendor's answer for a key. Never throws: a plan without a query, a
  * refused key, a timeout or an answer this reading does not know all come
  * back `unavailable` without `unsupported`, so the plan's declared
- * capabilities stand.
+ * capabilities stand. Only for a plan connected by signing in is a refused
+ * credential told apart (`expired`): the user can sign in again.
  */
 export async function fetchPlanStatus(presetId: string, apiKey: string): Promise<PlanStatus> {
   const found = sourceOf(presetId);
@@ -74,6 +77,9 @@ export async function fetchPlanStatus(presetId: string, apiKey: string): Promise
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       log.warn(`Plan status for ${planId}: HTTP ${response.status}`);
+      if (response.status === 401 && isAccountPlanPreset(presetId)) {
+        return { quota: { status: 'expired' } };
+      }
       return UNAVAILABLE;
     }
     const status = source.parse(await response.json());

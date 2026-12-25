@@ -262,7 +262,8 @@ export const EffectSegmentSchema = z.object({
  *   available clip whose duration was unknown (assumed the cap).
  * - `zero` — an unresolved duration under the explicit `'zero'` policy.
  * - `skipped` — the media is unavailable (no association or bytes missing); the
- *   segment occupies **0ms** so later actions are not shifted (skip + diagnostic).
+ *   segment occupies **0ms** so later actions are not shifted (skip + diagnostic),
+ *   or a short beat when nothing else on the page would keep it on screen.
  */
 export const VideoSegmentSchema = z.object({
   actionId: z.string().optional(),

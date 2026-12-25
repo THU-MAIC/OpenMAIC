@@ -43,11 +43,16 @@ export async function POST(request: NextRequest) {
         throw error;
       }
       const providerId = connection.providerId as ImageProviderId;
-      const model = connection.modelId ?? IMAGE_PROVIDERS[providerId]?.models?.[0]?.id;
+      const model =
+        connection.modelId ??
+        (connection.trustsModelCatalogue === false
+          ? undefined
+          : IMAGE_PROVIDERS[providerId]?.models?.[0]?.id);
       const result = await testImageConnectivity(
         withMediaProviderFetch(
           { providerId, apiKey: connection.apiKey ?? '', baseUrl: connection.baseUrl, model },
           connection.managed,
+          connection.userEndpoint,
         ),
       );
       if (!result.success) return apiError('UPSTREAM_ERROR', 500, result.message);

@@ -334,6 +334,16 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
     expect(canvasMock.latestProps?.creatingText).toBe(true);
   });
 
+  it('consumes Escape once to cancel creation with an empty selection', () => {
+    renderEditor({ insertItems: ['text'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Insert text box' }));
+    expect(canvasMock.latestProps?.creatingText).toBe(true);
+
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false);
+    expect(canvasMock.latestProps?.creatingText).toBe(false);
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+  });
+
   it('uses insertItems as the visibility filter and display order', () => {
     renderEditor({ insertItems: ['audio', 'text', 'image'] });
     const toolbar = screen.getByRole('toolbar', { name: 'Insert toolbar' });
@@ -437,6 +447,17 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
         operations: [{ type: 'element.deleteMany', elementIds: ['text-1'] }],
       }),
     );
+  });
+
+  it('keeps the image replacement picker outside the toolbar visible without host styles', async () => {
+    renderEditor({
+      initialSelection: { elementIds: ['image-1'], primaryId: 'image-1' },
+    });
+
+    const toolbar = await screen.findByRole('toolbar', { name: 'Image toolbar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Replace image' }));
+    expect(toolbar.contains(screen.getByRole('dialog', { name: 'Replace image' }))).toBe(true);
+    expect(getComputedStyle(toolbar).overflow).toBe('visible');
   });
 
   it('keeps geometry handles editable and routes canvas changes through transactions', () => {

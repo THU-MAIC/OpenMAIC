@@ -302,7 +302,6 @@ describe('PR2 Native Child route production wiring', () => {
         send: async () => {},
         service,
         stageId: 'stage-1',
-        learnerKey: LEARNER_KEY,
         requestStartManualVisibilityRevision: 0,
         observation,
       });
@@ -654,12 +653,20 @@ describe('PR2 Native Child route production wiring', () => {
     expect(JSON.stringify(childPayloads[1]?.options.messages)).not.toContain('nextMutation');
     expect(JSON.stringify(childPayloads[2]?.options.messages)).toContain('committedSeq');
 
-    expect(events).toContainEqual({
-      type: 'whiteboard',
-      data: expect.objectContaining({
-        kind: 'visibility_query',
-        stageId: 'stage-1',
-      }),
+    expect(JSON.stringify(events)).not.toContain('visibility_query');
+    const readMessages = childPayloads[1]?.options.messages;
+    expect(JSON.stringify(readMessages)).toContain('request_start_snapshot');
+    expect(readMessages).toContainEqual({
+      role: 'tool',
+      content: [
+        expect.objectContaining({
+          toolName: 'wb_read',
+          output: {
+            type: 'text',
+            value: expect.stringContaining('"visibility":"closed"'),
+          },
+        }),
+      ],
     });
     expect(events).toContainEqual({
       type: 'whiteboard',

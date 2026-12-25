@@ -20,6 +20,7 @@ import {
   resolveExtractionServices,
   type ExtractionServices,
 } from '@/lib/server/material-extraction/services';
+import { cutPdfPages } from '@/lib/document/local-parser/run';
 import { normalizeUrlForStrictFetch } from '@/lib/server/ssrf-guard';
 import { createPinnedAgent } from '@/lib/server/pinned-dispatcher';
 
@@ -30,21 +31,12 @@ const ALLOWED_CONTENT_TYPES = new Set([
   'application/xhtml+xml',
 ]);
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
-const DEFAULT_MIN_CHARS = 200;
 const MAX_REDIRECTS = 5;
 const CONNECT_TIMEOUT_MS = 5_000;
 const HEADERS_TIMEOUT_MS = 10_000;
 const BODY_TIMEOUT_MS = 30_000;
 const MAX_PDF_PAGES = 50;
 const MAX_PDF_EXTRACTED_CHARS = 1_000_000;
-const DEFAULT_BLOCKED_MARKERS = [
-  '你似乎来到了没有知识存在的荒原',
-  '环境异常',
-  '完成验证',
-  '访问过于频繁',
-  '请完成安全验证',
-  'captcha',
-];
 
 export type FetchUrlFailure = 'blocked' | 'empty' | 'unsupported_content_type' | 'network';
 
@@ -83,8 +75,6 @@ export interface FetchUrlOptions {
   fetchImpl?: FetchImplementation;
   dispatcher?: Dispatcher;
   maxBytes?: number;
-  minChars?: number;
-  blockedMarkers?: string[];
   now?: () => Date;
   /** Test seam for the absolute body-read deadline. */
   bodyTimeoutMs?: number;
@@ -272,6 +262,7 @@ function pdfExtractionCandidates(services: ExtractionServices): Array<{
 async function extractPdfToMarkdown(
   bytes: Buffer,
   services: ExtractionServices,
+  signal?: AbortSignal,
 ): Promise<{ title: string; markdown: string; truncated: boolean }> {
   const failures: string[] = [];
   for (const { provider, config } of pdfExtractionCandidates(services)) {
@@ -281,7 +272,7 @@ async function extractPdfToMarkdown(
         fileName: 'fetched.pdf',
         fileSize: bytes.byteLength,
         mimeType: 'application/pdf',
-        config,
+        config: { ...config, ...(signal ? { signal } : {}) },
       });
       const chunks: string[] = [];
       let chars = 0;
@@ -309,6 +300,7 @@ async function extractPdfToMarkdown(
         truncated,
       };
     } catch (error) {
+      signal?.throwIfAborted();
       failures.push(`${provider.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -320,51 +312,17 @@ async function extractPdfToMarkdown(
 }
 
 /** Bound page fan-out before any configured PDF extractor sees the document. */
-async function truncatePdfPages(bytes: Buffer): Promise<{ bytes: Buffer; truncated: boolean }> {
-  const { PDFDocument } = await import('pdf-lib');
-  const source = await PDFDocument.load(bytes, { ignoreEncryption: true });
-  const pages = source.getPageCount();
-  if (pages <= MAX_PDF_PAGES) return { bytes, truncated: false };
-  const target = await PDFDocument.create();
-  const copied = await target.copyPages(
-    source,
-    Array.from({ length: MAX_PDF_PAGES }, (_, index) => index),
-  );
-  for (const page of copied) target.addPage(page);
-  return { bytes: Buffer.from(await target.save()), truncated: true };
+async function truncatePdfPages(
+  bytes: Buffer,
+  signal?: AbortSignal,
+): Promise<{ bytes: Buffer; truncated: boolean }> {
+  const cut = await cutPdfPages(bytes, MAX_PDF_PAGES, signal);
+  return cut ? { bytes: cut, truncated: true } : { bytes, truncated: false };
 }
 
-export function contentThreshold(): number {
-  const configured = Number(process.env.FETCH_URL_MIN_CONTENT_CHARS);
-  return Number.isFinite(configured) && configured >= 1 ? configured : DEFAULT_MIN_CHARS;
-}
-
-export function antiBotMarkers(): string[] {
-  const extra = (process.env.FETCH_URL_BLOCKED_MARKERS ?? '')
-    .split(/[\n,]/u)
-    .map((marker) => marker.trim())
-    .filter(Boolean);
-  return [...DEFAULT_BLOCKED_MARKERS, ...extra];
-}
-
-function matchingBlockedMarker(content: string, markers: string[]): string | undefined {
-  const compact = normalizeUntrustedText(content).replace(/\s+/gu, '').toLowerCase();
-  return markers.find((marker) => compact.includes(marker.toLowerCase()));
-}
-
-export function assertContentSuccess(markdown: string, markers: string[], minChars: number): void {
-  const compact = markdown.replace(/\s+/gu, '');
-  const blocked = matchingBlockedMarker(compact, markers);
-  if (blocked) {
-    throw new FetchUrlError('blocked', `Page was blocked by anti-bot verification (${blocked})`);
-  }
-  if (compact.length === 0) throw new FetchUrlError('empty', 'Extracted page body is empty');
-  if (compact.length < minChars) {
-    throw new FetchUrlError(
-      'empty',
-      `Extracted page body is too short (${compact.length} characters; minimum ${minChars})`,
-    );
-  }
+/** Only an empty body fails; whether a short one is enough is for the agent to judge. */
+export function assertContentSuccess(markdown: string): void {
+  if (!markdown.trim()) throw new FetchUrlError('empty', 'Extracted page body is empty');
 }
 
 /** Download, redirect-check and losslessly extract a repeat-readable page. */
@@ -435,31 +393,22 @@ export async function fetchAndExtractUrl(
         options.signal,
         bodyTimeoutMs,
       );
-      const markers = options.blockedMarkers ?? antiBotMarkers();
-      if (contentType !== 'application/pdf') {
-        const blocked = matchingBlockedMarker(downloaded.bytes.toString('utf8'), markers);
-        if (blocked) {
-          throw new FetchUrlError(
-            'blocked',
-            `Page was blocked by anti-bot verification (${blocked})`,
-          );
-        }
-      }
       let extracted: { title: string; markdown: string; truncated?: boolean };
       if (contentType === 'text/html' || contentType === 'application/xhtml+xml') {
         extracted = extractHtmlToMarkdown(downloaded.bytes.toString('utf8'), current.href);
       } else if (contentType === 'application/pdf') {
-        const prepared = await truncatePdfPages(downloaded.bytes);
+        const prepared = await truncatePdfPages(downloaded.bytes, options.signal);
         extracted = await extractPdfToMarkdown(
           prepared.bytes,
           options.extractionServices ??
             (await (options.loadExtractionServices ?? resolveExtractionServices)()),
+          options.signal,
         );
         downloaded.truncated ||= prepared.truncated || extracted.truncated === true;
       } else {
         extracted = { title: '', markdown: cleanMarkdown(downloaded.bytes.toString('utf8')) };
       }
-      assertContentSuccess(extracted.markdown, markers, options.minChars ?? contentThreshold());
+      assertContentSuccess(extracted.markdown);
       const fallbackTitle = decodeURIComponent(
         current.pathname.split('/').filter(Boolean).at(-1) ?? current.hostname,
       );

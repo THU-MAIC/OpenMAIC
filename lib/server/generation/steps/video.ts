@@ -7,23 +7,27 @@
  * headers) and mapping failures to its responses.
  */
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
-import { normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-providers';
+import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import {
   describeVideoOptions,
   formatVideoOptionsIssues,
-  hasVideoCapabilities,
   UnsupportedVideoOptionsError,
   validateVideoOptions,
 } from '@/lib/media/video-capabilities';
-import { generateVideo, videoTaskEndpoint } from '@/lib/server/media/video-registry';
+import {
+  generateVideo,
+  liveVideoOptions,
+  videoTaskEndpoint,
+} from '@/lib/server/media/video-registry';
 import type {
+  VideoGenerationConfig,
   VideoGenerationOptions,
   VideoGenerationResult,
   VideoProviderId,
 } from '@/lib/media/types';
 import { resolveVideoModel } from '@/lib/server/provider-config';
 import type { MediaConnection } from '@/lib/server/model-config/media';
-import { withVideoProviderFetch } from '@/lib/server/media-provider-fetch';
+import { callMediaProvider, withVideoProviderFetch } from '@/lib/server/media-provider-fetch';
 import { recordGenerationUsage } from '@/lib/server/usage-storage';
 
 import { StepRefusal, type StepContext } from './context';
@@ -43,6 +47,8 @@ export interface VideoProviderTask {
 
 export interface VideoInput {
   options: VideoGenerationOptions;
+  /** Course generation and media retry use the same outline defaults. */
+  fromOutline?: boolean;
   /** The video slot's connection. */
   connection: MediaConnection;
   /**
@@ -68,26 +74,22 @@ export type VideoRefusal =
   /** An option value the model does not accept; the message lists the supported ones. */
   | 'invalid-options';
 
-/**
- * The options to hand the provider. A new task's options are validated for
- * the model; a value it does not accept refuses the step before any provider
- * call. A resumed task submits nothing, so a provider that validates per model
- * waits on it with the options as given, and one that does not keeps its
- * legacy normalization.
- */
-function resolveStepOptions(
-  providerId: VideoProviderId,
-  model: string,
+/** Polling an existing task neither submits options nor needs today's catalog. */
+async function resolveStepOptions(
+  config: VideoGenerationConfig & { model: string },
   input: VideoInput,
   ctx: StepContext,
-): VideoGenerationOptions {
-  if (input.resume) {
-    return hasVideoCapabilities(providerId)
-      ? input.options
-      : normalizeVideoOptions(providerId, input.options);
-  }
+): Promise<VideoGenerationOptions> {
+  if (input.resume) return input.options;
   try {
-    return validateVideoOptions(providerId, model, input.options).options;
+    const live = await liveVideoOptions(config);
+    // Static providers keep the course's landscape default. A catalog-backed
+    // model chooses its own ratio when the outline did not request one.
+    const options =
+      input.fromOutline && !live && input.options.aspectRatio == null
+        ? { ...input.options, aspectRatio: '16:9' as const }
+        : input.options;
+    return validateVideoOptions(config.providerId, config.model, options, live).options;
   } catch (error) {
     if (!(error instanceof UnsupportedVideoOptionsError)) throw error;
     ctx.log.warn(error.message);
@@ -147,7 +149,8 @@ export async function generateVideoStep(
     );
   }
 
-  const options = resolveStepOptions(providerId, model, input, ctx);
+  const config = withVideoProviderFetch({ providerId, apiKey, baseUrl, model }, managed);
+  const options = await resolveStepOptions(config, input, ctx);
 
   ctx.log.info(
     `Generating video: provider=${providerId}, model=${model}${resume ? ', resume=true' : ''}, ` +
@@ -155,16 +158,16 @@ export async function generateVideoStep(
       `requested={${describeVideoOptions(input.options)}}, resolved={${describeVideoOptions(options)}}`,
   );
 
-  const config = withVideoProviderFetch({ providerId, apiKey, baseUrl, model }, managed);
-  const result =
+  const result = await callMediaProvider(config, (watched) =>
     onProviderTask || resume
-      ? await generateVideo(config, options, {
+      ? generateVideo(watched, options, {
           onSubmitted: onProviderTask
             ? (taskId) => onProviderTask({ taskId, providerId, model, endpoint })
             : undefined,
           resumeTaskId: resume?.taskId,
         })
-      : await generateVideo(config, options);
+      : generateVideo(watched, options),
+  );
 
   ctx.log.info(
     `Video generated: url=${result.url ? 'yes' : 'no'}, ${result.width}x${result.height}, ${result.duration}s`,

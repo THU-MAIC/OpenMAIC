@@ -1,7 +1,14 @@
 import { PREVIEW_GRANT_TTL_MS } from './sandbox-preview-policy.mjs';
 
 /** Keep the gateway shell separate from course HTML: no response rewriting or learner source edits. */
-export function installPreviewActivity(frame, activityKey, appOrigin, controlled, maxGrantAgeMs) {
+export function installPreviewActivity(
+  frame,
+  activityKey,
+  appOrigin,
+  controlled,
+  maxGrantAgeMs,
+  ownerRenews,
+) {
   'use strict';
   // Capture these before untrusted same-origin app code can replace its parent's
   // fetch/listener methods. Keep the capability in a private Request, not DOM,
@@ -31,7 +38,10 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
     watch = setInterval;
   const request = new NativeRequest(new URL('/__openmaic_activity', location.href), {
     method: 'POST',
-    headers: { 'x-openmaic-preview-activity': activityKey },
+    headers: {
+      'x-openmaic-preview-activity': activityKey,
+      ...(ownerRenews ? { 'x-openmaic-preview-renew': 'owner' } : {}),
+    },
   });
   let enabled = !controlled;
   const inertRoots = new WeakMap();
@@ -128,7 +138,8 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
     }
     changed = false;
     pending = true;
-    next = now() + 30_000;
+    const startedAt = now();
+    next = startedAt + 30_000;
     try {
       // No iterable headers or inherited RequestInit properties are exposed to app hooks.
       const init = create(null);
@@ -146,7 +157,7 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
           header(responseHeaders(response), 'x-openmaic-preview-expires-at'),
         );
         if (Number.isFinite(expiresAt) && expiresAt > now() && expiresAt <= now() + maxGrantAgeMs)
-          notify({ type: 'openmaic-preview-activity', expiresAt }, appOrigin);
+          notify({ type: 'openmaic-preview-activity', expiresAt, startedAt }, appOrigin);
       }
       if ((code < 200 || code >= 300) && code !== 403) changed = enabled;
     } catch {
@@ -343,7 +354,9 @@ export function previewShell(nonce) {
 <p id="status">Opening preview…</p><script nonce="${nonce}">
 (()=>{'use strict';
 const notifyFailure=parent.postMessage.bind(parent);
-const controlled=new URL(location.href).searchParams.get('openmaic-input')==='1';
+const params=new URL(location.href).searchParams;
+const controlled=params.get('openmaic-input')==='1';
+const ownerRenews=controlled&&params.get('openmaic-renew')==='owner';
 // Bootstrap callbacks remain executable, but the app must not inject new shell
 // scripts using a copied nonce (including one exposed by CSP violation reports).
 // Applied CSP policies intersect and cannot be relaxed by removing this meta.
@@ -351,7 +364,7 @@ const scriptSeal=document.createElement('meta');scriptSeal.httpEquiv='Content-Se
 let ticket=location.hash.slice(1);history.replaceState(null,'','/__openmaic_preview');
 fetch('/__openmaic_authorize',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})})
 .then(async r=>{ticket='';if(!r.ok)throw Error();const {activityKey,appOrigin,standaloneDocument,expiresAt}=await r.json();const documentPath=standaloneDocument===true?'/?__openmaic_document=1':'/';if(window.top===window){location.replace(documentPath);return;}if(typeof activityKey!=='string')throw Error();const frame=document.createElement('iframe');frame.title='Application';
-const prepareDocument=(${installPreviewActivity.toString()})(frame,activityKey,appOrigin,controlled,${PREVIEW_GRANT_TTL_MS});
+const prepareDocument=(${installPreviewActivity.toString()})(frame,activityKey,appOrigin,controlled,${PREVIEW_GRANT_TTL_MS},ownerRenews&&standaloneDocument===true);
 if(controlled)frame.style.visibility='hidden';
 (${installPreviewReadiness.toString()})(frame,appOrigin,prepareDocument,expiresAt);frame.src=documentPath;document.getElementById('status').remove();document.body.append(frame);})
 .catch(()=>{document.getElementById('status').textContent='Access expired. Reopen from OpenMAIC.';

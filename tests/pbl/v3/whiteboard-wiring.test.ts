@@ -312,9 +312,9 @@ async function runDrawingScript(
     systemPrompt: config.systemPrompt,
     tools: config.tools,
     allowedToolNames: new Set(config.tools.map((tool) => tool.name)),
-    beforeToolCall: config.drawingReceipts!.beforeToolCall,
+    beforeToolCall: config.beforeToolCall,
     afterToolCall: (ctx) => {
-      config.drawingReceipts!.afterToolCall(ctx);
+      config.afterToolCall!(ctx);
       return undefined;
     },
     streamFn: () => {

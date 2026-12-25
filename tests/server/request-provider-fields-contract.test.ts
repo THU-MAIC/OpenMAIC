@@ -257,6 +257,7 @@ describe('retained media requests', () => {
     expect(transports.extractDocument.mock.calls[0]?.[0].config).toEqual({
       providerId: 'unpdf',
       managed: true,
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -266,6 +267,7 @@ describe('retained media requests', () => {
     expect(transports.extractDocument.mock.calls[0]?.[0].config).toEqual({
       providerId: 'unpdf',
       managed: true,
+      signal: expect.any(AbortSignal),
     });
   });
 });

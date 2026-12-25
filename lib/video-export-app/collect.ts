@@ -27,6 +27,7 @@ import type { Scene, SlideContent } from '@/lib/types/stage';
 import { isMediaPlaceholder } from '@/lib/store/media-generation';
 import type { MediaFileRecord } from '@/lib/device-storage/database';
 import type { VideoTimelineRecords } from './timeline-deps';
+import { resolveMediaBytesWithFallback } from './media-bytes';
 import { useMediaGenerationStore } from '@/lib/store/media-generation';
 import type { AssetUrlLeaseState } from '@/lib/media/use-asset-url';
 import {
@@ -35,7 +36,6 @@ import {
   resolveMediaRef,
   type MediaTaskState,
 } from '@/lib/media/resolve-media-ref';
-import { resolveStoredBytes } from '@/lib/media/resolve-stored-bytes';
 import { slideMediaReferenceSlots } from '@/lib/media/slide-media-slots';
 import { lookupMediaTask, resolveVideoMediaForElement } from '@/lib/media/media-task-resolution';
 
@@ -157,27 +157,6 @@ export function resolveVideoExportMediaBinding(
   return { resolution, src: renderableMediaUrl(resolution) ?? '' };
 }
 
-/**
- * Resolve one media asset's bytes: pool first, then the Dexie compatibility
- * row (with its CDN `ossKey` as a byte source when the local blob is empty),
- * then the task's resolved URL -- every level gated on the media-resolution
- * state machine so an in-flight regeneration suppresses stale bytes.
- */
-async function resolveMediaBytesWithFallback(
-  assetId: string,
-  record: MediaFileRecord | undefined,
-  stageId?: string,
-): Promise<Blob | null> {
-  return resolveStoredBytes(assetId, {
-    stageId,
-    record,
-    resolutionGating: true,
-    compatRowCdnFallback: true,
-    taskUrlFallback: true,
-    fetchPolicy: { requireOk: true, requireNonEmpty: true },
-  });
-}
-
 /** The generated-image ref an element points at, when it is an unresolved placeholder. */
 function snapshotImageMediaRef(element: SnapshotMediaElement): string | undefined {
   if (element.type === 'image' && element.src && isMediaPlaceholder(element.src))
@@ -194,11 +173,12 @@ function snapshotImageMediaRef(element: SnapshotMediaElement): string | undefine
  * `ossKey` / `posterOssKey`), so a live-mode record whose local blob was
  * LRU-evicted is still restored into the base-frame snapshot — otherwise the
  * frame PNG would be missing the generated image/video even though the
- * standalone asset entry was fetched.
+ * standalone asset entry was fetched. A `play_video` target reuses the bytes the
+ * compile already resolved, so the still frame and the clip never disagree.
  */
 async function resolveGeneratedMedia(
   source: Slide,
-  mediaByElementId: Map<string, MediaFileRecord>,
+  { mediaByElementId, videoByAssetId }: VideoTimelineRecords,
   stageId?: string,
 ): Promise<{ slide: Slide; revoke: () => void }> {
   const slide = structuredClone(source);
@@ -258,10 +238,26 @@ async function resolveGeneratedMedia(
         : snapshotImageMediaRef(element);
     if (!ref) continue;
     const record = mediaByElementId.get(ref);
-    const bytes = await resolveMediaBytesWithFallback(ref, record, stageId);
+    const resolvedVideo =
+      element.type === 'video' ? videoByAssetId.get(record?.id ?? ref) : undefined;
+    const bytes =
+      resolvedVideo !== undefined
+        ? resolvedVideo
+        : await resolveMediaBytesWithFallback(ref, record, stageId);
     if (!bytes) {
       const effectiveTask = lookupMediaTask(tasks, ref, stageId);
       if (!renderableMediaUrl(resolveMediaRef(ref, effectiveTask))) element.src = '';
+      if (element.type === 'video' && !element.poster) {
+        // The clip is skipped, so the snapshot is all this page shows of it: its
+        // stored cover when there is one, else the canvas's empty-video box (a
+        // `<video>` over an unfetchable source would snapshot as a blank hole).
+        const posterBytes = await resolveBytes(record?.poster, record?.posterOssKey);
+        if (posterBytes) {
+          element.poster = URL.createObjectURL(blobWithType(posterBytes, 'image/jpeg'));
+          objectUrls.push(element.poster);
+        }
+        element.src = '';
+      }
       continue;
     }
     if (element.type === 'image' && (!record || record.type === 'image')) {
@@ -299,11 +295,11 @@ async function resolveGeneratedMedia(
 /** Render one slide scene to a PNG frame blob, releasing objectURLs immediately after. */
 async function renderFrame(
   slide: Slide,
-  mediaByElementId: Map<string, MediaFileRecord>,
+  records: VideoTimelineRecords,
   width: number,
   stageId?: string,
 ): Promise<Blob> {
-  const { slide: resolved, revoke } = await resolveGeneratedMedia(slide, mediaByElementId, stageId);
+  const { slide: resolved, revoke } = await resolveGeneratedMedia(slide, records, stageId);
   try {
     const output = await slideToPng(resolved, {
       width,
@@ -352,10 +348,7 @@ export async function collectVideoAssets(
         const scene = sceneId ? sceneById.get(sceneId) : undefined;
         if (scene && scene.content.type === 'slide') {
           const slide = (scene.content as SlideContent).canvas;
-          blobs.set(
-            entry.path,
-            await renderFrame(slide, records.mediaByElementId, width, scene.stageId),
-          );
+          blobs.set(entry.path, await renderFrame(slide, records, width, scene.stageId));
         } else {
           missing.push(entry.path);
         }
@@ -364,7 +357,12 @@ export async function collectVideoAssets(
         const bytes = await resolveBytes(record?.blob, record?.ossKey);
         if (bytes) blobs.set(entry.path, bytes);
         else missing.push(entry.path);
-      } else if (entry.kind === 'video' || entry.kind === 'image') {
+      } else if (entry.kind === 'video') {
+        // Resolved before the compile, which planned only the videos it found.
+        const bytes = records.videoByAssetId.get(entry.assetId);
+        if (bytes) blobs.set(entry.path, bytes);
+        else missing.push(entry.path);
+      } else if (entry.kind === 'image') {
         const record = mediaById.get(entry.assetId);
         const bytes = await resolveMediaBytesWithFallback(
           entry.assetId,

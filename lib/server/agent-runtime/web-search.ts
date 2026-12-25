@@ -12,6 +12,7 @@ import { Type, type Static } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 
 import { formatSearchResultsAsContext, searchWeb } from '@/lib/web-search';
+import { addressed, hidingConnections } from '@/lib/server/connection-text';
 import {
   resolveClassroomWebSearchConfig,
   type WebSearchConfig,
@@ -57,11 +58,10 @@ export function buildWebSearchTool(
       // agent.abort() fires); the provider fetch below carries it too, so an
       // in-flight request is cut short rather than merely abandoned.
       if (signal?.aborted) throw new Error('aborted');
-      const result = await searchWeb({
-        ...capability,
-        query: params.query,
-        ...(signal ? { signal } : {}),
-      });
+      const result = await hidingConnections(
+        [addressed('webSearch', capability.providerId, capability)],
+        () => searchWeb({ ...capability, query: params.query, ...(signal ? { signal } : {}) }),
+      );
       if (signal?.aborted) throw new Error('aborted');
       // Every result URL is registered with the session's durable session-urls
       // store before the tool result is returned (reference semantics): the

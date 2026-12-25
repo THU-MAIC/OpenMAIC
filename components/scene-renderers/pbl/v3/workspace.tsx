@@ -103,9 +103,11 @@ type CommandPayload = Record<string, unknown> & {
 interface WorkspaceProps {
   sceneId: string;
   projectHero?: ProjectHeroDetails;
+  previewChecksum?: string;
   /** The project is taught by companions: the workbench holds its loading from the first frame. */
   companions?: boolean;
   onReturnToHero?: () => void;
+  tourHost?: HTMLElement;
   autoOnboarding?: boolean;
   initialEntry?: boolean;
   layoutReady?: boolean;
@@ -183,8 +185,10 @@ async function beginWhenAdmitted(body: unknown, signal: AbortSignal) {
 function PBLV3WorkspaceContent({
   sceneId,
   projectHero,
+  previewChecksum,
   companions = false,
   onReturnToHero,
+  tourHost,
   autoOnboarding = false,
   initialEntry = false,
   layoutReady = true,
@@ -341,7 +345,13 @@ function PBLV3WorkspaceContent({
   const commandInFlight = useRef(false);
   const [sent, setSent] = useState(0);
   const [dirtyFiles, setDirtyFiles] = useState(false);
-  const applicationPreview = useApplicationPreview(view, workbench, dirtyFiles);
+  const applicationPreview = useApplicationPreview(
+    view,
+    workbench,
+    dirtyFiles,
+    true,
+    previewChecksum,
+  );
   const codePointer =
     pointer && 'path' in pointer && view?.files.includes(pointer.path) ? pointer : null;
   useEffect(() => {
@@ -493,7 +503,14 @@ function PBLV3WorkspaceContent({
     }
   }, [stageId, sceneId, openView, latestView, observeMessage]);
   useEffect(() => {
-    void open();
+    // Let StrictMode clean up its probe before sending the study open request.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void open();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
   const command = useCallback(
     async (
@@ -2389,6 +2406,7 @@ function PBLV3WorkspaceContent({
       {view && onboarding.active && boardMode && (
         <WorkspaceTour
           key={view.id}
+          standaloneHost={tourHost}
           steps={tourSteps}
           onStepChange={setTourStep}
           copy="pblV3.tour"

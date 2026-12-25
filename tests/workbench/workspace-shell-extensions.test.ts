@@ -31,8 +31,8 @@ vi.mock('@/lib/brand/brand-context', () => ({
   useBrand: () => ({ markSrc: '/mark.svg', logoSrc: '/logo.svg' }),
 }));
 vi.mock('@/components/settings', () => ({ SettingsDialog: () => null }));
-vi.mock('@/lib/workbench/workspace-actions', () => ({
-  deleteWorkspaceSession: vi.fn(async () => ({ deleted: true })),
+vi.mock('@/lib/workbench/session-client', () => ({
+  workbenchSessions: { deleteSession: vi.fn(async () => {}) },
 }));
 
 (
@@ -139,6 +139,30 @@ describe('the rail’s destinations', () => {
     expect(byTestId('pro-nav-search-shortcut')?.textContent).toMatch(/K$/);
     await act(async () => byTestId('pro-nav-search')!.click());
     expect(onOpenSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])('uses one registered creation page, collapsed=%s', async (collapsed) => {
+    const extensions = mergeWorkbenchShellExtensions(
+      { newSessionView: 'compose', preservePathname: true },
+      { navItems: [{ id: 'compose', label: 'Compose', icon: Images, render: () => null }] },
+    );
+    const { onOpenView } = await renderRail({ extensions, collapsed });
+    expect(byTestId(collapsed ? 'pro-nav-home-mini' : 'pro-nav-home')?.getAttribute('href')).toBe(
+      '?',
+    );
+    expect(byTestId('pro-workspace-new-session' + (collapsed ? '-mini' : ''))).toBeNull();
+    await act(async () => byTestId('pro-nav-host-compose')!.click());
+    expect(onOpenView).toHaveBeenCalledWith('compose');
+  });
+
+  it('falls back to the built-in action for an unregistered page or external link', async () => {
+    await renderRail({
+      extensions: {
+        newSessionView: 'link',
+        navItems: [{ id: 'link', label: 'Link', icon: Images, href: '/learn' }],
+      },
+    });
+    expect(byTestId('pro-workspace-new-session')).not.toBeNull();
   });
 
   it('states the new-chat shortcut on its button', async () => {
@@ -400,6 +424,24 @@ describe('merging nested providers', () => {
     expect(merged.accountBadge).toBe(true);
     // Only the entries that render a page are pages.
     expect([...hostPageItems(merged).keys()]).toEqual(['a']);
+  });
+
+  it('inherits the host path unless explicitly overridden', () => {
+    const outer = { preservePathname: true };
+    expect(mergeWorkbenchShellExtensions(outer, {}).preservePathname).toBe(true);
+    expect(mergeWorkbenchShellExtensions(outer, { preservePathname: false }).preservePathname).toBe(
+      false,
+    );
+  });
+
+  it('can override a classroom exit without replacing the entry builder', () => {
+    const outer = {
+      classroomHref: (id: string) => `/studio/lesson/${id}`,
+      classroomExitHref: '/studio',
+    };
+    const inner = { classroomExitHref: '/studio?view=library' };
+    expect(mergeWorkbenchShellExtensions(outer, {})).toMatchObject(outer);
+    expect(mergeWorkbenchShellExtensions(outer, inner)).toMatchObject({ ...outer, ...inner });
   });
 
   it('merges through the provider tree', async () => {

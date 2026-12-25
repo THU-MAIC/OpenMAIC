@@ -135,4 +135,60 @@ describe('add-provider dialog name', () => {
     expect(field(NAME).hasAttribute('aria-invalid')).toBe(false);
     expect(addButton().disabled).toBe(true);
   });
+
+  it('adds a custom OpenAI-compatible image provider with an initial model id', async () => {
+    const view = makeView({
+      presets: [
+        {
+          id: 'openai-compatible-image',
+          name: 'OpenAI-compatible image endpoint',
+          kind: 'single',
+          capabilities: { image: { models: [], registryId: 'openai-image' } },
+          requiresBaseUrl: true,
+          customEndpoint: true,
+          recommended: {},
+        },
+      ],
+    });
+    const changes: ModelSettingsChange[] = [];
+    const apply = vi.fn(async (change: ModelSettingsChange): Promise<ApplyResult> => {
+      changes.push(change);
+      return { ok: true, view };
+    });
+    const onAdded = vi.fn();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    roots.push(root);
+    act(() =>
+      root.render(
+        createElement(AddProviderDialog, {
+          open: true,
+          onOpenChange: () => {},
+          view,
+          apply,
+          capability: 'image',
+          onAdded,
+        }),
+      ),
+    );
+
+    type(field(NAME), 'My Flux');
+    type(field(BASE_URL), 'https://flux.example.com/v1');
+    expect(addButton().disabled).toBe(true);
+    type(field('e.g., flux-schnell'), 'flux-schnell');
+    expect(addButton().disabled).toBe(false);
+    await act(async () => addButton().click());
+
+    expect(changes).toEqual([
+      {
+        kind: 'provider',
+        id: 'my-flux',
+        preset: 'openai-compatible-image',
+        baseUrl: 'https://flux.example.com/v1',
+        models: ['flux-schnell'],
+      },
+    ]);
+    expect(onAdded).toHaveBeenCalledWith('my-flux');
+  });
 });

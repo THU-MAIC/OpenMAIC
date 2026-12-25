@@ -24,8 +24,8 @@ vi.mock('@/lib/brand/brand-context', () => ({
 vi.mock('@/components/workbench/workspace/WorkspaceAccount', () => ({
   WorkspaceAccountBlock: () => null,
 }));
-vi.mock('@/lib/workbench/workspace-actions', () => ({
-  deleteWorkspaceSession: vi.fn(async () => ({ deleted: true })),
+vi.mock('@/lib/workbench/session-client', () => ({
+  workbenchSessions: { deleteSession: vi.fn(async () => {}) },
 }));
 
 const roots: Root[] = [];

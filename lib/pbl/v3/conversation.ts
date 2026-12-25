@@ -119,6 +119,8 @@ export interface LearningConversationEntry {
       }
     | {
         kind: 'thinking';
+        /** Sole tool call in this model message. Only its visible receipt can label this card. */
+        actionTool?: { id: string; name: string };
         id: string;
         messageId?: number;
         text: string;
@@ -160,6 +162,23 @@ export interface LearningConversationEntry {
         status: 'running' | 'succeeded' | 'failed' | 'interrupted';
       }
   )[];
+}
+
+/** Replayed calls can share an ID with a tool kept at its first position, even
+ * across history pages. Only the next receipt after the card can identify its action. */
+export function thinkingReceipts(parts: LearningConversationEntry['parts']) {
+  type Part = (typeof parts)[number];
+  const receipts = new Map<string, Extract<Part, { kind: 'tool' }>>();
+  let thought: Extract<Part, { kind: 'thinking' }> | undefined;
+  for (const part of parts) {
+    if (part.kind === 'thinking') thought = part;
+    if (part.kind !== 'tool') continue;
+    const call = thought?.actionTool;
+    if (thought && call && call.id === part.id && call.name === part.name)
+      receipts.set(thought.id, part);
+    thought = undefined;
+  }
+  return receipts;
 }
 
 /** Model order within a reply. A board receipt can arrive after the words that follow its call. */
@@ -227,7 +246,10 @@ export function visibleThroughCursor(
       ...last,
       text: last.text.slice(0, cursor.offset),
       // Keep the same incomplete Markdown formatting at the click boundary.
-      streaming: streaming || (last.kind === 'text' && cursor.offset < last.text.length),
+      streaming:
+        last.kind === 'text'
+          ? streaming || cursor.offset < last.text.length
+          : streaming && !!last.streaming,
     };
   return { ...entry, parts, restingHandoff: undefined };
 }

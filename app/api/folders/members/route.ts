@@ -3,7 +3,8 @@
  *
  * Body: { stageId: string, folderId: string | null }
  *   folderId = string  → file the course into that folder (must belong to the
- *                        caller, else 404 FOLDER_NOT_FOUND).
+ *                        caller, else 404 FOLDER_NOT_FOUND; a course that is
+ *                        missing, deleted or not the caller's answers the same).
  *   folderId = null    → unfile the course (the membership is removed; an
  *                        absent membership already means unfiled, so this is
  *                        idempotent).
@@ -18,11 +19,9 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
-import type { DocumentFolderStore } from '@openmaic/storage';
-
 import { isServerPersistenceConfigured } from '@/lib/config/feature-flags';
-import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { ownerJson } from '@/lib/server/agent-runtime/route-response';
+import { moveCourse } from '@/lib/server/courses/commands';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 
@@ -50,10 +49,10 @@ export async function POST(req: NextRequest) {
     return jsonError(400, 'INVALID_FOLDER_ID', 'folderId must be a non-empty string or null');
   }
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
+    const { ownerId } = principal;
     try {
-      const store = (await getOwnerScopedDocumentStore(ownerId)) as unknown as DocumentFolderStore;
-      const ok = await store.setStageFolder(stageId, folderId);
+      const ok = await moveCourse(principal, stageId, folderId);
       if (!ok) {
         return jsonError(404, 'FOLDER_NOT_FOUND', 'folder not found', responseHeaders);
       }

@@ -86,6 +86,8 @@ export class PlaybackEngine {
   private speechTimer: ReturnType<typeof setTimeout> | null = null;
   private speechTimerStart: number = 0; // Date.now() when timer was scheduled
   private speechTimerRemaining: number = 0; // remaining ms (set on pause)
+  private pendingVideo: { generation: number; controller: AbortController } | null = null;
+  private videoRewound = false;
   private playbackGeneration: number = 0;
   // Keep the cursor on speech for progress/persistence; defer its cues until playback starts.
   private pendingNavigationSpeechIndex: number | null = null;
@@ -232,7 +234,10 @@ export class PlaybackEngine {
   /** playing → paused | live → paused (abort SSE, truncate, topic pending) */
   pause(): void {
     if (this.mode === 'playing') {
+      const waitingForVideo = this.pendingVideo?.generation === this.playbackGeneration;
+      if (waitingForVideo) this.actionIndex--;
       this.invalidatePlaybackGeneration();
+      this.videoRewound = waitingForVideo;
       // Cancel pending timers
       if (this.triggerDelayTimer) {
         clearTimeout(this.triggerDelayTimer);
@@ -284,16 +289,19 @@ export class PlaybackEngine {
     } else {
       // Resume lecture
       this.setMode('playing');
-      this.callbacks.beforeSpeech?.();
+      this.videoRewound = false;
       if (this.browserSpeech.isPaused()) {
+        this.callbacks.beforeSpeech?.();
         // Browser speech was paused by cancelling — speak the current sentence again
         this.browserSpeech.onEnded(this.speechEndHandler(this.playbackGeneration));
         this.browserSpeech.resume();
       } else if (this.audioPlayer.hasActiveAudio()) {
+        this.callbacks.beforeSpeech?.();
         // Audio is paused — resume it; TTS onend will call processNext
         this.audioPlayer.onEnded(this.speechEndHandler(this.playbackGeneration));
         this.audioPlayer.resume();
       } else if (this.speechTimerRemaining > 0) {
+        this.callbacks.beforeSpeech?.();
         // Reading timer was paused — reschedule with remaining time
         const generation = this.playbackGeneration;
         this.speechTimerStart = Date.now();
@@ -314,6 +322,7 @@ export class PlaybackEngine {
   /** → idle */
   stop(): void {
     this.invalidatePlaybackGeneration();
+    if (useCanvasStore.getState().playingVideoElementId) useCanvasStore.getState().pauseVideo();
     this.pendingNavigationSpeechIndex = null;
     // Set mode BEFORE stopping audio to prevent spurious processNext from
     // synchronous onend callbacks (see handleUserInterrupt for details).
@@ -437,6 +446,7 @@ export class PlaybackEngine {
 
   /** User sends a message during playback → interrupt → live mode */
   handleUserInterrupt(text: string): void {
+    const resumeIndex = this.videoRewound ? this.actionIndex : Math.max(0, this.actionIndex - 1);
     this.invalidatePlaybackGeneration();
     if (this.mode === 'playing' || this.mode === 'paused') {
       // Save lecture state BEFORE stopping audio — actionIndex was already
@@ -445,7 +455,7 @@ export class PlaybackEngine {
       // position (e.g. live → paused → new message).
       if (this.savedSceneIndex === null) {
         this.savedSceneIndex = this.sceneIndex;
-        this.savedActionIndex = Math.max(0, this.actionIndex - 1);
+        this.savedActionIndex = resumeIndex;
       }
 
       // Cancel pending trigger delay
@@ -491,6 +501,14 @@ export class PlaybackEngine {
 
   private invalidatePlaybackGeneration(): number {
     this.playbackGeneration += 1;
+    this.videoRewound = false;
+    if (this.pendingVideo) {
+      const { controller } = this.pendingVideo;
+      this.pendingVideo = null;
+      useCanvasStore.getState().pauseVideo();
+      // Cancel the action even if it is still waiting for media generation.
+      controller.abort();
+    }
     return this.playbackGeneration;
   }
 
@@ -738,9 +756,21 @@ export class PlaybackEngine {
       case 'widget_reveal': {
         // A rejected stored action must not strand playback before the next action.
         try {
-          await this.actionEngine.execute(action);
+          if (action.type === 'play_video') {
+            const controller = new AbortController();
+            this.pendingVideo = { generation, controller };
+            await this.actionEngine.execute(action, { signal: controller.signal });
+          } else {
+            await this.actionEngine.execute(action);
+          }
         } catch (error) {
           log.error('Skipping failed playback action:', action.id, action.type, error);
+        } finally {
+          if (this.pendingVideo?.generation === generation) {
+            this.pendingVideo = null;
+            const canvas = useCanvasStore.getState();
+            if (canvas.playingVideoElementId) canvas.pauseVideo();
+          }
         }
         if (!this.isCurrentGeneration(generation)) return;
         if (this.mode === 'playing') {

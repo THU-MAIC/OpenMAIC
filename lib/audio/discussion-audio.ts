@@ -1,3 +1,5 @@
+import { silentWavDataUri } from './silent-wav';
+
 /**
  * The audio element discussion playback reuses for every line.
  *
@@ -24,6 +26,29 @@ export function getDiscussionAudioElement(): HTMLAudioElement {
     element.preload = 'auto';
   }
   return element;
+}
+
+/**
+ * Run synchronously in a learner gesture, before synthesis or microphone permission.
+ * Silence stays outside the speech queue and never owns a playback event.
+ */
+export function primeDiscussionAudio(): void {
+  if (navigator.userActivation?.isActive === false) return;
+  const audio = getDiscussionAudioElement();
+  // Leave a paused line alone. Keep successful silence loaded until the first
+  // real line replaces it, so recording and its subsequent send prime only once.
+  if (audio.src) return;
+  const release = () => {
+    // A real line may already have replaced the silent clip and its handlers.
+    if (audio.onerror === release) releaseDiscussionAudioLine(audio);
+  };
+  audio.onerror = release;
+  try {
+    audio.src = silentWavDataUri();
+    void audio.play().catch(release);
+  } catch {
+    release();
+  }
 }
 
 /**

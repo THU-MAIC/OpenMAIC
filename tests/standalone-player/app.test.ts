@@ -2,6 +2,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { VideoRegistry, WidgetChannel } from '@/lib/standalone-player/playback/media-ports';
 import { mountPlayer } from '@/lib/standalone-player/mount';
 import { App } from '@/lib/standalone-player/App';
 import type { PlayerData } from '@/lib/standalone-player/read-data';
@@ -94,6 +95,24 @@ describe('standalone player start overlay', () => {
     act(() => (host.querySelector('[data-testid=next]') as HTMLButtonElement).click());
     expect(overlay()).toBeNull();
   });
+});
+
+it('pauses manual slide videos and frame media on explicit pause', () => {
+  render();
+  act(() => (host.querySelector('[data-testid=start-playback]') as HTMLElement).click());
+  const pauseVideos = vi.spyOn(VideoRegistry.prototype, 'pauseManual');
+  const pauseFrame = vi.spyOn(WidgetChannel.prototype, 'pauseMedia');
+  try {
+    const toggle = host.querySelector<HTMLButtonElement>('[data-testid=play-toggle]')!;
+    expect(toggle.dataset.mode).toBe('playing');
+    act(() => toggle.click());
+    expect(toggle.dataset.mode).toBe('paused');
+    expect(pauseVideos).toHaveBeenCalledOnce();
+    expect(pauseFrame).toHaveBeenCalledOnce();
+  } finally {
+    pauseVideos.mockRestore();
+    pauseFrame.mockRestore();
+  }
 });
 
 describe('standalone player Space key', () => {

@@ -11,7 +11,7 @@ OpenMAIC 有三个配置来源，各自只负责一件事：
 | Web 端的模型设置 | 工作区的用户 | 用户自己的服务商，以及 `openmaic.yml` 未锁定槽位的分配，保存在数据库中 | 立即生效 |
 | 环境变量（`.env.local`、容器 Secret） | 运维人员 | `openmaic.yml` 引用的密钥，以及其他所有服务端选项 | 启动时 |
 
-`DATABASE_URL` is required; other environment variables are optional (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
+Environment variables are optional on your own computer; a deployment needs `DATABASE_URL` (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
 
 从 1.6.0 起，请通过模型设置或 `openmaic.yml` 配置服务商和槽位。 [从旧配置迁移](#从旧配置迁移)
 
@@ -204,7 +204,7 @@ IMAGE_COMFYUI_ENABLED=false
 | ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_LOKUTOR_ENABLED` (lokutor-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
 | 图像 | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
 | 视频 | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
-| 联网搜索 | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` （ID 相同，小写）, `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+| 联网搜索 | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` （ID 相同，小写）, `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
 
 ### 默认值、锁定与模型设置
 
@@ -232,7 +232,7 @@ lock: [llm, video]   # 这些槽位及其下所有槽位
 
 Web 端的模型设置读写当前工作区的同一棵树：
 
-- **Token Plan**：接入套餐会用该 key 添加套餐的服务商，并为套餐推荐、且仍未分配的槽位填入模型。解除接入会删除该服务商，原本使用它的槽位重新跟随父槽位。
+- **Token Plan**：接入套餐会用该 key 添加套餐的服务商，并为套餐推荐、且仍未分配的槽位填入模型。带账号的套餐（如 Olive）通过登录连接，不用填 key。解除接入会删除该服务商，原本使用它的槽位重新跟随父槽位。
 - **模型服务**：每种能力一个标签页（语言模型、图像、视频、语音合成、语音识别、文档解析、联网搜索），列出各自的服务。来自 `openmaic.yml` 的服务商以只读方式显示，不显示任何关于 key 的信息。工作区配置的服务会成为工作区服务商：key 只能写入，只显示类似 `…abcd` 的掩码；自定义地址仅限语言模型（Azure 语音服务使用其官方区域地址，例如 `https://<region>.tts.speech.microsoft.com`）；自托管服务与密钥对需在 `openmaic.yml` 中配置。测试按钮在服务端检查已保存的服务商。
 - **课程模型配置**：主线模型就是 `llm` 槽位，管线的每个环节对应自己的槽位（跟随主线即该环节没有自己的分配）；图像、视频、语音、搜索和转写的开关会把对应槽位设为 `null`。被锁定的槽位显示为一行只读内容；使用服务端默认值的槽位在用户修改后提供**恢复服务端默认**。
 
@@ -795,7 +795,7 @@ AliDocMind 的文档解析支持 PDF、DOCX、PPTX、XLSX，以及 PNG、JPG/JPE
 
 ### 联网搜索
 
-配置 Tavily、Exa、Firecrawl、Bocha、Brave、Baidu、SearXNG 或 MiniMax：
+配置 Tavily、Exa、Firecrawl、Jina AI、Bocha、Brave、Baidu、SearXNG 或 MiniMax：
 
 ```bash
 TAVILY_API_KEY=
@@ -806,6 +806,9 @@ EXA_BASE_URL=https://api.exa.ai  # 可选覆盖
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # 可选覆盖
+
+JINA_API_KEY=
+JINA_BASE_URL=https://s.jina.ai  # 可选覆盖
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # 可选覆盖
@@ -867,6 +870,8 @@ web-search:
     apiKey: ...
   firecrawl:
     apiKey: fc-...
+  jina:
+    apiKey: jina_...
   searxng:
     baseUrl: http://localhost:8080
 ```
@@ -942,6 +947,7 @@ slots:
 | `kimi` | 已有 Kimi 服务商的密钥和基础地址 | 托管 Markdown 提取服务，也接收 PDF 网址 |
 | `deepseek` | 现有 DeepSeek 对话密钥和 API 基础地址 | 托管 Markdown 提取 |
 | `firecrawl` | Firecrawl API 密钥（`preset: firecrawl`） | 托管 Markdown 提取服务，返回页面主体内容，也接收 PDF 网址 |
+| `jina` | Jina AI API 密钥（`preset: jina`） | 通过 Jina Reader（`https://r.jina.ai`）托管提取 Markdown，也接收 PDF 网址 |
 
 ```yaml
 providers:
@@ -962,6 +968,8 @@ DeepSeek 也通过 `deepseek` 预设提供托管 Markdown 提取，复用对话�
 与 `kimi` 不同，`firecrawl` 使用单独的密钥：在 `openmaic.yml` 中声明 `preset: firecrawl` 的服务商并设置 `apiKey`（例如 `${FIRECRAWL_API_KEY}`），或在 **设置 → 模型服务 → 网页抓取** 中填写密钥。它以 Bearer 认证发送 `POST /v2/scrape`，以 Markdown 返回页面主体内容。默认基础地址为 `https://api.firecrawl.dev`；自托管 Firecrawl 的基础地址须由管理员在 `openmaic.yml` 中声明。
 
 同一个 `firecrawl` 服务商也提供联网搜索（`POST /v2/search`）：一把密钥和一个基础地址同时用于两者，因此可以把同一个服务商同时指定给 `slots.webSearch` 和 `slots.webFetch`。旧版的 `FIRECRAWL_API_KEY` 和 `FIRECRAWL_BASE_URL` 变量配置的就是这个服务商；在把 `webFetch` 指定给它之前，网页抓取仍使用 `builtin`。
+
+同样，`jina` 预设使用同一把 Jina AI API 密钥同时支持联网搜索（`POST https://s.jina.ai/`，附带 `X-Respond-With: no-content`）和网页抓取（`POST https://r.jina.ai/`，使用 Bearer 认证）。自 1.6.0 起推荐在 `openmaic.yml` 中声明 `preset: jina` 并显式配置 `apiKey: ${JINA_API_KEY}`（或在 **设置 → 模型服务 → 网页抓取** 中填写密钥）；同一个服务商可同时指定给 `slots.webSearch` 和 `slots.webFetch`，在把 `webFetch` 指定给它之前，网页抓取仍使用 `builtin`。自动跨域名映射仅适用于官方 `https://s.jina.ai` 与 `https://r.jina.ai` 根地址：管理员在 `openmaic.yml` 中声明的自定义网关 `baseUrl` 会原样保留主机和路径，不会自动跨域名改写（若搜索与抓取使用不同的自定义网关地址，请分别声明两个服务商）。
 
 网址转发给托管服务之前，必须通过会话网址授权、严格网址规范化和全部本地 DNS 地址检查。接收内容前，也会对服务返回的最终网址执行相同检查。托管服务控制其自身的 DNS 和中间重定向，本地检查无法固定其网络连接。返回的文本仍是不可信数据，经过验证页面检测、字节限制和截断标记处理，并沿用网页素材持久化及 `{trusted, untrusted}` 结果结构。
 

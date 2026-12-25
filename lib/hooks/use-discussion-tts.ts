@@ -1,6 +1,12 @@
 'use client';
 
-import type { DiscussionPlaybackEvent } from '@/lib/audio/discussion-playback-event';
+import type {
+  DiscussionPlaybackEvent,
+  PlayAttempt,
+  PlayDiagnostic,
+  PlayFailure,
+  PlaybackCancellation,
+} from '@/lib/audio/discussion-playback-event';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSettingsStore } from '@/lib/store/settings';
@@ -19,6 +25,7 @@ import {
 import { isTTSProviderEnabled } from '@/lib/audio/provider-enablement';
 import {
   getDiscussionAudioElement,
+  primeDiscussionAudio,
   releaseDiscussionAudioLine,
 } from '@/lib/audio/discussion-audio';
 import { useAllVoiceProfiles } from '@/lib/audio/voxcpm-voices';
@@ -38,13 +45,33 @@ import {
   voiceBindingKey,
 } from '@/lib/audio/unavailable-voice-bindings';
 
+function playFailure(error: unknown): PlayFailure {
+  switch ((error as { name?: unknown } | null)?.name) {
+    case 'NotAllowedError':
+      return 'not_allowed';
+    case 'AbortError':
+      return 'abort';
+    case 'NotSupportedError':
+      return 'not_supported';
+    default:
+      return 'other';
+  }
+}
+
 interface DiscussionTTSOptions {
   /** Hold the teaching playhead at a failed chunk until the learner retries or stops. */
   resumableNarration?: boolean;
   enabled: boolean;
   agents: AgentConfig[];
   /** Optional observer; failures must never affect playback. */
+  onPlayDiagnostic?: (event: PlayDiagnostic) => void;
   onPlaybackEvent?: (event: DiscussionPlaybackEvent) => void;
+  /** Optional host attribution, copied into a nested request metadata field. Never changes synthesis options. */
+  requestMetadata?: (segment: {
+    messageId: string;
+    partId: string;
+    agentId: string | null;
+  }) => Readonly<Record<string, string>> | undefined;
   onAudioStateChange?: (agentId: string | null, state: AudioIndicatorState) => void;
 }
 
@@ -60,6 +87,7 @@ export interface FailedNarration extends NarrationChunk {
 }
 
 interface QueueItem {
+  requestMetadata?: Readonly<Record<string, string>>;
   messageId: string;
   partId: string;
   text: string;
@@ -86,6 +114,8 @@ export function useDiscussionTTS({
   agents,
   onAudioStateChange,
   onPlaybackEvent,
+  requestMetadata,
+  onPlayDiagnostic,
   resumableNarration = false,
 }: DiscussionTTSOptions) {
   const { locale, t } = useI18n();
@@ -118,7 +148,9 @@ export function useDiscussionTTS({
   const currentItemRef = useRef<QueueItem | null>(null);
   const prefetchedRef = useRef<PreparedSegment | null>(null);
   const prefetchNextRef = useRef<() => void>(() => {});
-  const finishAudioRef = useRef<((failure?: 'play' | 'media') => void) | null>(null);
+  const finishAudioRef = useRef<
+    ((failure?: 'play' | 'media', reason?: DiscussionPlaybackEvent['failureReason']) => void) | null
+  >(null);
   const failedRef = useRef<{ item: QueueItem; prepared: boolean } | null>(null);
   const [recovery, setRecovery] = useState<{
     chunk: FailedNarration;
@@ -141,14 +173,31 @@ export function useDiscussionTTS({
   const onAudioStateChangeRef = useRef(onAudioStateChange);
   onAudioStateChangeRef.current = onAudioStateChange;
   const processQueueRef = useRef<() => void>(() => {});
+  const metadataObserver = useRef(requestMetadata);
+  metadataObserver.current = requestMetadata;
   const playbackObserver = useRef(onPlaybackEvent);
   playbackObserver.current = onPlaybackEvent;
+  const diagnosticObserver = useRef(onPlayDiagnostic);
+  diagnosticObserver.current = onPlayDiagnostic;
+  const activePlay = useRef<{
+    item: QueueItem;
+    attempt: PlayAttempt;
+    cancelled?: PlaybackCancellation | 'pause';
+  } | null>(null);
+  const diagnose = useCallback((event: PlayDiagnostic) => {
+    try {
+      diagnosticObserver.current?.(event);
+    } catch {
+      // A diagnostic consumer must never change the outcome of play().
+    }
+  }, []);
   const startedMessage = useRef<string | null>(null);
   const observePlayback = useCallback(
     (
       item: Pick<QueueItem, 'messageId' | 'partId'>,
       state: DiscussionPlaybackEvent['state'],
       errorCode?: string,
+      detail?: Pick<DiscussionPlaybackEvent, 'failureReason' | 'cancelSource'>,
     ) => {
       try {
         playbackObserver.current?.({
@@ -157,6 +206,8 @@ export function useDiscussionTTS({
           state,
           audible:
             !playbackSettingsRef.current.ttsMuted && playbackSettingsRef.current.ttsVolume > 0,
+          ...(activePlay.current?.item === item ? { attempt: activePlay.current.attempt } : {}),
+          ...detail,
           ...(errorCode ? { errorCode } : {}),
         });
       } catch {
@@ -168,24 +219,43 @@ export function useDiscussionTTS({
 
   // A pause can reject an outstanding play(). Its rejection must not retire a clip
   // the learner kept, including when they have already pressed Resume on that clip.
-  const playCurrentAudio = useCallback(() => {
-    const audio = audioRef.current;
-    const finish = finishAudioRef.current;
-    if (!audio || !finish) return;
-    const attempt = ++playAttempt.current;
-    void audio.play().then(
-      () => {
-        if (finish === finishAudioRef.current && attempt === playAttempt.current)
-          prefetchNextRef.current();
-      },
-      (error: unknown) => {
-        if (!pausedRef.current && attempt === playAttempt.current)
-          finish(
-            (error as { name?: string } | null)?.name === 'NotSupportedError' ? 'media' : 'play',
-          );
-      },
-    );
-  }, []);
+  const playCurrentAudio = useCallback(
+    (trigger: PlayAttempt['trigger'] = 'auto') => {
+      const audio = audioRef.current;
+      const finish = finishAudioRef.current;
+      const item = currentItemRef.current;
+      if (!audio || !finish || !item) return;
+      const attempt = ++playAttempt.current;
+      const previous = activePlay.current;
+      const play: NonNullable<typeof activePlay.current> = {
+        item,
+        attempt: { sequence: previous?.item === item ? previous.attempt.sequence + 1 : 1, trigger },
+      };
+      activePlay.current = play;
+      const identity = { messageId: item.messageId, partId: item.partId, attempt: play.attempt };
+      diagnose({ ...identity, kind: 'attempt' });
+      void audio.play().then(
+        () => {
+          if (finish === finishAudioRef.current && attempt === playAttempt.current)
+            prefetchNextRef.current();
+        },
+        (error: unknown) => {
+          const reason = playFailure(error);
+          if (
+            pausedRef.current ||
+            attempt !== playAttempt.current ||
+            finish !== finishAudioRef.current
+          ) {
+            // An element error can finish this line before play() rejects, even with no successor.
+            diagnose({ ...identity, kind: 'stale', reason, cause: play.cancelled ?? 'unknown' });
+            return;
+          }
+          finish(reason === 'not_supported' ? 'media' : 'play', reason);
+        },
+      );
+    },
+    [diagnose],
+  );
 
   const holdFailedChunk = useCallback((item: QueueItem, prepared = false) => {
     if (!item.chunk || playbackSettingsRef.current.ttsMuted) return false;
@@ -407,6 +477,7 @@ export function useDiscussionTTS({
         headers: { 'Content-Type': 'application/json' },
         // The tts slot names the provider and model on the server.
         body: JSON.stringify({
+          ...(item.requestMetadata && { metadata: item.requestMetadata }),
           text: item.text,
           audioId:
             item.chunk && item.chunk.chunkCount > 1
@@ -519,14 +590,18 @@ export function useDiscussionTTS({
       audio.playbackRate = settings.playbackSpeed;
       audio.volume = settings.ttsMuted ? 0 : settings.ttsVolume;
       audioRef.current = audio;
-      const finish = (failure?: 'play' | 'media') => {
+      const finish = (
+        failure?: 'play' | 'media',
+        reason?: DiscussionPlaybackEvent['failureReason'],
+      ) => {
         if (token !== playbackTokenRef.current || currentItemRef.current !== item) return;
         // A refused play can use this exact clip during the next user gesture.
-        if (failure) observePlayback(item, 'failed', failure);
+        if (failure) observePlayback(item, 'failed', failure, { failureReason: reason });
         if (failure === 'play' && holdFailedChunk(queued, true)) {
           onAudioStateChangeRef.current?.(item.agentId, 'idle');
           return;
         }
+        activePlay.current = null;
         audioRef.current = null;
         finishAudioRef.current = null;
         releaseDiscussionAudioLine(audio);
@@ -537,7 +612,7 @@ export function useDiscussionTTS({
       // listener would otherwise accumulate once per line and fire this callback
       // several times for one line.
       audio.onended = () => finish();
-      audio.onerror = () => finish('media');
+      audio.onerror = () => finish('media', 'element_error');
       audio.onplaying = () => {
         if (currentItemRef.current === item && !audio.paused) reportPlaying(item);
       };
@@ -553,7 +628,7 @@ export function useDiscussionTTS({
     } catch (err) {
       if (controller.signal.aborted || currentItemRef.current !== item) return;
       if (finishAudioRef.current) {
-        finishAudioRef.current('media');
+        finishAudioRef.current('media', playFailure(err));
         return;
       }
       abortControllerRef.current = null;
@@ -627,9 +702,20 @@ export function useDiscussionTTS({
         modelId ?? ttsProvidersConfig[providerId]?.modelId,
         ttsProvidersConfig[providerId]?.voices,
       );
+      let metadata: Readonly<Record<string, string>> | undefined;
+      try {
+        const reported = metadataObserver.current?.({ messageId, partId, agentId });
+        if (reported)
+          metadata = Object.fromEntries(
+            Object.entries(reported).filter(([, value]) => typeof value === 'string'),
+          );
+      } catch {
+        /* Host observation never changes playback. */
+      }
       const chunks = resumableNarration ? splitNarrationText(fullText) : [fullText];
       for (const [chunkIndex, text] of chunks.entries()) {
         queueRef.current.push({
+          requestMetadata: metadata,
           messageId,
           partId,
           text,
@@ -663,46 +749,54 @@ export function useDiscussionTTS({
     failedRef.current = null;
     setRecovery((current) => current && { ...current, phase: 'retrying' });
     if (failed.prepared) {
-      if (!pausedRef.current) playCurrentAudio();
+      if (!pausedRef.current) playCurrentAudio('retry_click');
     } else {
       queueRef.current.unshift(failed.item);
       processQueueRef.current();
     }
   }, [playCurrentAudio]);
 
-  const cleanup = useCallback(() => {
-    if (currentItemRef.current) observePlayback(currentItemRef.current, 'cancelled');
-    for (const item of queueRef.current) observePlayback(item, 'cancelled');
-    startedMessage.current = null;
-    failedRef.current = null;
-    setRecovery(null);
-    pausedRef.current = false;
-    currentProviderRef.current = null;
-    currentItemRef.current = null;
-    finishAudioRef.current = null;
-    prefetchedRef.current?.controller.abort();
-    prefetchedRef.current = null;
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
-    // The element outlives this line now, so the line's handlers have to go with
-    // it: a leftover handler would let a late event finish the *next* line.
-    playbackTokenRef.current++;
-    if (audioRef.current) {
-      const audio = audioRef.current;
-      audioRef.current = null;
-      releaseDiscussionAudioLine(audio);
-    }
-    browserCancelRef.current();
-    queueRef.current = [];
-    isPlayingRef.current = false;
-    segmentDoneCounterRef.current = 0;
-    onAudioStateChangeRef.current?.(null, 'idle');
-  }, [observePlayback]);
+  const cleanup = useCallback(
+    (cancelSource: PlaybackCancellation = 'unknown') => {
+      if (activePlay.current) activePlay.current.cancelled ??= cancelSource;
+      if (currentItemRef.current)
+        observePlayback(currentItemRef.current, 'cancelled', undefined, { cancelSource });
+      activePlay.current = null;
+      for (const item of queueRef.current)
+        observePlayback(item, 'cancelled', undefined, { cancelSource });
+      startedMessage.current = null;
+      failedRef.current = null;
+      setRecovery(null);
+      pausedRef.current = false;
+      currentProviderRef.current = null;
+      currentItemRef.current = null;
+      finishAudioRef.current = null;
+      prefetchedRef.current?.controller.abort();
+      prefetchedRef.current = null;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      // The element outlives this line now, so the line's handlers have to go with
+      // it: a leftover handler would let a late event finish the *next* line.
+      playbackTokenRef.current++;
+      if (audioRef.current) {
+        const audio = audioRef.current;
+        audioRef.current = null;
+        releaseDiscussionAudioLine(audio);
+      }
+      browserCancelRef.current();
+      queueRef.current = [];
+      isPlayingRef.current = false;
+      segmentDoneCounterRef.current = 0;
+      onAudioStateChangeRef.current?.(null, 'idle');
+    },
+    [observePlayback],
+  );
 
   /** Pause TTS audio (browser-native or server). Does NOT stop the SSE stream. */
   const pause = useCallback(() => {
     if (pausedRef.current) return;
     pausedRef.current = true;
+    if (activePlay.current) activePlay.current.cancelled = 'pause';
     if (currentItemRef.current) observePlayback(currentItemRef.current, 'paused');
     if (currentItemRef.current)
       onAudioStateChangeRef.current?.(currentItemRef.current.agentId, 'idle');
@@ -722,7 +816,7 @@ export function useDiscussionTTS({
     if (currentProviderRef.current === 'browser-native-tts') {
       browserResumeRef.current();
     } else if (audioRef.current && audioRef.current.paused) {
-      playCurrentAudio();
+      playCurrentAudio('resume');
     } else if (!isPlayingRef.current) {
       // Audio finished while paused — kick-start the queue
       processQueueRef.current();
@@ -756,18 +850,18 @@ export function useDiscussionTTS({
   // that from turning TTS off. Only speculative work is cancelled on mute.
   useEffect(() => {
     if (ttsMuted && failedRef.current) {
-      cleanup();
+      cleanup('muted');
     } else if (ttsMuted) {
       prefetchedRef.current?.controller.abort();
       prefetchedRef.current = null;
     } else if (!enabled) {
-      cleanup();
+      cleanup('disabled');
     } else {
       prefetchNextRef.current();
     }
   }, [enabled, ttsMuted, cleanup]);
 
-  useEffect(() => cleanup, [cleanup]);
+  useEffect(() => () => cleanup('unmount'), [cleanup]);
 
   /**
    * Returns true when TTS audio for the *current* segment is still playing.
@@ -793,7 +887,14 @@ export function useDiscussionTTS({
     };
   }, []);
 
+  const prime = useCallback(() => {
+    if (enabled && !ttsMuted && ttsVolume > 0 && globalTtsProviderId !== 'browser-native-tts') {
+      primeDiscussionAudio();
+    }
+  }, [enabled, ttsMuted, ttsVolume, globalTtsProviderId]);
+
   return {
+    prime,
     handleSegmentSealed,
     cleanup,
     pause,

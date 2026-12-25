@@ -11,6 +11,8 @@
  * modality, is one entry here — no code changes (plan's extensibility principle).
  */
 
+import { OLIVE_API_BASE_URL, OLIVE_ORIGIN } from '@/lib/config/olive';
+import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import type { ProviderType } from '@/lib/types/provider';
 
 /** Loose grouping for the preset list UI. */
@@ -60,6 +62,21 @@ export interface TokenPlanModalityTarget {
   stageRoutes?: Record<string, string>;
 }
 
+/**
+ * How a plan is connected by signing in to an account rather than with a typed
+ * key. The provider serves the standard paths under `origin`
+ * (`/oauth/authorize`, `/oauth/token`, `/oauth/device_authorization`,
+ * `/oauth/revoke`), knows this app as a public client that may return to
+ * `http://127.0.0.1:<any port>/oauth/<plan id>/callback`, and issues an access
+ * token that serves as the plan's key.
+ */
+export interface TokenPlanAccount {
+  origin: string;
+  clientId: string;
+  /** Space-separated, as requested. */
+  scope: string;
+}
+
 export interface TokenPlanPreset {
   /** Stable id (React key, derives custom LLM provider id). */
   id: string;
@@ -68,13 +85,15 @@ export interface TokenPlanPreset {
   /** Optional vendor/docs link. */
   websiteUrl?: string;
   /** What the vendor calls the site `websiteUrl` opens, when not a console. */
-  consoleKind?: 'portal' | 'platform';
+  consoleKind?: 'portal' | 'platform' | 'subscription';
   /**
    * Optional plan subscription links (domestic / international). Rendered as a
    * links row in the plan panel; `websiteUrl` stays the generic manage-account
    * link.
    */
   subscribeUrls?: { domestic: string; international: string };
+  /** Set for a plan connected by signing in; it then takes no typed key. */
+  account?: TokenPlanAccount;
   /** Example key prefix shown in the settings input placeholder. */
   apiKeyPlaceholder?: string;
   /** Icon path under /public (optional). */
@@ -121,18 +140,64 @@ export const MODALITY_ORDER: TokenPlanModality[] = [
  * covered by the add-provider flow, and listing them under "Token Plan"
  * muddied the "one key, every modality" promise.
  *
+ * - Olive: LLM/image/video/TTS/ASR/document/web-search/web-fetch, connected by signing in.
  * - TokenDance: LLM/image/video/TTS/web-search through one gateway key.
  * - MiniMax: LLM/image/video/TTS/web-search adapters.
  * - Volcengine Ark Agent Plan: LLM/image/video/TTS/web-search via the plan key.
+ * - Xiaomi MiMo Token Plan: LLM/TTS/ASR via the plan key.
  * - Kimi Coding Plan: LLM/web-search/web-fetch via the plan key.
  * - DeepSeek: LLM/TTS/ASR/document OCR/web-search/web-fetch via one platform API key.
  *
- * MiniMax and Kimi each have an international plan beside the domestic one,
- * on the international site's endpoints (MiniMax's domestic endpoints reject
- * an international key). TokenDance and Ark have no international counterpart
- * a plan key reaches; DeepSeek has one global endpoint.
+ * MiniMax, Xiaomi MiMo and Kimi each have an international plan beside the
+ * domestic one, on the international endpoints (MiniMax's domestic endpoints
+ * reject an international key). TokenDance and Ark have no international
+ * counterpart a plan key reaches; DeepSeek has one global endpoint.
  */
 export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
+  // ── Connected by signing in to an account ─────────────────────────────────
+  {
+    // One capability name per modality: the service decides what serves it.
+    id: 'olive',
+    name: 'Olive',
+    websiteUrl: `${OLIVE_ORIGIN}/subscription`,
+    consoleKind: 'subscription',
+    account: {
+      origin: OLIVE_ORIGIN,
+      clientId: 'openmaic-self-hosted',
+      scope: 'model:invoke subscription:read subscription:purchase',
+    },
+    icon: '/logos/olive.svg',
+    category: 'token_plan',
+    region: 'domestic',
+    modalities: {
+      llm: {
+        providerId: 'olive',
+        baseUrl: OLIVE_API_BASE_URL,
+        apiFormat: 'openai',
+        defaultModels: ['olive-chat'],
+      },
+      image: {
+        providerId: 'openai-image',
+        baseUrl: OLIVE_API_BASE_URL,
+        defaultModels: ['olive-image'],
+      },
+      video: {
+        providerId: 'olive-video',
+        baseUrl: OLIVE_API_BASE_URL,
+        defaultModels: ['olive-video'],
+      },
+      tts: { providerId: 'olive-tts', baseUrl: OLIVE_API_BASE_URL, defaultModels: ['olive-tts'] },
+      asr: {
+        providerId: 'openai-whisper',
+        baseUrl: OLIVE_API_BASE_URL,
+        defaultModels: ['olive-asr'],
+      },
+      document: { providerId: 'olive-document', baseUrl: OLIVE_API_BASE_URL },
+      webSearch: { providerId: 'olive', baseUrl: OLIVE_API_BASE_URL },
+      webFetch: { providerId: 'olive', baseUrl: OLIVE_API_BASE_URL },
+    },
+  },
+
   // ── Gateway token plan (one key, vendor wire formats) ─────────────────────
   {
     // TokenDance is a model gateway. Chat and image generation are
@@ -219,6 +284,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         defaultModels: [
           'MiniMax-M4',
           'MiniMax-M3.1-Flash',
+          'DeepSeek-Flash',
           'MiniMax-M3',
           'MiniMax-M2.7',
           'MiniMax-M2.7-highspeed',
@@ -277,6 +343,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         defaultModels: [
           'MiniMax-M4',
           'MiniMax-M3.1-Flash',
+          'DeepSeek-Flash',
           'MiniMax-M3',
           'MiniMax-M2.7',
           'MiniMax-M2.7-highspeed',
@@ -380,6 +447,83 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         baseUrl: 'https://openspeech.bytedance.com/api/v3/plan/tts',
         defaultModelId: 'seed-tts-2.0',
         defaultModels: ['seed-tts-2.0'],
+      },
+    },
+  },
+  // ── Xiaomi MiMo Token Plan ──────────────────────────────────────────────
+  // The plan key (`tp-` / `ttp-`) authenticates only against the plan's own
+  // hosts; the pay-as-you-go host (api.xiaomimimo.com) takes a separate `sk-`
+  // key, so the plan gets its own `xiaomi-token-plan` preset beside a personal
+  // `xiaomi` provider. The plan's console shows each subscription its base URL
+  // on one of three clusters: mainland China (token-plan-cn), Singapore
+  // (token-plan-sgp) or Europe (token-plan-ams), all with the OpenAI-compatible
+  // `/v1` path used here
+  // (https://mimo.mi.com/static/docs/tokenplan/Token%20Plan/quick-access.md).
+  // Chat, TTS and ASR share that base, so a provider in openmaic.yml can set
+  // its `baseUrl` to another cluster for all three. UltraSpeed comes with the
+  // Pro and Max tiers only. The voice clone and voice design TTS models have
+  // no adapter. Image, video and search are not declared and stay untouched.
+  {
+    id: 'xiaomi',
+    name: 'Xiaomi MiMo',
+    websiteUrl: 'https://platform.xiaomimimo.com',
+    consoleKind: 'platform',
+    apiKeyPlaceholder: 'tp-...',
+    icon: '/logos/xiaomi.svg',
+    category: 'token_plan',
+    region: 'domestic',
+    modalities: {
+      llm: {
+        providerId: 'xiaomi',
+        baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
+        apiFormat: 'openai',
+        defaultModels: ['mimo-v2.6-pro', 'mimo-v2.6-flash', 'mimo-v2.6-pro-ultraspeed'],
+        defaultModelId: 'mimo-v2.6-pro',
+      },
+      tts: {
+        providerId: 'xiaomi-tts',
+        baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
+        defaultModelId: 'mimo-v2.5-tts',
+        defaultModels: ['mimo-v2.5-tts'],
+      },
+      asr: {
+        providerId: 'xiaomi-asr',
+        baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
+        defaultModelId: 'mimo-v2.5-asr',
+        defaultModels: ['mimo-v2.5-asr'],
+      },
+    },
+  },
+  {
+    // The same plan on the Singapore cluster, for subscriptions outside
+    // mainland China. A Europe subscription has no preset of its own yet.
+    id: 'xiaomi-intl',
+    name: 'Xiaomi MiMo',
+    websiteUrl: 'https://platform.xiaomimimo.com',
+    consoleKind: 'platform',
+    apiKeyPlaceholder: 'tp-...',
+    icon: '/logos/xiaomi.svg',
+    category: 'token_plan',
+    region: 'international',
+    modalities: {
+      llm: {
+        providerId: 'xiaomi',
+        baseUrl: 'https://token-plan-sgp.xiaomimimo.com/v1',
+        apiFormat: 'openai',
+        defaultModels: ['mimo-v2.6-pro', 'mimo-v2.6-flash', 'mimo-v2.6-pro-ultraspeed'],
+        defaultModelId: 'mimo-v2.6-pro',
+      },
+      tts: {
+        providerId: 'xiaomi-tts',
+        baseUrl: 'https://token-plan-sgp.xiaomimimo.com/v1',
+        defaultModelId: 'mimo-v2.5-tts',
+        defaultModels: ['mimo-v2.5-tts'],
+      },
+      asr: {
+        providerId: 'xiaomi-asr',
+        baseUrl: 'https://token-plan-sgp.xiaomimimo.com/v1',
+        defaultModelId: 'mimo-v2.5-asr',
+        defaultModels: ['mimo-v2.5-asr'],
       },
     },
   },
@@ -510,4 +654,20 @@ export function tokenPlanSeedFingerprint(preset: TokenPlanPreset): string {
     video: m.video?.defaultModels,
     tts: [m.tts?.defaultModelId, m.tts?.defaultModels],
   });
+}
+
+/** Whether a provider preset is a plan connected by signing in, which takes no typed key. */
+export function isAccountPlanPreset(presetId: string): boolean {
+  return TOKEN_PLAN_PRESETS.some((plan) => plan.account && tokenPlanPresetId(plan.id) === presetId);
+}
+
+/**
+ * Whether a registry entry exists for one account plan only. Such an entry is
+ * named after its plan (`<plan id>` or `<plan id>-<service>`); it takes no key
+ * of its own, so it is not offered as a service by itself.
+ */
+export function isAccountPlanService(registryId: string): boolean {
+  return TOKEN_PLAN_PRESETS.some(
+    (plan) => plan.account && (registryId === plan.id || registryId.startsWith(`${plan.id}-`)),
+  );
 }

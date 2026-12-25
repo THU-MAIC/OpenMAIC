@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { isCourseReadOnly, resolveCourseAccess } from '@/lib/workbench/course-read-only';
+import {
+  isCourseReadOnly,
+  isCourseWriteLocked,
+  resolveCourseAccess,
+} from '@/lib/workbench/course-read-only';
 import type { StageMetaResult } from '@/lib/classroom/stage-meta-client';
 
 const found = (isOwner: boolean): StageMetaResult => ({
@@ -35,6 +39,14 @@ describe('resolveCourseAccess', () => {
     expect(
       resolveCourseAccess({ listedIsOwner: undefined, meta: { outcome: 'unavailable' } }),
     ).toBe('unknown');
+  });
+});
+
+describe('isCourseWriteLocked', () => {
+  it('locks owner edits while a background run or a live workbench agent is writing', () => {
+    expect(isCourseWriteLocked({ courseGenerating: false, agentBuilding: false })).toBe(false);
+    expect(isCourseWriteLocked({ courseGenerating: true, agentBuilding: false })).toBe(true);
+    expect(isCourseWriteLocked({ courseGenerating: false, agentBuilding: true })).toBe(true);
   });
 });
 

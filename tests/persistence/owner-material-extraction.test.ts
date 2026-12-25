@@ -14,6 +14,9 @@ import {
   failedImageDownloadScenario,
   cancelledImageDownloadScenario,
   documentFallbackScenario,
+  serviceFallbackScenario,
+  hostExecutionScenario,
+  courseMaterialScenario,
   documentServiceUnavailableScenario,
   tooManyPagesScenario,
   failedPagesScenario,
@@ -35,6 +38,7 @@ import {
   publishRollbackScenario,
   quotaFailureScenario,
   resultLimitScenario,
+  retryDelayScenario,
   sameBytesOtherMimeScenario,
   schemaCompatibilityScenario,
   supersededClaimScenario,
@@ -42,62 +46,8 @@ import {
   uploadQueuesExtractionScenario,
   withdrawnDonorScenario,
   type ExtractionHarness,
-  type ExtractionScenarioPool,
 } from './_owner-extraction-scenarios';
-
-/**
- * A pool over PGlite's single session.
- *
- * Every "connection" is that one session, so two transactions run at once
- * would interleave their statements in one transaction block: the first
- * COMMIT ends it for both, and the other's remaining statements run outside
- * any transaction (a SAVEPOINT there is an error). A real pool gives each
- * transaction a session of its own. This pool approximates that by giving a
- * transaction the session exclusively from its BEGIN to its COMMIT or
- * ROLLBACK: any other statement waits until the transaction ends.
- */
-class PGlitePool implements ExtractionScenarioPool {
-  private owner: object | null = null;
-  private released: Promise<void> = Promise.resolve();
-  private release: () => void = () => {};
-
-  constructor(readonly db: PGlite) {}
-
-  private async run<TRow>(client: object, text: string, params?: unknown[]) {
-    while (this.owner !== null && this.owner !== client) await this.released;
-    const statement = text.trim().toUpperCase();
-    if (statement.startsWith('BEGIN')) {
-      this.owner = client;
-      this.released = new Promise<void>((resolve) => (this.release = resolve));
-    }
-    try {
-      return (await this.db.query(text, params)) as { rows: TRow[] };
-    } finally {
-      if (
-        this.owner === client &&
-        (statement.startsWith('COMMIT') || statement.startsWith('ROLLBACK')) &&
-        !statement.startsWith('ROLLBACK TO')
-      ) {
-        this.owner = null;
-        this.release();
-      }
-    }
-  }
-
-  async query<TRow>(text: string, params?: unknown[]) {
-    return this.run<TRow>(this, text, params);
-  }
-
-  async connect() {
-    const client = {};
-    return {
-      query: (text: string, params?: unknown[]) => this.run(client, text, params),
-      release() {},
-    };
-  }
-
-  async end() {}
-}
+import { PGlitePool } from './_pglite-pool';
 
 describe('owner-level material extraction (PGlite)', () => {
   let db: PGlite | undefined;
@@ -145,6 +95,18 @@ describe('owner-level material extraction (PGlite)', () => {
     await documentFallbackScenario(await boot());
   });
 
+  it('says when the built-in parser stood in for a failed service, and fails a scan', async () => {
+    await serviceFallbackScenario(await boot());
+  });
+
+  it("runs each extraction once in the host's context, and a reused result in none", async () => {
+    await hostExecutionScenario(await boot());
+  });
+
+  it('gives a course the text and images of any source of the library', async () => {
+    await courseMaterialScenario(await boot());
+  });
+
   it('ends a PDF refused for too many pages at the refusal, with its counts', async () => {
     await tooManyPagesScenario(await boot());
   });
@@ -159,6 +121,10 @@ describe('owner-level material extraction (PGlite)', () => {
 
   it('spends the claim budget on takeovers and keeps a heartbeating lease', async () => {
     await claimBudgetScenario(await boot());
+  });
+
+  it('waits before a failed extraction is tried again, but not after a Retry', async () => {
+    await retryDelayScenario(await boot());
   });
 
   it('refuses every write of a superseded claim, across a manual restart too', async () => {

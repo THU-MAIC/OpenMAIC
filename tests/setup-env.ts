@@ -53,6 +53,11 @@ beforeEach(() => {
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('openmaic.model-config.deployment')];
 });
 
+// The web server does not start without a Runtime to call. Suites that boot it test
+// other things; the ones that need the Runtime start it (tests/helpers/web-runtime.ts).
+process.env.OPENMAIC_RUNTIME_URL = 'http://127.0.0.1:9';
+process.env.OPENMAIC_RUNTIME_SERVICE_KEY = 'k'.repeat(48);
+
 /**
  * Suites fake the product's event streams by stubbing the global `EventSource`.
  * While one is stubbed, a stream the product opens lands on the fake; otherwise

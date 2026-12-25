@@ -40,6 +40,13 @@ import { flushStageSave, useStageStore } from '@/lib/store/stage';
 import type { AppScene, Scene, Stage } from '@/lib/types/stage';
 import { useStageFreshnessSync } from '@/lib/workbench/use-workbench-session';
 import { inMemoryDocumentStore } from '@/tests/helpers/in-memory-document-store';
+import {
+  announceCourse,
+  isScenesRead,
+  isSnapshotRead,
+  scenesBody,
+  snapshotBody,
+} from '../../helpers/course-notifications';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -153,17 +160,17 @@ class MockEventSource {
   static instances: MockEventSource[] = [];
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
-  readonly listeners = new Map<string, (() => void)[]>();
+  readonly listeners = new Map<string, ((event: { data?: string }) => void)[]>();
   constructor(_url: string) {
     MockEventSource.instances.push(this);
   }
-  addEventListener(type: string, fn: () => void) {
+  addEventListener(type: string, fn: (event: { data?: string }) => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
   }
   removeEventListener() {}
   close() {}
   emitFreshness() {
-    for (const fn of this.listeners.get('stage_freshness') ?? []) fn();
+    announceCourse(this, 0, STAGE);
   }
 }
 
@@ -230,20 +237,20 @@ beforeEach(async () => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('/manifest')) {
+      if (isSnapshotRead(url)) {
         manifestReads += 1;
         const doc = await documents.loadDocument(STAGE);
         const body = {
           rev: sceneRev,
           scenes: doc!.scenes.map((scene) => ({ id: scene.id, order: scene.order, rev: sceneRev })),
         };
-        return { ok: true, status: 200, json: async () => body };
+        return { ok: true, status: 200, json: async () => snapshotBody(body, { id: STAGE }) };
       }
-      if (url.includes('/scenes?')) {
+      if (isScenesRead(url)) {
         const ids = new URL(url, 'http://test').searchParams.get('ids')!.split(',');
         const doc = await documents.loadDocument(STAGE);
         const scenes = doc!.scenes.filter((scene) => ids.includes(scene.id));
-        return { ok: true, status: 200, json: async () => ({ scenes }) };
+        return { ok: true, status: 200, json: async () => scenesBody(scenes) };
       }
       return { ok: false, status: 404, json: async () => ({}) };
     }),

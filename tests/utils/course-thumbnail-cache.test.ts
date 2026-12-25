@@ -92,7 +92,10 @@ function interactiveScene(): Scene {
   } as unknown as Scene;
 }
 
-/** The fire-and-forget cache write of a server load has landed. */
+/**
+ * The fire-and-forget cache write of a server load has landed. A test whose
+ * last load writes waits for it too, or the write lands in the next test.
+ */
 async function cached(stageId: string, version: number): Promise<void> {
   await vi.waitFor(async () => {
     const records = await db.courseThumbnails.where('usedAt').above(0).toArray();
@@ -160,6 +163,7 @@ describe('course thumbnail cache', () => {
     // No null record was written, so the next visit reads the course again.
     expect(await loadCourseThumbnail('stage-empty', 1, signal())).not.toBeNull();
     expect(mocks.loadCourseCover).toHaveBeenCalledTimes(2);
+    await cached('stage-empty', 1);
   });
 
   it('a pre-live-cover null record does not suppress the cover', async () => {
@@ -232,6 +236,7 @@ describe('course thumbnail cache', () => {
 
     await loadCourseThumbnail('stage-1', 10, signal());
     expect(mocks.loadCourseCover).toHaveBeenCalledTimes(2);
+    await cached('stage-1', 10);
   });
 
   it('is emptied by Clear Local Cache', async () => {
@@ -243,6 +248,7 @@ describe('course thumbnail cache', () => {
     expect(await db.courseThumbnails.count()).toBe(0);
     await loadCourseThumbnail('stage-1', 10, signal());
     expect(mocks.loadCourseCover).toHaveBeenCalledTimes(2);
+    await cached('stage-1', 10);
   });
 
   it('never shows one owner the thumbnails another owner cached', async () => {

@@ -52,7 +52,7 @@ async function asrSetup(locale: string): Promise<{
 // declarations in types/web-speech.d.ts; this hook casts the richer instance.
 
 export interface UseAudioRecorderOptions {
-  onTranscription?: (text: string) => void;
+  onTranscription?: (text: string, attribution?: { callId: string }) => void;
   onError?: (error: string) => void;
   /** When true and using browser-native ASR, recognition stays active until explicitly stopped. */
   continuous?: boolean;
@@ -198,7 +198,11 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
         }
 
         const result = await response.json();
-        if (isCurrentSession(session)) onTranscription?.(result.text);
+        if (isCurrentSession(session)) {
+          if (typeof result.callId === 'string' && result.callId)
+            onTranscription?.(result.text, { callId: result.callId });
+          else onTranscription?.(result.text);
+        }
       } catch (error) {
         if (!isCurrentSession(session) || controller.signal.aborted) return;
         log.error('Transcription error:', error);

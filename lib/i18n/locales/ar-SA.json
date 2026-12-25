@@ -5,10 +5,26 @@
     "confirm": "تأكيد",
     "cancel": "إلغاء",
     "loading": "جارٍ التحميل...",
-    "errorPrefix": "خطأ: ",
     "loadingClassroom": "جارٍ تحميل الفصل...",
     "retry": "إعادة المحاولة",
     "close": "إغلاق"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "انتهت صلاحية الجلسة. سجّل الدخول مرة أخرى.",
+    "RUNTIME_UNAVAILABLE": "الخدمة لا تستجيب. أعد المحاولة لاحقًا.",
+    "OWNER_RETIRED": "نُقلت البيانات الحالية إلى حسابك. سجّل الدخول للمتابعة.",
+    "OWNER_BUSY": "يجري حفظ تغيير آخر. أعد المحاولة لاحقًا.",
+    "ACTIVE_RUN_LIMIT": "بلغ عدد المقررات قيد التوليد في الوقت نفسه الحد الأقصى. أعد المحاولة بعد اكتمال أحدها.",
+    "MISSING_API_KEY": "لم يُضبط مفتاح API لهذه الخدمة. أضفه في الإعدادات.",
+    "MODEL_CONFIG_INVALID": "إعداد النموذج غير صحيح. تحقق منه في الإعدادات.",
+    "INVALID_URL": "عنوان API في الإعدادات غير صالح. تحقق منه ثم أعد المحاولة.",
+    "PROVIDER_DISABLED": "النموذج الحالي غير متاح. اختر نموذجًا آخر في الإعدادات.",
+    "PROVIDER_AUTH_FAILED": "رفضت خدمة النموذج مفتاح API الحالي. تحقق منه في الإعدادات.",
+    "PROVIDER_NOT_FOUND": "لم تعثر خدمة النموذج على هذا النموذج أو عنوان API. تحقق منهما في الإعدادات.",
+    "PROVIDER_UNREACHABLE": "تعذّر الاتصال بخدمة النموذج. تحقق من الشبكة وعنوان API في الإعدادات، أو أعد المحاولة لاحقًا.",
+    "PROVIDER_QUOTA_EXHAUSTED": "لقد نفدت حصة التوليد. يُرجى التحقق من حصة خطتك أو رصيد حسابك، أو التواصل مع المسؤول لحل المشكلة قبل إعادة المحاولة.",
+    "RATE_LIMITED": "الطلبات كثيرة جدًا. أعد المحاولة لاحقًا.",
+    "UPSTREAM_ERROR": "أعادت خدمة النموذج خطأ. أعد المحاولة لاحقًا."
   },
   "home": {
     "resumeGeneration": "متابعة الإنشاء",
@@ -172,6 +188,7 @@
     "videoQueued": "في انتظار قائمة التصيير...",
     "videoQueuePosition": "في الطابور، الموضع {{position}}",
     "videoWarnings": "{{assets}} من الموارد مفقودة و {{diagnostics}} من المشكلات في تقرير التصدير.",
+    "videoSkippedClips": "تعذّر تضمين {{count}} من مقاطع الفيديو؛ تحتفظ تلك الشرائح بصورتها الثابتة والتعليق الصوتي.",
     "videoMp4Success": "تم عرض الفيديو",
     "videoServiceUnavailable": "خدمة العرض غير مُهيأة — تم تنزيل ملف ZIP للمشروع للعرض محليًا.",
     "videoResolution": "الدقة",
@@ -359,6 +376,8 @@
     "openInWorkspaceHint": "افتح في مساحة العمل لمتابعة العمل على هذه الدورة في محادثة",
     "makeOwnCourse": "أنشئ درسك",
     "makeOwnCourseHint": "أنشئ درسك الخاص في مساحة العمل",
+    "createNewCourse": "إنشاء دورة جديدة",
+    "createNewCourseDesc": "افتح مساحة العمل لبناء دورة جديدة من الصفر",
     "dock": {
       "collapse": "طي الشريط",
       "expand": "توسيع الشريط",
@@ -508,8 +527,6 @@
       "deckLabel": "المشاهد",
       "moreActions": "إجراءات إضافية",
       "rename": "إعادة تسمية",
-      "sceneIncomplete": "محتوى هذه الصفحة غير مكتمل",
-      "sceneHasErrors": "تحتوي هذه الصفحة على أخطاء",
       "addPage": "إضافة صفحة",
       "nextPage": "الصفحة التالية",
       "prevPage": "الصفحة السابقة"
@@ -788,6 +805,29 @@
     "dock": {
       "elementRefHint": "مراجع العناصر — اختر عناصر لإرسالها مع رسالتك التالية",
       "globalTools": "أدوات عامة"
+    },
+    "issues": {
+      "buttonLabel": "مشكلات الدورة",
+      "buttonLabelWithCount": "مشكلات الدورة ({{count}})",
+      "summary": "عدد المشكلات: {{count}}",
+      "summary_one": "عدد المشكلات: {{count}}",
+      "summary_other": "عدد المشكلات: {{count}}",
+      "empty": "لم يتم العثور على مشكلات في هذه الدورة.",
+      "goToPage": "انتقال {{page}}",
+      "pageLabel": "الصفحة {{index}} · {{title}}",
+      "untitledPage": "صفحة بدون عنوان",
+      "kind": {
+        "speechWithoutAudio": "السرد بلا صوت",
+        "mediaNotGenerated": "لم يتم إنشاء الصورة أو الفيديو",
+        "danglingCue": "إجراء يشير إلى عنصر لم يعد موجودًا",
+        "emptyActions": "لا تحتوي الصفحة على أي إجراءات",
+        "emptySpeech": "نص السرد فارغ",
+        "unboundCue": "إجراء غير مرتبط بأي عنصر",
+        "emptyDiscussion": "المناقشة بلا موضوع"
+      },
+      "fixWithAgent": "إصلاح بالذكاء الاصطناعي",
+      "fixPrefill": "يُرجى إصلاح مشكلات هذه الدورة.",
+      "loadFailed": "تعذّر فحص مشكلات هذه الدورة."
     }
   },
   "whiteboard": {
@@ -809,7 +849,11 @@
     "mobileEmpty": "لا توجد ملاحظات على السبورة بعد",
     "mobileEmptyHint": "ستظهر هنا الاشتقاقات والمعادلات والرسوم التي يضيفها المعلم",
     "zoomIn": "تكبير",
-    "zoomOut": "تصغير"
+    "zoomOut": "تصغير",
+    "copyAllText": "نسخ كل النص",
+    "copySuccess": "تم نسخ كل النص إلى الحافظة",
+    "copyError": "فشل نسخ النص",
+    "copyEmpty": "لا يوجد نص لنسخه"
   },
   "quiz": {
     "title": "اختبار",
@@ -1095,6 +1139,15 @@
     "notReady": "متاح بعد اكتمال التوليد"
   },
   "classroom": {
+    "copyToMyCourses": "نسخ إلى دوراتي",
+    "copyToMyCoursesDesc": "انسخ هذه الدورة إلى مكتبتك لتعديلها مباشرة",
+    "copying": "جارٍ النسخ...",
+    "copySuccess": "تم نسخ الدورة إلى دوراتك",
+    "copyFailed": "فشل نسخ الدورة",
+    "copyQuotaRefused": "تم تجاوز حصة التخزين",
+    "copyPblV3Unsupported": "لا يمكن نسخ الدورات التي تحتوي على مشاريع PBL",
+    "copyRateLimited": "طلبات النسخ كثيرة جدًا. يرجى الانتظار قليلًا ثم المحاولة مرة أخرى.",
+    "copyGenerating": "لا يزال هذا المقرر قيد الإنشاء. حاول مرة أخرى عند اكتماله.",
     "recentClassrooms": "الأخيرة",
     "today": "اليوم",
     "yesterday": "أمس",
@@ -1106,6 +1159,7 @@
     "rename": "إعادة تسمية",
     "renamePlaceholder": "أدخل اسم الفصل",
     "renameFailed": "فشلت إعادة تسمية الفصل",
+    "deleteFailed": "فشل حذف الفصل",
     "saveRefused": "لم تُحفظ تغييراتك: ليست لديك صلاحية تعديل هذا الدرس.",
     "searchPlaceholder": "البحث عن الدروس...",
     "searchAriaLabel": "البحث عن الدروس",
@@ -1133,9 +1187,12 @@
     "folderCreateFailed": "فشل إنشاء المجلد",
     "folderRenameFailed": "فشلت إعادة تسمية المجلد",
     "folderDeleteFailed": "فشل حذف المجلد",
+    "folderCoursesDeleteFailed": "تم حذف {{deleted}} من أصل {{total}} دورة، ثم تعذّر حذف إحداها. المجلد والدورات المتبقية ما زالت موجودة.",
     "moveFailed": "فشل نقل الدورة",
     "emptyFolderHint": "هذا المجلد فارغ",
     "emptyLibraryHint": "لا توجد دورات بعد — أنشئ واحدة بالأعلى أو استورد دورة.",
+    "libraryUnavailable": "تعذر تحميل الدورات",
+    "libraryRefreshFailed": "تعذر تحديث قائمة الدورات",
     "folderNameEmpty": "لا يمكن أن يكون اسم المجلد فارغًا",
     "deleteFolderOnly": "حذف المجلد فقط",
     "deleteFolderAndCourses": "حذف المجلد و {{count}} دورة",
@@ -1170,7 +1227,6 @@
   },
   "generation": {
     "qwenCloneNewGenerationHint": "يجب استنساخ هذا الصوت المحفوظ مجددًا. ارفع تسجيلًا مرجعيًا مناسبًا في إعدادات الصوت، واختر الصوت الجديد، ثم ابدأ عملية توليد جديدة. إعادة محاولة العملية المتوقفة مؤقتًا ستظل تستخدم الصوت الأصلي.",
-    "quotaExhausted": "لقد نفدت حصة التوليد. يُرجى التحقق من حصة خطتك أو رصيد حسابك، أو التواصل مع المسؤول لحل المشكلة قبل إعادة المحاولة.",
     "pdfLoadFailed": "فشل تحميل ملف PDF، يرجى المحاولة مرة أخرى",
     "pdfParseFailed": "فشل تحليل PDF",
     "courseMaterialLoadFailed": "فشل تحميل مادة المقرر، يرجى المحاولة مرة أخرى",
@@ -1205,9 +1261,6 @@
     "customAgentsUnavailable": "تعذّر تحميل الوكلاء المخصّصين. يرجى المحاولة مرة أخرى.",
     "outlineGenerateFailed": "فشل توليد المخطط، يرجى المحاولة لاحقًا",
     "sceneGenerateFailed": "فشل توليد المشهد، يرجى المحاولة لاحقًا",
-    "sceneGenerateAuthFailed": "فشل توليد المشهد لأن مزود النموذج رفض بيانات الاعتماد. يرجى التحقق من إعدادات النموذج.",
-    "sceneGenerateRateLimited": "تم تقييد توليد المشهد بمعدل الطلبات. انتظر قليلًا ثم حاول مرة أخرى.",
-    "sceneGenerateProviderUnavailable": "مزود النموذج غير متاح مؤقتًا. يرجى المحاولة لاحقًا.",
     "sceneGenerateInvalidResponse": "لم يُرجع النموذج محتوى مشهد صالحًا. جرّب نموذجًا آخر أو عدّل متطلبات المقرر.",
     "reviewOutlineTitle": "مراجعة مخطط المقرر",
     "reviewOutlineDesc": "يمكنك تعديل المشاهد أو إعادة ترتيبها أو حذفها أو إضافتها قبل توليد المحتوى.",
@@ -1279,14 +1332,14 @@
     "outlinesReadyCount": "{{ready}} / {{total}} أقسام جاهزة",
     "jumpToBlankTitle": "الانتقال إلى قسم بحاجة إلى عنوان",
     "modelSettingsUnavailable": "تعذّرت قراءة إعدادات النماذج، فتوقف التوليد. حاول مرة أخرى.",
-    "activeRunLimit": "لديك بالفعل الحد الأقصى من المقررات قيد التوليد. انتظر حتى ينتهي أحدها ثم حاول مرة أخرى.",
     "outlineConfirmedElsewhere": "تم تأكيد هذا المخطط في مكان آخر؛ لم تُطبَّق تعديلاتك هنا.",
     "outlineAlreadyContinued": "استمر توليد المقرر بالفعل، لذا لم يعد بالإمكان تغيير المخطط.",
     "runChangedElsewhere": "تقدّم التوليد بالفعل في مكان آخر.",
     "runLoadFailed": "تعذّر تحميل عملية التوليد هذه",
     "runLoadRetrying": "جارٍ إعادة المحاولة…",
     "mediaGenerationFailed": "فشل توليد الوسائط",
-    "mediaGenerationDisabled": "التوليد معطّل"
+    "mediaGenerationDisabled": "التوليد معطّل",
+    "storageFull": "مساحة التخزين ممتلئة، لذا تعذّر حفظ وسائط الدورة. أفرغ مساحة ثم حاول مجددًا."
   },
   "settings": {
     "title": "الإعدادات",
@@ -1382,13 +1435,67 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "Bocha",
       "brave": "Brave Search",
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "القارئ المدمج",
-      "chatgpt-plan": "خطة ChatGPT"
+      "chatgpt-plan": "خطة ChatGPT",
+      "olive": "Olive"
+    },
+    "planAccount": {
+      "connected": "تم الاتصال بـ {{name}}",
+      "notConnected": "لم يتم الاتصال بـ {{name}}",
+      "cancelled": "أُلغي الاتصال.",
+      "failed": "تعذّر إكمال الاتصال. حاول مرة أخرى في OpenMAIC.",
+      "hint": "سجّل الدخول إلى {{name}} لاستخدام النماذج برصيد اشتراكك. لا حاجة إلى مفتاح API.",
+      "enterCode": "أدخل هذا الرمز في صفحة {{name}}.",
+      "copyAndOpen": "نسخ وفتح {{name}}",
+      "waitingForCode": "في انتظار الاتصال · صالح لمدة {{minutes}} دقيقة",
+      "expired": "انتهت صلاحية الاتصال",
+      "expiredHint": "انتهت صلاحية اتصالك بـ {{name}}. أعد الاتصال لمتابعة الاستخدام.",
+      "reconnect": "إعادة الاتصال",
+      "retry": "لم يكتمل الاتصال. حاول مرة أخرى.",
+      "managed": "تم الاتصال بتسجيل الدخول. يمكنك إدارته في Token Plan."
+    },
+    "planPurchase": {
+      "title": "الاشتراك في {{name}}",
+      "creditsTitle": "شراء رصيد إضافي",
+      "buy": "شراء",
+      "monthly": "شهري",
+      "yearly": "سنوي",
+      "weekly": "{{credits}} من الرصيد كل أسبوع",
+      "firstMonth": "للشهر الأول",
+      "laterPrice": "ثم {{price}} شهريًا",
+      "perMonth": "/ شهر",
+      "perYear": "/ سنة",
+      "credits": "{{credits}} من الرصيد",
+      "method": "طريقة الدفع",
+      "wechat": "WeChat",
+      "alipay": "Alipay",
+      "agree": "أوافق على",
+      "agreementTitle": "{{title}}",
+      "agreeFirst": "وافق على الشروط لعرض الرمز",
+      "due": "الإجمالي",
+      "scanWechat": "امسح باستخدام WeChat",
+      "scanAlipay": "امسح باستخدام Alipay",
+      "openAlipay": "الدفع على Alipay",
+      "expired": "انتهت صلاحية هذا الرمز.",
+      "refreshCode": "الحصول على رمز جديد",
+      "confirming": "تم الدفع. تجري الإضافة إلى حسابك…",
+      "paid": "تم استلام الدفعة",
+      "done": "تم استلام الدفعة. اشتراكك نشط الآن.",
+      "creditsDone": "تم استلام الدفعة. رصيدك الإضافي جاهز.",
+      "useComputer": "افتح هذه الصفحة على جهاز كمبيوتر، ثم امسح الرمز بهاتفك للدفع.",
+      "reconnect": "أعد الاتصال للشراء من هنا.",
+      "phoneRequired": "أضف رقم هاتف إلى حسابك في {{name}} قبل الشراء.",
+      "openAccount": "فتح {{name}}",
+      "agreementsChanged": "تغيّرت الشروط. يُرجى مراجعتها مرة أخرى.",
+      "notOnSale": "هذا العنصر غير متاح للبيع حاليًا.",
+      "reload": "إعادة التحميل",
+      "unavailable": "تعذّر تقديم الطلب. حاول مرة أخرى."
     },
     "chatgptPlan": {
       "usageLimit": "بلغ OpenMAIC الحد المخصص له في خطة ChatGPT لديك. راجع استخدامك في إعدادات ChatGPT. https://chatgpt.com/settings/usage",
@@ -1486,7 +1593,7 @@
     "asrProvider": "مزوّد ASR",
     "asrLanguage": "لغة التعرف",
     "browserNativeNote": "التعرف على الكلام المُدمج في المتصفح لا يحتاج تكوينًا وهو مجاني تمامًا",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS متوافق مع OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (سحابة علي بابا بايليان)",
@@ -1598,8 +1705,6 @@
     "noTranscriptionResult": "لا توجد نتيجة نسخ",
     "baseUrlOptional": "العنوان الأساسي (اختياري)",
     "defaultValue": "الافتراضي",
-    "voiceMarin": "موصى به - أفضل جودة",
-    "voiceCedar": "موصى به - أفضل جودة",
     "voiceAlloy": "محايد، متوازن",
     "voiceAsh": "ثابت، احترافي",
     "voiceBallad": "أنيق، غنائي",
@@ -1996,9 +2101,17 @@
       "routeInvalid": "الإعداد الافتراضي غير صالح",
       "stageRoutes": "(+{{n}} مراحل)",
       "moreModels": "+{{n}} أخرى",
-      "alsoProvides": "يوفّر المفتاح نفسه أيضًا {{list}}.",
+      "alsoProvides": "توفّر هذه الخطة أيضًا {{list}}.",
       "modelsRouting": "النماذج والتوجيه الافتراضي",
-      "viewStats": "عرض الإحصاءات"
+      "viewStats": "عرض الإحصاءات",
+      "creditsTitle": "الرصيد المتبقي",
+      "creditsWeek": "هذا الأسبوع",
+      "creditsExtra": "رصيد إضافي",
+      "creditsExtraNote": "يُستخدم بعد نفاد رصيد الأسبوع",
+      "creditsUsedUp": "نفد الرصيد",
+      "noSubscription": "لا يوجد اشتراك {{name}} نشط لهذا الحساب.",
+      "notSubscribed": "غير مشترك",
+      "subscriptionLink": "اشتراك {{name}}"
     },
     "skills": {
       "nav": "المهارات",
@@ -2420,11 +2533,11 @@
         },
         "no_text_extracted": {
           "label": "لم يُستخرج نص",
-          "description": "لم يُستخرج نص قابل للاستخدام هذه المرة. تحقّق من المحتوى أو جرّب ملفًا آخر."
+          "description": "لا يوجد نص صالح للاستخدام. جرّب ملفًا آخر"
         },
         "pptx_no_text": {
           "label": "لم يُعثر على نص في ملف PPTX",
-          "description": "لا يتضمن هذا العرض نصًا قابلاً للتحرير أو ملاحظات للمقدم. للشرائح التي تحتوي على صور فقط، اضبط خدمة مستندات تدعم التعرّف الضوئي على الحروف (OCR) في ملفات PPTX."
+          "description": "لا يوجد نص لاستخراجه. الشرائح المصوّرة تحتاج إلى خدمة تدعم OCR"
         },
         "processing_interrupted": {
           "label": "لم يكتمل التحليل",
@@ -2440,10 +2553,27 @@
           "description": "يحتوي ملف PDF هذا على {{pages}} صفحة، وهذا يتجاوز حد التحليل البالغ {{maxPages}} صفحة. قسّمه قبل الرفع، أو ارفع الفصول التي تحتاجها فقط.",
           "descriptionWithoutCount": "يتجاوز ملف PDF هذا حد التحليل البالغ {{maxPages}} صفحة. قسّمه قبل الرفع، أو ارفع الفصول التي تحتاجها فقط.",
           "descriptionWithoutLimit": "يحتوي ملف PDF هذا على صفحات أكثر مما تقبله خدمة التحليل. قسّمه قبل الرفع، أو ارفع الفصول التي تحتاجها فقط."
+        },
+        "too_complex": {
+          "label": "الملف معقد جدًا",
+          "description": "الملف معقد جدًا. قسّمه ثم ارفعه"
+        },
+        "service_unreachable": {
+          "label": "تعذّر الوصول إلى خدمة التحليل",
+          "description": "تعذّر الوصول إلى خدمة التحليل. حاول لاحقًا"
+        },
+        "service_credentials": {
+          "label": "مشكلة في مفتاح خدمة التحليل أو حصتها",
+          "description": "مشكلة في مفتاح خدمة التحليل أو حصتها. تواصل مع المسؤول"
+        },
+        "file_unreadable": {
+          "label": "الملف تالف أو محمي",
+          "description": "الملف تالف أو محمي. ارفع نسخة أخرى"
         }
       },
       "status": {
         "uploading": "جارٍ الرفع",
+        "uploaded": "تم الرفع",
         "stored": "محفوظ · لم يُحلَّل",
         "parsing": "جارٍ التحليل",
         "searchable": "قابل للبحث",
@@ -2484,10 +2614,8 @@
         "folderNameEmpty": "أدخل اسم المجلد",
         "folderNameTooLong": "اسم المجلد طويل جدًا",
         "folderLimit": "وصلت إلى الحد الأقصى لعدد المجلدات",
-        "notMovable": "لا يمكن نقل هذه المادة",
         "gone": "لم يعد موجودًا",
         "save": "لم تنجح العملية. حاول مرة أخرى",
-        "notEmpty": "لا يزال المجلد يحتوي على مواد. انقلها أولًا",
         "materialNotFound": "المادة غير موجودة أو لا يمكن الوصول إليها.",
         "folderNotFound": "المجلد غير موجود أو لا يمكن الوصول إليه.",
         "textUnavailable": "نص المادة غير متاح.",
@@ -2530,7 +2658,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "لم تُهيأ خدمة تحليل لهذا النوع من الملفات. اطلب من المسؤول تهيئتها."
-      }
+      },
+      "parsedLocally": "حُلّل محليًا؛ قد تنقص الصفحات الممسوحة ضوئيًا والصيغ"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2552,7 +2681,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "الخادم غير متاح مؤقتًا. يُرجى إعادة المحاولة بعد قليل.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "الفصول",
@@ -2563,7 +2691,7 @@
       "materialAttached": "موجودة بالفعل في هذه المحادثة",
       "materialStaged": "موجودة بالفعل في هذه الرسالة",
       "materialsCapped": "تُعرض أول {{count}} مواد — تابع الكتابة لتضييق النتائج",
-      "materialUnavailableGuidance": "لا يمكن إرفاق {{name}}. {{guidance}} يمكنك إدارة المادة من صفحة قاعدة المعرفة."
+      "materialUnavailableGuidance": "لا يمكن إرفاق {{name}}. يمكنك إدارة المادة من صفحة قاعدة المعرفة. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

@@ -2,9 +2,11 @@
 /** Every model-resolving request and worker uses the deployment authorization boundary. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
+
+import { startTestRuntime } from '../helpers/web-runtime';
 
 const mocks = vi.hoisted(() => ({
   upstream: vi.fn(),
@@ -114,6 +116,11 @@ vi.mock('@/lib/server/generation/run/store', async (original) => ({
     mocks.admitted();
     return { id: 'run', state: 'preparing' };
   },
+  findStartedGenerationRun: async () => null,
+  createGenerationRunOnce: async () => {
+    mocks.admitted();
+    return { runId: 'run-AAAAAAAAAAAAAAAA', seq: 1, duplicate: false };
+  },
   runSnapshot: () => ({ id: 'run' }),
   retryGenerationRun: async () => {
     mocks.admitted();
@@ -124,29 +131,12 @@ vi.mock('@/lib/server/generation/run/store', async (original) => ({
     return { run: { id: 'run' } };
   },
 }));
+vi.mock('@/lib/server/generation/run/snapshot', () => ({
+  readGenerationRunDetails: async (id: string) => ({ id }),
+}));
 vi.mock('@/lib/server/generate-classroom-job', async (original) => ({
   ...(await original<typeof import('@/lib/server/generate-classroom-job')>()),
   classroomJobView: () => ({ jobId: 'run' }),
-}));
-vi.mock('@/lib/server/agent-runtime/store', () => ({
-  getAgentSessionStore: async () => ({
-    readRetirement: async () => null,
-    createSession: async () => {
-      mocks.admitted();
-      return { id: 'session', ownerId: 'test-owner' };
-    },
-    getSession: async () => ({ id: 'session', ownerId: 'test-owner' }),
-    postUserMessage: async () => {
-      mocks.admitted();
-      return { seq: 1, delivery: 'queued' };
-    },
-  }),
-}));
-vi.mock('@/lib/server/agent-runtime/conversation-title-task', () => ({
-  scheduleConversationTitle: () => {},
-}));
-vi.mock('@/lib/server/agent-runtime/skills', () => ({
-  inferSkillIdFromPrompt: async () => undefined,
 }));
 vi.mock('@/lib/server/usage-storage', () => ({ recordGenerationUsage: async () => {} }));
 vi.mock('@/lib/server/ssrf-guard', async (original) => ({
@@ -219,6 +209,8 @@ interface RouteCase {
   invoke: (model: string) => Promise<Response>;
   /** Asynchronous routes admit work; synchronous routes reach the provider stub. */
   admission?: boolean;
+  /** The refusal in the Runtime contract's error shape. */
+  contract?: boolean;
 }
 const ROUTES: RouteCase[] = [
   {
@@ -349,28 +341,20 @@ const ROUTES: RouteCase[] = [
       ),
   },
   {
+    path: 'v1/[...path]',
+    admission: true,
+    contract: true,
+    invoke: async () =>
+      (await import('@/app/api/v1/[...path]/route')).POST(
+        request('/api/v1/generations', { requirement: 'Teach' }, { 'idempotency-key': 'start' }),
+      ),
+  },
+  {
     path: 'generate-classroom',
     admission: true,
     invoke: async () =>
       (await import('@/app/api/generate-classroom/route')).POST(
         request('/api/generate-classroom', { requirement: 'Teach' }),
-      ),
-  },
-  {
-    path: 'agent/sessions',
-    admission: true,
-    invoke: async () =>
-      (await import('@/app/api/agent/sessions/route')).POST(
-        request('/api/agent/sessions', { prompt: 'Teach' }),
-      ),
-  },
-  {
-    path: 'agent/sessions/[id]/messages',
-    admission: true,
-    invoke: async () =>
-      (await import('@/app/api/agent/sessions/[id]/messages/route')).POST(
-        request('/api/agent/sessions/session/messages', { text: 'Hi' }),
-        { params: Promise.resolve({ id: 'session' }) },
       ),
   },
   {
@@ -415,15 +399,24 @@ afterEach(() => {
   runtime.setWorkspaceLayerLoaderForTests();
 });
 
+// The generation routes forward to a Runtime.
+let kernel: Awaited<ReturnType<typeof startTestRuntime>>;
+beforeAll(async () => {
+  kernel = await startTestRuntime();
+});
+afterAll(() => kernel.close());
+
 describe('server model authorization coverage matrix', () => {
   it.each(ROUTES)(
     '$path refuses unknown and unlisted models before provider access, then allows a listed model',
-    async ({ invoke, admission }) => {
+    async ({ invoke, admission, contract }) => {
       for (const model of ['unlisted', 'unknown-model']) {
         mocks.model = model;
         const response = await invoke(model);
         expect(response.status).toBe(403);
-        expect(await response.json()).toEqual(refusal);
+        expect(await response.json()).toEqual(
+          contract ? { error: { code: refusal.errorCode, message: refusal.error } } : refusal,
+        );
         expect(mocks.upstream).not.toHaveBeenCalled();
         expect(mocks.admitted).not.toHaveBeenCalled();
       }
@@ -616,9 +609,44 @@ describe('server model authorization coverage matrix', () => {
     expect(deploymentAuthorizedModels(config, 'openai')).toEqual(['backup']);
     expect(config.slots?.llm).toBeUndefined();
   });
+  it.each(ROUTES.filter((row) => row.path.startsWith('generation-runs')))(
+    '$path admits a workspace narration on the model a provider-only deployment slot sends',
+    async ({ invoke }) => {
+      // An OpenAI-compatible gateway referenced without a model: the adapter
+      // sends its fallback (#2502), which the slot therefore authorizes.
+      const speech = { preset: 'openai-tts', baseUrl: 'https://tts.example/v1', apiKey: 'server' };
+      runtime.setWorkspaceLayerLoaderForTests(async () => ({
+        source: 'workspace',
+        config: { slots: { llm: 'openai:allowed', tts: 'speech:gpt-4o-mini-tts' } },
+      }));
+      const deployTts = (tts: string) =>
+        runtime.setDeploymentConfigForTests({
+          layer: {
+            source: 'deployment',
+            config: { providers: { ...providers, speech }, slots: { tts } },
+          },
+          legacy: false,
+          notices: [],
+        });
+
+      deployTts('speech');
+      const admitted = await invoke('allowed');
+      await admitted.text();
+      expect(admitted.status).toBeLessThan(300);
+      expect(mocks.admitted).toHaveBeenCalled();
+
+      // A deployment slot that names another model grants nothing more.
+      mocks.admitted.mockClear();
+      deployTts('speech:kokoro');
+      const refused = await invoke('allowed');
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toEqual(refusal);
+      expect(mocks.admitted).not.toHaveBeenCalled();
+    },
+  );
   it('requires every API resolver call site to be represented in the matrix', () => {
     const pattern =
-      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|startGenerationRun|requiredModelRefusal|applyModelSettingsChange)\(/;
+      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|startGenerationRun|createSession|sendMessage|requiredModelRefusal|applyModelSettingsChange|callRuntime)\(|'(?:startGeneration|confirmGenerationOutline|retryGeneration)'/;
     const walk = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
         entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],

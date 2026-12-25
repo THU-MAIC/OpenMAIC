@@ -636,7 +636,8 @@ export async function buildStandaloneHtmlExport(
   scenes: Scene[],
   options: StandaloneHtmlExportOptions,
 ): Promise<StandaloneHtmlExport> {
-  const exporter = options.useExporterSdk ? await import('@openmaic/exporter/html') : undefined;
+  const exporter =
+    options.useExporterSdk !== false ? await import('@openmaic/exporter/html') : undefined;
   const fetchAsset = options.fetchAsset ?? fetchPlayerAsset;
   const includeNarration = options.includeNarration === true;
   // Without narration, skip collecting audio and video bytes altogether

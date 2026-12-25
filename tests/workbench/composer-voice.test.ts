@@ -70,6 +70,7 @@ import {
   WorkbenchDraftConversationProvider,
 } from '@/lib/workbench/panel-context';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import { sessionReceipt } from '../helpers/session-command-answers';
 
 Element.prototype.scrollIntoView ??= function scrollIntoView() {};
 
@@ -106,7 +107,7 @@ beforeEach(() => {
       const url = String(input);
       if (init?.method === 'POST') {
         posts.push(url);
-        return Response.json({ id: 'ses-1', elementRefsAccepted: true, courseRefsAccepted: true });
+        return sessionReceipt('ses-1');
       }
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
       return Response.json({});

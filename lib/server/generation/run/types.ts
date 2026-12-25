@@ -78,7 +78,7 @@ export type GenerationRunAgents =
  */
 export interface GenerationRunInput {
   requirement: string;
-  /** Owner-library uploads (`POST /api/materials`), in order. */
+  /** Files of the owner's knowledge base, in order. */
   materialIds: string[];
   interactive: boolean;
   taskEngine: boolean;
@@ -147,7 +147,7 @@ export interface GenerationRunFailure {
   message: string;
   /**
    * The error code the classic route answered the same failure with
-   * (`RATE_LIMITED`, `UPSTREAM_ERROR`, `GENERATION_FAILED`, `MISSING_API_KEY`,
+   * (`RATE_LIMITED`, `PROVIDER_AUTH_FAILED`, `GENERATION_FAILED`, `MISSING_API_KEY`,
    * `INTERNAL_ERROR`, ...), so a client can say it the way it always did.
    */
   errorCode?: string;

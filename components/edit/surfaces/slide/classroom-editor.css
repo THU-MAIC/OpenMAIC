@@ -40,11 +40,6 @@
   --maic-editing-ui-shadow: var(--shadow-md);
 }
 
-[data-toolbar-anchor^='editable-element-'].maic-editing-ui-element-toolbar {
-  /* The replacement image picker opens outside the toolbar. */
-  overflow: visible;
-}
-
 [data-toolbar-anchor^='editable-element-'].maic-editing-ui-latex-toolbar,
 [data-toolbar-anchor^='editable-element-']
   :is(.maic-editing-ui-video-toolbar, .maic-editing-ui-audio-toolbar) {

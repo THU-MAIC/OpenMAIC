@@ -21,6 +21,8 @@ vi.mock('@/lib/server/identity/resolve', async () =>
 );
 vi.mock('@/lib/server/agent-runtime/owner-scoped-documents', () => ({
   getOwnerScopedDocumentStore: async () => mocks.fakeStore!.store,
+  withOwnerDocuments: async (_owner: unknown, body: (documents: unknown) => unknown) =>
+    body(mocks.fakeStore!.store),
 }));
 
 import { GET, POST } from '@/app/api/stages/route';

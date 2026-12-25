@@ -220,6 +220,9 @@ export const DEEPSEEK_OCR_MIMES: readonly string[] = [
   M.bmp,
 ];
 
+/** Olive document parsing: PDF and modern Word. */
+export const OLIVE_DOCUMENT_MIMES: readonly string[] = [M.pdf, M.docx];
+
 export const PROVIDER_SUPPORTED_MIME_TYPES: Record<string, readonly string[]> = {
   unpdf: [M.pdf],
   mineru: MINERU_SELFHOST_MIMES,
@@ -227,14 +230,15 @@ export const PROVIDER_SUPPORTED_MIME_TYPES: Record<string, readonly string[]> = 
   alidocmind: ALIDOCMIND_MIMES,
   'minicpm-ocr': MINICPM_OCR_MIMES,
   'deepseek-ocr': DEEPSEEK_OCR_MIMES,
+  'olive-document': OLIVE_DOCUMENT_MIMES,
   'plain-text': PLAIN_TEXT_MIMES,
   'local-pptx': LOCAL_PPTX_MIMES,
 };
 
 // ─── Media (audio/video) provider capability matrix ──────────────────────────
 // Kept separate from PROVIDER_SUPPORTED_MIME_TYPES (which the drift-guard pins
-// to the document extractor registry). Media flows through extractMedia() and
-// yields a MediaArtifact rather than a DocumentArtifact.
+// to the document extractor registry). Media extractors
+// yield a MediaArtifact rather than a DocumentArtifact.
 
 /**
  * AliDocMind audio/video support per the official contract:

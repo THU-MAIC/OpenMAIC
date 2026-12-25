@@ -64,6 +64,7 @@ function ownerSource(
       extractionError: null,
       extractionResult: null,
       lineage: null,
+      rev: 1,
       ...overrides,
     },
   };

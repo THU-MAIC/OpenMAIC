@@ -45,7 +45,7 @@ describe('the empty conversation names its course', () => {
       'utf8',
     );
     expect(chat).toContain(
-      '}, [seedCourse?.stageId, seedCourse?.title, composerOwnerId, newConversation]);',
+      '}, [seedCourse?.stageId, seedCourse?.title, composerOwnerId, ownerAttached, newConversation]);',
     );
   });
 
@@ -72,7 +72,7 @@ describe('the empty conversation names its course', () => {
         'utf8',
       );
       const effect = chat.slice(
-        chat.indexOf('const seededAsk = useRef'),
+        chat.indexOf('const ask: SeedCourseAsk ='),
         chat.indexOf('const refreshedCreateCalls'),
       );
       expect(effect).toContain('const titleOnly = seedIsTitleOnlyChange(seededAsk.current, ask);');

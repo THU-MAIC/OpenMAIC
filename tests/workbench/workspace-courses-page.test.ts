@@ -79,6 +79,7 @@ interface ListOverrides {
   readonly state?: string;
   readonly foldersState?: string;
   readonly folders?: readonly Record<string, unknown>[];
+  readonly classrooms?: readonly Record<string, unknown>[];
 }
 
 async function renderPage(
@@ -100,7 +101,7 @@ async function renderPage(
     root.render(
       createElement(WorkspaceCoursesPage, {
         courses: {
-          classrooms: [
+          classrooms: overrides.classrooms ?? [
             { id: 'c1', name: 'Fractions', sceneCount: 3, createdAt: 1, updatedAt: 2 },
             {
               id: 'c2',
@@ -450,6 +451,21 @@ describe('pinned courses', () => {
     await rerender({ foldersState: 'ready' });
     expect(byTestId('workspace-courses-folder-card-f1-pinned')).not.toBeNull();
     expect(JSON.parse(stored()!)).toEqual({ pinned: ['folder:f1'], unpinned: [] });
+  });
+
+  it('says that the courses could not be read instead of that there are none', async () => {
+    const away = { state: 'error', foldersState: 'error', classrooms: [], folders: [] };
+    const { reload, rerender } = await renderPage([], away);
+    expect(byTestId('library-unavailable')).not.toBeNull();
+    expect(byTestId('workspace-courses-empty')).toBeNull();
+
+    await act(async () => byTestId('library-unavailable-retry')!.click());
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(byTestId('library-unavailable')).not.toBeNull();
+
+    await rerender({ classrooms: [], folders: [] });
+    expect(byTestId('library-unavailable')).toBeNull();
+    expect(byTestId('workspace-courses-empty')).not.toBeNull();
   });
 
   it('keeps a folder pin when the folder list fails to load', async () => {

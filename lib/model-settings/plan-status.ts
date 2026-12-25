@@ -35,8 +35,22 @@ export interface PlanBalance {
   amount: string;
 }
 
+/** What is left of a weekly credit allowance, as text the vendor wrote (`"<1"`). */
+export interface PlanWeekCredits {
+  remaining: string;
+  limit: string;
+  /** When the allowance resets (ISO 8601). */
+  resetsAt?: string;
+}
+
 export type PlanQuota =
   | { status: 'available'; windows: PlanQuotaWindow[]; balances: PlanBalance[] }
+  /** Credits: a weekly allowance, then `extra` ones used after it. */
+  | { status: 'credits'; week: PlanWeekCredits; extra?: string }
+  /** The account has no active subscription. */
+  | { status: 'no-subscription' }
+  /** The vendor no longer accepts the signed-in account's credential. */
+  | { status: 'expired' }
   /** The vendor offers no query for this plan, or it did not answer. */
   | { status: 'unavailable' };
 

@@ -11,7 +11,8 @@
  *             → { id, status, unsigned_urls?, error? }
  *               status ∈ pending | in_progress | completed | failed | cancelled | expired
  * - Content:  GET  /videos/{jobId}/content?index=0 → video/mp4 bytes
- * - Catalog:  GET  /videos/models → { data: [{ id, name? }] }
+ * - Catalog:  GET  /videos/models lists each model's supported options. See
+ *             openrouter-video-catalog.ts for discovery before submission.
  *
  * Authentication: Authorization: Bearer <key>
  *
@@ -28,6 +29,8 @@ import type {
   VideoGenerationResult,
 } from '../types';
 import { mediaFetchFor } from '../media-fetch';
+import { readMp4VideoMetadata } from '../mp4-metadata';
+import { estimateVideoDimensions } from '../video-dimensions';
 import { MAX_PROVIDER_MEDIA_BYTES, readResponseBodyWithLimit } from '../bounded-download';
 import { connectivityHttpFailure, connectivityTransportFailure } from '../probe-auth';
 import { runPolledTask, type PollResult, type PolledTaskControl } from '../polled-task';
@@ -37,22 +40,11 @@ import { openRouterBaseUrl, openRouterHeaders } from './openrouter-image-adapter
 const POLL_INTERVAL_MS = 10_000; // 10 seconds
 const MAX_POLL_ATTEMPTS = 60; // 10 minutes max
 
-/** Dimension defaults per aspect ratio, mirroring the other video adapters. */
+/** Keep the old short sides when the clip has no readable dimensions. */
 function getDimensions(aspectRatio?: string): { width: number; height: number } {
-  switch (aspectRatio) {
-    case '9:16':
-      return { width: 720, height: 1280 };
-    case '1:1':
-      return { width: 1080, height: 1080 };
-    case '4:3':
-      return { width: 1024, height: 768 };
-    case '3:4':
-      return { width: 768, height: 1024 };
-    case '21:9':
-      return { width: 1680, height: 720 };
-    default:
-      return { width: 1280, height: 720 }; // 16:9
-  }
+  if (aspectRatio === '1:1') return { width: 1080, height: 1080 };
+  const shortSide = aspectRatio === '4:3' || aspectRatio === '3:4' ? 768 : 720;
+  return estimateVideoDimensions(shortSide, aspectRatio);
 }
 
 interface OpenRouterVideoJob {
@@ -64,21 +56,21 @@ interface OpenRouterVideoJob {
   error?: string;
 }
 
-/** Download the finished clip and inline it as a data URL. */
-async function fetchVideoDataUrl(
+/** The job response has no duration or dimensions. Read them from the finished clip. */
+async function downloadVideo(
   fetchImpl: MediaProviderFetch,
   baseUrl: string,
   apiKey: string,
   jobId: string,
-  signal?: AbortSignal,
-): Promise<string> {
+  options: VideoGenerationOptions,
+): Promise<VideoGenerationResult> {
   const response = await fetchImpl(
     `${baseUrl}/videos/${encodeURIComponent(jobId)}/content?index=0`,
     {
       method: 'GET',
       headers: { Authorization: `Bearer ${apiKey}` },
       redirect: 'manual',
-      ...(signal ? { signal } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
     },
   );
   if (!response.ok) {
@@ -90,7 +82,15 @@ async function fetchVideoDataUrl(
     maxBytes: MAX_PROVIDER_MEDIA_BYTES,
     label: 'OpenRouter video download',
   });
-  return `data:${mimeType};base64,${clip.toString('base64')}`;
+  const track = readMp4VideoMetadata(clip);
+  const { width, height } = track ?? getDimensions(options.aspectRatio);
+  return {
+    url: `data:${mimeType};base64,${clip.toString('base64')}`,
+    width,
+    height,
+    // Only a positive requested duration can stand in for a missing one. Zero skips usage.
+    duration: track?.duration ?? Math.max(0, options.duration ?? 0),
+  };
 }
 
 /** Map a polled job onto the shared polled-task result union. */
@@ -104,11 +104,9 @@ async function resolveJob(
   switch (job.status) {
     case 'completed': {
       if (!job.id) throw new Error('OpenRouter returned a completed job without an id');
-      const url = await fetchVideoDataUrl(fetchImpl, baseUrl, apiKey, job.id, options.signal);
-      const { width, height } = getDimensions(options.aspectRatio);
       return {
         status: 'done',
-        result: { url, duration: options.duration || 8, width, height },
+        result: await downloadVideo(fetchImpl, baseUrl, apiKey, job.id, options),
       };
     }
     case 'failed':
@@ -133,7 +131,7 @@ async function submitVideoJob(
   const body: Record<string, unknown> = { model, prompt: options.prompt };
   if (options.aspectRatio) body.aspect_ratio = options.aspectRatio;
   if (options.duration) body.duration = options.duration;
-  if (options.resolution) body.resolution = options.resolution;
+  if (options.resolution) body.resolution = options.resolution.replace(/k$/, 'K');
 
   const response = await fetchImpl(`${baseUrl}/videos`, {
     method: 'POST',

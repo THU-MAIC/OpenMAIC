@@ -45,7 +45,7 @@ import { attachClassroomProjects } from '@/lib/pbl/v3/package-client';
 export async function inlineSceneContent(
   content: SceneContent,
   options?: InlineOptions,
-  useSdk = false,
+  useSdk = true,
 ): Promise<{ content: SceneContent; report: InlineReport }> {
   if (content?.type !== 'interactive' || !('html' in content) || !content.html) {
     return { content, report: { inlined: [], failed: [] } };
@@ -277,7 +277,7 @@ export async function buildClassroomExportSnapshot(
   // 9. Assemble manifest
   const appVersion = process.env.npm_package_version || '0.0.0';
   let manifest: ClassroomManifest;
-  if (options.useExporterSdk) {
+  if (options.useExporterSdk !== false) {
     const { createClassroomManifest } = await import('@openmaic/exporter/zip');
     manifest = await createClassroomManifest<SceneContent>(
       { ...exportStage, name: latestName },
@@ -369,7 +369,7 @@ export async function buildClassroomExportZip(
   stage: Stage,
   scenes: Scene[],
   deps: DocumentMigrationDeps = {},
-  useSdk = false,
+  useSdk = true,
 ): Promise<ClassroomExportZip> {
   const snapshot = await buildClassroomExportSnapshot(stage, scenes, deps, {
     useExporterSdk: useSdk,

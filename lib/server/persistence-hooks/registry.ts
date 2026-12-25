@@ -1,3 +1,4 @@
+import { createLogger } from '@/lib/logger';
 import { configuredAssetByteEgress } from '@/lib/persistence/asset-byte-egress';
 import {
   assertServer,
@@ -7,7 +8,14 @@ import {
   unknownKeyMessage,
 } from '@/lib/server/host-hook-registration';
 
-import type { AssetByteStoreRegistration, LibraryProvider, PersistenceHooks } from './types';
+import type {
+  AssetByteStoreRegistration,
+  CourseHooks,
+  LibraryProvider,
+  PersistenceHooks,
+} from './types';
+
+const log = createLogger('PersistenceHooks');
 
 /**
  * The process-wide host extension hooks, registered the way the owner
@@ -42,12 +50,23 @@ function registry(): RegistryState {
 
 const NO_HOOKS: PersistenceHooks = Object.freeze({ name: 'default' });
 
-const HOOK_KEYS = ['name', 'authorizeCreate', 'onCreate', 'library', 'beforeAssetAllocate'];
+const HOOK_KEYS = [
+  'name',
+  'courses',
+  'authorizeCreate',
+  'onCreate',
+  'library',
+  'beforeAssetAllocate',
+];
+const COURSE_HOOK_KEYS = ['authorizeCreate', 'onCreated'];
 const BYTE_STORE_KEYS = ['name', 'create', 'signsReadUrls'];
 
 /** One read of every hook, so what is validated is exactly what is stored. */
 interface HooksSnapshot {
   name: unknown;
+  courses: unknown;
+  coursesAuthorizeCreate: unknown;
+  coursesOnCreated: unknown;
   authorizeCreate: unknown;
   onCreate: unknown;
   beforeAssetAllocate: unknown;
@@ -61,8 +80,13 @@ function snapshotHooks(hooks: PersistenceHooks): HooksSnapshot | undefined {
   const library: unknown = hooks.library;
   const libraryObject =
     library && typeof library === 'object' ? (library as LibraryProvider) : undefined;
+  const courses: unknown = hooks.courses;
+  const coursesObject = courses && typeof courses === 'object' ? (courses as CourseHooks) : {};
   return {
     name: hooks.name,
+    courses,
+    coursesAuthorizeCreate: coursesObject.authorizeCreate,
+    coursesOnCreated: coursesObject.onCreated,
     authorizeCreate: hooks.authorizeCreate,
     onCreate: hooks.onCreate,
     beforeAssetAllocate: hooks.beforeAssetAllocate,
@@ -85,6 +109,27 @@ function describeHooksProblem(
     return 'expects authorizeCreate to be a function';
   }
   if (!isOptionalFunction(snapshot.onCreate)) return 'expects onCreate to be a function';
+  if (snapshot.courses !== undefined) {
+    if (!snapshot.courses || typeof snapshot.courses !== 'object') {
+      return 'expects courses to be { authorizeCreate?, onCreated? }';
+    }
+    const unknownCourseHook = unknownKey(snapshot.courses, COURSE_HOOK_KEYS);
+    if (unknownCourseHook !== undefined) {
+      return unknownKeyMessage(unknownCourseHook, COURSE_HOOK_KEYS, 'courses hook');
+    }
+    if (!isOptionalFunction(snapshot.coursesAuthorizeCreate)) {
+      return 'expects courses.authorizeCreate to be a function';
+    }
+    if (!isOptionalFunction(snapshot.coursesOnCreated)) {
+      return 'expects courses.onCreated to be a function';
+    }
+    if (snapshot.authorizeCreate !== undefined || snapshot.onCreate !== undefined) {
+      return (
+        'cannot combine courses with the deprecated authorizeCreate and onCreate: ' +
+        'move them to courses.authorizeCreate and courses.onCreated'
+      );
+    }
+  }
   if (!isOptionalFunction(snapshot.beforeAssetAllocate)) {
     return 'expects beforeAssetAllocate to be a function';
   }
@@ -130,8 +175,18 @@ export function configurePersistenceHooks(hooks: PersistenceHooks): void {
   // host passed: what was validated is what runs, whether the host wrote a
   // plain object or a class instance.
   const library = snapshot.library as object | undefined;
+  const courses = snapshot.courses as object | undefined;
   const stored: PersistenceHooks = {
     name: snapshot.name as string,
+    courses: courses
+      ? Object.freeze({
+          authorizeCreate: boundMethod<CourseHooks['authorizeCreate']>(
+            courses,
+            snapshot.coursesAuthorizeCreate,
+          ),
+          onCreated: boundMethod<CourseHooks['onCreated']>(courses, snapshot.coursesOnCreated),
+        })
+      : undefined,
     authorizeCreate: boundMethod(hooks, snapshot.authorizeCreate),
     onCreate: boundMethod(hooks, snapshot.onCreate),
     beforeAssetAllocate: boundMethod(hooks, snapshot.beforeAssetAllocate),
@@ -222,7 +277,8 @@ export function getAssetByteStoreRegistration(): AssetByteStoreRegistration | un
 
 /**
  * Boot-time validation, called from `instrumentation.ts` after the host has
- * registered. Does not seal anything. Throws when:
+ * registered. Does not seal anything. Warns when a deprecated create hook is
+ * registered. Throws when:
  *
  * - `ASSET_S3_BUCKET` is set beside a configured byte store (set after
  *   registration, so the registration-time check could not see it);
@@ -233,7 +289,14 @@ export function getAssetByteStoreRegistration(): AssetByteStoreRegistration | un
  *   no signer, so it stops the server instead.
  */
 export function validatePersistenceHooksConfiguration(): void {
-  const byteStore = registry().byteStore;
+  const { byteStore, hooks } = registry();
+  if (hooks?.authorizeCreate || hooks?.onCreate) {
+    log.warn(
+      `Persistence hooks ${hooks.name} register authorizeCreate or onCreate, which run inside ` +
+        'the transaction that creates a course. They still work, are deprecated, and will be ' +
+        'removed in v1.8.0: use courses.authorizeCreate and courses.onCreated instead.',
+    );
+  }
   if (!byteStore) return;
   if (process.env.ASSET_S3_BUCKET?.trim()) {
     throw new Error(

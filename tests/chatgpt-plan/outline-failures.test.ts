@@ -12,7 +12,7 @@ import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { generateOutlines, type OutlineEvent } from '@/lib/server/generation/steps/outline';
 import { planCallError } from '@/lib/server/chatgpt-plan/errors';
 import { loadLocaleResource } from '@/lib/i18n/load-resource';
-import { runFailureText } from '@/lib/generation-run-client/failure-message';
+import { runFailureText, translateFailureText } from '@/lib/generation-run-client/failure-message';
 
 vi.mock('server-only', () => ({}));
 const { request } = vi.hoisted(() => ({ request: vi.fn<() => Promise<Response>>() }));
@@ -142,7 +142,7 @@ it('keeps the quota reason on a paused run and renders actionable Chinese copy',
     lng: 'zh-CN',
     resources: { 'zh-CN': { translation: await loadLocaleResource('zh-CN') } },
   });
-  const message = 'key' in text ? i18n.t(text.key) : text.text;
+  const message = translateFailureText(text, i18n.t);
   expect(message).toMatch(/额度|用量/);
   expect(message).toContain('https://chatgpt.com/settings/usage');
   expect(message).not.toContain(reason);

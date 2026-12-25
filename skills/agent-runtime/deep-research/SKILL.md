@@ -104,10 +104,8 @@ generation.
 
 ## Step 8 — Ground the outline
 
-There is no outline generator: plan the outline in the conversation, then
-`create_stage` and one `generate_scene` per page with an explicit brief. The
-page generator sees each page's `brief` and nothing you remember. Write the
-research into the briefs: the facets, the ledgered claims with their
+Plan the outline in the conversation, then `create_stage` and build each page
+from an explicit brief. Write the research into the briefs: the facets, the ledgered claims with their
 attribution (source name + date), the conflicts and how they were resolved,
 and the gaps you chose not to fill. Anything you want to shape the course must
 live in this text. Structure the course around the researched questions — what
@@ -116,10 +114,9 @@ headings.
 
 ## Step 9 — Ground every page
 
-- When generating a scene, pass that page's sourced facts in
-  `generate_scene.materialFacts` — quoted concretely (figures, names,
-  findings) with their attribution. The page generator only receives what you
-  hand it; which fact belongs on which page is your choice.
+- Build each page from its sourced facts, quoted concretely (figures, names,
+  findings) with their attribution. Which fact belongs on which page is your
+  choice.
 - Inside page content, cite naturally — the institution, the report, the year.
   Do not dump raw URLs at the learner.
 - Quiz distractors and interactive scenarios draw on ledgered facts too: a

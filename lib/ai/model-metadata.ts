@@ -263,6 +263,13 @@ const minimaxFlashEffort: ThinkingCapability = {
   anthropicThinking: { type: 'adaptive' },
 };
 
+// DeepSeek-Flash accepts thinking: {type:'disabled'}, unlike MiniMax-M4 / MiniMax-M3.1-Flash.
+const deepseekFlashEffort: ThinkingCapability = {
+  ...minimaxFlashEffort,
+  effortValues: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+  toggleable: true,
+};
+
 const openaiGpt56Effort: ThinkingCapability = {
   control: 'effort',
   requestAdapter: 'openai',
@@ -459,6 +466,7 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   // Flash always thinks; sending thinking: {type:'disabled'} returns 400 / 2013.
   [getModelMetadataKey('minimax', 'MiniMax-M4')]: minimaxFlashEffort,
   [getModelMetadataKey('minimax', 'MiniMax-M3.1-Flash')]: minimaxFlashEffort,
+  [getModelMetadataKey('minimax', 'DeepSeek-Flash')]: deepseekFlashEffort,
   [getModelMetadataKey('minimax', 'MiniMax-M2.7')]: fixedThinkingCapability,
   // Same always-on record as M2.7 (requestAdapter none): no extra thinking
   // field is sent. Highspeed variants keep the base model's effect.
@@ -473,6 +481,8 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
 
   [getModelMetadataKey('xiaomi', 'mimo-v2.6-pro')]: toggleCapability('xiaomi'),
   [getModelMetadataKey('xiaomi', 'mimo-v2.6-flash')]: toggleCapability('xiaomi'),
+  // A Token Plan id on the Pro and Max tiers, with the same thinking toggle as V2.6.
+  [getModelMetadataKey('xiaomi', 'mimo-v2.6-pro-ultraspeed')]: toggleCapability('xiaomi'),
   [getModelMetadataKey('xiaomi', 'mimo-v2.5-pro')]: toggleCapability('xiaomi'),
   [getModelMetadataKey('xiaomi', 'mimo-v2.5')]: toggleCapability('xiaomi'),
 
@@ -481,6 +491,13 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   [getModelMetadataKey('lemonade', 'Gemma-4-26B-A4B-it-GGUF')]: lemonadeToggleBudget,
   [getModelMetadataKey('lemonade', 'gpt-oss-20b')]: lemonadeToggleBudget,
   [getModelMetadataKey('lemonade', 'GPT-OSS-20B-GGUF')]: lemonadeToggleBudget,
+
+  // Thinks by default; `none` turns it off.
+  [getModelMetadataKey('olive', 'olive-chat')]: {
+    ...effortCapability('openai', ['none', 'low', 'medium', 'high'], 'high'),
+    defaultMode: 'enabled',
+    defaultEnabled: true,
+  },
 
   // TokenDance 网关（OpenAI 兼容，/gateway/v1）：套餐目录统一透传网关的
   // reasoning_effort 字段（low/medium/high）——包括网关自有的 cogevol 系列

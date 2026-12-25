@@ -37,6 +37,7 @@
  * track's newest timestamp) and re-renders at `nextChangeAt`.
  */
 import type { RequestQuestion, RequestStep, RequestTrack } from './request-activity';
+import { isPageInsert, PAGE_GENERATION_TOOLS } from './page-insert';
 import { skillLoadId } from './skill-load';
 
 export interface RequestScheduleOptions {
@@ -84,7 +85,7 @@ const ASSEMBLY_TOOLS = new Set([
   'register_voice',
 ]);
 const PAGE_TOOLS = new Set([
-  'generate_scene',
+  ...PAGE_GENERATION_TOOLS,
   // The pages' media: a real image takes tens of seconds, so it is page work,
   // not a quick read folded into whatever scene was showing.
   'generate_image',
@@ -345,7 +346,8 @@ export function scheduleRequestPreview(
     latestQuestion !== null && latestQuestion.ts <= now && latestQuestion.answeredAt === null;
   const question = scene === 'asking' && questionOpen ? latestQuestion : null;
   const pages = visibleSteps.filter(
-    (step) => step.tool === 'generate_scene' && step.order !== undefined,
+    (step) =>
+      (PAGE_GENERATION_TOOLS.has(step.tool) || isPageInsert(step.node)) && step.order !== undefined,
   );
   const latestPage = pages[pages.length - 1];
   const page = latestPage ? { order: latestPage.order as number, step: latestPage } : null;

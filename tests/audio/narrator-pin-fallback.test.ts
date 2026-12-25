@@ -150,7 +150,7 @@ describe('generateAndStoreTTS — pinned narrator fallback (bound == global)', (
         tts: { registryId: providerId, modelId },
       });
       // Everything enabled → the deterministic pick is the first enabled provider
-      // in canonical order: openai-tts / 'marin'.
+      // in canonical order: openai-tts / 'alloy'.
       mocks.isTTSProviderEnabled.mockReturnValue(true);
       mocks.pickNarratorAgent.mockReturnValue({
         id: 'teacher-pinned',
@@ -180,7 +180,7 @@ describe('generateAndStoreTTS — pinned narrator fallback (bound == global)', (
       expect(firstBody).toMatchObject({
         ttsVoice: 'clone-ghost',
       });
-      expect(secondBody).toMatchObject({ ttsVoice: 'marin' });
+      expect(secondBody).toMatchObject({ ttsVoice: 'alloy' });
       expect(mocks.toastWarning).toHaveBeenCalledOnce();
     },
   );
@@ -199,7 +199,7 @@ describe('generateAndStoreTTS — pinned narrator fallback (bound == global)', (
     setModelSettingsViewForTests({
       tts: { registryId: 'qwen-tts', modelId: QWEN_VOICE_CLONE_GROUP_ID },
     });
-    // qwen unconfigured/disabled; openai enabled → deterministic pick = openai/marin.
+    // qwen unconfigured/disabled; openai enabled → deterministic pick = openai/alloy.
     mocks.isTTSProviderEnabled.mockImplementation(
       (providerId: string) => providerId === 'openai-tts',
     );
@@ -219,7 +219,7 @@ describe('generateAndStoreTTS — pinned narrator fallback (bound == global)', (
     // The unusable pinned voice was never sent; narration used the enabled pick.
     expect(mockFetch).toHaveBeenCalledTimes(1);
     const body = JSON.parse(String(mockFetch.mock.calls[0][1]?.body));
-    expect(body).toMatchObject({ ttsVoice: 'marin' });
+    expect(body).toMatchObject({ ttsVoice: 'alloy' });
     expect(mocks.toastWarning).toHaveBeenCalledOnce();
   });
 });
@@ -292,6 +292,6 @@ describe('generateAndStoreTTS — bound clone dead, global clone dead (review fi
       'ast_audio_allocated',
     );
     expect(mockFetch).toHaveBeenCalledTimes(3);
-    expect(JSON.parse(String(mockFetch.mock.calls[2][1]?.body)).ttsVoice).toBe('marin');
+    expect(JSON.parse(String(mockFetch.mock.calls[2][1]?.body)).ttsVoice).toBe('alloy');
   });
 });

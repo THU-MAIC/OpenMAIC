@@ -30,6 +30,7 @@ import {
   type WorkbenchEvent,
 } from '@/lib/workbench/session-store';
 import { useQuestionHost } from '@/lib/workbench/question-host';
+import { useRunningSessions } from '@/lib/workbench/running-sessions';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 
 const frame = (
@@ -43,7 +44,7 @@ const RUN_START = frame(1, 30_000, 'session_start', { prompt: 'Make a course' })
 const ASKING = frame(2, 30_500, 'user_question', {
   question: 'Build this plan?',
   options: [
-    { id: 'go', label: 'Go ahead', recommended: true },
+    { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
     { id: 'change', label: 'Change it' },
   ],
 });
@@ -79,6 +80,7 @@ afterEach(async () => {
   useQuestionHost.getState().setAnswer(null);
   useQuestionHost.getState().setPreviewKey(null);
   useWorkbenchStore.setState(createInitialSessionState() as never);
+  useRunningSessions.getState().setFromSessions([]);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -88,6 +90,7 @@ const section = () => container.querySelector('[data-testid="workspace-request-a
 const q = (id: string) => section()?.querySelector(`[data-testid="${id}"]`) ?? null;
 
 async function mountQueued() {
+  useRunningSessions.getState().setFromSessions([{ id: 'other-session', status: 'running' }]);
   await act(async () => {
     useWorkbenchStore.setState({
       ...createInitialSessionState(),

@@ -85,7 +85,7 @@ describe('buildOutlinePrompt golden output', () => {
       { requirement: 'Show how a pendulum swings' },
       { videoGenerationEnabled: true, videoAspectRatios: ['16:9', '1:1', '9:16'] },
     );
-    expect(system).toContain('`aspectRatio` (one of "16:9", "1:1", "9:16"; default "16:9")');
+    expect(system).toContain('Allowed `aspectRatio` values: ["16:9", "1:1", "9:16"]');
     expect(system).not.toContain('{{videoAspectRatios}}');
   });
 
@@ -94,6 +94,6 @@ describe('buildOutlinePrompt golden output', () => {
       { requirement: 'Show how a pendulum swings' },
       { videoGenerationEnabled: true },
     );
-    expect(system).toContain('`aspectRatio` (one of "16:9", "4:3", "1:1", "9:16"; default "16:9")');
+    expect(system).toContain('Allowed `aspectRatio` values: ["16:9", "4:3", "1:1", "9:16"]');
   });
 });

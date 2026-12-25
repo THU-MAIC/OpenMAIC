@@ -7,6 +7,8 @@ import { sanitizeSessionTitleText } from '@/lib/workbench/session-title';
 const log = createLogger('conversation-title');
 const STAGE = 'conversation-title' as const;
 const DISABLED_THINKING = { mode: 'disabled' } as const;
+/** The longest one title request may take; it is never retried. */
+export const CONVERSATION_TITLE_TIMEOUT_MS = 10_000;
 const MAX_INPUT_CHARACTERS = 4_000;
 const MAX_TITLE_CHARACTERS = 80;
 const SYSTEM_PROMPT =
@@ -72,7 +74,7 @@ export async function generateConversationTitle(
         prompt: input,
         maxOutputTokens: 64,
         maxRetries: 0,
-        timeout: 10_000,
+        timeout: CONVERSATION_TITLE_TIMEOUT_MS,
       },
       STAGE,
       undefined,

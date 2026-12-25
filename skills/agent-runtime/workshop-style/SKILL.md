@@ -11,8 +11,8 @@ to set up the next thing the learner does, and every idea is followed
 immediately by a page where they try it. The learner leaves having built
 something, not having been told about it.
 
-`stage-design` still governs how the stage is built — outline, roster, one page
-per `generate_scene`, audio before done. This skill governs what the stage
+`stage-design` still governs how the stage is built — plan, roster, one page
+at a time, audio before done. This skill governs what the stage
 contains and how it sounds.
 
 ## The shape
@@ -43,11 +43,11 @@ A slide in a workshop exists to make the next exercise possible. Keep it to
 everything else in the exercise. A workshop slide that could be read on its own
 as a lesson is too long: cut it and let the interactive page teach.
 
-## widgetOutline
+## Planning the widget
 
-Every `interactive` page must carry a populated `widgetOutline`, always
-including `concept` — the one thing this exercise is about. An interactive page
-with an empty widget outline degrades into a generic page, which in this style
+Settle the widget of every `interactive` page before building it, always
+including its `concept` — the one thing this exercise is about. An interactive
+page built without that plan degrades into a generic page, which in this style
 takes the course's whole point with it.
 
 - `simulation`: `concept`, `keyVariables` (the actual things the learner moves)
@@ -56,7 +56,7 @@ takes the course's whole point with it.
 - `game`: `concept`, `gameType`, `challenge`, `playerControls`
 - `visualization3d`: `concept`, `visualizationType`, `objects`, `interactions`
 
-`keyPoints` on an interactive page describe **the task and what doing it
+The brief of an interactive page describes **the task and what doing it
 reveals** — what the learner changes, what they should notice, what conclusion
 that forces. Not facts to be read aloud.
 
@@ -88,21 +88,17 @@ who is warm, quick and unafraid to be wrong out loud, and keep the roster small
 enough that turns stay readable. Put 「short turns, question-first,
 encouraging」 in the personas and a lively pace in `voiceDesign.delivery`.
 
-## Carrying the style into the generators
+## Carrying the style into every page
 
-There is no outline generator: you plan the course in the conversation, then
-call `create_stage` and one `generate_scene` per page with an explicit brief.
-Page content and narration are written by separate calls that see only the
-page's brief, the page content and the roster. So the style has to be carried
-there explicitly:
+Plan the course in the conversation, then `create_stage` and build each page
+from an explicit brief. The style has to reach every page:
 
 - put the concept → exercise cadence and the closing project into each page's
-  `generate_scene` `brief`;
+  brief;
 - put the two-voice facilitation manner into each persona of `set_roster`;
-- pass the narration directive for each page in `generate_scene.materialFacts`
-  — e.g. 「旁白为引导式短句，一到两句一条，提问多于陈述」「本页先让学员动手，
-  结论留到操作之后」. Naming this skill in a prompt does nothing; only the text
-  you place in those fields is seen.
+- hold every page's narration to this manner, e.g. "short guiding
+  lines, one or two sentences each, more questions than statements" or "the
+  learner acts first on this page, and the conclusion waits until after".
 
 ## Scene naming
 

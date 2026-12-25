@@ -21,6 +21,7 @@ import {
   stageRosterChanged,
   type StageManifest,
 } from '@/lib/workbench/stage-freshness';
+import { scenesBody, snapshotBody } from '../helpers/course-notifications';
 
 // Upstream adaptation: the reference had a `vi.mock('@/lib/live-mode')` here
 // and a D1-F5 case asserting that a non-live build short-circuits before any
@@ -55,12 +56,16 @@ afterEach(() => {
 
 describe('fetchStageManifest — 结构性缺失 vs 瞬时故障 vs ok', () => {
   it('200 + 合法 body → ok', async () => {
-    const fetchMock = stubFetch(async () => okJson(manifestBody));
+    const fetchMock = stubFetch(async () => okJson(snapshotBody(manifestBody)));
     const result = await fetchStageManifest('stage-a');
-    expect(result).toEqual({ status: 'ok', manifest: manifestBody });
+    expect(result).toEqual({ status: 'ok', manifest: manifestBody, name: 'Course' });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining('/api/stages/stage-a/manifest'),
-      { credentials: 'include', signal: expect.any(AbortSignal) },
+      '/api/v1/courses/stage-a/snapshot',
+      expect.objectContaining({
+        method: 'GET',
+        credentials: 'include',
+        signal: expect.any(AbortSignal),
+      }),
     );
   });
 
@@ -68,6 +73,11 @@ describe('fetchStageManifest — 结构性缺失 vs 瞬时故障 vs ok', () => {
     stubFetch(async () => ({ ok: false, status: 404 }));
     const result = await fetchStageManifest('stage-a');
     expect(result).toEqual({ status: 'missing' });
+  });
+
+  it('a course the viewer may only read → missing, like one of someone else', async () => {
+    stubFetch(async () => okJson(snapshotBody(manifestBody, { owned: false })));
+    expect(await fetchStageManifest('stage-a')).toEqual({ status: 'missing' });
   });
 
   it('5xx → transient（-live 瞬时故障：服务器可能领先于浏览器，保存不放行）', async () => {
@@ -109,7 +119,7 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
       // Matches the production endpoint: a chunk over the cap returns 400 — if
       // chunking ever fell back to a single request, this mock would 400.
       if (chunk.length > 200) return { ok: false, status: 400 };
-      return okJson({ scenes: chunk.map((id) => byId.get(id)).filter(Boolean) });
+      return okJson(scenesBody(chunk.map((id) => byId.get(id)).filter(Boolean)));
     });
 
     const scenes = await fetchScenesByIds('stage-a', ids);
@@ -122,6 +132,45 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('asks for the scenes an answer left out, until none is left', async () => {
+    const { ids, byId } = seedScenes(5);
+    const requested: string[][] = [];
+    stubFetch(async (url) => {
+      const wanted = new URL(url, 'http://localhost').searchParams.get('ids')!.split(',');
+      requested.push(wanted);
+      return okJson(
+        scenesBody(
+          wanted.slice(0, 2).map((id) => byId.get(id)),
+          wanted.slice(2),
+        ),
+      );
+    });
+    const scenes = await fetchScenesByIds('stage-a', ids);
+    expect(scenes.map((s) => s.id)).toEqual(ids);
+    expect(requested).toEqual([ids, ids.slice(2), ids.slice(4)]);
+  });
+
+  it('keeps what it read when a later part is refused or brings nothing', async () => {
+    const { ids, byId } = seedScenes(3);
+    let call = 0;
+    const later = vi.fn(async (): Promise<unknown> => ({ ok: false, status: 413 }));
+    stubFetch(async () => {
+      call += 1;
+      return call % 2 === 1 ? okJson(scenesBody([byId.get(ids[0]!)], ids.slice(1))) : later();
+    });
+    expect(await fetchScenesByIds('stage-a', ids)).toHaveLength(1);
+    later.mockResolvedValue(okJson(scenesBody([], ids.slice(1))));
+    expect(await fetchScenesByIds('stage-a', ids)).toHaveLength(1);
+    expect(later).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends an id with a comma as one id', async () => {
+    const fetchMock = stubFetch(async () => okJson(scenesBody([])));
+    await fetchScenesByIds('stage-a', ['a,b', 'c']);
+    const ids = new URL(String(fetchMock.mock.calls[0]![0]), 'http://localhost').searchParams;
+    expect(ids.get('ids')!.split(',').map(decodeURIComponent)).toEqual(['a,b', 'c']);
+  });
+
   it('部分块失败 → 返回成功块的场景（未拿到的 id 留给下一 diff 重试）', async () => {
     const { ids, byId } = seedScenes(250);
     let call = 0;
@@ -129,7 +178,7 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
       call += 1;
       const chunk = new URL(url, 'http://localhost').searchParams.get('ids')!.split(',');
       if (call === 2) return { ok: false, status: 500 }; // second chunk transient failure
-      return okJson({ scenes: chunk.map((id) => byId.get(id)).filter(Boolean) });
+      return okJson(scenesBody(chunk.map((id) => byId.get(id)).filter(Boolean)));
     });
 
     const scenes = await fetchScenesByIds('stage-a', ids);
@@ -149,7 +198,7 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
 describe('挂起的读请求在有限时间内被中止（连接饿死防护）', () => {
   /**
    * The never-ending-senario: on an HTTP/1.1 origin whose per-host connection
-   * slots are all held by streams (chat SSE + freshness SSE + HMR …), a queued
+   * slots are all held by streams (chat SSE + notifications + HMR …), a queued
    * fetch hangs forever — the platform has no fetch timeout. Each read must
    * abort into its own existing failure path so a sync pass always settles;
    * otherwise one hung pass holds the sync's in-flight gate shut and the

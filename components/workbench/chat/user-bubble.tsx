@@ -15,7 +15,8 @@ import type { ElementRef } from '@/lib/workbench/element-refs';
 import type { CourseRef } from '@/lib/workbench/course-refs';
 import type { InlineMention } from '@/lib/workbench/composer-mentions';
 import type { SentMaterial } from '@/lib/workbench/session-store';
-import { isPreviewableImage, materialOriginalUrl } from '@/lib/workbench/composer-attachments';
+import { isPreviewableImage } from '@/lib/workbench/composer-attachments';
+import { materialContentUrl } from '@/lib/workbench/material-library-client';
 import { ComposerChip, composerMentionIcon } from '../composer-chip';
 import { imageCardWidth } from '../composer-attachments';
 import { ImagePreviewDialog } from '../image-preview-dialog';
@@ -137,7 +138,7 @@ export function UserBubble({
           {
             material,
             key: imageKey(material, index),
-            src: materialOriginalUrl(material.materialId),
+            src: materialContentUrl(material.materialId),
           },
         ]
       : [],

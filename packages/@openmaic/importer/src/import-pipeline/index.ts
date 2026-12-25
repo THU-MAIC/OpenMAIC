@@ -17,6 +17,7 @@ import { toPptxtojsonFormat } from '../adapter/toPptxtojson';
 import type { ImportContext, ImportWarning } from './types';
 import { transformParsedToSlides } from './transformParsedToSlides';
 import { createMockImportContext } from './mockContext';
+import { createMediaUploader } from '../utils/mediaWebConvert';
 
 /**
  * Fallback viewport width in CSS pixels — used only when the parsed deck
@@ -32,8 +33,10 @@ export type OssUpload = (blob: Blob, filename: string, dir?: string) => Promise<
 export interface ImportPptxOptions {
   /**
    * Upload media (images, audio, video) to remote storage and return the
-   * public URL. If omitted, images keep their base64 data URLs and media
-   * keeps an in-memory `blob:` URL (valid only for the current tab).
+   * public URL. `importPptx` uploads each picture file once, with its own
+   * bytes, as it reads the slides. If omitted, images keep their base64 data
+   * URLs and media keeps an in-memory `blob:` URL (valid only for the current
+   * tab).
    */
   upload?: OssUpload;
   /**
@@ -152,7 +155,12 @@ export async function importPptx(
   const buffer = await toArrayBuffer(input);
   const files = await parseZip(buffer);
   const presentation = buildPresentation(files);
-  const json = await toPptxtojsonFormat(presentation, files, 'base64');
+  const json = await toPptxtojsonFormat(
+    presentation,
+    files,
+    'base64',
+    options.upload && createMediaUploader(options.upload),
+  );
   return parsedToSlides(json, options);
 }
 

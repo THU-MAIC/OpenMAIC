@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import {
   PgAgentSessionStore,
@@ -11,6 +11,16 @@ import {
   ensureAgentSessionMaterialSchema,
 } from '@openmaic/storage/material/pg';
 
+vi.mock('@/lib/persistence/owner-merges', async (original) => ({
+  ...(await original<typeof import('@/lib/persistence/owner-merges')>()),
+  canonicalizeStoredOwner: async (ownerId: string) => `current-${ownerId}`,
+}));
+
+import type { GenerationRunHooks } from '@/lib/server/generation-run-hooks';
+import {
+  configureGenerationRunHooks,
+  resetGenerationRunHooksForTests,
+} from '@/lib/server/generation-run-hooks/registry';
 import { buildMaterialTools } from '@/lib/server/agent-runtime/material-tools';
 import {
   decodeMediaAssetData,
@@ -548,4 +558,163 @@ it('tells the model a page-limit refusal in the page words, with the stored coun
   );
   expect(en.failure('too_many_pages', 'conversation').guidance).not.toMatch(/{{|\d/);
   expect(en.failure('media_too_long').guidance).toContain('90 minutes');
+});
+
+describe('the host hooks around an extraction (session chain)', () => {
+  let db: PGlite;
+  let materials: PgAgentSessionMaterialStore;
+  /** The parsing service this deployment pays for. */
+  let service: ReturnType<typeof vi.fn>;
+  let contexts: unknown[];
+
+  beforeEach(async () => {
+    db = new PGlite();
+    await db.waitReady;
+    await ensureAgentSessionSchema(db);
+    await ensureAgentSessionMaterialSchema(db);
+    const sessions = new PgAgentSessionStore(db, {
+      withTransaction: (body) => db.transaction((tx: Queryable) => body(tx)),
+    });
+    materials = new PgAgentSessionMaterialStore(db);
+    await sessions.createSession({ id: 'session-1', ownerId: 'owner-1', prompt: 'p' });
+    await materials.createMaterial('session-1', {
+      id: 'mat_source',
+      kind: 'source',
+      rawAssetId: 'ast_raw',
+    });
+    await materials.enqueueExtraction('session-1', 'mat_source');
+    contexts = [];
+    service = vi.fn(async () => ({
+      metadata: { pageCount: 1 },
+      blocks: [{ id: 'b1', type: 'text', text: 'parsed' }],
+      assets: [],
+    }));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(async () => {
+    resetGenerationRunHooksForTests();
+    vi.restoreAllMocks();
+    await db.close();
+  });
+
+  function host(hooks: Omit<GenerationRunHooks, 'name'> = {}) {
+    resetGenerationRunHooksForTests();
+    configureGenerationRunHooks({
+      name: 'test-host',
+      wrapExecution: async (context, execute) => {
+        contexts.push(context);
+        return execute();
+      },
+      ...hooks,
+    });
+  }
+  /** The host knows its own error, and says whether trying again helps. */
+  const knows = (retryable: boolean): Pick<GenerationRunHooks, 'classifyFailure'> => ({
+    classifyFailure: (error) =>
+      error instanceof Error && error.message === 'host says no'
+        ? { errorCode: 'HOST_REFUSED', retryable }
+        : undefined,
+  });
+
+  /** The runner's next turn, with the real extraction; `false` when nothing waits. */
+  const turn = () =>
+    runNextMaterialExtraction(materials, 'worker-1', (claim) =>
+      extractClaimedSessionMaterial(claim, {
+        services: { document: null },
+        configuredProviderIds: () => ['mineru'],
+        providers: () => [
+          {
+            id: 'mineru' as never,
+            displayName: 'mineru',
+            version: '1',
+            supportedMimeTypes: ['application/pdf'],
+            requiresServiceConfig: true,
+            capabilities: {
+              text: true,
+              images: false,
+              tables: false,
+              formulas: false,
+              layout: false,
+              ocr: false,
+              async: false,
+            },
+            extract: service as never,
+          },
+        ],
+        sessionOwner: async () => 'owner-1',
+        resolveSource: async () => ({ bytes: Buffer.from('%PDF'), mime: 'application/pdf' }),
+        putText: async () => 'ast_text',
+        complete: (input) => materials.completeExtraction(input),
+      }),
+    );
+  const state = async () => (await materials.getMaterial('session-1', 'mat_source'))?.extraction;
+
+  it('runs one extraction as one execution, and says whose it is', async () => {
+    host();
+    expect(await turn()).toBe(true);
+    expect(await state()).toMatchObject({ status: 'done' });
+    expect(contexts).toEqual([
+      {
+        kind: 'material-extraction',
+        materialId: 'mat_source',
+        origin: 'session',
+        ownerId: 'owner-1',
+        currentOwnerId: 'current-owner-1',
+      },
+    ]);
+    expect(service).toHaveBeenCalledOnce();
+    expect(await turn()).toBe(false);
+    expect(contexts).toHaveLength(1);
+  });
+
+  it('fails a refused extraction without calling the service, until someone tries again', async () => {
+    let refuse = true;
+    host({
+      ...knows(true),
+      wrapExecution: async (_context, execute) => {
+        if (refuse) throw new Error('host says no');
+        return execute();
+      },
+    });
+    await turn();
+    expect(await state()).toMatchObject({ status: 'failed', error: 'host says no' });
+    expect(await turn()).toBe(false);
+    expect(service).not.toHaveBeenCalled();
+
+    refuse = false;
+    expect(await materials.enqueueExtraction('session-1', 'mat_source')).toBe(true);
+    await turn();
+    expect(await state()).toMatchObject({ status: 'done' });
+    expect(service).toHaveBeenCalledOnce();
+  });
+
+  it('asks the service no more after a failure the host calls final', async () => {
+    host(knows(false));
+    // Built in, a 503 would be tried again.
+    service.mockRejectedValue(new Error('HTTP 503', { cause: new Error('host says no') }) as never);
+    await turn();
+    expect(await state()).toMatchObject({ status: 'failed' });
+    expect(await turn()).toBe(false);
+    expect(service).toHaveBeenCalledOnce();
+  });
+
+  it('extracts again after a failure the host calls passing, within the budget', async () => {
+    host(knows(true));
+    service.mockRejectedValue(new Error('host says no') as never);
+    await turn();
+    expect(await state()).toMatchObject({ status: 'pending', attempts: 1 });
+    while (await turn());
+    expect(await state()).toMatchObject({ status: 'failed' });
+    expect(service).toHaveBeenCalledTimes(3);
+    expect(contexts).toHaveLength(3);
+  });
+
+  it('keeps the built-in rule for a failure the host does not know', async () => {
+    host(knows(false));
+    service.mockRejectedValueOnce(new Error('HTTP 503') as never);
+    await turn();
+    expect(await state()).toMatchObject({ status: 'pending' });
+    await turn();
+    expect(await state()).toMatchObject({ status: 'done' });
+  });
 });

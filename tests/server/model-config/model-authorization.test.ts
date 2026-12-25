@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy } from '@/proxy';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 import {
   assertDeploymentModelAuthorized,
@@ -22,8 +22,6 @@ vi.mock('@/lib/ai/providers', async (original) => ({
 }));
 vi.mock('@/lib/server/provider-config', async (original) => ({
   ...(await original<typeof import('@/lib/server/provider-config')>()),
-  isServerConfiguredProvider: (_section: string, id: string) =>
-    ['openai', 'anthropic'].includes(id),
   resolveApiKey: (id: string, own: string) =>
     ['openai', 'anthropic'].includes(id) ? 'server-secret' : own,
   resolveBaseUrl: (id: string, own?: string) =>
@@ -172,7 +170,7 @@ describe('operator model authorization', () => {
   it('rejects a forbidden body model or a retired route header before generation', async () => {
     vi.stubEnv('ACCESS_CODE', '');
     expect((await pi(request({ ...chatBody(), model: 'openai:unlisted' }))).status).toBe(400);
-    const response = await middleware(
+    const response = await proxy(
       request(chatBody('openai:allowed'), { 'chat-adapter': 'openai:unlisted' }),
     );
     expect(response.status).toBe(400);

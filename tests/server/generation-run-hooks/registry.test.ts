@@ -22,7 +22,6 @@ import type {
 } from '@/lib/server/generation-run-hooks/types';
 import { shouldFallbackFor } from '@/lib/server/llm-fallback';
 import { mediaFailure } from '@/lib/server/generation/run/media';
-import { failedExtraction } from '@/lib/server/materials/extraction';
 
 beforeEach(() => {
   resetGenerationRunHooksForTests();
@@ -250,7 +249,6 @@ describe('classifyHostFailure', () => {
     expect(mediaFailure(new QuotaError(), 'image')).toEqual({
       message: 'Image generation failed',
     });
-    expect(failedExtraction(new QuotaError())).toMatchObject({ errorCode: 'EXTRACTION_FAILED' });
 
     resetGenerationRunHooksForTests();
     configureGenerationRunHooks({ name: 'h', classifyFailure });
@@ -258,12 +256,6 @@ describe('classifyHostFailure', () => {
     expect(mediaFailure(new QuotaError(), 'image')).toEqual({
       message: 'The quota is used up',
       errorCode: 'QUOTA_EXHAUSTED',
-    });
-    expect(failedExtraction(new QuotaError())).toEqual({
-      status: 'failed',
-      error: 'The quota is used up',
-      errorCode: 'QUOTA_EXHAUSTED',
-      retryable: false,
     });
   });
 });

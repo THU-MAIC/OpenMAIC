@@ -35,7 +35,14 @@ export function PBLRenderer({ content, mode: _mode, sceneId }: PBLRendererProps)
     return null;
   }, [content]);
 
-  if (content.projectV3) return <PBLV3Container key={sceneId} sceneId={sceneId} />;
+  if (content.projectV3)
+    return (
+      <PBLV3Container
+        key={sceneId}
+        sceneId={sceneId}
+        projectChecksum={content.projectV3.checksum}
+      />
+    );
 
   if (resolvedProjectV2) {
     return (

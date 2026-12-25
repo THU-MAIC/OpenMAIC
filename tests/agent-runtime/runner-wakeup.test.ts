@@ -21,9 +21,9 @@
  *     retryable -- on the run's own path and when a takeover finds the reply
  *     already saved.
  */
-import { AgentSessionLeaseLostError } from '@openmaic/storage';
+import { AgentSessionLeaseLostError, type PersistedAgentSessionEvent } from '@openmaic/storage';
 import type { AgentOptions } from '@earendil-works/pi-agent-core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
@@ -59,27 +59,32 @@ const mocks = vi.hoisted(() => {
         : null,
     ),
     // The event log as the runner reads it: the user messages listUserMessages
-    // models, as `user_message` events, and no earlier run.
-    readEventsAfter: vi.fn(async (sessionId: string, afterSeq: number) =>
-      afterSeq > 0
-        ? []
-        : [
-            ...(history.started
-              ? [{ id: 1, ts: 1, attempt: 1, type: 'run_started', data: {} }]
-              : []),
-            ...(await store.listUserMessages(sessionId)).map((message) => ({
-              id: message.seq,
-              ts: message.ts,
-              attempt: 1,
-              type: 'user_message',
-              data: {
-                text: message.text,
-                delivery: message.delivery,
-                materials: message.materials,
-                locale: message.locale,
-              },
-            })),
-          ],
+    // models, as `user_message` events, and -- once started -- an earlier run.
+    // Like the store, a read answers only with events after the seq it names.
+    readEventsAfter: vi.fn(
+      async (
+        sessionId: string,
+        afterSeq: number,
+        _limit?: number,
+      ): Promise<PersistedAgentSessionEvent[]> => [
+        ...(history.started && afterSeq < 1
+          ? [{ id: 1, ts: 1, attempt: 1, type: 'run_started', data: {} }]
+          : []),
+        ...(await store.listUserMessages(sessionId))
+          .filter((message) => message.seq > afterSeq)
+          .map((message) => ({
+            id: message.seq,
+            ts: message.ts,
+            attempt: 1,
+            type: 'user_message',
+            data: {
+              text: message.text,
+              delivery: message.delivery,
+              materials: message.materials,
+              locale: message.locale,
+            },
+          })),
+      ],
     ),
     heartbeat: vi.fn(async () => true),
     markUserMessageDelivered: vi.fn(async (_id, _worker, _attempt, messageSeq: number) => {
@@ -253,7 +258,12 @@ vi.mock('@/lib/server/agent-runtime/voice-clone-tools', async (importActual) => 
 // reads the stream, so nothing touches a real model gateway.
 vi.mock('@/lib/server/agent-runtime/agent-driver-model', () => ({
   resolveAgentDriverModel: vi.fn(async () => ({
-    connection: { model: { id: 'wakeup-test' }, modelId: 'wakeup-test', providerId: 'test' },
+    connection: {
+      model: { id: 'wakeup-test' },
+      modelId: 'wakeup-test',
+      providerId: 'test',
+      resolution: { registryId: 'openai' },
+    },
     piModel: {
       id: 'wakeup-test',
       name: 'wakeup-test',
@@ -1411,5 +1421,186 @@ describe('runSession material wording follows the consumed message', () => {
     await waitForReady();
     expect(await listedReason()).toBe(REASON['en-US']);
     await settle(second);
+  });
+});
+
+describe('runSession reads the event log incrementally', () => {
+  const readProjection = mocks.store.readEventsAfter.getMockImplementation()!;
+  const readSession = mocks.store.getSession.getMockImplementation()!;
+  /** The durable log of the session under test; `append` is the store's insert. */
+  let log: PersistedAgentSessionEvent[] = [];
+  let rowsRead = 0;
+  const append = (type: string, data: unknown = {}): number => {
+    const id = log.length + 1;
+    log.push({ id, ts: id, attempt: 1, type, data });
+    return id;
+  };
+  const post = (text: string) => append('user_message', { text, delivery: 'steer', materials: [] });
+  const steered = () => fake.current.instance!.steerCalls.map((message) => message.content);
+  const drains = () => mocks.store.getSession.mock.calls.length;
+  /** Fire the wakeup a durable write sends, and wait for the drain it causes. */
+  async function wake(): Promise<void> {
+    const before = drains();
+    mocks.bus.wake?.();
+    await vi.waitFor(() => expect(drains()).toBeGreaterThan(before), { interval: 1 });
+  }
+  const start = (over: Partial<typeof SESSION> = {}) =>
+    runSession({ running: new Map(), shuttingDown: false }, { ...SESSION, ...over });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fake.current.instance?.reset();
+    fake.current.instance = undefined;
+    mocks.resetWorker();
+    mocks.entrySeed.length = 0;
+    mocks.store.getCancelRequestedAt.mockResolvedValue(null);
+    mocks.store.finishSession.mockResolvedValue(true);
+    mocks.store.listUserMessages.mockResolvedValue([]);
+    log = [];
+    rowsRead = 0;
+    mocks.store.readEventsAfter.mockImplementation(async (_id, after, limit = 500) => {
+      const rows = log.filter((event) => event.id > after).slice(0, limit);
+      rowsRead += rows.length;
+      return rows;
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    mocks.store.readEventsAfter.mockReset().mockImplementation(readProjection);
+    mocks.store.getSession.mockReset().mockImplementation(readSession);
+  });
+
+  it('reads only what was appended since the last read on each wake', async () => {
+    post('Build a lesson');
+    while (log.length < 1_200) append('trace');
+    const run = start();
+    await waitForReady();
+    rowsRead = 0;
+    for (let i = 0; i < 10; i += 1) {
+      append('trace');
+      await wake();
+    }
+    const whileRunning = rowsRead;
+    fake.current.instance?.releasePrompt();
+    await run;
+    expect(whileRunning).toBe(10);
+  });
+
+  it('delivers a message from the fallback poll when its wakeup is lost', async () => {
+    const realSetInterval = globalThis.setInterval;
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(((
+      callback: () => void,
+      ms?: number,
+      ...args: never[]
+    ) => realSetInterval(callback, ms === 5_000 ? 20 : ms, ...args)) as never);
+    post('Build a lesson');
+    const run = start();
+    await waitForReady();
+    post('no wakeup for this one');
+    await vi.waitFor(() => expect(steered()).toEqual(['no wakeup for this one']));
+    fake.current.instance?.releasePrompt();
+    await run;
+    expect(steered()).toHaveLength(1);
+  });
+
+  it('delivers a message whose first drain failed, whether at the read or after it', async () => {
+    post('Build a lesson');
+    const run = start();
+    await waitForReady();
+
+    // The read itself fails: the reader stays where it was.
+    post('first');
+    const reads = mocks.store.readEventsAfter.mock.calls.length;
+    mocks.store.readEventsAfter.mockRejectedValueOnce(new Error('connection lost'));
+    mocks.bus.wake?.();
+    await vi.waitFor(() =>
+      expect(mocks.store.readEventsAfter.mock.calls.length).toBeGreaterThan(reads),
+    );
+    expect(steered()).toEqual([]);
+    await wake();
+    await vi.waitFor(() => expect(steered()).toEqual(['first']));
+
+    // The read succeeds and the drain fails after it: the message was already
+    // read past, so the next drain must still find it.
+    post('second');
+    mocks.store.getSession.mockRejectedValueOnce(new Error('connection lost'));
+    await wake();
+    expect(steered()).toEqual(['first']);
+    await wake();
+    await vi.waitFor(() => expect(steered()).toEqual(['first', 'second']));
+
+    fake.current.instance?.releasePrompt();
+    await run;
+    expect(steered()).toEqual(['first', 'second']);
+  });
+
+  it('delivers every message once, in order, while others are being written', async () => {
+    post('Build a lesson');
+    const run = start();
+    await waitForReady();
+    // pi holds the steered messages, so only the accepted set guards them.
+    fake.current.instance!.deferSteerEnd = true;
+    const read = mocks.store.readEventsAfter.getMockImplementation()!;
+    let posted = 0;
+    mocks.store.readEventsAfter.mockImplementation(async (...args) => {
+      const rows = await read(...args);
+      // A message committed after this read took its snapshot, with its own wakeup.
+      if (posted < 20) {
+        append('trace');
+        post(`message ${(posted += 1)}`);
+        mocks.bus.wake?.();
+      }
+      return rows;
+    });
+    mocks.bus.wake?.();
+    const expected = Array.from({ length: 20 }, (_, i) => `message ${i + 1}`);
+    await vi.waitFor(() => expect(steered()).toEqual(expected));
+    await wake();
+    fake.current.instance!.consumeSteered();
+    fake.current.instance!.deferSteerEnd = false;
+    fake.current.instance?.releasePrompt();
+    await run;
+    expect(steered()).toEqual(expected);
+    expect(mocks.store.requeueSession).not.toHaveBeenCalled();
+  });
+
+  it('starts a takeover from the first event and delivers what its predecessor did not', async () => {
+    post('Build a lesson');
+    append('session_start');
+    append('trace');
+    post('sent while the worker was gone');
+    mocks.entrySeed.push(
+      { role: 'user', content: 'Build a lesson' },
+      { role: 'assistant', content: [{ type: 'text', text: 'Done' }], stopReason: 'stop' },
+    );
+    const run = start({ attempt: 2, deliveredUserMessageSeq: 1 });
+    await waitForReady();
+    expect(mocks.store.readEventsAfter.mock.calls[0]?.[1]).toBe(0);
+    expect(fake.current.instance!.state.messages.at(-1)).toMatchObject({
+      role: 'user',
+      content: [{ type: 'text', text: 'sent while the worker was gone' }],
+    });
+    fake.current.instance?.releasePrompt();
+    await run;
+    expect(steered()).toEqual([]);
+  });
+
+  it('delivers nothing it had read once the session is deleted', async () => {
+    post('Build a lesson');
+    const run = start();
+    await waitForReady();
+    // Read, then not delivered: the reader still holds this message below.
+    post('undelivered');
+    mocks.store.getSession.mockRejectedValueOnce(new Error('connection lost'));
+    await wake();
+
+    // Deleted: the store answers neither the log nor the session any more.
+    log = [];
+    mocks.store.getSession.mockResolvedValue(null);
+    await wake();
+    await run;
+    expect(steered()).toEqual([]);
+    expect(fake.current.instance!.abortCalls).toBeGreaterThan(0);
+    expect(mocks.store.finishSession).not.toHaveBeenCalled();
   });
 });

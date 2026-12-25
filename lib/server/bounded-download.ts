@@ -10,4 +10,5 @@ export {
   DownloadSizeLimitError,
   DownloadByteBudget,
   readResponseBodyWithLimit,
+  limitResponseBody,
 } from '@/lib/media/bounded-download';

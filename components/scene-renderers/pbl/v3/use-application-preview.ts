@@ -8,6 +8,22 @@ import { pblRequest } from './request';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { SandboxRequestError } from '@/components/sandbox/client';
 
+// A message can bring a check forward, but cannot replace a workbench grant.
+interface PreviewSchedule {
+  checkBy: number;
+  channel?: BroadcastChannel;
+  rearm?: () => void;
+  revoked?: boolean;
+  exchangedAt?: number;
+  nextAttempt?: number;
+}
+
+function suggestDeadline(schedule: PreviewSchedule, deadline: number, current?: number) {
+  if (deadline >= schedule.checkBy || schedule.revoked) return;
+  schedule.checkBy = deadline;
+  if (deadline < (current ?? Infinity)) schedule.rearm?.();
+}
+
 interface ApplicationLaunch {
   studyId: string;
   environmentId: string;
@@ -117,6 +133,7 @@ export function useApplicationPreview(
   workbench: LearningWorkbench | null,
   dirty: boolean,
   autoOpen = true,
+  previewChecksum?: string,
 ) {
   const { t } = useI18n();
   const panelId = useId();
@@ -129,6 +146,7 @@ export function useApplicationPreview(
   const standaloneFrontend = view?.application?.standaloneFrontend === true;
   const [frontend, setFrontend] = useState<{
     binding: string;
+    previewChecksum?: string;
     runId?: string;
     canReconnect?: boolean;
     refresh?: boolean;
@@ -228,9 +246,13 @@ export function useApplicationPreview(
   // Issue the first grant when the app can use it. A grant renewed before its
   // first mount would keep the expired bootstrap fragment in the document URL.
   const frontendRunId = observation?.runId;
+  // A compatible publication replaces only the standalone document. Keep the
+  // current frame visible until its replacement loads, even with unsaved edits.
+  const publicationChanged = !!frontendState && frontendState.previewChecksum !== previewChecksum;
   const replaceFrontend =
     !!frontendState?.grant &&
-    (frontendState.refresh ||
+    (publicationChanged ||
+      frontendState.refresh ||
       (!frontendState.canReconnect && frontendState.runId !== frontendRunId));
   const needsFrontend =
     standaloneFrontend &&
@@ -238,7 +260,7 @@ export function useApplicationPreview(
     open &&
     !unavailable &&
     observation?.state === 'running' &&
-    (!frontendState || (replaceFrontend && !frontendState.error));
+    (!frontendState || publicationChanged || (replaceFrontend && !frontendState.error));
   useEffect(() => {
     if (!needsFrontend || !frontendStudy || !frontendEnvironment || frontendEpoch === undefined)
       return;
@@ -257,7 +279,7 @@ export function useApplicationPreview(
       .then((result) => {
         if (!result.preview) throw new Error(frontendUnavailable);
         if (!abort.signal.aborted) {
-          setFrontend({ binding, runId: frontendRunId, grant: result.preview });
+          setFrontend({ binding, previewChecksum, runId: frontendRunId, grant: result.preview });
           if (replaceFrontend) setFrameVersion((value) => value + 1);
         }
       })
@@ -266,7 +288,12 @@ export function useApplicationPreview(
         const retryable =
           !(error instanceof SandboxRequestError) || error.status >= 500 || error.status === 429;
         if (!retryable || !retryFrontendOnce())
-          setFrontend((current) => ({ ...current, binding, error: error.message }));
+          setFrontend((current) => ({
+            ...current,
+            binding,
+            previewChecksum,
+            error: error.message,
+          }));
       });
     return () => abort.abort();
   }, [
@@ -279,6 +306,7 @@ export function useApplicationPreview(
     frontendRunId,
     replaceFrontend,
     frontendAttempt,
+    previewChecksum,
     retryFrontendOnce,
   ]);
   useEffect(() => {
@@ -389,7 +417,22 @@ export function useApplicationPreview(
   const renewableDocument = standaloneFrontend || renewalRun ? document : undefined;
   const documentUrl = renewableDocument?.url;
   const documentDeadline = renewableDocument?.expiresAt;
-  const nextProcessRefresh = useRef<{ url: string; at: number } | null>(null);
+  const url = document?.url;
+  const scheduleRef = useRef<PreviewSchedule>({ checkBy: Infinity });
+  useLayoutEffect(() => {
+    const schedule: PreviewSchedule = { checkBy: Infinity };
+    scheduleRef.current = schedule;
+    if (!url || unavailable || !window.BroadcastChannel) return;
+    // Embedded tabs share a partitioned cookie per preview origin. Never share
+    // the URL fragment or use a peer's deadline to grant or extend access.
+    const channel = new BroadcastChannel('preview:' + new URL(url).origin);
+    schedule.channel = channel;
+    channel.onmessage = ({ data }) => {
+      if (Number.isSafeInteger(data) && data > 0)
+        suggestDeadline(schedule, data, previewDeadline.current);
+    };
+    return () => channel.close();
+  }, [binding, frameVersion, url, unavailable]);
   useEffect(() => {
     if (
       !open ||
@@ -403,10 +446,20 @@ export function useApplicationPreview(
       return;
     const abort = new AbortController();
     const hostDocument = window.document;
-    const renewAt = documentDeadline - 60_000;
+    const plan = scheduleRef.current;
+    plan.nextAttempt ??= renewalRun ? 0 : Date.now() + 15_000;
+    const checkBy = () => Math.min(documentDeadline, plan.checkBy);
+    const renewAt = () => checkBy() - 60_000;
     let timer: ReturnType<typeof setTimeout>;
     let renewing = false;
-    let consecutiveFailures = 0;
+    // Leave time for another exchange on a short lease. Keep a floor for
+    // repeated identical caps and the existing backoff on an expired page.
+    const retryDelay = () => {
+      const remaining = checkBy() - Date.now();
+      if (remaining <= 0) return 15_000;
+      const reserve = Math.min(5_000, Math.ceil(remaining / 2));
+      return Math.min(15_000, Math.max(1_000, remaining - reserve));
+    };
     const schedule = (delay: number) => {
       clearTimeout(timer);
       timer = setTimeout(() => void refreshGrant(), delay);
@@ -414,6 +467,8 @@ export function useApplicationPreview(
     // A passive refresh never brings an expired or superseded process page back.
     const stale = () =>
       abort.signal.aborted ||
+      plan !== scheduleRef.current ||
+      plan.revoked ||
       (renewalRun !== undefined &&
         (hostDocument.visibilityState === 'hidden' ||
           previewDeadline.current !== documentDeadline ||
@@ -452,8 +507,17 @@ export function useApplicationPreview(
           body: fresh.hash.slice(1),
           signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]),
         });
-        if (response.status === 403) return;
+        if (stale()) return;
+        if (response.status === 403) {
+          plan.revoked = true;
+          setExpiredAt(documentDeadline);
+          return;
+        }
         if (!response.ok) throw new Error('Preview authorization unavailable');
+        // The exchange supersedes earlier hints. Keep any that arrive while
+        // decoding the response, including changes made by another tab.
+        plan.exchangedAt = Date.now();
+        plan.checkBy = Infinity;
         const { expiresAt } = await response.json();
         if (stale()) return;
         if (
@@ -462,10 +526,11 @@ export function useApplicationPreview(
           expiresAt > grant.expiresAt
         )
           throw new Error('Invalid preview authorization');
+        plan.nextAttempt = Date.now() + 15_000;
+        plan.channel?.postMessage(expiresAt);
         // The existing iframe URL remains the document identity. Only its
         // gateway cookie and deadline are replaced.
         if (renewalRun) {
-          nextProcessRefresh.current = { url: documentUrl, at: Date.now() + 15_000 };
           setObservation((current) =>
             current?.runId === renewalRun &&
             current.preview?.url === documentUrl &&
@@ -482,48 +547,58 @@ export function useApplicationPreview(
               : current,
           );
         }
-        consecutiveFailures = 0;
-        if (expiresAt === documentDeadline) schedule(15_000);
+        if (expiresAt === documentDeadline) schedule(retryDelay());
       } catch (error) {
-        if (
-          !abort.signal.aborted &&
-          ++consecutiveFailures < 4 &&
-          !(
-            error instanceof SandboxRequestError &&
-            ((renewalRun && error.status >= 400 && error.status < 500 && error.status !== 429) ||
-              [401, 403].includes(error.status) ||
-              ['ENVIRONMENT_UNAVAILABLE', 'ENVIRONMENT_CHANGED', 'WORKSPACE_STOPPED'].includes(
-                error.reason ?? '',
-              ))
-          )
-        )
-          schedule(15_000);
+        if (stale()) return;
+        if (error instanceof SandboxRequestError) {
+          if (
+            [401, 403].includes(error.status) ||
+            ['ENVIRONMENT_UNAVAILABLE', 'ENVIRONMENT_CHANGED', 'WORKSPACE_STOPPED'].includes(
+              error.reason ?? '',
+            )
+          ) {
+            plan.revoked = true;
+            setExpiredAt(documentDeadline);
+            return;
+          }
+          if (renewalRun && error.status >= 400 && error.status < 500 && error.status !== 429)
+            return;
+        }
+        // A failed early check must not cancel renewal of the original grant.
+        if (Date.now() < documentDeadline) schedule(retryDelay());
       } finally {
         renewing = false;
       }
     };
     const onVisible = () => {
-      if (hostDocument.visibilityState === 'visible' && Date.now() >= renewAt) {
-        consecutiveFailures = 0;
+      if (hostDocument.visibilityState === 'visible' && Date.now() >= renewAt())
         void refreshGrant();
-      }
     };
     // A newly uncovered process page may have less than one retry interval left.
     // Keep short gateway deadlines from immediately scheduling another successful renewal.
-    const next = nextProcessRefresh.current;
-    const now = Date.now();
-    const earliest = renewalRun ? (next?.url === documentUrl ? next.at : now) : now + 15_000;
-    schedule(Math.max(0, earliest - now, renewAt - now));
+    plan.rearm = () => {
+      if (renewing || plan.revoked) return;
+      const now = Date.now();
+      const cooldown = Math.min((plan.nextAttempt ?? 0) - now, retryDelay());
+      schedule(Math.max(0, cooldown, renewAt() - now));
+    };
+    plan.rearm();
     hostDocument.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pageshow', onVisible);
+    window.addEventListener('online', onVisible);
     return () => {
+      plan.rearm = undefined;
       abort.abort();
       clearTimeout(timer);
       hostDocument.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pageshow', onVisible);
+      window.removeEventListener('online', onVisible);
     };
   }, [
     open,
     unavailable,
     documentUrl,
+    frameVersion,
     documentDeadline,
     renewalRun,
     renewalSource,
@@ -923,32 +998,43 @@ export function useApplicationPreview(
     load,
   ]);
   const renew = useCallback(
-    (expiresAt: number) => {
+    (expiresAt: number, startedAt?: number) => {
+      const plan = scheduleRef.current;
       if (
-        !Number.isFinite(expiresAt) ||
+        !currentBinding ||
+        unavailable ||
+        plan.revoked ||
+        !url ||
+        !Number.isSafeInteger(expiresAt) ||
         expiresAt <= Date.now() ||
         expiresAt > Date.now() + PREVIEW_GRANT_TTL_MS
       )
         return;
-      if (standaloneFrontend) {
-        setFrontend((current) =>
-          current?.grant && current.binding === binding && expiresAt > current.grant.expiresAt
-            ? { ...current, grant: { ...current.grant, expiresAt } }
-            : current,
-        );
+      if (!standaloneFrontend) plan.channel?.postMessage(expiresAt);
+      // Only input started after the last owner exchange can extend its
+      // process page. Overlapping or unmarked notices may still wake it early.
+      const followsExchange =
+        plan.exchangedAt === undefined ||
+        (typeof startedAt === 'number' && startedAt > plan.exchangedAt && startedAt <= Date.now());
+      if (standaloneFrontend || !followsExchange || expiresAt <= (previewDeadline.current ?? 0)) {
+        suggestDeadline(plan, expiresAt, previewDeadline.current);
         return;
       }
       setObservation((current) =>
-        current?.preview && expiresAt > current.preview.expiresAt
+        current?.runId === frontendRunId &&
+        current?.preview?.url === url &&
+        expiresAt > current.preview.expiresAt
           ? { ...current, preview: { ...current.preview, expiresAt } }
           : current,
       );
     },
-    [binding, standaloneFrontend],
+    [currentBinding, unavailable, url, frontendRunId, standaloneFrontend],
   );
   const documentReady = useCallback(
     (version: number, canReconnect = false, expiresAt?: number) => {
       if (version !== frameVersion) return;
+      if (expiresAt && Number.isSafeInteger(expiresAt))
+        scheduleRef.current.channel?.postMessage(expiresAt);
       if (standaloneFrontend && canReconnect)
         setFrontend((current) =>
           current?.grant && !current.canReconnect ? { ...current, canReconnect: true } : current,

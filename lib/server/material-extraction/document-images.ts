@@ -45,7 +45,11 @@ import { normalizePath, basename, type ImagePathIndex } from './document-image-p
 export type { ImagePathIndex } from './document-image-paths.mjs';
 
 import { MAX_DOCUMENT_IMAGES, prepareDerivedImage } from '@/lib/document/extractors/images';
-import type { DocumentArtifact, DocumentExtractorProvider } from '@/lib/document/types';
+import type {
+  DocumentArtifact,
+  DocumentAsset,
+  DocumentExtractorProvider,
+} from '@/lib/document/types';
 import { STEP_DEADLINES_MS } from '@/lib/server/generation/run/deadline';
 import { inlineRemoteImages, remoteImageUrl } from '@/lib/server/materials/inline-images';
 
@@ -96,6 +100,24 @@ async function downloadedImages(
   };
 }
 
+/** Longer captions are cut: they are kept in the extraction's row. */
+const MAX_IMAGE_DESCRIPTION_CHARS = 1_000;
+
+/** What a course reads of an image besides its bytes: where it is, its size, its caption. */
+function imageDetails(
+  asset: DocumentAsset,
+  prepared?: { width?: number; height?: number },
+): Pick<ExtractedSourceImage, 'pageNumber' | 'width' | 'height' | 'description'> {
+  const width = asset.width ?? prepared?.width;
+  const height = asset.height ?? prepared?.height;
+  const description = asset.description?.trim().slice(0, MAX_IMAGE_DESCRIPTION_CHARS);
+  return {
+    ...(asset.pageNumber ? { pageNumber: asset.pageNumber } : {}),
+    ...(width && height ? { width, height } : {}),
+    ...(description ? { description } : {}),
+  };
+}
+
 /**
  * The document's images to keep, in provider order and within the bounds,
  * each prepared as WebP, keyed `img-<n>`. An image that cannot be downloaded,
@@ -126,6 +148,21 @@ async function keptImages(
     try {
       const remote = url !== undefined;
       const data = remote ? downloaded.get(index) : asset.data;
+      if (asset.metadata?.derived === true && data) {
+        // Prepared by the extractor already.
+        const key = `img-${kept.length + 1}`;
+        kept.push({
+          key,
+          image: {
+            data,
+            mimeType: asset.mimeType ?? 'image/webp',
+            title: asset.description ?? key,
+            key,
+            ...imageDetails(asset),
+          },
+        });
+        continue;
+      }
       if (remote && !data && retryable.has(index)) notDownloaded += 1;
       prepared = data ? await prepareDerivedImage(decodeMediaAssetData(data)) : null;
     } catch {
@@ -146,7 +183,7 @@ async function keptImages(
         mimeType: prepared.mime,
         title: asset.description ?? key,
         key,
-        ...(asset.pageNumber ? { pageNumber: asset.pageNumber } : {}),
+        ...imageDetails(asset, prepared),
       },
     });
   }
@@ -268,7 +305,7 @@ export async function ownerDocumentOutcome(
     ...(notDownloaded > 0 ? [`${notDownloaded} document image(s) could not be downloaded`] : []),
   ];
   let rewritten = { text: base.text, refs: [] as ImageReference[] };
-  if (provider.id !== 'plain-text') {
+  if (base.text && provider.id !== 'plain-text') {
     try {
       rewritten = await runDocumentImageWorker({
         kind: 'rewrite',

@@ -13,8 +13,8 @@
  * Anything else would put the slide DSL in the event log and give the browser
  * two disagreeing copies of the course.
  *
- * Ported from the spike's `use-workbench-session.ts`, pointed at the PR1
- * control plane (`/api/agent/sessions/:id/events`, same-origin).
+ * The log comes from the Runtime contract, forwarded by the web server
+ * (`session-events.ts`).
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';
 // The upstream host names this export `HOST_AGENT_LIFECYCLE`; the reference
@@ -26,7 +26,9 @@ import { useCourseTimeline } from '@/lib/edit/course-timeline';
 import { keepLocalWhereUnchanged } from '@/lib/edit/scene-echo';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
 import { hydratePBLScenesFromRuntime } from '@/lib/pbl/v2/runtime/hydration';
+import { watchOwnerNotifications } from '@/lib/owner-notifications-client';
 import { forgetKnownScenes } from '@/lib/store/known-scenes';
+import { recordServerCourseName, serverCourseNameOf } from '@/lib/utils/server-course-names';
 import {
   forgetServerRosterBase,
   hasQueuedWholeDocumentChange,
@@ -60,7 +62,6 @@ import {
   type StageManifest,
   withLocalSceneOrder,
 } from '@/lib/workbench/stage-freshness';
-import { FetchEventSource } from '@/lib/utils/fetch-event-source';
 import {
   refreshAccountVoicesForRoster,
   refreshActiveAccountVoices,
@@ -69,6 +70,8 @@ import {
   applyGenerateTtsResultToScenes,
   didRegisterVoiceToolSucceed,
 } from '@/lib/workbench/tts-stage-sync';
+import { workbenchSessions } from '@/lib/workbench/session-client';
+import { followSessionEvents } from '@/lib/workbench/session-events';
 import { useQuestionAutoConfirm } from '@/lib/workbench/question-auto-confirm';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 
@@ -94,7 +97,7 @@ const PI_EVENT_TYPES = [
 /**
  * Every named SSE frame the browser subscribes to.
  *
- * A native `EventSource` routes `event: user_question` ONLY to a listener
+ * An event source routes `event: user_question` ONLY to a listener
  * registered for that exact name — an unlisted type is dropped before any of
  * our code runs, with no error, in every environment. That is not a
  * hypothetical: the first `ask_user` question card shipped completely invisible
@@ -137,15 +140,23 @@ const REPLAY_BACKSTOP_MS = 120_000;
  * Resumes at the store's `lastEventId`, so:
  *  - first attach (0) replays the whole log and rebuilds the UI from scratch;
  *  - re-attach after the chat tree was unmounted asks only for the gap;
- *  - a native EventSource reconnect carries `Last-Event-ID` and hits the same
- *    server path.
+ *  - a stream that dropped or was refused goes on from its last event
+ *    (`session-events.ts`).
+ *
+ * `onGone` is told once the conversation is deleted, or no longer this owner's.
  */
-export function useWorkbenchStream(sessionId: string | null): void {
+export function useWorkbenchStream(
+  sessionId: string | null,
+  onGone?: (sessionId: string) => void,
+): void {
   const applyEvent = useWorkbenchStore((s) => s.applyEvent);
   const applyEvents = useWorkbenchStore((s) => s.applyEvents);
   const setAttached = useWorkbenchStore((s) => s.setAttached);
   const finishReplayState = useWorkbenchStore((s) => s.finishReplay);
-  const setError = useWorkbenchStore((s) => s.setError);
+  const leave = useRef(onGone);
+  useEffect(() => {
+    leave.current = onGone;
+  }, [onGone]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -157,45 +168,29 @@ export function useWorkbenchStream(sessionId: string | null): void {
     const expectedTitleRevision = useWorkbenchStore.getState().sessionTitleRevision;
     // The header title wants the prompt before the runner emits session_start
     // (a queued session can sit there a while), and a `?session=` deep link
-    // arrives without the session's own stage — one meta fetch covers both.
-    fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((meta) => {
+    // arrives without the session's own stage: the snapshot covers both. Read
+    // beside the log, not before it: what the log says wins over it.
+    workbenchSessions
+      .getSnapshot(sessionId)
+      .then(({ prompt, title, status, courseId, existingCourse }) => {
         // A switch away invalidates this attachment even if the user later
         // returns to the same id before its old request settles.
         if (!isCurrent()) return;
-        if (meta && typeof meta.prompt === 'string') {
-          const status =
-            meta.status === 'queued' ||
-            meta.status === 'running' ||
-            meta.status === 'succeeded' ||
-            meta.status === 'failed' ||
-            meta.status === 'cancelled'
-              ? meta.status
-              : undefined;
-          const detailTitle = typeof meta.title === 'string' && meta.title ? meta.title : null;
-          useWorkbenchStore.getState().setSessionBootstrap({
-            prompt: meta.prompt,
-            // Detail is only the cold-start title source. Once the owner list,
-            // an owner event, or a local decision has seeded this attachment,
-            // a GET that overtook an uncommitted PATCH must not replace it.
-            ...(expectedTitleRevision === 0 ? { title: detailTitle, expectedTitleRevision } : {}),
-            ...(status ? { status } : {}),
-            ...(typeof meta.stageId === 'string' && meta.stageId ? { stageId: meta.stageId } : {}),
-            ...(typeof meta.existingCourse === 'boolean'
-              ? { existingCourse: meta.existingCourse }
-              : {}),
-          });
-        }
+        useWorkbenchStore.getState().setSessionBootstrap({
+          prompt,
+          // The snapshot is only the cold-start title source. Once the owner
+          // list, or a local decision has seeded this attachment, a read that
+          // overtook an uncommitted rename must not replace it.
+          ...(expectedTitleRevision === 0 ? { title, expectedTitleRevision } : {}),
+          status,
+          stageId: courseId,
+          existingCourse,
+        });
       })
       .catch(() => {});
     // Read the resume point imperatively: subscribing to `lastEventId` would
     // re-run this effect on every event and reconnect in a loop.
     const from = useWorkbenchStore.getState().lastEventId;
-    const source = new FetchEventSource(
-      `/api/agent/sessions/${encodeURIComponent(sessionId)}/events?lastEventId=${from}`,
-    );
-
     let connected = false;
     let caughtUp = false;
     const backlog: WorkbenchEvent[] = [];
@@ -203,16 +198,9 @@ export function useWorkbenchStream(sessionId: string | null): void {
       if (connected || !isCurrent()) return;
       connected = true;
       setAttached(true);
-      setError(null);
     };
-    const onAny = (e: MessageEvent) => {
+    const onEvent = (parsed: WorkbenchEvent, phase: 'backlog' | 'live') => {
       if (!isCurrent()) return;
-      let parsed: WorkbenchEvent;
-      try {
-        parsed = JSON.parse(e.data) as WorkbenchEvent;
-      } catch {
-        return;
-      }
       if (!caughtUp) {
         appendCompactedReplayEvent(backlog, parsed);
         armReplayWatchdog();
@@ -220,13 +208,12 @@ export function useWorkbenchStream(sessionId: string | null): void {
       }
       // A question that arrives live may auto-confirm its recommended option
       // (`question-auto-confirm.ts`). Live is the SERVER's word for this frame
-      // (`phase`, see the events route), never inferred from `caughtUp`: after
-      // a dropped connection the reconnect replays missed frames as backlog
-      // before its own `caught_up`, and those are history the user never saw
-      // arrive. A frame without the marker is not trusted as live either.
+      // (`phase`), never inferred from `caughtUp`: after a dropped connection
+      // the reconnect replays missed frames as backlog before its own
+      // `caught_up`, and those are history the user never saw arrive.
       if (parsed.type === LIFECYCLE.userQuestion) {
         const questionKey = sessionScopedKey(sessionId, `e${parsed.id}`);
-        if ((parsed as WorkbenchEvent & { phase?: unknown }).phase === 'live') {
+        if (phase === 'live') {
           useQuestionAutoConfirm.getState().markLive(questionKey);
         } else {
           useQuestionAutoConfirm.getState().unmarkLive(questionKey);
@@ -252,9 +239,10 @@ export function useWorkbenchStream(sessionId: string | null): void {
       // A checkpoint schedules the normal whole-document course sync. TTS
       // additionally folds its authoritative action array at tool completion,
       // so an already-mounted PlaybackEngine cannot retain the pre-TTS scene
-      // while the success card is visible. Guard both identities: the user may
-      // have switched either the conversation or the course since this
-      // EventSource was attached.
+      // while the success card is visible. Guard conversation, loaded course,
+      // and the result's target stageId: generated courses reuse scene ids.
+      // A scene with an unsaved local edit keeps its actions; matching
+      // narration audio is stamped on instead of replacing the list.
       if (parsed.type === 'tool_execution_end') {
         const workbench = useWorkbenchStore.getState();
         const stage = useStageStore.getState();
@@ -266,7 +254,13 @@ export function useWorkbenchStream(sessionId: string | null): void {
           workbench.stageId &&
           stage.stage?.id === workbench.stageId
         ) {
-          const scenes = applyGenerateTtsResultToScenes(stage.scenes, parsed);
+          const loadedStageId = stage.stage.id;
+          const scenes = applyGenerateTtsResultToScenes(
+            stage.scenes,
+            parsed,
+            loadedStageId,
+            (sceneId) => hasUnsavedSceneEdit(loadedStageId, sceneId),
+          );
           if (scenes !== stage.scenes) {
             useStageStore.setState({ scenes: [...scenes] });
             recordAgentChange(stage);
@@ -316,7 +310,6 @@ export function useWorkbenchStream(sessionId: string | null): void {
       finishReplay();
       markAttached();
     };
-    source.addEventListener('caught_up', onCaughtUp);
     // A low-priority request can wait in the browser's queue for as long as other
     // requests hold it there, so the wait for `caught_up` runs only while a
     // connection is open and counts from its last sign of progress. Finishing early
@@ -327,23 +320,38 @@ export function useWorkbenchStream(sessionId: string | null): void {
       window.clearTimeout(replayWatchdog);
       if (!caughtUp) replayWatchdog = window.setTimeout(finishReplay, REPLAY_WATCHDOG_MS);
     };
-    source.addEventListener('open', armReplayWatchdog);
     const replayBackstop = window.setTimeout(finishReplay, REPLAY_BACKSTOP_MS);
 
-    for (const type of WORKBENCH_EVENT_TYPES) source.addEventListener(type, onAny as EventListener);
-    source.onerror = () => {
-      if (!isCurrent()) return;
+    // During a reconnection the server's list is more current than this frozen
+    // fold. The next received frame marks it attached again.
+    const onLost = () => {
       window.clearTimeout(replayWatchdog);
-      // During native auto-reconnect the server snapshot is more current than
-      // this frozen fold. The next received frame marks it attached again.
       connected = false;
       setAttached(false);
-      // EventSource retries on its own; only surface a hard failure.
-      if (source.readyState === FetchEventSource.CLOSED) {
-        finishReplay();
-        setError('event stream closed');
-      }
     };
+    const stop = followSessionEvents(sessionId, from, WORKBENCH_EVENT_TYPES, {
+      onOpen: () => {
+        if (!isCurrent()) return;
+        armReplayWatchdog();
+      },
+      onEvent,
+      onCaughtUp,
+      onDropped: () => {
+        if (isCurrent()) onLost();
+      },
+      onRefused: (_code, final) => {
+        if (!isCurrent()) return;
+        onLost();
+        if (final) {
+          leave.current?.(sessionId);
+          return;
+        }
+        // Not a stream that never gets through: the server answered, and a
+        // later try replays the log. Ending the wait here would let that in as
+        // live frames.
+        window.clearTimeout(replayBackstop);
+      },
+    });
 
     return () => {
       active = false;
@@ -353,15 +361,11 @@ export function useWorkbenchStream(sessionId: string | null): void {
       backlog.length = 0;
       window.clearTimeout(replayWatchdog);
       window.clearTimeout(replayBackstop);
-      source.removeEventListener('open', armReplayWatchdog);
-      for (const type of WORKBENCH_EVENT_TYPES)
-        source.removeEventListener(type, onAny as EventListener);
-      source.removeEventListener('caught_up', onCaughtUp);
-      source.close();
+      stop();
       useCourseTimeline.getState().endAgentRun(Date.now());
       if (useWorkbenchStore.getState().sessionId === sessionId) setAttached(false);
     };
-  }, [sessionId, applyEvent, applyEvents, setAttached, finishReplayState, setError]);
+  }, [sessionId, applyEvent, applyEvents, setAttached, finishReplayState]);
 }
 
 /**
@@ -369,16 +373,17 @@ export function useWorkbenchStream(sessionId: string | null): void {
  *
  * Replaces the old whole-document course sync: instead of "revision changed →
  * re-read the entire document", the canvas now keeps the manifest it rendered
- * with (`{stageRev, per-scene rev}`) and, on a trigger, re-pulls the manifest,
- * diffs it, and re-fetches ONLY the scenes whose rev changed (via
- * `GET /api/stages/:id/scenes?ids=`). One page commit moves one ~14.5kB scene
+ * with (`{stageRev, per-scene rev}`) and, on a trigger, re-pulls the manifest
+ * (the course's snapshot), diffs it, and re-fetches ONLY the scenes whose rev
+ * changed. One page commit moves one ~14.5kB scene
  * instead of the whole ~100kB document.
  *
  * TRIGGERS — every freshness path the spec requires:
- *   - a `stage_freshness` frame from the dedicated SSE stream
- *     (`GET /api/stages/:id/freshness`, itself woken by the 0071 DB triggers);
+ *   - the course named by the owner's notifications, the one stream every
+ *     part of the page shares (`lib/owner-notifications-client.ts`);
  *   - tab focus (`visibilitychange`);
- *   - an EventSource re-open after a drop (frames lost during the gap);
+ *   - that stream catching up, on attach and after a drop (what changed
+ *     during the gap is not announced);
  *   - a low-frequency fallback timer (period + jitter) — the correctness
  *     backstop when the stream is dead or a signal was dropped; and
  *   - a save of the course finishing, when the last pass left scenes alone
@@ -438,7 +443,8 @@ export function useWorkbenchStream(sessionId: string | null): void {
  * manifest or the store's baseline — "could not fetch" must never be recorded
  * as "already up to date".
  */
-const STAGE_SYNC_FALLBACK_MS = 30_000;
+/** With the jitter under 30 s: what a dead or refused stream misses shows up within that. */
+const STAGE_SYNC_FALLBACK_MS = 24_000;
 /** Jitter band around the fallback period, so a fleet of tabs desyncs. */
 const STAGE_SYNC_FALLBACK_JITTER = 0.2;
 const STAGE_SYNC_RETRY_DELAY_MS = 3_000;
@@ -503,9 +509,8 @@ export function useStageFreshnessSync(
   const retries = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fallbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sourceRef = useRef<FetchEventSource | null>(null);
   // Read at pass time so an explicit host handoff uses the current bootstrap
-  // policy without restarting the course's freshness stream.
+  // policy without restarting the course's sync.
   const bootstrapDocumentRef = useRef(bootstrapDocument);
   useEffect(() => {
     bootstrapDocumentRef.current = bootstrapDocument;
@@ -600,7 +605,7 @@ export function useStageFreshnessSync(
         console.warn(`[workbench] manifest unavailable for ${requestedStage}; retrying`);
         throw new Error(`stage manifest unavailable for ${requestedStage}`);
       }
-      const manifest = manifestResult.manifest;
+      const { manifest, name } = manifestResult;
 
       if (renderedManifest.current === null) {
         // First pass for this stage — establish the rendered baseline.
@@ -639,6 +644,7 @@ export function useStageFreshnessSync(
           useStageStore.setState((state) => ({
             stage: (doc.stage as unknown as Stage) ?? state.stage,
             scenes,
+            stageSyncApplied: state.stageSyncApplied + 1,
             outlines,
             // Select the newest page the first time anything exists, then
             // leave the user's selection alone.
@@ -652,6 +658,7 @@ export function useStageFreshnessSync(
           const loadedStage = useStageStore.getState().stage;
           if (loadedStage?.id === requestedStage) {
             recordServerRosterBase(requestedStage, rosterOf(loadedStage));
+            recordServerCourseName(requestedStage, loadedStage.name);
             if (loadedStage.generatedAgentConfigs?.length) {
               void refreshAccountVoicesForRoster(loadedStage.generatedAgentConfigs);
             }
@@ -670,6 +677,13 @@ export function useStageFreshnessSync(
           // The roster the load brought is the server's, as far as this
           // browser knows: the merge base (see `syncRoster`).
           recordServerRosterBase(requestedStage, rosterOf(store.stage!));
+          // Likewise its name, unless the load recorded it already.
+          if (
+            serverCourseNameOf(requestedStage) === undefined &&
+            !hasUnsavedStageEdit(requestedStage)
+          ) {
+            recordServerCourseName(requestedStage, store.stage!.name);
+          }
           // Content revs are unknown (the load does not carry them). Record a
           // ZEROED baseline so the next pass treats every scene as changed and
           // verifies the true revs exactly once — this closes the window where
@@ -704,7 +718,7 @@ export function useStageFreshnessSync(
       if (diff.changed.length === 0 && diff.added.length === 0 && diff.removed.length === 0) {
         // Only the stage rev moved (an outline/stage-name/roster write): scene
         // content is unchanged, the roster may not be.
-        await settleStage(manifest, previousStageRev);
+        await settleStage(manifest, previousStageRev, name, editClock);
         return;
       }
 
@@ -777,6 +791,7 @@ export function useStageFreshnessSync(
               : (nextScenes[nextScenes.length - 1]?.id ?? null);
           return {
             scenes: nextScenes,
+            stageSyncApplied: state.stageSyncApplied + 1,
             ...(currentSceneId !== current ? { currentSceneId } : {}),
           };
         });
@@ -806,6 +821,8 @@ export function useStageFreshnessSync(
           scenes: [...renderedById.values()].sort((a, b) => a.order - b.order),
         },
         previousStageRev,
+        name,
+        editClock,
       );
       // The rest is applied; into the retry budget for what is left, since no new
       // signal may come for it.
@@ -817,17 +834,56 @@ export function useStageFreshnessSync(
     /**
      * Last step of a pass, after the scenes: follow the stage's own fields
      * when its rev moved, then record the baseline. A roster write
-     * (`set_roster`, an edit in another tab) lands only on the stage, and the
-     * classroom on screen must follow it -- names, avatars, voices -- without
-     * a reload. When the roster could not be settled, the stage rev keeps its
-     * previous value (the scenes still advance), so the next pass reads the
-     * roster again instead of taking the moved rev as already seen.
+     * (`set_roster`, an edit in another tab) or a rename lands only on the stage,
+     * and the classroom on screen must follow it -- names, avatars, voices --
+     * without a reload. When either could not be settled, the stage rev keeps
+     * its previous value (the scenes still advance), so the next pass reads
+     * them again instead of taking the moved rev as already seen.
      */
-    const settleStage = async (next: StageManifest, previousStageRev: number) => {
-      const settled = next.rev === previousStageRev || (await syncRoster());
+    const settleStage = async (
+      next: StageManifest,
+      previousStageRev: number,
+      name: string,
+      editClock: number,
+    ) => {
+      let settled = next.rev === previousStageRev;
+      if (!settled) {
+        const nameSettled = syncName(name, editClock);
+        settled = (await syncRoster()) && nameSettled;
+      }
       if (!isCurrent()) return;
       renderedManifest.current = settled ? next : { ...next, rev: previousStageRev };
       recordWriteBaseline(renderedManifest.current);
+    };
+
+    /** A stage write is on the wire; its end starts the pass that looks again. */
+    const heldBackByStageWrite = (): boolean => {
+      if (!isStageWriteInFlight(requestedStage)) return false;
+      heldBackForSave.current = true;
+      return true;
+    };
+
+    /**
+     * Take the course's name from the server, unless this browser renamed the
+     * course itself and has not saved that yet. Other stage edits still pending
+     * do not hold it back: no write is queued here, and theirs then carries the
+     * new name. Answers whether the shown name is reconciled with the server's.
+     */
+    const syncName = (name: string, editClock: number): boolean => {
+      // A stage write on the wire decides the name; look again once it landed.
+      if (heldBackByStageWrite()) return false;
+      const { stage } = useStageStore.getState();
+      if (stage?.id !== requestedStage) return false;
+      if (stage.name !== name) {
+        // Read before an edit that may be saved by now: it could be the older one.
+        if (stageDocumentEditClock() !== editClock) return false;
+        const renamedHere =
+          hasUnsavedStageEdit(requestedStage) && stage.name !== serverCourseNameOf(requestedStage);
+        if (renamedHere) return false;
+        useStageStore.setState({ stage: { ...stage, name } });
+      }
+      recordServerCourseName(requestedStage, name);
+      return true;
     };
 
     /**
@@ -850,7 +906,7 @@ export function useStageFreshnessSync(
     const syncRoster = async (): Promise<boolean> => {
       // A stage write already on the wire carries the roster it captured;
       // applying under it would be overwritten. Try again once it lands.
-      if (isStageWriteInFlight(requestedStage)) return false;
+      if (heldBackByStageWrite()) return false;
       const roster = await fetchStageRoster(requestedStage);
       if (!isCurrent()) return false;
       if (!roster) {
@@ -863,7 +919,7 @@ export function useStageFreshnessSync(
       if (store.stage?.id !== requestedStage) return false;
       // A course that never stored a roster: nothing to take from it.
       if (!roster.generatedAgentConfigs) return true;
-      if (isStageWriteInFlight(requestedStage)) return false;
+      if (heldBackByStageWrite()) return false;
       const shown = rosterOf(store.stage);
       // The server's roster in full: one without agentIds keeps the shown ones.
       const agentIds = roster.agentIds ?? shown.agentIds;
@@ -932,27 +988,18 @@ export function useStageFreshnessSync(
     // ── triggers ───────────────────────────────────────────────────────────
     requestSync('mount');
 
-    const source = new FetchEventSource(
-      `/api/stages/${encodeURIComponent(requestedStage)}/freshness`,
-    );
-    sourceRef.current = source;
-    let streamHadError = false;
-    const onFreshnessFrame = () => {
-      if (isCurrent()) requestSync('freshness');
-    };
-    source.addEventListener('stage_freshness', onFreshnessFrame);
-    source.onopen = () => {
-      if (!isCurrent()) return;
-      // First open and every re-open pull the manifest once: a drop means
-      // frames between the last pull and now were lost (EventSource has no
-      // replay here by design — freshness is volatile).
-      requestSync(streamHadError ? 'reconnect' : 'open');
-      streamHadError = false;
-    };
-    source.onerror = () => {
-      if (!isCurrent()) return;
-      streamHadError = true;
-    };
+    const notifications = watchOwnerNotifications({
+      // On attach and after every reconnection: what changed before is not
+      // announced, so the manifest is read once.
+      onCaughtUp: () => {
+        if (isCurrent()) requestSync('caught-up');
+      },
+      onChange: ({ type, id }, rev) => {
+        if (type !== 'course' || id !== requestedStage || !isCurrent()) return;
+        // Applied already: a pass read it before it was announced.
+        if (renderedManifest.current?.rev !== rev) requestSync('changed');
+      },
+    });
 
     const onVisibility = () => {
       if (document.visibilityState === 'visible' && isCurrent()) requestSync('focus');
@@ -971,11 +1018,7 @@ export function useStageFreshnessSync(
     return () => {
       if (retryTimer.current) clearTimeout(retryTimer.current);
       if (fallbackTimer.current) clearTimeout(fallbackTimer.current);
-      source.removeEventListener('stage_freshness', onFreshnessFrame);
-      source.onopen = null;
-      source.onerror = null;
-      source.close();
-      if (sourceRef.current === source) sourceRef.current = null;
+      notifications.close();
       document.removeEventListener('visibilitychange', onVisibility);
       unsubscribeSaveSettled();
     };

@@ -26,6 +26,7 @@ import { ensureRenderJobSchema } from '@/lib/persistence/render-jobs';
 import { startSchemaBootCheck } from '@/lib/persistence/schema-boot-check';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { ensureSessionMaterialLinkSchema } from '@/lib/persistence/session-material-links';
+import { ensureSessionTurnAttributeSchema } from '@/lib/persistence/session-turn-attributes';
 import { APP_SCHEMA_STORES } from '@/lib/persistence/schema-stores';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 
@@ -81,6 +82,7 @@ describe.skipIf(!contractUrl)('versioned schema migrations at boot (PostgreSQL)'
       await withSchemaBootstrapLock(locked, ensureAgentSessionSchema);
       await withSchemaBootstrapLock(locked, ensureAgentSessionMaterialSchema);
       await withSchemaBootstrapLock(locked, ensureSessionMaterialLinkSchema);
+      await withSchemaBootstrapLock(locked, ensureSessionTurnAttributeSchema);
       await withSchemaBootstrapLock(locked, ensureUserSkillSchema);
       await withSchemaBootstrapLock(locked, ensureGenerationRunSchema);
       await withSchemaBootstrapLock(locked, ensureSandboxEnvironmentSchema);
@@ -235,15 +237,15 @@ describe.skipIf(!contractUrl)('versioned schema migrations at boot (PostgreSQL)'
     await withPool((pool) =>
       pool.query(
         `INSERT INTO openmaic_schema_migrations (store, version, name, checksum)
-         VALUES ('owner-material', 6, 'from_a_newer_release', 'x')`,
+         VALUES ('owner-material', 8, 'from_a_newer_release', 'x')`,
       ),
     );
 
     await expect(boot()).rejects.toMatchObject({
       name: 'SchemaVersionAheadError',
       store: 'owner-material',
-      recordedVersion: 6,
-      knownVersion: 5,
+      recordedVersion: 8,
+      knownVersion: 7,
     });
   }, 60_000);
 

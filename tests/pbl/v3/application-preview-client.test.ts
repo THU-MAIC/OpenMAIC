@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement, Fragment, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import { APPLICATION_SOURCE_HEADER, type ApplicationObservation } from '@/lib/pbl/v3/application';
@@ -40,6 +40,275 @@ const sourceWrite = [
   },
 ] as LearningView['conversation'];
 const workbench = { environmentId: 'environment', epoch: 0 } as LearningWorkbench;
+
+describe('embedded preview renewal', () => {
+  let f: Awaited<ReturnType<typeof fixture>>;
+  const exchange = vi.fn<(url: URL) => Promise<Response>>();
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    mockPreviewGrants(300_000);
+    exchange
+      .mockReset()
+      .mockImplementation(async () => Response.json({ expiresAt: Date.now() + 300_000 }));
+    vi.stubGlobal('fetch', exchange);
+    f = await fixture();
+  });
+  afterEach(() => f.cleanup());
+  const fixedPage: LearningView = {
+    ...view,
+    application: { ...view.application!, standaloneFrontend: true },
+  };
+  const previewOrigin = 'https://isolated.example';
+  const advance = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+  async function signalPreview(frame: HTMLIFrameElement, data: Record<string, unknown>) {
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame.contentWindow,
+          origin: previewOrigin,
+          data,
+        }),
+      );
+    });
+  }
+
+  function mockPreviewGrants(lifetime: number) {
+    mocks.request.mockImplementation(async (_url, input) => ({
+      ...running,
+      preview: {
+        url: previewOrigin + '/__openmaic_preview#' + input.id,
+        expiresAt: Date.now() + lifetime,
+      },
+    }));
+  }
+
+  async function openFixedPage(page = f) {
+    await act(async () =>
+      page.root.render(createElement(Harness, { current: fixedPage, automatic: true })),
+    );
+    const frame = page.host.querySelector('iframe')!;
+    await signalPreview(frame, { type: 'openmaic-preview-ready' });
+    return frame;
+  }
+
+  const activity = (expiresAt: number) => ({ type: 'openmaic-preview-activity', expiresAt });
+
+  it.each(['fixed HTML', 'process'] as const)(
+    'renews before a shorter activity deadline without replaying application input (%s)',
+    async (kind) => {
+      mockPreviewGrants(900_000);
+      const current = kind === 'fixed HTML' ? fixedPage : view;
+      await act(async () =>
+        f.root.render(createElement(Harness, { current, runtime: displayedRuntime })),
+      );
+      await f.click();
+      const frame = f.host.querySelector('iframe')!;
+      await signalPreview(frame, { type: 'openmaic-preview-ready' });
+      const page = frame.contentDocument!;
+      page.write('<!doctype html><input><button>Run</button>');
+      page.close();
+      const input = page.querySelector('input')!;
+      const execute = vi.fn();
+      page.querySelector('button')!.onclick = execute;
+      input.value = 'unfinished';
+      input.focus();
+      const src = frame.src;
+      await signalPreview(frame, activity(Date.now() + 100_000));
+      expect(new URL(src).searchParams.get('openmaic-renew')).toBe(
+        kind === 'fixed HTML' ? 'owner' : null,
+      );
+      await signalPreview(frame, activity(Date.now() + 500_000));
+      await advance(39_999);
+      expect(exchange).not.toHaveBeenCalled();
+      await advance(1);
+      expect(exchange).toHaveBeenCalledOnce();
+      expect(exchange.mock.calls[0][0].pathname).toBe('/__openmaic_renew');
+      await advance(60_001);
+      expect(f.host.querySelector('iframe')).toBe(frame);
+      expect(frame.src).toBe(src);
+      expect(frame.hidden || frame.hasAttribute('inert')).toBe(false);
+      expect(frame.contentDocument!.activeElement).toBe(input);
+      expect(input.value).toBe('unfinished');
+      expect(execute).not.toHaveBeenCalled();
+      frame.contentDocument!.querySelector('button')!.click();
+      expect(execute).toHaveBeenCalledOnce();
+      expect(mocks.request.mock.calls.map(([, body]) => body.action)).toEqual(
+        kind === 'fixed HTML' ? ['open', 'frontend', 'frontend'] : ['open', 'renew'],
+      );
+    },
+  );
+
+  it('keeps fixed-page access through a temporary outage even after four failed attempts', async () => {
+    const frame = await openFixedPage();
+    for (let i = 0; i < 4; i++) exchange.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    // Continuous input must neither replace nor postpone the owner exchange.
+    await signalPreview(frame, activity(Date.now() + 800_000));
+    await advance(285_000);
+    expect(exchange).toHaveBeenCalledTimes(4);
+    await advance(10_000);
+    expect(exchange).toHaveBeenCalledTimes(5);
+    await advance(6_000);
+    expect(f.host.querySelector('iframe')).toBe(frame);
+    expect(frame.hidden || frame.hasAttribute('inert')).toBe(false);
+  });
+
+  it('recovers the fixed page on reconnect but never revives a released grant', async () => {
+    const frame = await openFixedPage();
+    exchange.mockRejectedValue(new TypeError('Offline'));
+    await advance(301_000);
+    expect(frame.hidden).toBe(true);
+    exchange.mockResolvedValueOnce(Response.json({ expiresAt: Date.now() + 300_000 }));
+    await act(async () => window.dispatchEvent(new Event('online')));
+    expect(frame.hidden).toBe(false);
+    mocks.request.mockRejectedValueOnce(
+      new SandboxRequestError('Released', 409, undefined, 'ENVIRONMENT_UNAVAILABLE'),
+    );
+    await advance(240_000);
+    const calls = mocks.request.mock.calls.length;
+    await signalPreview(frame, activity(Date.now() + 600_000));
+    await act(async () => window.dispatchEvent(new Event('pageshow')));
+    await advance(60_000);
+    expect(frame.hidden && frame.hasAttribute('inert')).toBe(true);
+    expect(mocks.request).toHaveBeenCalledTimes(calls);
+  });
+
+  it('keeps a tighter hint received while decoding a longer owner grant', async () => {
+    const frame = await openFixedPage();
+    const body = Promise.withResolvers<{ expiresAt: number }>();
+    const delayed = Response.json({});
+    vi.spyOn(delayed, 'json').mockReturnValue(body.promise);
+    exchange.mockResolvedValueOnce(delayed);
+    await advance(240_000);
+    await signalPreview(frame, activity(Date.now() + 100_000));
+    await act(async () => body.resolve({ expiresAt: Date.now() + 300_000 }));
+    await advance(40_000);
+    expect(exchange).toHaveBeenCalledTimes(2);
+    // A late short hint can request a check but cannot expire a healthy page.
+    exchange.mockRejectedValue(new TypeError('Offline'));
+    await signalPreview(frame, activity(Date.now() + 10_000));
+    await advance(11_000);
+    expect(frame.hidden).toBe(false);
+  });
+
+  it('renews a short fixed-page cookie on wake and coalesces simultaneous wake events', async () => {
+    const visible = vi.spyOn(document, 'visibilityState', 'get');
+
+    const frame = await openFixedPage();
+    await signalPreview(frame, activity(Date.now() + 10_000));
+    visible.mockReturnValue('hidden');
+    await advance(6_000);
+    expect(exchange).not.toHaveBeenCalled();
+    visible.mockReturnValue('visible');
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await advance(4_001);
+    expect(exchange).toHaveBeenCalledOnce();
+    expect(frame.hidden || frame.hasAttribute('inert')).toBe(false);
+  });
+
+  it.each(['older', 'newer'])(
+    'handles %s process input across an owner exchange and pause',
+    async (when) => {
+      const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+
+      const render = (inputPaused: boolean) =>
+        act(async () =>
+          f.root.render(createElement(Harness, { runtime: displayedRuntime, inputPaused })),
+        );
+
+      await render(false);
+      await f.click();
+      const frame = f.host.querySelector('iframe')!;
+      await signalPreview(frame, { type: 'openmaic-preview-ready' });
+      visible.mockReturnValue('visible');
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      await advance(240_001);
+      expect(exchange).toHaveBeenCalledOnce();
+      await render(true);
+      await signalPreview(frame, {
+        ...activity(Date.now() + 600_000),
+        startedAt: Date.now() - (when === 'older' ? 5_000 : 0),
+      });
+      await advance(300_000);
+      expect(frame.hidden).toBe(when === 'older');
+      expect(exchange).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(['earlier', 'same'] as const)(
+    'handles the %s deadline from a peer tab without an exchange loop',
+    async (cap) => {
+      const peers = new Set<Channel>();
+      class Channel {
+        constructor(readonly name: string) {
+          expect(name).not.toContain('#');
+          peers.add(this);
+        }
+        onmessage?: (event: { data: number }) => void;
+        postMessage(data: number) {
+          for (const peer of peers)
+            if (peer !== this && peer.name === this.name)
+              setTimeout(() => peer.onmessage?.({ data }), 1);
+        }
+        close() {
+          peers.delete(this);
+        }
+      }
+      vi.stubGlobal('BroadcastChannel', Channel);
+
+      const b = await fixture();
+
+      mockPreviewGrants(cap === 'same' ? 300_000 : 900_000);
+      try {
+        const first = await openFixedPage();
+        mockPreviewGrants(300_000);
+
+        await openFixedPage(b);
+        if (cap === 'same') {
+          const deadline = Date.now() + 300_000;
+          exchange.mockImplementation(async () => Response.json({ expiresAt: deadline }));
+          await advance(241_000);
+          expect(exchange).toHaveBeenCalledTimes(2);
+          return;
+        }
+        exchange.mockResolvedValueOnce(Response.json({ expiresAt: Date.now() + 340_000 }));
+        await advance(240_002);
+        expect(exchange).toHaveBeenCalledOnce();
+        await b.cleanup();
+        await advance(39_998);
+        expect(exchange).toHaveBeenCalledTimes(2);
+        await advance(60_001);
+        expect(first.hidden || first.hasAttribute('inert')).toBe(false);
+      } finally {
+        if (b.host.isConnected) await b.cleanup();
+      }
+    },
+  );
+
+  it('ignores input from the outgoing fixed document while its replacement loads', async () => {
+    const old = await openFixedPage();
+    await act(async () =>
+      f.root.render(
+        createElement(Harness, {
+          current: fixedPage,
+          automatic: true,
+          previewChecksum: 'replacement',
+        }),
+      ),
+    );
+    const frames = f.host.querySelectorAll('iframe');
+    expect(frames).toHaveLength(2);
+    await signalPreview(old, activity(Date.now() + 100_000));
+    await signalPreview(frames[1], { type: 'openmaic-preview-ready' });
+    await advance(101_000);
+    expect(old.isConnected).toBe(false);
+    expect(exchange).not.toHaveBeenCalled();
+  });
+});
+
 it('renews the standalone preview before expiry without replacing its iframe', async () => {
   vi.useFakeTimers();
   const current: LearningView = {
@@ -79,6 +348,64 @@ it('renews the standalone preview before expiry without replacing its iframe', a
     expect(frame.hasAttribute('inert')).toBe(false);
     expect(mocks.request.mock.calls.map(([, input]) => input.action)).toEqual([
       'open',
+      'frontend',
+      'frontend',
+    ]);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('replaces just the standalone frame on compatible publications and ignores obsolete grants', async () => {
+  const current: LearningView = {
+    ...view,
+    application: { ...view.application!, standaloneFrontend: true },
+  };
+  let grants = 0;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  mocks.request.mockImplementation(async (_url, input) => {
+    if (input.action !== 'frontend') return healthyStatus;
+    const grant = ++grants;
+    if (grant === 2) await waiting;
+    return {
+      ...running,
+      preview: { ...running.preview, url: 'https://isolated.example/preview#grant-' + grant },
+    };
+  });
+  const f = await fixture();
+  const render = (previewChecksum: string, dirty = false) =>
+    act(async () =>
+      f.root.render(createElement(Harness, { current, automatic: true, previewChecksum, dirty })),
+    );
+  try {
+    await render('blue');
+    const first = f.host.querySelector('iframe')!;
+    await act(async () => first.dispatchEvent(new Event('load')));
+    expect(first.src).toContain('#grant-1');
+    await render('blue', true);
+    expect(grants).toBe(1);
+    await render('purple', true);
+    expect(grants).toBe(2);
+    expect(f.host.querySelector('iframe')).toBe(first);
+    await render('orange', true);
+    await act(async () => release());
+    const replacement = f.host.querySelectorAll('iframe')[1];
+    expect(replacement.src).toContain('#grant-3');
+    await act(async () => replacement.dispatchEvent(new Event('load')));
+    expect(f.host.querySelector('iframe')).toBe(replacement);
+    await f.click();
+    await render('blue');
+    expect(grants).toBe(3);
+    await f.click();
+    expect(grants).toBe(4);
+    expect(f.host.querySelector('iframe[src$="#grant-4"]')).not.toBeNull();
+    expect(mocks.request.mock.calls.map(([, input]) => input.action)).toEqual([
+      'open',
+      'frontend',
+      'frontend',
       'frontend',
       'frontend',
     ]);
@@ -866,6 +1193,7 @@ function Harness({
   inputPaused = false,
   workbenchEnvironmentId = workbench.environmentId,
   automatic = false,
+  previewChecksum,
   blockedBy,
   runtime,
   stoppedApplicationRunIds,
@@ -877,6 +1205,7 @@ function Harness({
   inputPaused?: boolean;
   workbenchEnvironmentId?: string;
   automatic?: boolean;
+  previewChecksum?: string;
   blockedBy?: NonNullable<LearningWorkbench['applicationRuntime']>['blockedBy'];
   runtime?: LearningWorkbench['applicationRuntime'];
   stoppedApplicationRunIds?: string[];
@@ -897,6 +1226,7 @@ function Harness({
     },
     dirty,
     automatic,
+    previewChecksum,
   );
   return createElement(
     Fragment,

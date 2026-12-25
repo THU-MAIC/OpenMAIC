@@ -219,6 +219,10 @@ export type TextType =
  */
 export interface PPTTextElement extends PPTBaseElement {
   type: 'text';
+  /** Only for trusted free text. Absence protects the stored height. */
+  autoHeight?: true;
+  /** Local text extents outside the box. Absence means unknown. */
+  textOverflow?: TextOverflow;
   /** @default "" */
   content: string;
   /** @default "Microsoft YaHei" */
@@ -448,6 +452,8 @@ export interface ShapeText {
  */
 export interface PPTShapeElement extends PPTBaseElement {
   type: 'shape';
+  /** Label overflow never changes the shape geometry. */
+  textOverflow?: TextOverflow;
   viewBox: [number, number];
   path: string;
   /** @default false */
@@ -1061,4 +1067,18 @@ export interface SlideData {
   elements: PPTElement[];
   background?: SlideBackground;
   animations?: unknown[];
+}
+
+/** Outward distances in local logical pixels. The key detects stale inputs, not authorship. */
+export interface TextOverflow {
+  /** @pattern ^v1:[a-f0-9]{64}$ */
+  key: string;
+  /** @minimum 0 */
+  left: number;
+  /** @minimum 0 */
+  top: number;
+  /** @minimum 0 */
+  right: number;
+  /** @minimum 0 */
+  bottom: number;
 }

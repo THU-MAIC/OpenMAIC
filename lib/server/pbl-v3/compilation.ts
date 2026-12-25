@@ -7,6 +7,7 @@ import type { LearningStore, Study } from './store';
 import { checkpointFailure } from '@/lib/server/sandbox/checkpoint-errors';
 import { invalidateWorkspace } from './runtime';
 import { currentBuildCommand } from './build-command';
+import { studyTransaction, type StudyAdmission } from './commands';
 
 type BuildFence = (db: PoolClient) => Promise<void>;
 
@@ -44,6 +45,7 @@ export async function startBuild(
   service: SandboxService,
   id: string,
   fence?: BuildFence,
+  admission?: StudyAdmission,
 ) {
   const stage = stageFor(row),
     command = projectFor(row).buildCommand;
@@ -78,8 +80,12 @@ export async function startBuild(
   };
   Object.assign(
     row,
-    await store.transaction(async (db) => {
+    await studyTransaction(store, admission, async (db) => {
       await fence?.(db);
+      await db.query(
+        'UPDATE sandbox_environments SET maintenance_checked_at=NULL WHERE id=$1 AND owner_id=$2',
+        [requireEnvironment(row), row.owner_id],
+      );
       return store.commit(db, row, { state: row.state, events: [] });
     }),
   );

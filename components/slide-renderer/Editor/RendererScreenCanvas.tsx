@@ -13,7 +13,7 @@ import { useResolvedSlideMedia, type ResolvedSlideMediaEntry } from '../use-reso
 import { retryMediaTask } from '@/lib/media/media-orchestrator';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { createLogger } from '@/lib/logger';
-import { mediaFailureNoticeKey } from '@/lib/media/media-failure';
+import { mediaFailureNotice } from '@/lib/media/media-failure';
 import { mediaResolutionCanRetry, type MediaResolution } from '@/lib/media/resolve-media-ref';
 import { SCREEN_ELEMENT_ID_PREFIX } from '../element-dom';
 
@@ -33,7 +33,6 @@ export function PlaybackVideoContent({
   const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement>(null);
   const playingVideoElementId = useCanvasStore.use.playingVideoElementId();
-  const prevPlayingRef = useRef('');
   const [scope, animate] = useAnimate<HTMLDivElement>();
 
   const task = media?.task;
@@ -46,39 +45,33 @@ export function PlaybackVideoContent({
   const showError = media?.resolution.kind === 'failed';
   const canRetry = mediaResolutionCanRetry(media?.resolution);
   // A refusal shows why instead of a Retry that would fail the same way.
-  const failureNotice = mediaFailureNoticeKey(task?.errorCode);
+  const failureNotice = mediaFailureNotice(t, task?.errorCode);
 
-  useEffect(() => {
-    videoRef.current?.pause();
-  }, []);
+  const finishVideo = useCallback(() => {
+    const canvas = useCanvasStore.getState();
+    if (canvas.playingVideoElementId === element.id) canvas.pauseVideo();
+  }, [element.id]);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || playingVideoElementId !== element.id) return;
 
-    const isMe = playingVideoElementId === element.id;
-    const wasMe = prevPlayingRef.current === element.id;
-    prevPlayingRef.current = playingVideoElementId;
-
-    if (isMe && !wasMe) {
-      animate(
-        scope.current,
-        { scale: [1, 1.035, 1] },
-        { duration: 0.6, ease: [0.25, 0.1, 0.25, 1], times: [0, 0.35, 1] },
-      );
-      video.play().catch((err) => {
-        log.warn('[PlaybackVideoContent] play() failed:', err);
-      });
-    } else if (!isMe && wasMe) {
+    let cancelled = false;
+    animate(
+      scope.current,
+      { scale: [1, 1.035, 1] },
+      { duration: 0.6, ease: [0.25, 0.1, 0.25, 1], times: [0, 0.35, 1] },
+    );
+    video.play().catch((err) => {
+      if (cancelled) return;
+      log.warn('[PlaybackVideoContent] play() failed:', err);
+      finishVideo();
+    });
+    return () => {
+      cancelled = true;
       video.pause();
-    }
-  }, [playingVideoElementId, element.id, animate, scope]);
-
-  const handleEnded = () => {
-    if (useCanvasStore.getState().playingVideoElementId === element.id) {
-      useCanvasStore.getState().pauseVideo();
-    }
-  };
+    };
+  }, [playingVideoElementId, element.id, resolvedSrc, animate, scope, finishVideo]);
 
   if (showSkeleton) {
     return (
@@ -114,7 +107,7 @@ export function PlaybackVideoContent({
         {failureNotice ? (
           <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
             <ShieldAlert className="h-3 w-3 shrink-0" />
-            <span>{t(failureNotice)}</span>
+            <span>{failureNotice}</span>
           </div>
         ) : null}
         {canRetry ? (
@@ -148,7 +141,8 @@ export function PlaybackVideoContent({
           preload="metadata"
           controls
           playsInline
-          onEnded={handleEnded}
+          onEnded={finishVideo}
+          onError={finishVideo}
         />
         {canRetry ? (
           <button
@@ -213,7 +207,7 @@ export function PlaybackImageContent({
   const state = getPlaybackImageState(media?.resolution ?? { kind: 'placeholder' });
   const canRetry = mediaResolutionCanRetry(media?.resolution);
   // A refusal shows why instead of a Retry that would fail the same way.
-  const failureNotice = mediaFailureNoticeKey(task?.errorCode);
+  const failureNotice = mediaFailureNotice(t, task?.errorCode);
 
   if (state === 'pending') {
     return (
@@ -255,7 +249,7 @@ export function PlaybackImageContent({
         {failureNotice ? (
           <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
             <ShieldAlert className="h-3 w-3 shrink-0" />
-            <span>{t(failureNotice)}</span>
+            <span>{failureNotice}</span>
           </div>
         ) : null}
         {canRetry ? (

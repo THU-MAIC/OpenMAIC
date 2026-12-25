@@ -5,10 +5,26 @@
     "confirm": "確認",
     "cancel": "キャンセル",
     "loading": "読み込み中...",
-    "errorPrefix": "エラー：",
     "loadingClassroom": "教室を読み込み中...",
     "retry": "再試行",
     "close": "閉じる"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "ログインの有効期限が切れています。再度ログインしてください。",
+    "RUNTIME_UNAVAILABLE": "サービスが応答していません。しばらくしてから再試行してください。",
+    "OWNER_RETIRED": "現在のデータはお使いのアカウントに移行されました。続行するにはログインしてください。",
+    "OWNER_BUSY": "別の変更を保存しています。しばらくしてから再試行してください。",
+    "ACTIVE_RUN_LIMIT": "同時に生成できるコース数の上限に達しています。いずれかの完了後に再試行してください。",
+    "MISSING_API_KEY": "このサービスの API キーが設定されていません。設定で入力してください。",
+    "MODEL_CONFIG_INVALID": "モデルの構成に誤りがあります。設定を確認してください。",
+    "INVALID_URL": "設定の API アドレスが無効です。確認してから再試行してください。",
+    "PROVIDER_DISABLED": "現在のモデルは利用できません。設定で別のモデルを選択してください。",
+    "PROVIDER_AUTH_FAILED": "モデルサービスが現在の API キーを拒否しました。設定を確認してください。",
+    "PROVIDER_NOT_FOUND": "モデルサービスでこのモデルまたは API アドレスが見つかりません。設定を確認してください。",
+    "PROVIDER_UNREACHABLE": "モデルサービスに接続できません。ネットワークと設定の API アドレスを確認するか、しばらくしてから再試行してください。",
+    "PROVIDER_QUOTA_EXHAUSTED": "生成に利用できる上限に達しました。プランの利用枠やアカウント残高を確認するか、管理者に連絡し、解決後に再試行してください。",
+    "RATE_LIMITED": "リクエストが多すぎます。しばらくしてから再試行してください。",
+    "UPSTREAM_ERROR": "モデルサービスがエラーを返しました。しばらくしてから再試行してください。"
   },
   "home": {
     "resumeGeneration": "生成を続ける",
@@ -172,6 +188,7 @@
     "videoQueued": "レンダリングキューで待機中...",
     "videoQueuePosition": "キュー待機中、{{position}} 番目",
     "videoWarnings": "{{assets}} 個の素材が不足しており、エクスポートレポートに {{diagnostics}} 件の問題があります。",
+    "videoSkippedClips": "{{count}} 本の動画を含められませんでした。該当スライドは静止画とナレーションのままです。",
     "videoMp4Success": "動画をレンダリングしました",
     "videoServiceUnavailable": "レンダーサービスが未設定です — ローカルレンダリング用にプロジェクト ZIP をダウンロードしました。",
     "videoResolution": "解像度",
@@ -359,6 +376,8 @@
     "openInWorkspaceHint": "ワークスペースで開き、会話しながらこのコースの作業を続ける",
     "makeOwnCourse": "自分のコースを作る",
     "makeOwnCourseHint": "ワークベンチで自分のコースを作る",
+    "createNewCourse": "新しいコースを作成",
+    "createNewCourseDesc": "ワークベンチを開いて最初から新しいコースを作成します",
     "dock": {
       "collapse": "下部バーを折りたたむ",
       "expand": "下部バーを展開",
@@ -508,8 +527,6 @@
       "deckLabel": "シーン",
       "moreActions": "その他の操作",
       "rename": "名前を変更",
-      "sceneIncomplete": "このページの内容が未完成です",
-      "sceneHasErrors": "このページにはエラーがあります",
       "addPage": "ページを追加",
       "nextPage": "次のページ",
       "prevPage": "前のページ"
@@ -788,6 +805,29 @@
     "dock": {
       "elementRefHint": "要素参照 — 次のメッセージと一緒に送る要素を選ぶ",
       "globalTools": "全体ツール"
+    },
+    "issues": {
+      "buttonLabel": "コースの問題",
+      "buttonLabelWithCount": "コースの問題（{{count}}）",
+      "summary": "{{count}} 件の問題",
+      "summary_one": "{{count}} 件の問題",
+      "summary_other": "{{count}} 件の問題",
+      "empty": "このコースに問題は見つかりませんでした。",
+      "goToPage": "移動 {{page}}",
+      "pageLabel": "ページ {{index}} · {{title}}",
+      "untitledPage": "無題のページ",
+      "kind": {
+        "speechWithoutAudio": "ナレーションの音声がありません",
+        "mediaNotGenerated": "画像または動画が生成されていません",
+        "danglingCue": "アクションの対象要素が存在しません",
+        "emptyActions": "このページにアクションがありません",
+        "emptySpeech": "ナレーションのテキストが空です",
+        "unboundCue": "アクションに要素が紐付けられていません",
+        "emptyDiscussion": "ディスカッションの主題がありません"
+      },
+      "fixWithAgent": "AIで修正",
+      "fixPrefill": "このコースの問題を修正してください。",
+      "loadFailed": "このコースの問題を確認できませんでした。"
     }
   },
   "whiteboard": {
@@ -809,7 +849,11 @@
     "mobileEmpty": "まだ板書はありません",
     "mobileEmptyHint": "先生が追加した導出・数式・図がここに表示されます",
     "zoomIn": "拡大",
-    "zoomOut": "縮小"
+    "zoomOut": "縮小",
+    "copyAllText": "すべてのテキストをコピー",
+    "copySuccess": "すべてのテキストをクリップボードにコピーしました",
+    "copyError": "テキストのコピーに失敗しました",
+    "copyEmpty": "コピーするテキストがありません"
   },
   "quiz": {
     "title": "クイズ",
@@ -1095,6 +1139,15 @@
     "notReady": "生成完了後に利用できます"
   },
   "classroom": {
+    "copyToMyCourses": "マイコースにコピー",
+    "copyToMyCoursesDesc": "このコースをライブラリに複製して直接編集します",
+    "copying": "コピー中...",
+    "copySuccess": "コースをマイコースにコピーしました",
+    "copyFailed": "コースのコピーに失敗しました",
+    "copyQuotaRefused": "ストレージ容量が上限に達しました",
+    "copyPblV3Unsupported": "PBLプロジェクトを含むコースはコピーできません",
+    "copyRateLimited": "コピー要求が多すぎます。しばらくしてから再試行してください。",
+    "copyGenerating": "このコースはまだ生成中です。生成完了後にもう一度お試しください。",
     "recentClassrooms": "最近の教室",
     "today": "今日",
     "yesterday": "昨日",
@@ -1106,6 +1159,7 @@
     "rename": "名前を変更",
     "renamePlaceholder": "教室名を入力",
     "renameFailed": "教室名の変更に失敗しました",
+    "deleteFailed": "教室の削除に失敗しました",
     "saveRefused": "変更は保存されませんでした：このコースを編集する権限がありません。",
     "searchPlaceholder": "コースを検索...",
     "searchAriaLabel": "コースを検索",
@@ -1133,9 +1187,12 @@
     "folderCreateFailed": "フォルダの作成に失敗しました",
     "folderRenameFailed": "フォルダの名前変更に失敗しました",
     "folderDeleteFailed": "フォルダの削除に失敗しました",
+    "folderCoursesDeleteFailed": "{{total}} 件中 {{deleted}} 件のコースを削除しましたが、削除できないコースがありました。フォルダと残りのコースはそのまま残っています。",
     "moveFailed": "コースの移動に失敗しました",
     "emptyFolderHint": "このフォルダは空です",
     "emptyLibraryHint": "まだコースがありません。上で作成するか、コースをインポートしてください。",
+    "libraryUnavailable": "コースを読み込めませんでした",
+    "libraryRefreshFailed": "コース一覧を更新できませんでした",
     "folderNameEmpty": "フォルダ名は空にできません",
     "deleteFolderOnly": "フォルダのみ削除",
     "deleteFolderAndCourses": "フォルダと {{count}} 件のコースを削除",
@@ -1170,7 +1227,6 @@
   },
   "generation": {
     "qwenCloneNewGenerationHint": "この保存済み音声は再クローンが必要です。音声設定で適切な参考音声をアップロードし、新しい音声を選んでから新しく生成を開始してください。この一時停止中の処理を再試行すると、元の音声が使われます。",
-    "quotaExhausted": "生成に利用できる上限に達しました。プランの利用枠やアカウント残高を確認するか、管理者に連絡し、解決後に再試行してください。",
     "pdfLoadFailed": "PDFファイルの読み込みに失敗しました。もう一度お試しください",
     "pdfParseFailed": "PDFの解析に失敗しました",
     "courseMaterialLoadFailed": "教材の読み込みに失敗しました。もう一度お試しください",
@@ -1205,9 +1261,6 @@
     "customAgentsUnavailable": "カスタムエージェントを読み込めませんでした。もう一度お試しください。",
     "outlineGenerateFailed": "アウトラインの生成に失敗しました。しばらくしてからお試しください",
     "sceneGenerateFailed": "シーンの生成に失敗しました。しばらくしてからお試しください",
-    "sceneGenerateAuthFailed": "モデルプロバイダーが認証情報を拒否したため、シーン生成に失敗しました。モデル設定を確認してください。",
-    "sceneGenerateRateLimited": "シーン生成がレート制限されています。少し待ってからもう一度お試しください。",
-    "sceneGenerateProviderUnavailable": "モデルプロバイダーが一時的に利用できません。しばらくしてからお試しください。",
     "sceneGenerateInvalidResponse": "モデルから有効なシーン内容が返されませんでした。別のモデルを試すか、コース要件を調整してください。",
     "reviewOutlineTitle": "アウトラインを確認",
     "reviewOutlineDesc": "コンテンツ生成の前に、シーンの編集、並び替え、削除、追加ができます。",
@@ -1279,14 +1332,14 @@
     "outlinesReadyCount": "{{ready}} / {{total}} セクション準備完了",
     "jumpToBlankTitle": "タイトルが未入力のセクションへ移動",
     "modelSettingsUnavailable": "モデル設定を読み込めなかったため、生成を停止しました。もう一度お試しください。",
-    "activeRunLimit": "同時に生成できるコースの上限に達しています。いずれかが完了してから再度お試しください。",
     "outlineConfirmedElsewhere": "このアウトラインは別の場所で確認済みです。ここでの編集は反映されていません。",
     "outlineAlreadyContinued": "コースの生成はすでに続行されているため、アウトラインは変更できません。",
     "runChangedElsewhere": "生成は別の場所で既に進んでいます。",
     "runLoadFailed": "この生成を読み込めませんでした",
     "runLoadRetrying": "再試行しています…",
     "mediaGenerationFailed": "メディアの生成に失敗しました",
-    "mediaGenerationDisabled": "生成は無効です"
+    "mediaGenerationDisabled": "生成は無効です",
+    "storageFull": "ストレージが満杯のため、コースのメディアを保存できませんでした。空き容量を確保して再試行してください。"
   },
   "settings": {
     "title": "設定",
@@ -1382,13 +1435,67 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "Bocha",
       "brave": "Brave Search",
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "組み込みリーダー",
-      "chatgpt-plan": "ChatGPT プラン"
+      "chatgpt-plan": "ChatGPT プラン",
+      "olive": "Olive"
+    },
+    "planAccount": {
+      "connected": "{{name}} に接続しました",
+      "notConnected": "{{name}} に接続できませんでした",
+      "cancelled": "接続はキャンセルされました。",
+      "failed": "接続を完了できませんでした。OpenMAIC でもう一度お試しください。",
+      "hint": "{{name}} にログインすると、サブスクリプションのクレジットでモデルを利用できます。API キーは不要です。",
+      "enterCode": "{{name}} のページでこのコードを入力してください。",
+      "copyAndOpen": "コピーして {{name}} を開く",
+      "waitingForCode": "接続を待っています · {{minutes}} 分間有効",
+      "expired": "接続の期限切れ",
+      "expiredHint": "{{name}} の接続が無効になりました。再接続すると引き続き利用できます。",
+      "reconnect": "再接続",
+      "retry": "接続が完了しませんでした。もう一度お試しください。",
+      "managed": "ログインで接続されています。Token Plan で管理してください。"
+    },
+    "planPurchase": {
+      "title": "{{name}} のサブスクリプションを購入",
+      "creditsTitle": "追加クレジットを購入",
+      "buy": "購入",
+      "monthly": "月払い",
+      "yearly": "年払い",
+      "weekly": "毎週 {{credits}} クレジット",
+      "firstMonth": "初月",
+      "laterPrice": "以降は月額 {{price}}",
+      "perMonth": "/ 月",
+      "perYear": "/ 年",
+      "credits": "{{credits}} クレジット",
+      "method": "支払い方法",
+      "wechat": "WeChat",
+      "alipay": "Alipay",
+      "agree": "次に同意します：",
+      "agreementTitle": "{{title}}",
+      "agreeFirst": "規約に同意すると QR コードが表示されます",
+      "due": "お支払い額",
+      "scanWechat": "WeChat でスキャン",
+      "scanAlipay": "Alipay でスキャン",
+      "openAlipay": "Alipay で支払う",
+      "expired": "QR コードの有効期限が切れました。",
+      "refreshCode": "QR コードを更新",
+      "confirming": "支払い済みです。反映しています…",
+      "paid": "支払いが完了しました",
+      "done": "支払いが完了し、サブスクリプションが有効になりました。",
+      "creditsDone": "支払いが完了し、追加クレジットが反映されました。",
+      "useComputer": "パソコンでこのページを開き、スマートフォンで QR コードをスキャンして支払ってください。",
+      "reconnect": "再接続すると購入できます。",
+      "phoneRequired": "購入する前に {{name}} アカウントに電話番号を登録してください。",
+      "openAccount": "{{name}} を開く",
+      "agreementsChanged": "規約が更新されました。もう一度ご確認ください。",
+      "notOnSale": "現在、この商品は購入できません。",
+      "reload": "再読み込み",
+      "unavailable": "注文できませんでした。もう一度お試しください。"
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC の利用量が ChatGPT プランの上限に達しました。ChatGPT の設定で使用状況を確認してください。 https://chatgpt.com/settings/usage",
@@ -1486,7 +1593,7 @@
     "asrProvider": "ASRプロバイダー",
     "asrLanguage": "認識言語",
     "browserNativeNote": "ブラウザネイティブASRは設定不要で完全無料です",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "OpenAI 互換 TTS",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS（Alibaba Cloud百錬）",
@@ -1598,8 +1705,6 @@
     "noTranscriptionResult": "文字起こし結果がありません",
     "baseUrlOptional": "ベースURL（任意）",
     "defaultValue": "デフォルト",
-    "voiceMarin": "おすすめ — 最高品質",
-    "voiceCedar": "おすすめ — 最高品質",
     "voiceAlloy": "ニュートラル、バランス型",
     "voiceAsh": "落ち着いた、プロフェッショナル",
     "voiceBallad": "エレガント、叙情的",
@@ -1996,9 +2101,17 @@
       "routeInvalid": "既定の設定が無効です",
       "stageRoutes": "（ほか {{n}} 段階）",
       "moreModels": "ほか {{n}} 件",
-      "alsoProvides": "同じキーで{{list}}も利用できます。",
+      "alsoProvides": "このプランでは{{list}}も利用できます。",
       "modelsRouting": "モデルと既定のルーティング",
-      "viewStats": "統計を見る"
+      "viewStats": "統計を見る",
+      "creditsTitle": "残りクレジット",
+      "creditsWeek": "今週",
+      "creditsExtra": "追加クレジット",
+      "creditsExtraNote": "今週のクレジットを使い切った後に使用",
+      "creditsUsedUp": "クレジットを使い切りました",
+      "noSubscription": "このアカウントには有効な {{name}} のサブスクリプションがありません。",
+      "notSubscribed": "未登録",
+      "subscriptionLink": "{{name}} サブスクリプション"
     },
     "skills": {
       "nav": "スキル",
@@ -2420,11 +2533,11 @@
         },
         "no_text_extracted": {
           "label": "テキストを抽出できませんでした",
-          "description": "今回の解析では利用可能なテキストを抽出できませんでした。内容を確認するか、別のファイルをお試しください。"
+          "description": "使用できるテキストがありません。別のファイルをお試しください"
         },
         "pptx_no_text": {
           "label": "PPTX にテキストが見つかりません",
-          "description": "このプレゼンテーションには編集可能なテキストや発表者ノートがありません。画像のみのスライドには、PPTX の OCR に対応した文書解析サービスを設定してください。"
+          "description": "抽出できるテキストがありません。画像のみのスライドには OCR 対応の解析サービスが必要です"
         },
         "processing_interrupted": {
           "label": "解析が完了しませんでした",
@@ -2440,10 +2553,27 @@
           "description": "この PDF は {{pages}} ページあり、解析できる上限の {{maxPages}} ページを超えています。分割してアップロードするか、必要な章だけをアップロードしてください。",
           "descriptionWithoutCount": "この PDF は解析できる上限の {{maxPages}} ページを超えています。分割してアップロードするか、必要な章だけをアップロードしてください。",
           "descriptionWithoutLimit": "この PDF のページ数は解析サービスの上限を超えています。分割してアップロードするか、必要な章だけをアップロードしてください。"
+        },
+        "too_complex": {
+          "label": "ファイルが複雑すぎます",
+          "description": "ファイルが複雑すぎます。分割してアップロードしてください"
+        },
+        "service_unreachable": {
+          "label": "解析サービスに接続できません",
+          "description": "解析サービスに接続できません。後でもう一度お試しください"
+        },
+        "service_credentials": {
+          "label": "解析サービスのキーまたは利用枠の問題",
+          "description": "解析サービスのキーまたは利用枠に問題があります。管理者にご連絡ください"
+        },
+        "file_unreadable": {
+          "label": "ファイルが破損または保護されています",
+          "description": "ファイルが破損または保護されています。別のファイルをアップロードしてください"
         }
       },
       "status": {
         "uploading": "アップロード中",
+        "uploaded": "アップロード済み",
         "stored": "保存済み · 未解析",
         "parsing": "解析中",
         "searchable": "検索可能",
@@ -2484,10 +2614,8 @@
         "folderNameEmpty": "フォルダー名を入力してください",
         "folderNameTooLong": "フォルダー名が長すぎます",
         "folderLimit": "フォルダー数の上限に達しました",
-        "notMovable": "この資料は移動できません",
         "gone": "すでに存在しません",
         "save": "うまくいきませんでした。もう一度お試しください",
-        "notEmpty": "このフォルダーにはまだ資料があります。先に移動してください",
         "materialNotFound": "資料が見つからないか、アクセスできません。",
         "folderNotFound": "フォルダーが見つからないか、アクセスできません。",
         "textUnavailable": "資料のテキストを利用できません。",
@@ -2530,7 +2658,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "この種類のファイルに対応する解析サービスが設定されていません。管理者に設定を依頼してください。"
-      }
+      },
+      "parsedLocally": "ローカルで解析しました。スキャンページや数式が欠けている可能性があります"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2552,7 +2681,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "サーバーは一時的に利用できません。しばらくしてからもう一度お試しください。",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "クラス",
@@ -2563,7 +2691,7 @@
       "materialAttached": "この会話にすでにあります",
       "materialStaged": "このメッセージにすでにあります",
       "materialsCapped": "最初の {{count}} 件の素材を表示中 — 入力を続けて絞り込めます",
-      "materialUnavailableGuidance": "{{name}} を添付できません。{{guidance}} ナレッジベースのページで対応できます。"
+      "materialUnavailableGuidance": "{{name}} を添付できません。ナレッジベースのページで対応できます。{{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

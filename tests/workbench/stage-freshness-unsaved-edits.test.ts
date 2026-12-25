@@ -51,6 +51,7 @@ vi.mock('@/lib/live-mode', () => ({ isLiveMode: true }));
 vi.mock('@/lib/workbench/session-store', () => ({
   appendCompactedReplayEvent: vi.fn(),
   compactReplayEvents: vi.fn(),
+  sessionBuildsCourse: () => false,
   useWorkbenchStore: { getState: () => ({ panelOpen: true, playbackOn: false }) },
 }));
 vi.mock('@/lib/document-store/store', () => ({
@@ -120,6 +121,13 @@ import {
 import { unseenScenes } from '@/lib/store/known-scenes';
 import type { Scene, Stage } from '@/lib/types/stage';
 import { useStageFreshnessSync } from '@/lib/workbench/use-workbench-session';
+import {
+  announceCourse,
+  isScenesRead,
+  isSnapshotRead,
+  scenesBody,
+  snapshotBody,
+} from '../helpers/course-notifications';
 
 function serverScene(id: string, order: number, title: string): ServerScene {
   return {
@@ -173,9 +181,7 @@ class MockEventSource {
     this.readyState = 2;
   }
   emitFreshness() {
-    for (const fn of this.listeners.get('stage_freshness') ?? []) {
-      fn({ data: JSON.stringify({ type: 'stage_freshness', stageId: 'stage-a', rev: 0 }) });
-    }
+    announceCourse(this);
   }
 }
 
@@ -259,13 +265,13 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('/manifest')) {
+      if (isSnapshotRead(url)) {
         mocks.manifestFetches += 1;
         const body = manifest();
         if (mocks.manifestResponseGate) await mocks.manifestResponseGate;
-        return { ok: true, status: 200, json: async () => body };
+        return { ok: true, status: 200, json: async () => snapshotBody(body) };
       }
-      if (url.includes('/scenes?')) {
+      if (isScenesRead(url)) {
         const ids = (new URL(url, 'http://test').searchParams.get('ids') ?? '').split(',');
         mocks.sceneFetches.push(ids);
         // The server answers from what it holds now; the response arrives later.
@@ -274,7 +280,7 @@ beforeEach(() => {
           return scene ? [structuredClone(scene)] : [];
         });
         if (mocks.sceneResponseGate) await mocks.sceneResponseGate;
-        return { ok: true, status: 200, json: async () => ({ scenes }) };
+        return { ok: true, status: 200, json: async () => scenesBody(scenes) };
       }
       return { ok: false, status: 404, json: async () => ({}) };
     }),

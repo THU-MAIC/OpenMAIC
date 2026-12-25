@@ -103,11 +103,12 @@ import { useTreeDrag, type DragKind } from './use-tree-drag';
 import { PaneFoldButton } from './PaneFoldButton';
 import { WorkspaceAccountBlock } from './WorkspaceAccount';
 import {
+  shellDestination,
   useWorkbenchShellExtensions,
   type WorkbenchShellIcon,
 } from '@/lib/workbench/shell-extensions';
 import { WORKSPACE_COURSES_VIEW, WORKSPACE_LIBRARY_VIEW } from '@/lib/workbench/workspace-panes';
-import { deleteWorkspaceSession } from '@/lib/workbench/workspace-actions';
+import { workbenchSessions } from '@/lib/workbench/session-client';
 import { SESSION_TITLE_MAX_LENGTH, workbenchSessionTitle } from '@/lib/workbench/session-title';
 import { InlineNameRow, WorkspaceRowMenu } from './workspace-row-controls';
 import { shortcutLabel, useIsMac } from '@/lib/workbench/shortcuts';
@@ -218,6 +219,7 @@ export function WorkspaceRail({
    * navigates.
    */
   const extensions = useWorkbenchShellExtensions();
+  const creation = shellDestination(extensions, 'newSessionView');
   const destinations: readonly RailDestination[] = [
     {
       id: WORKSPACE_COURSES_VIEW,
@@ -272,6 +274,7 @@ export function WorkspaceRail({
   useEffect(() => {
     // localStorage does not exist during SSR and reading it while rendering
     // would make the first client paint disagree with the served HTML.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once after hydration
     setSessionOrder(parseOrder(readStored(SESSION_ORDER_STORAGE_KEY)));
   }, []);
 
@@ -285,8 +288,7 @@ export function WorkspaceRail({
     async (sessionId: string) => {
       setDeletedSessionIds((current) => new Set(current).add(sessionId));
       try {
-        const result = await deleteWorkspaceSession(sessionId);
-        if (!result.deleted) throw new Error('session was not found');
+        await workbenchSessions.deleteSession(sessionId);
         onReloadSessions();
         // The delete landed: if this was the open chat, the shell drops its
         // pane and URL param now (not optimistically — a failed delete must
@@ -385,17 +387,19 @@ export function WorkspaceRail({
             className="ws-mini-btn"
             onClick={onToggleCollapsed}
           />
-          <button
-            type="button"
-            data-testid="pro-workspace-new-session-mini"
-            onClick={onNewSession}
-            aria-keyshortcuts={newChatShortcut.aria}
-            aria-label={t('workspace.newSession')}
-            title={t('workspace.newSession')}
-            className="ws-mini-btn"
-          >
-            <SquarePen className="size-[18px]" aria-hidden="true" />
-          </button>
+          {!creation && (
+            <button
+              type="button"
+              data-testid="pro-workspace-new-session-mini"
+              onClick={onNewSession}
+              aria-keyshortcuts={newChatShortcut.aria}
+              aria-label={t('workspace.newSession')}
+              title={t('workspace.newSession')}
+              className="ws-mini-btn"
+            >
+              <SquarePen className="size-[18px]" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             data-testid="pro-nav-search-mini"
@@ -560,27 +564,29 @@ export function WorkspaceRail({
 
       {/* New chat: the one raised object in the rail. It starts a conversation
           and leaves an open classroom where it is (`startNewConversation`). */}
-      <div className="shrink-0 px-2 pb-1.5 pt-1">
-        <button
-          type="button"
-          data-testid="pro-workspace-new-session"
-          onClick={onNewSession}
-          aria-keyshortcuts={drawer ? undefined : newChatShortcut.aria}
-          className="ws-new flex h-[38px] w-full min-w-0 items-center gap-2.5 rounded-[10px] px-[9px] text-[13.5px] font-medium focus-visible:outline-none"
-        >
-          <SquarePen className="size-[18px] shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-left">{t('workspace.newSession')}</span>
-          {drawer ? null : (
-            <kbd
-              data-testid="pro-workspace-new-session-shortcut"
-              className="ws-kbd"
-              aria-hidden="true"
-            >
-              {newChatShortcut.label}
-            </kbd>
-          )}
-        </button>
-      </div>
+      {!creation && (
+        <div className="shrink-0 px-2 pb-1.5 pt-1">
+          <button
+            type="button"
+            data-testid="pro-workspace-new-session"
+            onClick={onNewSession}
+            aria-keyshortcuts={drawer ? undefined : newChatShortcut.aria}
+            className="ws-new flex h-[38px] w-full min-w-0 items-center gap-2.5 rounded-[10px] px-[9px] text-[13.5px] font-medium focus-visible:outline-none"
+          >
+            <SquarePen className="size-[18px] shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate text-left">{t('workspace.newSession')}</span>
+            {drawer ? null : (
+              <kbd
+                data-testid="pro-workspace-new-session-shortcut"
+                className="ws-kbd"
+                aria-hidden="true"
+              >
+                {newChatShortcut.label}
+              </kbd>
+            )}
+          </button>
+        </div>
+      )}
 
       {/* Destinations: search, the built-in pages, then the host's. */}
       <div
@@ -966,9 +972,10 @@ function HomeLink({
   readonly children: ReactNode;
 }) {
   const { t } = useI18n();
+  const { preservePathname } = useWorkbenchShellExtensions();
   return (
     <a
-      href="/workspace"
+      href={preservePathname ? '?' : '/workspace'}
       data-testid={testId}
       aria-label={t('workspace.homeAria')}
       title={t('workspace.homeAria')}

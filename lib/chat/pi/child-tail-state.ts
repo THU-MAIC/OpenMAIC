@@ -1,4 +1,5 @@
 import type { FoldedWhiteboardRuntimeState } from '@/lib/whiteboard/runtime/types';
+import { tableBounds } from './whiteboard-table-bounds';
 import type { WhiteboardPreview } from './whiteboard-preview';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import type { AgentStepKey } from '@/lib/agent/runtime/tool-observer';
@@ -135,6 +136,7 @@ export function createChildTailStateTransform(opts: {
             signal,
           )
         : undefined;
+    if (snapshot) board.tableBounds = tableBounds(snapshot, preview?.tables);
     const content = CHILD_STATE_PREFIX + JSON.stringify({ whiteboard: board });
     log.info({
       requestIndex: ++requestIndex,

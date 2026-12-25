@@ -85,6 +85,16 @@ describe('course cards of runs', () => {
     );
   });
 
+  it('only overrides the classroom destination, never the outline preview', () => {
+    const href = (id: string) => `/studio/lesson/${encodeURIComponent(id)}`;
+    expect(courseRunHref(snapshot({ state: 'paused', stageId: 'a/b' }), href)).toBe(
+      '/studio/lesson/a%2Fb',
+    );
+    expect(
+      courseRunHref(snapshot({ state: 'awaiting_outline_confirmation', stageId: 'a/b' }), href),
+    ).toBe('/generation-preview?run=run-AAAAAAAAAAAAAAAA');
+  });
+
   it('name a pending course by its title, else its requirement', () => {
     expect(pendingCourseName(snapshot())).toBe('Photosynthesis');
     expect(

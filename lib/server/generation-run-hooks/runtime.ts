@@ -4,6 +4,7 @@
  * from corrupting a run.
  */
 import { createLogger } from '@/lib/logger';
+import { isPlainObject, validHostAttributes } from '@/lib/server/host-hook-attributes';
 import { isUpstreamQuotaExhausted } from '@/lib/server/llm-error-response';
 
 import { getGenerationRunHooks } from './registry';
@@ -18,9 +19,6 @@ import type {
 
 const log = createLogger('GenerationRunHooks');
 
-/** Attributes larger than this, as JSON, are refused (a fault of the host). */
-export const MAX_RUN_ATTRIBUTES_BYTES = 8 * 1024;
-
 /** A start the host's `authorizeStart` refused; the route answers with it. */
 export class GenerationStartRefusedError extends Error {
   constructor(
@@ -32,26 +30,6 @@ export class GenerationStartRefusedError extends Error {
     super(message);
     this.name = 'GenerationStartRefusedError';
   }
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== 'object') return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
-function validAttributes(value: unknown, hook: string): GenerationRunAttributes {
-  if (value === undefined) return {};
-  if (!isPlainObject(value) || Object.values(value).some((entry) => typeof entry !== 'string')) {
-    throw new Error(`${hook} answered attributes that are not a { [key]: string } object`);
-  }
-  const bytes = Buffer.byteLength(JSON.stringify(value), 'utf8');
-  if (bytes > MAX_RUN_ATTRIBUTES_BYTES) {
-    throw new Error(
-      `${hook} answered ${bytes} bytes of attributes; at most ${MAX_RUN_ATTRIBUTES_BYTES} are kept`,
-    );
-  }
-  return { ...(value as Record<string, string>) };
 }
 
 /**
@@ -70,8 +48,16 @@ export async function authorizeGenerationStart(
   if (!isPlainObject(decision) || typeof decision.allow !== 'boolean') {
     throw new Error(`${hook} answered something other than { allow: boolean }`);
   }
-  if (decision.allow) return validAttributes(decision.attributes, hook);
-  const { status, code, message, headers } = decision;
+  if (decision.allow) return validHostAttributes(decision.attributes, hook);
+  const { status, code, message, headers } = refusalOf(decision, hook);
+  throw new GenerationStartRefusedError(status, code, message, headers);
+}
+
+/** The refusal `hook` answered; throws when it is not one a caller can be answered with. */
+export function refusalOf(
+  { status, code, message, headers }: Record<string, unknown>,
+  hook: string,
+): { status: number; code: string; message: string; headers: Headers } {
   if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status > 599) {
     throw new Error(`${hook} refused with a status that is not 400-599`);
   }
@@ -81,12 +67,12 @@ export async function authorizeGenerationStart(
   if (typeof message !== 'string' || !message) {
     throw new Error(`${hook} refused without a message`);
   }
-  throw new GenerationStartRefusedError(
+  return {
     status,
     code,
     message,
-    new Headers((headers as HeadersInit | undefined) ?? undefined),
-  );
+    headers: new Headers((headers as HeadersInit | undefined) ?? undefined),
+  };
 }
 
 /** How {@link runGenerationExecution} ended. */

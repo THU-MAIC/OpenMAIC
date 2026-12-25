@@ -545,6 +545,7 @@ describe('POST /api/chat/pi cue_user', () => {
     const childOptions = agentOptions.filter((options) => options !== directorOptions);
 
     expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toContain('no-transform');
     expect(directorOptions?.convertToLlm).toBe(convertToLlm);
     expect(childOptions.every((options) => options.convertToLlm === undefined)).toBe(true);
   });

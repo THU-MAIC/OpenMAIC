@@ -2,10 +2,19 @@
 
 /**
  * Shared composer extras for the Pro workbench surfaces: material attachment
- * (durable upload through `POST /api/materials`) and the `/` skill menu. Used by
+ * (durable upload into the library) and the `/` skill menu. Used by
  * the homepage/workspace launch face and the ongoing conversation composer.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { AtSign, Loader2, Paperclip, Sparkles } from 'lucide-react';
 import { SpeechButton } from '@/components/audio/speech-button';
 import { useASRAvailable } from '@/lib/hooks/use-asr-available';
@@ -14,15 +23,14 @@ import { cn } from '@/lib/utils/cn';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   uploadWorkbenchMaterial,
-  useWorkbenchStore,
   WorkbenchMaterialUploadError,
   type WorkbenchMaterial,
+  type ChatNode,
 } from '@/lib/workbench/session-store';
 import { skillTitle, useAgentSkills, type AgentSkillInfo } from '@/lib/workbench/agent-skills';
 import {
   createMaterialUploadIdentityGate,
   MAX_COMPOSER_MATERIALS,
-  retryMaterialUpload,
   scheduleMaterialUploadBatch,
 } from '@/lib/workbench/material-upload-scheduling';
 import {
@@ -45,12 +53,14 @@ import {
 } from '@/lib/workbench/composer-attachments';
 import { slashQuery } from '@/lib/workbench/composer-skills';
 import {
-  fetchMaterialExtractionState,
+  extractionOf,
   parseLibraryMaterial,
   type MaterialExtractionState,
+  searchMaterialLibrary,
 } from '@/lib/workbench/material-library-client';
+import { useFollowedMaterials } from '@/lib/workbench/use-followed-materials';
+import { watchOwnerNotifications } from '@/lib/owner-notifications-client';
 import {
-  fetchMaterialMentionListing,
   materialMentionCandidates,
   type MaterialMentionCandidate,
 } from '@/lib/workbench/material-mention';
@@ -358,14 +368,6 @@ export interface ComposerMaterials {
    * picked for. `clear` keeps such uploads.
    */
   startOver: () => void;
-  /**
-   * The composer now shows another conversation. What is staged stays (one
-   * staging list serves every conversation the pane shows), but an upload
-   * still in flight was picked for the conversation before: it finishes into
-   * the library without becoming a card here, as after `startOver`. Failed
-   * uploads were that conversation's too, and go with it.
-   */
-  leaveUploads: () => void;
 }
 
 let materialsEnabledCache: boolean | null = null;
@@ -379,7 +381,7 @@ let materialsProbe: Promise<boolean> | null = null;
  * (its runtime answers `enabled && isAgentMaterialsEnabled()`). This port has
  * no separate materials flag — the materials routes gate on the runtime
  * itself (materials are consumed by agent sessions) — so the probe reads the runtime's `enabled` field,
- * which IS the upload action's precondition (`POST /api/materials` 404s when
+ * which IS the upload action's precondition (the server serves no materials when
  * it is false).
  */
 async function probeMaterialsEnabled(): Promise<boolean> {
@@ -425,25 +427,29 @@ export function useMaterialUploadsEnabled(): boolean {
   return useMaterialUploadsGate() === 'on';
 }
 
-/** How often a staged material being parsed is read again. */
-const MATERIAL_PARSE_POLL_MS = 1500;
+interface AttachmentBucket {
+  current: readonly ComposerAttachment[];
+  notice: ComposerAttachmentNotice | null;
+  identityGate: ReturnType<typeof createMaterialUploadIdentityGate>;
+}
 
 export function useComposerMaterials(
   initialMaterials: readonly WorkbenchMaterial[] = [],
+  owner: object | null = null,
 ): ComposerMaterials {
   const { t, locale } = useI18n();
   const gate = useMaterialUploadsGate();
   const enabled = gate === 'on';
   const seq = useRef(0);
   const nextId = () => `att-${seq.current++}`;
-  /**
-   * The list itself. A ref is the source of truth so two adds before the next
-   * render both see the first one (the cap, `already`), and an upload settling
-   * late reads the list as it is now; the state copy is what renders.
-   */
-  const list = useRef<readonly ComposerAttachment[] | null>(null);
-  if (list.current === null) {
-    list.current = initialMaterials.slice(0, MAX_COMPOSER_MATERIALS).map(
+  // Every callback closes over its own bucket, including upload progress
+  // and send completion. The home composer always uses the default bucket.
+  const [buckets] = useState(() => new Map<object | null, AttachmentBucket>());
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  const list: AttachmentBucket = buckets.get(owner) ?? {
+    notice: null,
+    identityGate: createMaterialUploadIdentityGate(),
+    current: initialMaterials.slice(0, MAX_COMPOSER_MATERIALS).map(
       (material): StagedAttachment => ({
         id: nextId(),
         status: 'staged',
@@ -452,14 +458,19 @@ export function useComposerMaterials(
         size: material.bytes,
         material,
       }),
-    );
-  }
-  const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>(list.current);
-  const [notice, setNotice] = useState<ComposerAttachmentNotice | null>(null);
-  const identityGate = useRef(createMaterialUploadIdentityGate());
+    ),
+  };
+  useLayoutEffect(() => {
+    if (!buckets.has(owner)) buckets.set(owner, list);
+  });
+  const attachments = list.current;
+  const setNotice = (notice: ComposerAttachmentNotice | null) => {
+    list.notice = notice;
+    refresh();
+  };
 
   const commit = (next: readonly ComposerAttachment[]) => {
-    const previous = list.current ?? [];
+    const previous = list.current;
     if (next === previous) return;
     // A local preview leaves with its entry.
     const kept = new Set(next.map((entry) => entry.previewUrl).filter(Boolean));
@@ -467,20 +478,22 @@ export function useComposerMaterials(
       if (entry.previewUrl && !kept.has(entry.previewUrl)) URL.revokeObjectURL(entry.previewUrl);
     }
     list.current = next;
-    setAttachments(next);
+    refresh();
   };
   const update = (
     change: (current: readonly ComposerAttachment[]) => readonly ComposerAttachment[],
-  ) => commit(change(list.current ?? []));
+  ) => commit(change(list.current));
 
   // Previews still held when the composer goes away are released with it.
   useEffect(
     () => () => {
-      for (const entry of list.current ?? []) {
-        if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+      for (const bucket of buckets.values()) {
+        for (const entry of bucket.current) {
+          if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+        }
       }
     },
-    [],
+    [buckets],
   );
 
   /** Why an upload failed, and whether sending it again can help. */
@@ -504,7 +517,7 @@ export function useComposerMaterials(
     const upload = async (entry: UploadingAttachment): Promise<boolean> => {
       const { id, file } = entry;
       // Removed before its turn: not sent at all.
-      if (!(list.current ?? []).some((item) => item.id === id && item.status === 'uploading')) {
+      if (!list.current.some((item) => item.id === id && item.status === 'uploading')) {
         return false;
       }
       // Whole percents only: a re-render per progress event is wasted.
@@ -516,9 +529,7 @@ export function useComposerMaterials(
         update((current) => withUploadProgress(current, id, percent / 100));
       };
       try {
-        const staged = await retryMaterialUpload(() =>
-          uploadWorkbenchMaterial(file, { onProgress }),
-        );
+        const staged = await uploadWorkbenchMaterial(file, { onProgress });
         update((current) => withUploadStaged(current, id, staged));
         return true;
       } catch (err) {
@@ -526,14 +537,14 @@ export function useComposerMaterials(
         return false;
       }
     };
-    void scheduleMaterialUploadBatch(identityGate.current, [...entries], upload);
+    void scheduleMaterialUploadBatch(list.identityGate, [...entries], upload);
   };
 
   const addFiles = (files: FileList | File[]) => {
     if (!enabled) return;
     const selected = Array.from(files);
     if (selected.length === 0) return;
-    const current = list.current ?? [];
+    const current = list.current;
     const room = attachmentRoom(current);
     if (selected.length > room) {
       // As before, a batch that does not fit is refused whole; the attachment
@@ -561,7 +572,7 @@ export function useComposerMaterials(
 
   const retryFailed = (id: string) => {
     if (!enabled) return;
-    const retry = retryingEntry(list.current ?? [], id);
+    const retry = retryingEntry(list.current, id);
     if (!retry) return;
     update((current) => current.map((entry) => (entry.id === id ? retry : entry)));
     runUploads([retry]);
@@ -569,7 +580,7 @@ export function useComposerMaterials(
 
   // ── Extraction ──────────────────────────────────────────────────────
   // A staged upload is parsed by the server in the background: its card
-  // follows the parse, read again every POLL while it runs.
+  // follows the parse.
   const [extraction, setExtraction] = useState<Record<string, ComposerMaterialExtraction>>({});
   const materials = useMemo(
     () =>
@@ -578,46 +589,29 @@ export function useComposerMaterials(
         .map((entry) => entry.material),
     [attachments],
   );
-  const parsingIds = materials
-    .filter((material) => {
-      const status = extraction[material.materialId]?.status ?? material.extractionStatus;
-      return status === 'pending' || status === 'running';
-    })
-    .map((material) => material.materialId);
-  const parsingKey = parsingIds.join(',');
-  useEffect(() => {
-    if (!parsingKey) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void Promise.all(
-        parsingKey.split(',').map(async (materialId) => {
-          try {
-            const state = await fetchMaterialExtractionState(materialId, controller.signal);
-            return [materialId, state] as const;
-          } catch {
-            // A failed read is tried again on the next tick.
-            return [materialId, undefined] as const;
-          }
-        }),
-      ).then((answers) => {
-        if (controller.signal.aborted) return;
-        setExtraction((current) => {
-          const next = { ...current };
-          for (const [materialId, state] of answers) {
-            if (state === undefined) continue;
-            // Gone from the library: there is no file left to parse.
-            next[materialId] = state ?? { status: 'failed', reasonCode: 'source_unavailable' };
-          }
-          return next;
-        });
-      });
-    }, MATERIAL_PARSE_POLL_MS);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-    // `extraction` changes with every answer, which re-arms the next tick.
-  }, [parsingKey, extraction]);
+  // Extraction belongs to the library material: every one that is not done is
+  // followed, across all drafts, even when its card is off screen. A failed one
+  // too: it may be parsed again from here or from the knowledge base.
+  const parsingIds: string[] = [];
+  for (const bucket of buckets.has(owner) ? buckets.values() : [...buckets.values(), list]) {
+    for (const entry of bucket.current) {
+      if (entry.status !== 'staged') continue;
+      const { materialId, extractionStatus } = entry.material;
+      const status = extraction[materialId]?.status ?? extractionStatus;
+      if (status === 'pending' || status === 'running' || status === 'failed') {
+        parsingIds.push(materialId);
+      }
+    }
+  }
+  useFollowedMaterials(parsingIds, (materialId, material) =>
+    setExtraction((current) => ({
+      ...current,
+      [materialId]: material
+        ? extractionOf(material)
+        : // Gone from the library: there is no file left to parse.
+          { status: 'failed', reasonCode: 'source_unavailable' },
+    })),
+  );
 
   const retryExtraction = (materialId: string) => {
     setExtraction((current) => ({ ...current, [materialId]: { status: 'pending' } }));
@@ -630,7 +624,7 @@ export function useComposerMaterials(
 
   const addExisting = (material: WorkbenchMaterial): AddExistingOutcome => {
     if (!enabled) return 'disabled';
-    const current = list.current ?? [];
+    const current = list.current;
     if (
       current.some(
         (entry) => entry.status === 'staged' && entry.material.materialId === material.materialId,
@@ -668,7 +662,7 @@ export function useComposerMaterials(
     attachments,
     materials,
     extraction,
-    notice,
+    notice: list.notice,
     dismissNotice: () => setNotice(null),
     sendBlock: attachmentSendBlock(attachments),
     retryFailed,
@@ -697,10 +691,6 @@ export function useComposerMaterials(
     startOver: () => {
       // Everything goes; an upload in flight finds no entry to settle.
       commit([]);
-      setNotice(null);
-    },
-    leaveUploads: () => {
-      update((current) => current.filter((entry) => entry.status === 'staged'));
       setNotice(null);
     },
   };
@@ -938,44 +928,63 @@ export function VoiceButton({
   );
 }
 
+/** The ids of the materials that the messages of a conversation carry. */
+const attachedIn = (chat: readonly ChatNode[] = []) =>
+  new Set(chat.flatMap((node) => node.materials ?? []).flatMap((sent) => sent.materialId ?? []));
+
 /**
  * The knowledge base's sources for the `@` menu while it is open, matching
- * the typed query (debounced), marked for this conversation and for what is
- * already staged. `undefined` while materials are not offered at all, so the
- * menu stays the classroom picker. A material change of this run
- * (`materialLibraryRevision`) refetches.
+ * the typed query (debounced), marked for the conversation in `chat` and for
+ * what is already staged. `undefined` while materials are not offered at all,
+ * so the menu stays the classroom picker. Read again when the library changes;
+ * empty when it cannot be reached.
  */
 export function useMaterialMentions(input: {
   open: boolean;
   enabled: boolean;
   query: string;
-  sessionId: string | null;
+  chat?: readonly ChatNode[];
   staged: readonly WorkbenchMaterial[];
 }): MaterialMentionCandidate[] | undefined {
-  const { open, enabled, query, sessionId, staged } = input;
-  const revision = useWorkbenchStore((state) => state.materialLibraryRevision);
+  const { open, enabled, query, chat, staged } = input;
   const [listing, setListing] = useState<{
     query: string;
-    sessionId: string | null;
-    materials: Awaited<ReturnType<typeof fetchMaterialMentionListing>>;
+    materials: Awaited<ReturnType<typeof searchMaterialLibrary>>;
   }>();
   useEffect(() => {
     if (!open || !enabled) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void fetchMaterialMentionListing({ query, sessionId, signal: controller.signal }).then(
-        (materials) => {
-          if (!controller.signal.aborted) setListing({ query, sessionId, materials });
-        },
-      );
-    }, 150);
+    let controller: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        controller?.abort();
+        const { signal } = (controller = new AbortController());
+        searchMaterialLibrary(query, signal)
+          .catch(() => [])
+          .then((materials) => {
+            if (!signal.aborted) setListing({ query, materials });
+          });
+      }, 150);
+    };
+    read();
+    const notifications = watchOwnerNotifications({
+      onCaughtUp: read,
+      onChange: ({ type }) => {
+        if (type === 'material' || type === 'material-folder') read();
+      },
+    });
     return () => {
       clearTimeout(timer);
-      controller.abort();
+      controller?.abort();
+      notifications.close();
     };
-  }, [open, enabled, query, sessionId, revision]);
+  }, [open, enabled, query]);
+  const attachedIds = useMemo(() => attachedIn(chat), [chat]);
   if (!enabled) return undefined;
-  const listed =
-    listing?.query === query && listing.sessionId === sessionId ? listing.materials : [];
-  return materialMentionCandidates(listed, new Set(staged.map((material) => material.materialId)));
+  return materialMentionCandidates(
+    listing?.query === query ? listing.materials : [],
+    attachedIds,
+    new Set(staged.map((material) => material.materialId)),
+  );
 }

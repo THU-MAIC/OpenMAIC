@@ -43,11 +43,7 @@ import { wbStyles as styles } from './chat-styles';
 import { TextBlock } from './text-block';
 import { QuestionDetails } from './question-details';
 import { isFreeTextOption, useQuestionAnswer } from './question-card-state';
-import { useQuestionAutoConfirm } from '@/lib/workbench/question-auto-confirm';
-import { sessionScopedKey } from '@/lib/workbench/request-scope';
-import { useWorkbenchStore } from '@/lib/workbench/session-store';
 import type { QuestionAnswerHandler } from '@/lib/workbench/question-answer';
-import { useEffect } from 'react';
 
 /** What the surfaces say about whose move it is. */
 export const QUESTION_WAITING_LABEL = defaultWorkbenchTranslator('workbench.question.waiting');
@@ -101,15 +97,7 @@ export function QuestionCard({
   const summaryOnly = collapsed && !answered;
   // Answered by the auto-confirm countdown, not by a click: said once, quietly,
   // so the user knows a later message is how to change it.
-  const sessionId = useWorkbenchStore((s) => s.sessionId);
-  const autoKey = sessionScopedKey(sessionId, node.key);
-  const loadAutoConfirmed = useQuestionAutoConfirm((s) => s.load);
-  useEffect(() => {
-    if (answered) loadAutoConfirmed();
-  }, [answered, loadAutoConfirmed]);
-  const autoConfirmed = useQuestionAutoConfirm(
-    (s) => answered && s.autoConfirmed.includes(autoKey),
-  );
+  const autoConfirmed = answered && node.questionAutoConfirmed === true;
 
   return (
     <div

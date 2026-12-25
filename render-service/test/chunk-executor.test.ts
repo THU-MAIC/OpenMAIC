@@ -1,4 +1,9 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { LocalDiskArtifactStore } from '../src/artifact-store.js';
+import { RenderCoordinator } from '../src/render-coordinator.js';
+import { InProcessExecutor } from '../src/render-executor.js';
+import { createMemoryJobStore } from './support/fakes.js';
+import { owner, submitRender } from './support/identities.js';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -266,6 +271,25 @@ describe('local bounded chunk executor', () => {
       }),
     );
     expect(assembledAudio).toBeNull();
+  });
+
+  it('waits for a worker to exit after reporting a result', async () => {
+    const { projectDir, outputPath } = setup();
+    await materializeProject(projectDir);
+    const worker = join(projectDir, 'worker.mjs');
+    await writeFile(
+      worker,
+      `
+      import { writeFileSync } from 'node:fs';
+      process.once('message', ({ outputPath }) => {
+        process.send({ ok: true, result: { outputPath } });
+        process.disconnect();
+        setTimeout(() => writeFileSync(outputPath, 'done'), 100);
+      });
+    `,
+    );
+    await renderChunkInTerminatedProcess(projectDir, 0, outputPath, undefined, worker);
+    expect(await readFile(outputPath, 'utf8')).toBe('done');
   });
 
   it('terminates a real child worker on deadline without crashing the parent', async () => {
@@ -569,4 +593,65 @@ describe('local bounded chunk executor', () => {
       }),
     ).not.toThrow();
   });
+});
+
+describe('coordinated chunk cleanup', () => {
+  it.each(['success', 'failure', 'deadline', 'cancel'])(
+    'removes plan files after %s',
+    async (outcome) => {
+      const { projectDir } = setup();
+      await materializeProject(projectDir);
+      const jobs = createMemoryJobStore();
+      const artifacts = new LocalDiskArtifactStore();
+      const started = Promise.withResolvers<void>();
+      const executor = new InProcessExecutor({
+        chunkExecution: {},
+        requireBeginFrame: false,
+        chunkExecutor: (request) =>
+          executeRenderChunks(
+            request,
+            outcome === 'success'
+              ? deps()
+              : deps({
+                  renderChunk: async (planDir) => {
+                    started.resolve();
+                    if (outcome !== 'failure') {
+                      await new Promise<void>((resolve) =>
+                        request.signal!.addEventListener('abort', () => resolve(), { once: true }),
+                      );
+                      await mkdir(planDir, { recursive: true });
+                      await writeFile(join(planDir, 'late-frame'), 'frame');
+                    }
+                    throw new Error('chunk failed');
+                  },
+                }),
+          ),
+      });
+      const coordinator = new RenderCoordinator(executor, jobs, artifacts, {
+        jobDeadlineMs: outcome === 'deadline' ? 500 : 10000,
+      });
+      const id = await submitRender(coordinator, 'client', projectDir, options);
+      if (outcome === 'cancel') {
+        await started.promise;
+        await coordinator.cancelForOwner(id, owner('client'));
+      }
+      await new Promise<void>((resolve) => coordinator.closeAdmission(resolve));
+      const job = await jobs.get(id);
+      if (outcome === 'success') {
+        expect(job?.status).toBe('succeeded');
+        const output = join(projectDir, 'output.mp4');
+        expect(await artifacts.locate(id)).toEqual({ kind: 'file', path: output });
+        expect(await readFile(output, 'utf8')).toBe('chunk-0chunk-1chunk-2');
+      } else {
+        expect(job?.failure?.code).toBe(
+          { failure: 'execution_failed', deadline: 'deadline_exceeded', cancel: 'cancelled' }[
+            outcome
+          ],
+        );
+      }
+      expect(
+        (await readdir(dirname(projectDir))).filter((name) => name.startsWith('.render-plan-')),
+      ).toEqual([]);
+    },
+  );
 });

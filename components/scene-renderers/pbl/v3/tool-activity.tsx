@@ -9,7 +9,11 @@ import type { useI18n } from '@/lib/hooks/use-i18n';
 import { wbStyles as styles } from '@/components/workbench/chat/chat-styles';
 import { StatusDot } from '@/components/workbench/chat/status-dot';
 import { formatDurationBetween } from '@/components/workbench/chat/format';
-import { formatToolPayload, presentTool } from '@/components/workbench/chat/tool-presentation';
+import {
+  formatToolPayload,
+  presentTool,
+  teachingToolLabels,
+} from '@/components/workbench/chat/tool-presentation';
 
 type ToolPart = Extract<LearningConversationEntry['parts'][number], { kind: 'tool' }>;
 type Translator = ReturnType<typeof useI18n>['t'];
@@ -46,6 +50,21 @@ function presentLearningTool(part: ToolPart, t: Translator) {
   if (board?.op && board.op !== 'open' && board.op !== 'close' && board.op !== 'point')
     return { ...tool, label: `${t('whiteboard.title')} · ${t(`pblV3.board.ops.${board.op}`)}` };
   return tool;
+}
+
+/** Use only translated action names, never the tool's input, output or wire name. */
+export function thinkingActionLabel(part: ToolPart | undefined, t: Translator): string | null {
+  if (!part || part.status !== 'succeeded' || part.recovered || part.omitted) return null;
+  const name = part.name ?? names[part.action];
+  if (
+    !Object.hasOwn(teachingToolLabels, name) &&
+    !Object.hasOwn(learningToolLabels, name) &&
+    name !== 'read_opening_discussion' &&
+    part.action !== 'board'
+  )
+    return null;
+  const { label } = presentLearningTool(part, t);
+  return label === name ? null : label;
 }
 
 /** Same salient-field order and 80-character collapsed preview as OpenPBL. */

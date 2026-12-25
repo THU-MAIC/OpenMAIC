@@ -1,3 +1,5 @@
+import type { ErrorCode } from '@/runtime/contract/schema/error-codes';
+
 import {
   isFourStageMilestone,
   type CourseReleaseDescriptor,
@@ -22,7 +24,7 @@ import type {
 export class InvalidEngineTransitionError extends Error {
   constructor(
     message: string,
-    readonly code = 'INVALID_ENGINE_TRANSITION',
+    readonly code: ErrorCode = 'INVALID_ENGINE_TRANSITION',
   ) {
     super(message);
     this.name = 'InvalidEngineTransitionError';

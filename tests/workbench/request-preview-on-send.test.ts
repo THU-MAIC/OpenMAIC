@@ -27,6 +27,7 @@ import {
   type SessionStatus,
   type WorkbenchFold,
 } from '@/lib/workbench/session-store';
+import { useRunningSessions } from '@/lib/workbench/running-sessions';
 
 type Frame = [number, string, unknown];
 
@@ -51,7 +52,7 @@ beforeEach(() => {
   );
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })),
+    vi.fn(async () => Response.json({}, { status: 404 })),
   );
   Element.prototype.scrollIntoView = () => {};
   container = document.createElement('div');
@@ -64,6 +65,7 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   useWorkbenchStore.setState(createInitialSessionState() as never);
+  useRunningSessions.getState().setFromSessions([]);
 });
 
 const section = () => container.querySelector('[data-testid="workspace-request-activity"]');
@@ -97,15 +99,123 @@ describe('a new conversation shows its preview as soon as the request is sent', 
   it('while the session waits in the queue with nothing folded', async () => {
     vi.setSystemTime(1_000);
     const reports = await show({ status: 'queued', sessionPrompt: 'Make a course' });
-    // Says it is waiting, not that an agent is reading the request: nothing has started.
+    // When the rail shows no other work, the queued copy would only describe
+    // the runner's ~1 s pickup scan, so the opening scene keeps its copy.
+    expect(section()?.getAttribute('data-scene')).toBe('understanding');
+    expect(section()?.getAttribute('data-preview-mode')).toBe('scene');
+    expect(section()?.textContent).toContain('workbench.preview.understanding');
+    expect(section()?.textContent).not.toContain('workbench.preview.queued');
+    expect(reports.at(-1)).toMatchObject({ shown: true, live: true, requestKey: 'queued' });
+
+    // No timer may flip the scene backward to "Queued" while the rail stays empty.
+    await act(async () => {
+      vi.advanceTimersByTime(3_000);
+    });
+    expect(section()?.getAttribute('data-scene')).toBe('understanding');
+    expect(section()?.textContent).toContain('workbench.preview.understanding');
+    expect(section()?.textContent).not.toContain('workbench.preview.queued');
+  });
+
+  it('shows queued immediately when another session is already active', async () => {
+    vi.setSystemTime(1_000);
+    useRunningSessions.getState().setFromSessions([{ id: 'other-session', status: 'running' }]);
+    const reports = await show({ status: 'queued', sessionPrompt: 'Make a course' });
     expect(section()?.getAttribute('data-scene')).toBe('queued');
     expect(section()?.getAttribute('data-preview-mode')).toBe('scene');
     expect(section()?.textContent).toContain('workbench.preview.queued');
     expect(section()?.textContent).toContain('workbench.preview.queuedEyebrow');
-    expect(section()?.textContent).not.toContain('workbench.preview.understanding');
-    expect(section()?.textContent).not.toContain('workbench.preview.eyebrow');
-    // Live, so the tab takes focus for this request.
     expect(reports.at(-1)).toMatchObject({ shown: true, live: true, requestKey: 'queued' });
+  });
+
+  it('holds the queued copy once the rail said the request waits behind work', async () => {
+    vi.setSystemTime(1_000);
+    await show({ status: 'queued', sessionPrompt: 'Make a course' });
+    expect(section()?.getAttribute('data-scene')).toBe('understanding');
+
+    useRunningSessions.getState().setFromSessions([{ id: 'other-session', status: 'running' }]);
+    await act(async () => {});
+    expect(section()?.getAttribute('data-scene')).toBe('queued');
+    expect(section()?.textContent).toContain('workbench.preview.queued');
+
+    useRunningSessions.getState().setFromSessions([]);
+    await act(async () => {});
+    // Still queued: the copy never steps back to understanding mid-request.
+    expect(section()?.getAttribute('data-scene')).toBe('queued');
+    expect(section()?.textContent).toContain('workbench.preview.queued');
+  });
+
+  it('shows queued when the queue probe reports every runner slot busy', async () => {
+    vi.setSystemTime(1_000);
+    // Other owners' work on a shared runner never reaches the owner-scoped
+    // rail; the cluster's own queue-wait word on the session resource does
+    // (#2557).
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/api/v1/sessions/session-new/snapshot')
+          ? Response.json({ queueWait: true })
+          : Response.json({}, { status: 404 }),
+      ),
+    );
+    useRunningSessions.getState().setFromSessions([]);
+    const reports = await show({ status: 'queued', sessionPrompt: 'Make a course' });
+    expect(section()?.getAttribute('data-scene')).toBe('queued');
+    expect(section()?.textContent).toContain('workbench.preview.queued');
+    expect(section()?.textContent).toContain('workbench.preview.queuedEyebrow');
+    expect(reports.at(-1)).toMatchObject({ shown: true, live: true, requestKey: 'queued' });
+  });
+
+  it('keeps understanding while the session resource reports spare capacity', async () => {
+    vi.setSystemTime(1_000);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/api/v1/sessions/session-new/snapshot')
+          ? Response.json({ queueWait: false })
+          : Response.json({}, { status: 404 }),
+      ),
+    );
+    const reports = await show({ status: 'queued', sessionPrompt: 'Make a course' });
+    expect(section()?.getAttribute('data-scene')).toBe('understanding');
+    expect(section()?.textContent).not.toContain('workbench.preview.queued');
+
+    // Repeated probes with spare capacity never conjure the queued copy.
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(section()?.getAttribute('data-scene')).toBe('understanding');
+    expect(section()?.textContent).not.toContain('workbench.preview.queued');
+    expect(reports.at(-1)).toMatchObject({ shown: true, live: true, requestKey: 'queued' });
+  });
+
+  it('holds the queued copy once the resource reported a wait, even after slots free up', async () => {
+    vi.setSystemTime(1_000);
+    let queueWait = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/api/v1/sessions/session-new/snapshot')
+          ? Response.json({ queueWait })
+          : Response.json({}, { status: 404 }),
+      ),
+    );
+    await show({ status: 'queued', sessionPrompt: 'Make a course' });
+    expect(section()?.getAttribute('data-scene')).toBe('understanding');
+
+    queueWait = true;
+    await act(async () => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(section()?.getAttribute('data-scene')).toBe('queued');
+    expect(section()?.textContent).toContain('workbench.preview.queued');
+
+    queueWait = false;
+    await act(async () => {
+      vi.advanceTimersByTime(2_000);
+    });
+    // Still queued: the copy never steps back to understanding mid-request.
+    expect(section()?.getAttribute('data-scene')).toBe('queued');
+    expect(section()?.textContent).toContain('workbench.preview.queued');
   });
 
   it('while the agent only thinks, before any tool call or question', async () => {

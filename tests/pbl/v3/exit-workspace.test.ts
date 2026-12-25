@@ -2599,6 +2599,14 @@ it.each(['muted text', 'thinking only'])(
       await readFor(4000);
       const row = container.querySelector(`[data-turn-id="${reply.id}"]`)!;
       expect(row.textContent).toContain(first.text);
+      if (part.kind === 'thinking') {
+        const button = row.querySelector<HTMLButtonElement>(
+          '[data-testid="workbench-thinking-bar"] button',
+        )!;
+        expect(button.getAttribute('aria-expanded')).toBe('false');
+        expect(button.textContent).not.toContain(part.text);
+        await act(async () => button.click());
+      }
       expect(row.textContent).toContain(part.text);
     } finally {
       vi.useRealTimers();
@@ -2690,6 +2698,140 @@ function liveReadingView(board = true) {
   });
   return { turn, entry, view };
 }
+
+it.each([false, true])(
+  'shows live thinking before speech without advancing prose or the board (companion: %s)',
+  async (companion) => {
+    vi.useFakeTimers();
+    try {
+      const { view, entry } = liveReadingView(companion);
+      const first = {
+        kind: 'thinking' as const,
+        id: 'first',
+        text: 'A short note.',
+        startedAt: 100,
+        streaming: true,
+      };
+      view.conversation = [{ ...entry, parts: [first] }];
+      await mount(view);
+      if (companion) await clickPlayback('[data-testid="pbl-companion-avatar"]');
+      const cards = () => container.querySelectorAll('[data-testid="workbench-thinking-bar"]');
+      const prose = () => container.querySelector('.pbl-teaching-prose')?.textContent;
+      const board = () => container.querySelector('[data-testid="pbl-explain-board"]');
+      await readFor(200);
+      expect(cards()).toHaveLength(1);
+      const card = cards()[0]!;
+      expect(card.getAttribute('data-streaming')).toBe('true');
+      expect(card.textContent).not.toContain(first.text);
+      const toggle = card.querySelector('button')!;
+      await act(async () => toggle.click());
+      expect(card.textContent).toContain(first.text);
+      const finished = {
+        ...first,
+        streaming: false,
+        endedAt: 2100,
+        actionTool: { id: 'draw', name: 'wb_open' },
+      };
+      await publish({ ...view, revision: 2, conversation: [{ ...entry, parts: [finished] }] });
+      expect(cards()[0]).toBe(card);
+      expect(card.hasAttribute('data-streaming')).toBe(false);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      await act(async () => toggle.click());
+      expect(toggle.textContent).toBe('workbench.thinking.doneWithDuration');
+      expect(card.textContent).not.toContain(first.text);
+      expect(mocks.speak).not.toHaveBeenCalled();
+      expect(prose()).toBeUndefined();
+      const speech = { ...entry.parts[0]!, text: 'Consider both options. '.repeat(8).trim() };
+      const next = {
+        kind: 'thinking' as const,
+        id: 'second',
+        text: '**Not a public summary**',
+        streaming: false,
+        // A replay can reuse a call ID whose earlier receipt is still visible.
+        actionTool: { id: 'draw', name: 'wb_open' },
+      };
+      await publish({
+        ...view,
+        revision: 3,
+        conversation: [
+          {
+            ...entry,
+            parts: [
+              finished,
+              speech,
+              {
+                kind: 'tool',
+                id: 'draw',
+                action: 'board',
+                name: 'wb_open',
+                status: 'succeeded',
+                display: { op: 'open' },
+              },
+              next,
+            ],
+          },
+        ],
+      });
+      await readFor(500);
+      expect(prose()?.length).toBeGreaterThan(0);
+      expect(prose()!.length).toBeLessThan(speech.text.length);
+      expect(toggle.textContent).not.toContain('workbench.tool.label.openBoard');
+      expect(cards()).toHaveLength(1);
+      expect(board()).toBeNull();
+      await readFor(15000);
+      expect(cards()).toHaveLength(2);
+      expect(toggle.textContent).toContain('workbench.tool.label.openBoard');
+      expect(cards()[1]?.textContent).toBe('workbench.thinking.done');
+      await act(async () => cards()[1]!.querySelector('button')!.click());
+      expect(cards()[1]?.querySelector('pre')?.textContent).toBe(next.text);
+      if (companion) expect(board()).not.toBeNull();
+      // The text-only workbench uses the same reader without mounting TTS.
+      expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(
+        companion ? [speech.text] : [],
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('keeps the visible thinking prefix when a learner pauses and asks before the first sentence', async () => {
+  vi.useFakeTimers();
+  try {
+    const { view, entry, turn } = liveReadingView();
+    const card = { kind: 'thinking' as const, id: 'card', text: 'Note', streaming: true };
+    view.conversation = [{ ...entry, parts: [card] }];
+    const held = Promise.withResolvers<void>();
+    await mount(view, undefined, held.promise, 'chat');
+    await clickPlayback('[data-testid="pbl-companion-avatar"]');
+    await readFor(180);
+    await clickPlayback('[data-testid="workbench-thinking-bar"] button');
+    await clickPlayback('[data-stop]');
+    await publish({
+      ...view,
+      revision: 2,
+      conversation: [{ ...entry, parts: [{ ...card, text: 'Note expanded' }, ...entry.parts] }],
+    });
+    await readFor(1000);
+    expect(container.querySelector('[data-testid="workbench-thinking-bar"] pre')?.textContent).toBe(
+      card.text,
+    );
+    expect(container.querySelector('.pbl-teaching-prose')).toBeNull();
+    expect(mocks.speak).not.toHaveBeenCalled();
+    await typeQuestion('Can you give a smaller example?');
+    await clickPlayback('[aria-label="pblV3.send"]');
+    expect(commands).toMatchObject([
+      {
+        type: 'chat',
+        expectedTurn: turn,
+        displayCursor: { replyId: entry.id, partId: card.id, offset: card.text.length },
+      },
+    ]);
+    await act(async () => held.resolve());
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it('waits for the current code line after a late file listing and a reading pause', async () => {
   vi.useFakeTimers();

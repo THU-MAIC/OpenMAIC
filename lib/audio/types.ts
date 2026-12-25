@@ -94,6 +94,7 @@ export type BuiltInTTSProviderId =
   | 'xiaomi-tts'
   | 'deepseek-tts'
   | 'lokutor-tts'
+  | 'olive-tts'
   | 'google-tts'
   | 'lemonade-tts'
   | 'browser-native-tts';
@@ -152,10 +153,20 @@ export interface TTSProviderConfig {
    * capability, because they are the only voices that provider can produce.
    */
   requiresRegisteredVoice?: boolean;
-  /** Available models. Empty array means provider has no model concept (e.g. Azure, Browser Native). */
+  /**
+   * Available models. Empty array means provider has no model concept (e.g.
+   * Azure, Browser Native), unless `fallbackModelId` says otherwise.
+   */
   models: Array<{ id: string; name: string }>;
   /** Default model ID used when user hasn't selected one. Empty string if no models. */
   defaultModelId: string;
+  /**
+   * The model the adapter sends when a request names none, for a provider
+   * that offers no default model (an adapter for custom endpoints). It is not
+   * offered for selection; a reference to the provider alone means it, for
+   * authorization as for the request.
+   */
+  fallbackModelId?: string;
   voices: TTSVoiceInfo[];
   supportedFormats: string[]; // ['mp3', 'wav', 'opus', etc.]
   /**

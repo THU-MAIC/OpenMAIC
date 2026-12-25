@@ -12,7 +12,7 @@ OpenMAIC 是一個 Next.js 應用程式，需要一個常駐的 Node.js 行程�
 
 ## Docker
 
-儲存庫中提供適合正式環境的 `Dockerfile`。映像內部使用 Node.js 22，建置及執行方式如下：
+儲存庫中提供適合正式環境的 `Dockerfile`。映像內部使用 Node.js 24，建置及執行方式如下：
 
 ```bash
 docker build -t openmaic .
@@ -63,7 +63,7 @@ Docker 容器中的 `localhost` 指向容器本身。若 Ollama、Lemonade、Vox
 
 ## 自建 VM
 
-主機需要 Node.js `22.19.0` 或更新版本，以及 pnpm `10.28.0`。使用 `pnpm` 建置並啟動：
+主機需要 Node.js `24` 或更新版本，以及 pnpm `10.28.0`。使用 `pnpm` 建置並啟動：
 
 ```bash
 pnpm install
@@ -79,7 +79,7 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 
 | 設定 | Docker Compose | Docker 映像檔或 `pnpm start` |
 | --- | --- | --- |
-| `DATABASE_URL` | 已指向內建的 PostgreSQL | 必填；沒有它服務會在啟動時結束 |
+| `DATABASE_URL` | 已指向內建的 PostgreSQL | 映像必填；沒有它時 `pnpm start` 使用內建的資料庫 |
 | 身分模式 | 單一使用者（`docker-compose.defaults.env` 中的 `OWNER_SINGLE_USER=true`） | 未設定時，每個瀏覽器是一個匿名擁有者 |
 | `OPENMAIC_SECRET_KEY` | 選用：產生的金鑰儲存在 `openmaic-data` 卷中 | 多個實例，或沒有持久化 `data/` 目錄時必填 |
 | 資料目錄 | 掛載在 `/app/data` 的 `openmaic-data` 卷 | 工作目錄下持久化的 `data/` 目錄，所有實例共用 |
@@ -104,14 +104,14 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 | `OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER` | `2` | 每個擁有者同時進行中的產生數。等待確認大綱、或因步驟失敗而暫停的產生不計入。超出時，開始、確認大綱或重試會回傳 `429 ACTIVE_RUN_LIMIT`。 |
 | `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER` | `10` | 每個擁有者同時等待確認大綱的產生數。 |
 | `OPENMAIC_GENERATION_RUN_MAX_CONCURRENT` | `4` | 單一行程同時執行的產生數。 |
-| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `16` | 每個擁有者在單一行程上可同時開啟的產生事件串流數。 |
+| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `32` | 每個擁有者在單一行程上可同時開啟的產生事件串流數。 |
 | `OPENMAIC_GENERATION_RUN_RETENTION_HOURS` | `24` | 已結束的產生保留完整事件紀錄的時長（小時），之後會被壓縮。 |
 
 產生任務與 agent 執行階段共用租約時間設定（`OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS`、`_HEARTBEAT_MS`、`_LEASE_TTL_MS`、`_MAX_ATTEMPTS`，見 `.env.example`）。服務停止或重新啟動時（包括滾動更新），其中的產生會由另一個實例或重新啟動的同一實例從最後完成的步驟繼續，進行中的步驟會重新產生。收到 SIGTERM（滾動更新、`docker compose down`）時，服務會在關閉過程中釋放其中的產生，它們可以立即繼續。如果服務是意外終止的（崩潰，或在關閉完成前被強制結束），這些產生要等租約過期才能繼續：進度會暫停約一個租約有效期（預設 10 秒）。如果一個產生在完成某個步驟之前，所在的服務連續超過 `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` 次（預設 5 次）意外終止，它會在該步驟暫停並提供重試；在關閉時被釋放的產生不計入這個次數。
 
 ## 伺服器端持久化（PostgreSQL）
 
-OpenMAIC 把課程、對話紀錄、學習進度和產生的媒體儲存在 PostgreSQL 中，**必須提供 `DATABASE_URL`**：沒有它服務會輸出 `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` 及修復方法，並以結束碼 `1` 結束。持久化 HTTP API 內嵌在 OpenMAIC 中，不需要額外的 persistence 服務。
+OpenMAIC 把課程、對話紀錄、學習進度和產生的媒體儲存在 PostgreSQL 中，**部署時必須提供 `DATABASE_URL`**：沒有它服務會輸出 `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` 及修復方法，並以結束碼 `1` 結束。在你自己的電腦上，`pnpm dev`、`pnpm start` 和 `openmaic serve` 會改用[內建的資料庫](https://github.com/THU-MAIC/OpenMAIC#your-data)。持久化 HTTP API 內嵌在 OpenMAIC 中，不需要額外的 persistence 服務。
 
 `docker compose up` 會在應用程式旁啟動 PostgreSQL 並為其設定 `DATABASE_URL`。本機開發時，`pnpm db:up` 以同一服務定義啟動一個獨立的開發資料庫（單獨的 Compose 專案與資料卷 `openmaic-dev-db`，本機所有檢出共用，不會影響該堆疊的資料庫），並發布到 `127.0.0.1`（連接埠 `OPENMAIC_DB_PORT`，預設 `5432`）；`pnpm db:down` 可將其停止。然後在 `.env.local` 中設定連線：
 
@@ -165,6 +165,8 @@ Compose 會透過 `RENDER_SERVICE_URL` 讓 OpenMAIC 連線至渲染服務。若�
 ## 環境變數
 
 模型設定（`openmaic.yml` 和模型設定頁）以及全部環境變數請見[設定說明](./configuration.mdx)。至少設定一個對話模型後才能生成課程。
+
+Next.js 請求閘道（`proxy.ts`）在 Node.js 上執行。如果建置時設定了 `NEXT_PUBLIC_WORKBENCH_ENABLED=true`，但啟動時未啟用 `OPENMAIC_AGENT_RUNTIME_ENABLED`，閘道會對 `/workbench` 及其子路徑直接回傳 `404`。首頁仍顯示經典模式，造訪 `/workspace` 會重新導向至 `/`。
 
 ## 存取控制
 

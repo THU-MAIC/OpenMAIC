@@ -36,6 +36,16 @@
  * `authorizeStart` hook attached to the run when it admitted it
  * (`lib/server/generation-run-hooks`), handed back to the host's hooks on
  * every execution of the run. Null for a run started without them.
+ *
+ * Version 6 adds `generation_run_commands.request_hash`: what a command asked
+ * for, so a key repeated with another content is told apart from a repeat, and
+ * an index to look a key up across an owner's runs. A start that carries a key
+ * is recorded there too (type `start`). Null for commands recorded earlier.
+ *
+ * Version 7 adds `owner_notifications`: per owner and resource, the latest
+ * `seq` announced on the owner's notification stream and its place in that
+ * stream (`seq`, numbered per owner). See
+ * `lib/server/generation/run/owner-notifications.ts`.
  */
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { applySchemaMigrations, type SchemaMigrationSet } from '@openmaic/storage/pg-migrations';
@@ -123,6 +133,28 @@ CREATE INDEX IF NOT EXISTS generation_runs_outline_auto_confirm_idx
 const HOST_ATTRIBUTES = `
 ALTER TABLE generation_runs ADD COLUMN IF NOT EXISTS host_attributes JSONB`;
 
+const COMMAND_KEYS = `
+ALTER TABLE generation_run_commands ADD COLUMN IF NOT EXISTS request_hash TEXT;
+
+CREATE INDEX IF NOT EXISTS generation_run_commands_command_idx
+  ON generation_run_commands (command_id)`;
+
+const OWNER_NOTIFICATIONS = `
+CREATE TABLE IF NOT EXISTS owner_notifications (
+  owner_id      TEXT NOT NULL,
+  resource_type TEXT NOT NULL,
+  resource_id   TEXT NOT NULL,
+  resource_seq  BIGINT NOT NULL,
+  seq           BIGINT NOT NULL,
+  PRIMARY KEY (owner_id, resource_type, resource_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS owner_notifications_seq_idx
+  ON owner_notifications (owner_id, seq);
+
+CREATE INDEX IF NOT EXISTS generation_runs_owner_idx
+  ON generation_runs (owner_id)`;
+
 export const GENERATION_RUN_MIGRATIONS: SchemaMigrationSet = {
   store: 'generation-runs',
   migrations: [
@@ -131,6 +163,8 @@ export const GENERATION_RUN_MIGRATIONS: SchemaMigrationSet = {
     { version: 3, name: 'run_report', up: RUN_REPORT },
     { version: 4, name: 'outline_auto_confirm', up: OUTLINE_AUTO_CONFIRM },
     { version: 5, name: 'host_attributes', up: HOST_ATTRIBUTES },
+    { version: 6, name: 'command_keys', up: COMMAND_KEYS },
+    { version: 7, name: 'owner_notifications', up: OWNER_NOTIFICATIONS },
   ],
 };
 

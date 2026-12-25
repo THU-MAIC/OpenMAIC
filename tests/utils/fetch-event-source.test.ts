@@ -399,6 +399,20 @@ describe('FetchEventSource', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the code of a refusal in this app’s form, and null for any other', async () => {
+    const codeOf = async (response: Response) => {
+      fetchMock.mockResolvedValueOnce(response);
+      const source = new FetchEventSource('/s');
+      await settle();
+      expect(source.readyState).toBe(2);
+      return source.refusalCode;
+    };
+    const error = { code: 'OWNER_RETIRED', message: 'm' };
+    expect(await codeOf(Response.json({ error }, { status: 403 }))).toBe('OWNER_RETIRED');
+    expect(await codeOf(Response.json({ error: 'text' }, { status: 403 }))).toBeNull();
+    expect(await codeOf(new Response('Not found', { status: 404 }))).toBeNull();
+  });
+
   it('accepts a type with parameters, in any case', async () => {
     answerWithStreams({ 'content-type': 'Text/Event-Stream; charset=utf-8' });
     const source = new FetchEventSource('/s');

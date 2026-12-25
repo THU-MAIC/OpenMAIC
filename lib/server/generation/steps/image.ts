@@ -14,7 +14,7 @@ import type {
 } from '@/lib/media/types';
 import { resolveImageModel } from '@/lib/server/provider-config';
 import type { MediaConnection } from '@/lib/server/model-config/media';
-import { withMediaProviderFetch } from '@/lib/server/media-provider-fetch';
+import { callMediaProvider, withMediaProviderFetch } from '@/lib/server/media-provider-fetch';
 import {
   formatImageSizeIssues,
   UnsupportedImageSizeError,
@@ -69,18 +69,19 @@ export async function generateImageStep(
     providerId: ImageProviderId;
   };
   const provider = IMAGE_PROVIDERS[providerId];
-  if (provider?.requiresApiKey && !apiKey) {
+  if (provider?.requiresApiKey && !connection.apiKeyOptional && !apiKey) {
     throw new StepRefusal<ImageRefusal>(
       'missing-api-key',
       `No API key configured for image provider: ${providerId}`,
     );
   }
   // A configured slot without a model uses the provider's first catalogue
-  // model. On the legacy default provider the request's model still applies
-  // through its allowlist, as before slots.
+  // model (unless the preset distrusts the catalogue). On the legacy default
+  // provider the request's model still applies through its allowlist, as before slots.
   const model =
     connection.origin === 'configuration'
-      ? (connection.modelId ?? provider?.models?.[0]?.id)
+      ? (connection.modelId ??
+        (connection.trustsModelCatalogue === false ? undefined : provider?.models?.[0]?.id))
       : connection.origin === 'default'
         ? resolveImageModel(providerId, input.requestedModel)
         : connection.modelId;
@@ -94,16 +95,25 @@ export async function generateImageStep(
   }
 
   authorizeMediaModel(connection, 'image', model);
-  const sizedOptions = sizeForModel(providerId, model, input.options, ctx);
+  // Custom OpenAI-compatible endpoints serve unlisted models whose size limits
+  // differ from GPT Image 2; do not enforce OpenAI catalog size rules on them.
+  const sizedOptions =
+    connection.trustsModelCatalogue === false
+      ? input.options
+      : sizeForModel(providerId, model, input.options, ctx);
 
   ctx.log.info(
     `Generating image: provider=${providerId}, model=${model || 'default'}, ` +
       `prompt="${sizedOptions.prompt.slice(0, 80)}...", size=${sizedOptions.width ?? 'auto'}x${sizedOptions.height ?? 'auto'}`,
   );
 
-  const result = await generateImage(
-    withMediaProviderFetch({ providerId, apiKey: apiKey ?? '', baseUrl, model }, managed),
-    sizedOptions,
+  const result = await callMediaProvider(
+    withMediaProviderFetch(
+      { providerId, apiKey: apiKey ?? '', baseUrl, model },
+      managed,
+      connection.userEndpoint,
+    ),
+    (config) => generateImage(config, sizedOptions),
   );
 
   void recordGenerationUsage({

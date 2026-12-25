@@ -5,6 +5,8 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+
+import { PGlitePool } from './_pglite-pool';
 import type {
   DocumentActor,
   PersistenceHooks,
@@ -16,25 +18,6 @@ import type {
  * `/api/stages` routes, the real owner-bound store on an in-memory PostgreSQL,
  * and the built-in anonymous cookie method.
  */
-
-class PGlitePool {
-  constructor(readonly db: PGlite) {}
-
-  query(text: string, params?: unknown[]) {
-    return this.db.query(text, params);
-  }
-
-  async connect() {
-    return {
-      query: (text: string, params?: unknown[]) => this.db.query(text, params),
-      release() {},
-    };
-  }
-
-  async end() {
-    await this.db.close();
-  }
-}
 
 const COOKIE = '11111111-1111-4111-8111-111111111111';
 const OWNER = `anon:${COOKIE}`;
@@ -81,7 +64,7 @@ describe('host document creation hooks', () => {
     const { resetPersistenceHooksForTests } =
       await import('@/lib/server/persistence-hooks/registry');
     resetPersistenceHooksForTests();
-    await pool.end();
+    await pool.db.close();
     vi.unstubAllEnvs();
   });
 

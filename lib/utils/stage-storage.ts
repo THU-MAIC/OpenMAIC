@@ -1,15 +1,17 @@
 /**
  * Stage Storage Manager
  *
- * Saves, loads, lists and deletes courses through the server-backed document
- * store, and manages the owner's folders through the `/api/folders` routes.
+ * Saves, loads and deletes courses through the server-backed document store,
+ * and lists them and manages their folders through the Runtime's course library
+ * (`lib/course-library-client.ts`).
  */
 
+import { HttpRuntimeStoreError } from '@openmaic/storage/runtime/http';
 import { Stage, Scene } from '../types/stage';
 import { ChatSession } from '../types/chat';
 import { db } from '@/lib/device-storage/database';
 import type { FolderRecord } from '@/lib/types/folder';
-import { FolderNameError } from './folder-name-validation';
+import { courseLibrary } from '@/lib/course-library-client';
 export { FolderNameError } from './folder-name-validation';
 import type { CourseThumbnail } from './course-cover';
 import {
@@ -18,6 +20,7 @@ import {
   loadChatSessions,
   type ChatStorageSnapshot,
 } from './chat-storage';
+import { chatSavingUnavailable, InvalidChatSaveScopeError } from './chat-storage-core';
 import isEqual from 'lodash/isEqual';
 import { clearCursor } from '@/lib/playback/cursor';
 import {
@@ -35,6 +38,7 @@ import { beginStageRuntimeDeletionSafely } from '@/lib/runtime/store';
 import { clearStageDrainWatermarks } from '@/lib/pbl/v2/runtime/drain';
 import { createLogger } from '@/lib/logger';
 import { settleKnownScenes, unseenScenes } from '@/lib/store/known-scenes';
+import { courseNameToSave, recordServerCourseName } from '@/lib/utils/server-course-names';
 import {
   withRuntimeStorageExclusiveLockUntilSettled,
   withRuntimeStorageSharedLock,
@@ -42,7 +46,6 @@ import {
 import {
   DocumentVersionError,
   type DocumentStore,
-  type DocumentSummary,
   type HttpDocumentWriteOptions,
 } from '@openmaic/storage';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
@@ -99,6 +102,11 @@ export interface StageStoreData {
   outline?: AppDocumentOutline;
 }
 
+// A document-only save must be explicit. An empty chat list still means deletion.
+type AggregateStageData =
+  | StageStoreData
+  | (Omit<StageStoreData, 'chats' | 'chatSnapshot'> & { chats: null });
+
 /**
  * A logical editor change waiting for persistence. Call sites intentionally
  * describe what changed, not how it is stored, so a future operation-log
@@ -133,6 +141,25 @@ function stampStage(stageId: string, stage: Stage, now: number): Stage {
     createdAt: stage.createdAt || now,
     updatedAt: now,
   };
+}
+
+/**
+ * The data to write, and what to record once it is stored. The course keeps the
+ * name it has on the server unless this browser renamed it: a page that has not
+ * heard of a rename yet would otherwise put the old name back.
+ */
+function underCurrentName<T extends { stage: Stage }>(
+  stageId: string,
+  data: T,
+  stored: { readonly stage?: { readonly name?: string } } | null | undefined,
+): { data: T; recordName: () => void } {
+  const shown = data.stage.name;
+  const name = courseNameToSave(stageId, shown, stored?.stage?.name);
+  // A name taken from the server is the page's only once its sync applies it.
+  if (name !== shown) {
+    return { data: { ...data, stage: { ...data.stage, name } }, recordName: () => {} };
+  }
+  return { data, recordName: () => recordServerCourseName(stageId, shown) };
 }
 
 function stampScene(stageId: string, scene: Scene, index: number, now: number): Scene {
@@ -187,7 +214,7 @@ async function saveWholeDocument(
 
 function documentSnapshot(
   stageId: string,
-  data: StageStoreData,
+  data: AggregateStageData,
   existingOutline: AppDocumentOutline | undefined,
   now: number,
 ) {
@@ -210,22 +237,35 @@ function documentSnapshot(
   };
 }
 
+// A stale chat cannot be retried under a different identity. Unlike a stage
+// deletion fence, it does not invalidate the document or cursor already saved.
+type ChatSaveFailure = { failedChanges: PendingChange[] } | 'chats-dropped';
+
 async function saveStageChats(
   stageId: string,
   data: StageStoreData,
   globalLockHeld = false,
-): Promise<boolean> {
+): Promise<ChatSaveFailure | undefined> {
+  if (data.chatSnapshot && chatSavingUnavailable(data.chatSnapshot)) return 'chats-dropped';
   try {
     await saveChatSessions(stageId, data.chats, {
       ...(globalLockHeld ? { globalLockHeld: true } : {}),
       snapshot: data.chatSnapshot,
     });
-    return true;
+    return undefined;
   } catch (error) {
     const unchangedSnapshot = isEqual(data.chatSnapshot?.sessions ?? [], data.chats);
     if (error instanceof ChatStorageLockUnavailableError && !unchangedSnapshot) throw error;
     log.warn(`Chat sessions failed to save for stage ${stageId}:`, error);
-    return false;
+    if (
+      error instanceof InvalidChatSaveScopeError ||
+      (error instanceof HttpRuntimeStoreError &&
+        error.status === 403 &&
+        error.code === 'FORBIDDEN_LEARNER')
+    ) {
+      return 'chats-dropped';
+    }
+    return { failedChanges: [{ kind: 'chats' }] };
   }
 }
 
@@ -255,7 +295,7 @@ export type StaleDroppedSave = 'stale-dropped';
  * same bug. Inert outside server-backed persistence, and a no-op allocation for
  * a snapshot that holds no stale placeholder.
  */
-function withKnownMediaAllocations(stageId: string, data: StageStoreData): StageStoreData {
+function withKnownMediaAllocations<T extends AggregateStageData>(stageId: string, data: T): T {
   const applied = applyKnownMediaAllocations(stageId, data.stage, data.scenes);
   if (!applied) return data;
   return { ...data, stage: applied.stage as StageStoreData['stage'], scenes: [...applied.scenes] };
@@ -275,16 +315,16 @@ function withKnownMediaAllocations(stageId: string, data: StageStoreData): Stage
  */
 export async function saveStageData(
   stageId: string,
-  data: StageStoreData,
+  data: AggregateStageData,
   capturedEpoch: number,
-): Promise<{ failedChanges: PendingChange[] } | StaleDroppedSave | undefined> {
+): Promise<ChatSaveFailure | StaleDroppedSave | undefined> {
   if (isStageWriteStale(stageId, capturedEpoch)) {
     log.info(`Dropping save for deleted/stale stage: ${stageId}`);
     return 'stale-dropped';
   }
   try {
     const now = Date.now();
-    const failedChanges: PendingChange[] = [];
+    let chatFailure: ChatSaveFailure | undefined;
     let dropped = false;
     await mutateDocument(
       stageId,
@@ -312,12 +352,14 @@ export async function saveStageData(
             dropped = true;
             return;
           }
+          const named = underCurrentName(stageId, data, existing);
           await saveWholeDocument(
             store,
             stageId,
             existing,
-            documentSnapshot(stageId, data, existingOutline, now),
+            documentSnapshot(stageId, named.data, existingOutline, now),
           );
+          named.recordName();
           if (isStageWriteStale(stageId, capturedEpoch)) {
             dropped = true;
             return;
@@ -329,9 +371,7 @@ export async function saveStageData(
             dropped = true;
             return;
           }
-          if (data.chats && !(await saveStageChats(stageId, data, true))) {
-            failedChanges.push({ kind: 'chats' });
-          }
+          if (data.chats) chatFailure = await saveStageChats(stageId, data, true);
         });
       },
       { storageSharedLockHeld: true },
@@ -342,7 +382,7 @@ export async function saveStageData(
     }
     storedDocuments.add(stageId);
     log.info(`Saved stage: ${stageId}`);
-    return failedChanges.length > 0 ? { failedChanges } : undefined;
+    return chatFailure;
   } catch (error) {
     log.error('Failed to save stage:', error);
     throw error;
@@ -359,7 +399,7 @@ export async function saveStageDataIncremental(
   dirty: readonly PendingChange[],
   data: StageStoreData,
   capturedEpoch: number,
-): Promise<{ failedChanges: PendingChange[] } | StaleDroppedSave> {
+): Promise<ChatSaveFailure | StaleDroppedSave> {
   // `capturedEpoch` = the deletion epoch when `data` was captured (the flush
   // round / departing-stage snapshot); required so the capture point and the
   // validation point stay paired. See saveStageData for the fencing contract;
@@ -421,17 +461,19 @@ export async function saveStageDataIncremental(
               dropped = true;
               return;
             }
+            const named = underCurrentName(stageId, data, existing);
             await saveWholeDocument(
               store,
               stageId,
               existing,
               documentSnapshot(
                 stageId,
-                { ...data, scenes: persistedScenes },
+                { ...named.data, scenes: persistedScenes },
                 existing?.outline as AppDocumentOutline | undefined,
                 now,
               ),
             );
+            named.recordName();
           };
 
           // The incremental fast path is deliberately homogeneous. Combining
@@ -469,7 +511,9 @@ export async function saveStageDataIncremental(
                 dropped = true;
                 return;
               }
-              await store.putStage(stageId, stampStage(stageId, data.stage, now));
+              const named = underCurrentName(stageId, data, existing);
+              await store.putStage(stageId, stampStage(stageId, named.data.stage, now));
+              named.recordName();
             }
           } catch (error) {
             // Incremental APIs reject pre-versioned destinations. The aggregate
@@ -511,11 +555,8 @@ export async function saveStageDataIncremental(
     return 'stale-dropped';
   }
   if (needsDocumentWrite) storedDocuments.add(stageId);
-  const failedChanges: PendingChange[] = [];
-  if (has('chats') && !(await saveStageChats(stageId, data))) {
-    failedChanges.push({ kind: 'chats' });
-  }
-  return { failedChanges };
+  const chatFailure = has('chats') ? await saveStageChats(stageId, data) : undefined;
+  return chatFailure ?? { failedChanges: [] };
 }
 
 /**
@@ -700,23 +741,23 @@ export function resetUnloadWriteStateForTests(): void {
 /**
  * Load stage data from IndexedDB
  */
-export async function loadStageData(stageId: string): Promise<StageStoreData | null> {
+export async function loadStageData(
+  stageId: string,
+  nativeChat = false,
+): Promise<StageStoreData | null> {
   try {
-    // Chat runtime data lives in a separate IndexedDB database. Keep the
-    // document available when that independent store is temporarily
-    // unavailable; a later chat load/save can recover without treating the
-    // already-loaded stage as missing. Read alongside the document, not after
-    // it: the chat read is several round trips of its own, and nothing about it
-    // depends on the document.
-    let chatSnapshot: ChatStorageSnapshot = { sessions: [], restoreMarker: undefined };
-    const chatsLoad = loadChatSessions(stageId, {
-      onSnapshot: (snapshot) => {
-        chatSnapshot = snapshot;
-      },
-    }).catch((error: unknown): ChatSession[] => {
-      log.warn(`Failed to load chat sessions for stage ${stageId}:`, error);
-      return [];
-    });
+    // Read chats alongside the document. A chat outage must not block the course.
+    let chatSnapshot: ChatStorageSnapshot = { stageId, sessions: [], restoreMarker: undefined };
+    const readChats = () =>
+      loadChatSessions(stageId, {
+        onSnapshot: (snapshot) => {
+          chatSnapshot = snapshot;
+        },
+      }).catch((error: unknown) => {
+        log.warn(`Failed to load chat sessions for stage ${stageId}:`, error);
+        return null;
+      });
+    const chatsLoad = readChats();
 
     const access = await accessDocument(stageId);
     const document = access.document;
@@ -726,7 +767,19 @@ export async function loadStageData(stageId: string): Promise<StageStoreData | n
     }
     if (!access.readOnlyLegacy) storedDocuments.add(stageId);
     const currentScene = await loadCurrentScene(stageId);
-    const chats = await chatsLoad;
+    // Retry once before mounting, so the UI and the deletion baseline see
+    // the same history. Never adopt another learner during a history retry.
+    let chats = await chatsLoad;
+    if (chats === null && (nativeChat || !chatSnapshot.learnerKey)) {
+      const first = chatSnapshot;
+      chats = await readChats();
+      if (first.learnerKey && first.learnerKey !== chatSnapshot.learnerKey) {
+        chatSnapshot = first;
+        chats = null;
+      }
+    }
+    chats ??= [];
+    if (nativeChat) chatSnapshot.managedTypes = ['qa', 'discussion'];
 
     log.info(`Loaded stage: ${stageId}, scenes: ${document.scenes.length}, chats: ${chats.length}`);
 
@@ -963,21 +1016,14 @@ async function performStageDeletion(stageId: string): Promise<void> {
  * The generic `GET /api/persistence/documents` listing is deliberately refused
  * server-side (`403 FORBIDDEN_DOCUMENTS`): the capability model serves reads by
  * id and listings owner-only, so the course list must not ask for an unscoped
- * listing at all. `GET /api/stages` IS the owner listing — it resolves the
- * owner from the same cookie the workbench uses and returns that owner's stage
- * documents, each with the folder it is filed in.
+ * listing at all. The Runtime's course list IS the owner listing — the web
+ * server resolves the owner from the same cookie the workbench uses — and each
+ * course carries the folder it is filed in. It comes in pages and is read
+ * whole: the search and the folder counts need every course.
  */
 export async function listStages(): Promise<StageListItem[]> {
   try {
-    const res = await fetch('/api/stages', { credentials: 'include' });
-    if (!res.ok) {
-      throw new Error(`Failed to list owner stages: HTTP ${res.status}`);
-    }
-    const body = (await res.json().catch(() => null)) as { stages?: unknown } | null;
-    if (!body || !Array.isArray(body.stages)) {
-      throw new Error('Malformed /api/stages response: expected { stages: [...] }');
-    }
-    return (body.stages as DocumentSummary[])
+    return (await courseLibrary.listCourses())
       .map((item) => {
         const base: StageListItem = {
           id: item.id,
@@ -1347,22 +1393,6 @@ export async function loadCourseCover(
 }
 
 /**
- * Rename a stage (updates only the name field in IndexedDB)
- */
-export async function renameStage(stageId: string, newName: string): Promise<void> {
-  try {
-    await mutateDocument(stageId, async (document, store) => {
-      if (!document) throw new Error(`Stage not found: ${stageId}`);
-      await store.putStage(stageId, { ...document.stage, name: newName, updatedAt: Date.now() });
-    });
-    log.info(`Renamed stage ${stageId} to "${newName}"`);
-  } catch (error) {
-    log.error('Failed to rename stage:', error);
-    throw error;
-  }
-}
-
-/**
  * Check if stage exists
  */
 export async function stageExists(stageId: string): Promise<boolean> {
@@ -1377,141 +1407,104 @@ export async function stageExists(stageId: string): Promise<boolean> {
 // ==================== Course Folders ====================
 //
 // Folders are course-grouping metadata owned by the same owner as the courses.
-// The list and every folder mutation go through the owner-scoped
-// `/api/folders` routes — the same store the workspace rail and the agent's
-// `create_folder` tool write to — and membership through
-// `/api/folders/members`. A course with no membership is unfiled.
-
-/** The wire shape of the owner-scoped folder routes (`/api/folders`). */
-type FolderRouteBody = {
-  readonly error?: { readonly code?: unknown; readonly message?: unknown };
-  readonly folder?: FolderRecord;
-  readonly folders?: readonly FolderRecord[];
-  readonly removedStageIds?: readonly string[];
-};
-
-/**
- * Map a route refusal (`{ error: { code, message } }`) onto the shared
- * `FolderNameError`, so every dialog maps one error type.
- */
-function folderRouteError(body: FolderRouteBody | null | undefined): Error {
-  const code = body?.error?.code;
-  const message = typeof body?.error?.message === 'string' ? body.error.message : undefined;
-  if (code === 'FOLDER_NAME_DUPLICATE') {
-    return new FolderNameError(message ?? 'A folder with this name already exists', 'duplicate');
-  }
-  if (code === 'FOLDER_NAME_TOO_LONG') {
-    return new FolderNameError(message ?? 'Folder name is too long', 'tooLong');
-  }
-  if (code === 'FOLDER_NAME_EMPTY') {
-    return new FolderNameError(message ?? 'Folder name must not be empty', 'empty');
-  }
-  if (code === 'FOLDER_LIMIT_REACHED') {
-    return new FolderNameError(message ?? 'Folder count limit reached', 'limit');
-  }
-  return new Error(message ?? 'folder request failed');
-}
-
-/** The owner-scoped routes return the reference's `FolderItem` (row + userKey). */
-function toFolderRecord(folder: FolderRecord): FolderRecord {
-  return {
-    id: folder.id,
-    name: folder.name,
-    order: folder.order,
-    createdAt: folder.createdAt,
-    updatedAt: folder.updatedAt,
-  };
-}
+// The list and every folder change go through the course library of the Runtime
+// (`lib/course-library-client.ts`) — the same store the agent's `create_folder`
+// tool writes to. A course with no folder is unfiled.
 
 /**
  * List the owner's folders, ordered by their `order` field (ascending).
  */
-export async function listFolders(): Promise<FolderRecord[]> {
-  const res = await fetch('/api/folders', { credentials: 'include' });
-  if (!res.ok) {
-    throw new Error(`Failed to list owner folders: HTTP ${res.status}`);
-  }
-  const body = (await res.json().catch(() => null)) as FolderRouteBody | null;
-  if (!body || !Array.isArray(body.folders)) {
-    throw new Error('Malformed /api/folders response: expected { folders: [...] }');
-  }
-  return body.folders.map(toFolderRecord);
+export function listFolders(): Promise<FolderRecord[]> {
+  return courseLibrary.listFolders();
 }
 
 /**
- * Create a folder. The route validates the name (width + uniqueness) and the
- * count limit inside its owner-scoped transaction; its refusals map onto
+ * Create a folder. The server validates the name (width + uniqueness) and the
+ * count limit in the transaction that creates it; its refusals are a
  * `FolderNameError`.
  */
 export async function createFolder(name: string): Promise<FolderRecord> {
-  const res = await fetch('/api/folders', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name }),
+  const id = await courseLibrary.createFolder(name);
+  log.info(`Created folder "${name}" (${id})`);
+  // A command answers a receipt, not the folder. The folder exists by now, so
+  // failing to read it back must not be reported as failing to create it.
+  const folders = await courseLibrary.listFolders().catch((error: unknown) => {
+    log.warn('Failed to read the created folder back:', error);
+    return [];
   });
-  const body = (await res.json().catch(() => null)) as FolderRouteBody | null;
-  if (!res.ok) throw folderRouteError(body);
-  if (!body?.folder) {
-    throw new Error('Malformed /api/folders response: expected { folder: { ... } }');
-  }
-  log.info(`Created folder "${name}" (${body.folder.id})`);
-  return toFolderRecord(body.folder);
+  const now = Date.now();
+  return (
+    folders.find((folder) => folder.id === id) ?? {
+      id,
+      name: name.trim(),
+      order: now, // after every other folder
+      createdAt: now,
+      updatedAt: now,
+    }
+  );
 }
 
-/** Rename a folder (`PATCH /api/folders/:id`); refusals map onto `FolderNameError`. */
+/** Rename a folder; a refused name is a `FolderNameError`. */
 export async function renameFolder(id: string, name: string): Promise<void> {
-  const res = await fetch(`/api/folders/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name }),
-  });
-  if (!res.ok) {
-    throw folderRouteError((await res.json().catch(() => null)) as FolderRouteBody | null);
-  }
+  await courseLibrary.renameFolder(id, name);
   log.info(`Renamed folder ${id} to "${name}"`);
 }
 
 export type DeleteFolderMode = 'ungroup' | 'remove';
 
 /**
- * Delete a folder (`DELETE /api/folders/:id`).
+ * A folder was to be deleted with its courses, and one of them could not be.
+ * The folder is still there, with every course that was not deleted in it.
+ */
+export class FolderCoursesNotDeletedError extends Error {
+  constructor(
+    /** How many of the courses were deleted before that. */
+    readonly deleted: number,
+    readonly total: number,
+    cause: unknown,
+  ) {
+    super(`Deleted ${deleted} of ${total} courses of the folder`, { cause });
+    this.name = 'FolderCoursesNotDeletedError';
+  }
+}
+
+/**
+ * Delete a folder.
  *
  * - `'ungroup'` (default): drop the folder; its courses become unfiled.
- * - `'remove'`: drop the folder AND delete every course that was filed in it.
- *   The route returns the captured member ids, and each runs through
- *   {@link deleteStageData} so the full deletion cascade (document, runtime,
- *   device-local caches) applies.
+ * - `'remove'`: delete every course filed in it, then the folder. Each course
+ *   runs through {@link deleteStageData} so the full deletion cascade
+ *   (document, runtime, device-local caches) applies. The first one that
+ *   cannot be deleted ends it with a {@link FolderCoursesNotDeletedError}.
  */
 export async function deleteFolder(id: string, mode: DeleteFolderMode = 'ungroup'): Promise<void> {
-  const res = await fetch(`/api/folders/${encodeURIComponent(id)}?mode=${mode}`, {
-    method: 'DELETE',
-  });
-  const body = (await res.json().catch(() => null)) as FolderRouteBody | null;
-  if (!res.ok) throw folderRouteError(body);
   if (mode === 'remove') {
-    const removedStageIds = body?.removedStageIds ?? [];
-    await Promise.all(removedStageIds.map((stageId) => deleteStageData(stageId)));
+    const courses = (await courseLibrary.listCourses()).filter((course) => course.folderId === id);
+    for (const [deleted, course] of courses.entries()) {
+      try {
+        await deleteStageData(course.id);
+      } catch (error) {
+        throw new FolderCoursesNotDeletedError(deleted, courses.length, error);
+      }
+    }
   }
+  await courseLibrary.deleteFolder(id);
   log.info(`Deleted folder ${id} (mode=${mode})`);
 }
 
 /**
  * Move a course into a folder, or out of all folders when `folderId` is
- * `undefined` (`POST /api/folders/members`). Idempotent. The route checks that
- * the folder exists and belongs to the owner; a missing folder is refused.
+ * `undefined`. Idempotent. The server checks that the folder exists and
+ * belongs to the owner; a missing folder is refused.
  */
 export async function setStageFolder(stageId: string, folderId: string | undefined): Promise<void> {
-  const res = await fetch('/api/folders/members', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ stageId, folderId: folderId ?? null }),
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as FolderRouteBody | null;
-    if (body?.error?.code === 'FOLDER_NOT_FOUND') {
-      throw new Error(`Folder not found: ${folderId}`);
+  try {
+    await courseLibrary.moveCourse(stageId, folderId ?? null);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'FOLDER_NOT_FOUND') {
+      throw new Error(`Folder not found: ${folderId}`, { cause: error });
     }
-    throw folderRouteError(body);
+    throw error;
   }
   log.info(`Set stage ${stageId} folder -> ${folderId ?? '(unfiled)'}`);
 }

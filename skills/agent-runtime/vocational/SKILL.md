@@ -39,9 +39,9 @@ Scene titles read as work steps, not as topics.
 - Good: 「断电确认与验电」「绝缘电阻测量与判读」「异常读数：继续还是停线」
 - Bad: 「什么是低压配电柜」「配电柜的发展历史」「本课总结」
 
-## procedural-skill widget outlines
+## Planning procedural-skill scenes
 
-For every `procedural-skill` scene fill `widgetOutline` with the real contract:
+For every `procedural-skill` scene settle the real contract before building it:
 
 - `procedureType`: one of `repair`, `assembly`, `inspection`, `operation`, `custom`
 - `task`: the concrete stage being performed

@@ -94,7 +94,7 @@ export function buildMaterialMediaTool(deps: MaterialMediaDeps): AgentTool<never
                 `"${params.materialId}" is not a material id; use_material_media takes a mat_ id ` +
                 'from list_materials. If this ast_ id was returned by a successful generate_image, ' +
                 'generate_video or use_material_media result, it is already a usable src: put it on ' +
-                'the media element directly with patch_stage, or pass it in generate_scene media. ' +
+                'the media element directly with patch_stage, or on a new page as you build it. ' +
                 'Otherwise it is not a known asset; do not use it.',
             },
           ],
@@ -160,7 +160,7 @@ export function buildMaterialMediaTool(deps: MaterialMediaDeps): AgentTool<never
         content: [
           {
             type: 'text',
-            text: `Use src "${src}" for this media. For a page not yet generated, pass it in generate_scene.media as { src: "${src}", description }; for an existing page, write it onto a media element with patch_stage.`,
+            text: `Use src "${src}" for this media. For a page not yet built, put it on the page as you build it, with a description of what it shows; for an existing page, write it onto a media element with patch_stage.`,
           },
         ],
         details: {

@@ -139,7 +139,6 @@
 
 import 'server-only';
 
-import { extractText, getDocumentProxy, extractImages } from 'unpdf';
 import sharp from 'sharp';
 import type { PDFParserConfig } from './types';
 import type { ParsedPdfContent } from '@/lib/types/pdf';
@@ -151,6 +150,8 @@ import { parseWithMinerUCloud } from './mineru-cloud';
 import { parseWithMiniCPMOCR } from './minicpm-ocr';
 import { parseWithAliDocMindClient } from './alidocmind-client';
 import { parseWithDeepSeekOCR } from './deepseek-ocr';
+import { parseWithOliveDocument } from './olive-document';
+import { parsePdfLocally } from '@/lib/document/local-parser/run';
 import { providerFetch, type ProviderFetchPolicy } from '@/lib/server/provider-fetch';
 import { MaterialSourceRefusedError } from '@/lib/server/material-extraction/errors';
 
@@ -335,7 +336,12 @@ export async function parsePDF(
 
   switch (config.providerId) {
     case 'unpdf':
-      result = await parseWithUnpdf(pdfBuffer, config.textOnly === true);
+      result = await parsePdfLocally(pdfBuffer, {
+        textOnly: config.textOnly === true,
+        derivedImages: config.derivedImages === true,
+        signal: config.signal,
+        onWaiting: config.onWaiting,
+      });
       break;
 
     case 'mineru':
@@ -358,6 +364,10 @@ export async function parsePDF(
       result = await parseWithDeepSeekOCR(config, pdfBuffer, options);
       break;
 
+    case 'olive-document':
+      result = await parseWithOliveDocument(config, pdfBuffer, options);
+      break;
+
     default:
       throw new Error(`Unsupported PDF provider: ${config.providerId}`);
   }
@@ -368,88 +378,6 @@ export async function parsePDF(
   }
 
   return result;
-}
-
-/**
- * Parse PDF using unpdf (existing implementation)
- */
-async function parseWithUnpdf(pdfBuffer: Buffer, textOnly = false): Promise<ParsedPdfContent> {
-  const uint8Array = new Uint8Array(pdfBuffer);
-  const pdf = await getDocumentProxy(
-    uint8Array,
-    textOnly
-      ? {
-          // Refuse pathological raster dimensions in the untrusted text-only path.
-          maxImageSize: 16_000_000,
-        }
-      : {},
-  );
-  const numPages = pdf.numPages;
-
-  // Extract text using the document proxy
-  const { text: pdfText } = await extractText(pdf, {
-    mergePages: true,
-  });
-
-  // Extract images using the same document proxy
-  const images: string[] = [];
-  const pdfImagesMeta: Array<{
-    id: string;
-    src: string;
-    pageNumber: number;
-    width: number;
-    height: number;
-  }> = [];
-  let imageCounter = 0;
-
-  for (let pageNum = 1; !textOnly && pageNum <= numPages; pageNum++) {
-    try {
-      const pageImages = await extractImages(pdf, pageNum);
-      for (let i = 0; i < pageImages.length; i++) {
-        const imgData = pageImages[i];
-        try {
-          // Use sharp to convert raw image data to PNG base64
-          const pngBuffer = await sharp(Buffer.from(imgData.data), {
-            raw: {
-              width: imgData.width,
-              height: imgData.height,
-              channels: imgData.channels,
-            },
-          })
-            .png()
-            .toBuffer();
-
-          // Convert to base64
-          const base64 = `data:image/png;base64,${pngBuffer.toString('base64')}`;
-          imageCounter++;
-          const imgId = `img_${imageCounter}`;
-          images.push(base64);
-          pdfImagesMeta.push({
-            id: imgId,
-            src: base64,
-            pageNumber: pageNum,
-            width: imgData.width,
-            height: imgData.height,
-          });
-        } catch (sharpError) {
-          log.error(`Failed to convert image ${i + 1} from page ${pageNum}:`, sharpError);
-        }
-      }
-    } catch (pageError) {
-      log.error(`Failed to extract images from page ${pageNum}:`, pageError);
-    }
-  }
-
-  return {
-    text: pdfText,
-    images,
-    metadata: {
-      pageCount: numPages,
-      parser: 'unpdf',
-      imageMapping: Object.fromEntries(pdfImagesMeta.map((m) => [m.id, m.src])),
-      pdfImages: pdfImagesMeta,
-    },
-  };
 }
 
 /**

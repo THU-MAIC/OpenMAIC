@@ -64,6 +64,14 @@ async function intercept() {
   };
 }
 
+it('allows the shipped pop-up book module and rejects unknown versions', async () => {
+  const file = 'popbook@1.0.0/popbook.js';
+  await writeAsset(file, 'export function mount() {}');
+  const hosted = new HostedInteractiveLibraries(directory, mirrorBase);
+  expect((await hosted.read('/vendor/interactive/' + file))?.contentType).toBe('text/javascript');
+  expect(hosted.match('/vendor/interactive/popbook@2.0.0/popbook.js')).toBeUndefined();
+});
+
 it('responds from disk with MIME types and CORS for the default and configured bases', async () => {
   const font = Buffer.from([0, 128, 255]);
   const css = 'body { color: red }';

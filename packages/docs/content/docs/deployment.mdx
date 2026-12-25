@@ -20,7 +20,7 @@ When first deploying this protection, drain and stop old instances that do not c
 
 ## Docker
 
-The repository includes a production-ready `Dockerfile`. The image uses Node.js 22 internally. Build and run it with:
+The repository includes a production-ready `Dockerfile`. The image uses Node.js 24 internally. Build and run it with:
 
 ```bash
 docker build -t openmaic .
@@ -71,7 +71,7 @@ Inside a Docker container, `localhost` refers to the container itself. If Ollama
 
 ## Self-host on a VM
 
-The host needs Node.js `22.19.0` or later and pnpm `10.28.0`. Build and start with `pnpm`:
+The host needs Node.js `24` or later and pnpm `10.28.0`. Build and start with `pnpm`:
 
 ```bash
 pnpm install
@@ -81,13 +81,13 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # li
 
 Run it under a process manager (systemd, pm2, a container) that keeps it running and restarts it, and put nginx or Caddy in front for TLS termination. Courses and generated course media are stored in PostgreSQL (or S3), so several instances can share one database, as long as they also share the data directory and `OPENMAIC_SECRET_KEY` (see below).
 
-`pnpm start` runs `next start`, which warns that it does not work with the `output: standalone` setting. The warning is harmless: `next start` serves the complete build from `.next`. The Docker image runs the standalone server instead (`node server.js`), but that server changes its working directory to its own folder, so on a VM keep `pnpm start`, which reads `data/` and `openmaic.yml` from the directory it starts in.
+`pnpm start` runs `next start`, which warns that it does not work with the `output: standalone` setting. The warning is harmless: `next start` serves the complete build from `.next`. The Docker image runs the standalone server instead (`server.js`), but that server changes its working directory to its own folder, so on a VM keep `pnpm start`, which reads `data/` and `openmaic.yml` from the directory it starts in.
 
 ## Required configuration
 
 | Setting | Docker Compose | Docker image or `pnpm start` |
 | --- | --- | --- |
-| `DATABASE_URL` | set for the bundled PostgreSQL | required; the server exits at startup without it |
+| `DATABASE_URL` | set for the bundled PostgreSQL | required for the image; without it `pnpm start` uses the bundled database |
 | Identity mode | single user (`OWNER_SINGLE_USER=true` in `docker-compose.defaults.env`) | one anonymous owner per browser unless you choose one |
 | `OPENMAIC_SECRET_KEY` | optional: a generated secret is kept in the `openmaic-data` volume | required for several instances, or without a persistent `data/` directory |
 | Data directory | the `openmaic-data` volume at `/app/data` | a persistent `data/` directory in the working directory, shared by every instance |
@@ -105,22 +105,55 @@ Plain HTTP on any address other than `localhost` (a LAN IP, a Tailscale IP or Ma
 
 ## Generation runs
 
-Every server process runs a generation worker; it does not depend on `OPENMAIC_AGENT_RUNTIME_ENABLED`. These variables tune it (defaults shown, positive integers):
+The [Runtime](#the-runtime) of every instance runs a generation worker; it does not depend on `OPENMAIC_AGENT_RUNTIME_ENABLED`. These variables tune it (defaults shown, positive integers):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER` | `2` | Runs one owner may have in progress. A run waiting for its outline to be confirmed, or paused at a failed step, does not count. Over the limit, starting, confirming or retrying answers `429 ACTIVE_RUN_LIMIT`. |
 | `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER` | `10` | Runs one owner may have waiting for outline confirmation. |
 | `OPENMAIC_GENERATION_RUN_MAX_CONCURRENT` | `4` | Runs one process executes at once. |
-| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `16` | Run event streams one owner may hold open on one process. |
+| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `32` | Run event streams one owner may hold open on one process. |
 | `OPENMAIC_GENERATION_RUN_RETENTION_HOURS` | `24` | How long a finished run keeps its full event log before it is compacted. |
-| `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` | `300000` | How long one scene-content attempt may run, in milliseconds, before the step fails as a timeout. |
+| `OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS` | Unset | Sets one absolute deadline in milliseconds for each LLM step. Defaults are 300000 for research, outline and scene content, 120000 for agent profiles and 180000 for scene actions. |
+| `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` | LLM step deadline or `300000` | Overrides the deadline for each scene-content attempt, even when shorter than the LLM step deadline. |
+
+Both deadlines are optional runtime settings. Use whole decimal milliseconds from 1 to 2147483647. Blank values count as unset. Invalid values stop the server at startup.
+
+**Before upgrading**, check any existing `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` value. Earlier releases accepted forms such as `3e5`, `300000.0` and `+300000`. Replace these with `300000` to keep the same five-minute deadline and avoid a startup failure.
+
+For example, set `OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS=600000` and `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS=900000` to allow 15 minutes per scene-content attempt and 10 minutes for each other LLM step. Scene actions also get a fresh deadline on each retry. The outline deadline includes its internal stream retries. Neither setting changes the 30-second deadline per TTS clip attempt, material extraction or network timeouts.
 
 Runs share the agent runtime's lease timing (`OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS`, `_HEARTBEAT_MS`, `_LEASE_TTL_MS`, `_MAX_ATTEMPTS`; see `.env.example`). When a server stops or restarts, a rolling update included, its runs continue on another instance, or on the same one when it starts again, from their last finished step, and the step that was in progress is generated again. On SIGTERM (a rolling update, `docker compose down`) the server releases its runs as it shuts down, so they can continue at once. A server that dies instead (a crash, or a kill before its shutdown has finished) leaves them waiting for their lease to expire: progress pauses for about the lease TTL (10 seconds by default). A run whose server dies more than `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` times in a row (5 by default) before it finishes a step pauses at that step with Retry; a run released on shutdown does not count toward this.
 
+## The Runtime
+
+Courses are generated by the Runtime: the background workers, and an HTTP API to start, follow and steer a generation. The web app uses that API, and so does the `openmaic` command. It is a process of its own, which `pnpm start` and the Docker image start together with the web server, and there is nothing to configure: its API listens on a free port on `127.0.0.1`, and only the web server and, through `data/runtime/connection.json`, this machine's user can call it. Do not publish that port.
+
+The two start and stop together. When one of them fails, the other shuts down as well and the command exits with an error, so run it where something starts it again: `restart: unless-stopped` in Compose, or your process manager. Start the web server through `pnpm start` or the image's own command: `next start` or `node server.js` alone does not start the Runtime, and refuses to run without one.
+
+Two processes need more memory than the one of earlier versions: about 150 MB more when idle, and 200 MB more after generating a few courses.
+
+To run and restart them separately, for example on two machines, set `OPENMAIC_RUNTIME_URL`. `pnpm start` and the image then start the web server alone. From a source checkout, set these for both processes and start `pnpm runtime` next to the web server:
+
+```bash
+OPENMAIC_RUNTIME_PORT=4000                   # read by pnpm runtime
+OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000   # read by the web server
+OPENMAIC_RUNTIME_SERVICE_KEY=                # the output of: openssl rand -base64 48
+```
+
+With Docker Compose, put `OPENMAIC_RUNTIME_URL=http://runtime:4000` and the key in `.env.local`, and start `docker compose --profile runtime up --build`. The Runtime then runs in a container of its own, from the same image.
+
+- `OPENMAIC_RUNTIME_MODE` is no longer read. **When you upgrade** a deployment that sets it to `external`, keep `OPENMAIC_RUNTIME_URL` and `OPENMAIC_RUNTIME_SERVICE_KEY` and remove it.
+- Give both processes the same database, `data/` directory, `OPENMAIC_SECRET_KEY`, model configuration, storage settings and feature flags.
+- Whoever has the service key can act as any owner. If the Runtime runs on another machine (`OPENMAIC_RUNTIME_HOST`), keep it on a private network, and use an `https` URL when that network is not trusted.
+- While the Runtime is away, starting and following courses answers `503 RUNTIME_UNAVAILABLE`; the rest of the app keeps working. Open pages go on by themselves when it is back, without a restart of the web server.
+- Hosts that register hooks [register them in both processes](./hosting.mdx#registering-hooks-in-both-processes).
+
+`/api/v1/*` and `/api/generation-runs/*` on the web server forward to the Runtime. A reverse proxy in front of the web server must not buffer their event streams (`text/event-stream`), as before.
+
 ## Server-side persistence (PostgreSQL)
 
-OpenMAIC stores courses, chat history, learner progress and generated media in PostgreSQL, and **`DATABASE_URL` is required**: without it the server prints `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` with the fix and exits with code `1`. The persistence HTTP API is embedded in OpenMAIC; no separate persistence service is required.
+OpenMAIC stores courses, chat history, learner progress and generated media in PostgreSQL, and **a deployment needs `DATABASE_URL`**: without it the server prints `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` with the fix and exits with code `1`. On your own computer, `pnpm dev`, `pnpm start` and `openmaic serve` use a [bundled database](https://github.com/THU-MAIC/OpenMAIC#your-data) instead. The persistence HTTP API is embedded in OpenMAIC; no separate persistence service is required.
 
 `docker compose up` starts PostgreSQL next to the app and sets `DATABASE_URL` for it. For local development, `pnpm db:up` starts a separate development database from the same service definition (its own Compose project and volume, `openmaic-dev-db`, shared by every checkout on this machine, so it never touches the stack's database), published on `127.0.0.1` (port `OPENMAIC_DB_PORT`, default `5432`); `pnpm db:down` stops it again. Then set the connection in `.env.local`:
 
@@ -174,6 +207,8 @@ Compose connects OpenMAIC to the rendering service through `RENDER_SERVICE_URL`.
 ## Environment variables
 
 See [Configuration](./configuration.mdx) for model configuration (`openmaic.yml` and the model settings) and every environment variable. At least one chat model must be configured before courses can be generated.
+
+The Next.js request gateway (`proxy.ts`) runs on Node.js. If you build with `NEXT_PUBLIC_WORKBENCH_ENABLED=true` but leave `OPENMAIC_AGENT_RUNTIME_ENABLED` off at runtime, the gateway returns `404` for `/workbench` and its subpaths. The home page still opens in Classic mode and `/workspace` redirects to `/`.
 
 ## Access control
 

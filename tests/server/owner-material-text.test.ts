@@ -137,6 +137,7 @@ it.each(['read_material', 'search_material'])(
       displayName: null,
       extractionError: null,
       lineage: null,
+      rev: 1,
       extractionResult: {
         ...result,
         extractor: { id: 'test', version: '1', options: {} },
@@ -177,7 +178,6 @@ it('reads an immutable classic result with a private revision and rejects unread
     put: vi.fn(),
     delete: vi.fn(),
     deletePrefix: vi.fn(),
-    list: vi.fn(),
   });
   const legacy = {
     id: 'classic',
@@ -309,7 +309,6 @@ it('passes classic text through the resolver without chapter metadata', async ()
     put: vi.fn(),
     delete: vi.fn(),
     deletePrefix: vi.fn(),
-    list: vi.fn(),
   });
   try {
     const entry = {

@@ -83,10 +83,12 @@ describe('a course another conversation is still building', () => {
       resolve(process.cwd(), 'components/edit/PlaybackChromeRoot.tsx'),
       'utf8',
     );
-    expect(shell).toContain('setRunningSessions(sessions);');
-    expect(chrome).toContain(
-      'producerSessionRunning(s.ids, outlineProducerRef, attachedSessionId)',
+    const lock = readFileSync(
+      resolve(process.cwd(), 'lib/workbench/use-agent-building-course.ts'),
+      'utf8',
     );
-    expect(chrome).toContain('const agentBuilding = attachedRunBuilding || producerBuilding;');
+    expect(shell).toContain('setRunningSessions(sessions);');
+    expect(chrome).toContain('useAgentBuildingCourse(stage?.id)');
+    expect(lock).toContain('producerSessionRunning(s.ids, outlineProducerRef, attachedSessionId)');
   });
 });

@@ -47,11 +47,58 @@ import { QuestionDetails } from '../chat/question-details';
 import { QuestionSurface } from '../chat/question-surface';
 import { cn } from '@/lib/utils/cn';
 import { closedPreviewRequest } from '@/lib/workbench/preview-tab';
+import { useRunningSessions } from '@/lib/workbench/running-sessions';
+import { workbenchSessions } from '@/lib/workbench/session-client';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { WorkspaceCourseTabs } from './WorkspaceCourseTabs';
 import { PaneFoldButton } from './PaneFoldButton';
 
 const TICK_MS = 250;
+
+/** How often the queue probe re-reads the runner's word while a request waits. */
+const QUEUE_PROBE_INTERVAL_MS = 2_000;
+
+/**
+ * The cluster's own word on its spare capacity, probed only while a request
+ * sits queued: `true` means every claimable runner slot of the deployment is
+ * busy, so the request waits behind work — work of other owners on a shared
+ * runner included, which the owner-scoped rail list cannot see (#2557). The
+ * word rides on the session resource itself (`queueWait` of its snapshot), so
+ * a probe is an ordinary read of the session the preview is already keyed by,
+ * and the capacity behind it is cluster-wide: each live runner replica's
+ * heartbeat speaks for its own slots. A failed read (offline, runtime off) is
+ * "no signal", so a probe that learns nothing never conjures a queued scene.
+ */
+function useRunnerSaturated(sessionId: string | null, active: boolean): boolean {
+  const [saturated, setSaturated] = useState(false);
+  const [prevActive, setPrevActive] = useState(active);
+  // As the request leaves the queue, drop the probe's verdict — derived-state
+  // reset during render, the same pattern the queued hold uses below — so a
+  // later queued request cannot inherit this one's stale "busy" word.
+  if (prevActive !== active) {
+    setPrevActive(active);
+    if (!active) setSaturated(false);
+  }
+  useEffect(() => {
+    if (!active || sessionId === null) return;
+    let cancelled = false;
+    const probe = async () => {
+      try {
+        const waiting = await workbenchSessions.isWaitingForWorker(sessionId);
+        if (!cancelled && waiting) setSaturated(true);
+      } catch {
+        // No signal: the fallback poll of the streams covers the next try.
+      }
+    };
+    void probe();
+    const interval = setInterval(() => void probe(), QUEUE_PROBE_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [active, sessionId]);
+  return saturated;
+}
 
 /** Wall clock for the scheduler, never behind the newest event it has seen. */
 function useRequestClock(track: RequestTrack | null): number {
@@ -134,6 +181,7 @@ export function WorkspaceRequestActivity({
   const status = useWorkbenchStore((s) => s.status);
   const replaying = useWorkbenchStore((s) => s.replaying);
   const sessionPrompt = useWorkbenchStore((s) => s.sessionPrompt);
+  const runningSessionIds = useRunningSessions((s) => s.ids);
   const { t: i18nT } = useI18n();
   const t = i18nT as Translate;
   const track = useMemo(
@@ -141,6 +189,32 @@ export function WorkspaceRequestActivity({
     [chat, status, replaying, sessionPrompt],
   );
   const now = useRequestClock(track);
+  // A queued status alone doesn't mean the request is waiting behind work: a
+  // freshly created session sits queued until the runner's scan claims it
+  // (~1 s), which flashed "Queued" on every first message (#2533). The queued
+  // copy therefore applies only on a server word that other work really
+  // exists — and once it applied, it holds for the request (keyed by session,
+  // cleared when the status leaves queued): the scene never flips back to
+  // understanding mid-request. Two server words: the rail's live session
+  // list, which is owner-scoped and sees the owner's own other sessions; and
+  // the queue probe, which reports the cluster's runner slots busy — the
+  // global word that covers other owners' work on a shared runner, invisible
+  // to the rail.
+  const [queuedHold, setQueuedHold] = useState<{ readonly key: string } | null>(null);
+  const holdKey = status === 'queued' ? (sessionId ?? '__no_session__') : null;
+  const held = queuedHold !== null && queuedHold.key === holdKey;
+  const hasOtherActiveSession = [...runningSessionIds].some((id) => id !== sessionId);
+  const runnerSaturated = useRunnerSaturated(sessionId ?? null, holdKey !== null && !held);
+  const nextHeld = holdKey !== null && (held || hasOtherActiveSession || runnerSaturated);
+  // Compare the whole hold, not `nextHeld !== held`: once the status leaves
+  // queued both are false and a stored hold would survive to the next request
+  // of the same mount, which then skips its queue probe and flashes Queued
+  // with an empty rail.
+  const nextHold = nextHeld ? { key: holdKey } : null;
+  if (nextHold?.key !== queuedHold?.key) {
+    setQueuedHold(nextHold);
+  }
+  const showQueued = nextHeld;
   // When this viewer first had the cast in hand: a page opened or reloaded
   // after set_roster still gets the reveal (see `RequestViewerMemory`).
   // Keyed with the conversation: request keys repeat across conversations.
@@ -205,7 +279,7 @@ export function WorkspaceRequestActivity({
       <RequestPreview
         view={view}
         prompt={track.prompt}
-        queued={status === 'queued'}
+        queued={showQueued}
         hidden={hidden}
         revealKey={rosterSeenAt ?? 'unseen'}
         onClose={() => onClose(track.key)}

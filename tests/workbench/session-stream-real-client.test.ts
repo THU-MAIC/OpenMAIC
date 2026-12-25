@@ -10,25 +10,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
 import { useWorkbenchStream } from '@/lib/workbench/use-workbench-session';
 
+const onGone = vi.fn();
+
 function Harness({ sessionId }: { sessionId: string }) {
   const attach = useWorkbenchStore((state) => state.attach);
   useLayoutEffect(() => {
     attach(sessionId, null);
   }, [attach, sessionId]);
-  useWorkbenchStream(sessionId);
+  useWorkbenchStream(sessionId, onGone);
   return null;
 }
 
 const encoder = new TextEncoder();
 const frame = (id: number, type: string, data: unknown) =>
   `id: ${id}\nevent: ${type}\ndata: ${JSON.stringify({ id, seq: id, type, data, ts: 1, sessionId: 's' })}\n\n`;
-const CAUGHT_UP = 'event: caught_up\ndata: {}\n\n';
+const CAUGHT_UP = 'event: caught_up\ndata: {"type":"caught_up","from":0,"seq":0}\n\n';
 
 let root: Root;
 let release: () => void;
+/** Answers the request that is held with a refusal instead. */
+let refuse: (status: number, code: string) => void;
 let stream: ReadableStreamDefaultController<Uint8Array>;
 
 beforeEach(async () => {
+  onGone.mockClear();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   const container = document.createElement('div');
@@ -43,6 +48,8 @@ beforeEach(async () => {
         );
       }
       return new Promise<Response>((resolve) => {
+        refuse = (status, code) =>
+          resolve(Response.json({ error: { code, message: code } }, { status }));
         release = () =>
           resolve(
             new Response(
@@ -162,5 +169,60 @@ describe('replay on a stream the browser holds back', () => {
     expect(store().replaying).toBe(true);
     await advance(1);
     expect(store().replaying).toBe(false);
+  });
+});
+
+describe('a stream the server refuses', () => {
+  const refused = (status: number, code: string) =>
+    act(async () => {
+      refuse(status, code);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+  it('is tried again at the limit of open streams, and opens the conversation once one is free', async () => {
+    await refused(429, 'TOO_MANY_STREAMS');
+    // Longer than a stream that never opens is waited for: a late log is still history.
+    for (let tries = 0; tries < 6; tries += 1) {
+      await advance(30_000);
+      await refused(429, 'TOO_MANY_STREAMS');
+    }
+    expect(store()).toMatchObject({ replaying: true, attached: false });
+    await advance(30_000);
+    await open();
+    await send(frame(1, 'stage_link', { stageId: 'old-course' }) + CAUGHT_UP);
+    expect(store()).toMatchObject({ replaying: false, attached: true, replayedStageLinkCount: 1 });
+  });
+
+  it('goes on from the last event after the Runtime restarted', async () => {
+    await open();
+    await send(frame(3, 'session_start', { prompt: 'Tides' }) + CAUGHT_UP);
+    await act(async () => {
+      stream.error(new Error('cut'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(store().attached).toBe(false);
+    await advance(3_000);
+    await refused(503, 'RUNTIME_UNAVAILABLE');
+    expect(onGone).not.toHaveBeenCalled();
+    await advance(1_000);
+    expect(String(vi.mocked(fetch).mock.lastCall?.[0])).toMatch(/events\?afterSeq=3$/);
+    await open();
+    await send(CAUGHT_UP);
+    expect(store()).toMatchObject({ attached: true, status: 'running' });
+  });
+
+  it('tells the page once that the conversation is gone, and asks for it no more', async () => {
+    await open();
+    await send(frame(1, 'session_start', { prompt: 'Tides' }) + CAUGHT_UP);
+    await act(async () => {
+      stream.close();
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    await refused(404, 'NOT_FOUND');
+    expect(onGone.mock.calls).toEqual([[store().sessionId]]);
+    const requests = vi.mocked(fetch).mock.calls.length;
+    await advance(120_000);
+    expect(vi.mocked(fetch).mock.calls).toHaveLength(requests);
+    expect(onGone).toHaveBeenCalledOnce();
   });
 });

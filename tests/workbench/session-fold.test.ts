@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ContextBudgetError } from '@/lib/agent/runtime/context-budget-error';
+import enUS from '@/lib/i18n/locales/en-US.json';
 import { createWorkbenchTranslator } from '@/lib/i18n/workbench';
 import { presentSystemNotice } from '@/components/workbench/chat/system-notice';
 
@@ -43,7 +44,6 @@ const blankFold: WorkbenchFold = {
   pages: {},
   chat: [],
   libraryRevision: 0,
-  materialLibraryRevision: 0,
   stageLinkStageIds: [],
   touchedStageIds: [],
   runCourseStageIds: [],
@@ -314,6 +314,29 @@ describe('lifecycle events', () => {
     expect(end.text).not.toContain('provider 502');
   });
 
+  it('says why a run failed by its code, with the code and the cause in the details', () => {
+    const cause = 'Incorrect API key provided';
+    const state = foldAll([
+      ev('session_end', { status: 'failed', error: cause, errorCode: 'PROVIDER_AUTH_FAILED' }),
+    ]);
+    const workbench = createWorkbenchTranslator('en-US');
+    const sentences: Record<string, string> = enUS.errors;
+    const t: typeof workbench = (key, options) =>
+      sentences[key.replace(/^errors\./, '')] ?? workbench(key, options);
+    expect(presentSystemNotice(state.chat.at(-1)!, t)).toMatchObject({
+      summary: enUS.errors.PROVIDER_AUTH_FAILED.replace(/\.$/, ''),
+      detail: `PROVIDER_AUTH_FAILED\n${cause}`,
+    });
+    // A code of the host's has no sentence here: the general one, and the code in the details.
+    const refused = foldAll([
+      ev('session_end', { status: 'failed', error: 'No credit left', errorCode: 'NO_CREDIT' }),
+    ]);
+    expect(presentSystemNotice(refused.chat.at(-1)!, t)).toMatchObject({
+      summary: t('workbench.system.runFailed'),
+      detail: 'NO_CREDIT\nNo credit left',
+    });
+  });
+
   it('a failure without a cause carries no technical detail', () => {
     const state = foldAll([ev('session_end', { status: 'failed' })]);
     const end = state.chat[state.chat.length - 1];
@@ -446,7 +469,7 @@ describe('lifecycle events', () => {
     expect(state.stageId).toBeNull();
   });
 
-  it('library_changed of the material library counts on its own counter, never the course tree’s', () => {
+  it('library_changed of the material library never counts as a change of the course tree', () => {
     let state = foldAll([ev('session_start', { prompt: 'p' })]);
     state = foldEvent(
       state,
@@ -461,15 +484,12 @@ describe('lifecycle events', () => {
         folderId: null,
       }),
     );
-    expect(state.materialLibraryRevision).toBe(2);
     expect(state.libraryRevision).toBe(0);
     expect(state.stageLinkStageIds).toEqual([]);
-    // A course write leaves the material counter alone.
     state = foldEvent(
       state,
       ev('library_changed', { change: 'stage_created', stageId: 'stage-day-1', title: 'Day 1' }),
     );
-    expect(state.materialLibraryRevision).toBe(2);
     expect(state.libraryRevision).toBe(1);
     expect(contentOf(state).map((n) => n.kind)).toEqual(['user']);
   });
@@ -1576,6 +1596,26 @@ describe('user_question (the ask_user card)', () => {
       ev('session_end', { status: 'cancelled' }),
     ]);
     expect(cancelled.chat.find((n) => n.kind === 'question')?.questionAnswered).toBeUndefined();
+  });
+
+  it('marks the question the countdown answered, from the record of the answer', () => {
+    const asked = question({ question: 'Build it?', options: [{ id: 'go', label: 'Go' }] });
+    const answered = (questionAnswer?: unknown) =>
+      foldAll([asked, ev('user_message', { text: 'Go', questionAnswer })]).chat.find(
+        (n) => n.kind === 'question',
+      );
+    const auto = { questionSeq: asked.id, source: 'auto_confirm', optionIds: ['go'] };
+    expect(answered(auto)).toMatchObject({ questionAnswered: true, questionAutoConfirmed: true });
+    for (const other of [
+      { ...auto, source: 'option' },
+      { ...auto, questionSeq: asked.id + 100 },
+      undefined,
+      'auto_confirm',
+    ]) {
+      const card = answered(other);
+      expect(card?.questionAnswered).toBe(true);
+      expect(card).not.toHaveProperty('questionAutoConfirmed');
+    }
   });
 
   it('a re-emitted identical question keeps ONE live card', () => {

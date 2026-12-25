@@ -10,6 +10,7 @@ import type { PDFParserConfig } from './types';
 import type { ParsedPdfContent } from '@/lib/types/pdf';
 import { extractMinerUResult } from './mineru-parser';
 import { MINERU_CLOUD_DEFAULT_BASE } from './constants';
+import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
 import {
   getExtensionsForMimes,
   getExtensionsForProviders,
@@ -193,6 +194,9 @@ async function readBoundedBody(res: Response, maxBytes: number, context: string)
   return Buffer.concat(chunks);
 }
 
+/** The envelope codes for a wrong or expired token, and for a day's quota used up. */
+const CREDENTIAL_CODES = new Set(['A0202', 'A0211', '-60018', '-60019']);
+
 async function readMinerUJson<T>(res: Response, context: string): Promise<T> {
   const text = (await readBoundedBody(res, MAX_JSON_BYTES, context)).toString('utf8');
   let json: MinerUEnvelope<T>;
@@ -214,7 +218,11 @@ async function readMinerUJson<T>(res: Response, context: string): Promise<T> {
   if (json?.code !== 0) {
     log.warn(`[MinerU Cloud] ${context}: code ${json?.code}: ${String(json?.msg).slice(0, 500)}`);
     const code = Number.isInteger(json?.code) ? ` (code ${json.code})` : '';
-    throw new Error(`MinerU Cloud ${context}: request rejected${code}`);
+    const message = `MinerU Cloud ${context}: request rejected${code}`;
+    if (CREDENTIAL_CODES.has(String(json?.code))) {
+      throw new MaterialExtractionError(message, false, { reasonCode: 'service_credentials' });
+    }
+    throw new Error(message);
   }
   return json.data;
 }

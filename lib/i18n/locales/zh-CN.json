@@ -5,10 +5,26 @@
     "confirm": "确定",
     "cancel": "取消",
     "loading": "加载中...",
-    "errorPrefix": "错误：",
     "loadingClassroom": "正在加载课堂...",
     "retry": "重试",
     "close": "关闭"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "登录已失效，请重新登录。",
+    "RUNTIME_UNAVAILABLE": "服务暂时无响应，请稍后重试。",
+    "OWNER_RETIRED": "当前数据已归入您的账号，请登录后继续。",
+    "OWNER_BUSY": "另一处更改正在保存，请稍后重试。",
+    "ACTIVE_RUN_LIMIT": "同时生成的课程数已达上限，请等待其中一门完成后重试。",
+    "MISSING_API_KEY": "尚未配置该服务的 API 密钥，请前往设置填写。",
+    "MODEL_CONFIG_INVALID": "模型配置有误，请前往设置检查。",
+    "INVALID_URL": "设置中的接口地址无效，请检查后重试。",
+    "PROVIDER_DISABLED": "当前模型不可用，请前往设置更换其他模型。",
+    "PROVIDER_AUTH_FAILED": "模型服务拒绝了当前 API 密钥，请前往设置检查。",
+    "PROVIDER_NOT_FOUND": "模型服务未找到该模型或接口地址，请前往设置核对。",
+    "PROVIDER_UNREACHABLE": "无法连接模型服务，请检查网络及设置中的接口地址，或稍后重试。",
+    "PROVIDER_QUOTA_EXHAUSTED": "生成额度已用尽。请检查套餐额度或账户余额，或联系管理员处理后重试。",
+    "RATE_LIMITED": "请求过于频繁，请稍后重试。",
+    "UPSTREAM_ERROR": "模型服务返回异常，请稍后重试。"
   },
   "home": {
     "resumeGeneration": "继续生成",
@@ -172,6 +188,7 @@
     "videoQueued": "排队等待渲染...",
     "videoQueuePosition": "排队中，第 {{position}} 位",
     "videoWarnings": "有 {{assets}} 个素材缺失，导出报告中有 {{diagnostics}} 个问题。",
+    "videoSkippedClips": "有 {{count}} 段视频没能放进导出的视频，对应页面保留静态画面和讲解。",
     "videoMp4Success": "视频已渲染",
     "videoServiceUnavailable": "未配置渲染服务 —— 已下载项目 ZIP 供本地渲染。",
     "videoResolution": "分辨率",
@@ -359,6 +376,8 @@
     "openInWorkspaceHint": "在工作台中打开，可以继续对话修改这门课",
     "makeOwnCourse": "做一节自己的课",
     "makeOwnCourseHint": "去工作台做一节自己的课",
+    "createNewCourse": "创建新课程",
+    "createNewCourseDesc": "打开工作台，从零开始制作一节新课程",
     "dock": {
       "collapse": "收起底栏",
       "expand": "展开底栏",
@@ -508,8 +527,6 @@
       "deckLabel": "场景",
       "moreActions": "更多操作",
       "rename": "重命名",
-      "sceneIncomplete": "本页内容不完整",
-      "sceneHasErrors": "本页存在错误",
       "addPage": "新增页面",
       "nextPage": "下一页",
       "prevPage": "上一页"
@@ -788,6 +805,29 @@
     "dock": {
       "elementRefHint": "元素引用 —— 选中元素随下一条消息发给 Agent",
       "globalTools": "全局工具"
+    },
+    "issues": {
+      "buttonLabel": "课程问题",
+      "buttonLabelWithCount": "课程问题（{{count}}）",
+      "summary": "{{count}} 个问题",
+      "summary_one": "{{count}} 个问题",
+      "summary_other": "{{count}} 个问题",
+      "empty": "这门课程暂未发现问题。",
+      "goToPage": "前往 {{page}}",
+      "pageLabel": "第 {{index}} 页 · {{title}}",
+      "untitledPage": "未命名页面",
+      "kind": {
+        "speechWithoutAudio": "讲解缺少音频",
+        "mediaNotGenerated": "图片或视频未生成",
+        "danglingCue": "动作指向的元素已不存在",
+        "emptyActions": "本页没有任何动作",
+        "emptySpeech": "讲解文字为空",
+        "unboundCue": "动作未绑定元素",
+        "emptyDiscussion": "讨论缺少主题"
+      },
+      "fixWithAgent": "用 AI 修复",
+      "fixPrefill": "请修复这门课程中的问题。",
+      "loadFailed": "没能检查这门课程的问题。"
     }
   },
   "whiteboard": {
@@ -809,7 +849,11 @@
     "mobileEmpty": "老师还没有添加板书",
     "mobileEmptyHint": "老师补充的推导、公式和图示会显示在这里",
     "zoomIn": "放大板书",
-    "zoomOut": "缩小板书"
+    "zoomOut": "缩小板书",
+    "copyAllText": "复制全部文字",
+    "copySuccess": "已复制全部文字到剪贴板",
+    "copyError": "复制文字失败",
+    "copyEmpty": "没有可复制的文字"
   },
   "quiz": {
     "title": "随堂测验",
@@ -1095,6 +1139,15 @@
     "notReady": "生成完成后可分享"
   },
   "classroom": {
+    "copyToMyCourses": "复制到我的课程",
+    "copyToMyCoursesDesc": "将本课程复制到你的课程库中以便直接编辑",
+    "copying": "正在复制...",
+    "copySuccess": "课程已复制到我的课程",
+    "copyFailed": "复制课程失败",
+    "copyQuotaRefused": "存储配额已满",
+    "copyPblV3Unsupported": "包含 PBL 项目的课程无法复制",
+    "copyRateLimited": "复制请求过于频繁，请稍后再试。",
+    "copyGenerating": "该课程仍在生成中，请在生成完成后再试。",
     "recentClassrooms": "最近学习",
     "today": "今天",
     "yesterday": "昨天",
@@ -1106,6 +1159,7 @@
     "rename": "重命名",
     "renamePlaceholder": "输入课堂名称",
     "renameFailed": "重命名失败",
+    "deleteFailed": "删除课堂失败",
     "saveRefused": "改动没有保存：你没有编辑这节课的权限。",
     "searchPlaceholder": "搜索课程...",
     "searchAriaLabel": "搜索课程",
@@ -1133,9 +1187,12 @@
     "folderCreateFailed": "创建文件夹失败",
     "folderRenameFailed": "重命名文件夹失败",
     "folderDeleteFailed": "删除文件夹失败",
+    "folderCoursesDeleteFailed": "已删除 {{deleted}}/{{total}} 门课程，之后有课程未能删除。文件夹和其余课程仍然保留。",
     "moveFailed": "移动课程失败",
     "emptyFolderHint": "这个文件夹还是空的",
     "emptyLibraryHint": "还没有课程——在上方创建，或导入一个课程。",
+    "libraryUnavailable": "课程加载失败",
+    "libraryRefreshFailed": "课程列表刷新失败",
     "folderNameEmpty": "文件夹名不能为空",
     "deleteFolderOnly": "仅删除文件夹",
     "deleteFolderAndCourses": "删除文件夹和 {{count}} 门课程",
@@ -1170,7 +1227,6 @@
   },
   "generation": {
     "qwenCloneNewGenerationHint": "此已保存音色需要重新克隆。请在音色设置中上传合适的参考音频，选择新音色后重新发起生成。重试此暂停任务仍会使用原音色。",
-    "quotaExhausted": "生成额度已用尽。请检查套餐额度或账户余额，或联系管理员处理后重试。",
     "pdfLoadFailed": "无法加载 PDF 文件，请重试",
     "pdfParseFailed": "PDF 解析失败",
     "courseMaterialLoadFailed": "无法加载课程材料，请重试",
@@ -1205,9 +1261,6 @@
     "customAgentsUnavailable": "无法加载你的自定义智能体，请稍后重试。",
     "outlineGenerateFailed": "大纲生成失败，请稍后重试",
     "sceneGenerateFailed": "场景生成失败，请稍后重试",
-    "sceneGenerateAuthFailed": "场景生成失败：模型服务拒绝了当前凭据。请检查模型配置。",
-    "sceneGenerateRateLimited": "场景生成触发限流，请稍后重试。",
-    "sceneGenerateProviderUnavailable": "模型服务暂时不可用，请稍后重试。",
     "sceneGenerateInvalidResponse": "模型未返回有效的场景内容，请更换模型或调整课程需求后重试。",
     "reviewOutlineTitle": "审阅课程大纲",
     "reviewOutlineDesc": "可在生成内容前编辑、重排、删除或新增场景。",
@@ -1279,14 +1332,14 @@
     "outlinesReadyCount": "{{ready}} / {{total}} 章节就绪",
     "jumpToBlankTitle": "跳到待补充标题的章节",
     "modelSettingsUnavailable": "无法读取模型设置，已停止生成。请重试。",
-    "activeRunLimit": "同时生成的课程已达上限，请等待其中一门完成后再试。",
     "outlineConfirmedElsewhere": "该大纲已在其他地方确认，此处的修改未生效。",
     "outlineAlreadyContinued": "课程已继续生成，大纲无法再修改。",
     "runChangedElsewhere": "生成已在其他地方继续。",
     "runLoadFailed": "无法加载此次生成",
     "runLoadRetrying": "正在重试…",
     "mediaGenerationFailed": "媒体生成失败",
-    "mediaGenerationDisabled": "生成已禁用"
+    "mediaGenerationDisabled": "生成已禁用",
+    "storageFull": "存储空间已满，课程媒体无法保存。请释放空间后重试。"
   },
   "settings": {
     "title": "设置",
@@ -1382,13 +1435,67 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "博查",
       "brave": "Brave Search",
       "baidu": "百度",
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "内置读取服务",
-      "chatgpt-plan": "ChatGPT 套餐"
+      "chatgpt-plan": "ChatGPT 套餐",
+      "olive": "Olive"
+    },
+    "planAccount": {
+      "connected": "已连接 {{name}}",
+      "notConnected": "未能连接 {{name}}",
+      "cancelled": "已取消连接。",
+      "failed": "连接没有完成，请回到 OpenMAIC 重试。",
+      "hint": "登录 {{name}} 账号，用订阅积分调用模型，无需填写密钥。",
+      "enterCode": "在 {{name}} 页面输入这个连接码。",
+      "copyAndOpen": "复制并打开 {{name}}",
+      "waitingForCode": "等待连接 · {{minutes}} 分钟内有效",
+      "expired": "连接已失效",
+      "expiredHint": "{{name}} 连接已失效，重新连接后继续使用。",
+      "reconnect": "重新连接",
+      "retry": "连接没有完成，请重试。",
+      "managed": "通过登录账号连接，请在「Token Plan」中管理。"
+    },
+    "planPurchase": {
+      "title": "开通 {{name}} 订阅",
+      "creditsTitle": "购买加油包",
+      "buy": "购买",
+      "monthly": "月付",
+      "yearly": "年付",
+      "weekly": "每周 {{credits}} 积分",
+      "firstMonth": "首月",
+      "laterPrice": "之后每月 {{price}}",
+      "perMonth": "/ 月",
+      "perYear": "/ 年",
+      "credits": "{{credits}} 积分",
+      "method": "支付方式",
+      "wechat": "微信",
+      "alipay": "支付宝",
+      "agree": "同意",
+      "agreementTitle": "《{{title}}》",
+      "agreeFirst": "同意协议后显示二维码",
+      "due": "应付",
+      "scanWechat": "微信扫码支付",
+      "scanAlipay": "支付宝扫码支付",
+      "openAlipay": "去支付宝付款",
+      "expired": "二维码已过期。",
+      "refreshCode": "刷新二维码",
+      "confirming": "已付款，正在到账…",
+      "paid": "付款成功",
+      "done": "付款成功，订阅已开通。",
+      "creditsDone": "付款成功，加油包已到账。",
+      "useComputer": "请在电脑上打开这个页面，再用手机扫码付款。",
+      "reconnect": "重新连接后即可购买。",
+      "phoneRequired": "购买前请先为 {{name}} 账号绑定手机号。",
+      "openAccount": "打开 {{name}}",
+      "agreementsChanged": "协议已更新，请重新确认。",
+      "notOnSale": "这一项暂时不能购买。",
+      "reload": "重新加载",
+      "unavailable": "暂时无法下单，请重试。"
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC 已用完你的 ChatGPT 套餐分配给它的额度。请在 ChatGPT 设置中查看用量。 https://chatgpt.com/settings/usage",
@@ -1486,7 +1593,7 @@
     "asrProvider": "ASR 提供商",
     "asrLanguage": "识别语言",
     "browserNativeNote": "浏览器原生 ASR 无需配置，完全免费",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "OpenAI 兼容 TTS",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS（阿里云百炼）",
@@ -1598,8 +1705,6 @@
     "noTranscriptionResult": "无识别结果",
     "baseUrlOptional": "Base URL（可选）",
     "defaultValue": "默认",
-    "voiceMarin": "推荐 - 最佳质量",
-    "voiceCedar": "推荐 - 最佳质量",
     "voiceAlloy": "中性、平衡",
     "voiceAsh": "沉稳、专业",
     "voiceBallad": "优雅、抒情",
@@ -1996,9 +2101,17 @@
       "routeInvalid": "默认设置无效",
       "stageRoutes": "（另有 {{n}} 个环节）",
       "moreModels": "等 {{n}} 个",
-      "alsoProvides": "同一密钥还提供{{list}}。",
+      "alsoProvides": "该套餐还提供{{list}}。",
       "modelsRouting": "模型与默认路由",
-      "viewStats": "查看统计"
+      "viewStats": "查看统计",
+      "creditsTitle": "剩余积分",
+      "creditsWeek": "本周",
+      "creditsExtra": "加油包",
+      "creditsExtraNote": "本周积分用完后使用",
+      "creditsUsedUp": "积分已用完",
+      "noSubscription": "这个账号没有可用的 {{name}} 订阅。",
+      "notSubscribed": "未订阅",
+      "subscriptionLink": "{{name}} 订阅"
     },
     "skills": {
       "nav": "技能",
@@ -2420,11 +2533,11 @@
         },
         "no_text_extracted": {
           "label": "未提取到文字",
-          "description": "这次解析未获得可用文字，请检查资料内容，或尝试其他文件。"
+          "description": "没有可用文字，请换一份文件"
         },
         "pptx_no_text": {
           "label": "PPTX 中没有可提取的文字",
-          "description": "此演示文稿没有可编辑的文字或演讲者备注。如果幻灯片只有图片，请配置支持 PPTX 文字识别（OCR）的文档解析服务。"
+          "description": "没有可提取的文字，纯图片页需要支持 OCR 的解析服务"
         },
         "processing_interrupted": {
           "label": "解析未完成",
@@ -2440,10 +2553,27 @@
           "description": "这份 PDF 有 {{pages}} 页，超过 {{maxPages}} 页的解析上限。请拆分后上传，或只上传需要的章节。",
           "descriptionWithoutCount": "这份 PDF 超过 {{maxPages}} 页的解析上限。请拆分后上传，或只上传需要的章节。",
           "descriptionWithoutLimit": "这份 PDF 的页数超过了解析服务的上限。请拆分后上传，或只上传需要的章节。"
+        },
+        "too_complex": {
+          "label": "文件过于复杂",
+          "description": "文件过于复杂，请拆小后上传"
+        },
+        "service_unreachable": {
+          "label": "连不上解析服务",
+          "description": "连不上解析服务，请稍后重试"
+        },
+        "service_credentials": {
+          "label": "解析服务密钥或额度有问题",
+          "description": "解析服务密钥或额度有问题，请联系管理员"
+        },
+        "file_unreadable": {
+          "label": "文件损坏或已加密",
+          "description": "文件损坏或已加密，请换一份上传"
         }
       },
       "status": {
         "uploading": "上传中",
+        "uploaded": "已上传",
         "stored": "已存入 · 未解析",
         "parsing": "解析中",
         "searchable": "可检索",
@@ -2484,10 +2614,8 @@
         "folderNameEmpty": "请输入文件夹名称",
         "folderNameTooLong": "文件夹名称太长",
         "folderLimit": "文件夹数量已达上限",
-        "notMovable": "这份资料不能移动",
         "gone": "它已经不存在了",
         "save": "操作没有成功，请重试",
-        "notEmpty": "文件夹里还有资料，请先移走",
         "materialNotFound": "资料不存在或不可访问。",
         "folderNotFound": "文件夹不存在或不可访问。",
         "textUnavailable": "资料的文字内容不可用。",
@@ -2530,7 +2658,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "尚未配置可处理此类文件的解析服务，请联系管理员完成配置。"
-      }
+      },
+      "parsedLocally": "已改用本地解析，扫描页和公式可能缺失"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2552,7 +2681,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "服务暂时不可用，请稍后重试。",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "课堂",
@@ -2563,7 +2691,7 @@
       "materialAttached": "本会话已有",
       "materialStaged": "已在这条消息里",
       "materialsCapped": "只显示前 {{count}} 份材料，继续输入可缩小范围",
-      "materialUnavailableGuidance": "{{name}} 无法附加。{{guidance}}可在知识库页面处理。"
+      "materialUnavailableGuidance": "{{name}} 无法附加。可在知识库页面处理。{{guidance}}"
     },
     "heroTitle": "今天想创造点什么？",
     "heroSubtitle": "说出你的想法，把它变成一段可以亲历的学习旅程",

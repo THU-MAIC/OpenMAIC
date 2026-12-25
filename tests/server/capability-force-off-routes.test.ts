@@ -151,8 +151,8 @@ describe('capability force-off route guards (#665)', () => {
     it('rejects a retired header before a disabled provider can be called', async () => {
       vi.stubEnv('IMAGE_OPENAI_ENABLED', 'false');
       vi.stubEnv('ACCESS_CODE', '');
-      const { middleware } = await import('@/middleware');
-      const response = await middleware(
+      const { proxy } = await import('@/proxy');
+      const response = await proxy(
         jsonRequest(
           'http://localhost/api/generate/image',
           { prompt: 'a cat' },

@@ -624,3 +624,135 @@ describe('whiteboard preview outcomes', () => {
     expect(mocks.warn.mock.calls).toEqual(Array(3).fill(['Whiteboard preview observer failed']));
   });
 });
+const boundsHeader = 'x-openmaic-table-bounds';
+function withTable(seq = 0) {
+  const snapshot = state(seq);
+  snapshot.whiteboard!.elements.push({
+    id: 't',
+    type: 'table',
+    left: 100,
+    top: 160,
+    width: 720,
+    height: 180,
+    rotate: 0,
+    cellMinHeight: 36,
+    outline: { width: 2 },
+    colWidths: [1],
+    data: Array.from({ length: 11 }, (_, i) => [
+      { id: String(i), text: 'row', colspan: 1, rowspan: 1 },
+    ]),
+  });
+  return snapshot;
+}
+function boardOf(messages: AgentMessage[]) {
+  const content = tailContent(messages);
+  const text = typeof content === 'string' ? content : content[0];
+  const raw = typeof text === 'string' ? text : text.type === 'text' ? text.text : '';
+  return JSON.parse(raw.slice(raw.indexOf('{'))).whiteboard;
+}
+
+describe('table bounds in the current whiteboard snapshot', () => {
+  const header = JSON.stringify({ renderer: '0.1.14', boxes: [[1, 100, 160, 722, 446]] });
+  it('shares the PNG and its measured bounds across Director and Child without changing the frame', async () => {
+    const snapshot = withTable();
+    const original = structuredClone(snapshot);
+    mocks.fetch.mockResolvedValueOnce(new Response(png, { headers: { [boundsHeader]: header } }));
+    const options = {
+      ...child,
+      stageId: 'stage',
+      preview: createWhiteboardPreview('owner', 'stage'),
+      service: service(vi.fn().mockResolvedValue(snapshot)),
+    };
+    const parent = createDirectorTailStateTransform({
+      ...options,
+      body,
+      getAgentResponses: () => [],
+      compaction: {
+        transformContext: async (m) => m,
+        getTrace: () => ({ triggerCount: 0 }) as never,
+        dispose() {},
+      },
+    });
+    const results = await Promise.all([parent([]), createChildTailStateTransform(options)([])]);
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch.mock.calls[0][1].headers[boundsHeader]).toBe('v1');
+    for (const result of results) {
+      const board = boardOf(result);
+      expect(board.elements[1]).toMatchObject({ id: 't', width: 720, height: 180 });
+      expect(board.tableBounds).toEqual([
+        {
+          id: 't',
+          source: 'preview',
+          renderer: '0.1.14',
+          content: { x: 100, y: 160, width: 722, height: 446 },
+          onPaper: { x: 100, y: 160, width: 722, height: 402.5 },
+        },
+      ]);
+    }
+    expect(snapshot).toEqual(original);
+  });
+
+  it.each([
+    null,
+    'bad',
+    header.replace('0.1.14', '0.2.7'),
+    header.replace('[1,', '[0,'),
+    header.replace('722', '-5'),
+    header.replace('446', '180'),
+    header.replace('100', '900'),
+  ])(
+    'keeps the PNG but falls back after a revision with unavailable metadata (%s)',
+    async (bad) => {
+      const read = vi.fn().mockResolvedValueOnce(withTable()).mockResolvedValueOnce(withTable(1));
+      const transform = createChildTailStateTransform({
+        ...child,
+        stageId: 'stage',
+        preview: createWhiteboardPreview('owner', 'stage'),
+        service: service(read),
+      });
+      mocks.fetch
+        .mockResolvedValueOnce(new Response(png, { headers: { [boundsHeader]: header } }))
+        .mockResolvedValueOnce(new Response(png, { headers: bad ? { [boundsHeader]: bad } : {} }));
+      expect(boardOf(await transform([])).tableBounds[0].source).toBe('preview');
+      const result = await transform([]);
+      expect(tailContent(result)).toContainEqual(expect.objectContaining({ type: 'image' }));
+      expect(boardOf(result).tableBounds[0]).toMatchObject({
+        source: 'estimate',
+        content: { height: 398 },
+      });
+    },
+  );
+  it('clips both dimensions and represents fully off-paper content without inventing visible area', async () => {
+    const snapshot = withTable();
+    const table = snapshot.whiteboard!.elements[1];
+    Object.assign(table, { left: -40, top: -10 });
+    snapshot.whiteboard!.elements.push({ ...table, id: 'outside', left: 1050 });
+    const transform = createChildTailStateTransform({
+      ...child,
+      stageId: 'stage',
+      service: service(vi.fn().mockResolvedValue(snapshot)),
+    });
+    const board = boardOf(await transform([]));
+    expect(board.tableBounds[0].onPaper).toEqual({ x: 0, y: 0, width: 680, height: 388 });
+    expect(board.tableBounds[1].onPaper).toBeNull();
+  });
+  it('does not reuse measured bounds after timeout', async () => {
+    vi.useFakeTimers();
+    const read = vi.fn().mockResolvedValueOnce(withTable()).mockResolvedValueOnce(withTable(1));
+    const transform = createChildTailStateTransform({
+      ...child,
+      stageId: 'stage',
+      preview: createWhiteboardPreview('owner', 'stage'),
+      service: service(read),
+    });
+    mocks.fetch.mockResolvedValueOnce(new Response(png, { headers: { [boundsHeader]: header } }));
+    expect(boardOf(await transform([])).tableBounds[0].source).toBe('preview');
+    stalledFetch();
+    const next = transform([]);
+    await vi.advanceTimersByTimeAsync(5001);
+    expect(boardOf(await next).tableBounds[0]).toMatchObject({
+      source: 'estimate',
+      content: { height: 398 },
+    });
+  });
+});

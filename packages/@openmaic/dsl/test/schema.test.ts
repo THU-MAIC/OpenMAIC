@@ -352,3 +352,70 @@ describe('validateAction variant fields stay in lockstep with the Action schema'
     });
   }
 });
+
+it('limits sizing metadata to text and shape labels in the generated element schemas', () => {
+  const definitions = (schemas.SerializedScene as GeneratedSchema).definitions;
+  const text = definitions.PPTTextElement.properties!;
+  expect(text.autoHeight).toMatchObject({ const: true });
+  expect(text.textOverflow).toEqual(
+    expect.objectContaining({ $ref: '#/definitions/TextOverflow' }),
+  );
+  expect(definitions.PPTShapeElement.properties).not.toHaveProperty('autoHeight');
+  expect(definitions.PPTTableElement.properties).not.toHaveProperty('textOverflow');
+  const check = new Ajv({ strict: false }).compile(definitions.TextOverflow);
+  const zero = { key: 'v1:' + '0'.repeat(64), left: 0, top: 0, right: 0, bottom: 0 };
+  expect(check(zero)).toBe(true);
+  expect(check({ ...zero, key: 'wrong' })).toBe(false);
+  expect(check({ ...zero, left: -1 })).toBe(false);
+});
+
+it('agrees with runtime sizing rules on structurally complete text and shape fixtures', async () => {
+  const { validateScene } = await import('@openmaic/dsl');
+  const definitions = (schemas.SerializedScene as GeneratedSchema).definitions;
+  const compile = (name: string) =>
+    new Ajv({ strict: false, strictNumbers: true }).compile({
+      definitions,
+      $ref: '#/definitions/' + name,
+    });
+  const textCheck = compile('PPTTextElement'),
+    shapeCheck = compile('PPTShapeElement');
+  const frame = { id: 't', left: 0, top: 0, width: 200, height: 182, rotate: 0 };
+  const label = { content: 'hello', defaultColor: '#000', defaultFontName: 'Arial' };
+  const text = { ...frame, type: 'text', ...label };
+  const shape = {
+    ...frame,
+    type: 'shape',
+    viewBox: [100, 100],
+    path: 'M0 0L100 100Z',
+    fill: '#000',
+    fixedRatio: false,
+  };
+  const zero = { key: 'v1:' + 'a'.repeat(64), left: 0, top: 0, right: 0, bottom: 0 };
+  const check = (element: typeof frame & { type: string }, expected: boolean) => {
+    const schema = element.type === 'text' ? textCheck : shapeCheck;
+    const runtime = validateScene({
+      id: 's',
+      stageId: 'c',
+      order: 1,
+      title: 'slide',
+      type: 'slide',
+      content: { type: 'slide', canvas: { elements: [element] } },
+    });
+    expect(schema(element), JSON.stringify(schema.errors)).toBe(expected);
+    expect(runtime.valid, JSON.stringify(runtime)).toBe(expected);
+  };
+  check(text, true);
+  check({ ...text, ...{ autoHeight: true, textOverflow: zero } }, true);
+  for (const changes of [
+    { rotate: 45 },
+    { vertical: true },
+    { groupId: 'g' },
+    { autoHeight: false },
+  ])
+    check({ ...text, ...{ autoHeight: true, ...changes } }, false);
+  for (const changes of [{ key: 'bad' }, { top: -1 }, { bottom: NaN }, { left: Infinity }])
+    check({ ...text, ...{ textOverflow: { ...zero, ...changes } } }, false);
+  for (const extra of [{}, { text: {} }, { text: { ...label, content: ' ', align: 'middle' } }])
+    check({ ...shape, ...{ textOverflow: zero, ...extra } }, false);
+  check({ ...shape, ...{ textOverflow: zero, text: { ...label, align: 'middle' } } }, true);
+});

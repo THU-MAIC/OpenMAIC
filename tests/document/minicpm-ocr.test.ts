@@ -491,6 +491,34 @@ describe('parseWithMiniCPMOCR', () => {
     expect(artifact.metadata).toMatchObject({ pageCount: 1, providerId: 'minicpm-ocr' });
   });
 
+  it('reads an image without text as empty, but refuses an empty document or a failed or missing page', async () => {
+    const parse = (mimeType: string, pageStatus: string | null = 'Success') => {
+      install({
+        polls: [
+          () =>
+            json({
+              id: 'job-1',
+              status: 'Success',
+              pages_done: pageStatus ? 1 : 0,
+              pages_total: 1,
+              pages: pageStatus
+                ? [{ metadata: { page_index: 0 }, result_status: pageStatus, choices: [] }]
+                : [],
+            }),
+        ],
+      });
+      return parseWithMiniCPMOCR(
+        { providerId: 'minicpm-ocr', apiKey: 'test-key', managed: true },
+        PDF,
+        { fileName: 'upload', mimeType },
+      );
+    };
+    expect((await parse('image/png')).text).toBe('');
+    await expect(parse('application/pdf')).rejects.toThrow('returned no text');
+    await expect(parse('image/png', 'Failed')).rejects.toThrow('returned no text');
+    await expect(parse('image/png', null)).rejects.toThrow('returned no text');
+  });
+
   it('assembles Markdown from pages when the self-hosted result has no top-level markdown', async () => {
     install({
       polls: [

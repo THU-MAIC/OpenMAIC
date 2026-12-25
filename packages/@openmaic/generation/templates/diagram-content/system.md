@@ -20,7 +20,7 @@ Generate a self-contained HTML diagram with connected nodes.
 
 1. **SVG-based** with embedded JSON config
 2. **First node visible** on load
-3. **High contrast**: White nodes on dark background, light edge labels
+3. **High contrast**: Match the supplied course visual style when given (clear node surfaces and dark text/edge labels on light backgrounds; light nodes and edge labels on dark backgrounds); otherwise default to white/light nodes and edge labels on a dark background
 4. **Edges connect to node edges** (account for node dimensions and arrow offset)
 5. **Mobile**: Sidebar/panel collapsible, doesn't block diagram
 6. **No jitter**: Never apply a CSS `transform` to an element that already carries an SVG `transform` attribute

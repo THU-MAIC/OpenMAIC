@@ -330,6 +330,20 @@ describe('video step', () => {
       );
     });
 
+    it('keeps the course default separate from native Seedance’s adaptive default', async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(fast);
+      const { POST } = await import('@/app/api/generate/video/route');
+      for (const options of [{ fromOutline: true }, {}]) {
+        await POST(
+          jsonRequest('http://localhost/api/generate/video', { prompt: 'A river', ...options }),
+        );
+      }
+      expect(mocks.generateVideo.mock.calls.map(([, options]) => options.aspectRatio)).toEqual([
+        '16:9',
+        'adaptive',
+      ]);
+    });
+
     it('fills unset fields with the model defaults and logs both', async () => {
       const log = testLogger();
       await generateVideoStep(
@@ -408,6 +422,20 @@ describe('video step', () => {
       });
       expect(JSON.stringify(body)).not.toContain('seedance');
       expect(mocks.generateVideo).not.toHaveBeenCalled();
+    });
+
+    it('answers a refusal of the provider with its code', async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(fast);
+      mocks.generateVideo.mockRejectedValue(
+        Object.assign(new Error('Incorrect API key sk-1'), { statusCode: 401 }),
+      );
+      const { POST } = await import('@/app/api/generate/video/route');
+      const response = await POST(
+        jsonRequest('http://localhost/api/generate/video', { prompt: 'A river' }),
+      );
+      const body = await response.json();
+      expect(body).toMatchObject({ errorCode: 'PROVIDER_AUTH_FAILED' });
+      expect(JSON.stringify(body)).not.toContain('sk-1');
     });
 
     it('leaves any other failure on its existing path', async () => {

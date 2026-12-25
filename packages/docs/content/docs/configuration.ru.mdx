@@ -11,7 +11,7 @@ description: Модели и провайдеры (openmaic.yml и настро�
 | Настройки моделей в веб-приложении | Пользователи рабочего пространства | Их собственные провайдеры и назначения для всех слотов, которые `openmaic.yml` не закрепляет; хранятся в базе данных | Сразу |
 | Переменные окружения (`.env.local`, секрет контейнера) | Администратор | Секреты, на которые ссылается `openmaic.yml`, и все остальные серверные опции | При запуске |
 
-`DATABASE_URL` is required; other environment variables are optional (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
+Environment variables are optional on your own computer; a deployment needs `DATABASE_URL` (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
 
 С версии 1.6.0 настройте провайдеров и слоты в настройках моделей или в `openmaic.yml`. [Миграция со старой конфигурации](#миграция-со-старой-конфигурации)
 
@@ -204,7 +204,7 @@ IMAGE_COMFYUI_ENABLED=false
 | ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_LOKUTOR_ENABLED` (lokutor-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
 | Изображения | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
 | Видео | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
-| Веб-поиск | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (те же id в нижнем регистре), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+| Веб-поиск | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (те же id в нижнем регистре), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
 
 ### Значения по умолчанию, закрепления и настройки моделей
 
@@ -232,7 +232,7 @@ lock: [llm, video]   # эти слоты и все слоты под ними
 
 Настройки моделей в веб-приложении читают и изменяют то же дерево для текущего рабочего пространства:
 
-- **Token Plan**: подключение тарифа добавляет его провайдера с ключом и заполняет ещё не назначенные слоты, которые тариф рекомендует. Отключение удаляет провайдера; слоты, которые его использовали, снова следуют родителям.
+- **Token Plan**: подключение тарифа добавляет его провайдера с ключом и заполняет ещё не назначенные слоты, которые тариф рекомендует. Тариф с аккаунтом, например Olive, подключается входом, а не ключом. Отключение удаляет провайдера; слоты, которые его использовали, снова следуют родителям.
 - **Сервисы моделей**: по вкладке на возможность (языковые модели, изображения, видео, синтез речи, распознавание речи, разбор документов, веб-поиск) со списком сервисов. Провайдеры из `openmaic.yml` показаны только для чтения и без сведений о ключах. Сервис, настроенный рабочим пространством, становится его провайдером: ключ только записывается и отображается лишь маской вида `…abcd`, собственный адрес возможен только для языковых моделей (Azure Speech использует официальный адрес своего региона, например `https://<region>.tts.speech.microsoft.com`), а самостоятельно размещённые сервисы и пары ключей настраиваются в `openmaic.yml`. Кнопки проверки проверяют сохранённого провайдера на сервере.
 - **Настройка моделей курса**: основная модель — это слот `llm`, каждый этап конвейера — свой слот (следовать основной модели значит не иметь своего назначения); переключатели изображений, видео, речи, поиска и расшифровки ставят слот в `null`. Закреплённый слот — одна строка только для чтения, а слот со значением сервера по умолчанию после изменения пользователем предлагает **Сбросить к значению сервера по умолчанию**.
 
@@ -787,7 +787,7 @@ AliDocMind поддерживает PDF, DOCX, PPTX, XLSX, а также PNG, JP
 
 ### Поисковые провайдеры
 
-Настройте Tavily, Exa, Firecrawl, Bocha, Brave, Baidu, SearXNG или MiniMax:
+Настройте Tavily, Exa, Firecrawl, Jina AI, Bocha, Brave, Baidu, SearXNG или MiniMax:
 
 ```bash
 TAVILY_API_KEY=
@@ -798,6 +798,9 @@ EXA_BASE_URL=https://api.exa.ai  # опциональное переопреде
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # опциональное переопределение
+
+JINA_API_KEY=
+JINA_BASE_URL=https://s.jina.ai  # опциональное переопределение
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # опциональное переопределение
@@ -859,6 +862,8 @@ web-search:
     apiKey: ...
   firecrawl:
     apiKey: fc-...
+  jina:
+    apiKey: jina_...
   searxng:
     baseUrl: http://localhost:8080
 ```
@@ -934,6 +939,7 @@ slots:
 | `kimi` | Ключ и базовый URL существующего провайдера Kimi | Размещённый сервис извлечения Markdown, включая URL файлов PDF |
 | `deepseek` | Ключ чата DeepSeek и базовый URL API | Размещённое извлечение Markdown |
 | `firecrawl` | Ключ API Firecrawl (`preset: firecrawl`) | Размещённый сервис извлечения основного содержимого страницы в Markdown, включая URL файлов PDF |
+| `jina` | Ключ API Jina AI (`preset: jina`) | Размещённое извлечение Markdown через Jina Reader (`https://r.jina.ai`), включая URL файлов PDF |
 
 ```yaml
 providers:
@@ -954,6 +960,8 @@ DeepSeek также предоставляет размещённое извле
 В отличие от `kimi`, у `firecrawl` собственный ключ: объявите провайдера с `preset: firecrawl` и `apiKey` (например, `${FIRECRAWL_API_KEY}`) или введите ключ в **Настройки → Сервисы моделей → Загрузка веб-страниц**. Он отправляет `POST /v2/scrape` с аутентификацией Bearer и получает основное содержимое страницы в Markdown. Базовый URL по умолчанию — `https://api.firecrawl.dev`; базовый URL самостоятельно размещённого Firecrawl должен объявить администратор в `openmaic.yml`.
 
 Тот же провайдер `firecrawl` обслуживает и веб-поиск (`POST /v2/search`): один ключ и один базовый URL подходят для обоих, поэтому одного провайдера можно назначить и в `slots.webSearch`, и в `slots.webFetch`. Устаревшие переменные `FIRECRAWL_API_KEY` и `FIRECRAWL_BASE_URL` настраивают именно этого провайдера; загрузка веб-страниц остаётся на `builtin`, пока `webFetch` не назначен ему.
+
+Аналогично, `jina` использует один ключ API Jina AI для веб-поиска (`POST https://s.jina.ai/` с заголовком `X-Respond-With: no-content`) и загрузки веб-страниц (`POST https://r.jina.ai/` с аутентификацией Bearer). Начиная с версии 1.6.0 рекомендуется объявлять провайдера с `preset: jina` и явным `apiKey: ${JINA_API_KEY}` в `openmaic.yml` (или ввести ключ в **Настройки → Сервисы моделей → Загрузка веб-страниц**); одного провайдера можно назначить в `slots.webSearch` и `slots.webFetch`, а загрузка веб-страниц остаётся на `builtin` до явного назначения. Автоматическое сопоставление между хостами действует только для официальных адресов `https://s.jina.ai` и `https://r.jina.ai`: собственный `baseUrl` шлюза, объявленный администратором в `openmaic.yml`, сохраняет заданный хост и путь без автоматической перезаписи между хостами (если поиск и чтение используют разные адреса шлюза, объявите отдельных провайдеров).
 
 До передачи URL размещённому сервису выполняются проверка разрешённых URL сеанса, строгая нормализация URL и проверка всех адресов локального DNS. Те же проверки применяются к возвращённому конечному URL до принятия содержимого. Размещённый сервис управляет собственным DNS и промежуточными перенаправлениями, поэтому локальные проверки не могут закрепить его сетевые подключения. Текст остаётся недоверенными данными: применяются обнаружение страниц проверки доступа, ограничения размера в байтах, отметка об усечении, прежнее сохранение веб-материалов и формат результата `{trusted, untrusted}`.
 

@@ -14,11 +14,11 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
-import type { DocumentFolder, DocumentFolderStore } from '@openmaic/storage';
+import type { DocumentFolder } from '@openmaic/storage';
 
 import { isServerPersistenceConfigured } from '@/lib/config/feature-flags';
-import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { ownerJson } from '@/lib/server/agent-runtime/route-response';
+import { deleteFolder, renameFolder } from '@/lib/server/courses/commands';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import { folderNameErrorResponse } from '@/lib/server/folder-name-errors';
@@ -61,25 +61,11 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     );
   }
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
+    const { ownerId } = principal;
     const { id } = await params;
     try {
-      const store = (await getOwnerScopedDocumentStore(ownerId)) as unknown as DocumentFolderStore;
-      // Excluding itself, same case-insensitive rule as create.
-      const existing = await store.listFolders();
-      const clash = existing.some(
-        (folder) => folder.id !== id && folder.name.toLowerCase() === trimmed.toLowerCase(),
-      );
-      if (clash) {
-        return jsonError(
-          409,
-          'FOLDER_NAME_DUPLICATE',
-          'a folder with this name already exists',
-          responseHeaders,
-        );
-      }
-
-      const updated = await store.renameFolder(id, trimmed);
+      const updated = await renameFolder(principal, id, trimmed);
       if (!updated) {
         return jsonError(404, 'FOLDER_NOT_FOUND', 'folder not found', responseHeaders);
       }
@@ -87,8 +73,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     } catch (error) {
       const claimed = ownerWriteErrorResponse(error, responseHeaders);
       if (claimed) return claimed;
-      // The rename re-checks the name through the unique index; a duplicate
-      // that slipped past the pre-check answers the same 409.
+      // A duplicate name, whether the rename's check or the unique index
+      // found it.
       const nameError = folderNameErrorResponse(error);
       if (nameError) {
         for (const [key, value] of responseHeaders) nameError.headers.append(key, value);
@@ -107,11 +93,11 @@ export async function DELETE(req: NextRequest, { params }: Params) {
   const modeParam = req.nextUrl.searchParams.get('mode');
   const mode: 'ungroup' | 'remove' = modeParam === 'remove' ? 'remove' : 'ungroup';
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
+    const { ownerId } = principal;
     const { id } = await params;
     try {
-      const store = (await getOwnerScopedDocumentStore(ownerId)) as unknown as DocumentFolderStore;
-      const result = await store.deleteFolder(id, mode);
+      const result = await deleteFolder(principal, id, mode);
       if (!result) {
         return jsonError(404, 'FOLDER_NOT_FOUND', 'folder not found', responseHeaders);
       }

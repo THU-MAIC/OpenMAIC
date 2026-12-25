@@ -40,6 +40,7 @@ import {
   OWNER_MATERIAL_COLUMNS,
   ownerMaterialRowToRecord,
   type OwnerMaterialRecord,
+  type OwnerMaterialUpload,
   type RawOwnerMaterialRow,
 } from './owner-materials';
 import { forwardOwnerWrite } from './owner-merges';
@@ -83,6 +84,8 @@ export interface OwnerMaterialEntry extends OwnerMaterialRecord {
    * result records it; `null` for a source or when the extractor said nothing.
    */
   lineage: { pageNumber?: number; timeMs?: number } | null;
+  /** Its sequence number: every change a reader sees raises it. */
+  rev: number;
 }
 
 interface RawOwnerMaterialEntryRow extends RawOwnerMaterialRow {
@@ -91,6 +94,7 @@ interface RawOwnerMaterialEntryRow extends RawOwnerMaterialRow {
   extraction_error: string | null;
   extraction_result: unknown;
   derivative_lineage: { pageNumber?: unknown; timeMs?: unknown } | null;
+  rev: string;
 }
 
 /**
@@ -104,6 +108,7 @@ function entryColumns(alias: string): string {
     'folder_id',
     'display_name',
     'extraction_error',
+    'rev',
   ].map((column) => `${alias}.${column}`);
   columns.push(`(SELECT jsonb_build_object('pageNumber', recorded->'pageNumber',
                                          'timeMs', recorded->'timeMs')
@@ -134,6 +139,7 @@ export function ownerMaterialEntryOf(row: RawOwnerMaterialEntryRow): OwnerMateri
     extractionError: row.extraction_error,
     extractionResult: (row.extraction_result ?? null) as OwnerExtractionResult | null,
     lineage: lineageOf(row.derivative_lineage),
+    rev: Number(row.rev),
   };
 }
 
@@ -217,6 +223,39 @@ export async function getSessionOwnerMaterial(
     [sessionId, materialId],
   );
   return result.rows[0] ? ownerMaterialEntryOf(result.rows[0]) : null;
+}
+
+/** A source with its live derivatives, and what only a reader of the one material needs. */
+export interface OwnerMaterialTree {
+  source: OwnerMaterialEntry;
+  derivatives: OwnerMaterialEntry[];
+  /** The parts received, while the source is being sent in parts. */
+  upload: OwnerMaterialUpload | null;
+}
+
+/** One live source of the owner's, being uploaded or ready, read in one statement; or `null`. */
+export async function getOwnerMaterialTree(
+  queryable: Queryable,
+  ownerId: string,
+  materialId: string,
+): Promise<OwnerMaterialTree | null> {
+  const { rows } = await queryable.query<
+    RawOwnerMaterialEntryRow & { upload: OwnerMaterialUpload | null }
+  >(
+    `SELECT ${entryColumns('material')}, material.upload
+       FROM owner_material AS material
+      WHERE material.owner_id = $1 AND material.deleted_at IS NULL
+        AND ((material.id = $2 AND material.kind = 'source') OR material.derived_from = $2)
+      ORDER BY material.created_at, material.id`,
+    [ownerId, materialId],
+  );
+  const source = rows.find((row) => row.id === materialId);
+  if (!source) return null;
+  return {
+    source: ownerMaterialEntryOf(source),
+    derivatives: rows.filter((row) => row !== source).map(ownerMaterialEntryOf),
+    upload: source.upload,
+  };
 }
 
 export interface OwnerLibraryListOptions {

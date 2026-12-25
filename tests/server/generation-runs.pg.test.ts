@@ -7,9 +7,14 @@
  */
 import { AudioProviderError, TTSVoiceUnavailableError } from '@/lib/audio/provider-error';
 import { QwenVoiceCloneError } from '@/lib/audio/qwen-voice-clone';
+import { ProviderActionRequiredError } from '@/lib/server/provider-action';
+import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
+import { createHash } from 'node:crypto';
+
 import { createOpenAI } from '@ai-sdk/openai';
 import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
+import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** A hook into the run's completion, for a command that lands in its window. */
@@ -73,8 +78,14 @@ import {
   nodePostgresTransaction,
   type ConnectableQueryable,
 } from '@openmaic/storage/server/reference';
+import type { DocumentArtifact } from '@/lib/document/types';
+import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
+import { runNextOwnerExtraction } from '@/lib/server/material-extraction/owner-extraction';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
+
+import { startTestRuntime } from '../helpers/web-runtime';
+import { finalizeOwnerMaterial, registerOwnerMaterial } from '../persistence/_owner-materials';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generation_runs_test';
@@ -318,6 +329,7 @@ function cookie(value: string) {
 describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
+  let runtime: Awaited<ReturnType<typeof startTestRuntime>>;
   const previousEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
     ASSET_S3_BUCKET: process.env.ASSET_S3_BUCKET,
@@ -334,6 +346,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     process.env.ASSET_S3_BUCKET = '';
     resetGenerationRunSchemaForTests();
     await getServerPersistenceProvider(databaseUrl, () => pool);
+    runtime = await startTestRuntime();
   });
 
   beforeEach(() => {
@@ -342,6 +355,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   });
 
   afterAll(async () => {
+    await runtime.close();
     await stopAgentEventNotifyBus();
     for (const [name, value] of Object.entries(previousEnv)) {
       if (value === undefined) delete process.env[name];
@@ -805,8 +819,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   });
 
   it('releases the materials uploaded for a run when it completes or ends, not while it waits', async () => {
-    const { ensureOwnerMaterialSchema, registerOwnerMaterial, finalizeOwnerMaterial } =
-      await import('@/lib/persistence/owner-materials');
+    const { ensureOwnerMaterialSchema } = await import('@/lib/persistence/owner-materials');
     await ensureOwnerMaterialSchema(pool);
     const material = async (owner: string) => {
       const id = `mat_${crypto.randomUUID().replace(/-/g, '').slice(0, 26)}`;
@@ -973,6 +986,37 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     ).toHaveLength(0);
     expect(events.at(-1)).toMatchObject({ type: 'state', data: { state: 'paused', step } });
   });
+
+  it.each([
+    ['content', '0.02'],
+    ['actions', '0.01'],
+  ])(
+    'retries a timed-out first scene %s step with its configured deadline',
+    async (kind, seconds) => {
+      vi.stubEnv('OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS', '10');
+      vi.stubEnv('OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS', '20');
+      try {
+        const hung = () => new Promise<never>(() => undefined);
+        const { services } = fakeServices(
+          kind === 'content' ? { sceneContent: hung } : { sceneActions: hung },
+        );
+        const run = await start(runInput({ outlineReview: 'auto' }));
+        expect(await drive(run.id, services)).toBe('paused');
+        const step = `scene:0:${kind}`;
+        const retries = (await readGenerationRunEvents(run.id, 0)).filter(
+          (event) => event.type === 'step_retry' && event.data.step === step,
+        );
+        expect(retries).toHaveLength(2);
+        for (const retry of retries) {
+          expect(retry.data.cause).toBe(
+            `StepTimeoutError: ${step} did not finish within ${seconds} s`,
+          );
+        }
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it('pauses at a step that fails after its retries, and Retry re-runs only that step', async () => {
     let failures = 0;
@@ -1605,23 +1649,85 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   it.each([
     [new AudioProviderError('EXAMPLE_RECREATE', 409, 'voice-incompatible'), 1, 'EXAMPLE_RECREATE'],
     [new QwenVoiceCloneError('QWEN_VC_RECLONE_REQUIRED', 409), 1, 'QWEN_VC_RECLONE_REQUIRED'],
-    [new QwenVoiceCloneError('QWEN_VC_TIMEOUT', 504), 3, 'INTERNAL_ERROR'],
-    [new QwenVoiceCloneError('QWEN_VC_HTTP_ERROR', 503), 3, 'INTERNAL_ERROR'],
+    [new ProviderQuotaExhaustedError('Example', 'no credit'), 1, 'PROVIDER_QUOTA_EXHAUSTED'],
+    [
+      new ProviderActionRequiredError('Sign in again', {
+        statusCode: 401,
+        reason: 'reauth-required',
+      }),
+      1,
+      'PROVIDER_ACTION_REQUIRED',
+    ],
+  ] as const)('pauses on actionable narration failure $2', async (error, attempts, errorCode) => {
+    const narrateClip = vi.fn().mockRejectedValue(error);
+    const { services } = fakeServices({ research: async () => null, narrateClip });
+    const run = await start(runInput({ outlineReview: 'auto' }));
+    expect(await drive(run.id, services)).toBe('paused');
+    expect(narrateClip).toHaveBeenCalledTimes(attempts);
+    const stored = (await readGenerationRun(run.id, OWNER))!;
+    expect(stored.error?.errorCode).toBe(errorCode);
+    expect(stored.progress.scenesCompleted).toBe(0);
+  });
+
+  it.each([
+    ['QWEN_VC_TIMEOUT', new QwenVoiceCloneError('QWEN_VC_TIMEOUT', 504)],
+    ['QWEN_VC_HTTP_ERROR', new QwenVoiceCloneError('QWEN_VC_HTTP_ERROR', 503)],
   ] as const)(
-    'preserves narration retry and public failure for $0.code',
-    async (error, attempts, errorCode) => {
+    'retries and degrades ordinary narration failure %s to unvoiced clips',
+    async (_code, error) => {
       const narrateClip = vi.fn().mockRejectedValue(error);
       const { services } = fakeServices({ research: async () => null, narrateClip });
       const run = await start(runInput({ outlineReview: 'auto' }));
-      expect(await drive(run.id, services)).toBe('paused');
-      expect(narrateClip).toHaveBeenCalledTimes(attempts);
+      expect(await drive(run.id, services)).toBe('completed');
+      // First scene retries twice (3 attempts); scenes 2 and 3 retry five times each (6 attempts).
+      expect(narrateClip).toHaveBeenCalledTimes(15);
       const stored = (await readGenerationRun(run.id, OWNER))!;
-      expect(stored.error?.errorCode).toBe(errorCode);
-      expect(stored.progress.scenesCompleted).toBe(0);
+      expect(stored).toMatchObject({
+        state: 'completed',
+        error: null,
+        narrationUnvoiced: 3,
+        progress: { scenesTotal: 3, scenesCompleted: 3 },
+      });
+      const document = (await documentStore(OWNER).loadDocument(stored.stageId!))!;
+      for (const scene of document.scenes) {
+        const speeches = (scene.actions ?? []).filter((action) => action.type === 'speech');
+        expect(speeches.length).toBeGreaterThan(0);
+        for (const speech of speeches) {
+          expect('audioId' in speech ? speech.audioId : undefined).toBeUndefined();
+        }
+      }
     },
   );
 
-  it('releases the clips of a narration attempt that failed', async () => {
+  it('releases the clips of an actionable narration failure that pauses the run', async () => {
+    const base = fakeServices({ research: async () => null });
+    let clips = 0;
+    const { services, calls } = fakeServices({
+      research: async () => null,
+      sceneActions: async (owner, input, ctx) => {
+        const result = await base.services.sceneActions(owner, input, ctx);
+        result.scene.actions = [
+          ...result.scene.actions!,
+          { id: `second-${input.outline.id}`, type: 'speech', text: 'Second line.' },
+        ] as never;
+        return result;
+      },
+      narrateClip: async (owner, input, ctx) => {
+        clips += 1;
+        if (clips === 2) throw new QwenVoiceCloneError('QWEN_VC_RECLONE_REQUIRED', 409);
+        return base.services.narrateClip(owner, input, ctx);
+      },
+    });
+    const run = await start(runInput({ outlineReview: 'auto' }));
+    expect(await drive(run.id, services)).toBe('paused');
+    expect(calls.releasedClips).toHaveLength(1);
+    const entries = await pool.query('SELECT 1 FROM asset_entries WHERE id = ANY($1)', [
+      calls.releasedClips,
+    ]);
+    expect(entries.rows).toEqual([]);
+  });
+
+  it('keeps succeeded clips and degrades an ordinary failing clip without pausing', async () => {
     const base = fakeServices({ research: async () => null });
     let clips = 0;
     const { services, calls } = fakeServices({
@@ -1641,12 +1747,21 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       },
     });
     const run = await start(runInput({ outlineReview: 'auto' }));
-    expect(await drive(run.id, services)).toBe('paused');
-    expect(calls.releasedClips).toHaveLength(1);
-    const entries = await pool.query('SELECT 1 FROM asset_entries WHERE id = ANY($1)', [
-      calls.releasedClips,
-    ]);
-    expect(entries.rows).toEqual([]);
+    expect(await drive(run.id, services)).toBe('completed');
+    expect(calls.releasedClips).toEqual([]);
+    const stored = (await readGenerationRun(run.id, OWNER))!;
+    expect(stored).toMatchObject({
+      state: 'completed',
+      error: null,
+      narrationUnvoiced: 1,
+      progress: { scenesTotal: 3, scenesCompleted: 3 },
+    });
+    const document = (await documentStore(OWNER).loadDocument(stored.stageId!))!;
+    const firstSpeeches = (document.scenes[0]!.actions ?? []).filter(
+      (action) => action.type === 'speech',
+    );
+    expect('audioId' in firstSpeeches[0]! ? firstSpeeches[0]!.audioId : undefined).toBeTruthy();
+    expect('audioId' in firstSpeeches[1]! ? firstSpeeches[1]!.audioId : undefined).toBeUndefined();
   });
 
   it('caps the run streams one owner holds', async () => {
@@ -2865,7 +2980,6 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     async function uploadedMaterials() {
       const owner = await import('@/lib/persistence/owner-materials');
       const bytesModule = await import('@/lib/server/materials/bytes');
-      const extraction = await import('@/lib/server/materials/extraction');
       await owner.ensureOwnerMaterialSchema(pool);
       const objects = new Map<string, Buffer>();
       const byteStore = {
@@ -2883,53 +2997,79 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         deletePrefix: async (prefix: string) => {
           for (const key of [...objects.keys()]) if (key.startsWith(prefix)) objects.delete(key);
         },
-        list: async () => [],
       };
       bytesModule.setMaterialByteStoreForTests(byteStore);
       const upload = async (name: string) => {
         const id = `mat_${crypto.randomUUID().replace(/-/g, '').slice(0, 26)}`;
         const ossKey = `materials/test/${id}`;
-        await owner.registerOwnerMaterial(
+        // A content of its own: an owner's earlier result for the same bytes is reused.
+        const bytes = Buffer.from(name);
+        await registerOwnerMaterial(
           pool,
           {
             id,
             ownerId: OWNER,
             kind: 'source',
             mime: 'text/plain',
-            bytes: 4,
+            bytes: bytes.length,
             originalName: name,
             ossKey,
           },
           { maxCount: 100, maxTotalBytes: 1_000_000 },
         );
-        await byteStore.put(ossKey, Buffer.from('text'));
-        await owner.finalizeOwnerMaterial(pool, id, 4, `sha-${id}`, { extract: true });
+        await byteStore.put(ossKey, bytes);
+        await finalizeOwnerMaterial(
+          pool,
+          id,
+          bytes.length,
+          createHash('sha256').update(bytes).digest('hex'),
+        );
+        await owner.startOwnerMaterialExtractions(pool, OWNER, [id], ['idle']);
         return { id, ossKey };
       };
-      const extract = (analyze: () => Promise<unknown>) =>
-        extraction.runNextOwnerMaterialExtraction('extractor', {
-          byteStore,
-          services: async () => ({ document: null, documentStatus: 'unassigned' }),
-          analyze: analyze as never,
-          leaseTtlMs: 60_000,
-          heartbeatIntervalMs: 1_000,
-        });
-      const parsedWithImage = async () => ({
-        text: 'material text [img_1]',
-        images: [],
-        metadata: {
-          pageCount: 1,
-          pdfImages: [
+      const persistence = await getServerPersistenceProvider(process.env.DATABASE_URL!);
+      const extract = (parse: () => Promise<DocumentArtifact>) =>
+        runNextOwnerExtraction({
+          persistence,
+          services: { document: null },
+          mediaProviders: () => [],
+          providers: () => [
             {
-              id: 'img_1',
-              src: `data:image/png;base64,${Buffer.from(IMAGE_BYTES).toString('base64')}`,
-              pageNumber: 2,
-              description: 'A chloroplast',
-              width: 640,
-              height: 480,
+              id: 'test-parser',
+              displayName: 'Test parser',
+              version: '1',
+              supportedMimeTypes: ['text/plain'],
+              capabilities: {
+                text: true,
+                images: true,
+                layout: false,
+                tables: false,
+                ocr: false,
+                formulas: false,
+                async: false,
+              },
+              extract: parse,
             },
           ],
-        },
+        });
+      const picture = await sharp({
+        create: { width: 64, height: 48, channels: 3, background: '#336699' },
+      })
+        .png()
+        .toBuffer();
+      const parsedWithImage = async (): Promise<DocumentArtifact> => ({
+        metadata: { pageCount: 1 },
+        blocks: [{ id: 'b1', type: 'markdown', text: 'material text\n\n![](images/fig-1.png)' }],
+        assets: [
+          {
+            id: 'fig-1',
+            type: 'image',
+            data: `data:image/png;base64,${picture.toString('base64')}`,
+            pageNumber: 2,
+            description: 'A chloroplast',
+            metadata: { path: 'images/fig-1.png' },
+          },
+        ],
       });
       return { owner, bytesModule, objects, byteStore, upload, extract, parsedWithImage };
     }
@@ -2986,7 +3126,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         };
         // The same checkpoint extracting during the run produced.
         const assetId = checkpoint.imageMapping.img_1!;
-        expect(checkpoint.pdfText).toContain('material text [img_1]');
+        expect(checkpoint.pdfText).toContain('material text\n\n![](img_1)');
         expect(checkpoint.pdfImages).toEqual([
           expect.objectContaining({ id: 'img_1', src: '', assetId, description: 'A chloroplast' }),
         ]);
@@ -3024,13 +3164,13 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         await expect.poll(() => eventTypes(run.id), UNTIL).toContain('material_kinds');
         expect(
           await materials.extract(async () => {
-            throw new Error('document extraction failed (unpdf: no text)');
+            throw new MaterialExtractionError('unpdf: no text', false);
           }),
         ).toBe(true);
         expect(await execution).toBe('paused');
         expect((await readGenerationRun(run.id, OWNER))!.error).toMatchObject({
           step: 'material-analysis',
-          message: 'document extraction failed (unpdf: no text)',
+          message: 'The file could not be processed',
         });
 
         // Retry extracts the failed material again; the run reads its result.
@@ -3039,7 +3179,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
           "SELECT extraction->>'status' AS status FROM owner_material WHERE id = $1",
           [material.id],
         );
-        expect(rows.rows[0]!.status).toBe('extracting');
+        expect(rows.rows[0]!.status).toBe('pending');
         expect(await materials.extract(materials.parsedWithImage)).toBe(true);
         expect(await drive(run.id, materialServices().services)).toBe('completed');
       } finally {

@@ -11,10 +11,15 @@
  */
 import { Type, type Static } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import { DocumentFolderLimitError, isDocumentWriteRefusedError } from '@openmaic/storage';
+import {
+  DocumentFolderLimitError,
+  DocumentNotFoundError,
+  isDocumentWriteRefusedError,
+} from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import type { StageLinkLifecycleData } from '@/lib/agent-runtime/lifecycle';
 
+import { classroomPageUrl } from '@/lib/classroom/scene-deep-link';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import type { CourseDocument, CourseStore } from './course-tools';
@@ -191,12 +196,25 @@ function notYoursResult(subject: string) {
   );
 }
 
+// A background run has no browser request. Only use the operator's public origin.
+function classroomOrigin(): string {
+  const configured = process.env.OPENMAIC_APP_ORIGIN?.trim();
+  if (!configured) return '';
+  try {
+    const url = new URL(configured);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return '';
+    return url.origin;
+  } catch {
+    return '';
+  }
+}
+
 export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never, never>[] {
   const createStage: AgentTool<typeof CreateStageParams, unknown> = {
     name: 'create_stage',
     label: 'Create stage',
     description:
-      'Create a NEW stage document owned by this session user and return its stageId and classroom url. Pass that stageId explicitly to every later stage tool. Use for multi-stage series: one stage per unit/day.',
+      'Create a NEW stage document owned by this session user and return its stageId and classroom URL. Use the returned URL verbatim when linking to the classroom, even when it is a relative path. Pass that stageId explicitly to every later stage tool. Use for multi-stage series: one stage per unit/day.',
     parameters: CreateStageParams,
     // A mint is a write, and it must not share a batch with other stage tools
     // running in parallel: the run's owner-bound store is shared by every
@@ -230,6 +248,7 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       // owner-bound. A foreign document at the same id is readable, but its
       // producer marker cannot match this session and the write gate refuses it.
       const stageId = stageIdForCall(deps.sessionId, callId);
+      const url = classroomPageUrl(classroomOrigin(), stageId);
       const existing = await deps.store.loadDocument(stageId);
       if (signal?.aborted) throw new Error('aborted');
       if (existing) {
@@ -262,14 +281,14 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
         deps.onStageLink?.({
           stageId,
           title: existing.stage.name,
-          url: `/classroom/${stageId}`,
+          url,
         });
         return toolResult(
-          `Stage "${existing.stage.name}" was already created — this create_stage call was a retry, returning the existing stage.`,
+          `Stage "${existing.stage.name}" was already created — this create_stage call was a retry. Open the existing stage at ${url}.`,
           {
             stageId,
             title: existing.stage.name,
-            url: `/classroom/${stageId}`,
+            url,
             ...(folderId ? { folderId } : {}),
             reused: true,
           },
@@ -330,8 +349,8 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
         if (signal?.aborted) throw new Error('aborted');
         if (!moved) {
           return toolResult(
-            `The folder was not found, or does not belong to this session user. Stage "${title}" was created but NOT filed — it currently sits ungrouped. Recreate the folder, then move_to_folder it.`,
-            { stageId, title, url: `/classroom/${stageId}`, archived: false },
+            `The folder was not found, or does not belong to this session user. Stage "${title}" was created but NOT filed — it currently sits ungrouped. Open it at ${url}. Recreate the folder, then move_to_folder it.`,
+            { stageId, title, url, archived: false },
             true,
           );
         }
@@ -339,13 +358,13 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       // The owner's library gained a course — the left rail's tree is stale
       // until it refetches. Fired exactly once per mint.
       deps.onLibraryChanged?.({ change: 'stage_created', stageId, title });
-      deps.onStageLink?.({ stageId, title, url: `/classroom/${stageId}` });
+      deps.onStageLink?.({ stageId, title, url });
       return toolResult(
-        `Created stage "${title}" — open it at /classroom/${stageId}.${folderId ? ` Filed into folder ${folderId}.` : ''} Pass stageId=${stageId} explicitly to every stage tool for this stage.`,
+        `Created stage "${title}" — open it at ${url}.${folderId ? ` Filed into folder ${folderId}.` : ''} Pass stageId=${stageId} explicitly to every stage tool for this stage.`,
         {
           stageId,
           title,
-          url: `/classroom/${stageId}`,
+          url,
           ...(folderId ? { folderId, archived: true } : {}),
         },
       );
@@ -457,23 +476,22 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       const access = await deps.stageAccess(params.stageId);
       if (signal?.aborted) throw new Error('aborted');
       if (access.kind !== 'owned') return notYoursResult(`Stage "${params.stageId}"`);
-      const doc = await deps.store.loadDocument(params.stageId);
-      if (signal?.aborted) throw new Error('aborted');
-      if (!doc) {
+      const description = params.description?.trim();
+      try {
+        await runStageMutation(signal, () =>
+          deps.store.renameStage(params.stageId, {
+            name,
+            ...(description ? { description } : {}),
+          }),
+        );
+      } catch (error) {
+        if (!(error instanceof DocumentNotFoundError)) throw error;
         return toolResult(
           'Course document not found; it may have been deleted.',
           { refused: true },
           true,
         );
       }
-      const description = params.description?.trim();
-      const renamed = {
-        ...doc.stage,
-        name,
-        updatedAt: Date.now(),
-        ...(description ? { description } : {}),
-      };
-      await runStageMutation(signal, () => deps.store.saveDocument({ ...doc, stage: renamed }));
       if (signal?.aborted) throw new Error('aborted');
       deps.onCheckpoint?.({
         tool: 'rename_stage',

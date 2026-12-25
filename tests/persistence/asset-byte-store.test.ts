@@ -149,7 +149,7 @@ describe('lazyAssetByteStore transactional capability', () => {
     // entry lookup, blob-row FOR SHARE, then the byte read -- three SELECTs on
     // the transaction connection, no second-connection read.
     expect(statements.map((sql) => sql.split(' ')[0])).toEqual(['SELECT', 'SELECT', 'SELECT']);
-    expect(statements[2]).toContain('SELECT bytes FROM asset_blobs');
+    expect(statements[2]).toMatch(/^SELECT octet_length\(bytes\)[^]*FROM asset_blobs/);
     await db.close();
   });
 });

@@ -265,7 +265,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.listSessionMaterials.mockResolvedValue([]);
   mocks.resolveAgentDriverModel.mockResolvedValue({
-    connection: { model: undefined, thinkingConfig: undefined },
+    connection: {
+      model: undefined,
+      thinkingConfig: undefined,
+      resolution: { registryId: 'openai' },
+    },
     piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
     wireMaxOutputTokens: undefined,
     reservedOutputTokens: 8192,
@@ -331,6 +335,7 @@ describe('voice tool runner registration', () => {
       'read_stage',
       'patch_stage',
       'grep_stage',
+      'list_course_issues',
       'create_stage',
       'create_folder',
       'move_to_folder',
@@ -373,6 +378,7 @@ describe('voice tool runner registration', () => {
         'generate_tts',
         'grep_stage',
         'import_pptx',
+        'list_course_issues',
         'list_folder_stages',
         'list_material_folders',
         'list_materials',
@@ -427,6 +433,7 @@ describe('voice tool runner registration', () => {
       'read_stage',
       'patch_stage',
       'grep_stage',
+      'list_course_issues',
       'create_stage',
       'create_folder',
       'move_to_folder',
@@ -467,6 +474,7 @@ describe('voice tool runner registration', () => {
         'generate_scene',
         'grep_stage',
         'import_pptx',
+        'list_course_issues',
         'list_folder_stages',
         'list_material_folders',
         'list_materials',

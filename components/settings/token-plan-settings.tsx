@@ -11,8 +11,10 @@
 // the plan's recommended configuration to the slots. When that would replace
 // models the workspace picked, the user is asked first: the plan's setup, or
 // keep theirs and fill only the empty slots. Disconnecting removes the
-// provider. The ChatGPT plan instead uses the personal installation's account
-// and saves its discovered models without assigning any slots.
+// provider. A plan with an account is connected by signing in instead of with
+// a key; the server then saves its credential the same way. The ChatGPT plan
+// uses the personal installation's account and saves its discovered models
+// without assigning any slots.
 
 import { useState, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -26,6 +28,7 @@ import {
   Globe,
   KeyRound,
   Layers,
+  Loader2,
   MoreHorizontal,
   Sparkles,
   Unlink,
@@ -60,11 +63,12 @@ import {
   type TokenPlanRegion,
 } from '@/lib/config/token-plan-presets';
 import { tokenPlanPresetId } from '@/lib/config/preset-ids';
-import type {
-  ApplyChange,
-  ModelSettingsView,
-  PresetView,
-  ProviderView,
+import {
+  modelSettingsClient,
+  type ApplyChange,
+  type ModelSettingsView,
+  type PresetView,
+  type ProviderView,
 } from '@/lib/model-settings/client';
 import { modelName, providerLabel, splitRef } from '@/lib/model-settings/edit';
 import { planProvider, type ServiceEntry } from '@/lib/model-settings/services';
@@ -75,6 +79,7 @@ import {
   type PlanApplyMode,
   type PlanConflict,
 } from '@/lib/model-settings/token-plan';
+import { usePlanSignIn } from '@/lib/plan-accounts/client';
 import {
   applyErrorText,
   CredentialStorageHint,
@@ -86,9 +91,12 @@ import { MS, slotName } from './models/slot-meta';
 import { CARD_CAPABILITIES, PlanCapabilities, planModels } from './plan-capabilities';
 import { isBalanceOnly, PlanQuotaCard, QuotaSummary, usePlanQuotas } from './plan-quota';
 import { ChatGPTPlanAccount } from './chatgpt-plan-account';
+import { PlanAccountSignIn } from './plan-account-sign-in';
+import { AccountPlanQuota } from './plan-purchase';
 import { REGISTRY_INFO } from './service-display';
 import { formatContextWindow } from './utils';
 
+const PA = 'settings.planAccount';
 const REGIONS: readonly TokenPlanRegion[] = ['domestic', 'international'];
 type ListedPlan = TokenPlanPreset | Pick<TokenPlanPreset, 'id' | 'name' | 'icon'>;
 const hasKeyPreset = (plan: ListedPlan): plan is TokenPlanPreset => 'modalities' in plan;
@@ -159,7 +167,7 @@ function modelPlanItems(
       items.push({ capability: 'llm', stageId, model });
     }
   }
-  for (const capability of ['image', 'video', 'tts'] as const) {
+  for (const capability of ['image', 'video', 'tts', 'asr'] as const) {
     const target = offered(capability) ? preset.modalities[capability] : undefined;
     if (target) {
       items.push({
@@ -169,7 +177,7 @@ function modelPlanItems(
     }
   }
   // Modalities with no model concept (e.g. web search) do not disclose a model.
-  for (const capability of ['asr', 'document', 'webSearch', 'webFetch'] as const) {
+  for (const capability of ['document', 'webSearch', 'webFetch'] as const) {
     if (preset.modalities[capability] && offered(capability)) items.push({ capability });
   }
   return items;
@@ -202,9 +210,18 @@ function PresetLogo({ preset, size = 'md' }: { preset: ListedPlan; size?: 'md' |
 
 const pill = 'inline-flex items-center rounded-full border px-1.5 py-0.5 text-[11px] font-medium';
 
+function statusKey(connected: boolean | undefined, expired: boolean | undefined): string {
+  return expired
+    ? 'settings.planAccount.expired'
+    : connected
+      ? 'settings.tokenPlan.statusConnected'
+      : 'settings.tokenPlan.statusNotConnected';
+}
+
 function PlanHeader({
   plan,
   connected,
+  expired,
   region,
   preview,
   description,
@@ -212,6 +229,8 @@ function PlanHeader({
 }: {
   plan: ListedPlan;
   connected: boolean | undefined;
+  /** Connected, but its account has to be signed in to again. */
+  expired?: boolean;
   region: string;
   preview?: boolean;
   description?: ReactNode;
@@ -233,19 +252,23 @@ function PlanHeader({
               <span
                 className={cn(
                   pill,
-                  connected
-                    ? 'gap-1 border-green-200 bg-green-50 text-green-700 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300'
-                    : 'border-transparent bg-muted text-muted-foreground',
+                  expired
+                    ? 'gap-1 border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300'
+                    : connected
+                      ? 'gap-1 border-green-200 bg-green-50 text-green-700 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300'
+                      : 'border-transparent bg-muted text-muted-foreground',
                 )}
               >
                 {connected && (
-                  <span className="size-1.5 rounded-full bg-green-600" aria-hidden="true" />
+                  <span
+                    className={cn(
+                      'size-1.5 rounded-full',
+                      expired ? 'bg-amber-600' : 'bg-green-600',
+                    )}
+                    aria-hidden="true"
+                  />
                 )}
-                {t(
-                  connected
-                    ? 'settings.tokenPlan.statusConnected'
-                    : 'settings.tokenPlan.statusNotConnected',
-                )}
+                {t(statusKey(connected, expired))}
               </span>
             )}
             <span className={cn(pill, 'border-transparent bg-muted text-muted-foreground')}>
@@ -466,7 +489,8 @@ export function TokenPlanSettings({
   /** A connect waiting for the user to choose how to treat the slots it would replace. */
   const [pending, setPending] = useState<{
     plan: TokenPlanPreset;
-    key: string;
+    /** Absent for a plan connected by signing in. */
+    key?: string;
     conflicts: PlanConflict[];
   } | null>(null);
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -484,6 +508,32 @@ export function TokenPlanSettings({
     )
     .map((provider) => provider.id);
   const quotas = usePlanQuotas(quotaIds);
+
+  const signIn = usePlanSignIn((planId, outcome) => {
+    const plan = TOKEN_PLAN_PRESETS.find((entry) => entry.id === planId);
+    if (!plan) return;
+    if (outcome === 'cancelled' || outcome === 'denied') {
+      toast.info(t(`${PA}.cancelled`));
+      return;
+    }
+    if (outcome !== 'connected') {
+      toast.error(t(`${PA}.retry`));
+      return;
+    }
+    toast.success(t(`${PA}.connected`, { name: presetDisplayName(plan) }));
+    const before = providerOf(plan)?.id;
+    void modelSettingsClient.load({ fresh: true });
+    if (before) quotas.refresh(before, true);
+  });
+
+  /** A plan connected by signing in whose credential no longer works. */
+  const accountExpired = (preset: ListedPlan): boolean => {
+    const provider = hasKeyPreset(preset) && preset.account ? providerOf(preset) : undefined;
+    return (
+      provider?.source === 'workspace' &&
+      (!!provider.key?.unreadable || quotas.entries[provider.id]?.quota?.status === 'expired')
+    );
+  };
 
   /** A connected plan's priority among the region's connected plans. */
   const rankOf = (plan: TokenPlanPreset) => connected.indexOf(plan) + 1;
@@ -566,9 +616,9 @@ export function TokenPlanSettings({
 
   // Save = connect. When the plan's recommendation would replace models the
   // workspace picked, ask first; otherwise apply it straight away.
-  const handleApply = async (selected: TokenPlanPreset, key: string) => {
-    const trimmedKey = key.trim();
-    if (!trimmedKey) return;
+  const handleApply = async (selected: TokenPlanPreset, key?: string) => {
+    const trimmedKey = key?.trim();
+    if (!trimmedKey && !selected.account) return;
     const preset = presetOf(selected);
     if (!preset) return;
     const conflicts = connectConflicts(view, preset);
@@ -576,13 +626,16 @@ export function TokenPlanSettings({
       setPending({ plan: selected, key: trimmedKey, conflicts });
       return;
     }
-    await connect(selected, trimmedKey, 'overwrite');
+    await proceed(selected, trimmedKey, 'overwrite');
   };
+
+  const proceed = (plan: TokenPlanPreset, key: string | undefined, mode: PlanApplyMode) =>
+    key ? connect(plan, key, mode) : signIn.start(plan.id, mode);
 
   const choose = (mode: PlanApplyMode) => {
     const chosen = pending;
     setPending(null);
-    if (chosen) void connect(chosen.plan, chosen.key, mode);
+    if (chosen) void proceed(chosen.plan, chosen.key, mode);
   };
 
   /** How a slot's assignment reads in the confirmation: its model (and provider), or off. */
@@ -609,6 +662,7 @@ export function TokenPlanSettings({
     const isConnected = hasKeyPreset(preset) ? !!provider : accountConnected;
     const active = selected?.id === preset.id;
     const missing = missingCards(provider);
+    const expired = accountExpired(preset);
     const join = (labels: string[]) => labels.join(t(`${tp}.listSeparator`));
     return (
       <button
@@ -669,14 +723,14 @@ export function TokenPlanSettings({
                   'size-1.5 shrink-0 rounded-full',
                   !isConnected
                     ? 'bg-muted-foreground/40'
-                    : missing.length > 0
+                    : missing.length > 0 || expired
                       ? 'bg-amber-600'
                       : 'bg-green-600',
                 )}
                 aria-hidden="true"
               />
               <span className="truncate">
-                {t(isConnected ? `${tp}.statusConnected` : `${tp}.statusNotConnected`)}
+                {t(statusKey(isConnected, expired))}
                 {missing.length > 0 &&
                   ` · ${t(`${tp}.missingCapabilityShort`, { name: join(missing.map(({ short }) => t(short))) })}`}
               </span>
@@ -745,6 +799,39 @@ export function TokenPlanSettings({
     </form>
   );
 
+  /** Sign in to a plan's account; `reconnect` says why it has to be done again. */
+  const accountForm = (plan: TokenPlanPreset, reconnect?: string) => {
+    const name = presetDisplayName(plan);
+    if (signIn.pending?.plan === plan.id) {
+      return (
+        <PlanAccountSignIn
+          name={name}
+          pending={signIn.pending}
+          busy={signIn.busy}
+          onCancel={() => void signIn.cancel()}
+        />
+      );
+    }
+    return (
+      <div className="space-y-3">
+        {reconnect && <p className="text-sm">{reconnect}</p>}
+        <Button
+          type="button"
+          size="sm"
+          disabled={signIn.busy || !!signIn.pending}
+          // Signing in again changes the credential, not the models in use.
+          onClick={() => void (reconnect ? signIn.start(plan.id, 'keep') : handleApply(plan))}
+        >
+          {signIn.busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
+          {reconnect ? t(`${PA}.reconnect`) : t(`${tp}.connectTitle`, { name })}
+        </Button>
+        {!reconnect && (
+          <p className="text-xs leading-5 text-muted-foreground">{t(`${tp}.applyModelsNote`)}</p>
+        )}
+      </div>
+    );
+  };
+
   const linkButton =
     'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring';
 
@@ -754,6 +841,8 @@ export function TokenPlanSettings({
     const own = provider?.source === 'workspace';
     const canConnect = !provider && !!presetOf(plan);
     const name = presetDisplayName(plan);
+    const expired = accountExpired(plan);
+    const showMask = own && !plan.account && !!provider?.key?.mask;
     const offered = (m: TokenPlanModality) =>
       !provider || !!provider.capabilities[MODALITY_CAPABILITY[m]];
     const modalities = MODALITY_ORDER.filter((m) => plan.modalities[m] && offered(m));
@@ -775,26 +864,29 @@ export function TokenPlanSettings({
         <PlanHeader
           plan={plan}
           connected={!!provider}
+          expired={expired}
           region={regionLabel}
           description={
             <>
               {provider?.source === 'deployment' && (
                 <span>{t('settings.serverConfig.planServer')}</span>
               )}
-              {own && provider?.key?.mask && (
+              {showMask && (
                 <span>
                   {t(`${tp}.keyLabel`)}{' '}
-                  <span className="rounded bg-muted px-1 font-mono">{provider.key.mask}</span>
+                  <span className="rounded bg-muted px-1 font-mono">{provider?.key?.mask}</span>
                 </span>
               )}
-              {own && provider?.key?.mask && <span aria-hidden="true">·</span>}
+              {showMask && <span aria-hidden="true">·</span>}
               {provider && <span>{t(`${tp}.priority`, { n: rankOf(plan) })}</span>}
-              {!provider && <span>{t(`${tp}.connectHint`, { name })}</span>}
+              {!provider && (
+                <span>{t(plan.account ? `${PA}.hint` : `${tp}.connectHint`, { name })}</span>
+              )}
             </>
           }
         >
           <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
-            {own && (
+            {own && !plan.account && (
               <Button
                 type="button"
                 variant="outline"
@@ -821,7 +913,9 @@ export function TokenPlanSettings({
                     ? `${tp}.portalLink`
                     : plan.consoleKind === 'platform'
                       ? `${tp}.platformLink`
-                      : `${tp}.consoleLink`,
+                      : plan.consoleKind === 'subscription'
+                        ? `${tp}.subscriptionLink`
+                        : `${tp}.consoleLink`,
                   { name },
                 )}
                 <ExternalLink className="size-3" aria-hidden="true" />
@@ -872,26 +966,48 @@ export function TokenPlanSettings({
         {!provider && !canConnect && <ServerOnlyNotice noUserKeys={!view.allowUserKeys} />}
         {canConnect && (
           <PlanConnectionCard name={name} credentialHint>
-            {keyForm(plan, false)}
+            {plan.account ? accountForm(plan) : keyForm(plan, false)}
+          </PlanConnectionCard>
+        )}
+        {expired && (
+          <PlanConnectionCard>
+            {accountForm(plan, t(`${PA}.expiredHint`, { name }))}
           </PlanConnectionCard>
         )}
 
-        {provider && own && provider.key?.set && (
-          <PlanQuotaCard
+        {provider &&
+          own &&
+          provider.key?.set &&
+          !expired &&
+          (plan.account ? (
+            <AccountPlanQuota
+              key={provider.id}
+              provider={provider.id}
+              name={name}
+              entry={quotas.entries[provider.id]}
+              onRefresh={() => void quotas.refresh(provider.id)}
+              accountUrl={accountUrl}
+              reconnect={accountForm(plan, t('settings.planPurchase.reconnect'))}
+            />
+          ) : (
+            <PlanQuotaCard
+              name={name}
+              entry={quotas.entries[provider.id]}
+              onRefresh={() => void quotas.refresh(provider.id)}
+              accountUrl={accountUrl}
+            />
+          ))}
+
+        {/* Without a subscription none of it works yet. */}
+        {quota?.status !== 'no-subscription' && (
+          <PlanCapabilities
+            view={view}
+            plan={plan}
+            provider={provider}
             name={name}
-            entry={quotas.entries[provider.id]}
-            onRefresh={() => void quotas.refresh(provider.id)}
-            accountUrl={accountUrl}
+            serviceName={serviceName}
           />
         )}
-
-        <PlanCapabilities
-          view={view}
-          plan={plan}
-          provider={provider}
-          name={name}
-          serviceName={serviceName}
-        />
 
         {/* Models & default routing: the plan's default per capability and
             stage, and the models it offers; changed on the generation bar and

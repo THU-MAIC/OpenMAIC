@@ -50,6 +50,7 @@ import {
 } from '@/lib/audio/voice-registration';
 import { TTS_PROVIDERS } from '@/lib/audio/constants';
 import { MIN_REFERENCE_DURATION_SECONDS, validateReferenceAudio } from '@/lib/audio/wav-validate';
+import { hidingConnections } from '@/lib/server/connection-text';
 import { adapterOptions } from '@/lib/server/model-config/adapter-options';
 import { authorizeMediaModel, type MediaConnection } from '@/lib/server/model-config/media';
 import {
@@ -434,15 +435,17 @@ export function buildVoiceCloneTools(deps: VoiceCloneToolDependencies): AgentToo
       );
       let pending = registrationCache.get(registrationKey);
       if (!pending) {
-        pending = adapter.registerVoice(
-          cfg,
-          {
-            voiceId: params.name.trim(),
-            referenceAudioBase64: raw.bytes.toString('base64'),
-            mimeType: CLIP_MIME,
-            refText: params.refText,
-          },
-          signal,
+        pending = hidingConnections([cfg], () =>
+          adapter.registerVoice(
+            cfg,
+            {
+              voiceId: params.name.trim(),
+              referenceAudioBase64: raw.bytes.toString('base64'),
+              mimeType: CLIP_MIME,
+              refText: params.refText,
+            },
+            signal,
+          ),
         );
         registrationCache.set(registrationKey, pending);
       }

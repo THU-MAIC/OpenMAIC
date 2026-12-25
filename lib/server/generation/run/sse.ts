@@ -35,7 +35,7 @@ const openStreams = (streamState[STREAMS_KEY] ??= new Map());
 /** How many run streams (run event streams and the owner stream together) one owner may hold. */
 export function maxRunStreamsPerOwner(): number {
   const raw = Number(process.env.OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER ?? '');
-  return Number.isInteger(raw) && raw > 0 ? raw : 16;
+  return Number.isInteger(raw) && raw > 0 ? raw : 32;
 }
 
 /** Take one of the owner's stream slots; a release function, or null when they are all taken. */

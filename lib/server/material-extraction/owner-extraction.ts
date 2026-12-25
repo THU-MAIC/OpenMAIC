@@ -2,11 +2,12 @@
  * Owner-level extraction of library sources: claim, extract, allocate and
  * publish, on the state in `lib/persistence/owner-material-extraction.ts`.
  *
- * `instrumentation.ts` starts {@link startOwnerExtractionRunner} beside the
- * session runner (`./runner.ts`), which keeps serving copies made before
- * links. `extract_material` queues a library source here; the material tools
- * and every consumer read the results through
- * `lib/server/agent-runtime/material-resolver.ts` (RFC #1716 Phase 2).
+ * Every upload is extracted here. The runner
+ * ({@link startOwnerExtractionRunner}) starts wherever uploads are served,
+ * with or without the workbench. A course reads the results through
+ * `lib/server/materials/course-materials.ts`, the agent's tools through
+ * `lib/server/agent-runtime/material-resolver.ts`; both also read the ones
+ * stored before uploads shared this format.
  *
  * ## One run
  *
@@ -27,10 +28,11 @@
  * refused -- removes the entries it allocated, which nothing will ever name,
  * so they do not hold the owner's quota for a day; a publication whose
  * outcome is uncertain keeps them, and an entry whose allocation itself
- * failed part-way expires like any unpublished allocation. What
- * this does not do: bound how long one runs. A provider that honors the run's
- * signal stops with it -- its requests are aborted, and a job service is asked
- * to cancel the job -- while a local parse runs to its own deadline. A late
+ * failed part-way expires like any unpublished allocation. A run
+ * has no time limit of its own: the parser process and local media extraction
+ * have theirs, and a parsing service gets {@link SERVICE_EXTRACTION_TIMEOUT_MS}.
+ * A provider stops with the run's signal -- its requests are aborted, a job
+ * service is asked to cancel the job, and a parser process is ended. A late
  * result is refused when it tries to publish.
  *
  * Document extraction keeps its text and the images the provider found, as
@@ -45,6 +47,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { AssetQuotaExceededError } from '@openmaic/storage';
 import { AssetRootTargetError } from '@openmaic/storage/asset/pg';
+import type { Queryable } from '@openmaic/storage/document/pg';
 
 import { asrRequestUrl } from '@/lib/audio/asr-providers';
 import { derivedStem, keyframeTitle } from '@/lib/document/extractors/local-media';
@@ -56,6 +59,7 @@ import {
   findOwnerExtractionCacheHit,
   heartbeatOwnerMaterialExtraction,
   publishOwnerMaterialExtraction,
+  releaseOwnerMaterialExtractionClaim,
   settleOwnerMaterialExtractionFailure,
   type OwnerExtractionClaim,
   type OwnerExtractionDerivative,
@@ -68,21 +72,40 @@ import type { ServerPersistenceProvider } from '@/lib/persistence/server-provide
 import { getMinerUBackend } from '@/lib/pdf/pdf-providers';
 import { DocumentImageParseError } from './document-image-parser';
 import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
+import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 import {
-  ExtractionResultTooLargeError,
+  materialExtractionConcurrency,
   maxExtractionResultBytes,
-} from '@/lib/server/materials/extraction';
+  perOwnerExtractionLimit,
+} from '@/lib/server/materials/limits';
+import {
+  registerMaterialExtractorWake,
+  unregisterMaterialExtractorWake,
+} from '@/lib/server/materials/extractor-wake';
+import {
+  classifyHostFailure,
+  runGenerationExecution,
+} from '@/lib/server/generation-run-hooks/runtime';
+import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
+import type { MaterialExtractionFallback } from '@/lib/types/material-extraction-failure';
 import {
   OwnerMaterialBytesUnavailableError,
   readOwnerMaterialBytes,
 } from '@/lib/server/materials/owner-material-bytes';
-import { resolveExtractionServices, type ExtractionServices } from './services';
+import {
+  isSelfContainedExtractor,
+  resolveExtractionServices,
+  type ExtractionServices,
+} from './services';
 
 import { ownerDocumentOutcome } from './document-images';
 import {
+  extractionLogText,
+  ExtractionRefusedError,
   isTransientExtractionError,
   MaterialExtractionError,
   MaterialSourceRefusedError,
+  serviceFailureReason,
 } from './errors';
 import {
   decodeMediaAssetData,
@@ -99,13 +122,24 @@ import {
 
 /**
  * How long a claim's lease lasts without a heartbeat. Longer than the session
- * chain's 10 seconds because the built-in PDF parser runs on the event loop:
- * a 30.7 MB text PDF held it for 17.7 seconds in one measurement, during
- * which no heartbeat can be sent. That is one sample, not a bound, so this is
- * a mitigation, not a guarantee; the cost is a slower takeover after a crash.
+ * chain's 10 seconds, so a server busy with other work keeps its claims; the
+ * cost is a slower takeover after a crash.
  */
 export const OWNER_EXTRACTION_LEASE_TTL_MS = 60_000;
 export const OWNER_EXTRACTION_HEARTBEAT_MS = 5_000;
+/** How long a parsing service may take for one source, over all its requests. */
+export const SERVICE_EXTRACTION_TIMEOUT_MS = 30 * 60_000;
+
+/** An extraction produced more than {@link maxExtractionResultBytes}. */
+class ExtractionResultTooLargeError extends Error {
+  constructor(bytes: number, maxBytes: number) {
+    super(
+      `The extracted text and images take ${Math.ceil(bytes / 1024 / 1024)} MB, more than the ` +
+        `${Math.floor(maxBytes / 1024 / 1024)} MB a material may keep`,
+    );
+    this.name = 'ExtractionResultTooLargeError';
+  }
+}
 
 type Persistence = Pick<ServerPersistenceProvider, 'pool' | 'withTransaction' | 'assetStoreIn'>;
 
@@ -337,40 +371,56 @@ export async function runClaimedOwnerExtraction(
    * here instead of calling the next provider -- checked again after the
    * lookup, since the heartbeat can find the claim lost while it waits.
    */
-  const reuse = async (extractor: {
-    id: string;
-    version: string;
-  }): Promise<OwnerExtractionRunOutcome | undefined> => {
+  const reuse: ReuseResult = async (extractor, fallback) => {
     if (state.lost) return 'not-authorized';
     const key = ownerExtractionCacheKey(source, extractor, resultOptions(extractor.id));
     const hit = key
       ? await findOwnerExtractionCacheHit(persistence.pool, claim.materialId, key)
       : null;
     const reused =
-      key && hit ? await publishReused(persistence, claim, key, hit, createId, now()) : 'miss';
+      key && hit
+        ? await publishReused(persistence, claim, key, hit, fallback, createId, now())
+        : 'miss';
     if (reused !== 'miss') return reused;
     return state.lost ? 'not-authorized' : undefined;
   };
 
-  const extracted = await extractOrReuse(plan, claim.originalName, reuse, state.signal);
-  if (extracted.kind === 'reused') return extracted.outcome;
-  const outcome = extracted.outcome;
-  if (state.lost) return 'not-authorized';
-  const chapterRecognition = await recognizeMaterialChapters({
-    source: getChapterSource(outcome),
-    providerId: outcome.extractor.id,
-    pageCount: outcome.stats.pages ?? 0,
-    mimeType: mime,
-    ownerId: claim.ownerId,
-    signal: state.signal,
-  });
+  const reused = await reuse(plannedExtractor(plan));
+  if (reused) return reused;
+  // Everything that parses or calls a service is one execution of the host's,
+  // a service that failed and the parser that stood in for it included.
+  const run = await runGenerationExecution(
+    {
+      kind: 'material-extraction',
+      materialId: claim.materialId,
+      origin: 'library',
+      ownerId: claim.ownerId,
+      currentOwnerId: claim.ownerId,
+    },
+    async () => {
+      const extracted = await extractPlanned(plan, claim, services, reuse, state.signal);
+      if ('reused' in extracted || state.lost) return extracted;
+      const { outcome } = extracted;
+      const chapters = await recognizeMaterialChapters({
+        source: getChapterSource(outcome),
+        providerId: outcome.extractor.id,
+        pageCount: outcome.stats.pages ?? 0,
+        mimeType: mime,
+        ownerId: claim.ownerId,
+        signal: state.signal,
+      });
+      return { ...extracted, chapters };
+    },
+  );
+  if (!run.ran) throw new ExtractionRefusedError(run.error);
+  if ('reused' in run.value) return run.value.reused;
+  const { outcome, fallback, chapters: chapterRecognition } = run.value;
 
   if (state.lost) return 'not-authorized';
   const options = resultOptions(outcome.extractor.id);
   const textBytes = Buffer.from(outcome.text, 'utf8');
   const imagesBytes = outcome.images.map((image) => decodeMediaAssetData(image.data));
-  // The cap the classic path puts on its stored result, over the text and
-  // images this run would store; checked before any of them is allocated.
+  // Over the text and images this run would store, before any is allocated.
   const maxBytes = maxExtractionResultBytes();
   const resultBytes = imagesBytes.reduce((sum, bytes) => sum + bytes.byteLength, textBytes.length);
   if (resultBytes > maxBytes) throw new ExtractionResultTooLargeError(resultBytes, maxBytes);
@@ -397,6 +447,9 @@ export async function runClaimedOwnerExtraction(
         ...(image.pageNumber === undefined ? {} : { pageNumber: image.pageNumber }),
         ...(image.timeMs === undefined ? {} : { timeMs: image.timeMs }),
         ...(image.key === undefined ? {} : { key: image.key }),
+        ...(image.width === undefined ? {} : { width: image.width }),
+        ...(image.height === undefined ? {} : { height: image.height }),
+        ...(image.description === undefined ? {} : { description: image.description }),
       });
     }
   } catch (error) {
@@ -427,6 +480,7 @@ export async function runClaimedOwnerExtraction(
           ...(outcome.imageRefs === undefined ? {} : { imageRefs: outcome.imageRefs }),
         },
         extractor: { ...outcome.extractor, options },
+        ...(fallback ? { fallback } : {}),
         stats: { ...outcome.stats },
         ...chapterRecognition,
         derivatives,
@@ -484,40 +538,93 @@ async function releaseAllocations(
 }
 
 /**
- * Walk the plan's extractors in their order, trying the owner's earlier
- * result of each one before running it: a document fallback that once
- * succeeded is reused when the providers ahead of it fail, exactly as it
- * would have been run. The failure when every extractor fails is the one the
- * session chain reports.
+ * Run a provider, a parsing service within {@link SERVICE_EXTRACTION_TIMEOUT_MS}.
+ * One that runs out of time is not tried again by itself: the next attempt
+ * would take as long.
  */
-async function extractOrReuse(
+export async function withServiceTimeout<T>(
+  providerId: string,
+  signal: AbortSignal | undefined,
+  extract: (signal: AbortSignal | undefined) => Promise<T>,
+): Promise<T> {
+  if (isSelfContainedExtractor(providerId)) return extract(signal);
+  const timeout = AbortSignal.timeout(SERVICE_EXTRACTION_TIMEOUT_MS);
+  try {
+    return await extract(signal ? AbortSignal.any([signal, timeout]) : timeout);
+  } catch (error) {
+    if (!timeout.aborted || signal?.aborted) throw error;
+    throw new MaterialExtractionError(
+      `${providerId} did not finish within ${SERVICE_EXTRACTION_TIMEOUT_MS / 60_000} minutes`,
+      false,
+      { cause: error, reasonCode: 'service_unreachable' },
+    );
+  }
+}
+
+type ReuseResult = (
+  extractor: { id: string; version: string },
+  fallback?: MaterialExtractionFallback,
+) => Promise<OwnerExtractionRunOutcome | undefined>;
+
+/**
+ * Fewer characters a page than this is what a scan leaves the built-in parser
+ * (page numbers, a stamp), not a document that was read.
+ */
+const MIN_FALLBACK_CHARS_PER_PAGE = 10;
+
+/** Whether a parser that stood in for the configured service found next to nothing. */
+function hardlyAnyText({ text, stats }: SourceExtractionOutcome): boolean {
+  const chars = text.replace(/\s+/g, '').length;
+  return chars < MIN_FALLBACK_CHARS_PER_PAGE * Math.max(1, stats.pages ?? 0);
+}
+
+/**
+ * Walk the plan's extractors in their order, trying the owner's earlier
+ * result of each one after the first (the caller tried that) before running
+ * it: a document fallback that once succeeded is reused when the providers
+ * ahead of it fail, exactly as it would have been run. A result read after
+ * the configured service failed says so (`fallback`), and the server's log
+ * says why the service failed. The failure when every extractor fails is the
+ * one the session chain reports.
+ */
+async function extractPlanned(
   plan: SourceExtractionPlan,
-  title: string | null,
-  reuse: (extractor: {
-    id: string;
-    version: string;
-  }) => Promise<OwnerExtractionRunOutcome | undefined>,
+  claim: OwnerExtractionClaim,
+  services: ExtractionServices,
+  reuse: ReuseResult,
   signal?: AbortSignal,
 ): Promise<
-  | { kind: 'reused'; outcome: OwnerExtractionRunOutcome }
-  | { kind: 'extracted'; outcome: SourceExtractionOutcome }
+  | { reused: OwnerExtractionRunOutcome }
+  | {
+      outcome: SourceExtractionOutcome;
+      fallback?: MaterialExtractionFallback;
+      chapters?: Awaited<ReturnType<typeof recognizeMaterialChapters>>;
+    }
 > {
   if (plan.kind === 'media') {
-    const reused = await reuse(plannedExtractor(plan));
-    if (reused) return { kind: 'reused', outcome: reused };
-    return { kind: 'extracted', outcome: await runSourceExtraction(plan, title, signal) };
+    const outcome = await withServiceTimeout(plan.provider.id, signal, (limited) =>
+      runSourceExtraction(plan, claim.originalName, limited),
+    );
+    return { outcome };
   }
   const errors: string[] = [];
   const failures: unknown[] = [];
-  for (const provider of plan.candidates) {
-    const reused = await reuse({ id: provider.id, version: provider.version });
-    if (reused) return { kind: 'reused', outcome: reused };
+  let failedService: unknown;
+  let fallback: MaterialExtractionFallback | undefined;
+  for (const [index, provider] of plan.candidates.entries()) {
+    const reused = index > 0 ? await reuse(provider, fallback) : undefined;
+    if (reused) return { reused };
     try {
-      const artifact = await extractWithDocumentProvider(provider, plan, signal);
-      return {
-        kind: 'extracted',
-        outcome: await ownerDocumentOutcome(artifact, provider, { signal }),
-      };
+      const artifact = await withServiceTimeout(provider.id, signal, (limited) =>
+        extractWithDocumentProvider(provider, plan, limited),
+      );
+      const outcome = await ownerDocumentOutcome(artifact, provider, { signal });
+      if (fallback && hardlyAnyText(outcome)) {
+        throw new MaterialExtractionError('the file holds hardly any text to read', false, {
+          reasonCode: 'no_text_extracted',
+        });
+      }
+      return { outcome, ...(fallback ? { fallback } : {}) };
     } catch (error) {
       // A cancelled run stops here; it is no provider's failure to fall back from.
       if (error instanceof DocumentImageParseError || signal?.aborted) throw error;
@@ -525,9 +632,18 @@ async function extractOrReuse(
       failures.push(error);
       // The source itself was refused: no other provider is tried for it.
       if (error instanceof MaterialSourceRefusedError) break;
+      if (provider.id === services.document?.providerId && !isSelfContainedExtractor(provider.id)) {
+        failedService = error;
+        const reasonCode = serviceFailureReason(error);
+        fallback = { service: provider.id, ...(reasonCode ? { reasonCode } : {}) };
+        console.warn(
+          `[owner-extraction] ${claim.materialId}: ${provider.id} failed ` +
+            `(${reasonCode ?? 'other'}), trying the built-in parsers: ${extractionLogText(error)}`,
+        );
+      }
     }
   }
-  throw documentExtractionFailure(errors, failures, plan.noServiceConfigured);
+  throw documentExtractionFailure(errors, failures, plan.noServiceConfigured, failedService);
 }
 
 /**
@@ -543,6 +659,7 @@ async function publishReused(
   claim: OwnerExtractionClaim,
   cacheKey: string,
   hit: { materialId: string; result: OwnerExtractionResult },
+  fallback: MaterialExtractionFallback | undefined,
   createId: () => string,
   now: number,
 ): Promise<OwnerExtractionRunOutcome | 'miss'> {
@@ -561,6 +678,7 @@ async function publishReused(
     },
     text: hit.result.text,
     extractor: hit.result.extractor,
+    ...(fallback ? { fallback } : {}),
     stats: hit.result.stats,
     ...(hit.result.chapters ? { chapters: hit.result.chapters } : {}),
     ...(hit.result.chapterPageCount === undefined
@@ -587,12 +705,20 @@ async function publishReused(
   }
 }
 
+const CLAIM_LOCK_KEY = 'owner-materials:library-extraction-claim';
+
 export interface OwnerExtractionWorkerOptions {
+  /** One owner's sources running at once, across every process. */
+  perOwnerLimit?: number;
   leaseTtlMs?: number;
   heartbeatIntervalMs?: number;
-  /** Aborted when the runner stops: the run is cancelled, not settled (its lease expires). */
+  /** Aborted when the runner stops: the run is cancelled and its claim handed back. */
   signal?: AbortSignal;
 }
+
+/** Wake the notification streams of the owner: the processing of its material began or ended. */
+const announce = (db: Queryable, { ownerId }: OwnerExtractionClaim) =>
+  notifyDurableAgentEvent(db, { kind: 'owner-resources', ownerId });
 
 /**
  * Claim and run one source. `false` when there was nothing to claim. A
@@ -605,10 +731,17 @@ export async function runNextOwnerExtraction(
 ): Promise<boolean> {
   const now = dependencies.now ?? Date.now;
   const { pool } = dependencies.persistence;
-  const claim = await claimNextOwnerMaterialExtraction(pool, {
-    leaseTtlMs: options.leaseTtlMs ?? OWNER_EXTRACTION_LEASE_TTL_MS,
-    now: now(),
-    createToken: randomUUID,
+  const claim = await dependencies.persistence.withTransaction(async (tx) => {
+    // One claim at a time, so the limit per owner holds across claimers.
+    await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [CLAIM_LOCK_KEY]);
+    const claimed = await claimNextOwnerMaterialExtraction(tx, {
+      leaseTtlMs: options.leaseTtlMs ?? OWNER_EXTRACTION_LEASE_TTL_MS,
+      now: now(),
+      createToken: randomUUID,
+      perOwnerLimit: options.perOwnerLimit ?? perOwnerExtractionLimit(),
+    });
+    if (claimed) await announce(tx, claimed);
+    return claimed;
   });
   if (!claim) return false;
   const lost = new AbortController();
@@ -633,33 +766,57 @@ export async function runNextOwnerExtraction(
     await runClaimedOwnerExtraction(claim, dependencies, state);
   } catch (error) {
     // A cancelled run settles nothing: the claim is someone else's, or the
-    // runner stopped and the lease expires for another instance to take.
-    if (
+    // runner stopped and hands it back for the next one to take.
+    if (options.signal?.aborted && !state.lost) {
+      await releaseOwnerMaterialExtractionClaim(pool, claim);
+    } else if (
       !(error instanceof OwnerExtractionClaimLostError) &&
       !state.lost &&
       !state.signal?.aborted
     ) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = extractionLogText(error);
       // The diagnostic is for operators: tools give the model only a stable reason.
       console.warn(`[owner-extraction] ${claim.materialId} failed: ${reason}`);
       await settleOwnerMaterialExtractionFailure(pool, claim, {
         reason,
-        retryable: isTransientExtractionError(error),
-        reasonCode:
-          error instanceof OwnerMaterialBytesUnavailableError
-            ? 'source_unavailable'
-            : error instanceof MaterialExtractionError
-              ? error.reasonCode
-              : undefined,
-        ...(error instanceof MaterialExtractionError && error.reasonValues
-          ? { reasonValues: error.reasonValues }
-          : {}),
+        now: now(),
+        ...settlementOf(error),
       });
     }
   } finally {
     clearInterval(heartbeat);
   }
+  await announce(pool, claim);
   return true;
+}
+
+/** How a failure settles: whether to try again, its public reason, and what a host reads of it. */
+function settlementOf(
+  error: unknown,
+): Omit<Parameters<typeof settleOwnerMaterialExtractionFailure>[2], 'reason' | 'now'> {
+  const host = classifyHostFailure(error);
+  const refused = error instanceof ExtractionRefusedError;
+  const authorization = error instanceof ModelAuthorizationError ? error : undefined;
+  // A host that refused is not asked again until the owner tries again.
+  const retryable =
+    !refused && !authorization && (host ? host.retryable : isTransientExtractionError(error));
+  return {
+    retryable,
+    ...(error instanceof OwnerMaterialBytesUnavailableError
+      ? { reasonCode: 'source_unavailable' as const }
+      : error instanceof ExtractionResultTooLargeError
+        ? { reasonCode: 'too_complex' as const }
+        : error instanceof MaterialExtractionError
+          ? { reasonCode: error.reasonCode, reasonValues: error.reasonValues }
+          : {}),
+    details: {
+      errorCode: authorization?.code ?? host?.errorCode ?? 'EXTRACTION_FAILED',
+      ...(authorization ? { httpStatus: authorization.httpStatus } : {}),
+      ...(host?.statusCode ? { httpStatus: host.statusCode } : {}),
+      retryable: refused ? (host?.retryable ?? false) : retryable,
+      ...(refused || authorization ? { error: (error as Error).message } : {}),
+    },
+  };
 }
 
 export interface OwnerExtractionRunnerHandle {
@@ -684,10 +841,10 @@ export interface OwnerExtractionRunnerOptions extends OwnerExtractionWorkerOptio
  * session chain's (`./runner.ts`): every interval it fills its free slots
  * with {@link runNextOwnerExtraction}. Claims, leases and the claim budget
  * keep several instances from running one source twice; a run whose claim
- * is lost publishes nothing. `stop` stops claiming, cancels the image
- * downloads of the runs under way (such a run settles nothing; its lease
- * expires) and waits for those runs, so shutdown closes the pool only after
- * them.
+ * is lost publishes nothing. An upload or a Retry wakes it before the
+ * interval is over. `stop` stops claiming, cancels the runs under way (such a
+ * run settles nothing and hands its claim back) and waits for them, so
+ * shutdown closes the pool only after them.
  *
  * The wait is bounded, because a provider call cannot be cancelled and may
  * never return, and a shutdown must end. When it runs out, `stop` says so
@@ -707,7 +864,7 @@ export function startOwnerExtractionRunner(
       return { persistence: await getServerPersistenceProvider(process.env.DATABASE_URL ?? '') };
     });
   const scanIntervalMs = options.scanIntervalMs ?? agentRuntimeConfig.scanIntervalMs;
-  const maxConcurrent = options.maxConcurrent ?? agentRuntimeConfig.maxConcurrent;
+  const maxConcurrent = options.maxConcurrent ?? materialExtractionConcurrency();
   const running = new Set<Promise<void>>();
   let stopping = false;
   // Cancels what the runs under way can stop (image downloads) once stopping.
@@ -722,7 +879,10 @@ export function startOwnerExtractionRunner(
           ...options,
           signal: stopped.signal,
         })
-          .then(() => undefined)
+          .then((claimed) => {
+            // There may be more waiting than there were free slots.
+            if (claimed) queueMicrotask(() => void scan());
+          })
           .catch((error) => {
             console.error('[owner-extraction] run failed before settlement', error);
           })
@@ -735,10 +895,13 @@ export function startOwnerExtractionRunner(
   };
   const timer = setInterval(() => void scan(), scanIntervalMs);
   void scan();
+  const wake = () => void scan();
+  registerMaterialExtractorWake(wake);
 
   return {
     async stop(stopOptions) {
       stopping = true;
+      unregisterMaterialExtractorWake(wake);
       clearInterval(timer);
       stopped.abort(new Error('owner extraction runner stopped'));
       const deadline = Date.now() + (stopOptions?.timeoutMs ?? 15_000);

@@ -270,6 +270,10 @@ function makeToolObserver(config: ToolObserverConfig) {
 
   return {
     nextStep: (): AgentStepKey => startStep().key,
+    /** Context preparation can call a compaction model without invoking the main transport. */
+    runContext<T>(key: AgentStepKey, run: () => T): T {
+      return stepContext.run(key, run);
+    },
     runStep<T>(key: AgentStepKey, run: () => T): T {
       const current = step?.key === key ? step : startStep(key);
       current.transportInvoked = true;

@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import type { ModelWithInfo } from '@/lib/ai/providers';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import type { LlmStage } from '@/lib/server/model-routes';
+import type { SlotResolvedModel } from '@/lib/server/model-config/llm';
 
 export interface ResolvedModel extends ModelWithInfo {
   /** Original model string (e.g. "openai/gpt-4o-mini") */
@@ -29,7 +30,7 @@ export interface ModelRequest {
   workspaceId?: string | null;
 }
 
-export async function resolveModel(params: ModelRequest): Promise<ResolvedModel> {
+export async function resolveModel(params: ModelRequest): Promise<SlotResolvedModel> {
   const { resolveStageModel } = await import('@/lib/server/model-config/llm');
   return resolveStageModel({
     stage: params.stage,

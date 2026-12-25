@@ -9,7 +9,36 @@ function stalled(signal: AbortSignal): Promise<never> {
 }
 
 function successful() {
-  return { ok: true, status: 200, json: async () => ({ data: [{ id: 'model' }] }) };
+  return Response.json({ data: [{ id: 'model' }] });
+}
+
+/** A 200 whose body never arrives; the request signal errors it, as undici does. */
+function stalledBody(signal: AbortSignal): Response {
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (signal.aborted) controller.error(signal.reason);
+        else
+          signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+      },
+    }),
+    { status: 200 },
+  );
+}
+
+/** A 200 whose JSON body arrives after `delayMs`. */
+function delayedJson(value: unknown, delayMs: number): Response {
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        setTimeout(() => {
+          controller.enqueue(new TextEncoder().encode(JSON.stringify(value)));
+          controller.close();
+        }, delayMs);
+      },
+    }),
+    { status: 200 },
+  );
 }
 
 afterEach(() => {
@@ -27,7 +56,7 @@ describe('model discovery deadlines and retries', () => {
         const signal = init.signal as AbortSignal;
         signals.push(signal);
         if (phase === 'headers') return stalled(signal);
-        return Promise.resolve({ ok: true, status: 200, json: () => stalled(signal) });
+        return Promise.resolve(stalledBody(signal));
       });
       const result = fetchModels('https://example.com', '', {
         fetchImpl: fetchMock as never,
@@ -52,7 +81,7 @@ describe('model discovery deadlines and retries', () => {
       signals.push(init.signal);
       if (signals.length === 2) return successful();
       await new Promise((resolve) => setTimeout(resolve, 10_000));
-      return { ok: true, status: 200, json: () => stalled(init.signal) };
+      return stalledBody(init.signal);
     });
     const result = fetchModels('https://example.com', '', { fetchImpl: fetchMock as never });
     await vi.advanceTimersByTimeAsync(15_000);
@@ -64,12 +93,7 @@ describe('model discovery deadlines and retries', () => {
 
   it('allows a slow successful body within the original 15-second allowance', async () => {
     vi.useFakeTimers();
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: () =>
-        new Promise((resolve) => setTimeout(() => resolve({ data: [{ id: 'slow' }] }), 14_999)),
-    }));
+    const fetchMock = vi.fn(async () => delayedJson({ data: [{ id: 'slow' }] }, 14_999));
     const result = fetchModels('https://example.com', '', { fetchImpl: fetchMock as never });
     await vi.advanceTimersByTimeAsync(14_999);
     expect(await result).toEqual([{ id: 'slow', ownedBy: undefined }]);
@@ -109,13 +133,7 @@ describe('model discovery deadlines and retries', () => {
   });
 
   it('does not retry malformed JSON and does not surface the parser message', async () => {
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => {
-        throw new SyntaxError('bad JSON');
-      },
-    }));
+    const fetchMock = vi.fn(async () => new Response('{"data": [bad JSON', { status: 200 }));
     await expect(
       fetchModels('https://example.com', '', { fetchImpl: fetchMock as never }),
     ).rejects.toMatchObject({
@@ -132,7 +150,7 @@ describe('model discovery deadlines and retries', () => {
         await new Promise((resolve) => setTimeout(resolve, 10_000));
         return { ok: false, status: 404 };
       }
-      return { ok: true, status: 200, json: () => stalled(init.signal) };
+      return stalledBody(init.signal);
     });
     const result = fetchModels('https://example.com/anthropic', '', {
       fetchImpl: fetchMock as never,

@@ -404,3 +404,27 @@ course documents cannot distinguish deliberately silent speech from missing
 narration. When server narration is enabled, such speech remains a warning
 pending the RFC decision. Runtime failures, run-derived reasons, the issues list
 and agent repair entry point are later phases.
+
+### Slide text sizing
+
+The stored width and height remain the frame. A trusted slide writer may set
+`autoHeight: true` on ordinary unrotated horizontal free text. Absence protects
+the existing height. Remove the property when the user fixes that axis, even
+at its current value. A one-time estimate does not grant ongoing permission.
+
+Text and labeled shapes may carry `textOverflow`, with finite nonnegative
+`left`, `top`, `right`, and `bottom` distances in local logical pixels. A
+measured zero on all sides differs from a missing measurement. The `key`
+format is `v1:` followed by 64 lowercase hexadecimal digits. Only use the
+record if its provenance is trusted and its key matches the final layout
+inputs and rendering environment. A key alone cannot establish provenance.
+Use `stripImportedSizing` for external elements before accepting them. Opening
+an old document does not require a measurement or a document version change.
+
+The generated scene schema checks structure and conditions on the frame
+(horizontal, zero rotation, no group) and requires a non-blank shape label
+for extents. TypeScript alone does not check those conditions. Run
+`validateScene` at runtime as well. It checks sizing on historical scenes
+without requiring unrelated legacy fields to match the full current schema.
+JSON cannot encode non-finite numbers. Reject them before serialization.
+Neither check verifies visible glyphs, authorship or freshness of a key.

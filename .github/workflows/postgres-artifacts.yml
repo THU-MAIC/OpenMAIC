@@ -1,0 +1,87 @@
+name: PostgreSQL native artifacts
+
+# Called by publish-postgres.yml, which decides when this runs and what happens next.
+on:
+  workflow_call:
+    outputs:
+      digests:
+        description: SHA-256 of each platform's archive as a JSON object
+        value: ${{ toJSON(jobs.build.outputs) }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: PostgreSQL 16 (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      darwin-arm64: ${{ steps.record.outputs.darwin-arm64 }}
+      darwin-x64: ${{ steps.record.outputs.darwin-x64 }}
+      linux-arm64: ${{ steps.record.outputs.linux-arm64 }}
+      linux-x64: ${{ steps.record.outputs.linux-x64 }}
+      win32-x64: ${{ steps.record.outputs.win32-x64 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: darwin-arm64, runner: macos-15 }
+          - { platform: darwin-x64, runner: macos-15-intel }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: win32-x64, runner: windows-2022 }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check native runner and select Apple toolchain
+        env:
+          TARGET: ${{ matrix.platform }}
+        run: |
+          test "$(node -p 'process.platform + "-" + process.arch')" = "$TARGET"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+            xcodebuild -version | grep -Fx 'Build version 16F6'
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+      - name: Build and package PostgreSQL
+        run: bash tools/postgres/build.sh "$RUNNER_TEMP/pg-build"
+      # Record and upload before installing dependencies or running tests, so neither can
+      # change what a release receives. A failure below still stops the release.
+      - name: Record package size and digest
+        id: record
+        env:
+          TARGET: ${{ matrix.platform }}
+        run: |
+          cd "$RUNNER_TEMP/pg-build"
+          digest=$(openssl dgst -sha256 -r postgres.tgz | cut -d ' ' -f 1)
+          echo "$TARGET=$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "Archive bytes: $(wc -c < postgres.tgz)"
+            echo "SHA-256: $digest"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pg16-${{ matrix.platform }}
+          path: ${{ runner.temp }}/pg-build/postgres.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && 90 || 7 }}
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the installed archive and run database contracts
+        env:
+          PG_TEST_ACCOUNT: '1' # the runner is discarded, so the Windows checks may create an account
+        run: bash tools/postgres/verify.sh "$RUNNER_TEMP/pg-build"

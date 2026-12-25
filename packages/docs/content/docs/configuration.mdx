@@ -11,7 +11,7 @@ OpenMAIC has three configuration sources, and each has one job:
 | Model settings in the web app | Users of a workspace | Their own providers, and assignments for every slot `openmaic.yml` does not lock, stored in the database | Immediately |
 | Environment variables (`.env.local`, a container secret) | The operator | Secrets that `openmaic.yml` references, and every other server option | At startup |
 
-`DATABASE_URL` is required; other environment variables are optional (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
+Environment variables are optional on your own computer; a deployment needs `DATABASE_URL` (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
 
 Earlier releases configured models only through provider environment variables, `server-providers.yml`, `DEFAULT_MODEL` and `MODEL_ROUTES`. Since 1.6.0, use Model Settings or `openmaic.yml`; see [Migrating from the legacy configuration](#migrating-from-the-legacy-configuration).
 
@@ -219,7 +219,7 @@ The provider then stays off whoever assigns it: Model Settings no longer offers 
 | ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_LOKUTOR_ENABLED` (lokutor-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
 | Image | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
 | Video | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
-| Web search | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (the same ids in lower case), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+| Web search | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (the same ids in lower case), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
 
 ### Defaults, locks and the model settings
 
@@ -247,7 +247,7 @@ One rule decides every control: it is shown only if using it can change somethin
 
 The model settings in the web app read and edit the same tree for the current workspace:
 
-- **Token Plan**: connecting a plan adds its provider with the key and fills the slots the plan recommends that are still unassigned. Disconnecting removes the provider; the slots that used it follow their parents again.
+- **Token Plan**: connecting a plan adds its provider with the key and fills the slots the plan recommends that are still unassigned. A plan with an account, such as Olive, is connected by signing in instead of with a key. Disconnecting removes the provider; the slots that used it follow their parents again.
 - **Model Services**: one tab per capability (language models, images, video, text to speech, speech recognition, document parsing, web search) lists its services. Providers from `openmaic.yml` are shown read-only and without anything about their keys. A service the workspace sets up becomes a workspace provider: its key is write-only and shown only as a mask such as `…abcd`, a custom endpoint is possible for language models only (Azure Speech takes its official regional endpoint, such as `https://<region>.tts.speech.microsoft.com`), and self-hosted services and key pairs are configured in `openmaic.yml`. The test buttons check the saved provider on the server.
 - **Course Model Config**: the main model is the `llm` slot and each pipeline stage is its own slot (following the main model means the stage has no assignment of its own); the image, video, speech, search and transcription switches set their slot to `null`. A locked slot is one read-only line, and a slot on a server default offers **Reset to server default** once a user has changed it.
 
@@ -589,7 +589,7 @@ PPTX import is still experimental, and its parsed output is not yet fully integr
 
 ### Exporter SDK rollout
 
-`OPENMAIC_ENABLE_EXPORTER_SDK` is a server runtime flag that defaults to off. Set it to `true` or `1` on the instances that should use `@openmaic/exporter` for PPTX, Resource Pack, standalone HTML, and classroom ZIP exports. To roll back, unset the flag or set it to `false` to use the app's original export path.
+The app uses `@openmaic/exporter` by default for PPTX, Resource Pack, standalone HTML, offline HTML ZIP, and classroom ZIP exports. To roll back to the original exporter, set the server runtime variable `OPENMAIC_ENABLE_EXPORTER_SDK=false` or `0`. Unset it or set it to `true` or `1` to restore the SDK.
 
 Restart the application instance and refresh the page to apply either change. The same build can run with either setting. For Docker Compose, set the variable in `.env.local` and apply it with `docker compose up -d --force-recreate openmaic`.
 
@@ -867,7 +867,7 @@ AliDocMind document parsing supports PDF, DOCX, PPTX, XLSX, and PNG, JPG/JPEG, B
 
 ### Web search
 
-Configure Tavily, Exa, Firecrawl, Bocha, Brave, Baidu, SearXNG, or MiniMax:
+Configure Tavily, Exa, Firecrawl, Jina AI, Bocha, Brave, Baidu, SearXNG, or MiniMax:
 
 ```bash
 TAVILY_API_KEY=
@@ -878,6 +878,9 @@ EXA_BASE_URL=https://api.exa.ai  # optional override
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # optional override
+
+JINA_API_KEY=
+JINA_BASE_URL=https://s.jina.ai  # optional override
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # optional override
@@ -940,6 +943,8 @@ web-search:
     apiKey: ...
   firecrawl:
     apiKey: fc-...
+  jina:
+    apiKey: jina_...
   searxng:
     baseUrl: http://localhost:8080
 ```
@@ -1015,6 +1020,7 @@ To configure Kimi search for a deployment, declare `providers.<id>: { preset: ki
 | `kimi` | Existing Kimi provider key and base URL | Hosted Markdown extraction, including PDF URLs |
 | `deepseek` | Existing DeepSeek chat key and API base | Hosted Markdown extraction |
 | `firecrawl` | Firecrawl API key (`preset: firecrawl`) | Hosted Markdown extraction of the page's main content, including PDF URLs |
+| `jina` | Jina AI API key (`preset: jina`) | Hosted Markdown extraction via Jina Reader (`https://r.jina.ai`), including PDF URLs |
 
 ```yaml
 providers:
@@ -1035,6 +1041,8 @@ In **Settings → Model Services → Web Fetch**, use the existing provider cred
 Unlike `kimi`, `firecrawl` has its own key: declare a provider with `preset: firecrawl` and `apiKey` (for example `${FIRECRAWL_API_KEY}`), or enter the key in **Settings → Model Services → Web Fetch**. It sends `POST /v2/scrape` with Bearer authentication and asks for the page's main content as Markdown. The default base is `https://api.firecrawl.dev`; a self-hosted Firecrawl base must be declared by the administrator in `openmaic.yml`.
 
 The same `firecrawl` provider also serves web search (`POST /v2/search`): one key and base URL cover both, so a single provider can be assigned to `slots.webSearch` and `slots.webFetch`. The legacy `FIRECRAWL_API_KEY` and `FIRECRAWL_BASE_URL` variables configure that provider; web fetch stays on `builtin` until `webFetch` is assigned to it.
+
+Similarly, `jina` shares one Jina AI API key across web search (`POST https://s.jina.ai/` with `X-Respond-With: no-content`) and web fetch (`POST https://r.jina.ai/` with Bearer authentication). Starting in 1.6.0, declare a `preset: jina` provider with `apiKey: ${JINA_API_KEY}` in `openmaic.yml` (or enter the key in **Settings → Model Services → Web Fetch**); one provider can be assigned to both `slots.webSearch` and `slots.webFetch`, and `webFetch` stays on `builtin` until assigned. Automatic cross-host mapping applies only to the official `https://s.jina.ai` and `https://r.jina.ai` roots: a custom gateway `baseUrl` declared by the administrator in `openmaic.yml` keeps its configured host and path as written and is not rewritten across hosts (declare separate providers when search and reader use distinct custom gateway URLs).
 
 The session URL gate, strict URL normalization and all local DNS address checks run before forwarding a URL to a hosted reader. The same checks run against a reported final URL before accepting its content. Hosted readers control their own DNS and intermediate redirects; local checks cannot pin their networks. Their text remains untrusted, with challenge-page detection, byte limits, a truncation notice and the existing web material persistence and `{trusted, untrusted}` result.
 

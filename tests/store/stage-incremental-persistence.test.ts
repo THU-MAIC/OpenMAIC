@@ -287,6 +287,99 @@ describe('incremental stage flush', () => {
     await staleFlush;
   });
 
+  it('does not retry or rebind a stale learner write', async () => {
+    incrementalSave.mockResolvedValueOnce('chats-dropped');
+    const snapshot = useStageStore.getState().chatSnapshot;
+    useStageStore.getState().setChats([]);
+    await flushStageSave();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(incrementalSave).toHaveBeenCalledOnce();
+    expect(useStageStore.getState().chatSnapshot).toBe(snapshot);
+  });
+
+  const qa: ChatSession = {
+    id: 'qa',
+    type: 'qa',
+    title: 'Question',
+    status: 'idle',
+    messages: [],
+    config: { agentIds: [] },
+    toolCalls: [],
+    pendingToolCalls: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  it.each(['aggregate', 'incremental'])(
+    'binds only the managed chats saved by an in-flight %s write',
+    async (kind) => {
+      const lecture = { ...qa, id: 'old', type: 'lecture' as const };
+      useStageStore.setState({
+        chats: [lecture],
+        chatSnapshot: {
+          sessions: [lecture],
+          restoreMarker: null,
+          managedTypes: ['qa'],
+          stageId: 'stage-1',
+          learnerKey: 'a',
+        },
+      });
+      const save = incrementalSave;
+      let release!: () => void;
+      save.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      );
+      useStageStore.getState().setChats([lecture, qa]);
+      const saving =
+        kind === 'aggregate' ? useStageStore.getState().saveToStorage() : flushStageSave();
+      await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+      useStageStore.getState().setChats([{ ...lecture, updatedAt: 2 }, qa]);
+      release();
+      await saving;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(incrementalSave).toHaveBeenCalledTimes(1);
+      expect(useStageStore.getState().chatSnapshot.sessions).toEqual([lecture, qa]);
+      useStageStore.getState().setChats([]);
+      await flushStageSave();
+      expect(incrementalSave.mock.calls.at(-1)![2].chatSnapshot.sessions).toEqual([lecture, qa]);
+      expect(useStageStore.getState().chatSnapshot.sessions).toEqual([lecture]);
+    },
+  );
+
+  it('uses one scoped chat writer when a document save overlaps a flush', async () => {
+    useStageStore.setState({
+      chatSnapshot: {
+        sessions: [],
+        restoreMarker: null,
+        managedTypes: ['qa'],
+        stageId: 'stage-1',
+        learnerKey: 'a',
+      },
+    });
+    const second = { ...qa, id: 'second' };
+    let release!: () => void;
+    incrementalSave.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    useStageStore.getState().setChats([qa]);
+    const first = flushStageSave();
+    await vi.waitFor(() => expect(incrementalSave).toHaveBeenCalledOnce());
+    useStageStore.getState().setChats([second]);
+    const saving = useStageStore.getState().saveToStorage();
+    await vi.waitFor(() => expect(fullSave).toHaveBeenCalledOnce());
+    release();
+    await Promise.all([first, saving]);
+    expect(fullSave.mock.calls[0]![1].chats).toBeNull();
+    expect(incrementalSave).toHaveBeenCalledTimes(2);
+    expect(incrementalSave.mock.calls[1]![2].chatSnapshot.sessions).toEqual([qa]);
+    expect(useStageStore.getState().chatSnapshot.sessions).toEqual([second]);
+  });
+
   it('skips the chatSnapshot rebind when an in-flight round is fenced, so restored chats still reach storage', async () => {
     // A deletion fences a debounced flush round mid-flight ('stale-dropped').
     // Treating that as success would rebind chatSnapshot to chats that never

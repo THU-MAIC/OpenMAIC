@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: 24
       - run: node --test .github/scripts/*.test.mjs
 
   # The required status check on main is the job *name* "Lint, Typecheck &
@@ -159,15 +159,25 @@ jobs:
           fi
           echo "Tracked package files match the commit under test."
 
-      # These four do not share state. Sequential they were ~2 minutes; the
-      # slowest (ESLint) is the new bound.
-      - name: Prettier, ESLint, TypeScript, i18n
+      # Both suites import the standalone service and need its locked dependencies.
+      # The mixed pool also loads an earlier revision from Git history.
+      - name: Render service integration tests
+        run: >-
+          pnpm exec vitest run
+          tests/api/export-video-render-mixed-pool.test.ts
+          tests/agent-runtime/scene-preview-self-contained.test.ts
+
+      # These do not share state. Sequential they were ~2 minutes; the
+      # slowest (ESLint) is the new bound. `contract` regenerates the Runtime
+      # OpenAPI document and SDK and fails when the committed files differ.
+      - name: Prettier, ESLint, TypeScript, i18n, Runtime contract
         run: |
           scripts/ci-run-parallel.sh \
             'prettier' 'pnpm check' \
             'eslint' 'pnpm lint' \
             'tsc' 'node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit' \
-            'i18n' 'pnpm check:i18n-keys'
+            'i18n' 'pnpm check:i18n-keys' \
+            'contract' 'pnpm check:runtime-contract'
 
   # The root suite was ~10 minutes serial. Each shard is its own runner, so
   # shards never compete for CPU (running root vitest alongside the storage
@@ -185,16 +195,11 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
-      # Root proxy integration tests load current and historical render-service
-      # sources. They need the standalone service's Node dependencies as well.
-      - name: Install render-service test dependencies
-        working-directory: render-service
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: 'true'
-        run: npm ci
-
       - name: Unit Tests
-        run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
+        run: >-
+          pnpm exec vitest run --shard=${{ matrix.shard }}/4
+          --exclude tests/api/export-video-render-mixed-pool.test.ts
+          --exclude tests/agent-runtime/scene-preview-self-contained.test.ts
 
   package-tests:
     name: Unit Tests (packages)
@@ -273,13 +278,108 @@ jobs:
       - name: Unit Tests (storage)
         run: pnpm --filter @openmaic/storage test
 
+  # The `openmaic` command as real processes: the CLI, the runtime it serves and
+  # PostgreSQL, with a fake model. On its own because the PostgreSQL contract
+  # job (storage-pg-contract.yml) is close to its time limit.
+  cli-smoke:
+    name: CLI smoke (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: openmaic
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d openmaic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-workspace
+
+      # And the web app's routes in front of the Runtime, on the same database.
+      - name: CLI smoke
+        env:
+          PG_CONTRACT_URL: postgresql://postgres:postgres@localhost:5432/openmaic
+        run: >-
+          pnpm exec vitest run --reporter=verbose
+          tests/cli/cli-smoke.pg.test.ts
+          tests/server/runtime-forward/forwarding.pg.test.ts
+
+  # What the Linux jobs above cannot show for a checkout on Windows: paths,
+  # file access, processes and their shutdown. Windows is split in two to keep
+  # the runners free. A pull request runs the second job, where most of the
+  # differences are, and the unit tests only with the `windows` label. The merge
+  # queue runs both. A push runs the unit tests, for what was merged without the
+  # queue.
+  windows-unit:
+    name: Windows Unit Tests
+    if: &windows-unit-runs ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'windows') }}
+    uses: ./.github/workflows/windows-unit-tests.yml
+
+  windows-runtime:
+    name: Windows (install, types, CLI, Runtime)
+    if: &windows-runtime-runs ${{ github.event_name != 'push' }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      # A plain `pnpm install`: the package builds it runs have failed on
+      # Windows before.
+      - uses: ./.github/actions/setup-workspace
+        with:
+          build-cache: 'false'
+
+      # Service containers need Linux. The runner image carries a stopped
+      # PostgreSQL whose administrator is postgres/root.
+      - name: Start PostgreSQL
+        shell: pwsh
+        run: |
+          $service = Get-Service postgresql-x64-* | Select-Object -Last 1
+          Set-Service $service.Name -StartupType Manual
+          Start-Service $service.Name
+          $env:PGPASSWORD = 'root'
+          & "$env:PGBIN\psql.exe" -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -c 'CREATE DATABASE openmaic' -c 'CREATE DATABASE contract'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: TypeScript
+        run: node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit
+
+      - name: Runtime and CLI processes
+        shell: bash
+        env:
+          PG_CONTRACT_URL: postgresql://postgres:root@127.0.0.1:5432/contract
+        run: >-
+          pnpm exec vitest run --reporter=verbose --maxWorkers=2
+          tests/cli/cli-smoke.pg.test.ts
+          tests/kernel/server/course-generation.pg.test.ts
+          tests/kernel/server/runtime-process.test.ts
+          tests/launcher/start.test.ts
+          tests/document/local-parser.test.ts
+          tests/persistence/workbench-tool-asset-references.pg.test.ts
+
+      - name: Stop openmaic serve with Ctrl-C
+        shell: pwsh
+        env:
+          DATABASE_URL: postgresql://postgres:root@127.0.0.1:5432/openmaic
+        run: ./scripts/smoke-test-windows-serve.ps1
+
   # The required check. A job skipped because something it needs failed
   # counts as passing for a required check, so this must not be skipped:
   # `always()` makes it run and fail whenever any job above failed or was
-  # cancelled.
+  # cancelled. The Windows jobs do not run for every event: such a job must be
+  # skipped where its own rule says so, and succeed everywhere else.
   check:
     name: Lint, Typecheck & Unit Tests
-    needs: [lint, unit, package-tests, storage-tests]
+    needs:
+      [lint, unit, package-tests, storage-tests, cli-smoke, windows-unit, windows-runtime]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -287,11 +387,19 @@ jobs:
       - name: Require every job to have passed
         env:
           NEEDS: ${{ toJSON(needs) }}
+          WINDOWS_UNIT_RUNS: *windows-unit-runs
+          WINDOWS_RUNTIME_RUNS: *windows-runtime-runs
         run: |
           set -euo pipefail
-          printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          if printf '%s' "$NEEDS" | jq -e 'to_entries | any(.value.result != "success")' >/dev/null; then
-            echo "::error::A job behind this check did not succeed."
+          results="$(printf '%s' "$NEEDS" | jq -r '
+            { "windows-unit": env.WINDOWS_UNIT_RUNS, "windows-runtime": env.WINDOWS_RUNTIME_RUNS } as $runs
+            | to_entries[]
+            | (if $runs[.key] == "false" then "skipped" else "success" end) as $expected
+            | "\(.key): \(.value.result)"
+              + (if .value.result == $expected then "" else " (expected \($expected))" end)')"
+          printf '%s\n' "$results"
+          if [[ "$results" == *"(expected "* ]]; then
+            echo "::error::A job behind this check did not end as expected."
             exit 1
           fi
 
@@ -311,7 +419,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           # render-service is its own npm package (own lockfile, Node-only deps),
           # excluded from the root eslint/tsc/pnpm workspace — so it gets its own
           # install + quality gate here rather than riding on the `check` job.
@@ -504,6 +612,9 @@ jobs:
           NEXT_PUBLIC_MAIC_EDITOR_ENABLED: 'true'
           NEXT_PUBLIC_COURSEWARE_REFERENCE_ENABLED: 'true'
 
+      - name: Check the standalone output
+        run: node scripts/check-standalone-output.mjs
+
       # playwright.config.ts maps E2E_SHARD to its files; the shards are
       # grouped by duration, not by test count.
       - name: Run e2e tests
@@ -524,9 +635,9 @@ jobs:
     timeout-minutes: 45
     # The main Dockerfile was never built in CI, so an install step that no
     # longer fits in a small Docker VM (#1526) or fails on the host's mounts
-    # (#1506) only surfaced on users' machines. Build the deps and builder
-    # stages whenever an input to them changes; the runner stage only copies
-    # their outputs.
+    # (#1506) only surfaced on users' machines. Build it whenever an input to
+    # the deps and builder stages changes; the runner stage only copies their
+    # outputs.
     steps:
       - uses: actions/checkout@v5
         with:
@@ -545,6 +656,8 @@ jobs:
       #     scripts from scripts/.
       #   - next.config.*, tsconfig*.json: the standalone output and the
       #     production tsconfig the builder's `next build` uses.
+      #   - lib/document/local-parser/, runtime/, launcher/, docker-compose.yml
+      #     and its defaults: what the last steps run in the image.
       #   - .github/workflows/ci.yml: this job itself.
       # Other app sources go through the same `pnpm build` in the e2e job on
       # every pull request. What that does not catch is an app source that
@@ -570,9 +683,10 @@ jobs:
           changed="$(git diff --name-only "$base" "$GITHUB_SHA")"
           if [ "$scope" = inputs ]; then
             inputs="$(printf '%s\n' "$changed" | grep -E \
-              -e '^(Dockerfile|\.dockerignore|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs)$' \
+              -e '^(Dockerfile|\.dockerignore|docker-compose(\.defaults\.env|\.yml)|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs)$' \
               -e '^(next\.config\.[^/]+|tsconfig[^/]*\.json)$' \
               -e '^(packages|scripts)/' \
+              -e '^(lib/document/local-parser|runtime|launcher)/' \
               -e '^\.github/workflows/ci\.yml$' \
               -e '(^|/)package\.json$' || true)"
             if [ -n "$inputs" ]; then
@@ -596,18 +710,57 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         uses: docker/setup-buildx-action@v3
 
-      # target=builder builds deps as well (COPY --from=deps), which is where
-      # the install and the package builds run.
+      # The whole image: deps, where the install and the package builds run, the
+      # builder, and the runner stage, which the check below starts.
       #
       # No layer cache. `COPY . .` invalidates builder on every commit, and
       # `COPY packages/` invalidates deps on many of them. A type=gha cache took
       # 2-10 minutes to export, longer than the install it could save, and pushed
       # the repository past its Actions cache limit.
-      - name: Build deps + builder stages
+      - name: Build the image
         if: steps.changes.outputs.changed == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
-          target: builder
           push: false
-          load: false
+          load: true
+          tags: openmaic:ci
+
+      # PDF and PPTX files are parsed in a process the server starts; nothing
+      # imports it, so only a run shows that the image has all it needs.
+      - name: Parse a PDF and PPTX files in the image
+        if: steps.changes.outputs.changed == 'true'
+        run: >-
+          docker run --rm --memory 4g --volume "$PWD/scripts:/smoke:ro" openmaic:ci
+          node /smoke/smoke-test-local-parser.mjs
+
+      # `docker compose --profile runtime` runs it in a container of its own.
+      - name: Start the Runtime in the image
+        if: steps.changes.outputs.changed == 'true'
+        run: >-
+          docker run --rm --volume "$PWD/scripts:/smoke:ro" openmaic:ci
+          node /smoke/smoke-test-runtime.mjs
+
+      - uses: actions/setup-node@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          node-version: 24
+          # No pnpm in this job.
+          package-manager-cache: false
+
+      - name: Generate a course with the default Compose configuration
+        if: steps.changes.outputs.changed == 'true'
+        timeout-minutes: 8
+        run: node scripts/smoke-test-runtime-compose.mjs openmaic:ci
+
+      - name: Generate a course with the web server and the Runtime in two containers
+        if: steps.changes.outputs.changed == 'true'
+        timeout-minutes: 8
+        run: node scripts/smoke-test-runtime-compose.mjs openmaic:ci runtime
+
+      # The bundled database is for source checkouts. The image always gets a DATABASE_URL.
+      - name: The image has no PostgreSQL package
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          found="$(docker run --rm --user root openmaic:ci find / -xdev -name 'pg16-*')"
+          test -z "$found" || { echo "$found"; exit 1; }

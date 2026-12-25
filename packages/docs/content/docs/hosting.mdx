@@ -84,17 +84,19 @@ OpenMAIC always stores courses on the server. The
 OpenMAIC app and PostgreSQL. The persistence HTTP server is embedded in the app
 at `/api/persistence`; there is no standalone persistence service.
 
-**`DATABASE_URL` is required.** Without it the server does not start: it prints
+**A deployment needs `DATABASE_URL`.** Without it the server does not start: it prints
 `[boot] Invalid server configuration; the server will not start: DATABASE_URL is
-not set. ...` with the fix and exits with code `1`. Outside Compose, build
-normally and run with a `DATABASE_URL`:
+not set. ...` with the fix and exits with code `1`. (`pnpm dev`, `pnpm start` and
+`openmaic serve` instead use a [bundled database](https://github.com/THU-MAIC/OpenMAIC#your-data)
+for one person on this computer, unless an identity mode, an `ACCESS_CODE` or a
+separate Runtime is configured.) Outside Compose, build normally and run with a `DATABASE_URL`:
 
 ```bash
 pnpm build
 DATABASE_URL=postgres://openmaic:password@localhost:5432/openmaic pnpm start
 ```
 
-For local development, `pnpm db:up` starts a separate development database
+To develop with a PostgreSQL server, `pnpm db:up` starts a separate development database
 (the Compose `postgres` service definition under its own project and volume,
 `openmaic-dev-db`, shared by every checkout on this machine) and publishes it on `127.0.0.1` (port `OPENMAIC_DB_PORT`, default `5432`); the
 matching `DATABASE_URL` is commented in `.env.example`, and `pnpm db:down` stops
@@ -135,10 +137,14 @@ temporary and will be removed a few releases later.
 
 ### Course library and agent runtime
 
-The server course library and its folders (`/api/stages/**`, `/api/folders/**`)
-serve whether or not the [agent runtime](#agent-workbench-and-runtime)
-(`OPENMAIC_AGENT_RUNTIME_ENABLED`) is on. `GET /api/agent/runtime` reports
-`persistence`, next to the runtime's own `enabled` and `runtimeEnabled`.
+The server course library and its folders (`/api/v1/courses/**`,
+`/api/v1/folders/**`, `/api/stages/**`, `/api/folders/**`) and the materials
+(`/api/v1/materials/**`, `/api/v1/material-folders/**`) serve whether or not the
+[agent runtime](#agent-workbench-and-runtime) (`OPENMAIC_AGENT_RUNTIME_ENABLED`)
+is on. The conversations with the agent (`/api/v1/sessions/**`) need it: without it
+they answer `501`, and `GET /api/v1/capabilities` does not list `sessions`.
+`GET /api/agent/runtime` reports `persistence`, next to the runtime's own
+`enabled` and `runtimeEnabled`.
 
 ## Who can read and write stored data
 
@@ -322,9 +328,9 @@ Invalid configuration stops the server. The `register()` hook of
 
 For any of these, the Node.js server prints a single line,
 `[boot] Invalid server configuration; the server will not start:` followed by
-the reason, and exits with code `1` (under `next start` and the standalone
-`server.js` alike), so a supervisor or container runtime sees the failure
-instead of a process that listens and answers every request with `500`. Any
+the reason, and exits with code `1` (`pnpm start` and the Docker image alike,
+whichever of their two processes refuses), so a supervisor or container runtime
+sees the failure instead of a process that listens and answers every request with `500`. Any
 other failure during boot, such as a module missing from the build or a host
 registration call that throws, also exits with code `1`, printed as
 `[boot] Server startup failed; the server will not start:` with its stack.
@@ -335,7 +341,7 @@ never stop the server.
 
 The workbench is a course-building surface that, once enabled, is the home
 page itself (the classic home is used while it is off). Its collapsible
-navigation rail, conversation pane, and tabbed classroom pane share `/api/agent/*` control-plane routes and an in-process session runner.
+navigation rail, conversation pane, and tabbed classroom pane share the Runtime API (`/api/v1/*`) and the session runner of the Runtime.
 It is off by default. Enable its build-time entry point and the server runtime;
 it uses the same PostgreSQL connection as the rest of the app:
 
@@ -360,8 +366,8 @@ slots:
     api: openai-completions        # or openai-responses
 ```
 
-While the flag is off, the `/api/agent/sessions*` and `/api/agent/owner-events`
-routes answer `404`; the course library and folder routes do not depend on the
+While the flag is off, `/api/v1/sessions/**` answers `501` and the
+`/api/agent/skills` routes answer `404`; the course library and folder routes do not depend on the
 flag (see [Course library and agent runtime](#course-library-and-agent-runtime)). The `agent` slot's
 `api` is `openai-completions` (the default) or `openai-responses`, and it must not set
 `thinking.effort` (the configuration is refused at startup or when saved); it may set
@@ -410,7 +416,7 @@ clears it (a claim, a retired owner) never renews it. Losing it (a manual
 clear, or 400 days idle) loses access to that owner's library from the
 browser: anonymous identity has no other key, which is why the Compose
 deployment defaults to single-user mode and a multi-user host should use
-accounts. The middleware mints it on the page
+accounts. The proxy mints it on the page
 response of a browser's first load, so every request the page sends presents
 one owner; a route handler reached without a valid cookie mints one the same
 way, and a valid cookie is never replaced. It cannot publish. A host can turn the fallback off, and then such a request is a `401`
@@ -484,8 +490,9 @@ last resort includes `singleUserAuthMethod()` (exported from
 ### Registering owner auth methods
 
 A host with its own accounts writes a method per credential it accepts and
-registers them once, from `instrumentation.ts` `register()`, before the server
-serves a request:
+registers them once at startup. In `lib/server/instrumentation-node.ts`, add
+the registration in `validateBootConfiguration()` before
+`validateOwnerIdentityConfiguration()`:
 
 ```ts
 const { configureOwnerAuthentication } = await import('@/lib/server/identity');
@@ -531,10 +538,11 @@ configureOwnerAuthentication({
   work that holds only the id (an agent run, a claim). The anonymous fallback
   is asked first, then the methods in order. An id nobody recognizes is a
   `user` with no roles.
-- The middleware mints the anonymous cookie on page navigations whenever
-  neither `OWNER_SINGLE_USER` nor `PERSISTENCE_SHARED_OWNER_ID` is set: it can
-  run in the Edge runtime and cannot see this registration. A page cookie next
-  to a host credential is a claim candidate like any other anonymous cookie.
+- The Node.js proxy uses environment settings to decide whether to mint a
+  cookie, without consulting registered auth methods. By default it mints
+  the anonymous cookie on page navigations when neither `OWNER_SINGLE_USER`
+  nor `PERSISTENCE_SHARED_OWNER_ID` is set. A page cookie next to a host
+  credential is a claim candidate like any other anonymous cookie.
   - With `anonymousFallback: false`, set `OWNER_ANONYMOUS_PREMINT=false`: the
     cookie would serve no request, and with `OWNER_CLAIM_TRIGGER=auto` it
     would be claimed and cleared after every cookieless page load. The server
@@ -542,7 +550,7 @@ configureOwnerAuthentication({
   - With the anonymous fallback on (the default), keep pre-minting: without
     it, an anonymous visitor's first API requests each mint their own owner
     again. To avoid a claim candidate beside your credential, skip
-    `anonymousOwnerForNavigation` in `middleware.ts` only for the requests your
+    `anonymousOwnerForNavigation` in `proxy.ts` only for the requests your
     methods authenticate themselves (a page request carrying your session
     cookie, say).
 - `issuesAnonymousOwners: true` with `clearCredential()` is only for a method
@@ -591,7 +599,7 @@ test**, not code OpenMAIC ships or maintains. Put the file in
 `lib/server/identity/host/`: the boundary test
 (`tests/server/identity/cookie-guard.test.ts`) fails on reads of gateway
 identity headers or of an incoming `Authorization` header anywhere else, core
-identity files included. Register the method from `instrumentation.ts`.
+identity files included. Register the method at startup as described above.
 
 ```ts
 // lib/server/identity/host/gateway-jwt.ts (host code)
@@ -667,7 +675,7 @@ export const gatewayJwtMethod: OwnerAuthMethod = {
 ```
 
 ```ts
-// instrumentation.ts, inside register()
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
 const { configureOwnerAuthentication } = await import('@/lib/server/identity');
 const { gatewayJwtMethod } = await import('@/lib/server/identity/host/gateway-jwt');
 configureOwnerAuthentication({ methods: [gatewayJwtMethod], anonymousFallback: false });
@@ -787,9 +795,13 @@ it writes nothing under it:
   other write through `/api/persistence` answer `403 OWNER_RETIRED`.
 - A write by id to a row that moved (deleting a skill, posting to an agent
   session) answers `403 OWNER_RETIRED` too.
+- The notification stream (`/api/v1/notifications`) opened as it ends, and opening
+  it again as that identity answers `403 OWNER_RETIRED`. If the claim cannot be
+  looked up, the identity counts as current.
 - Every such response carries the `Set-Cookie` values that drop the retired
   anonymous cookie (and those of any method that declares `issuesAnonymousOwners`), so the browser
-  gets a fresh anonymous owner on its next request. The library of the retired
+  gets a fresh anonymous owner on its next request. The built-in
+  anonymous cookie stays when it names another identity than the retired one. The library of the retired
   id reads as empty.
 
 Work that started before the claim and runs on without a request (an agent
@@ -822,8 +834,8 @@ The asset collector does not take the identity lock; a collector pass racing a
 claim over the same entries can make PostgreSQL abort one of them, and a
 claim aborted that way also answers `OWNER_BUSY`.
 
-A host registers participants for its own owner-keyed tables from
-`instrumentation.ts`:
+A host registers participants for its own owner-keyed tables alongside its
+owner auth methods:
 
 ```ts
 const { registerClaimParticipant } = await import('@/lib/persistence/owner-claims');
@@ -857,8 +869,8 @@ participants) and refuses the merged-away account in its auth method. `OWNER_WRI
 ## Host extension hooks
 
 A host can add product behavior at four points without forking a route. They
-are registered like the owner auth methods: once, from `instrumentation.ts`
-`register()`, and sealed on first use (a second call, or a call after the
+are registered once at startup alongside the owner auth methods, then
+sealed on first use (a second call, or a call after the
 server started using them, throws). A plain object or a class instance both
 work; each hook is read once at registration and bound to the object passed.
 A misspelled hook is refused rather than silently never called: a plain object
@@ -868,30 +880,34 @@ register a plain object. With
 nothing registered, every point behaves exactly as described above.
 
 ```ts
-// instrumentation.ts, inside register(), next to configureOwnerAuthentication
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration(), next to configureOwnerAuthentication
 const { configurePersistenceHooks, configureAssetByteStore } =
   await import('@/lib/server/persistence-hooks');
 
 configurePersistenceHooks({
   name: 'my-host',
-  // Course creation, inside the transaction that creates the course.
-  async authorizeCreate(tx, actor) {
-    const retired = await tx.query('SELECT 1 FROM host_retired_owners WHERE owner_id = $1', [
-      actor.ownerId,
-    ]);
-    return retired.rows.length ? { allow: false, message: 'account retired' } : { allow: true };
+  courses: {
+    // May this course be created? Attributes are stored with it, atomically.
+    async authorizeCreate({ actor }) {
+      const plan = await planOf(actor.ownerId); // host code
+      return plan.full
+        ? { allow: false, message: 'plan limit reached' }
+        : { allow: true, attributes: { plan: plan.id } };
+    },
+    // After it committed, on the host's own connection. Can be missed, so repeatable.
+    async onCreated({ actor, courseId, attributes }) {
+      await hostDb.query(
+        `INSERT INTO host_favorites (owner_id, course_id, plan) VALUES ($1, $2, $3)
+         ON CONFLICT (owner_id, course_id) DO NOTHING`,
+        [actor.ownerId, courseId, attributes.plan],
+      );
+    },
   },
-  async onCreate(tx, actor, stageId) {
-    await tx.query('INSERT INTO host_library (owner_id, stage_id) VALUES ($1, $2)', [
-      actor.ownerId,
-      stageId,
-    ]);
-  },
-  // What GET /api/stages lists.
+  // The courses the web app lists besides the owner's own, and what GET /api/stages lists.
   library: {
     name: 'owned-and-saved',
-    async list({ principal, queryable, ownedStageIds }) {
-      const saved = await queryable.query<{ stage_id: string }>(
+    async list({ principal, ownedStageIds }) {
+      const saved = await hostDb.query<{ stage_id: string }>(
         'SELECT stage_id FROM host_saved_courses WHERE owner_id = $1',
         [principal.ownerId],
       );
@@ -919,11 +935,14 @@ configureAssetByteStore({
 
 | Hook | Called | Contract |
 |---|---|---|
-| `authorizeCreate(tx, actor, stageId)` | Once per created course, inside its transaction, after the course rows are written | Resolve `{ allow: true }` or `{ allow: false, message? }`. A refusal rolls everything back and answers `403 CREATE_REFUSED` (on `/api/persistence` and `POST /api/stages`). |
-| `onCreate(tx, actor, stageId)` | Right after `authorizeCreate` allowed it, same transaction | Statements on `tx` commit with the course; a throw rolls the whole create back. |
-| `library.list({ principal, queryable, ownedStageIds })` | `GET /api/stages` | Resolve at most 5000 stage ids (more is a `500`). The route lists them in that order as the usual items, without duplicates, and drops every id the read path would refuse (deleted, unclaimed, or not addressable at all, such as `..` or one containing NUL). `folderId` is shown only on the principal's own courses. |
+| `courses.authorizeCreate({ actor, courseId })` | Once per created course, before it commits | Resolve `{ allow: true, attributes? }` or `{ allow: false, message? }`. A refusal creates nothing and answers `403 CREATE_REFUSED` (on `/api/persistence` and `POST /api/stages`). `attributes` (string values, at most 8 KiB) are stored in the transaction that creates the course. The creation holds locks while it waits: a throw, a malformed answer or none within 5 seconds is a `500`, and nothing is created. No other connection sees the course yet, so write rows that reference it in `onCreated`. |
+| `courses.onCreated({ actor, courseId, attributes })` | After the creation committed | Best effort, **at most once: a call can be missed**, and a failure is logged and ignored. Not awaited by the creation. See [Creating courses](#creating-courses). |
+| `authorizeCreate(tx, actor, stageId)`, `onCreate(tx, actor, stageId)` | Inside the transaction that creates the course | **Deprecated**, see [Moving from the transaction hooks](#moving-from-the-transaction-hooks). |
+| `library.list({ principal, ownedStageIds })` | The web app's course list (`/v1/courses`) and `GET /api/stages` | Also given `queryable`, a pooled connection to core's database (deprecated: use the host's own). Resolve at most 5000 stage ids (more is a `500`). The route lists them in that order as the usual items, without duplicates, and drops every id the read path would refuse (deleted, unclaimed, or not addressable at all, such as `..` or one containing NUL). `folderId` is shown only on the principal's own courses. |
 | `beforeAssetAllocate(principal, req)` | Every upload over `/api/persistence/assets`: `POST /assets` (`req.operation: 'create'`) and `PUT /assets/{id}/content` (`'replace'`, with the decoded `req.assetId`), after the owner is resolved and before the body is read. Also every project package install over `POST /api/pbl/v3/packages` (`req.operation: 'create'`), once per request, after the body is read and validated and before any package is stored | Resolve `undefined` to proceed or a `Response` to answer with it; nothing is stored and no quota is counted. Refusing a package install fails the whole classroom import that sent it, because the import stops before it writes the course. Decide on `operation` / `assetId`, which are the storage handler's own routing; `url` is the request as received. Media an agent run generates on the server is not an HTTP upload and does not pass this hook; the per-owner quota still bounds it. |
 | `configureAssetByteStore({ name, create, signsReadUrls? })` | Lazily, by the persistence route and by the asset collector | `create({ queryable })` returns an `AssetByteStore` (`@openmaic/storage`) that keeps bytes outside the registry database and declares it with `writesOutsideRegistryDatabase: true`. The flag is trusted: a store that sets it but writes through the registry database can deadlock. Replaces the `ASSET_S3_BUCKET` switch; setting both stops the server. |
+
+#### Creating courses
 
 **What counts as a create.** A course is created by the transaction that
 records its owner for the first time: the first save of a new stage id, from a
@@ -942,11 +961,61 @@ Courses written before ownership rows existed are adopted by a one-time
 backfill when the server starts. That runs outside any request, so no create
 hook runs for them; the server logs how many it adopted.
 
+**`onCreated` can be missed.** It is called at most once: a process that stops
+between the commit and the call does not repeat it, and a throw is only logged.
+Write it so that it can run again (an upsert, as above), and repeat it for the
+courses it missed from what was stored with them:
+
+```sql
+SELECT m.stage_id, m.owner_id, a.attributes
+  FROM course_host_attributes a JOIN stage_meta m USING (stage_id)
+ WHERE m.deleted_at IS NULL AND a.created_at > $1;
+```
+
+A course has a row there only when `courses.authorizeCreate` attached something
+to it; `m.owner_id` is its owner now, after any claim. Do not make an owner's
+access to its own course depend on `onCreated`: core lists and serves an
+owner's courses from its own ownership records.
+
+**Both processes create courses**: the web server for a save from a page, the
+Runtime for a generation, the agent and `/v1/courses`. See
+[Registering hooks in both processes](#registering-hooks-in-both-processes).
+
+#### Moving from the transaction hooks
+
+`authorizeCreate(tx, actor, stageId)` and `onCreate(tx, actor, stageId)` hand
+the host the transaction that creates the course. They work as before and are
+deprecated: the server warns about them at startup, and they will be removed in
+v1.8.0. Registering either together with `courses` stops the server.
+
+- `authorizeCreate` becomes `courses.authorizeCreate`: the same answer, with the
+  host's reads on its own connection.
+- `onCreate` becomes `courses.onCreated`: the same rows, written on the host's
+  own connection as an upsert. They no longer commit with the course, so return
+  whatever must never be missing as `attributes`, and repeat the missed ones
+  from there.
+
 **What a library may list.** Course reads are capability-by-id, so listing an
 id hands it out: a provider lists another owner's course only when the
 principal is entitled to know its id (it saved it, it was shared with it). The
 route guarantees the rest: it never lists a course that `GET /api/stages/{id}`
 would not serve.
+
+`GET /api/stages` lists exactly what the provider answers, so a provider that
+leaves out one of the principal's own courses hides it there. The course
+operations of the Runtime (`/v1/courses`), which the web app lists its courses
+through, treat the answer differently: it only *adds* courses. An owner always
+lists and reads its own courses, a course the provider adds can be read and not
+changed, and any other course answers as a missing one. The Runtime lists the
+last changed course first, whatever order the provider answers in. It asks the
+provider once per page of the list, and once per read of a course that is not
+the reader's own.
+A provider that keeps including `ownedStageIds()` lists the same courses in both.
+
+**When you upgrade:** the web app's course list used to be `GET /api/stages`. A
+provider can no longer hide an owner's own courses there or choose their order.
+The web app's list is the Runtime's: without `library` registered there, it lists
+the owner's own courses only.
 
 **Redirect egress.** The built-in layers are unchanged (S3 signs; the
 PostgreSQL column falls back to direct bytes). A configured store that does not
@@ -955,16 +1024,44 @@ declare `signsReadUrls: true` stops the server at boot under
 that declares it but turns out to have no `signReadUrl` is logged and served
 with direct bytes, like the built-in fallback; the collector never signs.
 
+### Registering hooks in both processes
+
+The web server and the Runtime are two processes, and each asks the hooks
+registered in itself. Put every registration in `validateBootConfiguration()`,
+as the examples here do: it runs at the start of both. A hook that keeps state in
+memory has one copy in each process; keep what both need in your own database.
+
+| Hook | Web server | Runtime |
+|---|---|---|
+| Owner auth methods | Every request of a browser, also those it forwards to the Runtime | |
+| `courses.authorizeCreate`, `courses.onCreated`, and the deprecated `authorizeCreate`, `onCreate` | A course that a page saves | A course that a generation, the agent or `/v1/courses` creates |
+| `library` | `GET /api/stages` | `/v1/courses`, which the web app lists its courses through |
+| `beforeAssetAllocate` | Every upload | |
+| `configureAssetByteStore` | Uploads and downloads | Generated media, and the collector |
+| `authorizeStart` | `POST /api/generate-classroom` | Every other start |
+| `authorizeSessionTurn` | | Every message to the agent |
+| `wrapExecution`, `classifyFailure` | | Every generation, extraction and run of the agent |
+| `onRunEvent` | A start through `POST /api/generate-classroom`, and a run ended because its course was deleted there | Everything else |
+
 ### Generation run hooks
 
-Course generation runs on the server (`POST /api/generation-runs`, and the
-headless `POST /api/generate-classroom`). A host that meters usage, enforces a
-quota or keeps an audit trail registers its generation run hooks the same way,
-from `register()`; the registration is validated and sealed like the hooks
-above. With nothing registered, runs behave exactly as before.
+Course generation runs on the server (`POST /api/generation-runs`, the
+headless `POST /api/generate-classroom`, and `POST /v1/generations` of the
+Runtime, which is what the web app uses). A host that meters usage, enforces a
+quota or keeps an audit trail registers its generation run hooks at startup.
+The registration is validated and sealed like the hooks above. With nothing
+registered, runs behave exactly as before.
+
+The agent of the workbench passes the hooks registered with them too: its
+messages `authorizeSessionTurn`, its runs `wrapExecution` and `classifyFailure`.
+
+The Runtime runs the generations, and `validateBootConfiguration()` below runs
+there too. A registration in the web server alone would only see
+`POST /api/generate-classroom` and the runs that a deleted course ends. See
+[Registering hooks in both processes](#registering-hooks-in-both-processes).
 
 ```ts
-// instrumentation.ts, inside register()
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
 const { configureGenerationRunHooks } = await import('@/lib/server/generation-run-hooks');
 
 configureGenerationRunHooks({
@@ -988,12 +1085,173 @@ configureGenerationRunHooks({
 
 | Hook | Called | Contract |
 |---|---|---|
-| `authorizeStart(context)` | Once per start on both routes, after the body, required-model, material, agent and run-limit checks, inside the create transaction (`context.tx`), before the run row exists, while the owner's starts are serialized: keep it fast and do no network I/O in it. `context` carries `runId`, `principal`, `ownerId`, `input`, `request` and `origin` (`'generation-runs'` or `'generate-classroom'`). | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`. A refusal answers with that status (400-599), `errorCode: code` and `error: message`, and no run is created. `attributes` (string values, at most 8 KiB) are stored on the run, never shown to its owner, and handed to the other hooks. A malformed answer or a throw is a `500`. |
-| `wrapExecution(context, execute)` | Around every claimed execution of a run: the first claim, a takeover after a lease went stale (`takeover: true`), the claim after an outline confirmation or a Retry, and one for a paused or completed run's media (`kind: 'generation-run'`, with `runId`, `ownerId` as stored, `currentOwnerId` after account claims, `stageId?`, `attributes`). Also around each background extraction of an uploaded material (`kind: 'material-extraction'`, with `materialId`). | Call `execute` once and answer what it answers. Throwing before `execute` refuses the execution: the run pauses at its step with the classified failure (its pending media fails instead, for a media-only execution), and the owner's Retry resumes it; an extraction fails. |
-| `classifyFailure(error)` | Before the built-in retry and error-code decisions of a run step, the outline stream's retries, the model fallback, a media item and a material extraction. The errors a failure wraps (`cause`, `lastError`, `errors`) are asked too. | Answer `{ errorCode, retryable, statusCode? }` for the host's own errors, `undefined` otherwise. `retryable: false` skips the remaining automatic retries (the provider SDK's own retries of a retryable status included) and the fallback model and pauses the run at that step with `errorCode`. An answer also overrides the built-in rule for a provider's explicit quota refusal, which otherwise skips the automatic retries but may still use the fallback model. A media item keeps its Retry; an extraction records `retryable`. A throwing classifier is ignored. |
+| `authorizeStart(context)` | Once per start on every route, after the body, required-model, material, agent and run-limit checks, inside the create transaction (`context.tx`), before the run row exists, while the owner's starts are serialized: keep it fast and do no network I/O in it. `context` carries `runId`, `principal`, `ownerId`, `input`, `request` and `origin` (`'generation-runs'` or `'generate-classroom'`). A start through the Runtime (every start in the web app) has the origin `'generation-runs'` and [the headers described below](#what-authorizestart-sees-of-the-request); one repeated with the same `Idempotency-Key` answers the first run and does not ask the hook again. | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`. A refusal answers with that status (400-599), `errorCode: code` and `error: message`, and no run is created. The web app shows [the sentence of the code](#what-the-owner-sees-of-a-generations-failure), not `message`. `attributes` (string values, at most 8 KiB) are stored on the run, never shown to its owner, and handed to the other hooks. A malformed answer or a throw is a `500`. |
+| `authorizeSessionTurn(context)` | For every message to the agent of the workbench, before it is posted: one that starts a conversation (`action: 'create'`), one sent to it (`'send'`) and an answer to a question (`'answer'`). Not for stopping, renaming or deleting a conversation. `context` also carries `principal`, `ownerId`, `sessionId?`, `courseId?`, `running` and `headers`. See [Messages to the agent](#messages-to-the-agent). | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`, with a status of 400-499 other than 401. A refusal answers with that status, code and message, and nothing is posted. The web app shows its own sentence, not `message`; see [Messages to the agent](#messages-to-the-agent). A throw, a malformed answer or none within 5 seconds is a `500 TURN_CHECK_FAILED`, with the same effect. |
+| `wrapExecution(context, execute)` | Around every claimed execution of a run: the first claim, a takeover after a lease went stale (`takeover: true`), the claim after an outline confirmation or a Retry, and one for a paused or completed run's media (`kind: 'generation-run'`, with `runId`, `ownerId` as stored, `currentOwnerId` after account claims, `stageId?`, `attributes`). Also around each background extraction of an uploaded material (`kind: 'material-extraction'`, with `materialId` and `origin`: `'library'` for an uploaded file, `'session'` for one attached to a conversation before those were kept in the knowledge base). One extraction is one execution, whatever it tried: a parsing service that failed and the built-in parser that stood in for it are not counted apart. Reusing a stored result of the same file is no execution. An extraction that a passing failure or a restart ended is claimed again, and that is an execution of its own (at most three until the owner tries again). Also around each run of the workbench's agent (`kind: 'agent-session'`) and around the request that names a conversation (`kind: 'session-title'`); see [Runs of the agent](#runs-of-the-agent) for both. **More kinds may be added**: act on the kinds you know and call `execute` for any other. | Call `execute` once and answer what it answers. Throwing before `execute` refuses the execution: the run pauses at its step with the classified failure (its pending media fails instead, for a media-only execution), and the owner's Retry resumes it; an extraction fails; an agent run fails and the message is kept; a conversation has no title for now. |
+| `classifyFailure(error)` | Before the built-in retry and error-code decisions of a run step, the outline stream's retries, the model fallback, a media item, a material extraction and an agent run. The errors a failure wraps (`cause`, `lastError`, `errors`) are asked too. | Answer `{ errorCode, retryable, statusCode? }` for the host's own errors, `undefined` otherwise. `retryable: false` skips the remaining automatic retries (the provider SDK's own retries of a retryable status included) and the fallback model and pauses the run at that step with `errorCode`. An answer also overrides the built-in rule for a provider's explicit quota refusal, which otherwise skips the automatic retries but may still use the fallback model. A media item keeps its Retry; an extraction records `retryable`; an agent run is not tried again by itself. A throwing classifier is ignored. |
 | `onRunEvent(event)` | After a run's transition commits: `started`, `outline-ready`, `scene-appended`, `paused`, `completed`, `ended` (by a discard or a course deletion too). Each carries `runId`, `ownerId` (as stored), `currentOwnerId` (the account the run was claimed into since, resolved as for `wrapExecution`) and `attributes`. | Attribute usage to `currentOwnerId`. Called in commit order within a process, not awaited. The current owner is looked up for at most 5 s (else the stored owner is reported, with a warning), and at most 1000 notifications wait in a process: one that finds the queue full is dropped, with a warning that counts the drops; a throw or rejection is logged and ignored and never affects the run. Best effort, at most once: a process that stops between the commit and the call does not repeat it, so do not bill from it. The run's event log stays the record. |
 
-**Known gap.** The extraction of materials attached to an agent workbench
-session (`lib/server/material-extraction/runner.ts`) does not pass
-`wrapExecution` or `classifyFailure` yet; only the extraction of uploaded
-owner materials does.
+#### What `authorizeStart` sees of the request
+
+The web app starts a course through the Runtime: the web server resolves the
+owner and forwards the start. `context.request` then carries the headers the
+browser sent, cookies and your own custom headers included, with these
+exceptions:
+
+- `authorization` and `proxy-authorization` are never forwarded. A host whose
+  auth method reads a bearer token finds what it resolved in
+  `context.principal` (owner id, kind, roles and assurance).
+- `x-openmaic-principal` and `x-openmaic-key-scope` are dropped, and so are
+  hop-by-hop headers (`connection` and those it names, `te`, `upgrade` and so on)
+  and the ones about the browser's own connection (`host`, `content-length`,
+  `content-encoding`, `accept-encoding`, `expect`).
+- The Runtime's service key is never in it.
+- `context.request.url` is the Runtime's, not the page's.
+- `context.principal.channel` is `'runtime-service'`, and `pendingClaim` is not
+  set.
+
+A header your gateway adds in front of the web server arrives as well. All
+headers together may be at most 32 KiB. The answer goes back unchanged: a
+refusal's status, `code`, `message` and headers, several `Set-Cookie` values
+included, reach the browser.
+
+#### What the owner sees of a generation's failure
+
+The web app chooses its sentence by the error code, in the owner's language. A
+code of the [Runtime's own](https://github.com/THU-MAIC/OpenMAIC/blob/main/runtime/contract/schema/error-codes.ts)
+may have a sentence in the `errors` group of `lib/i18n/locales`. For a code of
+your own, such as one of `authorizeStart` or `classifyFailure`, you
+[give the sentence](#sentences-for-your-own-codes); without one it says in general
+what failed ("Failed to generate classroom, please try again").
+
+The `message` of the hook is not that sentence. When `authorizeStart` refuses, it is
+in the browser's console. When a run fails, the text of its error is under
+"Technical details" with the code, on the generation preview and on the
+classroom's page for the scene that failed. The key and address of the service
+that the failed step called are left out of the technical details.
+
+#### Sentences for your own codes
+
+Pass them to `I18nProvider` in `app/layout.tsx`, by language and code:
+
+```tsx
+<I18nProvider
+  initialLocale={locale}
+  initialResources={resources}
+  errorSentences={{
+    'en-US': { QUOTA_EXHAUSTED: 'Your balance is used up. Top up to continue.' },
+    'fr-FR': { QUOTA_EXHAUSTED: 'Votre solde est épuisé. Rechargez votre compte pour continuer.' },
+  }}
+>
+```
+
+The web app shows them wherever a failure carries the code: a course that does not
+start or stops part-way, a message to the agent that is refused, a run of the agent
+that fails, an image or a video on its slide, and a material that could not be read.
+
+- Say what to do in one or two short sentences. They are plain text, without links
+  or placeholders, and are sent to every browser.
+- A code is capital letters, digits and underscores, and starts with a letter.
+- A language you leave out shows the general sentence, not another language.
+- Your sentence for one of the Runtime's own codes replaces the built-in one in
+  these places.
+
+#### Messages to the agent
+
+`authorizeSessionTurn` is asked before the transaction that posts the message,
+so it may use the network, and it is given no transaction. Between its answer
+and the write things can change:
+
+- **An `allow` is not a receipt.** The conversation may have been deleted, the
+  question answered elsewhere, or the anonymous owner claimed into an account.
+  The message is then refused as it would be without the hook, and nothing is
+  kept of the answer. Do not charge or reserve in this hook.
+- **`running: true`** means that the agent is working and the message joins that
+  run. If the run ends or is stopped before the message is posted, the message
+  would start a run of its own, so the hook is asked again with
+  `running: false`. A message the run does not get to starts the next one
+  without being asked about again.
+- **A few too many.** Several messages at once are each asked about before any
+  of them is posted. A strict limit needs a second check where the work is done.
+
+After a refusal nothing was posted: the text goes back to the person who wrote
+it, a question stays open, and the `Idempotency-Key` can be used again. A command
+repeated after it was accepted answers what it answered before and does not ask
+the hook; two at the same time with one key both ask, and one message is posted.
+
+**What the owner sees.** The web app chooses its sentence by `code`, as for
+[a generation](#what-the-owner-sees-of-a-generations-failure): for a code of your
+own it shows [your sentence](#sentences-for-your-own-codes), or says in general
+that the message was not sent. `message` goes to the browser's console. The
+command line prints `code` and `message`, as plain text: line breaks and control
+characters become spaces, and more than 300 characters are cut.
+
+**What the hook does not see.** The text of the message, its files and
+references are not in `context`. `headers` are those of the request without
+`authorization`, `proxy-authorization` and `cookie`, and without the Runtime's
+own credentials; `principal` says who asks. A credential that your gateway puts
+in a header of its own does arrive.
+
+**Attributes** (string values, at most 8 KiB) are stored in
+`agent_session_turn_attributes` by the transaction that posts the message. There
+is one row for a conversation, for its newest message, and none when nothing was
+attached to that. They are never sent to a client. The row follows the
+conversation when its owner is claimed into an account, and is removed when the
+conversation is deleted.
+
+The Runtime asks this hook.
+
+#### Runs of the agent
+
+`wrapExecution` is called with `kind: 'agent-session'` for each run of the
+workbench's agent on a conversation: from its claim to its next stop, which is
+its answer, a question to the owner, a failure, or a restart that hands it to
+another process.
+
+```ts
+wrapExecution: (context, execute) => {
+  switch (context.kind) {
+    case 'generation-run':
+    case 'agent-session':
+      return usageScope.run({ owner: context.currentOwnerId, ...context.attributes }, execute);
+    default:
+      return execute(); // extractions, titles, and kinds this host does not know
+  }
+},
+```
+
+Name the kinds you act on, as above. A test such as `kind !== 'material-extraction'`
+takes every kind added later for a generation run.
+
+| Field | What it is |
+|---|---|
+| `sessionId` | The conversation. |
+| `ownerId`, `currentOwnerId` | Its owner as stored at the claim, and the account that owner was claimed into since. |
+| `stageId` | The course id the conversation was created with. The agent may not have made that course yet, and it can work on other courses of the owner. |
+| `attributes` | What `authorizeSessionTurn` attached to the newest message when the run begins; empty when nothing was. A message that joins the run later does not change them. |
+| `attempt` | 1 for the first run after a message, more when the run is tried again. |
+| `takeover` | The previous holder stopped before it finished. |
+
+- **Refusing a run.** Throw before `execute`. The run ends as failed, and the
+  owner's message stays in the conversation for the next run. The web app shows
+  [your sentence for its code](#sentences-for-your-own-codes), or says that the run
+  failed, and shows the code and the text of your error under "Technical
+  details"; the command line prints both. A run that failed before it got to the
+  message is tried again by itself, up to `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS`
+  times, unless `classifyFailure` answers `retryable: false`.
+- **Stopping one that is under way.** Throw from host code that a model request
+  passes. The run ends with that failure, and its `session_end` event carries the
+  `errorCode` and `statusCode` that `classifyFailure` answers. An error thrown
+  inside a tool goes to the model as the result of that tool instead.
+- **Before `execute`, be quick.** The conversation shows as running while the
+  host prepares, and a stop by the owner takes effect once `execute` is called. Put
+  a time limit on what you wait for.
+- **Teaching conversations** of project-based learning run through it too.
+  `authorizeSessionTurn` is not asked about their messages, so `attributes` is
+  empty.
+- `onRunEvent` does not report agent runs.
+
+**Naming a conversation** is one short model request beside the first run, not
+part of it. `wrapExecution` is called for it with `kind: 'session-title'` and
+`sessionId`, `ownerId` and `currentOwnerId`. If you throw before `execute`, the
+conversation goes on and is shown by its first message; its next run asks again.

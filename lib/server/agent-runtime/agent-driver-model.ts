@@ -10,6 +10,7 @@ import {
   SlotUnassignedError,
 } from '@/lib/server/model-config/runtime';
 import type { ResolvedModel } from '@/lib/server/resolve-model';
+import type { SlotResolvedModel } from '@/lib/server/model-config/llm';
 import { ContextBudgetError } from '@/lib/agent/runtime/context-budget-error';
 
 export const AGENT_DRIVER_STAGE = 'maic-agent-driver' as const;
@@ -62,7 +63,7 @@ export function buildPiDriverModel(
  * refused. The transport dialect defaults to openai-completions.
  */
 export async function resolveAgentDriverModel(workspaceId: string | null = null): Promise<{
-  connection: ResolvedModel;
+  connection: SlotResolvedModel;
   piModel: Model<Api>;
   /** Catalog limit clamped to the context window; undefined omits max_tokens on the wire. */
   wireMaxOutputTokens?: number;

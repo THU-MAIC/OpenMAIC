@@ -27,6 +27,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { hostErrorText } from '@/lib/i18n/error-text';
 import type { SettingsSection } from '@/lib/types/settings';
 import { PDF_PROVIDERS } from '@/lib/pdf/constants';
 import type { PDFProviderId } from '@/lib/pdf/types';
@@ -54,6 +55,7 @@ import {
 } from '@/lib/document/bundle';
 import {
   combinedTruncation,
+  truncationOf,
   type CourseMaterialEntry,
   type CourseMaterialMessage,
 } from '@/lib/generation-run-client/use-course-materials';
@@ -533,7 +535,11 @@ function truncationNotices(
 
 function materialMessageText(t: Translate, message: CourseMaterialMessage | undefined): string {
   if (!message) return '';
-  return message.text ?? (message.key ? t(message.key, message.values) : '');
+  return (
+    hostErrorText(t, message.code) ??
+    message.text ??
+    (message.key ? t(message.key, message.values) : '')
+  );
 }
 
 /** A file-type icon for a material, by its kind, MIME type and extension. */
@@ -582,8 +588,11 @@ export function CourseMaterialChip({
   const percent = Math.round(material.progress * 100);
   const failureText = failed ? materialMessageText(t, material.failure) : '';
   const notices =
-    material.status === 'ready' && material.extraction?.truncated
-      ? truncationNotices(t, material.extraction.truncated)
+    material.status === 'ready'
+      ? [
+          ...(material.content?.parsedLocally ? [t('workspace.knowledgeBase.parsedLocally')] : []),
+          ...truncationNotices(t, truncationOf([material])),
+        ]
       : [];
   const iconButton = cn(
     'size-6 shrink-0 rounded-md inline-flex items-center justify-center text-muted-foreground/70 transition-colors',
@@ -619,7 +628,9 @@ export function CourseMaterialChip({
             <p
               className={cn(
                 'mt-0.5 break-words text-[10px] leading-snug text-destructive',
-                material.extraction?.reasonCode !== 'pptx_no_text' && 'line-clamp-2',
+                !material.failure?.key?.startsWith('workspace.knowledgeBase.failure.') &&
+                  !hostErrorText(t, material.failure?.code) &&
+                  'line-clamp-2',
               )}
               title={failureText || undefined}
             >

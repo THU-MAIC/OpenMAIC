@@ -37,6 +37,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { hostErrorText } from '@/lib/i18n/error-text';
 import {
   attachmentImageSrc,
   visibleAttachments,
@@ -90,7 +91,12 @@ type CardState =
       readonly retryable: boolean;
     }
   | { readonly kind: 'parsing'; readonly media: boolean }
-  | { readonly kind: 'parse-failed'; readonly reason: string }
+  | {
+      readonly kind: 'parse-failed';
+      readonly reason: string;
+      /** A host's sentence, which has no brief wording: it wraps instead. */
+      readonly whole?: true;
+    }
   | { readonly kind: 'ready' };
 
 function cardState(
@@ -115,6 +121,8 @@ function cardState(
     return { kind: 'parsing', media: isMediaMime(entry.mime) };
   }
   if (status === 'failed') {
+    const host = hostErrorText(t, state?.errorCode)?.replace(/[\u3002.]$/u, '');
+    if (host) return { kind: 'parse-failed', reason: host, whole: true };
     return {
       kind: 'parse-failed',
       reason: t(
@@ -165,7 +173,9 @@ function failureBrief(
   t: (key: string, values?: Record<string, unknown>) => string,
 ): string {
   if (state.kind === 'failed') return state.brief;
-  if (state.kind === 'parse-failed') return t('workbench.material.parseFailedBrief');
+  if (state.kind === 'parse-failed') {
+    return state.whole ? failureLine(state, t) : t('workbench.material.parseFailedBrief');
+  }
   return '';
 }
 

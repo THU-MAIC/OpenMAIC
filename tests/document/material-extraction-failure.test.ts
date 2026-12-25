@@ -3,11 +3,6 @@ import { supportedLocales } from '@/lib/i18n/locales';
 import { materialModelCopy } from '@/lib/server/agent-runtime/material-model-copy';
 import { documentExtractionFailure } from '@/lib/server/material-extraction/extract';
 import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
-import { selfHostedMinerUFailure } from '@/lib/pdf/pdf-providers';
-import {
-  failedExtraction,
-  MaterialExtractionTimeoutError,
-} from '@/lib/server/materials/extraction';
 import {
   extractionReasonCodeOf,
   extractionReasonValuesOf,
@@ -15,30 +10,6 @@ import {
 } from '@/lib/types/material-extraction-failure';
 
 describe('failed PDF page range', () => {
-  it('retains a service page-limit refusal in classic without relabeling it as failed pages', () => {
-    const error = selfHostedMinerUFailure(
-      422,
-      JSON.stringify({
-        error: {
-          code: 'pdf_too_many_pages',
-          message: 'PDF has 50 pages, which exceeds the 20-page limit',
-        },
-      }),
-    );
-    expect(failedExtraction(error)).toMatchObject({
-      status: 'failed',
-      retryable: false,
-      reasonCode: 'too_many_pages',
-      reasonValues: { pages: 50, maxPages: 20 },
-    });
-    expect(
-      failedExtraction(
-        new MaterialExtractionError('private failure', false, {
-          reasonCode: 'storage_full',
-        }),
-      ),
-    ).not.toHaveProperty('reasonCode');
-  });
   it('allows only positive safe integer counts and strips unrelated fields', () => {
     expect(extractionReasonCodeOf('pages_failed')).toBe('pages_failed');
     expect(
@@ -127,22 +98,20 @@ describe('failed PDF page range', () => {
   });
 });
 
-it('marks an exhausted course upload budget as non-retryable without changing transient provider failures', () => {
-  const error = new MaterialExtractionTimeoutError('source', 300_000);
-  expect(failedExtraction(error)).toMatchObject({
-    status: 'failed',
-    errorCode: 'EXTRACTION_TIMEOUT',
-    retryable: false,
+describe('a file the local parser stops', () => {
+  const stopped = new MaterialExtractionError('needs more than 1536 MB', false, {
+    reasonCode: 'too_complex',
   });
-  for (const error of [
-    Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' }),
-    new Error('HTTP 503'),
-    new Error('network timeout'),
-  ]) {
-    expect(failedExtraction(error)).toMatchObject({
-      status: 'failed',
-      errorCode: 'EXTRACTION_FAILED',
-      retryable: true,
-    });
-  }
+
+  it('fails with its own reason, for good', () => {
+    expect(
+      documentExtractionFailure(['unpdf', 'mineru'], [stopped, new Error('no base URL')]),
+    ).toMatchObject({ reasonCode: 'too_complex', retryable: false });
+  });
+
+  it('is tried again when the configured service failed for a moment', () => {
+    expect(
+      documentExtractionFailure(['mineru', 'unpdf'], [new Error('HTTP 503'), stopped]),
+    ).toMatchObject({ reasonCode: undefined, retryable: true });
+  });
 });

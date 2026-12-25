@@ -146,19 +146,8 @@ export async function expireStalledTeachingTurns(): Promise<void> {
           [candidate.id, status, status === 'failed' ? error : null],
         );
         await db.query('DELETE FROM sandbox_session_grants WHERE session_id=$1', [candidate.id]);
-        const agents = store.agentStore(db);
-        await agents.append(
-          {
-            type: 'session_status',
-            sessionId: candidate.id,
-            ts: Date.now(),
-            status,
-            attempt: session.attempt,
-          },
-          db,
-        );
         if (!recorded)
-          await agents.appendControlEvent(candidate.id, {
+          await store.agentStore(db).appendControlEvent(candidate.id, {
             ts: Date.now(),
             type: 'session_end',
             data: {

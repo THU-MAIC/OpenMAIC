@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { MAX_VIDEO_WAIT_MS } from '@/lib/choreography/timing';
 import { PlaybackEngine } from '@/lib/playback/engine';
 import {
   buildActionNavigationTargets,
@@ -19,7 +20,9 @@ import {
 import { setModelSettingsViewForTests } from '../helpers/model-settings-view';
 import type { Action } from '@/lib/types/action';
 import type { Scene } from '@/lib/types/stage';
-import type { ActionEngine } from '@/lib/action/engine';
+import { useCanvasStore } from '@/lib/store/canvas';
+import type { StageStore } from '@/lib/api/stage-api';
+import { ActionEngine } from '@/lib/action/engine';
 import type { AudioPlayer } from '@/lib/utils/audio-player';
 
 function speech(id: string, text = id): Action {
@@ -741,5 +744,86 @@ describe('PlaybackEngine action navigation', () => {
     expect(exhaustedAtDiscussionEnd).toEqual([false]);
     expect(engine.getSnapshot().actionIndex).toBe(0);
     expect(engine.getMode()).toBe('idle');
+  });
+});
+
+describe('PlaybackEngine video cues', () => {
+  const { playVideo, pauseVideo } = useCanvasStore.getState();
+
+  afterEach(() => {
+    vi.useRealTimers();
+    useCanvasStore.setState({ playVideo, pauseVideo, playingVideoElementId: '' });
+  });
+
+  function setup(prefix: Action[] = []) {
+    const video = { id: 'cue', type: 'play_video', elementId: 'clip' } as Action;
+    const stage = { getState: () => ({ scenes: [] }) } as unknown as StageStore;
+    const actions = new ActionEngine(stage);
+    const beforeSpeech = vi.fn();
+    const engine = new PlaybackEngine(
+      [scene([...prefix, video, speech('next')])],
+      actions,
+      createAudioPlayer().player,
+      { beforeSpeech },
+    );
+    const play = vi.fn(playVideo);
+    const pause = vi.fn(pauseVideo);
+    useCanvasStore.setState({ playVideo: play, pauseVideo: pause });
+    engine.start();
+    return { engine, play, pause, beforeSpeech };
+  }
+
+  it('replays the paused cue and waits for the resumed video to end', async () => {
+    const { engine, play, pause, beforeSpeech } = setup();
+    expect(play).toHaveBeenCalledWith('clip');
+    expect(engine.getSnapshot().actionIndex).toBe(1);
+    engine.pause();
+    expect(pause).toHaveBeenCalledOnce();
+    expect(engine.getSnapshot().actionIndex).toBe(0);
+    expect(useCanvasStore.getState().playingVideoElementId).toBe('');
+
+    // Resume before the cancelled action unwinds.
+    engine.resume();
+    await flushPromises();
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(useCanvasStore.getState().playingVideoElementId).toBe('clip');
+    expect(beforeSpeech).not.toHaveBeenCalled();
+    expect(engine.getSnapshot().actionIndex).toBe(1);
+
+    useCanvasStore.getState().pauseVideo();
+    await vi.waitFor(() => expect(beforeSpeech).toHaveBeenCalledOnce());
+    engine.stop();
+  });
+
+  it('does not rewind twice when opening input pauses the video before an interrupt', async () => {
+    const { engine, play } = setup([
+      { id: 'cue-1', type: 'spotlight', elementId: 'box' } as Action,
+    ]);
+    await flushPromises();
+    expect(play).toHaveBeenCalledOnce();
+    engine.pause();
+    engine.handleUserInterrupt('Question');
+    engine.handleEndDiscussion();
+    expect(engine.getSnapshot().actionIndex).toBe(1);
+    engine.stop();
+  });
+
+  it('clears a missing video when the safety timeout expires', async () => {
+    vi.useFakeTimers();
+    const { engine, beforeSpeech } = setup();
+    await vi.advanceTimersByTimeAsync(MAX_VIDEO_WAIT_MS);
+    expect(useCanvasStore.getState().playingVideoElementId).toBe('');
+    expect(beforeSpeech).toHaveBeenCalledOnce();
+    engine.stop();
+  });
+
+  it('stops a video without continuing to speech', async () => {
+    const { engine, pause, beforeSpeech } = setup();
+    engine.stop();
+    expect(pause).toHaveBeenCalledOnce();
+    expect(useCanvasStore.getState().playingVideoElementId).toBe('');
+    await flushPromises();
+    expect(engine.getMode()).toBe('idle');
+    expect(beforeSpeech).not.toHaveBeenCalled();
   });
 });

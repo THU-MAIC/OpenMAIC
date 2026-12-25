@@ -1,13 +1,11 @@
 import { create } from 'zustand';
 import { useEffect } from 'react';
 import { createSelectors } from '@/lib/utils/create-selectors';
-import { sameDraftPick, stampDraft } from '@/lib/store/draft-generation';
 import {
   MAX_COURSE_REFS,
   addCourseRef,
   hasCourseRef,
   removeCourseRef,
-  sameCourseRef,
   type CourseRef,
 } from '@/lib/workbench/course-refs';
 
@@ -32,22 +30,18 @@ interface CourseRefsState {
   /** Conversation that owns this draft list. */
   ownerSessionId: string | null;
   refs: CourseRef[];
-  /** Monotonic local token; never serialized with the wire ref. */
-  nextGeneration: number;
 
   attachOwner: (sessionId: string) => void;
   /** Drop an ephemeral draft when its chat detaches. */
   detachOwner: (sessionId?: string) => void;
   add: (ref: CourseRef) => void;
   remove: (stageId: string) => void;
-  removeSent: (sessionId: string, refs: readonly CourseRef[]) => void;
   clear: () => void;
 }
 
 const useCourseRefsStoreBase = create<CourseRefsState>((set) => ({
   ownerSessionId: null,
   refs: [],
-  nextGeneration: 1,
 
   attachOwner: (sessionId) =>
     set((state) =>
@@ -66,24 +60,10 @@ const useCourseRefsStoreBase = create<CourseRefsState>((set) => ({
       if (state.refs.length >= MAX_COURSE_REFS || hasCourseRef(state.refs, ref.stageId)) {
         return state;
       }
-      return {
-        refs: addCourseRef(state.refs, stampDraft(ref, state.nextGeneration) as CourseRef),
-        nextGeneration: state.nextGeneration + 1,
-      };
+      return { refs: addCourseRef(state.refs, ref) };
     }),
 
   remove: (stageId) => set((state) => ({ refs: removeCourseRef(state.refs, stageId) })),
-
-  removeSent: (sessionId, sent) =>
-    set((state) => {
-      if (state.ownerSessionId !== sessionId || sent.length === 0) return state;
-      // Identity is not enough: the user may have re-picked the same course
-      // while the POST was in flight, and that pick belongs to the NEXT message.
-      const refs = state.refs.filter(
-        (ref) => !sent.some((snapshot) => sameDraftPick(ref, snapshot, sameCourseRef)),
-      );
-      return refs.length === state.refs.length ? state : { refs };
-    }),
 
   clear: () => set({ refs: [] }),
 }));

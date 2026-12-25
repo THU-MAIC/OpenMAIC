@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '../fixtures/base';
+import { test, expect, type Page, type Route } from '../fixtures/base';
 
 /**
  * #2283: the asking scene after `ask_user` must follow the `user_question`
@@ -30,8 +30,8 @@ const PROMPT = 'Make a course about photosynthesis';
 type Frame = ReturnType<typeof frame>;
 
 /** One durable frame, as the events route would write it on the live tail. */
-const frame = (id: number, ts: number, type: string, data: Record<string, unknown>) => ({
-  id,
+const frame = (seq: number, ts: number, type: string, data: Record<string, unknown>) => ({
+  seq,
   ts,
   attempt: 1,
   type,
@@ -54,7 +54,7 @@ function runAndAsk(): Frame[] {
       question: 'Build this plan?',
       details: '1. Light and dark reactions\n2. A quiz',
       options: [
-        { id: 'go', label: 'Go ahead', recommended: true },
+        { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
         { id: 'change', label: 'Change it' },
       ],
     }),
@@ -78,7 +78,7 @@ class ScriptedSession {
   private gates: Array<() => void> = [];
   private created = false;
   private attached = false;
-  readonly answers: Array<{ text: string; at: number }> = [];
+  readonly answers: Array<{ body: unknown; at: number }> = [];
 
   release(...events: Frame[]) {
     this.log.push(...events);
@@ -88,51 +88,52 @@ class ScriptedSession {
   }
 
   private unseen(cursor: number) {
-    return this.log.filter((event) => event.id > cursor);
+    return this.log.filter((event) => event.seq > cursor);
   }
 
   async install(page: Page) {
     const json = (body: unknown) => ({ json: body });
     await page.route('**/api/agent/skills', (route) => route.fulfill(json([])));
-    await page.route('**/api/agent/sessions', (route) => {
+    const receipt = (route: Route) =>
+      route.fulfill({
+        status: 202,
+        json: {
+          idempotencyKey: route.request().headers()['idempotency-key'],
+          duplicate: false,
+          resource: { type: 'session', id: SESSION_ID },
+          seq: 1,
+        },
+      });
+    const session = () => ({
+      id: SESSION_ID,
+      title: null,
+      prompt: PROMPT,
+      status: 'queued',
+      awaitingAnswer: false,
+      courseId: STAGE_ID,
+      existingCourse: false,
+      createdAt: Date.now(),
+      activityAt: Date.now(),
+      seq: 1,
+    });
+    await page.route(/\/api\/v1\/sessions(\?|$)/, (route) => {
       if (route.request().method() === 'POST') {
         this.created = true;
-        return route.fulfill(
-          json({ id: SESSION_ID, stageId: STAGE_ID, status: 'queued', prompt: PROMPT }),
-        );
+        return receipt(route);
       }
-      return route.fulfill(
-        json(
-          this.created
-            ? [
-                {
-                  id: SESSION_ID,
-                  stageId: STAGE_ID,
-                  prompt: PROMPT,
-                  status: 'queued',
-                  existingCourse: false,
-                  createdAt: Date.now(),
-                  updatedAt: Date.now(),
-                },
-              ]
-            : [],
-        ),
-      );
+      return route.fulfill(json({ sessions: this.created ? [session()] : [] }));
     });
-    await page.route(`**/api/agent/sessions/${SESSION_ID}`, (route) =>
-      route.fulfill(
-        json({ prompt: PROMPT, status: 'queued', stageId: STAGE_ID, existingCourse: false }),
-      ),
+    await page.route(`**/api/v1/sessions/${SESSION_ID}/snapshot`, (route) =>
+      route.fulfill(json({ ...session(), cancelRequested: false, queueWait: true })),
     );
-    await page.route(`**/api/agent/sessions/${SESSION_ID}/messages`, (route) => {
-      const text = String(route.request().postDataJSON()?.text ?? '');
-      this.answers.push({ text, at: Date.now() });
-      return route.fulfill(json({ elementRefsAccepted: true, courseRefsAccepted: true }));
+    await page.route(`**/api/v1/sessions/${SESSION_ID}/answer`, (route) => {
+      this.answers.push({ body: route.request().postDataJSON(), at: Date.now() });
+      return receipt(route);
     });
-    await page.route(`**/api/agent/sessions/${SESSION_ID}/events**`, async (route) => {
+    await page.route(`**/api/v1/sessions/${SESSION_ID}/events**`, async (route) => {
       const url = new URL(route.request().url());
       const headerId = route.request().headers()['last-event-id'];
-      const cursor = Number(headerId ?? url.searchParams.get('lastEventId') ?? 0) || 0;
+      const cursor = Number(headerId ?? url.searchParams.get('afterSeq') ?? 0) || 0;
       // The attach's first connection always answers: the client sits on its
       // catch-up spinner (and the preview stays away) until `caught_up`.
       const first = !this.attached;
@@ -141,9 +142,13 @@ class ScriptedSession {
         await new Promise<void>((open) => this.gates.push(open));
       }
       const frames = this.unseen(cursor)
-        .map((event) => `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+        .map(
+          (event) => `id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+        )
         .join('');
-      const caughtUp = `event: caught_up\ndata: ${JSON.stringify({ type: 'caught_up' })}\n\n`;
+      const seq = Math.max(cursor, this.log.at(-1)?.seq ?? 0);
+      const end = JSON.stringify({ type: 'caught_up', from: cursor, seq });
+      const caughtUp = `event: caught_up\ndata: ${end}\n\n`;
       await route
         .fulfill({
           status: 200,
@@ -209,6 +214,10 @@ async function surfaces(page: Page) {
 }
 
 async function startQueuedRequest(page: Page) {
+  // The first-run tour would cover the composer.
+  await page.addInitScript(() =>
+    localStorage.setItem('openmaic:workspace:onboarding', JSON.stringify({ home: 1, pane: 1 })),
+  );
   await page.goto(`${BASE}/workspace`, { waitUntil: 'domcontentloaded' });
   const composer = page.locator('[data-testid="pro-launch-panel"] [data-composer-input]');
   // The first visit compiles the route in dev.
@@ -274,7 +283,11 @@ test.describe('the asking scene follows the question frame (#2283)', () => {
     const answeredAt = stream.answers[0]!.at - t0;
     expect(answeredAt).toBeGreaterThanOrEqual(6_000);
     expect(answeredAt).toBeLessThanOrEqual(15_000);
-    expect(stream.answers[0]!.text).toBe('Go ahead');
+    expect(stream.answers[0]!.body).toEqual({
+      questionSeq: 4,
+      source: 'auto_confirm',
+      optionIds: ['go'],
+    });
   });
 
   test('the same under CPU pressure (the dev-amplified shape of the lag)', async ({ page }) => {

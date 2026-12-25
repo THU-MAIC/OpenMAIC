@@ -113,7 +113,7 @@ describe('a sent message', () => {
     const image = container.querySelector<HTMLImageElement>(
       '[data-testid="user-bubble-image"] img',
     );
-    expect(image?.getAttribute('src')).toBe('/api/materials/mat_shot/original');
+    expect(image?.getAttribute('src')).toBe('/api/v1/materials/mat_shot/content');
     const chips = [...container.querySelectorAll('[data-testid="user-bubble-material"]')];
     expect(chips.map((chip) => chip.textContent)).toEqual(['deck.pptx']);
   });

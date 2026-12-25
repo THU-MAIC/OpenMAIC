@@ -1,0 +1,37 @@
+name: Windows Unit Tests
+
+# The root test suite on Windows. ci.yml calls it and decides when it is part of
+# the required check. On its own it only starts the suite at once when a pull
+# request gets the `windows` label, without another push: ci.yml does not listen
+# for labels, because every other label would then restart and cancel it.
+on:
+  workflow_call:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Shard ${{ matrix.shard }}/4
+    if: github.event.action != 'labeled' || github.event.label.name == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-workspace
+
+      # The excluded ones run in other jobs only, as on Linux.
+      # A test has 15 s: these runners start processes and read files slowly.
+      - name: Unit Tests
+        shell: bash
+        run: >-
+          pnpm exec vitest run --shard=${{ matrix.shard }}/4 --testTimeout=15000
+          --exclude tests/api/export-video-render-mixed-pool.test.ts
+          --exclude tests/agent-runtime/scene-preview-self-contained.test.ts

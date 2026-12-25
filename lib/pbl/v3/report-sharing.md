@@ -11,10 +11,10 @@ the browser determines the destination, with no promise of automatic photo-libra
 `reportShareContent` includes only course-authored title/concepts, recorded completion,
 summary counts, practiced skill receipts and saved test/quiz results. Empty sections are
 omitted. The congratulatory heading is used only when `requiredComplete` is true; unfinished
-projects use a neutral achievement heading. The official OpenMAIC wordmark and workshop heading lead the image.
-The invitation, campaign link and QR follow the learner’s results at the bottom. Counts represent recorded practice, not mastery or rankings.
+projects use a neutral achievement heading. By default, the OpenMAIC wordmark leads straight
+into the learner’s project and results. Counts represent recorded practice, not mastery or rankings.
 An open two-column checklist sits above naturally wrapping, content-sized concept chips;
-saved results form a separate bar above the invitation. There is no repeated brand footer.
+saved results form a separate bar. There is no repeated brand footer.
 
 The projection does not read analysis, findings, quotes, conversations or evidence. There
 is no analysis placeholder or derived narrative. Generating/ready/failed analysis and
@@ -46,9 +46,11 @@ the QR and preview link retain the validated destination. Prefer a short campaig
 
 ## Campaign destination and artwork
 
-Set `reportShareCampaign.url` in `report-share.ts` to the supplied fixed, public introductory-course URL.
-The empty/invalid case omits the entire promotion block, including link and QR, while keeping
-achievement preview/download available. There is no example.com fallback or placeholder caption.
+To opt a project into the workshop campaign, add its exact project ID to
+`reportShareCampaign.projectIds` in `report-share.ts` and set `reportShareCampaign.url`
+to the public introductory-course URL. Both settings are empty by default. Without an
+exact match and a valid URL, the preview and export omit the workshop heading, campaign
+artwork, invitation, link and QR. The project title and results remain available to save.
 The label is “Vibe Coding 工作坊前置课入口” in Chinese. The QR is generated from the same configured URL using the existing QR export utility; no separate QR image is needed. Updating this source configuration
 requires an application release, not a course-package update. It is intentionally one fixed campaign
 input, without per-course lookup, a routing service or another network request.

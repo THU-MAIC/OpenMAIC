@@ -1,9 +1,8 @@
 import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
 
 /**
- * Per-file byte caps `POST /api/materials` enforces: media (audio/video)
- * uploads cap at `maxUploadBytes`, documents/images at
- * `min(maxDocumentBytes, maxUploadBytes)`. Read by the upload route and by the
+ * Per-file byte caps of an upload: media (audio/video) files cap at `maxUploadBytes`, documents/images at
+ * `min(maxDocumentBytes, maxUploadBytes)`. Read when an upload is registered and by the
  * classroom generation capabilities endpoint, which advertises them.
  */
 export const MATERIAL_MEDIA_UPLOAD_LIMIT = agentRuntimeConfig.maxUploadBytes;

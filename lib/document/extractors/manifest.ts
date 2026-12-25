@@ -30,6 +30,7 @@ import {
   MINERU_CLOUD_MIMES,
   MINERU_SELFHOST_MIMES,
   MINICPM_OCR_MIMES,
+  OLIVE_DOCUMENT_MIMES,
   PLAIN_TEXT_MIMES,
   LOCAL_PPTX_MIMES,
   LOCAL_FFMPEG_MEDIA_MIMES,
@@ -201,6 +202,22 @@ const DOCUMENT_EXTRACTOR_MANIFEST: Record<string, DocumentExtractorManifestEntry
       async: false,
     },
   },
+  'olive-document': {
+    id: 'olive-document',
+    displayName: 'Olive',
+    version: '1',
+    supportedMimeTypes: OLIVE_DOCUMENT_MIMES,
+    requiresServiceConfig: true,
+    capabilities: {
+      text: true,
+      images: true,
+      tables: true,
+      formulas: true,
+      layout: true,
+      ocr: true,
+      async: false,
+    },
+  },
 };
 
 /** Media extractor metadata (audio/video path). */
@@ -208,7 +225,7 @@ const MEDIA_EXTRACTOR_MANIFEST: Record<string, MediaExtractorManifestEntry> = {
   alidocmind: {
     id: 'alidocmind',
     displayName: 'AliDocMind',
-    version: '1',
+    version: '2',
     supportedMimeTypes: ALIDOCMIND_MEDIA_MIMES,
     requiresServerASR: false,
     capabilities: {

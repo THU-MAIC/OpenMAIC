@@ -491,6 +491,32 @@ FROM (
   GROUP BY question.session_id
 ) pending
 WHERE s.id = pending.session_id AND s.open_question_seq IS NULL;
+
+CREATE TABLE IF NOT EXISTS agent_runner_workers (
+  worker_id      TEXT PRIMARY KEY,
+  max_concurrent INTEGER NOT NULL,
+  active_count   INTEGER NOT NULL DEFAULT 0,
+  draining       BOOLEAN NOT NULL DEFAULT FALSE,
+  heartbeat_at   BIGINT NOT NULL,
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT agent_runner_workers_counts_nonnegative
+    CHECK (max_concurrent >= 0 AND active_count >= 0)
+);
+
+CREATE INDEX IF NOT EXISTS agent_runner_workers_live_idx
+  ON agent_runner_workers (heartbeat_at) WHERE NOT draining;
+
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS summary_seq INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS activity_at TIMESTAMPTZ;
+
+UPDATE agent_sessions SET activity_at = updated_at WHERE activity_at IS NULL;
+
+ALTER TABLE agent_sessions
+  ALTER COLUMN activity_at SET DEFAULT now(),
+  ALTER COLUMN activity_at SET NOT NULL;
 `;
 
 const EXPECTED_USER_SKILL_PG_SCHEMA = `
@@ -947,9 +973,17 @@ describe.each(schemas)('$name is a pinned contract', ({ name, actual, expected, 
       const openQuestionBackfill =
         /^UPDATE agent_sessions s\s+SET open_question_seq = pending\.seq\s/.test(sql) &&
         /AND s\.open_question_seq IS NULL$/.test(sql);
+      // Likewise the activity backfill, and the default and NOT NULL it allows,
+      // which PostgreSQL accepts again unchanged.
+      const activityBackfill =
+        sql === 'UPDATE agent_sessions SET activity_at = updated_at WHERE activity_at IS NULL' ||
+        /^ALTER TABLE agent_sessions\s+ALTER COLUMN activity_at SET DEFAULT now\(\),\s+ALTER COLUMN activity_at SET NOT NULL$/.test(
+          sql,
+        );
       expect(
         /^CREATE (TABLE|INDEX|UNIQUE INDEX) IF NOT EXISTS /.test(sql) ||
           openQuestionBackfill ||
+          activityBackfill ||
           /^ALTER TABLE [a-z_]+\s+ADD COLUMN IF NOT EXISTS /.test(sql) ||
           localConstraintMigration ||
           constraintValidation ||

@@ -27,15 +27,26 @@
  *    per-type editors) and is layered into every runner prompt by
  *    `buildRunnerCoursePrompt` (runner-contract.ts).
  */
-import type { AgentTool } from '@earendil-works/pi-agent-core';
+import type { AgentMessage, AgentTool } from '@earendil-works/pi-agent-core';
 import type { DocumentFolderStore, DocumentStore, MaicDocument } from '@openmaic/storage';
 import type { Stage } from '@openmaic/dsl';
+import type { Queryable } from '@openmaic/storage/document/pg';
+import type {
+  CreateOnlyDocumentStore,
+  StageRowStore,
+} from '@/lib/persistence/owner-bound-document-store';
 
 import type { Scene } from '@/lib/types/stage';
 import { STAGE_WRITER_TOOL_NAMES } from '@/lib/agent-runtime/stage-writer-tools';
 import { buildDslCourseTools, DSL_COURSE_TOOL_NAMES } from './dsl-tools';
 import { CURRICULUM_ALLOWLIST } from './curriculum-tools';
-import { buildGenerationTools, GENERATION_TOOL_NAMES } from './generation-tools';
+import {
+  buildGenerationTools,
+  GENERATION_TOOL_NAMES,
+  PAGE_GENERATOR_TOOL_NAMES,
+} from './generation-tools';
+import { buildProjectTools } from './project-tools';
+import { DIRECT_PAGE_AUTHORING_GUIDE, PAGE_AUTHORING_GUIDE } from './page-authoring';
 import { buildCourseAudioAndDeckTools, COURSE_AUDIO_DECK_TOOL_NAMES } from './course-edit/tools';
 import {
   buildMaterialMediaTool,
@@ -61,7 +72,10 @@ import type { ResolvedCapabilityMap } from './capability-tools';
 import type { InteractiveRuntimeClient } from './interactive-runtime';
 
 export type CourseDocument = MaicDocument<Scene, Stage>;
-export type CourseStore = DocumentStore<Scene, Stage> & DocumentFolderStore;
+export type CourseStore = DocumentStore<Scene, Stage> &
+  DocumentFolderStore &
+  Pick<StageRowStore<Stage>, 'renameStage'> &
+  Partial<Pick<CreateOnlyDocumentStore<Scene, Stage>, 'mutateScene'>>;
 
 /** Progress metadata emitted on the durable `checkpoint` channel after a write. */
 export interface CheckpointInfo {
@@ -100,6 +114,11 @@ export interface CourseToolDeps {
    * allocated in this owner's asset partition.
    */
   ownerId?: string;
+  /** Guard project draft transactions with the same session lease as document writes. */
+  projectFence?: (tx: Queryable) => Promise<void>;
+  supportsVision?: boolean;
+  /** A coding project reference has been loaded on this branch. */
+  projectAuthoring?: () => boolean;
   /** Cancel generation, preview, and synthesis when the run stops. */
   abortSignal?: AbortSignal;
   /** Test seam for the neutral TTS path. */
@@ -110,6 +129,8 @@ export interface CourseToolDeps {
   capabilities?: ResolvedCapabilityMap;
   /** Present when the healthy render service advertises interactive checks. */
   checkInteractiveRuntime?: InteractiveRuntimeClient;
+  /** The agent writes every page itself; the page generators are not registered. */
+  directPageAuthoring?: boolean;
 }
 
 /**
@@ -243,13 +264,42 @@ export function buildDslCourseToolset(
   return markDocumentWritersSequential(withOwnerStageAuthorization(tools, deps));
 }
 
+/**
+ * The model opts in through the native skill reader, including on a resumed
+ * branch. Only its successful file receipt counts, never text in the request,
+ * a course, an uploaded file or an unsuccessful tool call.
+ */
+export function projectToolsAfterRead(deps: CourseToolDeps) {
+  let loaded = false;
+  return (messages: readonly AgentMessage[]): AgentTool<never, never>[] => {
+    if (loaded) return [];
+    const requested = messages.some((message) => {
+      if (message.role !== 'toolResult' || message.toolName !== 'read' || message.isError)
+        return false;
+      const receipt = message.details as { path?: unknown; lines?: unknown } | undefined;
+      return (
+        typeof receipt?.path === 'string' &&
+        receipt.path.replaceAll('\\', '/').endsWith('/stage-dsl/references/coding-project.md') &&
+        typeof receipt.lines === 'number' &&
+        receipt.lines > 0
+      );
+    });
+    if (!requested) return [];
+    loaded = true;
+    const tools = buildProjectTools(deps) as unknown as AgentTool<never, never>[];
+    return markDocumentWritersSequential(withOwnerStageAuthorization(tools, deps));
+  };
+}
+
 /** The exact registered tool names of this slice's toolset. */
 export function buildCourseAllowlist(
-  videoDeps: Partial<GenerateVideoToolDeps> = {},
+  videoDeps: Partial<GenerateVideoToolDeps> & Pick<CourseToolDeps, 'directPageAuthoring'> = {},
 ): ReadonlySet<string> {
   return new Set([
     ...DSL_COURSE_TOOL_NAMES,
-    ...GENERATION_TOOL_NAMES,
+    ...GENERATION_TOOL_NAMES.filter(
+      (name) => !videoDeps.directPageAuthoring || !PAGE_GENERATOR_TOOL_NAMES.has(name),
+    ),
     IMPORT_PPTX_TOOL_NAME,
     GENERATE_IMAGE_TOOL_NAME,
     ...(hasConfiguredVideoGeneration(videoDeps) ? [GENERATE_VIDEO_TOOL_NAME] : []),
@@ -260,26 +310,35 @@ export function buildCourseAllowlist(
   ]);
 }
 
-export const DSL_TOOLS_PROMPT = [
-  'Some installed skills and older transcripts were written for earlier tool names. Translate on sight: read_scene → read_stage (path=/scenes/<order|id>); edit_slide / edit_quiz / edit_widget / edit_actions / edit_pbl → patch_stage (same JSON-pointer ops, target the scene); read_course → read_stage; patch_course → patch_stage; grep_course → grep_stage; generate_outline → (plan in conversation, then create_stage + one generate_scene per page with an explicit brief); generate_roster → set_roster. Never call the legacy names.',
+const STAGE_TOOLS_GUIDE = [
+  'Some installed skills and older transcripts were written for earlier tool names. Translate on sight: read_scene → read_stage (path=/scenes/<order|id>); edit_slide / edit_quiz / edit_widget / edit_actions / edit_pbl → patch_stage (same JSON-pointer ops, target the scene); read_course → read_stage; patch_course → patch_stage; grep_course → grep_stage; generate_outline → (plan in conversation, then create_stage and build each page); generate_roster → set_roster. Never call the legacy names.',
   'The generic DSL tools replace read_scene and the per-type edit tools.',
   'Every read_stage, patch_stage and grep_stage call requires an explicit stageId obtained from create_stage.',
   'Example: read_stage {"stageId":"stage-...","path":"/scenes/1","detail":"source"}. Use paths "", /outline, /scenes/<1-based order|sceneId>, and /scenes/<...>/actions.',
   'Before patching a structure you have not touched, read the stage-dsl skill and its matching reference chapter.',
   'Always read_stage detail:"source" for the target, patch_stage with the smallest /content/... or /actions/... JSON Pointer, then read_stage again to verify.',
   'For one targeted change inside a large HTML or long text field, use patch_stage op "str_replace" (path, oldText, newText; set replaceAll only when the anchor repeats) instead of rewriting the whole field with set.',
-  'When generate_scene or patch_stage reports interactive page runtime errors, fix them with patch_stage before moving on.',
   'Use grep_stage for literal stage-wide text/source search.',
+  'Use list_course_issues to find what is wrong in a course (narration without audio, media never generated, cues pointing at nothing, empty pages) before fixing it, and again afterwards to confirm each fixed issue is gone.',
   'Start with detail:"tree" to see structure; read source only for the subtree you will edit; for long content, prefer grep_stage over paging with offset.',
   'A conversation in this workspace exists to make a classroom, so the opening request of a new conversation is a request for a course by default: build one, even when the message names only a topic, unless it is clearly something else, such as a question about a course the conversation already refers to, a question about settings or how the product works, small talk, or a change to an existing course. When you genuinely cannot tell whether the user wants a course, ask once with ask_user whether to build one instead of only answering in chat.',
   'When the user asks for a new course and has not chosen a skill, read the `stage-design` skill before planning; topic skills build on it.',
   'The user is waiting to see the classroom take shape, so get its first page persisted as early as possible: once create_stage and set_roster are done, generate page 1 before any work that page does not need. Research the first page relies on still comes first. Make media just in time for the page that uses it, the images for page N right before generating page N, and never generate a batch of images or videos for the whole course up front.',
-  'Use generate_scene once per page: each successful call is a durable checkpoint. For a slide, pass design (how the page looks) alongside brief and materialFacts (what it says); never mix the two. Use list_scenes to inspect persisted pages and generate_actions to rebuild playback actions for one page.',
-  'A course is one deck. Before writing its first slide, settle one design style for the whole course: background treatment, palette with a role for each colour, type scale, title placement, and the recurring layout grammar (panel and card treatment, column patterns, spacing). Each slide is generated on its own and sees only its own call, so restate that same style in every slide design and vary only the layout the page content calls for. When editing a course that already has pages, keep its established style, read from its existing pages, unless the user asks to change it.',
+  'Use list_scenes to inspect persisted pages.',
+  'A course is one deck. Before writing its first slide, settle one design style for the whole course: background treatment, palette with a role for each colour, type scale, title placement, and the recurring layout grammar (panel and card treatment, column patterns, spacing). Then keep that same style on every slide and vary only the layout the page content calls for. When editing a course that already has pages, keep its established style, read from its existing pages, unless the user asks to change it.',
   'Use duplicate_scene to copy a layout and edit_deck for retitle/insert/delete/reorder. Page-list writers keep the saved outline numbering aligned with the real pages.',
-  'To fill an uploaded .pptx into an existing stage as appended pages with its original slides kept, read the `pptx-import` skill first (it carries the import-and-repair sequence) and use `import_pptx` after `create_stage` — never extract_material + generate_scene for a layout-preserving import. The stage keeps its own title; the PPT is content, not the classroom identity.',
+  'To fill an uploaded .pptx into an existing stage as appended pages with its original slides kept, read the `pptx-import` skill first (it carries the import-and-repair sequence) and use `import_pptx` after `create_stage` — never extract_material and rebuild the pages for a layout-preserving import. The stage keeps its own title; the PPT is content, not the classroom identity.',
   'Use use_material_media before placing session image, video, or audio bytes into a page.',
 ].join(' ');
+
+export const DSL_TOOLS_PROMPT = [STAGE_TOOLS_GUIDE, PAGE_AUTHORING_GUIDE].join('\n\n');
+
+/** The stage tools block with the page-writing guide this run follows. */
+export function dslToolsPrompt(directPageAuthoring = false): string {
+  return directPageAuthoring
+    ? [STAGE_TOOLS_GUIDE, DIRECT_PAGE_AUTHORING_GUIDE].join('\n\n')
+    : DSL_TOOLS_PROMPT;
+}
 
 /** Base runner identity/environment lines, shared by every runner prompt. */
 export const COURSE_SYSTEM_PROMPT = [

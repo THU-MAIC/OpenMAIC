@@ -5,10 +5,26 @@
     "confirm": "Confirmar",
     "cancel": "Cancelar",
     "loading": "Carregando...",
-    "errorPrefix": "Erro: ",
     "loadingClassroom": "Carregando sala de aula...",
     "retry": "Tentar novamente",
     "close": "Fechar"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "Sua sessão expirou. Entre novamente.",
+    "RUNTIME_UNAVAILABLE": "O serviço não está respondendo. Tente novamente mais tarde.",
+    "OWNER_RETIRED": "Os dados atuais agora pertencem à sua conta. Entre para continuar.",
+    "OWNER_BUSY": "Outra alteração está sendo salva. Tente novamente mais tarde.",
+    "ACTIVE_RUN_LIMIT": "O número máximo de cursos em geração simultânea foi atingido. Tente novamente quando um deles terminar.",
+    "MISSING_API_KEY": "Nenhuma chave de API está configurada para este serviço. Adicione-a nas configurações.",
+    "MODEL_CONFIG_INVALID": "A configuração do modelo é inválida. Verifique-a nas configurações.",
+    "INVALID_URL": "O endereço da API nas configurações é inválido. Verifique-o e tente novamente.",
+    "PROVIDER_DISABLED": "O modelo atual não está disponível. Selecione outro nas configurações.",
+    "PROVIDER_AUTH_FAILED": "O serviço do modelo recusou a chave de API atual. Verifique-a nas configurações.",
+    "PROVIDER_NOT_FOUND": "O serviço do modelo não encontrou este modelo ou endereço da API. Verifique-os nas configurações.",
+    "PROVIDER_UNREACHABLE": "Não foi possível conectar ao serviço do modelo. Verifique sua rede e o endereço da API nas configurações ou tente novamente mais tarde.",
+    "PROVIDER_QUOTA_EXHAUSTED": "A cota de geração foi esgotada. Verifique a cota do seu plano ou o saldo da sua conta, ou entre em contato com o administrador antes de tentar novamente.",
+    "RATE_LIMITED": "Muitas solicitações. Tente novamente mais tarde.",
+    "UPSTREAM_ERROR": "O serviço do modelo retornou um erro. Tente novamente mais tarde."
   },
   "home": {
     "resumeGeneration": "Continuar geração",
@@ -172,6 +188,7 @@
     "videoQueued": "Na fila de renderização...",
     "videoQueuePosition": "Na fila, posição {{position}}",
     "videoWarnings": "{{assets}} recurso(s) ausente(s) e {{diagnostics}} problema(s) no relatório de exportação.",
+    "videoSkippedClips": "Não foi possível incluir {{count}} clipe(s) de vídeo; esses slides mantêm a imagem estática e a narração.",
     "videoMp4Success": "Vídeo renderizado",
     "videoServiceUnavailable": "Serviço de renderização não configurado — o ZIP do projeto foi baixado para renderização local.",
     "videoResolution": "Resolução",
@@ -479,8 +496,6 @@
       "deckLabel": "Cenas",
       "moreActions": "Mais ações",
       "rename": "Renomear",
-      "sceneIncomplete": "Esta página tem conteúdo incompleto",
-      "sceneHasErrors": "Esta página contém erros",
       "addPage": "Adicionar página",
       "nextPage": "Próxima página",
       "prevPage": "Página anterior"
@@ -759,6 +774,29 @@
     "dock": {
       "elementRefHint": "Referências de elementos — escolha elementos para enviar na próxima mensagem",
       "globalTools": "Ferramentas globais"
+    },
+    "issues": {
+      "buttonLabel": "Problemas do curso",
+      "buttonLabelWithCount": "Problemas do curso ({{count}})",
+      "summary": "{{count}} problemas",
+      "summary_one": "{{count}} problema",
+      "summary_other": "{{count}} problemas",
+      "empty": "Nenhum problema encontrado neste curso.",
+      "goToPage": "Ver {{page}}",
+      "pageLabel": "Página {{index}} · {{title}}",
+      "untitledPage": "Página sem título",
+      "kind": {
+        "speechWithoutAudio": "A narração não tem áudio",
+        "mediaNotGenerated": "A imagem ou o vídeo não foi gerado",
+        "danglingCue": "Uma ação aponta para um elemento que não existe mais",
+        "emptyActions": "A página não tem ações",
+        "emptySpeech": "O texto da narração está vazio",
+        "unboundCue": "Uma ação não está vinculada a nenhum elemento",
+        "emptyDiscussion": "A discussão não tem tópico"
+      },
+      "fixWithAgent": "Corrigir com IA",
+      "fixPrefill": "Por favor corrija os problemas deste curso.",
+      "loadFailed": "Não foi possível verificar os problemas deste curso."
     }
   },
   "stage": {
@@ -780,6 +818,8 @@
     "openInWorkspaceHint": "Abrir no espaço de trabalho para continuar este curso em uma conversa",
     "makeOwnCourse": "Criar minha aula",
     "makeOwnCourseHint": "Crie sua própria aula no espaço de trabalho",
+    "createNewCourse": "Criar um novo curso",
+    "createNewCourseDesc": "Abrir o espaço de trabalho para criar um curso do zero",
     "dock": {
       "collapse": "Recolher a barra",
       "expand": "Expandir a barra",
@@ -809,7 +849,11 @@
     "mobileEmpty": "Ainda não há anotações no quadro",
     "mobileEmptyHint": "Deduções, fórmulas e diagramas adicionados pelo professor aparecerão aqui",
     "zoomIn": "Aumentar zoom",
-    "zoomOut": "Diminuir zoom"
+    "zoomOut": "Diminuir zoom",
+    "copyAllText": "Copiar todo o texto",
+    "copySuccess": "Todo o texto copiado para a área de transferência",
+    "copyError": "Falha ao copiar o texto",
+    "copyEmpty": "Nenhum texto para copiar"
   },
   "quiz": {
     "title": "Questionário",
@@ -1095,6 +1139,15 @@
     "notReady": "Disponível após a geração ser concluída"
   },
   "classroom": {
+    "copyToMyCourses": "Copiar para meus cursos",
+    "copyToMyCoursesDesc": "Duplicar este curso para sua biblioteca para editá-lo diretamente",
+    "copying": "Copiando...",
+    "copySuccess": "Curso copiado para seus cursos",
+    "copyFailed": "Falha ao copiar curso",
+    "copyQuotaRefused": "Cota de armazenamento excedida",
+    "copyPblV3Unsupported": "Cursos com projetos PBL não podem ser copiados",
+    "copyRateLimited": "Muitas solicitações de cópia. Aguarde um momento e tente novamente.",
+    "copyGenerating": "Este curso ainda está sendo gerado. Tente novamente quando estiver pronto.",
     "recentClassrooms": "Recentes",
     "today": "Hoje",
     "yesterday": "Ontem",
@@ -1106,6 +1159,7 @@
     "rename": "Renomear",
     "renamePlaceholder": "Digite o nome da sala",
     "renameFailed": "Falha ao renomear a sala",
+    "deleteFailed": "Falha ao excluir a sala",
     "saveRefused": "Suas alterações não foram salvas: você não tem permissão para editar esta aula.",
     "searchPlaceholder": "Pesquisar cursos...",
     "searchAriaLabel": "Pesquisar cursos",
@@ -1133,9 +1187,12 @@
     "folderCreateFailed": "Falha ao criar a pasta",
     "folderRenameFailed": "Falha ao renomear a pasta",
     "folderDeleteFailed": "Falha ao excluir a pasta",
+    "folderCoursesDeleteFailed": "{{deleted}} de {{total}} cursos excluídos; depois, um não pôde ser excluído. A pasta e os demais cursos continuam lá.",
     "moveFailed": "Falha ao mover o curso",
     "emptyFolderHint": "Esta pasta está vazia",
     "emptyLibraryHint": "Nenhum curso ainda — crie um acima ou importe um curso.",
+    "libraryUnavailable": "Não foi possível carregar os cursos",
+    "libraryRefreshFailed": "Não foi possível atualizar os cursos",
     "folderNameEmpty": "O nome da pasta não pode estar vazio",
     "deleteFolderOnly": "Excluir apenas a pasta",
     "deleteFolderAndCourses": "Excluir pasta e {{count}} curso",
@@ -1170,7 +1227,6 @@
   },
   "generation": {
     "qwenCloneNewGenerationHint": "Esta voz salva precisa ser clonada novamente. Envie um áudio de referência adequado nas configurações de voz, selecione a nova voz e inicie uma nova geração. Tentar novamente esta geração pausada mantém a voz original.",
-    "quotaExhausted": "A cota de geração foi esgotada. Verifique a cota do seu plano ou o saldo da sua conta, ou entre em contato com o administrador antes de tentar novamente.",
     "pdfLoadFailed": "Falha ao carregar o PDF, tente novamente",
     "pdfParseFailed": "Falha ao analisar o PDF",
     "courseMaterialLoadFailed": "Falha ao carregar o material do curso, tente novamente",
@@ -1205,9 +1261,6 @@
     "customAgentsUnavailable": "Não foi possível carregar seus agentes personalizados. Tente novamente.",
     "outlineGenerateFailed": "Falha ao gerar roteiro, tente novamente mais tarde",
     "sceneGenerateFailed": "Falha ao gerar cena, tente novamente mais tarde",
-    "sceneGenerateAuthFailed": "A geração da cena falhou porque o provedor do modelo rejeitou as credenciais. Verifique a configuração do modelo.",
-    "sceneGenerateRateLimited": "A geração da cena atingiu o limite de requisições. Aguarde um momento e tente novamente.",
-    "sceneGenerateProviderUnavailable": "O provedor do modelo está temporariamente indisponível. Tente novamente mais tarde.",
     "sceneGenerateInvalidResponse": "O modelo não retornou conteúdo de cena válido. Tente outro modelo ou ajuste os requisitos do curso.",
     "reviewOutlineTitle": "Revise seu roteiro",
     "reviewOutlineDesc": "Edite, reordene, remova ou adicione cenas antes do início da geração de conteúdo.",
@@ -1279,14 +1332,14 @@
     "outlinesReadyCount": "{{ready}} / {{total}} seções prontas",
     "jumpToBlankTitle": "Ir para uma seção que ainda precisa de título",
     "modelSettingsUnavailable": "Não foi possível ler as configurações de modelos, então a geração parou. Tente novamente.",
-    "activeRunLimit": "Você já tem o número máximo de cursos sendo gerados. Aguarde um terminar e tente novamente.",
     "outlineConfirmedElsewhere": "Este roteiro já foi confirmado em outro lugar; suas edições aqui não foram aplicadas.",
     "outlineAlreadyContinued": "O curso já continuou sendo gerado, então o roteiro não pode mais ser alterado.",
     "runChangedElsewhere": "A geração já avançou em outro lugar.",
     "runLoadFailed": "Não foi possível carregar esta geração",
     "runLoadRetrying": "Tentando novamente…",
     "mediaGenerationFailed": "Falha ao gerar a mídia",
-    "mediaGenerationDisabled": "Geração desativada"
+    "mediaGenerationDisabled": "Geração desativada",
+    "storageFull": "O armazenamento está cheio, então a mídia do curso não pôde ser salva. Libere espaço e tente novamente."
   },
   "settings": {
     "title": "Configurações",
@@ -1382,13 +1435,67 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "Bocha",
       "brave": "Brave Search",
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "Leitor integrado",
-      "chatgpt-plan": "Plano do ChatGPT"
+      "chatgpt-plan": "Plano do ChatGPT",
+      "olive": "Olive"
+    },
+    "planAccount": {
+      "connected": "{{name}} está conectado",
+      "notConnected": "{{name}} não está conectado",
+      "cancelled": "A conexão foi cancelada.",
+      "failed": "Não foi possível concluir a conexão. Tente novamente no OpenMAIC.",
+      "hint": "Entre no {{name}} para usar os modelos com os créditos da sua assinatura. Não é preciso chave de API.",
+      "enterCode": "Digite este código na página do {{name}}.",
+      "copyAndOpen": "Copiar e abrir o {{name}}",
+      "waitingForCode": "Aguardando a conexão · Válido por {{minutes}} minutos",
+      "expired": "Conexão expirada",
+      "expiredHint": "Sua conexão com o {{name}} expirou. Reconecte para continuar usando.",
+      "reconnect": "Reconectar",
+      "retry": "A conexão não foi concluída. Tente novamente.",
+      "managed": "Conectado pela sua conta. Gerencie a conexão em Token Plan."
+    },
+    "planPurchase": {
+      "title": "Assinar o {{name}}",
+      "creditsTitle": "Comprar créditos extras",
+      "buy": "Comprar",
+      "monthly": "Mensal",
+      "yearly": "Anual",
+      "weekly": "{{credits}} créditos por semana",
+      "firstMonth": "no primeiro mês",
+      "laterPrice": "Depois, {{price}} por mês",
+      "perMonth": "/ mês",
+      "perYear": "/ ano",
+      "credits": "{{credits}} créditos",
+      "method": "Forma de pagamento",
+      "wechat": "WeChat",
+      "alipay": "Alipay",
+      "agree": "Concordo com",
+      "agreementTitle": "{{title}}",
+      "agreeFirst": "Aceite os termos para ver o código",
+      "due": "Total",
+      "scanWechat": "Escaneie com o WeChat",
+      "scanAlipay": "Escaneie com o Alipay",
+      "openAlipay": "Pagar no Alipay",
+      "expired": "Este código expirou.",
+      "refreshCode": "Gerar novo código",
+      "confirming": "Pago. Adicionando à sua conta…",
+      "paid": "Pagamento recebido",
+      "done": "Pagamento recebido. Sua assinatura está ativa.",
+      "creditsDone": "Pagamento recebido. Seus créditos extras estão disponíveis.",
+      "useComputer": "Abra esta página em um computador e escaneie o código com o celular para pagar.",
+      "reconnect": "Reconecte para comprar aqui.",
+      "phoneRequired": "Adicione um número de telefone à sua conta do {{name}} antes de comprar.",
+      "openAccount": "Abrir o {{name}}",
+      "agreementsChanged": "Os termos mudaram. Confira novamente.",
+      "notOnSale": "Este item não está à venda no momento.",
+      "reload": "Recarregar",
+      "unavailable": "Não foi possível fazer o pedido. Tente novamente."
     },
     "chatgptPlan": {
       "usageLimit": "O OpenMAIC atingiu o limite de uso do seu plano ChatGPT. Consulte o uso nas configurações do ChatGPT. https://chatgpt.com/settings/usage",
@@ -1486,7 +1593,7 @@
     "asrProvider": "Provedor ASR",
     "asrLanguage": "Idioma de Reconhecimento",
     "browserNativeNote": "O ASR nativo do navegador não exige configuração e é totalmente gratuito",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS compatível com OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1598,8 +1705,6 @@
     "noTranscriptionResult": "Sem resultado de transcrição",
     "baseUrlOptional": "URL Base (opcional)",
     "defaultValue": "Padrão",
-    "voiceMarin": "Recomendada — Melhor Qualidade",
-    "voiceCedar": "Recomendada — Melhor Qualidade",
     "voiceAlloy": "Neutra, Equilibrada",
     "voiceAsh": "Firme, Profissional",
     "voiceBallad": "Elegante, Lírica",
@@ -1996,9 +2101,17 @@
       "routeInvalid": "Configuração padrão inválida",
       "stageRoutes": "(+{{n}} etapas)",
       "moreModels": "+{{n}} outros",
-      "alsoProvides": "A mesma chave também oferece {{list}}.",
+      "alsoProvides": "Este plano também oferece {{list}}.",
       "modelsRouting": "Modelos e roteamento padrão",
-      "viewStats": "Ver estatísticas"
+      "viewStats": "Ver estatísticas",
+      "creditsTitle": "Créditos restantes",
+      "creditsWeek": "Esta semana",
+      "creditsExtra": "Créditos extras",
+      "creditsExtraNote": "Usados depois que os créditos da semana acabam",
+      "creditsUsedUp": "Créditos esgotados",
+      "noSubscription": "Esta conta não tem uma assinatura ativa do {{name}}.",
+      "notSubscribed": "Sem assinatura",
+      "subscriptionLink": "Assinatura do {{name}}"
     },
     "skills": {
       "nav": "Skills",
@@ -2420,11 +2533,11 @@
         },
         "no_text_extracted": {
           "label": "Nenhum texto extraído",
-          "description": "Nenhum texto utilizável foi extraído desta vez. Confira o conteúdo ou tente outro arquivo."
+          "description": "Nenhum texto utilizável. Tente outro arquivo"
         },
         "pptx_no_text": {
           "label": "Nenhum texto encontrado no PPTX",
-          "description": "Esta apresentação não contém texto editável nem notas do apresentador. Para slides que contêm apenas imagens, configure um serviço de documentos com suporte a OCR para PPTX."
+          "description": "Nenhum texto para extrair. Slides só com imagens exigem um serviço com OCR"
         },
         "processing_interrupted": {
           "label": "Análise não concluída",
@@ -2440,10 +2553,27 @@
           "description": "Este PDF tem {{pages}} páginas, acima do limite de análise de {{maxPages}} páginas. Divida o arquivo antes de enviar ou envie apenas os capítulos necessários.",
           "descriptionWithoutCount": "Este PDF ultrapassa o limite de análise de {{maxPages}} páginas. Divida o arquivo antes de enviar ou envie apenas os capítulos necessários.",
           "descriptionWithoutLimit": "Este PDF tem mais páginas do que o serviço de análise aceita. Divida o arquivo antes de enviar ou envie apenas os capítulos necessários."
+        },
+        "too_complex": {
+          "label": "Arquivo complexo demais",
+          "description": "Arquivo complexo demais. Divida-o e envie as partes"
+        },
+        "service_unreachable": {
+          "label": "Serviço de análise inacessível",
+          "description": "Serviço de análise inacessível. Tente novamente mais tarde"
+        },
+        "service_credentials": {
+          "label": "Problema de chave ou cota do serviço de análise",
+          "description": "Problema de chave ou cota do serviço de análise. Fale com o administrador"
+        },
+        "file_unreadable": {
+          "label": "Arquivo danificado ou protegido",
+          "description": "Arquivo danificado ou protegido. Envie outra cópia"
         }
       },
       "status": {
         "uploading": "Enviando",
+        "uploaded": "Enviado",
         "stored": "Armazenado · não analisado",
         "parsing": "Analisando",
         "searchable": "Pesquisável",
@@ -2484,10 +2614,8 @@
         "folderNameEmpty": "Digite um nome de pasta",
         "folderNameTooLong": "Este nome de pasta é muito longo",
         "folderLimit": "Você atingiu o limite de pastas",
-        "notMovable": "Este material não pode ser movido",
         "gone": "Ele não existe mais",
         "save": "Não deu certo. Tente novamente",
-        "notEmpty": "Esta pasta ainda tem materiais. Mova-os primeiro",
         "materialNotFound": "Material não encontrado ou inacessível.",
         "folderNotFound": "Pasta não encontrada ou inacessível.",
         "textUnavailable": "O texto do material está indisponível.",
@@ -2530,7 +2658,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "Não há um serviço de análise configurado para este tipo de arquivo. Peça a um administrador para configurá-lo."
-      }
+      },
+      "parsedLocally": "Analisado localmente; páginas digitalizadas e fórmulas podem faltar"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2552,7 +2681,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "O servidor está temporariamente indisponível. Tente novamente em instantes.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "Salas",
@@ -2563,7 +2691,7 @@
       "materialAttached": "Já está nesta conversa",
       "materialStaged": "Já está nesta mensagem",
       "materialsCapped": "Mostrando os primeiros {{count}} materiais — continue digitando para filtrar",
-      "materialUnavailableGuidance": "Não é possível anexar {{name}}. {{guidance}} Você pode gerenciá-lo na página da base de conhecimento."
+      "materialUnavailableGuidance": "Não é possível anexar {{name}}. Você pode gerenciá-lo na página da base de conhecimento. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

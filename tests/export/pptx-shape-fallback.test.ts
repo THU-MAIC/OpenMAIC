@@ -24,7 +24,7 @@ const shape: PPTShapeElement = {
     align: 'bottom',
   },
 };
-async function exported(element: Slide['elements'][number] | null) {
+async function exported(element: Slide['elements'][number] | null, useSdk = false) {
   const slide: Slide = {
     id: 'slide',
     viewportSize: 1000,
@@ -32,7 +32,7 @@ async function exported(element: Slide['elements'][number] | null) {
     theme: { fontName: 'Arial', fontColor: '#000', backgroundColor: '#fff', themeColors: ['#000'] },
     elements: element ? [element] : [],
   };
-  const blob = await buildPptxBlob([slide], [], 0.5625, 1000, 100, 1);
+  const blob = await buildPptxBlob([slide], [], 0.5625, 1000, 100, 1, undefined, undefined, useSdk);
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
   const relationships = (await zip.file('ppt/slides/_rels/slide1.xml.rels')?.async('string')) ?? '';
@@ -79,5 +79,27 @@ describe('PPTX shared bad-shape recovery', () => {
     expect(linkId).toBeDefined();
     expect(historical.relationships).toContain(`Id="${linkId}"`);
     expect(historical.relationships).toContain(`Target="${target}"`);
+  });
+});
+
+describe.each([
+  { exporter: 'legacy', useSdk: false },
+  { exporter: 'SDK', useSdk: true },
+])('PPTX closed subpaths ($exporter exporter)', ({ useSdk }) => {
+  it.each([
+    { segment: 'a20 20 0 0 1 40 0', drawingCommand: 'cubicBezTo' },
+    { segment: 'l40 0', drawingCommand: 'lnTo' },
+  ])('preserves $segment after closing a subpath', async ({ segment, drawingCommand }) => {
+    const closedSubpaths = 'M0 0 L5 5 Z M20 50 L30 60 Z';
+    const implicitMove = await exported({ ...shape, path: `${closedSubpaths} ${segment}` }, useSdk);
+    const explicitMove = await exported(
+      { ...shape, path: `${closedSubpaths} M20 50 ${segment}` },
+      useSdk,
+    );
+
+    expect(implicitMove.xml).toMatch(
+      new RegExp(`<a:close\\s*/><a:moveTo>.*?</a:moveTo><a:${drawingCommand}>`),
+    );
+    expect(implicitMove.nodes).toEqual(explicitMove.nodes);
   });
 });

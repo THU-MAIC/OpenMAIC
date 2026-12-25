@@ -30,6 +30,9 @@ import {
   failedImageDownloadScenario,
   cancelledImageDownloadScenario,
   documentFallbackScenario,
+  serviceFallbackScenario,
+  hostExecutionScenario,
+  courseMaterialScenario,
   documentServiceUnavailableScenario,
   tooManyPagesScenario,
   cacheCollectorOrderScenario,
@@ -53,6 +56,7 @@ import {
   publishRollbackScenario,
   quotaFailureScenario,
   resultLimitScenario,
+  retryDelayScenario,
   sameBytesOtherMimeScenario,
   rootsOf,
   schemaCompatibilityScenario,
@@ -170,6 +174,18 @@ describe.skipIf(!contractUrl)('owner-level material extraction on PostgreSQL', (
     await documentFallbackScenario(await boot());
   });
 
+  it('says when the built-in parser stood in for a failed service, and fails a scan', async () => {
+    await serviceFallbackScenario(await boot());
+  });
+
+  it("runs each extraction once in the host's context, and a reused result in none", async () => {
+    await hostExecutionScenario(await boot());
+  });
+
+  it('gives a course the text and images of any source of the library', async () => {
+    await courseMaterialScenario(await boot());
+  });
+
   it('ends a PDF refused for too many pages at the refusal, with its counts', async () => {
     await tooManyPagesScenario(await boot());
   });
@@ -180,6 +196,10 @@ describe.skipIf(!contractUrl)('owner-level material extraction on PostgreSQL', (
 
   it('spends the claim budget on takeovers and keeps a heartbeating lease', async () => {
     await claimBudgetScenario(await boot());
+  });
+
+  it('waits before a failed extraction is tried again, but not after a Retry', async () => {
+    await retryDelayScenario(await boot());
   });
 
   it('refuses every write of a superseded claim, across a manual restart too', async () => {

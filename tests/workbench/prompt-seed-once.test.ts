@@ -24,6 +24,7 @@ vi.mock('@/lib/workbench/agent-skills', () => ({
 
 import { ProLaunchPanel, type PromptSeed } from '@/components/workbench/ProLaunchPanel';
 import { nextPromptSeedKey, usePromptSeed } from '@/lib/workbench/prompt-seed';
+import { sessionReceipt } from '../helpers/session-command-answers';
 
 let creates = 0;
 const disposers: Array<() => Promise<void>> = [];
@@ -47,14 +48,13 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (init?.method === 'POST' && url === '/api/agent/sessions') {
+      if (init?.method === 'POST' && url === '/api/v1/sessions') {
         creates += 1;
         // Slow enough that a second send could start before the first answers.
         await new Promise((resolve) => setTimeout(resolve, 10));
-        return Response.json({ id: `ses-${creates}`, stageId: 'stage-1', status: 'queued' });
+        return sessionReceipt(`ses-${creates}`);
       }
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
-      if (url.startsWith('/api/materials/library')) return Response.json({ materials: [] });
       throw new Error(`unexpected fetch ${url}`);
     }),
   );

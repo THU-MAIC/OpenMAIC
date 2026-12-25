@@ -21,6 +21,7 @@ import {
   type MediaConnection,
 } from '@/lib/server/model-config/media';
 import { requestWorkspaceId } from '@/lib/server/model-config/runtime';
+import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { generateImageStep, type ImageRefusal } from '@/lib/server/generation/steps/image';
 
@@ -82,6 +83,6 @@ export async function POST(request: NextRequest) {
       );
     }
     log.error(`Image generation failed: ${message}`, error);
-    return apiError('INTERNAL_ERROR', 500, 'Image generation failed');
+    return apiError(runFailureCode(error).errorCode, 500, 'Image generation failed');
   }
 }

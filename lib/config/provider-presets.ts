@@ -24,11 +24,16 @@ import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import { PDF_PROVIDERS } from '@/lib/pdf/constants';
 import { WEB_SEARCH_PROVIDERS } from '@/lib/web-search/constants';
 import {
+  isAccountPlanService,
   TOKEN_PLAN_PRESETS,
   type TokenPlanModality,
   type TokenPlanPreset,
 } from '@/lib/config/token-plan-presets';
-import { presetIdFor, tokenPlanPresetId } from '@/lib/config/preset-ids';
+import {
+  OPENAI_COMPATIBLE_IMAGE_PRESET_ID,
+  presetIdFor,
+  tokenPlanPresetId,
+} from '@/lib/config/preset-ids';
 import { STAGE_SLOTS, type SlotCapability, type SlotId } from '@/lib/config/model-slots';
 import type { LlmStage } from '@/lib/server/model-routes';
 import { getCatalogThinkingCapability } from '@/lib/ai/model-metadata';
@@ -92,7 +97,7 @@ const REGISTRIES: Record<SlotCapability, Record<string, RegistryEntry>> = {
   webFetch: WEB_FETCH_PROVIDERS,
 };
 
-export { PRESET_ID_OVERRIDES } from '@/lib/config/preset-ids';
+export { OPENAI_COMPATIBLE_IMAGE_PRESET_ID, PRESET_ID_OVERRIDES } from '@/lib/config/preset-ids';
 
 /**
  * Registry entries with no usable default endpoint, besides those whose
@@ -123,6 +128,7 @@ function singlePresets(): ProviderPreset[] {
     Record<string, RegistryEntry>,
   ][]) {
     for (const [registryId, entry] of Object.entries(registry)) {
+      if (isAccountPlanService(registryId)) continue;
       const requiresBaseUrl =
         entry.requiresBaseUrl === true || !!REQUIRES_BASE_URL[capability]?.includes(registryId);
       if (capability === 'webFetch' && WEB_FETCH_PROVIDERS[registryId].credentialPresets?.length)
@@ -142,6 +148,15 @@ function singlePresets(): ProviderPreset[] {
     name: 'OpenAI-compatible endpoint',
     kind: 'single',
     capabilities: { chat: { registryId: 'openai' } },
+    requiresBaseUrl: true,
+    trustsModelCatalogue: false,
+    apiKeyOptional: true,
+  });
+  presets.push({
+    id: OPENAI_COMPATIBLE_IMAGE_PRESET_ID,
+    name: 'OpenAI-compatible image endpoint',
+    kind: 'single',
+    capabilities: { image: { registryId: 'openai-image' } },
     requiresBaseUrl: true,
     trustsModelCatalogue: false,
     apiKeyOptional: true,
@@ -194,6 +209,12 @@ const SHARED_ACCOUNT_PRESETS: ProviderPreset[] = [
     name: 'Firecrawl',
     kind: 'single',
     capabilities: { webSearch: { registryId: 'firecrawl' }, webFetch: { registryId: 'firecrawl' } },
+  },
+  {
+    id: 'jina',
+    name: 'Jina AI',
+    kind: 'single',
+    capabilities: { webSearch: { registryId: 'jina' }, webFetch: { registryId: 'jina' } },
   },
   {
     id: 'kimi',

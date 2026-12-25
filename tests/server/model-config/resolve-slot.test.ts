@@ -342,6 +342,22 @@ describe('resolveSlot', () => {
     }
   });
 
+  it('serves web search and web fetch from one Jina AI provider', () => {
+    const config = parseModelConfig(
+      'providers:\n  jina:\n    preset: jina\n    apiKey: k\nslots:\n  webSearch: jina\n  webFetch: jina\n',
+      { env: {} },
+    );
+    const layers = [{ source: 'deployment' as const, config }];
+    for (const slot of ['webSearch', 'webFetch'] as const) {
+      expect(resolveSlot(slot, layers)).toMatchObject({
+        status: 'assigned',
+        providerId: 'jina',
+        registryId: 'jina',
+        apiKey: 'k',
+      });
+    }
+  });
+
   it("resolves a provider-only reference to a token plan's own default model", () => {
     const plan = PROVIDER_PRESETS.find(
       (preset) => preset.kind === 'token-plan' && preset.capabilities.video?.defaultModel,
@@ -687,6 +703,15 @@ describe('international token plans', () => {
         llm: 'https://api.kimi.ai/coding/v1',
         webSearch: 'https://api.kimi.ai/coding/v1',
         webFetch: 'https://api.kimi.ai/coding/v1',
+      },
+    ],
+    [
+      'xiaomi-intl',
+      'llm: p:mimo-v2.6-pro\n  tts: p:mimo-v2.5-tts\n  asr: p:mimo-v2.5-asr',
+      {
+        llm: 'https://token-plan-sgp.xiaomimimo.com/v1',
+        tts: 'https://token-plan-sgp.xiaomimimo.com/v1',
+        asr: 'https://token-plan-sgp.xiaomimimo.com/v1',
       },
     ],
   ] as const)('resolves every %s slot to the international endpoint', (preset, slots, expected) => {

@@ -1,5 +1,6 @@
 import { providerActionRequired } from './llm-error-response';
 import { ModelAuthorizationError } from './model-config/model-authorization';
+import type { ErrorCode, HostErrorCode } from '@/runtime/contract/schema/error-codes';
 import { NextResponse } from 'next/server';
 
 export const API_ERROR_CODES = {
@@ -24,6 +25,11 @@ export const API_ERROR_CODES = {
   UPSTREAM_ERROR: 'UPSTREAM_ERROR',
   RATE_LIMITED: 'RATE_LIMITED',
   TTS_VOICE_UNAVAILABLE: 'TTS_VOICE_UNAVAILABLE',
+  CROSS_ORIGIN_REFUSED: 'CROSS_ORIGIN_REFUSED',
+  CONCURRENT_COPY_LIMIT: 'CONCURRENT_COPY_LIMIT',
+  COURSE_GENERATING: 'COURSE_GENERATING',
+  PBL_COPY_UNSUPPORTED: 'PBL_COPY_UNSUPPORTED',
+  AGENT_UNAVAILABLE: 'AGENT_UNAVAILABLE',
   QWEN_VC_CONFIG_MISSING: 'QWEN_VC_CONFIG_MISSING',
   QWEN_VC_ENDPOINT_INVALID: 'QWEN_VC_ENDPOINT_INVALID',
   QWEN_VC_HTTP_ERROR: 'QWEN_VC_HTTP_ERROR',
@@ -51,13 +57,14 @@ export const API_ERROR_CODES = {
   INTERNAL_ERROR: 'INTERNAL_ERROR',
   ACTIVE_RUN_LIMIT: 'ACTIVE_RUN_LIMIT',
   RUN_STATE_CONFLICT: 'RUN_STATE_CONFLICT',
+  RUNTIME_UNAVAILABLE: 'RUNTIME_UNAVAILABLE',
 } as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[keyof typeof API_ERROR_CODES];
 
 export interface ApiErrorBody {
   success: false;
-  errorCode: ApiErrorCode;
+  errorCode: ApiErrorCode | ErrorCode | HostErrorCode;
   error: string;
   details?: string;
   reason?: string;
@@ -65,7 +72,7 @@ export interface ApiErrorBody {
 }
 
 export function apiError(
-  code: ApiErrorCode,
+  code: ApiErrorBody['errorCode'],
   status: number,
   error: string,
   details?: string,

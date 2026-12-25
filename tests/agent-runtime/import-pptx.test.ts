@@ -15,19 +15,15 @@ import {
   AFTER_IMPORT_NEXT_STEP_NO_TTS,
   afterImportNextStep,
   IMPORT_PPTX_TOOL_NAME,
-  MAX_IMPORT_BYTES,
   MAX_IMPORT_SLIDES,
-  PARSE_PPTX_TIMEOUT_MS,
   PPTX_MIME,
-  parsePptxBuffer,
-  parsePptxIsolated,
   slidesToScenes,
   titleFromSlide,
-  toArrayBuffer,
   isPptxMaterial,
-  type ParsePptxOptions,
+  type ImportPptxToolDeps,
 } from '@/lib/server/agent-runtime/import-pptx';
-import { installNodeXmlHttpRequest, NodeXMLHttpRequest } from '@/lib/server/agent-runtime/node-xhr';
+import { MATERIAL_DOCUMENT_UPLOAD_LIMIT } from '@/lib/server/materials/upload-limits';
+import { AssetStorageFullError } from '@/lib/server/store-generated-asset';
 import { materialsPromptBlock } from '@/lib/server/agent-runtime/material-prompt';
 import {
   createCapabilityMap,
@@ -158,12 +154,18 @@ async function runImport(
     signal?: AbortSignal;
     bytes?: Buffer;
     mime?: string;
-    parsePptx?: (buffer: ArrayBuffer, options?: ParsePptxOptions) => Promise<Slide[]>;
+    parsePptx?: ImportPptxToolDeps['parsePptx'];
     capabilities?: ResolvedCapabilityMap;
   },
 ) {
   const checkpoints: { tool: string; detail: string }[] = [];
-  const parsePptx = args.parsePptx ?? (async () => args.slides ?? [textSlide('s1', '<p>封面</p>')]);
+  const slides = args.slides ?? [textSlide('s1', '<p>封面</p>')];
+  const parsePptx: ImportPptxToolDeps['parsePptx'] =
+    args.parsePptx ??
+    (async (_bytes, { maxSlides }) => ({
+      pageCount: slides.length,
+      slides: slides.slice(0, maxSlides),
+    }));
   const tools = buildDslCourseToolset({
     stageAccess: async () => ({ kind: 'owned' as const }),
     store,
@@ -194,6 +196,16 @@ describe('import_pptx helpers', () => {
     expect(isPptxMaterial({ mime: 'application/pdf', originalName: 'notes.pdf' })).toBe(false);
   });
 
+  it('treats imported slide metadata as external while preserving its text frame', () => {
+    const slide = textSlide('s1', '<p>Imported</p>');
+    const frame = slide.elements[0]!;
+    Object.assign(slide, { elements: [{ ...frame, autoHeight: true, textOverflow: {} }] });
+    const { scenes } = slidesToScenes([slide], 'stage-import');
+    const content = scenes[0]!.content;
+    if (content.type !== 'slide') throw Error();
+    expect(content.canvas.elements).toEqual([frame]);
+    expect(slide.elements[0]).toHaveProperty('autoHeight');
+  });
   it('takes the first text element as the page title and maps speaker notes to speech', () => {
     const slide = textSlide('s1', '<p>减数分裂</p>', '先复习染色体。');
     expect(titleFromSlide(slide, 0)).toBe('减数分裂');
@@ -635,11 +647,11 @@ describe('import_pptx tool', () => {
   });
 
   it('rejects an oversized pptx before parse and asks the user to compress or split it', async () => {
-    const parsePptx = vi.fn(async () => [textSlide('s1', '<p>封面</p>')]);
+    const parsePptx = vi.fn(async () => ({ pageCount: 0, slides: [] }));
     const { result } = await runImport(stageStore(), {
       params: { materialId: 'mat_ppt' },
       record: sourceRecord(),
-      bytes: Buffer.alloc(MAX_IMPORT_BYTES + 1),
+      bytes: Buffer.alloc(MATERIAL_DOCUMENT_UPLOAD_LIMIT + 1),
       parsePptx,
     });
     expect(result.isError).toBe(true);
@@ -647,14 +659,51 @@ describe('import_pptx tool', () => {
     expect(result.details).toMatchObject({
       status: 'too_large',
       materialId: 'mat_ppt',
-      bytes: MAX_IMPORT_BYTES + 1,
-      maxBytes: MAX_IMPORT_BYTES,
+      bytes: MATERIAL_DOCUMENT_UPLOAD_LIMIT + 1,
+      maxBytes: MATERIAL_DOCUMENT_UPLOAD_LIMIT,
     });
     const text = String(
       result.content[0] && 'text' in result.content[0] ? result.content[0].text : '',
     );
-    expect(text).toMatch(/too large/i);
+    expect(text).toContain('(50.1 MB; the maximum is 50 MB)');
     expect(text).toMatch(/compress or split/i);
+  });
+
+  it('takes a file of the size the upload allows', async () => {
+    const { result } = await runImport(stageStore(), {
+      params: { materialId: 'mat_ppt' },
+      record: sourceRecord(),
+      bytes: Buffer.alloc(MATERIAL_DOCUMENT_UPLOAD_LIMIT),
+    });
+    expect(result.details).toMatchObject({ pages: 1 });
+  });
+
+  it('says that asset storage is full, and adds no page', async () => {
+    const store = stageStore();
+    const { result } = await runImport(store, {
+      params: { materialId: 'mat_ppt' },
+      record: sourceRecord(),
+      parsePptx: async () => {
+        throw new AssetStorageFullError();
+      },
+    });
+    expect(result.isError).toBe(true);
+    expect(result.details).toMatchObject({ status: 'storage_full' });
+    expect((await store.loadDocument('stage-import'))?.scenes).toEqual([]);
+  });
+
+  it('ends as aborted when the run is cancelled during the parse', async () => {
+    const abort = new AbortController();
+    const running = runImport(stageStore(), {
+      params: { materialId: 'mat_ppt' },
+      record: sourceRecord(),
+      signal: abort.signal,
+      parsePptx: async (_bytes, { signal }) => {
+        abort.abort(new Error('cancelled by the user'));
+        throw signal!.reason;
+      },
+    });
+    await expect(running).rejects.toThrow('aborted');
   });
 
   it('points a parse failure on a non-ZIP file at a legacy .ppt and asks for a .pptx save', async () => {
@@ -746,123 +795,6 @@ describe('session material prompt', () => {
     expect(none).not.toContain('lecture.pdf');
     expect(none).not.toContain('deck.pptx');
     expect(none).not.toContain('mat_ppt');
-  });
-});
-
-function hungWorkerHarness() {
-  const constructed: Array<{ terminate: ReturnType<typeof vi.fn> }> = [];
-  class HungWorker {
-    terminate = vi.fn(async () => 0);
-    constructor() {
-      constructed.push(this);
-    }
-    once() {
-      return this;
-    }
-  }
-  return { HungWorker, constructed };
-}
-
-describe('parsePptxIsolated bounds', () => {
-  it('exports a 90s parse timeout and an 8 MiB byte cap', () => {
-    expect(PARSE_PPTX_TIMEOUT_MS).toBe(90_000);
-    expect(MAX_IMPORT_BYTES).toBe(8 * 1024 * 1024);
-  });
-
-  it('rejects a hung worker when the parse timeout elapses and terminates it', async () => {
-    const { HungWorker, constructed } = hungWorkerHarness();
-    await expect(
-      parsePptxIsolated(new ArrayBuffer(8), { spawnWorker: () => new HungWorker(), timeoutMs: 20 }),
-    ).rejects.toThrow(/parse exceeded 20ms/i);
-    expect(constructed).toHaveLength(1);
-    expect(constructed[0]?.terminate).toHaveBeenCalled();
-  });
-
-  it('does not start a worker when the signal is already aborted', async () => {
-    const { HungWorker, constructed } = hungWorkerHarness();
-    const abort = new AbortController();
-    abort.abort();
-    await expect(
-      parsePptxIsolated(new ArrayBuffer(8), {
-        spawnWorker: () => new HungWorker(),
-        signal: abort.signal,
-        timeoutMs: 5_000,
-      }),
-    ).rejects.toThrow('aborted');
-    expect(constructed).toHaveLength(0);
-  });
-
-  it('terminates the worker when the parse is aborted', async () => {
-    const { HungWorker, constructed } = hungWorkerHarness();
-    const abort = new AbortController();
-    const pending = parsePptxIsolated(new ArrayBuffer(8), {
-      spawnWorker: () => new HungWorker(),
-      signal: abort.signal,
-      timeoutMs: 5_000,
-    });
-    abort.abort();
-    await expect(pending).rejects.toThrow('aborted');
-    expect(constructed).toHaveLength(1);
-    expect(constructed[0]?.terminate).toHaveBeenCalled();
-  });
-});
-
-describe('Node importer host', () => {
-  it('installs a constructable XMLHttpRequest', () => {
-    installNodeXmlHttpRequest();
-    expect(typeof XMLHttpRequest).toBe('function');
-    expect(new XMLHttpRequest()).toBeInstanceOf(NodeXMLHttpRequest);
-    expect(XMLHttpRequest.DONE).toBe(4);
-  });
-
-  it('does not fail worker parse with XMLHttpRequest is not a constructor', async () => {
-    try {
-      await parsePptxBuffer(new ArrayBuffer(8));
-    } catch (error) {
-      expect(String(error)).not.toMatch(/XMLHttpRequest is not a constructor/);
-    }
-  });
-
-  it('does not expose window or document on the request process while parsing', async () => {
-    expect(typeof window).toBe('undefined');
-    expect(typeof document).toBe('undefined');
-    try {
-      await parsePptxIsolated(new ArrayBuffer(8));
-    } catch {
-      // Invalid bytes still go through the worker.
-    }
-    expect(typeof window).toBe('undefined');
-    expect(typeof document).toBe('undefined');
-  });
-
-  it('parses a real deck in a worker without publishing document on this process', async () => {
-    const PptxGenJS = (await import('pptxgenjs')).default;
-    const pptx = new PptxGenJS();
-    pptx.addSlide().addText('隔离解析', { x: 0.5, y: 0.5, w: 8, h: 1, fontSize: 28 });
-    const written = await pptx.write({ outputType: 'nodebuffer' });
-    const bytes = Buffer.isBuffer(written) ? written : Buffer.from(written as ArrayBuffer);
-    expect(typeof document).toBe('undefined');
-    const slides = await parsePptxIsolated(toArrayBuffer(bytes));
-    expect(typeof document).toBe('undefined');
-    expect(slides.length).toBeGreaterThan(0);
-  });
-
-  it('parses a real .pptx into canvas slides', async () => {
-    const PptxGenJS = (await import('pptxgenjs')).default;
-    const pptx = new PptxGenJS();
-    pptx.addSlide().addText('细胞结构', { x: 0.5, y: 0.5, w: 8, h: 1, fontSize: 28 });
-    const written = await pptx.write({ outputType: 'nodebuffer' });
-    const bytes = Buffer.isBuffer(written) ? written : Buffer.from(written as ArrayBuffer);
-    const slides = await parsePptxBuffer(toArrayBuffer(bytes));
-    expect(slides.length).toBeGreaterThan(0);
-    const text = slides
-      .flatMap((slide) => slide.elements ?? [])
-      .map((el) => {
-        const rec = el as { content?: string; text?: { content?: string } };
-        return `${rec.content ?? ''} ${rec.text?.content ?? ''}`;
-      })
-      .join(' ');
-    expect(text).toContain('细胞结构');
   });
 });
 

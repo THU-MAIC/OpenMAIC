@@ -9,6 +9,9 @@ import type { ServerPersistenceProvider } from '@/lib/persistence/server-provide
 vi.mock('server-only', () => ({}));
 import { CheckpointStorage } from '@/lib/server/sandbox/checkpoint-storage';
 import { SandboxService } from '@/lib/server/sandbox/service';
+import { verificationWorkspaceId } from '@/lib/server/sandbox/managed-workspace';
+import * as settings from '@/lib/server/sandbox/settings';
+import * as preview from '@/lib/server/sandbox/preview';
 import { SandboxStore, type SandboxRow } from '@/lib/server/sandbox/store';
 import { ensureSandboxEnvironmentSchema } from '@/lib/persistence/sandbox-environments';
 import { ensureOwnerMergeSchema } from '@/lib/persistence/owner-merges';
@@ -247,6 +250,157 @@ describe.skipIf(!contractUrl)('isolated checkpoint metadata and collection', () 
       code: 'SANDBOX_LIMIT',
     });
     expect(provider.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares one owner slot in both directions without sharing access to either workspace', async () => {
+    const ownerId = 'same-owner';
+    const config = {
+      fingerprint: 'shared-limit',
+      maxActive: 20,
+      maxActivePerOwner: 1,
+      lifetimeMs: 300000,
+    };
+    const provider = {
+      initializeWorkspace: vi.fn(),
+      renew: vi.fn(),
+      create: vi.fn(async (id: string) => ({ id: 'resource-' + id, state: 'running' })),
+      inspect: vi.fn(async (id: string) => ({ id, state: 'running' })),
+      destroy: vi.fn(),
+    };
+    vi.spyOn(SandboxStore, 'open').mockResolvedValue(store);
+    vi.spyOn(settings, 'resolvedSandboxConfig').mockResolvedValue(
+      config as Awaited<ReturnType<typeof settings.resolvedSandboxConfig>>,
+    );
+    vi.spyOn(preview, 'previewConfig').mockReturnValue({
+      pattern: '',
+      appOrigin: '',
+      transport: 'native',
+    });
+    vi.doMock('@/lib/server/sandbox/providers/e2b-compatible', () => ({
+      E2BCompatibleSandboxProvider: class {
+        constructor() {
+          return provider;
+        }
+      },
+    }));
+    try {
+      const ordinary = Reflect.construct(SandboxService, [
+        ownerId,
+        config,
+        store,
+        provider,
+      ]) as SandboxService;
+      const verifier = await SandboxService.forProjectVerification(ownerId);
+      const lessonId = randomUUID(),
+        checkId = randomUUID();
+      const verify = () => verifier.create(checkId, verificationWorkspaceId(checkId));
+      const lesson = (
+        await store.reserve({
+          id: lessonId,
+          ownerId,
+          workspaceId: 'pbl-' + randomUUID(),
+          fingerprint: config.fingerprint,
+          maxActive: 1,
+          maxActiveTotal: 20,
+          profile: 'code',
+        })
+      ).row;
+      await store.transition(lesson, ['creating'], 'running', 'lesson-resource');
+      await expect(verify()).rejects.toMatchObject({ code: 'SANDBOX_LIMIT' });
+      expect(provider.create).not.toHaveBeenCalled();
+      expect(provider.destroy).not.toHaveBeenCalled();
+      await expect(verifier.destroy(lessonId)).rejects.toMatchObject({ code: 'SANDBOX_NOT_FOUND' });
+      expect((await ordinary.get(lessonId)).state).toBe('running');
+      await store.transition(await store.get(ownerId, lessonId), ['running'], 'destroyed');
+      expect((await verify()).state).toBe('running');
+      expect((await store.get(ownerId, checkId)).owner_id).toBe(ownerId);
+      expect(await ordinary.list()).toEqual([]);
+      await expect(
+        ordinary.create(checkId, verificationWorkspaceId(checkId)),
+      ).rejects.toMatchObject({ code: 'SANDBOX_INVALID_REQUEST' });
+      for (const attempt of [
+        () => ordinary.get(checkId),
+        () => ordinary.destroy(checkId),
+        () => ordinary.listCommands(checkId),
+      ]) {
+        await expect(attempt()).rejects.toMatchObject({ code: 'SANDBOX_NOT_FOUND' });
+      }
+      const next = randomUUID();
+      await expect(ordinary.create(next, 'practice')).rejects.toMatchObject({
+        code: 'SANDBOX_LIMIT',
+      });
+      expect(provider.destroy).not.toHaveBeenCalled();
+      await verifier.destroy(checkId);
+      expect((await ordinary.create(next, 'practice')).state).toBe('running');
+      await ordinary.destroy(next);
+    } finally {
+      vi.doUnmock('@/lib/server/sandbox/providers/e2b-compatible');
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('reclaims only abandoned verification creates after discovery or lease expiry', async () => {
+    const ownerId = 'checking-owner';
+    const config = {
+      fingerprint: 'checks',
+      maxActive: 20,
+      maxActivePerOwner: 1,
+      lifetimeMs: 300000,
+    };
+    const uncertain = async (id: string) => {
+      const old = (
+        await store.reserve({
+          ownerId,
+          id,
+          workspaceId: verificationWorkspaceId(id),
+          fingerprint: 'checks',
+          maxActive: 1,
+          maxActiveTotal: 20,
+          profile: 'code',
+        })
+      ).row;
+      await store.transition(old, ['creating'], 'unknown');
+    };
+    const id = randomUUID();
+    await uncertain(id);
+    const provider = {
+      find: vi.fn().mockResolvedValue([]),
+      destroy: vi.fn().mockRejectedValueOnce(new Error('lost acknowledgement')),
+      initializeWorkspace: vi.fn(),
+      renew: vi.fn(),
+      create: vi.fn(async () => ({ id: randomUUID(), state: 'running' })),
+    };
+    const service = Reflect.construct(SandboxService, [
+      ownerId,
+      config,
+      store,
+      provider,
+      true,
+    ]) as SandboxService;
+    const next = randomUUID();
+    const retry = () => service.create(next, verificationWorkspaceId(next));
+    await expect(retry()).rejects.toMatchObject({ code: 'SANDBOX_LIMIT' });
+    expect(provider.create).not.toHaveBeenCalled();
+    provider.find.mockResolvedValueOnce([{ id: 'late', state: 'running' }]);
+    await expect(retry()).rejects.toMatchObject({ code: 'SANDBOX_LIMIT' });
+    expect(provider.destroy).toHaveBeenCalledWith('late', id);
+    expect((await retry()).state).toBe('running');
+    expect(provider.destroy).toHaveBeenCalledTimes(2);
+    expect((await store.get(ownerId, id)).state).toBe('destroyed');
+    await store.transition(await store.get(ownerId, next), ['running'], 'destroyed');
+    const stale = randomUUID();
+    await uncertain(stale);
+    await pool.query(
+      "UPDATE sandbox_environments SET updated_at = now() - interval '10 minutes' WHERE id=$1",
+      [stale],
+    );
+    provider.find.mockRejectedValueOnce(new Error('discovery down'));
+    const after = randomUUID();
+    await expect(service.create(after, verificationWorkspaceId(after))).rejects.toMatchObject({
+      code: 'SANDBOX_LIMIT',
+    });
+    expect((await service.create(after, verificationWorkspaceId(after))).state).toBe('running');
+    expect((await store.get(ownerId, stale)).state).toBe('destroyed');
   });
 
   it('releases the lock after a stalled upload aborts and never commits its late result', async () => {

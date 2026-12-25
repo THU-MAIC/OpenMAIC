@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
     outlines: [] as unknown[],
     stageSyncRequest: 0,
     serverManifestByStage: {} as Record<string, unknown>,
+    stageSyncApplied: 0,
   },
   stageSubscribers: [] as ((state: unknown, prev: unknown) => void)[],
   workbenchState: { panelOpen: true, playbackOn: false },
@@ -74,6 +75,7 @@ vi.mock('@/lib/live-mode', () => ({ isLiveMode: true }));
 vi.mock('@/lib/workbench/session-store', () => ({
   appendCompactedReplayEvent: vi.fn(),
   compactReplayEvents: vi.fn(),
+  sessionBuildsCourse: () => false,
   useWorkbenchStore: {
     getState: () => mocks.workbenchState,
   },
@@ -120,6 +122,14 @@ vi.mock('@/lib/document-store/store', () => ({
 }));
 
 import { useStageFreshnessSync } from '@/lib/workbench/use-workbench-session';
+import {
+  announceCourse,
+  catchUp,
+  isScenesRead,
+  isSnapshotRead,
+  scenesBody,
+  snapshotBody,
+} from '../helpers/course-notifications';
 
 // ── server doubles ──────────────────────────────────────────────────────────
 
@@ -207,35 +217,29 @@ class MockEventSource {
   }
   /** Simulate the server pushing a freshness frame. */
   emitFreshness() {
-    for (const fn of this.listeners.get('stage_freshness') ?? []) {
-      fn({
-        data: JSON.stringify({
-          type: 'stage_freshness',
-          stageId: 'stage-a',
-          rev: mocks.manifest.rev,
-        }),
-      });
-    }
+    announceCourse(this, mocks.manifest.rev);
   }
   /** Simulate the connection opening (initial or after a drop). */
   open() {
     this.readyState = 1;
     this.onopen?.();
+    catchUp(this);
   }
   /** Simulate the connection dropping. */
   error() {
     this.readyState = 0;
     this.onerror?.();
+    for (const fn of this.listeners.get('error') ?? []) fn({});
   }
 }
 
 function wireFetch(): void {
   mocks.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
-    if (url.includes('/manifest')) {
+    if (isSnapshotRead(url)) {
       mocks.manifestFetchCount += 1;
       if (mocks.manifestUnavailable) return { ok: false, status: 404 };
-      return { ok: true, json: async () => mocks.manifest };
+      return { ok: true, json: async () => snapshotBody(mocks.manifest) };
     }
     if (url.includes('/roster')) {
       mocks.rosterFetchCount += 1;
@@ -243,7 +247,7 @@ function wireFetch(): void {
       if (!mocks.roster) return { ok: false, status: 404 };
       return { ok: true, status: 200, json: async () => mocks.roster };
     }
-    if (url.includes('/scenes?')) {
+    if (isScenesRead(url)) {
       const ids = new URL(url, 'http://localhost').searchParams.get('ids')!.split(',');
       mocks.batchCalls.push(ids);
       // The server double enforces the same per-request cap as the real route
@@ -255,7 +259,7 @@ function wireFetch(): void {
         .map((id) => mocks.sceneContent[id])
         .filter((scene): scene is Record<string, unknown> => !!scene);
       mocks.batchBytes += JSON.stringify(scenes).length;
-      return { ok: true, json: async () => ({ scenes }) };
+      return { ok: true, json: async () => scenesBody(scenes) };
     }
     return { ok: false, status: 404 };
   });
@@ -348,6 +352,7 @@ beforeEach(() => {
     outlines: [],
     stageSyncRequest: 0,
     serverManifestByStage: {},
+    stageSyncApplied: 0,
   });
   mocks.workbenchState.panelOpen = true;
   mocks.workbenchState.playbackOn = false;
@@ -388,7 +393,7 @@ beforeEach(() => {
   mocks.loadDocument.mockImplementation(async () => {
     mocks.loadCount += 1;
     return {
-      stage: { id: 'stage-a', name: '课' },
+      stage: { id: 'stage-a', name: 'Course' },
       scenes: SCENE_IDS.map((id) => mocks.sceneContent[id]),
       outline: { outlines: [], generationComplete: false },
     };
@@ -578,6 +583,47 @@ describe('AC4: freshness 流断开 → 兜底周期内仍收敛（绝对时间�
   });
 });
 
+describe('the course is followed through the page notifications', () => {
+  it('converges within 30 seconds whatever the stream does', async () => {
+    vi.useFakeTimers();
+    for (const jitter of [0, 1 - Number.EPSILON]) {
+      vi.spyOn(Math, 'random').mockReturnValue(jitter);
+      seedCourse(1);
+      await mount();
+      const source = MockEventSource.instances.at(-1)!;
+      await act(async () => source.open());
+      // Refused for good, as at the stream limit, or silent: nothing is announced.
+      if (jitter === 0) {
+        source.readyState = 2;
+        await act(async () => {
+          for (const fn of source.listeners.get('error') ?? []) fn({});
+        });
+      }
+      bumpSceneRev('scene-1');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(mocks.stageState.scenes.find((s) => s.id === 'scene-1')).toMatchObject({
+        title: 'scene-1 v2',
+      });
+      await unmount();
+      mocks.stageState.scenes = [];
+    }
+  });
+
+  it('reads nothing for another course, or for a rev it holds', async () => {
+    await mount();
+    const source = MockEventSource.instances[0]!;
+    await act(async () => source.open());
+    const reads = mocks.manifestFetchCount;
+    await act(async () => announceCourse(source, 9, 'stage-b'));
+    await act(async () => announceCourse(source, mocks.manifest.rev));
+    expect(mocks.manifestFetchCount).toBe(reads);
+    await act(async () => announceCourse(source, mocks.manifest.rev + 1));
+    expect(mocks.manifestFetchCount).toBe(reads + 1);
+  });
+});
+
 describe('AC5: tab focus / 重连各触发一次 manifest 拉取', () => {
   it('focus 一次 +1；断线重连一次 +1', async () => {
     await mount();
@@ -664,6 +710,41 @@ describe('稳态请求数与稳定引用', () => {
   });
 });
 
+describe('the sync says so when it takes scenes the server holds into the store', () => {
+  it('counts the read it starts with, and each change it takes from elsewhere', async () => {
+    await mount();
+    const source = MockEventSource.instances[0]!;
+    // The initial read put the server's scenes in the store.
+    expect(mocks.stageState.stageSyncApplied).toBe(1);
+
+    bumpSceneRev('scene-2');
+    await act(async () => source.emitFreshness());
+    expect(mocks.stageState.stageSyncApplied).toBe(2);
+  });
+
+  it('does not count a pass that found nothing to take', async () => {
+    await mount();
+    const source = MockEventSource.instances[0]!;
+    await act(async () => source.emitFreshness());
+    expect(mocks.stageState.stageSyncApplied).toBe(1);
+  });
+
+  it('does not count a verification that found the load equal to the server', async () => {
+    // The classroom load filled the store; the sync only keeps it fresh.
+    mocks.stageState.stage = { id: 'stage-a' };
+    mocks.stageState.scenes = SCENE_IDS.map((id) => mocks.sceneContent[id]);
+    await mount({ bootstrapDocument: false });
+    const source = MockEventSource.instances[0]!;
+    await act(async () => source.emitFreshness());
+    expect(mocks.batchCalls).toHaveLength(1);
+    expect(mocks.stageState.stageSyncApplied).toBe(0);
+
+    bumpSceneRev('scene-1');
+    await act(async () => source.emitFreshness());
+    expect(mocks.stageState.stageSyncApplied).toBe(1);
+  });
+});
+
 describe('显式委托的冷启动路径（bootstrapDocument）', () => {
   it('born-complete 文档的 outline 字段仍然进画布（沿用原行为）', async () => {
     mocks.loadDocument.mockImplementation(async () => {
@@ -693,7 +774,7 @@ describe('显式委托的冷启动路径（bootstrapDocument）', () => {
     mocks.loadDocument.mockImplementation(async () => {
       mocks.loadCount += 1;
       return {
-        stage: { id: 'stage-a', name: '课' },
+        stage: { id: 'stage-a', name: 'Course' },
         scenes: SCENE_IDS.map((id) => mocks.sceneContent[id]),
         outline: { outlines: [], generationComplete: false },
       };
@@ -856,7 +937,9 @@ describe('D3-F4: 在途 pass 不得挡掉新 stage 的 sync，也不得清掉新
     });
 
     // B's stream drops: no frame for later writes will arrive; only the fallback can converge.
-    const sourceB = MockEventSource.instances[1]!;
+    // The page keeps its one stream across the switch.
+    expect(MockEventSource.instances).toHaveLength(1);
+    const sourceB = MockEventSource.instances[0]!;
     await act(async () => sourceB.error());
     bumpSceneRev('scene-2');
 

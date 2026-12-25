@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// register() is driven for the owner-level extraction runner: it starts with
-// the agent runtime, and shutdown waits for it before closing the pool. Every
+// The Runtime's boot is driven for the owner-level extraction runner: it starts
+// wherever uploads are served, and shutdown waits for it before closing the pool. Every
 // other startup step is stubbed.
-const runtime = vi.hoisted(() => ({ configured: true }));
+const runtime = vi.hoisted(() => ({ configured: true, persistence: true }));
 const order = vi.hoisted(() => [] as string[]);
 const owner = vi.hoisted(() => ({
   start: vi.fn(),
@@ -38,8 +38,8 @@ vi.mock('@/lib/server/legacy-classroom-import', () => ({
 vi.mock('@/lib/server/generation/run/runner', () => ({
   startGenerationRunner: () => ({ stop: async () => undefined }),
 }));
-vi.mock('@/lib/server/materials/extraction', () => ({
-  startOwnerMaterialExtractor: () => ({ stop: async () => undefined }),
+vi.mock('@/lib/server/materials/cleanup', () => ({
+  startMaterialCleanup: () => ({ stop: async () => undefined }),
 }));
 vi.mock('@/lib/server/materials/migrate-to-pool', () => ({
   migrateOwnerMaterialsToPool: async () => ({ scanned: 0 }),
@@ -48,6 +48,7 @@ vi.mock('@/lib/server/materials/migrate-to-pool', () => ({
 vi.mock('@/lib/server/config-validation', () => ({ validateServerConfig: vi.fn() }));
 vi.mock('@/lib/config/feature-flags', () => ({
   isAgentRuntimeConfigured: () => runtime.configured,
+  isServerPersistenceConfigured: () => runtime.persistence,
 }));
 vi.mock('@/lib/server/agent-runtime/event-notify-bus', () => ({
   startAgentEventNotifyBus: () => ({ stop: async () => undefined }),
@@ -84,6 +85,7 @@ vi.mock('@/lib/persistence/server-provider', () => ({
 
 beforeEach(() => {
   runtime.configured = true;
+  runtime.persistence = true;
   order.length = 0;
   owner.start.mockReset();
   owner.outcome = { drained: true, running: 0 };
@@ -99,7 +101,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** register(), with the shutdown it installs for SIGTERM. */
+/** The Runtime's boot, with the shutdown it installs for SIGTERM. */
 async function boot(): Promise<() => Promise<void>> {
   let onTerm: (() => void) | undefined;
   vi.spyOn(process, 'once').mockImplementation(((signal: string, listener: () => void) => {
@@ -107,8 +109,8 @@ async function boot(): Promise<() => Promise<void>> {
     return process;
   }) as never);
   const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
-  const { register } = await import('@/instrumentation');
-  await register();
+  const { registerNode } = await import('@/lib/server/instrumentation-node');
+  await registerNode('standalone');
   return async () => {
     onTerm!();
     // Next.js asks to exit after closing its server; the hold defers that
@@ -123,13 +125,14 @@ async function boot(): Promise<() => Promise<void>> {
 }
 
 describe('owner-level extraction at startup and shutdown', () => {
-  it('starts with the agent runtime', async () => {
+  it.each([true, false])('starts with the workbench on: %s', async (configured) => {
+    runtime.configured = configured;
     await boot();
     expect(owner.start).toHaveBeenCalledOnce();
   });
 
-  it('does not start without the agent runtime', async () => {
-    runtime.configured = false;
+  it('does not start without server persistence', async () => {
+    runtime.persistence = false;
     await boot();
     expect(owner.start).not.toHaveBeenCalled();
   });

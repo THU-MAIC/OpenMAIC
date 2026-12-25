@@ -3,6 +3,7 @@
 import { normalizeCueUserOptions } from '@/lib/chat/cue-user-options';
 import { useRouter } from 'next/navigation';
 import { exitClassroom } from '@/lib/workbench/classroom-exit';
+import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
 import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
 import { useMediaQuery } from '@/lib/hooks/use-media-query';
 import { useVisualViewport } from '@/lib/hooks/use-visual-viewport';
@@ -47,8 +48,7 @@ import {
   type CourseEndAction,
   type CourseEndContext,
 } from '@/lib/classroom/course-end';
-import { sessionBuildsCourse, useWorkbenchStore } from '@/lib/workbench/session-store';
-import { producerSessionRunning, useRunningSessions } from '@/lib/workbench/running-sessions';
+import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
 import { onQuizReviewed } from '@/lib/classroom/quiz-reviewed';
 import { loadQuizAttemptState } from '@/lib/quiz/runtime';
 import { useCanvasStore } from '@/lib/store/canvas';
@@ -83,7 +83,10 @@ import type { AudioIndicatorState } from '@/components/roundtable/audio-indicato
 import type { Action, DiscussionAction, SpeechAction } from '@/lib/types/action';
 import { cn } from '@/lib/utils';
 import { ChatArea, type ChatAreaRef } from '@/components/chat/chat-area';
-import type { SessionCleanupPayload } from '@/components/chat/use-chat-sessions';
+import type {
+  ChatMessageSendOptions,
+  SessionCleanupPayload,
+} from '@/components/chat/use-chat-sessions';
 import { agentsToParticipants, useAgentRegistry } from '@/lib/orchestration/registry/store';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import {
@@ -101,7 +104,7 @@ import {
   getDisplayedWhiteboard,
   isWhiteboardReferenceAvailable,
 } from '@/lib/whiteboard/element-reference';
-import type { ElementReference } from '@/lib/types/chat';
+import type { ChatInputAttribution, ElementReference } from '@/lib/types/chat';
 import type {
   PlaybackInteractiveComponentPick,
   PlaybackInteractivePickerState,
@@ -146,6 +149,7 @@ export interface PlaybackChromeRootHandle {
 interface PlaybackChromeRootProps {
   readonly onRetryOutline?: (outlineId: string) => Promise<void>;
   readonly generationFailureMessage?: string;
+  readonly generationFailureDetail?: { errorCode?: string; message?: string };
   /** Whether the edit control in Header should be enabled. */
   readonly canEnterProMode?: boolean;
   /** Edit control click handler — parent coordinates teardown + mode flip. */
@@ -158,6 +162,8 @@ interface PlaybackChromeRootProps {
   readonly onOpenInWorkspace?: () => void;
   /** A visitor's way into their own workbench (see `HeaderControls`). */
   readonly makeOwnCourseHref?: string;
+  /** Whether the viewer can duplicate this course into their own server library. */
+  readonly canCopyCourse?: boolean;
   /** The workspace pane draws its own header around a hosted classroom. */
   readonly hideHeader?: boolean;
   readonly onInteractivePickerChange?: (state: PlaybackInteractivePickerState | null) => void;
@@ -175,11 +181,13 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     {
       onRetryOutline,
       generationFailureMessage,
+      generationFailureDetail,
       canEnterProMode,
       onEnterProMode,
       workbenchControls,
       onOpenInWorkspace,
       makeOwnCourseHref,
+      canCopyCourse,
       hideHeader,
       onInteractivePickerChange,
     },
@@ -203,16 +211,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const generationComplete = useStageStore.use.generationComplete();
     const generationInterrupted = useStageStore.use.generationInterrupted();
     // The workspace's agent run is writing this very course: its pages keep landing.
-    // Either the attached conversation's run (course-specific), or — for a course
-    // open beside a different conversation — any run of the conversation that
-    // produces it (session-level; see `lib/workbench/running-sessions.ts`).
-    const attachedRunBuilding = useWorkbenchStore((s) => sessionBuildsCourse(s, stage?.id));
-    const attachedSessionId = useWorkbenchStore((s) => s.sessionId);
-    const outlineProducerRef = useStageStore((s) => s.outlineProducerRef);
-    const producerBuilding = useRunningSessions((s) =>
-      producerSessionRunning(s.ids, outlineProducerRef, attachedSessionId),
-    );
-    const agentBuilding = attachedRunBuilding || producerBuilding;
+    const agentBuilding = useAgentBuildingCourse(stage?.id);
 
     const currentScene = getCurrentScene();
     const coursewareReferenceEnabled = isCoursewareReferenceEnabled();
@@ -228,9 +227,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const draftElementReferenceRef = useRef<DraftElementReference | null>(null);
     const elementReferenceSceneIdRef = useRef(currentSceneId);
     const selectionVersionRef = useRef(0);
-    const pendingInterruptElementReferenceRef = useRef<ElementReferenceSendSnapshot | undefined>(
-      undefined,
-    );
+    const pendingInterruptOptionsRef = useRef<ChatMessageSendOptions | undefined>(undefined);
     const interactivePickHandlerRef = useRef<(pick: PlaybackInteractiveComponentPick) => boolean>(
       () => false,
     );
@@ -379,32 +376,38 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const cursorSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const pendingCursorRef = useRef<{ stageId: string; cursor: PlaybackCursor } | null>(null);
     const stageRef = useRef<HTMLDivElement>(null);
+    const pauseEmbeddedMedia = useCallback(() => {
+      stageRef.current?.querySelectorAll('video').forEach((video) => {
+        if (!video.paused) video.pause();
+      });
+      pauseInteractiveMedia();
+    }, [pauseInteractiveMedia]);
     // Guard to prevent double flash when manual stop triggers onDiscussionEnd
     const manualStopRef = useRef(false);
 
-    const sendMessageWithElementReference = useCallback(
-      (text: string, snapshot?: ElementReferenceSendSnapshot) => {
-        return chatAreaRef.current?.sendMessage(
-          text,
-          snapshot
-            ? {
-                elementReference: snapshot.reference,
-                onResponseAccepted: (response) => {
-                  const current = draftElementReferenceRef.current;
-                  if (
-                    !shouldClearDraftElementReference(
-                      response,
-                      snapshot.selectionVersion,
-                      current?.selectionVersion,
-                    )
-                  ) {
-                    return;
-                  }
-                  setDraftElementReference(null);
-                },
-              }
-            : undefined,
-        );
+    const buildSendOptions = useCallback(
+      (
+        snapshot?: ElementReferenceSendSnapshot,
+        attribution?: ChatInputAttribution,
+      ): ChatMessageSendOptions | undefined => {
+        if (!snapshot) return attribution;
+        return {
+          ...attribution,
+          elementReference: snapshot.reference,
+          onResponseAccepted: (response) => {
+            const current = draftElementReferenceRef.current;
+            if (
+              !shouldClearDraftElementReference(
+                response,
+                snapshot.selectionVersion,
+                current?.selectionVersion,
+              )
+            ) {
+              return;
+            }
+            setDraftElementReference(null);
+          },
+        };
       },
       [setDraftElementReference],
     );
@@ -542,7 +545,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const handleLiveSessionError = useCallback(() => {
       engineRef.current?.handleDiscussionError();
       // The failed turn's remaining speech must not keep playing after its UI is gone.
-      discussionTTS.cleanup();
+      discussionTTS.cleanup('error');
       resetLiveState();
       setActiveBubbleId(null);
     }, [resetLiveState, discussionTTS]);
@@ -567,7 +570,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       }
 
       // Stop any in-flight discussion TTS audio
-      discussionTTS.cleanup();
+      discussionTTS.cleanup('session_end');
 
       resetLiveState();
     }, [chatSessionType, resetLiveState, discussionTTS]);
@@ -645,8 +648,9 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       ref,
       () => ({
         teardown: async () => {
+          pauseEmbeddedMedia();
           // Silence speech first: ending the session can wait on a whiteboard action.
-          discussionTTS.cleanup();
+          discussionTTS.cleanup('session_end');
           await chatAreaRef.current?.endActiveSession();
           if (discussionAbortRef.current) {
             discussionAbortRef.current.abort();
@@ -665,7 +669,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         acceptInteractivePick: (pick) => interactivePickHandlerRef.current(pick),
         cancelElementPick: () => setElementPickActive(false),
       }),
-      [discussionTTS, resetSceneState, setElementPickActive],
+      [discussionTTS, pauseEmbeddedMedia, resetSceneState, setElementPickActive],
     );
 
     const clearPresentationIdleTimer = useCallback(() => {
@@ -790,7 +794,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
 
         // Stop any in-flight discussion TTS audio on scene switch, before the wait
         // below, so the previous scene's next line cannot start during it.
-        discussionTTS.cleanup();
+        discussionTTS.cleanup('scene_switch');
 
         // Wait for an in-flight presentation action before initializing the next
         // scene against shared whiteboard state.
@@ -963,7 +967,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             }
             setDiscussionTrigger(null);
             // Stop any in-flight discussion TTS audio
-            discussionTTS.cleanup();
+            discussionTTS.cleanup('session_end');
             // Clear roundtable state (idempotent — may already be cleared by doSessionCleanup)
             resetLiveState();
             // Only show flash for engine-initiated ends (not manual stop — that's handled by doSessionCleanup)
@@ -980,9 +984,9 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
           },
           onUserInterrupt: (text) => {
             // User interrupted → start a discussion via chat
-            const snapshot = pendingInterruptElementReferenceRef.current;
-            pendingInterruptElementReferenceRef.current = undefined;
-            void sendMessageWithElementReference(text, snapshot);
+            const options = pendingInterruptOptionsRef.current;
+            pendingInterruptOptionsRef.current = undefined;
+            void chatAreaRef.current?.sendMessage(text, options);
           },
           isAgentSelected: (agentId) => {
             const ids = useSettingsStore.getState().selectedAgentIds;
@@ -1117,7 +1121,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         if (discussionAbortRef.current) {
           discussionAbortRef.current.abort();
         }
-        discussionTTS.cleanup();
+        discussionTTS.cleanup('unmount');
         chatArea?.endActiveSession();
         clearPresentationIdleTimer();
       };
@@ -1271,6 +1275,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       if (mode === 'playing' || mode === 'live') {
         saveSceneResumePosition(currentScene?.id, currentPlaybackActionIndexRef.current);
         engine.pause();
+        pauseEmbeddedMedia();
         // Pause lecture buffer so text stops immediately
         if (lectureSessionIdRef.current) {
           chatAreaRef.current?.pauseBuffer(lectureSessionIdRef.current);
@@ -1304,7 +1309,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
           engine.continuePlayback();
         }
       }
-    }, [playbackCompleted, currentScene, saveSceneResumePosition]);
+    }, [playbackCompleted, currentScene, saveSceneResumePosition, pauseEmbeddedMedia]);
 
     // get scene information
     const isPendingScene = currentSceneId === PENDING_SCENE_ID;
@@ -1330,6 +1335,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const lastScene = scenes.at(-1);
 
     const openCourseEnd = useCallback(async () => {
+      pauseEmbeddedMedia();
       courseEndFiredRef.current = true;
       const token = ++courseEndTokenRef.current;
       const deck = useStageStore.getState().scenes;
@@ -1340,7 +1346,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         ),
       );
       if (token === courseEndTokenRef.current) setCourseEnd(summary);
-    }, []);
+    }, [pauseEmbeddedMedia]);
     const closeCourseEnd = useCallback(() => {
       courseEndTokenRef.current += 1;
       setCourseEnd(null);
@@ -1915,6 +1921,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const mobileLandscape = viewportLandscape && portraitComposerWidth !== visibleViewport?.width;
     const rotateClassroom = mobile && landscapeRequested && !mobileLandscape;
     const router = useRouter();
+    const exitHref = useClassroomExitHref();
     // `null` is the classroom (roundtable) tab. The choice persists across scenes,
     // so notes and chat keep following playback.
     const [mobilePanel, setMobilePanel] = useState<ClassroomPanel | null>(null);
@@ -1976,7 +1983,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const exitMobileClassroom = () => {
       if (document.fullscreenElement) void document.exitFullscreen();
       if (hostPanel.onMobileExit) hostPanel.onMobileExit();
-      else exitClassroom(router, new URLSearchParams(window.location.search));
+      else exitClassroom(router, new URLSearchParams(window.location.search), exitHref);
     };
 
     return (
@@ -2057,6 +2064,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
               workbenchControls={workbenchControls}
               onOpenInWorkspace={onOpenInWorkspace}
               makeOwnCourseHref={makeOwnCourseHref}
+              canCopyCourse={canCopyCourse}
             />
           )}
 
@@ -2131,6 +2139,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
               }
               isGenerationInterrupted={isPendingScene && generationInterrupted}
               generationFailureMessage={generationFailureMessage}
+              generationFailureDetail={generationFailureDetail}
               onRetryGeneration={
                 onRetryOutline && generatingOutlines[0]
                   ? () => onRetryOutline(generatingOutlines[0].id)
@@ -2224,7 +2233,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 softCloseDeadline={softCloseDeadline}
                 isTopicPending={isTopicPending}
                 canSendMessage={canSendReferencedMessage}
-                onMessageSend={async (msg) => {
+                onMessageSend={async (msg, attribution) => {
                   const draft = showElementReference ? draftElementReferenceRef.current : null;
                   const elementReferenceSnapshot: ElementReferenceSendSnapshot | undefined = draft
                     ? {
@@ -2232,6 +2241,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                         selectionVersion: draft.selectionVersion,
                       }
                     : undefined;
+                  const options = buildSendOptions(elementReferenceSnapshot, attribution);
                   // Always clear Level-1 pause state — the closure may hold a stale
                   // isDiscussionPaused value (e.g. voice input's onTranscription callback
                   // captures onMessageSend before React re-renders with the updated state).
@@ -2242,7 +2252,8 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                   chatAreaRef.current?.resumeActiveLiveBuffer();
                   // Flush any buffered / in-flight TTS audio from the previous
                   // agent turn so it doesn't leak into the next round.
-                  discussionTTS.cleanup();
+                  discussionTTS.cleanup('new_message');
+                  discussionTTS.prime();
                   // Clear soft-paused state — user is continuing the topic
                   if (isTopicPending) {
                     setIsTopicPending(false);
@@ -2260,14 +2271,15 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                     engineRef.current &&
                     (engineMode === 'playing' || engineMode === 'live' || engineMode === 'paused')
                   ) {
-                    pendingInterruptElementReferenceRef.current = elementReferenceSnapshot;
+                    pauseEmbeddedMedia();
+                    pendingInterruptOptionsRef.current = options;
                     try {
                       engineRef.current.handleUserInterrupt(msg);
                     } finally {
-                      pendingInterruptElementReferenceRef.current = undefined;
+                      pendingInterruptOptionsRef.current = undefined;
                     }
                   } else {
-                    void sendMessageWithElementReference(msg, elementReferenceSnapshot);
+                    void chatAreaRef.current?.sendMessage(msg, options);
                   }
                   // A send returns the learner to the latest messages on mobile.
                   chatAreaRef.current?.switchToTab('chat', { followLatest: true });
@@ -2282,6 +2294,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                   setThinkingState({ stage: 'director' });
                 }}
                 onDiscussionStart={() => {
+                  pauseEmbeddedMedia();
                   // User clicks "Join" on ProactiveCard
                   engineRef.current?.confirmDiscussion();
                 }}
@@ -2291,10 +2304,12 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 }}
                 onStopDiscussion={handleStopDiscussion}
                 onContinueDiscussion={handleContinueDiscussion}
-                onUserInputActivity={() => {
+                onUserInputActivity={(kind) => {
+                  if (kind === 'recording_start') discussionTTS.prime();
                   handleContinueDiscussion();
                 }}
                 onInputActivate={() => {
+                  pauseEmbeddedMedia();
                   // Level-1 pause: freeze buffer tick + TTS audio while SSE keeps buffering.
                   // User resumes manually via Space / pause button after closing the input.
                   // No isDiscussionPaused guard — always attempt to pause the buffer.
@@ -2315,6 +2330,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 onPlayPause={handlePlayPause}
                 isDiscussionPaused={isDiscussionPaused}
                 onDiscussionPause={() => {
+                  pauseEmbeddedMedia();
                   const paused = chatAreaRef.current?.pauseActiveLiveBuffer();
                   if (paused) {
                     discussionTTS.pause();

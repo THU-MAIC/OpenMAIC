@@ -2,7 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from 'react';
 
-const ExporterSdkContext = createContext(false);
+const ExporterSdkContext = createContext(true);
 
 export function ExporterSdkProvider({
   enabled,

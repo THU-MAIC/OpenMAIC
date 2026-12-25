@@ -1,7 +1,7 @@
 ---
 name: stage-dsl
 title: "课堂文档结构"
-description: The map for reading and editing an OpenMAIC stage document with read_stage, patch_stage, and grep_stage. Load it before patching a structure you have not patched before, when patch_stage rejects an operation, or whenever the path from a stage, outline, scene, content object, or action to the field you need is uncertain. It routes to field-level references for quizzes, interactive widgets, actions, and PBL projects; the installed slide-dsl skill remains the complete slide canvas manual.
+description: The map for reading and editing an OpenMAIC stage document with read_stage, patch_stage, and grep_stage. Load it before patching a structure you have not patched before, when patch_stage rejects an operation, or whenever the path from a stage, outline, scene, content object, or action to the field you need is uncertain. For a runnable coding project, read stage-dsl/references/coding-project.md before creating or editing the page. It routes to field-level references for quizzes, interactive widgets, actions, and PBL projects; the installed slide-dsl skill remains the complete slide canvas manual.
 ---
 
 # The stage document map
@@ -26,7 +26,7 @@ stage
     │   ├── slide.canvas
     │   ├── quiz.questions[]
     │   ├── interactive.html / widgetConfig
-    │   └── pbl.projectV2
+    │   └── pbl.projectV2 or pbl.projectV3 (read-only package reference)
     └── actions[]              ordered playback verbs
 ```
 
@@ -43,9 +43,10 @@ reorder, and retitle pages with `edit_deck`.
 | Read a scene | `read_stage` | `path:/scenes/<order|sceneId>` with the required detail |
 | Edit scene content or actions | `patch_stage` | `target:/scenes/<order|sceneId>` and scene-root JSON Pointer ops |
 | Search visible text or source | `grep_stage` | literal search over the whole stage |
+| Find what is wrong in a stage | `list_course_issues` | missing narration audio, ungenerated media, cues bound to nothing, empty pages; call again after fixing to confirm |
 | List stages in folders | `list_folder_stages` | returns the explicit `stageId` required by every stage tool |
 | Insert, delete, reorder, or retitle pages | `edit_deck` | page-list operations stay outside the document patcher |
-| Plan and build a new stage | conversation + `create_stage` + `generate_scene` | settle the page plan in conversation, then call `generate_scene` once per page with an explicit brief |
+| Plan and build a new stage | conversation + `create_stage` | settle the page plan in conversation, then build one page at a time as the system prompt's "Writing pages" section describes |
 | Set the classroom cast | `set_roster` | write the settled roster before page generation |
 
 ## Addressing with read_stage
@@ -160,6 +161,7 @@ new real URL/src or leave that field untouched.
 | Interactive HTML or typed widget configuration | [`references/widget.md`](references/widget.md) |
 | Narration, spotlight, whiteboard, video, discussion, or widget playback actions | [`references/actions.md`](references/actions.md) |
 | PBL projectV2 roles, milestones, microtasks, packaged design, or runtime-owned fields | [`references/pbl.md`](references/pbl.md) |
+| Runnable PBL project or read-only projectV3 reference | [`references/coding-project.md`](references/coding-project.md) |
 
 ## Validation boundary
 
