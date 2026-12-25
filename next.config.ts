@@ -1,17 +1,23 @@
 import type { NextConfig } from 'next';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 
+import { extendNextConfig } from './host/next';
+
 const nextConfig: NextConfig = {
   // Keep Next dev from creating or rewriting repository agent instructions.
   agentRules: false,
   output: 'standalone',
+  // The browser's OAuth callback carries a single-use code and state in its query.
+  logging: { incomingRequests: { ignore: [/^\/auth\/callback(?:[/?]|$)/] } },
   env: {
     INTERACTIVE_ASSET_BASE_URL:
       process.env.INTERACTIVE_ASSET_BASE_URL?.trim() || '/vendor/interactive',
   },
   outputFileTracingIncludes: {
     '/*': [
-      'lib/server/agent-runtime/import-pptx-worker.mjs',
+      'skills/pbl/*/SKILL.md',
+      // Started as a process of its own, so nothing imports it.
+      'lib/document/local-parser/dist/process.mjs',
       'skills/openmaic/**',
       'skills/agent-runtime/**',
       'skills/classroom/**',
@@ -52,9 +58,31 @@ const nextConfig: NextConfig = {
     // egress cannot resolve their SDK in the shipped deployment.
     '@aws-sdk/client-s3',
     '@aws-sdk/s3-request-presigner',
+    // Native canvas backend for server-side PDF page rendering (DeepSeek OCR
+    // figure crops). Its platform binary is a `.node` file that cannot be
+    // bundled; it is loaded natively from node_modules instead.
+    '@napi-rs/canvas',
+  ],
+  // Testing the app on a phone over the LAN: Next serves dev resources only to
+  // the origins listed here, and a page from another host renders but cannot
+  // hydrate — it looks like a page whose buttons do nothing. Set
+  // `OPENMAIC_DEV_ORIGINS=192.168.1.5,dev.example.com` for those sessions;
+  // unset in a normal `pnpm dev`, where the default (localhost) is right.
+  // The local names stay on the list: setting the variable must ADD a phone's
+  // address, never take the developer's own away.
+  allowedDevOrigins: [
+    'localhost',
+    '127.0.0.1',
+    ...[
+      ...(process.env.OPENMAIC_DEV_ORIGINS ?? '').split(',').map((origin) => origin.trim()),
+    ].filter(Boolean),
   ],
   experimental: {
     proxyClientMaxBodySize: '200mb',
+    // Loading every route at the start blocks the process, on a slow disk for
+    // longer than the 10 s a database connection has to open. A route loads
+    // with its first request instead.
+    preloadEntriesOnStart: false,
   },
   async headers() {
     const extraAncestors = process.env.ALLOWED_FRAME_ANCESTORS?.trim();
@@ -117,5 +145,5 @@ export default function config(phase: string): NextConfig {
         'ask them to make this change.',
     );
   }
-  return nextConfig;
+  return extendNextConfig(nextConfig);
 }

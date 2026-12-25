@@ -170,6 +170,113 @@ describe('FetchEventSource on the back/forward cache', () => {
   });
 });
 
+describe('FetchEventSource in a hidden page', () => {
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const show = (visibilityState: 'visible' | 'hidden') => {
+    doc.visibilityState = visibilityState;
+    doc.dispatchEvent(new Event('visibilitychange'));
+  };
+  const released = (index: number) => connections[index]!.init.signal!.aborted;
+
+  beforeEach(() => {
+    doc.visibilityState = 'visible';
+    vi.stubGlobal('document', doc);
+  });
+
+  it('lets go after a moment and picks up from the last id at once on return', async () => {
+    const source = new FetchEventSource('/s');
+    const seen = record(source, 'message', 'error');
+    await settle();
+    connections[0]!.send('id: 4\ndata: a\n\nid: 5\ndata: cut');
+    await settle();
+    show('hidden');
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(released(0)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(released(0)).toBe(true);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(seen).toHaveLength(1);
+
+    show('visible');
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sentHeaders(1)['last-event-id']).toBe('4');
+    connections[1]!.send('id: 5\ndata: b\n\n');
+    await settle();
+    expect(seen.map(({ type, data }) => data ?? type)).toEqual(['a', 'error', 'b']);
+    source.close();
+  });
+
+  it('keeps the connection through a glance at another tab', async () => {
+    const source = new FetchEventSource('/s');
+    await settle();
+    show('hidden');
+    await vi.advanceTimersByTimeAsync(1_000);
+    show('visible');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(released(0)).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    source.close();
+  });
+
+  it('lets go in a page that was opened in the background', async () => {
+    doc.visibilityState = 'hidden';
+    const source = new FetchEventSource('/s');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(released(0)).toBe(true);
+    show('visible');
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    source.close();
+  });
+
+  it('gives up a pending retry too, and makes it on return', async () => {
+    const source = new FetchEventSource('/s');
+    await settle();
+    show('hidden');
+    connections[0]!.end();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    show('visible');
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    source.close();
+  });
+
+  it('goes on while it is needed, and lets go after the data that ended the need', async () => {
+    let needed = true;
+    const source = new FetchEventSource('/s', { keepWhenHidden: () => needed });
+    const seen = record(source, 'message');
+    source.addEventListener('message', (event) => {
+      if ((event as MessageEvent<string>).data === 'end') needed = false;
+    });
+    await settle();
+    show('hidden');
+    await vi.advanceTimersByTimeAsync(60_000);
+    connections[0]!.send('data: more\n\n');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(released(0)).toBe(false);
+    connections[0]!.send('data: end\n\n');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(seen.map(({ data }) => data)).toEqual(['more', 'end']);
+    expect(released(0)).toBe(true);
+    source.close();
+  });
+
+  it('stays closed when closed while hidden', async () => {
+    const source = new FetchEventSource('/s');
+    await settle();
+    show('hidden');
+    source.close();
+    await vi.advanceTimersByTimeAsync(2_000);
+    show('visible');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(source.readyState).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('FetchEventSource', () => {
   it.each(SSE_CASES)('delivers "$name" split at every byte', async ({ body, expected }) => {
     const bytes = new TextEncoder().encode(body);
@@ -397,6 +504,20 @@ describe('FetchEventSource', () => {
     expect(seen).toMatchObject([{ type: 'error', state: 2 }]);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the code of a refusal in this app’s form, and null for any other', async () => {
+    const codeOf = async (response: Response) => {
+      fetchMock.mockResolvedValueOnce(response);
+      const source = new FetchEventSource('/s');
+      await settle();
+      expect(source.readyState).toBe(2);
+      return source.refusalCode;
+    };
+    const error = { code: 'OWNER_RETIRED', message: 'm' };
+    expect(await codeOf(Response.json({ error }, { status: 403 }))).toBe('OWNER_RETIRED');
+    expect(await codeOf(Response.json({ error: 'text' }, { status: 403 }))).toBeNull();
+    expect(await codeOf(new Response('Not found', { status: 404 }))).toBeNull();
   });
 
   it('accepts a type with parameters, in any case', async () => {

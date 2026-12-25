@@ -19,11 +19,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 const exitOnBootFailure = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/server/boot-failure', () => ({ exitOnBootFailure }));
 
+import { ensureChatGPTPlanSchema } from '@/lib/persistence/chatgpt-plan';
 import { ensureSandboxEnvironmentSchema } from '@/lib/persistence/sandbox-environments';
 import { ensureGenerationRunSchema } from '@/lib/persistence/generation-runs';
+import { ensureRenderJobSchema } from '@/lib/persistence/render-jobs';
 import { startSchemaBootCheck } from '@/lib/persistence/schema-boot-check';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { ensureSessionMaterialLinkSchema } from '@/lib/persistence/session-material-links';
+import { ensureSessionTurnAttributeSchema } from '@/lib/persistence/session-turn-attributes';
 import { APP_SCHEMA_STORES } from '@/lib/persistence/schema-stores';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 
@@ -79,9 +82,12 @@ describe.skipIf(!contractUrl)('versioned schema migrations at boot (PostgreSQL)'
       await withSchemaBootstrapLock(locked, ensureAgentSessionSchema);
       await withSchemaBootstrapLock(locked, ensureAgentSessionMaterialSchema);
       await withSchemaBootstrapLock(locked, ensureSessionMaterialLinkSchema);
+      await withSchemaBootstrapLock(locked, ensureSessionTurnAttributeSchema);
       await withSchemaBootstrapLock(locked, ensureUserSkillSchema);
       await withSchemaBootstrapLock(locked, ensureGenerationRunSchema);
       await withSchemaBootstrapLock(locked, ensureSandboxEnvironmentSchema);
+      await withSchemaBootstrapLock(locked, ensureRenderJobSchema);
+      await withSchemaBootstrapLock(locked, ensureChatGPTPlanSchema);
     } finally {
       await pool.end().catch(() => {});
     }
@@ -231,15 +237,15 @@ describe.skipIf(!contractUrl)('versioned schema migrations at boot (PostgreSQL)'
     await withPool((pool) =>
       pool.query(
         `INSERT INTO openmaic_schema_migrations (store, version, name, checksum)
-         VALUES ('owner-material', 6, 'from_a_newer_release', 'x')`,
+         VALUES ('owner-material', 9, 'from_a_newer_release', 'x')`,
       ),
     );
 
     await expect(boot()).rejects.toMatchObject({
       name: 'SchemaVersionAheadError',
       store: 'owner-material',
-      recordedVersion: 6,
-      knownVersion: 5,
+      recordedVersion: 9,
+      knownVersion: 8,
     });
   }, 60_000);
 

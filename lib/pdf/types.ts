@@ -5,7 +5,14 @@
 /**
  * PDF Provider IDs
  */
-export type PDFProviderId = 'unpdf' | 'mineru' | 'mineru-cloud' | 'alidocmind' | 'minicpm-ocr';
+export type PDFProviderId =
+  | 'unpdf'
+  | 'mineru'
+  | 'mineru-cloud'
+  | 'alidocmind'
+  | 'minicpm-ocr'
+  | 'deepseek-ocr'
+  | 'olive-document';
 
 /**
  * PDF Provider Configuration
@@ -59,6 +66,8 @@ export interface PDFParserConfig {
   allowEnvFallback?: boolean;
   /** Skip image extraction when the caller needs text only. */
   textOnly?: boolean;
+  /** The built-in parser answers images as the WebP files a material keeps (see `DocumentExtractorConfig`). */
+  derivedImages?: boolean;
   /**
    * The base URL is server configuration, not caller input: it may reach a
    * local network without ALLOW_LOCAL_NETWORKS (cloud metadata stays refused).
@@ -69,6 +78,8 @@ export interface PDFParserConfig {
    * extractor aborts its requests, polls and commands and rejects.
    */
   signal?: AbortSignal;
+  /** Told when the built-in parser waits for its turn, and when it comes (see `DocumentExtractorConfig`). */
+  onWaiting?: (waiting: boolean) => void;
 }
 
 // Note: ParsedPdfContent is imported from @/lib/types/pdf to avoid duplication

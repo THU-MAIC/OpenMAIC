@@ -69,8 +69,9 @@ describe('media prompt condition wiring', () => {
           type: 'video',
           prompt: 'Animation of water molecules evaporating',
           elementId: 'gen_vid_unique1',
-          aspectRatio: '16:9',
+          aspectRatio: '9:16',
         },
+        { type: 'video', prompt: 'A cloud forms', elementId: 'gen_vid_unique2' },
       ],
     };
 
@@ -79,7 +80,10 @@ describe('media prompt condition wiring', () => {
     expect(result).not.toBeNull();
     expect(capturedPrompt).toContain('VideoElement');
     expect(capturedPrompt).toContain('mediaRef');
-    expect(capturedPrompt).toContain('gen_vid_unique1');
+    expect(capturedPrompt).toContain(
+      'gen_vid_unique1: "Animation of water molecules evaporating" (aspect ratio: 9:16)',
+    );
+    expect(capturedPrompt).toMatch(/gen_vid_unique2: "A cloud forms"$/m);
     expect(capturedPrompt).not.toContain('"src": "gen_vid_1"');
     expect(capturedPrompt).not.toContain('ImageElement');
     expect(capturedPrompt).not.toContain('gen_img_');

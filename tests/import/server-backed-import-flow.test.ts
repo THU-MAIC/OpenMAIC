@@ -145,6 +145,17 @@ describe('server-backed import commit boundary', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  it('says that a media file is too large when the server or a proxy refuses its size', async () => {
+    mocks.poolPut
+      .mockReset()
+      .mockRejectedValue(Object.assign(new Error('too large'), { status: 413 }));
+    await importArchive();
+    expect(mocks.toastError).toHaveBeenCalledWith('import.error.mediaTooLarge', {
+      id: 'import-toast',
+    });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
   it('commits durable media even if the local cache is full', async () => {
     mocks.audioPut.mockRejectedValue(new DOMException('full', 'QuotaExceededError'));
     mocks.mediaPut.mockRejectedValue(new DOMException('full', 'QuotaExceededError'));

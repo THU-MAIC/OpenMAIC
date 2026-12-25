@@ -134,10 +134,13 @@ function driveARunningSession(): void {
   });
   store.setSessionTitle('光的折射课');
   store.setAttached(true);
-  store.setError('stream hiccup');
+  // The fold's own field: no event of this run fails.
+  useWorkbenchStore.setState({ error: 'model failed' });
   store.setPlaybackOn(true);
   // `byUser` so the pin is dirty too — the fold only ever raises `panelOpen`.
   store.setPanelOpen(true, true);
+  // Drive contextBlocked to true so the reset test can verify it clears.
+  useWorkbenchStore.setState({ contextBlocked: true });
 }
 
 /** The store's DATA fields, in a stable order. Actions are not state. */

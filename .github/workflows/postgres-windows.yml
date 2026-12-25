@@ -1,0 +1,73 @@
+name: PostgreSQL on Windows
+
+# The launcher's own suites on Windows, with the installed PostgreSQL package.
+# local-database.yml has the first start, and publish-postgres.yml tests the package.
+on:
+  pull_request:
+    paths:
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'launcher/**'
+      - 'runtime/bundle.mjs'
+      - 'scripts/build-runtime.mjs'
+      - 'cli/target.ts'
+      - 'cli/windows.ts'
+      - 'lib/server/private-path.ts'
+      - 'lib/server/sandbox/local-checkpoints.ts'
+      - 'lib/server/secret-box.ts'
+      - 'runtime/server/connection-file.ts'
+      - 'runtime/start.ts'
+      - 'tests/launcher/**'
+      - '.github/workflows/postgres-windows.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'launcher/**'
+      - 'runtime/bundle.mjs'
+      - 'scripts/build-runtime.mjs'
+      - 'cli/target.ts'
+      - 'cli/windows.ts'
+      - 'lib/server/private-path.ts'
+      - 'lib/server/sandbox/local-checkpoints.ts'
+      - 'lib/server/secret-box.ts'
+      - 'runtime/server/connection-file.ts'
+      - 'runtime/start.ts'
+      - 'tests/launcher/**'
+      - '.github/workflows/postgres-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  launcher:
+    name: Local database (win32-x64)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      - run: pnpm install --frozen-lockfile
+      - name: Use the installed PostgreSQL
+        run: |
+          $package = Resolve-Path "node_modules\@openmaic\pg16-win32-x64"
+          $package = node -p "fs.realpathSync(process.argv[1])" "$package"
+          "OPENMAIC_TEST_PG_BIN=$package\bin" >> $env:GITHUB_ENV
+          # The runner's own value has a short name (RUNNER~1), which programs report differently.
+          $temp = "$env:USERPROFILE\AppData\Local\Temp"
+          "TEMP=$temp", "TMP=$temp" >> $env:GITHUB_ENV
+      - name: Launcher contracts
+        env:
+          STORAGE_PG_CONTRACT_REQUIRED: '1'
+        run: pnpm exec vitest run --maxWorkers=2 tests/launcher

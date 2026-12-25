@@ -12,7 +12,7 @@ OpenMAIC 是一個 Next.js 應用程式，需要一個常駐的 Node.js 行程�
 
 ## Docker
 
-儲存庫中提供適合正式環境的 `Dockerfile`。映像內部使用 Node.js 22，建置及執行方式如下：
+儲存庫中提供適合正式環境的 `Dockerfile`。映像內部使用 Node.js 24，建置及執行方式如下：
 
 ```bash
 docker build -t openmaic .
@@ -57,13 +57,13 @@ services:
       - ./openmaic.yml:/app/openmaic.yml:ro
 ```
 
-不要掛載主機上不存在的路徑：Docker 會在該位置建立一個目錄，導致服務拒絕啟動。使用 `docker run` 時，加上 `-v "$PWD/openmaic.yml:/app/openmaic.yml:ro"`。修改檔案後需要重新啟動容器。`openmaic.yml` 已列入 `.dockerignore`，不會被打包進從儲存庫建置的映像檔：請在執行時掛載它。沒有 `openmaic.yml` 時，仍會從 `/app/server-providers.yml` 讀取舊版的 `server-providers.yml`。
+不要掛載主機上不存在的路徑：Docker 會在該位置建立一個目錄，導致服務拒絕啟動。使用 `docker run` 時，加上 `-v "$PWD/openmaic.yml:/app/openmaic.yml:ro"`。修改檔案後需要重新啟動容器。`openmaic.yml` 已列入 `.dockerignore`，不會被打包進從儲存庫建置的映像檔：請在執行時掛載它。
 
-Docker 容器中的 `localhost` 指向容器本身。若 Ollama、Lemonade、VoxCPM 或 ComfyUI 執行在主機上，請使用 `host.docker.internal`，例如 `http://host.docker.internal:11434/v1` 或 `http://host.docker.internal:8188`。Linux Docker 通常還需要為 `openmaic` 服務加上 `extra_hosts: ["host.docker.internal:host-gateway"]`。在 `openmaic.yml`（或舊版變數）中宣告的供應商由伺服器端管理，其端點可以位於主機或內網，不需要 `ALLOW_LOCAL_NETWORKS`。該變數只影響使用者自行填寫的端點：在 **設定 → 模型服務** 中新增的對話 Base URL，以及已棄用的請求欄位。
+Docker 容器中的 `localhost` 指向容器本身。若 Ollama、Lemonade、VoxCPM 或 ComfyUI 執行在主機上，請使用 `host.docker.internal`，例如 `http://host.docker.internal:11434/v1` 或 `http://host.docker.internal:8188`。Linux Docker 通常還需要為 `openmaic` 服務加上 `extra_hosts: ["host.docker.internal:host-gateway"]`。在 `openmaic.yml` 中宣告的供應商由伺服器端管理，其端點可以位於主機或內網，不需要 `ALLOW_LOCAL_NETWORKS`。該變數只影響使用者自行填寫的端點：在 **設定 → 模型服務** 中新增的對話 Base URL。
 
 ## 自建 VM
 
-主機需要 Node.js `22.19.0` 或更新版本，以及 pnpm `10.28.0`。使用 `pnpm` 建置並啟動：
+主機需要 Node.js `24` 或更新版本，以及 pnpm `10.28.0`。使用 `pnpm` 建置並啟動：
 
 ```bash
 pnpm install
@@ -79,7 +79,7 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 
 | 設定 | Docker Compose | Docker 映像檔或 `pnpm start` |
 | --- | --- | --- |
-| `DATABASE_URL` | 已指向內建的 PostgreSQL | 必填；沒有它服務會在啟動時結束 |
+| `DATABASE_URL` | 已指向內建的 PostgreSQL | 映像必填；沒有它時 `pnpm start` 使用內建的資料庫 |
 | 身分模式 | 單一使用者（`docker-compose.defaults.env` 中的 `OWNER_SINGLE_USER=true`） | 未設定時，每個瀏覽器是一個匿名擁有者 |
 | `OPENMAIC_SECRET_KEY` | 選用：產生的金鑰儲存在 `openmaic-data` 卷中 | 多個實例，或沒有持久化 `data/` 目錄時必填 |
 | 資料目錄 | 掛載在 `/app/data` 的 `openmaic-data` 卷 | 工作目錄下持久化的 `data/` 目錄，所有實例共用 |
@@ -104,14 +104,14 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 | `OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER` | `2` | 每個擁有者同時進行中的產生數。等待確認大綱、或因步驟失敗而暫停的產生不計入。超出時，開始、確認大綱或重試會回傳 `429 ACTIVE_RUN_LIMIT`。 |
 | `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER` | `10` | 每個擁有者同時等待確認大綱的產生數。 |
 | `OPENMAIC_GENERATION_RUN_MAX_CONCURRENT` | `4` | 單一行程同時執行的產生數。 |
-| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `16` | 每個擁有者在單一行程上可同時開啟的產生事件串流數。 |
+| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `32` | 每個擁有者在單一行程上可同時開啟的產生事件串流數。 |
 | `OPENMAIC_GENERATION_RUN_RETENTION_HOURS` | `24` | 已結束的產生保留完整事件紀錄的時長（小時），之後會被壓縮。 |
 
-產生任務與 agent 執行階段共用租約時間設定（`OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS`、`_HEARTBEAT_MS`、`_LEASE_TTL_MS`、`_MAX_ATTEMPTS`，見 `.env.example`）。服務停止或重新啟動時（包括滾動更新），其中的產生會由另一個實例或重新啟動的同一實例從最後完成的步驟繼續：進度會暫停約一個租約有效期（預設 10 秒），進行中的步驟會重新產生。一個產生連續被中斷 `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` 次（預設 5 次）且期間沒有完成任何步驟時，會在該步驟暫停並提供重試；如果多實例滾動更新會達到這個次數，請調大它。
+產生任務與 agent 執行階段共用租約時間設定（`OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS`、`_HEARTBEAT_MS`、`_LEASE_TTL_MS`、`_MAX_ATTEMPTS`，見 `.env.example`）。服務停止或重新啟動時（包括滾動更新），其中的產生會由另一個實例或重新啟動的同一實例從最後完成的步驟繼續，進行中的步驟會重新產生。收到 SIGTERM（滾動更新、`docker compose down`）時，服務會在關閉過程中釋放其中的產生，它們可以立即繼續。如果服務是意外終止的（崩潰，或在關閉完成前被強制結束），這些產生要等租約過期才能繼續：進度會暫停約一個租約有效期（預設 10 秒）。如果一個產生在完成某個步驟之前，所在的服務連續超過 `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` 次（預設 5 次）意外終止，它會在該步驟暫停並提供重試；在關閉時被釋放的產生不計入這個次數。
 
 ## 伺服器端持久化（PostgreSQL）
 
-OpenMAIC 把課程、對話紀錄、學習進度和產生的媒體儲存在 PostgreSQL 中，**必須提供 `DATABASE_URL`**：沒有它服務會輸出 `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` 及修復方法，並以結束碼 `1` 結束。持久化 HTTP API 內嵌在 OpenMAIC 中，不需要額外的 persistence 服務。
+OpenMAIC 把課程、對話紀錄、學習進度和產生的媒體儲存在 PostgreSQL 中，**部署時必須提供 `DATABASE_URL`**：沒有它服務會輸出 `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` 及修復方法，並以結束碼 `1` 結束。在你自己的電腦上，`pnpm dev`、`pnpm start` 和 `openmaic serve` 會改用[內建的資料庫](https://github.com/THU-MAIC/OpenMAIC#your-data)。持久化 HTTP API 內嵌在 OpenMAIC 中，不需要額外的 persistence 服務。
 
 `docker compose up` 會在應用程式旁啟動 PostgreSQL 並為其設定 `DATABASE_URL`。本機開發時，`pnpm db:up` 以同一服務定義啟動一個獨立的開發資料庫（單獨的 Compose 專案與資料卷 `openmaic-dev-db`，本機所有檢出共用，不會影響該堆疊的資料庫），並發布到 `127.0.0.1`（連接埠 `OPENMAIC_DB_PORT`，預設 `5432`）；`pnpm db:down` 可將其停止。然後在 `.env.local` 中設定連線：
 
@@ -131,7 +131,7 @@ PostgreSQL 資料儲存在 `openmaic-postgres` volume 中。`PERSISTENCE_POSTGRE
 
 | 部署方式 | 操作 |
 | --- | --- |
-| `docker compose` | 拉取新版本，執行 `docker compose up --build`。把模型設定移到 `openmaic.yml` 或 **設定 → 模型**（沒有 `openmaic.yml` 時，供應商環境變數仍然有效），並把 `MODEL_ROUTES` 改寫為插槽：設定了它卻沒有 `openmaic.yml` 的服務會拒絕啟動。在每個存有本機課程的瀏覽器中開啟一次應用程式，完成匯入。 如果 `.env.local` 設定了 `PERSISTENCE_SHARED_OWNER_ID`，還要設定 `OWNER_SINGLE_USER=false`：Compose 現在預設以單一使用者模式啟動。先前的伺服器端部署中屬於匿名擁有者的課程不會自動合併給單一使用者，需要在建立它們的每個瀏覽器中用 `POST /api/identity/claim` 認領（開啟瀏覽器只會匯入它在本機儲存的資料）。 |
+| `docker compose` | 拉取新版本，執行 `docker compose up --build`。透過 `openmaic.yml` 或模型設定來設定供應商及插槽。 在每個存有本機課程的瀏覽器中開啟一次應用程式，完成匯入。 如果 `.env.local` 設定了 `PERSISTENCE_SHARED_OWNER_ID`，還要設定 `OWNER_SINGLE_USER=false`：Compose 現在預設以單一使用者模式啟動。先前的伺服器端部署中屬於匿名擁有者的課程不會自動合併給單一使用者，需要在建立它們的每個瀏覽器中用 `POST /api/identity/claim` 認領（開啟瀏覽器只會匯入它在本機儲存的資料）。 |
 | `pnpm start` + 自己的 PostgreSQL | 停止服務，拉取新版本，執行 `pnpm install` 和 `pnpm build`，然後在同一個工作目錄裡用 `pnpm start` 重新啟動，這樣會保留 `data/`。設定 `DATABASE_URL`、身分模式；多個實例共用資料庫時設定 `OPENMAIC_SECRET_KEY`，並且多個實例還需要共用同一個資料目錄（見[必要設定](#必要設定)）。模型設定、`MODEL_ROUTES` 和瀏覽器中的課程同上一列。 |
 | Vercel | 留在 1.1.x，或遷移到使用同一資料庫的常駐主機（見下文）。 |
 | Skill / API | 依更新後的 `openmaic` skill 操作：以同一擁有者上傳資料、提交並輪詢。 |
@@ -140,7 +140,7 @@ PostgreSQL 資料儲存在 `openmaic-postgres` volume 中。`PERSISTENCE_POSTGRE
 
 - **保留資料目錄。** 啟動 1.2.0 時，工作目錄裡要有原本的 `data/`（或使用相同的 `OPENMAIC_CLASSROOMS_DIR`）；使用 Compose 時沿用同一個 `openmaic-data` 卷。1.1.x 以檔案形式儲存在 `data/classrooms` 下的課堂，會在啟動後於背景匯入資料庫一次；沒有這個目錄的伺服器沒有可匯入的內容。
 - **先設定身分模式。** 匯入時，這些課堂歸屬於那次啟動時設定的擁有者：設定了單一使用者（`OWNER_SINGLE_USER=true`）或團隊共用擁有者（`PERSISTENCE_SHARED_OWNER_ID`）時歸它們所有；否則（匿名模式）歸專用擁有者 `system:legacy-classrooms`，此時它們只能透過原連結以唯讀方式開啟，也不會出現在任何課程庫中。每個課堂只匯入一次，所以在匿名模式下匯入的課堂，之後即使再設定身分模式，也仍然屬於 `system:legacy-classrooms`。
-- **列出模型。** 每個使用伺服器端託管憑證、並把所選模型送往上游的供應商（對話、圖像、影片、語音合成、語音辨識、基於模型的網路搜尋）都需要明確的模型清單（`*_MODELS`，或 `openmaic.yml`、`server-providers.yml` 中該供應商下的 `models`）。沒有清單時，只有預設模型、備援模型和槽位引用的模型獲得授權；啟動日誌會逐一列出這類缺少清單的供應商。Tavily、文件解析器等沒有模型選擇的服務不需要清單。請見[模型授權](./configuration.mdx#伺服器端託管供應商的模型授權)。
+- **列出模型。** 每個使用伺服器端託管憑證、並把所選模型送往上游的供應商（對話、圖像、影片、語音合成、語音辨識、基於模型的網路搜尋）都需要明確的模型清單(`openmaic.yml`: `providers.<id>.models`)。沒有清單時，只有預設模型、備援模型和槽位引用的模型獲得授權；啟動日誌會逐一列出這類缺少清單的供應商。Tavily、文件解析器等沒有模型選擇的服務不需要清單。請見[模型授權](./configuration.mdx#伺服器端託管供應商的模型授權)。
 - **算繪服務與應用程式一起升級。** 如果使用 MP4 影片匯出，請在升級應用程式的同時或之前升級所有 render-service 執行個體：算繪工作綁定到擁有者，新舊版本混用時會安全失敗（拒絕請求）。
 - **檢查課堂互動模型。** Pi 課堂對話會拒絕內建模型目錄標明不支援工具呼叫的模型（`tool_calling_required`），也會拒絕 Google 的 OpenAI 相容 Gemini 端點（`gemini_native_required`）。Gemini 請使用原生 `google` 預設，請見 [LLM 供應商](./configuration.mdx#llm-供應商)。
 
@@ -165,6 +165,8 @@ Compose 會透過 `RENDER_SERVICE_URL` 讓 OpenMAIC 連線至渲染服務。若�
 ## 環境變數
 
 模型設定（`openmaic.yml` 和模型設定頁）以及全部環境變數請見[設定說明](./configuration.mdx)。至少設定一個對話模型後才能生成課程。
+
+Next.js 請求閘道（`proxy.ts`）在 Node.js 上執行。如果建置時設定了 `NEXT_PUBLIC_WORKBENCH_ENABLED=true`，但啟動時未啟用 `OPENMAIC_AGENT_RUNTIME_ENABLED`，閘道會對 `/workbench` 及其子路徑直接回傳 `404`。首頁仍顯示經典模式，造訪 `/workspace` 會重新導向至 `/`。
 
 ## 存取控制
 

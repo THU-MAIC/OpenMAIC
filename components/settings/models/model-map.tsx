@@ -1,5 +1,7 @@
 'use client';
 
+import type { ProviderSettingsSection } from '@/lib/types/settings';
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Minus, Plus, Scan } from 'lucide-react';
 
@@ -22,7 +24,7 @@ import {
   type PlacedStation,
 } from '@/lib/model-settings/diagram';
 import { setOnSlot, type OffMemory } from '@/lib/model-settings/edit';
-import { canAddService } from '@/lib/model-settings/shape';
+import { chatSetupSection } from '@/lib/model-settings/shape';
 import { cn } from '@/lib/utils';
 
 import { MS } from './slot-meta';
@@ -144,8 +146,8 @@ export function ModelMap({
   view: ModelSettingsView;
   apply: ApplyChange;
   t: T;
-  /** Open Model Services; absent when it is not shown. */
-  onManageProviders?: () => void;
+  /** Open a section where the workspace manages its providers. */
+  onManageProviders?: (section: ProviderSettingsSection) => void;
   /** What the switches turned off; kept for the page unless a test passes its own. */
   offMemory?: OffMemory;
 }) {
@@ -419,9 +421,7 @@ export function ModelMap({
     llm.effective.status === 'unassigned' &&
     !llm.locked &&
     !view.providers.some((provider) => provider.capabilities.chat)
-      ? canAddService(view, 'chat')
-        ? ('workspace' as const)
-        : ('server' as const)
+      ? (chatSetupSection(view) ?? 'server')
       : undefined;
   const followers = view.slots.filter(
     (slot) =>

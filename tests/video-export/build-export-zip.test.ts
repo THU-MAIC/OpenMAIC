@@ -56,7 +56,7 @@ beforeEach(() => {
     records: {},
   });
   mocks.createQuizLayoutProbe.mockResolvedValue({ measureQuestionList: vi.fn() });
-  mocks.compileVideoTimeline.mockReturnValue({ diagnostics: [] });
+  mocks.compileVideoTimeline.mockReturnValue({ scenes: [], diagnostics: [] });
   mocks.emitHyperframes.mockReturnValue({ files: [] });
   mocks.collectVideoAssets.mockResolvedValue({ blobs: new Map(), missing: [] });
   mocks.packageVideoZip.mockResolvedValue(new Blob(['zip']));

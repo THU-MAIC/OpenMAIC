@@ -1,6 +1,7 @@
 /**
  * Tests for the promoted stream-fn adapter — `toModelMessages` conversion.
  */
+import { MockLanguageModelV3 } from 'ai/test';
 import { describe, it, expect } from 'vitest';
 import {
   toModelMessages,
@@ -50,6 +51,29 @@ describe('createPartMapper — reasoning/thinking channel', () => {
     expect(types).toEqual(['thinking_start', 'thinking_delta', 'thinking_delta']);
     expect(partial.content).toHaveLength(1);
     expect(partial.content[0]).toEqual({ type: 'thinking', thinking: 'We think' });
+  });
+
+  it('replays a reasoning item with encrypted content even without a visible summary', () => {
+    const partial = emptyPartial();
+    const mapper = createPartMapper(partial, () => {}, { keepReasoningMetadata: true });
+    const providerMetadata = { openai: { itemId: 'rs_1', reasoningEncryptedContent: 'opaque' } };
+    mapper.handle({ type: 'reasoning-start' });
+    mapper.handle({ type: 'reasoning-end', providerMetadata });
+    expect(toModelMessages([partial], { includeReasoning: true })).toMatchObject([
+      {
+        content: [{ type: 'reasoning', text: '', providerOptions: providerMetadata }],
+      },
+    ]);
+  });
+
+  it('adds no block for reasoning metadata a model will not replay', () => {
+    const partial = emptyPartial();
+    const mapper = createPartMapper(partial, () => {});
+    mapper.handle({
+      type: 'reasoning-end',
+      providerMetadata: { openai: { itemId: 'rs_1', reasoningEncryptedContent: null } },
+    });
+    expect(partial.content).toEqual([]);
   });
 
   it('emits thinking_end with the full reasoning when the reasoning part ends', () => {
@@ -428,5 +452,31 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
     );
     expect(assistant?.reasoning_content).toBeUndefined();
     expect(String(assistant?.content ?? '')).not.toContain('openmaic:kimi-reasoning');
+  });
+});
+
+describe('createCallLlmStreamFn — a failed request', () => {
+  it('reports the failure without the key and the address it went to', async () => {
+    const reported: unknown[] = [];
+    const streamFn = createCallLlmStreamFn({
+      languageModel: new MockLanguageModelV3({
+        doStream: async () => {
+          throw new Error('Incorrect API key sk-secret-1 at https://models.example.test/v1');
+        },
+      }),
+      connections: [{ apiKey: 'sk-secret-1', baseUrl: 'https://models.example.test/v1' }],
+      onError: (error) => reported.push(error),
+    });
+    const events: AssistantMessageEvent[] = [];
+    for await (const event of streamFn(
+      { id: 'maic-connector' } as never,
+      { messages: [{ role: 'user', content: 'Go', timestamp: 0 }] },
+      undefined,
+    ) as unknown as AsyncIterable<AssistantMessageEvent>) {
+      events.push(event);
+    }
+    const text = 'Incorrect API key [key] at [address]';
+    expect(events.at(-1)).toMatchObject({ type: 'error', error: { errorMessage: text } });
+    expect(reported).toMatchObject([{ message: text }]);
   });
 });

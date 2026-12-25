@@ -1,8 +1,6 @@
 import { qrPngDataUrl } from '@/lib/export/qr-png';
 import { ellipsizeShareText, wrapShareText } from './report-share-text';
 import {
-  reportShareCampaign,
-  reportShareDestination,
   reportShareDisplayUrl,
   reportShareLayout,
   type ReportShareContent,
@@ -33,9 +31,10 @@ export async function renderReportShareImage(
   const [width, height] = shareImageSize;
   const dark = theme === 'dark';
   const direction = locale.startsWith('ar') ? 'rtl' : 'ltr';
-  const destination = reportShareDestination();
+  const { campaign } = content;
+  const destination = campaign?.destination;
   const printedDestination = destination ? reportShareDisplayUrl(destination) : '';
-  const background = reportShareCampaign.backgrounds[theme];
+  const background = campaign?.backgrounds[theme];
   const [logo, qr, artwork] = await Promise.all([
     loadImage('/openmaic-share-logo.png'),
     destination ? qrPngDataUrl(destination).then(loadImage) : null,
@@ -56,15 +55,19 @@ export async function renderReportShareImage(
           printedDestination,
           ...content.concepts,
           heading,
-          t('pblV3.share.workshop'),
-          t('pblV3.share.entryLabel'),
+          ...(campaign
+            ? [
+                t('pblV3.share.workshop'),
+                t('pblV3.share.entryLabel'),
+                t('pblV3.share.invite'),
+                t('pblV3.share.tagline'),
+              ]
+            : []),
           ...content.results.flatMap(({ title, description }) => [title, description]),
           ...workflow,
           t('pblV3.reportCopy.workflow'),
           t('pblV3.reportCopy.projectResults'),
           t('pblV3.share.conceptsLabel'),
-          t('pblV3.share.invite'),
-          t('pblV3.share.tagline'),
         ].join(' '),
       );
     } catch {
@@ -222,8 +225,18 @@ export async function renderReportShareImage(
     ctx.fillRect(x, y, 7, 13);
   }
   ctx.restore();
-  paragraph(t('pblV3.share.workshop'), 64, 178, width - 280, 28, 1, muted, 600, true);
-  const headingEnd = paragraph(heading, 64, 254, width - 128, 54, 1, ink, 700, true);
+  if (campaign) paragraph(t('pblV3.share.workshop'), 64, 178, width - 280, 28, 1, muted, 600, true);
+  const headingEnd = paragraph(
+    heading,
+    64,
+    campaign ? 254 : 210,
+    width - 128,
+    54,
+    1,
+    ink,
+    700,
+    true,
+  );
   const titleEnd = paragraph(content.title, 64, headingEnd + 70, width - 128, 34, 2, muted, 500);
 
   const margin = 64;

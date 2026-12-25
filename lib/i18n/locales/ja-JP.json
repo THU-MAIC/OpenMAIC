@@ -5,10 +5,27 @@
     "confirm": "確認",
     "cancel": "キャンセル",
     "loading": "読み込み中...",
-    "errorPrefix": "エラー：",
     "loadingClassroom": "教室を読み込み中...",
     "retry": "再試行",
     "close": "閉じる"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "ログインの有効期限が切れています。再度ログインしてください。",
+    "RUNTIME_UNAVAILABLE": "サービスが応答していません。しばらくしてから再試行してください。",
+    "OWNER_RETIRED": "現在のデータはお使いのアカウントに移行されました。続行するにはログインしてください。",
+    "OWNER_BUSY": "別の変更を保存しています。しばらくしてから再試行してください。",
+    "ACTIVE_RUN_LIMIT": "同時に生成できるコース数の上限に達しています。いずれかの完了後に再試行してください。",
+    "MISSING_API_KEY": "このサービスの API キーが設定されていません。設定で入力してください。",
+    "MODEL_CONFIG_INVALID": "モデルの構成に誤りがあります。設定を確認してください。",
+    "INVALID_URL": "設定の API アドレスが無効です。確認してから再試行してください。",
+    "PROVIDER_DISABLED": "現在のモデルは利用できません。設定で別のモデルを選択してください。",
+    "PROVIDER_AUTH_FAILED": "モデルサービスが現在の API キーを拒否しました。設定を確認してください。",
+    "PLAN_CONNECTION_EXPIRED": "プランの接続が無効になりました。設定で再接続してください。",
+    "PROVIDER_NOT_FOUND": "モデルサービスでこのモデルまたは API アドレスが見つかりません。設定を確認してください。",
+    "PROVIDER_UNREACHABLE": "モデルサービスに接続できません。ネットワークと設定の API アドレスを確認するか、しばらくしてから再試行してください。",
+    "PROVIDER_QUOTA_EXHAUSTED": "生成に利用できる上限に達しました。プランの利用枠やアカウント残高を確認するか、管理者に連絡し、解決後に再試行してください。",
+    "RATE_LIMITED": "リクエストが多すぎます。しばらくしてから再試行してください。",
+    "UPSTREAM_ERROR": "モデルサービスがエラーを返しました。しばらくしてから再試行してください。"
   },
   "home": {
     "resumeGeneration": "生成を続ける",
@@ -71,7 +88,8 @@
     "materialFailed": "失敗",
     "materialRetry": "再試行",
     "materialMediaLabel": "音声/動画",
-    "materialUnavailable": "この資料は利用できなくなりました。削除してからファイルを追加し直してください。"
+    "materialUnavailable": "この資料は利用できなくなりました。削除してからファイルを追加し直してください。",
+    "usingAccount": "{{provider}} を使用中"
   },
   "export": {
     "pptx": "PPTXエクスポート",
@@ -167,7 +185,11 @@
     "videoQueueFull": "レンダリングキューが混雑しています。しばらくしてから再試行してください。",
     "videoRenderInProgress": "レンダリング処理がすでに進行中です。しばらくしてから再試行してください。",
     "videoTooLarge": "エクスポートファイルがサービスのサイズ上限を超えています。",
+    "videoUploading": "ビデオプロジェクトをアップロード中...",
+    "videoQueued": "レンダリングキューで待機中...",
+    "videoQueuePosition": "キュー待機中、{{position}} 番目",
     "videoWarnings": "{{assets}} 個の素材が不足しており、エクスポートレポートに {{diagnostics}} 件の問題があります。",
+    "videoSkippedClips": "{{count}} 本の動画を含められませんでした。該当スライドは静止画とナレーションのままです。",
     "videoMp4Success": "動画をレンダリングしました",
     "videoServiceUnavailable": "レンダーサービスが未設定です — ローカルレンダリング用にプロジェクト ZIP をダウンロードしました。",
     "videoResolution": "解像度",
@@ -230,7 +252,8 @@
       "parserUnavailable": "PPTX インポートは利用できません：パーサーがデプロイされていません。インストール／同期を再実行してください。",
       "invalidManifest": "無効な教室ファイル：manifest.json が見つからないか破損しています。",
       "missingData": "無効な教室ファイル：必要なコースデータが不足しています。",
-      "storageFull": "インポート失敗：ブラウザのストレージが一杯です。古い教室を削除してください。"
+      "storageFull": "インポート失敗：ブラウザのストレージが一杯です。古い教室を削除してください。",
+      "mediaTooLarge": "インポート失敗：この教室のメディアファイルの1つが、サーバーで受け付けられるサイズを超えています。元の教室で小さいファイルに差し替えて、もう一度エクスポートしてください。"
     }
   },
   "chat": {
@@ -267,10 +290,6 @@
         "videoMetadata": "動画（メタデータのみ）",
         "audioMetadata": "音声（メタデータのみ）"
       }
-    },
-    "interactiveRuntimeError": {
-      "title": "このインタラクティブは実行できませんでした",
-      "dismiss": "閉じる"
     },
     "interactiveMoreBelow": "下に続きがあります",
     "tabs": {
@@ -338,7 +357,17 @@
   },
   "voice": {
     "startListening": "音声入力",
-    "stopListening": "録音を停止"
+    "stopListening": "録音を停止",
+    "error": {
+      "failed": "音声認識に失敗しました。もう一度お試しください。",
+      "notConfigured": "音声認識が設定されていません。設定でサービスを追加してください。",
+      "unsupported": "このブラウザーは音声認識に対応していません。",
+      "noSpeech": "音声が検出されませんでした。もう一度お試しください。",
+      "noMicrophone": "マイクを使用できません。接続されているか、ほかのアプリで使用中でないか確認してください。",
+      "microphoneDenied": "マイクの使用が許可されていません。ブラウザーの設定で許可してください。",
+      "network": "音声認識サービスに接続できません。ネットワークを確認して再試行してください。",
+      "tooLarge": "録音が長すぎます。短くして録音し直してください。"
+    }
   },
   "stage": {
     "currentScene": "現在のシーン",
@@ -359,6 +388,8 @@
     "openInWorkspaceHint": "ワークスペースで開き、会話しながらこのコースの作業を続ける",
     "makeOwnCourse": "自分のコースを作る",
     "makeOwnCourseHint": "ワークベンチで自分のコースを作る",
+    "createNewCourse": "新しいコースを作成",
+    "createNewCourseDesc": "ワークベンチを開いて最初から新しいコースを作成します",
     "dock": {
       "collapse": "下部バーを折りたたむ",
       "expand": "下部バーを展開",
@@ -508,8 +539,6 @@
       "deckLabel": "シーン",
       "moreActions": "その他の操作",
       "rename": "名前を変更",
-      "sceneIncomplete": "このページの内容が未完成です",
-      "sceneHasErrors": "このページにはエラーがあります",
       "addPage": "ページを追加",
       "nextPage": "次のページ",
       "prevPage": "前のページ"
@@ -788,6 +817,29 @@
     "dock": {
       "elementRefHint": "要素参照 — 次のメッセージと一緒に送る要素を選ぶ",
       "globalTools": "全体ツール"
+    },
+    "issues": {
+      "buttonLabel": "コースの問題",
+      "buttonLabelWithCount": "コースの問題（{{count}}）",
+      "summary": "{{count}} 件の問題",
+      "summary_one": "{{count}} 件の問題",
+      "summary_other": "{{count}} 件の問題",
+      "empty": "このコースに問題は見つかりませんでした。",
+      "goToPage": "移動 {{page}}",
+      "pageLabel": "ページ {{index}} · {{title}}",
+      "untitledPage": "無題のページ",
+      "kind": {
+        "speechWithoutAudio": "ナレーションの音声がありません",
+        "mediaNotGenerated": "画像または動画が生成されていません",
+        "danglingCue": "アクションの対象要素が存在しません",
+        "emptyActions": "このページにアクションがありません",
+        "emptySpeech": "ナレーションのテキストが空です",
+        "unboundCue": "アクションに要素が紐付けられていません",
+        "emptyDiscussion": "ディスカッションの主題がありません"
+      },
+      "fixWithAgent": "AIで修正",
+      "fixPrefill": "このコースの問題リストにある問題を修正してください。まずリストの項目をすべて修正し、それ以外の問題は探さないでください。",
+      "loadFailed": "このコースの問題を確認できませんでした。"
     }
   },
   "whiteboard": {
@@ -798,14 +850,22 @@
     "ready": "ホワイトボードの準備ができました",
     "readyHint": "AIが追加すると要素がここに表示されます",
     "clearSuccess": "ホワイトボードをクリアしました",
-    "clearError": "ホワイトボードのクリアに失敗しました：",
+    "clearError": "ホワイトボードをクリアできませんでした。もう一度お試しください。",
     "resetView": "表示をリセット",
-    "restoreError": "ホワイトボードの復元に失敗しました：",
+    "restoreError": "ホワイトボードを復元できませんでした。もう一度お試しください。",
     "history": "履歴",
     "restore": "復元",
     "noHistory": "履歴はまだありません",
     "restored": "ホワイトボードを復元しました",
-    "elementCount": "{{count}} 個の要素"
+    "elementCount": "{{count}} 個の要素",
+    "mobileEmpty": "まだ板書はありません",
+    "mobileEmptyHint": "先生が追加した導出・数式・図がここに表示されます",
+    "zoomIn": "拡大",
+    "zoomOut": "縮小",
+    "copyAllText": "すべてのテキストをコピー",
+    "copySuccess": "すべてのテキストをクリップボードにコピーしました",
+    "copyError": "テキストのコピーに失敗しました",
+    "copyEmpty": "コピーするテキストがありません"
   },
   "quiz": {
     "title": "クイズ",
@@ -936,9 +996,10 @@
         "milestoneFeedbackPending": "ステージフィードバックの準備ができ次第表示されます。",
         "emptyChat": "まだメッセージはありません。",
         "emptyChatHint": "{{name}}とのプロジェクトガイドはここから始まります。",
-        "continueError": "続行できません：{{error}}",
+        "continueError": "次の段階に進めませんでした。しばらくしてからもう一度お試しください。",
         "stillTyping": "まだ入力中",
-        "handoverHint": "「次のステージへ進む」を押してください。"
+        "handoverHint": "「次のステージへ進む」を押してください。",
+        "emptyOutput": "今回は新しい応答がありませんでした。もう一度お試しください。"
       },
       "scene": {
         "expand": "展開",
@@ -977,11 +1038,11 @@
         "textSubmission": "テキスト提出",
         "fileTooLarge": "ファイルが5MBを超えています。分割するか圧縮してください。",
         "contentRequired": "内容を入力してください",
-        "readFileFailed": "ファイルの読み込みに失敗しました：{{error}}",
+        "readFileFailed": "ファイルを読み込めませんでした。もう一度お試しください。",
         "parsingPdf": "PDF を解析中…",
-        "parsePdfFailed": "PDF の解析に失敗しました：{{error}}",
+        "parsePdfFailed": "PDF を解析できませんでした。しばらくしてから再試行するか、本文を貼り付けてください。",
         "pdfNoText": "この PDF から抽出できるテキストがありません。",
-        "imageUploadFailed": "画像のアップロードに失敗しました：{{error}}",
+        "imageUploadFailed": "画像をアップロードできませんでした。しばらくしてからもう一度お試しください。",
         "imageTooLargeNoStorage": "ストレージ未設定では画像が大きすぎます（ローカルは最大 2 MB）。",
         "imageNeedsCaptionNoVision": "現在のモデルは画像を認識できません。送信する前に画像の内容をテキストで補足するか、設定でビジョン対応モデルに切り替えてください。",
         "unsupportedFileType": "未対応のファイル形式です。テキストファイル（.txt, .md, .csv, .json, .py など）と PDF のみ受け付けます。",
@@ -999,7 +1060,7 @@
         "submitOutput": "提出",
         "evaluating": "提出を評価中...",
         "lockedWhileStreaming": "講師が応答中です。送信は少しお待ちください。",
-        "evalFailed": "評価に失敗しました：{{error}}",
+        "evalFailed": "評価に失敗しました。しばらくしてからもう一度提出してください。",
         "submittedCount": "{{count}} 件提出済み",
         "submissionHistory": "提出履歴",
         "fromTask": "タスク：{{title}}",
@@ -1014,7 +1075,8 @@
         "fileRead": "読み込み済み：{{filename}} · {{size}} KB",
         "submittedBadge": "提出済み（{{count}}）",
         "receiptFile": "ファイル：{{filename}}",
-        "receiptTemplate": "このタスクの成果物を提出しました（{{label}}）。"
+        "receiptTemplate": "このタスクの成果物を提出しました（{{label}}）。",
+        "submitFailed": "提出できませんでした。もう一度お試しください。"
       },
       "agentTabs": {
         "noAgent": "このプロジェクトにはAIエージェントが設定されていません。"
@@ -1090,6 +1152,15 @@
     "notReady": "生成完了後に利用できます"
   },
   "classroom": {
+    "copyToMyCourses": "マイコースにコピー",
+    "copyToMyCoursesDesc": "このコースをライブラリに複製して直接編集します",
+    "copying": "コピー中...",
+    "copySuccess": "コースをマイコースにコピーしました",
+    "copyFailed": "コースのコピーに失敗しました",
+    "copyQuotaRefused": "ストレージ容量が上限に達しました",
+    "copyPblV3Unsupported": "PBLプロジェクトを含むコースはコピーできません",
+    "copyRateLimited": "コピー要求が多すぎます。しばらくしてから再試行してください。",
+    "copyGenerating": "このコースはまだ生成中です。生成完了後にもう一度お試しください。",
     "recentClassrooms": "最近の教室",
     "today": "今日",
     "yesterday": "昨日",
@@ -1101,6 +1172,7 @@
     "rename": "名前を変更",
     "renamePlaceholder": "教室名を入力",
     "renameFailed": "教室名の変更に失敗しました",
+    "deleteFailed": "教室の削除に失敗しました",
     "saveRefused": "変更は保存されませんでした：このコースを編集する権限がありません。",
     "searchPlaceholder": "コースを検索...",
     "searchAriaLabel": "コースを検索",
@@ -1128,9 +1200,12 @@
     "folderCreateFailed": "フォルダの作成に失敗しました",
     "folderRenameFailed": "フォルダの名前変更に失敗しました",
     "folderDeleteFailed": "フォルダの削除に失敗しました",
+    "folderCoursesDeleteFailed": "{{total}} 件中 {{deleted}} 件のコースを削除しましたが、削除できないコースがありました。フォルダと残りのコースはそのまま残っています。",
     "moveFailed": "コースの移動に失敗しました",
     "emptyFolderHint": "このフォルダは空です",
     "emptyLibraryHint": "まだコースがありません。上で作成するか、コースをインポートしてください。",
+    "libraryUnavailable": "コースを読み込めませんでした",
+    "libraryRefreshFailed": "コース一覧を更新できませんでした",
     "folderNameEmpty": "フォルダ名は空にできません",
     "deleteFolderOnly": "フォルダのみ削除",
     "deleteFolderAndCourses": "フォルダと {{count}} 件のコースを削除",
@@ -1147,24 +1222,25 @@
     "runPaused": "一時停止中"
   },
   "upload": {
-    "pdfSizeLimit": "50MBまでのPDFファイルに対応しています",
-    "courseMaterialFormats": "対応形式：{{formats}}（1ファイル最大{{size}}MB）",
+    "courseMaterialFormats": "対応形式：{{formats}}",
     "formatListSeparator": "、",
     "generateFailed": "教室の生成に失敗しました。もう一度お試しください",
     "requirementPlaceholder": "学びたいことを自由に入力してください。例えば：\n「Pythonをゼロから30分で教えて」\n「フーリエ変換をホワイトボードで解説して」\n「ボードゲーム『アバロン』の遊び方」",
     "requirementRequired": "コースの要件を入力してください",
-    "fileTooLarge": "ファイルが大きすぎます。50MB以下のファイルを選択してください",
+    "fileTooLarge": "ファイルが大きすぎます。圧縮または分割して再試行してください。",
     "courseMaterialCountLimit": "教材ファイルは最大5件までアップロードできます",
-    "courseMaterialTotalSizeLimit": "教材の合計サイズは150MB未満にしてください",
+    "courseMaterialTotalSizeLimit": "講座の教材は合計{{size}}までです。",
     "unsupportedCourseMaterial": "{{parser}} はこのファイル形式に対応していません。対応形式：{{formats}}",
     "unsupportedMaterialFormat": "現在の解析器はこの形式に対応していません。解析器を切り替えるか、別のファイルを選択してください。",
     "materialQuotaExceeded": "資料の保存容量がいっぱいです。資料を削除してから再度お試しください。",
     "materialUploadFailed": "{{name}} のアップロードに失敗しました。再度お試しください。",
-    "materialTooLarge": "{{name}} が大きすぎます。資料は最大 {{size}} までです。"
+    "materialTooLarge": "{{name}} が大きすぎます。資料は最大 {{size}} までです。",
+    "courseMaterialDocumentLimit": "文書・画像は1ファイル最大{{size}}",
+    "courseMaterialBundleLimit": "1講座につき最大{{count}}ファイル、合計{{size}}まで"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "この保存済み音声は再クローンが必要です。音声設定で適切な参考音声をアップロードし、新しい音声を選んでから新しく生成を開始してください。",
-    "quotaExhausted": "生成に利用できる上限に達しました。プランの利用枠やアカウント残高を確認するか、管理者に連絡し、解決後に再試行してください。",
+
     "pdfLoadFailed": "PDFファイルの読み込みに失敗しました。もう一度お試しください",
     "pdfParseFailed": "PDFの解析に失敗しました",
     "courseMaterialLoadFailed": "教材の読み込みに失敗しました。もう一度お試しください",
@@ -1199,9 +1275,6 @@
     "customAgentsUnavailable": "カスタムエージェントを読み込めませんでした。もう一度お試しください。",
     "outlineGenerateFailed": "アウトラインの生成に失敗しました。しばらくしてからお試しください",
     "sceneGenerateFailed": "シーンの生成に失敗しました。しばらくしてからお試しください",
-    "sceneGenerateAuthFailed": "モデルプロバイダーが認証情報を拒否したため、シーン生成に失敗しました。モデル設定を確認してください。",
-    "sceneGenerateRateLimited": "シーン生成がレート制限されています。少し待ってからもう一度お試しください。",
-    "sceneGenerateProviderUnavailable": "モデルプロバイダーが一時的に利用できません。しばらくしてからお試しください。",
     "sceneGenerateInvalidResponse": "モデルから有効なシーン内容が返されませんでした。別のモデルを試すか、コース要件を調整してください。",
     "reviewOutlineTitle": "アウトラインを確認",
     "reviewOutlineDesc": "コンテンツ生成の前に、シーンの編集、並び替え、削除、追加ができます。",
@@ -1273,14 +1346,14 @@
     "outlinesReadyCount": "{{ready}} / {{total}} セクション準備完了",
     "jumpToBlankTitle": "タイトルが未入力のセクションへ移動",
     "modelSettingsUnavailable": "モデル設定を読み込めなかったため、生成を停止しました。もう一度お試しください。",
-    "activeRunLimit": "同時に生成できるコースの上限に達しています。いずれかが完了してから再度お試しください。",
     "outlineConfirmedElsewhere": "このアウトラインは別の場所で確認済みです。ここでの編集は反映されていません。",
     "outlineAlreadyContinued": "コースの生成はすでに続行されているため、アウトラインは変更できません。",
     "runChangedElsewhere": "生成は別の場所で既に進んでいます。",
     "runLoadFailed": "この生成を読み込めませんでした",
     "runLoadRetrying": "再試行しています…",
     "mediaGenerationFailed": "メディアの生成に失敗しました",
-    "mediaGenerationDisabled": "生成は無効です"
+    "mediaGenerationDisabled": "生成は無効です",
+    "storageFull": "ストレージが満杯のため、コースのメディアを保存できませんでした。空き容量を確保して再試行してください。"
   },
   "settings": {
     "title": "設定",
@@ -1376,12 +1449,110 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "Bocha",
       "brave": "Brave Search",
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "builtin": "組み込みリーダー"
+      "builtin": "組み込みリーダー",
+      "chatgpt-plan": "ChatGPT プラン",
+      "olive": "Olive"
+    },
+    "planAccount": {
+      "connected": "{{name}} に接続しました",
+      "notConnected": "{{name}} に接続できませんでした",
+      "cancelled": "接続はキャンセルされました。",
+      "failed": "接続を完了できませんでした。OpenMAIC でもう一度お試しください。",
+      "hint": "{{name}} にログインすると、サブスクリプションのクレジットでモデルを利用できます。API キーは不要です。",
+      "enterCode": "{{name}} のページでこのコードを入力してください。",
+      "copyAndOpen": "コピーして {{name}} を開く",
+      "waitingForCode": "接続を待っています · {{minutes}} 分間有効",
+      "expired": "接続の期限切れ",
+      "expiredHint": "{{name}} の接続が無効になりました。再接続すると引き続き利用できます。",
+      "reconnect": "再接続",
+      "retry": "接続が完了しませんでした。もう一度お試しください。",
+      "managed": "ログインで接続されています。Token Plan で管理してください。"
+    },
+    "planPurchase": {
+      "title": "{{name}} のサブスクリプションを購入",
+      "creditsTitle": "追加クレジットを購入",
+      "buy": "購入",
+      "monthly": "月払い",
+      "yearly": "年払い",
+      "weekly": "毎週 {{credits}} クレジット",
+      "firstMonth": "初月",
+      "laterPrice": "以降は月額 {{price}}",
+      "perMonth": "/ 月",
+      "perYear": "/ 年",
+      "credits": "{{credits}} クレジット",
+      "method": "支払い方法",
+      "wechat": "WeChat",
+      "alipay": "Alipay",
+      "agree": "次に同意します：",
+      "agreementTitle": "{{title}}",
+      "agreeFirst": "規約に同意すると QR コードが表示されます",
+      "due": "お支払い額",
+      "scanWechat": "WeChat でスキャン",
+      "scanAlipay": "Alipay でスキャン",
+      "openAlipay": "Alipay で支払う",
+      "expired": "QR コードの有効期限が切れました。",
+      "refreshCode": "QR コードを更新",
+      "confirming": "支払い済みです。反映しています…",
+      "paid": "支払いが完了しました",
+      "done": "支払いが完了し、サブスクリプションが有効になりました。",
+      "creditsDone": "支払いが完了し、追加クレジットが反映されました。",
+      "useComputer": "パソコンでこのページを開き、スマートフォンで QR コードをスキャンして支払ってください。",
+      "reconnect": "再接続すると購入できます。",
+      "phoneRequired": "購入する前に {{name}} アカウントに電話番号を登録してください。",
+      "openAccount": "{{name}} を開く",
+      "agreementsChanged": "規約が更新されました。もう一度ご確認ください。",
+      "notOnSale": "現在、この商品は購入できません。",
+      "reload": "再読み込み",
+      "unavailable": "注文できませんでした。もう一度お試しください。"
+    },
+    "chatgptPlan": {
+      "usageLimit": "OpenMAIC の利用量が ChatGPT プランの上限に達しました。ChatGPT の設定で使用状況を確認してください。 https://chatgpt.com/settings/usage",
+      "connectInSettings": "「設定 → Token Plan」で ChatGPT アカウントを接続してから、もう一度お試しください。",
+      "accountIneligible": "このアカウントの ChatGPT プランは OpenMAIC で利用できません。別のアカウントまたはモデルを選んでください。",
+      "accountUnconfirmed": "ChatGPT でアカウントを確認できませんでした。もう一度お試しください。問題が続く場合は、設定から再度サインインしてください。",
+      "requestUnsupported": "このリクエストは ChatGPT プランに対応していません。内容を変更するか、別のモデルを選んでください。",
+      "requestTooLarge": "リクエストが大きすぎます。会話を短くするか、添付ファイルを減らしてください。",
+      "modelUnavailable": "選択したモデルは利用できません。設定でモデル一覧を更新し、利用可能なモデルを選んでください。",
+      "differentAccount": "別のアカウントを使用",
+      "forgetConfirm": "次回のサインイン時に、別の ChatGPT アカウントやワークスペースを選べます。",
+      "callbackSharingDisabled": "ChatGPT プランの使用が許可されていません",
+      "usingPlan": "ChatGPT プランを使用中",
+      "callbackConnected": "ChatGPT に接続しました",
+      "callbackComplete": "このタブを閉じて OpenMAIC に戻れます。",
+      "callbackFailed": "ChatGPT へのサインインが完了しませんでした",
+      "callbackReturn": "OpenMAIC に戻る",
+      "signIn": "ChatGPT で続行",
+      "signInAgain": "もう一度サインイン",
+      "signInHint": "API キーを使わずに、ChatGPT プランのモデルを利用できます。",
+      "reconnectHint": "ここに登録されている ChatGPT アカウントとワークスペースでサインインしてください。",
+      "noticeBody": "これらのモデルの利用分は ChatGPT プランに計上されます。利用状況は ChatGPT の設定で確認できます。",
+      "noticeAccept": "わかりました",
+      "waiting": "新しいタブでサインインを完了してください。完了するとこのページが更新されます。",
+      "openSignIn": "サインインページを開く",
+      "pasteToggle": "代わりにアドレスを貼り付ける",
+      "pasteHint": "承認すると、ブラウザーは読み込めないページを開きます。そのタブのアドレスバーから完全なアドレスをコピーして、ここに貼り付けてください。",
+      "returnAddress": "サインイン後のアドレス",
+      "pasteSubmit": "接続",
+      "refreshModels": "モデルを更新",
+      "disconnectConfirm": "再接続するまで、OpenMAIC は ChatGPT プランを使用しません。",
+      "notRevoked": "ここでは接続を削除しましたが、ChatGPT からの確認はありませんでした。ChatGPT の設定から OpenMAIC の接続を解除することもできます。",
+      "sharingDisabled": "サインイン時に OpenMAIC でのプラン利用が許可されませんでした。もう一度サインインして許可してください。",
+      "reauthRequired": "ChatGPT の接続の有効期限が切れました。続けるにはもう一度サインインしてください。",
+      "unavailableDisabled": "この環境では ChatGPT でのサインインが無効です。",
+      "unavailableNotPersonal": "このプロバイダーは個人用のインストールでのみ利用できます。",
+      "errorExpired": "このサインインは期限切れか、すでに使用されています。最初からやり直してください。",
+      "errorDenied": "ChatGPT でサインインがキャンセルされました。",
+      "errorAccountMismatch": "この登録は別の ChatGPT アカウントに紐づいています。元のアカウントでサインインするか、接続を解除してから OpenMAIC の設定で「別のアカウントを使用」を選んでください。",
+      "errorInvalidCallback": "このアドレスはこのサインインのものではありません。承認後に開いたタブから完全なアドレスをコピーしてください。",
+      "errorFailed": "ChatGPT がリクエストを完了できませんでした。もう一度お試しください。",
+      "unavailable": "このインストールでは ChatGPT サインインを利用できません。",
+      "errorDisconnectFirst": "先に現在の ChatGPT アカウントの接続を解除してください。"
     },
     "modelCount": "モデル",
     "modelSingular": "モデル",
@@ -1405,7 +1576,7 @@
     "resetToDefaultDescription": "モデルリストをデフォルト設定に復元します（APIキーとベースURLは保持されます）",
     "cannotDeleteBuiltInModel": "組み込みモデルは削除できません",
     "cannotEditBuiltInModel": "組み込みモデルは編集できません",
-    "noModelsAvailable": "テスト可能なモデルがありません",
+    "noModelsAvailable": "利用できるモデルはありません",
     "providerMetadata": "プロバイダーメタデータ",
     "modelsManagementDescription": "このプロバイダーで利用できるモデルと機能を管理します。",
     "howToUse": "使い方",
@@ -1436,7 +1607,7 @@
     "asrProvider": "ASRプロバイダー",
     "asrLanguage": "認識言語",
     "browserNativeNote": "ブラウザネイティブASRは設定不要で完全無料です",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "OpenAI 互換 TTS",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS（Alibaba Cloud百錬）",
@@ -1446,6 +1617,8 @@
     "providerMiniMaxTTS": "MiniMax TTS",
     "providerXiaomiTTS": "Xiaomi MiMo TTS",
     "providerXiaomiASR": "Xiaomi MiMo ASR",
+    "providerDeepSeekTTS": "DeepSeek TTS",
+    "providerDeepSeekASR": "DeepSeek ASR",
     "providerGoogleTTS": "Google Gemini TTS",
     "providerLemonadeTTS": "Lemonade TTS（ローカル）",
     "providerBrowserNativeTTS": "ブラウザネイティブTTS",
@@ -1487,10 +1660,22 @@
     "voxcpmStopPreview": "試聴を停止",
     "voxcpmPreviewVoice": "音色を試聴",
     "voxcpmDeleteVoice": "音色を削除",
+    "accountVoiceTitle": "{{provider}} の音声",
+    "accountVoiceReferenceHint": "{{minSeconds}}～60 秒の明瞭な音声をアップロードしてください。サンプルは 24 kHz のモノラル WAV に変換されます。",
+    "minimaxActivationHint": "新しいクローン音声は最初の試聴またはナレーションで有効になります。その際に MiniMax の料金が発生する場合があります。",
+    "accountVoiceRemoveLocal": "このブラウザーから削除",
+    "accountVoiceDeleteRemote": "{{provider}} から削除",
+    "accountVoiceDeleteConfirm": "{{provider}} アカウントから「{{name}}」を完全に削除しますか？ この音声を使用している授業や他のアプリでも利用できなくなります。",
+    "accountVoiceDeleteFailed": "{{provider}} で音声の削除を確認できませんでした。",
+    "elevenLabsVoiceVerification": "「{{name}}」を作成しました。使用するには、ElevenLabs アカウントの所有者が音声認証を完了する必要があります。",
+    "elevenLabsVoiceCatalogueHint": "このサービスでは設定済みの音声リストを使用します。新しいクローン音声を試聴または選択するには、音声 ID をプロバイダー設定の voices に追加するよう管理者に依頼してください。",
+    "elevenLabsVerifiedVoiceCatalogue": "認証が完了したら、この ID をプロバイダー設定の voices に追加するよう管理者に依頼してください。",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "アップロード",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
     "qwenCloneMigrationHint": "この保存済み音声は再クローンが必要です。音声設定で参照音声をアップロードしてください。",
+    "qwenCloneNeedsReclone": "再クローンが必要",
+    "qwenCloneRecloneRequired": "この保存済み音声は現在のクローンモデルと互換性がありません。参照音声を再度アップロードして再クローンしてください。",
     "qwenCloneSaved": "Qwen cloned voice registered and saved",
     "qwenCloneSaveFailed": "Failed to register the Qwen cloned voice",
     "qwenCloneUnsupported": "Recording is not supported in this browser; upload an audio file instead.",
@@ -1532,8 +1717,6 @@
     "noTranscriptionResult": "文字起こし結果がありません",
     "baseUrlOptional": "ベースURL（任意）",
     "defaultValue": "デフォルト",
-    "voiceMarin": "おすすめ — 最高品質",
-    "voiceCedar": "おすすめ — 最高品質",
     "voiceAlloy": "ニュートラル、バランス型",
     "voiceAsh": "落ち着いた、プロフェッショナル",
     "voiceBallad": "エレガント、叙情的",
@@ -1787,12 +1970,6 @@
     "persistChangesLost": "ストレージは復旧しましたが、利用できなかった間の変更は保存できず、最後に保存された内容に戻りました。",
     "webSearchApiKeyPlaceholder": "検索APIキーを入力",
     "webSearchApiKeyPlaceholderServer": "サーバーキー設定済み、任意で上書き",
-    "baiduSubSourceWeb": "Web検索",
-    "baiduSubSourceWebDescription": "Baidu AI Searchの一般Web検索結果。",
-    "baiduSubSourceBaike": "Baidu Baike",
-    "baiduSubSourceBaikeDescription": "Baidu Baikeの百科事典エントリ。",
-    "baiduSubSourceScholar": "Baidu Scholar",
-    "baiduSubSourceScholarDescription": "Baidu Scholarの学術論文。",
     "webSearchServerConfigured": "サーバー側で検索APIキーが設定済みです",
     "selectProvider": "Select Provider",
     "customProvider": "Custom",
@@ -1829,41 +2006,124 @@
     },
     "tokenPlan": {
       "nav": "Token Plan",
-      "title": "Token Plan Setup",
-      "desc": "Pick your token plan provider and enter the key — it auto-configures every adapted modality (LLM/image/video/speech/web search/web fetch).",
       "selectPlan": "Select Provider",
+      "region": "サイト",
+      "regionHintDomestic": "中国国内サイトのアカウント向けプランを表示しています。",
+      "regionHintInternational": "海外サイトのアカウント向けプランを表示しています。",
       "apiKey": "API Key",
       "updateKey": "Update key",
       "modelsCount": "{{n}} models",
-      "capabilities": "Capabilities offered",
       "offeredNote": "Models offered by this plan. Pick the ones you want on the generation bar — availability depends on your plan tier, and unsupported models will error at generation time.",
+      "quotaTitle": "プランの残量",
+      "quotaRemaining": "残り {{percent}}%",
+      "quotaCalls": "{{used}} / {{total}} 回使用",
+      "quotaUnlimited": "無制限",
+      "quotaExhausted": "使い切りました",
+      "quotaUnknown": "残量不明",
+      "quotaResetsAt": "{{time}} にリセット",
+      "quotaResetUnknown": "リセット時刻は取得できません",
+      "quotaNoReset": "従量課金のためリセット周期はありません。",
+      "deploymentUsage": "デプロイの使用量",
+      "deploymentUsageNote": "サーバー全体・全ワークスペースの呼び出し",
       "statusConnected": "接続済み",
       "applyModelsNote": "接続すると、このプランの推奨モデルがコース工程に適用されます。工程が現在使っているモデル（選択したモデルやサーバー既定）を置き換える場合は、事前に確認します。",
-      "saveKey": "保存して有効化",
+      "saveKey": "プランを接続",
       "cancelKeyUpdate": "更新をキャンセル",
-      "manageAccount": "アカウント管理",
       "disconnect": "接続を解除",
       "disconnectTitle": "このプランの接続を解除しますか？",
       "disconnectBody": "解除後、このプランは新しいリクエストに使用されません。サービス提供元のサブスクリプションは解除されません。",
       "statusNotConnected": "未接続",
-      "balanceManagement": "残高管理",
-      "modelPlan": "モデルプランを表示",
       "planNoteEntitlement": "プランの能力と料金はサービス提供元に従います。",
       "planUnavailable": "モデル非公開",
       "planNoteEditable": "これはデフォルト設定です。各ノードのモデルは「コースモデル設定」で変更できます。",
       "capImage": "画像生成",
+      "capImageShort": "画像",
       "capLlm": "テキスト生成",
+      "capLlmShort": "チャット",
       "capTts": "音声合成",
+      "capTtsShort": "音声",
       "capVideo": "動画生成",
+      "capVideoShort": "動画",
       "capWebSearch": "ウェブ検索",
+      "capWebSearchShort": "ウェブ検索",
       "capWebFetch": "Webページ取得",
+      "capWebFetchShort": "Web取得",
+      "capAsr": "音声認識",
+      "capDocument": "ドキュメント解析",
       "saved": "接続設定を保存しました",
       "stageInteractive": "インタラクティブ",
       "stageSlide": "スライド",
       "applyTitle": "このプランの推奨構成を使いますか？",
       "applyBody": "{{name}} は次の工程に独自のモデルを推奨しています。使うと、サーバー既定を含め、各工程が現在使っているモデルが置き換わります：",
       "applyKeep": "現在の構成を維持",
-      "applyRecommended": "プランの推奨構成を使う"
+      "applyRecommended": "プランの推奨構成を使う",
+      "subtitle": "プランを接続して、利用できるモデルやサービスを使えます。",
+      "connectedCount": "接続済み（{{n}}）",
+      "availableCount": "未接続（{{n}}）",
+      "priorityOrder": "優先順位",
+      "priorityNote": "上位のプランが共通の機能を優先して担当します。",
+      "setUp": "設定する",
+      "regionGlobal": "グローバル",
+      "payAsYouGo": "従量課金",
+      "keyLabel": "キー",
+      "priority": "優先度 #{{n}}",
+      "connectHint": "{{name}} のキーを貼り付けると機能を設定できます。",
+      "consoleLink": "{{name}} コンソール",
+      "portalLink": "{{name}} ポータル",
+      "platformLink": "{{name}} プラットフォーム",
+      "more": "その他",
+      "subscribeOn": "購読（{{site}}）",
+      "connectTitle": "{{name}} に接続",
+      "missingCapability": "プラン外：{{name}}",
+      "missingCapabilityShort": "{{name}}なし",
+      "listSeparator": "、",
+      "deploymentConnection": "デプロイの接続",
+      "workspaceConnection": "ワークスペースの接続",
+      "quotaNa": "残量を取得できません",
+      "quotaLeft": "残り",
+      "quotaUpdatedAt": "{{time}} に更新",
+      "windowHours": "{{n}} 時間枠",
+      "windowWeek": "週間枠",
+      "windowMonth": "今月",
+      "balanceTitle": "アカウント残高",
+      "balanceOf": "{{currency}} 残高",
+      "openPlatform": "プラットフォームを開く",
+      "checkBalance": "残高を確認",
+      "quotaUnavailableTitle": "{{name}} の残量はここでは確認できません",
+      "quotaUnavailableBody": "残量は {{name}} のサイトで確認してください。",
+      "capsTitle": "OpenMAIC での機能",
+      "capsTitlePreview": "接続すると使える機能",
+      "capsCount": "使用中 {{serving}} 件 · {{total}} 件中 {{included}} 件を含む",
+      "capsCountPreview": "{{total}} 件中 {{included}} 件を含む",
+      "capActive": "使用中",
+      "capIncluded": "含まれる",
+      "capNotInTier": "プラン外",
+      "capUnavailable": "利用不可",
+      "capNotOffered": "提供なし",
+      "capViaPlan": "{{name}} 経由",
+      "searchBy": "{{name}} 検索",
+      "notInTierReason": "現在の {{name}} プランには含まれません",
+      "unavailableReason": "この接続では利用できません",
+      "notOfferedBy": "{{name}} は提供していません",
+      "routeDefault": "既定 · {{target}}",
+      "routeOther": "含まれる · {{target}} が担当中",
+      "routeHandledBy": "提供なし · {{target}} が担当",
+      "routeOff": "オフ",
+      "routeUnset": "既定が未設定",
+      "routeInvalid": "既定の設定が無効です",
+      "stageRoutes": "（ほか {{n}} 段階）",
+      "moreModels": "ほか {{n}} 件",
+      "alsoProvides": "このプランでは{{list}}も利用できます。",
+      "modelsRouting": "モデルと既定のルーティング",
+      "viewStats": "統計を見る",
+      "creditsTitle": "残りクレジット",
+      "creditsWeek": "今週",
+      "creditsExtra": "追加クレジット",
+      "creditsExtraNote": "今週のクレジットを使い切った後に使用",
+      "creditsUsedUp": "クレジットを使い切りました",
+      "noSubscription": "このアカウントには有効な {{name}} のサブスクリプションがありません。",
+      "notSubscribed": "未登録",
+      "subscriptionLink": "{{name}} サブスクリプション"
     },
     "skills": {
       "nav": "スキル",
@@ -1969,6 +2229,12 @@
     "mineruSelfHostFormatsNote": "PDF と画像の解析には、MinerU サーバーに mineru[pipeline] または mineru[core] の追加依存関係が必要です。軽量版の mineru-api では Office 文書のみに対応する場合があります。",
     "modelId": "モデルID",
     "modelIdPlaceholder": "例：gpt-4o",
+    "contextWindowTokens": "コンテキストウィンドウ（tokens）",
+    "contextWindowTokensPlaceholder": "例：1000000",
+    "contextWindowHint": "任意。内蔵カタログにないモデルにのみ適用され、圧縮とコンテキスト予算チェックで使われます。空欄なら既定値を使います。",
+    "contextWindowInvalid": "正の整数（token 数）を入力するか、空欄にしてください。",
+    "supportsImages": "画像に対応",
+    "supportsImagesHint": "任意。内蔵カタログにないモデルにのみ適用され、エージェントがシーンプレビューなどの画像を参照できるようになります。",
     "modelSelectedViaVoice": "モデルはボイスの選択によって決まります",
     "modelServices": {
       "configured": "設定済み",
@@ -1987,7 +2253,9 @@
       "notConfigured": "未設定",
       "notConfiguredHint": "未設定です。認証情報を入力すると利用できます",
       "pending": "未設定",
-      "ready": "準備完了"
+      "ready": "準備完了",
+      "preview": "プレビュー",
+      "manageUsage": "利用状況を管理"
     },
     "models": "モデル",
     "more": "その他の操作",
@@ -2002,14 +2270,14 @@
       "international": "海外"
     },
     "providerName": "名前",
-    "providerNamePlaceholder": "例：My OpenAI Proxy",
+    "providerNamePlaceholder": "例：my-relay",
     "providers": "LLM",
     "requestUrl": "リクエストURL",
     "reset": "リセット",
     "resetConfirmDescription": "すべてのカスタムモデルが削除され、組み込みのデフォルトモデルリストに復元されます。APIキーとベースURLは保持されます。",
     "resetToDefault": "デフォルトに戻す",
     "saveModel": "保存",
-    "searxngServerOnlyNotice": "SearXNG はサーバー側で設定する必要があります。SEARXNG_BASE_URL 環境変数（または server-providers.yml の web-search セクション）を設定してください。クライアントからのインスタンス URL は受け付けません。",
+    "searxngServerOnlyNotice": "openmaic.yml で preset: searxng と baseUrl を指定してプロバイダーを宣言し、その ID を slots.webSearch に設定します。",
     "serverConfigured": "サーバー",
     "serverConfiguredNotice": "このプロバイダーはサーバーで管理されており、ここでは編集できません。",
     "startRecording": "録音を開始",
@@ -2049,10 +2317,11 @@
       "showKey": "キーを表示",
       "hideKey": "キーを隠す",
       "inUse": "使用中",
-      "modelFromCatalogue": "モデルの名前・機能・コンテキストウィンドウは内蔵カタログから取得します。",
+      "modelFromCatalogue": "モデルの名前と機能は内蔵カタログから取得します。",
       "modelWhenInUse": "コースモデル設定でこのサービスを選ぶと使われます。",
       "planServer": "サーバーで設定済み",
       "providerIdHint": "「{{id}}」として保存",
+      "providerNameNeedsLatin": "名前に英字（a–z）か数字を含めてください。含まないと ID として保存できません。",
       "openaiCompatible": "OpenAI 互換",
       "notNarration": "このサービスはワークスペースのナレーションではありません。",
       "useForNarration": "ナレーションに使う",
@@ -2187,6 +2456,10 @@
         "webFetch": {
           "name": "Webページ取得",
           "desc": "エージェントがセッションで許可されたWebページを読み取るために使います。"
+        },
+        "materialChapters": {
+          "name": "章構成の認識",
+          "desc": "長い資料の章と節を認識します。"
         }
       },
       "source": {
@@ -2202,11 +2475,13 @@
           "search": "検索",
           "fetch": "取得",
           "image": "画像",
-          "video": "動画"
+          "video": "動画",
+          "parse": "解析",
+          "chapters": "章構成"
         }
       },
       "empty": {
-        "prompt": "まだ言語モデルがありません。モデルサービスでサービスを設定するか、Token Plan でプランを接続すると、未設定の部分にそのモデルが割り当てられます。",
+        "prompt": "サービスまたはプランを接続してから、ここで言語モデルを選んでください。",
         "open": "モデルサービスを開く",
         "askAdmin": "言語モデルが設定されていません。サーバー管理者に設定を依頼してください。"
       },
@@ -2237,7 +2512,9 @@
     "webFetchSettings": "Webページ取得",
     "webFetchHint": "Webページの読み取り方法を選択します。ホスト型サービスには、セッションで許可された公開URLのみが送信されます。結果は信頼できないデータとして扱い、失敗しても別のサービスには切り替えません。",
     "webFetchApiKey": "APIキー",
-    "webFetchSharedKeyHint": "このキーは同じプロバイダーとのチャットにも使用されます。変更や削除はチャットにも影響します。"
+    "webFetchSharedKeyHint": "このキーは同じプロバイダーとのチャットにも使用されます。変更や削除はチャットにも影響します。",
+    "autoConfirmRecommended": "おすすめの回答を自動で確定",
+    "autoConfirmRecommendedDesc": "エージェントが質問でおすすめの選択肢を示したとき、操作がなければ短いカウントダウンの後にそれを選びます。何か操作するとカウントダウンは止まります。"
   },
   "workspace": {
     "knowledgeBase": {
@@ -2268,21 +2545,51 @@
         },
         "no_text_extracted": {
           "label": "テキストを抽出できませんでした",
-          "description": "今回の解析では利用可能なテキストを抽出できませんでした。内容を確認するか、別のファイルをお試しください。"
+          "description": "使用できるテキストがありません。別のファイルをお試しください"
+        },
+        "pptx_no_text": {
+          "label": "PPTX にテキストが見つかりません",
+          "description": "抽出できるテキストがありません。画像のみのスライドには OCR 対応の解析サービスが必要です"
         },
         "processing_interrupted": {
           "label": "解析が完了しませんでした",
           "description": "解析を完了できませんでした。しばらくしてから再試行できます。"
+        },
+        "pages_failed": {
+          "label": "PDFページの解析に失敗",
+          "description": "PDFの{{firstPage}}～{{lastPage}}ページの解析に失敗したため、この資料はまだ読み取れません。後でもう一度解析してください。",
+          "descriptionWithoutCount": "PDFの一部のページの解析に失敗したため、この資料はまだ読み取れません。後でもう一度解析してください。"
         },
         "too_many_pages": {
           "label": "ページ数が多すぎます",
           "description": "この PDF は {{pages}} ページあり、解析できる上限の {{maxPages}} ページを超えています。分割してアップロードするか、必要な章だけをアップロードしてください。",
           "descriptionWithoutCount": "この PDF は解析できる上限の {{maxPages}} ページを超えています。分割してアップロードするか、必要な章だけをアップロードしてください。",
           "descriptionWithoutLimit": "この PDF のページ数は解析サービスの上限を超えています。分割してアップロードするか、必要な章だけをアップロードしてください。"
+        },
+        "too_complex": {
+          "label": "ファイルが複雑すぎます",
+          "description": "ファイルが複雑すぎます。分割してアップロードしてください"
+        },
+        "service_unreachable": {
+          "label": "解析サービスに接続できません",
+          "description": "解析サービスに接続できません。後でもう一度お試しください"
+        },
+        "service_credentials": {
+          "label": "解析サービスのキーまたは利用枠の問題",
+          "description": "解析サービスのキーまたは利用枠に問題があります。管理者にご連絡ください"
+        },
+        "file_unreadable": {
+          "label": "ファイルが破損または保護されています",
+          "description": "ファイルが破損または保護されています。別のファイルをアップロードしてください"
+        },
+        "refused": {
+          "label": "利用不可",
+          "description": "このファイルは使用できません"
         }
       },
       "status": {
         "uploading": "アップロード中",
+        "uploaded": "アップロード済み",
         "stored": "保存済み · 未解析",
         "parsing": "解析中",
         "searchable": "検索可能",
@@ -2323,10 +2630,8 @@
         "folderNameEmpty": "フォルダー名を入力してください",
         "folderNameTooLong": "フォルダー名が長すぎます",
         "folderLimit": "フォルダー数の上限に達しました",
-        "notMovable": "この資料は移動できません",
         "gone": "すでに存在しません",
         "save": "うまくいきませんでした。もう一度お試しください",
-        "notEmpty": "このフォルダーにはまだ資料があります。先に移動してください",
         "materialNotFound": "資料が見つからないか、アクセスできません。",
         "folderNotFound": "フォルダーが見つからないか、アクセスできません。",
         "textUnavailable": "資料のテキストを利用できません。",
@@ -2369,7 +2674,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "この種類のファイルに対応する解析サービスが設定されていません。管理者に設定を依頼してください。"
-      }
+      },
+      "parsedLocally": "ローカルで解析しました。スキャンページや数式が欠けている可能性があります"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2391,7 +2697,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "サーバーは一時的に利用できません。しばらくしてからもう一度お試しください。",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "クラス",
@@ -2402,7 +2707,7 @@
       "materialAttached": "この会話にすでにあります",
       "materialStaged": "このメッセージにすでにあります",
       "materialsCapped": "最初の {{count}} 件の素材を表示中 — 入力を続けて絞り込めます",
-      "materialUnavailableGuidance": "{{name}} を添付できません。{{guidance}} ナレッジベースのページで対応できます。"
+      "materialUnavailableGuidance": "{{name}} を添付できません。ナレッジベースのページで対応できます。{{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",
@@ -2655,6 +2960,10 @@
         }
       },
       "editDone": "編集を始める"
+    },
+    "mobile": {
+      "openMenu": "ナビゲーションを開く",
+      "closeMenu": "ナビゲーションを閉じる"
     }
   },
   "profile": {
@@ -2833,7 +3142,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",
@@ -2890,6 +3198,34 @@
     "inputBusy": "The workspace remained busy; this input was not sent. Reconnect the terminal before typing again."
   },
   "pblV3": {
+    "diagramUnavailable": "図を表示できませんでした。",
+    "workspaceStatus": "ワークスペースの状態",
+    "statusDetails": {
+      "decisionIssue": "方針の提出時に問題が発生しました",
+      "quizIssue": "クイズの回答を提出できませんでした",
+      "messageIssue": "メッセージの送信時に問題が発生しました",
+      "retrySubmission": "前回の送信を再試行",
+      "operationFailed": "操作が完了しませんでした",
+      "environmentUnavailable": "学習環境を利用できません",
+      "environmentFailedDetail": "エディターは読み取り専用です。下書きと学習の進捗は保持されます。環境の有効期限が切れている場合は、直近の保存時点からの復元を試みます。",
+      "checkpointFailed": "最新の変更は未保存です",
+      "checkpointRisk": "環境を使用しない状態が続くと解放され、未保存の変更が失われることがあります。",
+      "retryCheckpoint": "再度保存",
+      "archiveSkipped": "保存をスキップしました",
+      "workspaceRecovered": "作業環境を復元しました",
+      "progressRolledBack": "学習の進捗を前の段階に戻しました",
+      "liveUpdates": "リアルタイム更新",
+      "retryOperation": "操作を再試行",
+      "resendMessage": "メッセージを再送"
+    },
+    "attentionNeeded": "要確認",
+    "exit": {
+      "artifactUnchanged": "このステップの成果物がまだ書かれていません。アシスタントに仕上げてもらってから、もう一度お試しください。",
+      "planChanged": "PLAN.md が承認済みの計画と一致しません。承認した内容に戻してからテストに進んでください。",
+      "buildRequired": "現在のファイルはまだビルドに成功していません。ビルドを通してからテストに進んでください。",
+      "planEarlierChanged": "PLAN.md の承認済みの計画はそのまま残し、このマイルストーンの計画をその後ろに追加してください。",
+      "testsStale": "前回のテストの後にファイルが変更されています。現在のファイルでもう一度テストを実行してから進んでください。"
+    },
     "connectingUpdates": "Connecting live updates…",
     "reconnectingUpdates": "Live updates interrupted. Reconnecting automatically; you can also refresh.",
     "updatesUnavailable": "Live updates unavailable. Refresh to reconnect.",
@@ -2909,7 +3245,10 @@
     "thinking": "The teaching assistant is working…",
     "message": "Your message",
     "send": "Send",
-    "submitQuiz": "Submit answers",
+    "submitQuiz": "回答を提出",
+    "submitting": "送信中…",
+    "submitted": "送信済み",
+    "resubmit": "変更を送信",
     "quizPassed": "クイズ合格：{{total}} 問中 {{score}} 問正解。次へ進めます。",
     "quizRetry": "{{total}} 問中 {{score}} 問正解。回答を見直して再送信してください。",
     "quizCorrect": "前回の回答：正解",
@@ -2922,12 +3261,22 @@
     "reloadFile": "Reload file",
     "saveFile": "Save file",
     "testResult": {
+      "lastRun": "前回のテスト：{{result}}",
+      "changed": "保存済みのコードが変更されています",
+      "versionUnavailable": "保存済みのコードを確認できません",
+      "saveFirst": "ファイルの変更を保存するか、破棄してください。",
+      "sameVersion": "このバージョンには正式なテスト結果があります。コードを変更して保存すると再テストできます。",
+      "retest": "再テスト",
+      "requestRepair": "コーディングアシスタントに修正を依頼",
+      "retryRepair": "修正を再試行",
+      "repairStale": "この修正は処理済みか、保存済みのコードが変更されています。現在のテスト状況を確認してください。",
       "stale": "Files changed during the test run. Run tests again for the current version.",
       "idle": "Ready to run tests",
       "running": "Running tests…",
       "collecting": "Confirming test results…",
       "passed": "Tests passed",
       "failed": "Tests did not pass",
+      "repairing": "コーディングアシスタントが修正中",
       "error": "Evaluation could not complete",
       "unavailable": "Test result needs attention",
       "retryCollect": "Retry getting results",
@@ -2941,13 +3290,18 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
-        "idle": "Run tests using the green button on the task bar. Detailed results appear here.",
+        "changed": "保存したバージョンを再テストできます。",
+        "versionUnavailable": "ワークスペースの準備ができると、このバージョンを確認できます。",
+        "repairInterrupted": "アシスタントによる修正が途中で停止しました。修正を再試行するか、自分でコードを編集できます。",
+        "repairNotQueued": "アシスタントはまだ修正を開始していません。修正を依頼するか、自分でコードを編集できます。",
+        "idle": "Run the tests to see the results here.",
         "running": "The test runner is working. Results will be saved automatically; you do not need to send a message.",
         "collecting": "Execution finished. The server is checking the file version and saving the result.",
-        "passed": "The result is saved. Choose “{{action}}” on the task bar to enter the next step.",
-        "failed": "Review the failed checks and ask the coding assistant for help, then rerun tests. Hidden tests and expected answers are not shown.",
+        "passed": "The result is saved. Choose “{{action}}” to continue.",
+        "failed": "失敗したチェックを確認してください。修正後にテストを再実行してください。",
         "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
-        "unavailable": "The result is not confirmed. Retry getting results on the task bar; an earlier pass cannot authorize progression."
+        "unavailable": "Choose “{{retry}}” to retrieve the result of this run.",
+        "repairing": "コーディングアシスタントがテストの失敗に対応しています。ファイルは一時的に読み取り専用です。返信後に変更内容を確認し、テストを再実行できます。"
       },
       "compile": "コンパイルに失敗したため、テストは未実行です",
       "diagnostics": {
@@ -2969,6 +3323,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "回答を一時停止",
+    "resumeReply": "回答を続ける",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -2977,12 +3333,14 @@
       "contextCapacity": "The current course material or message exceeds the selected model’s context capacity. Your records are saved. Ask the course maintainer to check the model configuration or material before retrying.",
       "contextTurnCapacity": "このターンで蓄積した内容が、モデルが今回処理できる範囲を超えました。現在の質問や必要な支援を、短い新しいメッセージで改めて伝えてください。同じ応答を再試行しても空きは増えません。進捗と記録は保存されています。",
       "contextPreparation": "Conversation preparation failed temporarily. Your records are saved; you can retry this reply.",
-      "incomplete": "This reply did not finish recording the current review. Retry this reply to continue; your progress is unchanged.",
+      "incomplete": "今回は返信が生成されませんでした。もう一度お試しください。送信したメッセージと学習の進捗は保存されています。",
       "authentication": "The teaching model could not authenticate. Check the model configuration before retrying.",
       "timeout": "The teaching response timed out. You can retry this turn.",
       "unavailable": "The teaching response could not finish. Please retry shortly.",
       "cancelled": "This teaching turn was cancelled. Retry it or send a new message.",
-      "missing": "The teaching session is unavailable. Send a message to restart this review step; your learning progress is preserved."
+      "reconnectOpening": "パートナーに再接続",
+      "missingOpening": "このステップの導入が中断されました。再接続すると、保存した内容から続けられます。",
+      "missing": "学習セッションが無効になりました。メッセージを送信すると現在のステップを続けられます。学習の進捗は保持されます。"
     },
     "learningPath": "Learning path",
     "optional": "Optional",
@@ -2993,7 +3351,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "表示を軽くするため、一部の操作を省略しています。記録はすべて保存されています。",
     "truncatedEvidence": "ここでは一部の学習記録を表示しています。元の完全な記録は保存されています。",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3005,14 +3363,14 @@
       "plan": "Plan and review",
       "code": "Implementation and review",
       "tests": "Tests",
-      "quiz": "Quiz",
+      "quiz": "クイズ",
       "course": "Course"
     },
     "evidenceKinds": {
       "decision_recorded": "Decision",
       "artifact_recorded": "Artifact",
       "evaluation_recorded": "Test result",
-      "quiz_recorded": "Quiz attempt",
+      "quiz_recorded": "クイズの回答記録",
       "milestone_completed": "Milestone completed",
       "recap_completed": "Reflection completed",
       "teaching_completed": "Teaching completed",
@@ -3022,6 +3380,7 @@
       "workspace-run": "Workspace run"
     },
     "overview": {
+      "startLearning": "プロジェクト学習を始める",
       "title": "プロジェクト概要",
       "expand": "開く",
       "collapse": "折りたたむ",
@@ -3034,13 +3393,31 @@
       "eachStage": "各段階の進め方",
       "yourRole": "判断とレビューはあなたが行い、計画とコードの作成は AI が支援します。",
       "preview": "プレビューでアプリを使い、作成した機能を確かめましょう。",
-      "advance": "現在のステップを進められる状態になると、入力欄の上に紫色のボタンが表示されます。表示されたらクリックして進みましょう。"
+      "advance": "次のステップに進むボタンが表示されたら、自分のタイミングで進めます。",
+      "startBlocked": {
+        "guide": "学習を始めるには、ワークスペースガイドを完了するか閉じてください。",
+        "connecting": "学習を始められるよう、リアルタイム更新に接続しています…",
+        "retrying": "リアルタイム更新に再接続しています。接続が戻ってから学習を始めてください。",
+        "unavailable": "リアルタイム更新を利用できません。ページを再読み込みして接続してから学習を始めてください。",
+        "pending": "操作を処理しています。完了してから学習を始めてください。",
+        "busy": "アシスタントが返信中です。返信が終わってから学習を始めてください。",
+        "environment": "学習環境の準備が整ってから始めてください。準備に失敗した場合は上の操作で再試行してください。",
+        "unsaved": "プロジェクトファイルに未保存の変更があります。保存するか変更を破棄してから学習を始めてください。",
+        "preparing": "ワークスペースを準備しています。少し待ってから学習を始めてください。"
+      },
+      "readFull": "全文を表示",
+      "milestoneCount": "プロジェクトの段階数：{{count}}",
+      "firstDecision": "プロジェクトを始めると、チューターが最初に決めることを説明します。自分の考えをそのまま入力しても、先にチューターに相談してもかまいません。",
+      "singleFlow": "プロジェクトの進め方",
+      "concepts": "エンジニアリングの概念",
+      "deliverables": "実装した機能"
     },
     "journey": {
       "currentMilestone": "現在の段階",
       "milestoneGoal": "目標：",
       "milestoneResult": "成果：",
-      "completionHandoff": "This step is complete. See the task bar at the bottom of the Learning Assistant pane for the next action.",
+      "acceptedResponse": "ありがとう。このステップで確認したかったことが整理できました。",
+      "completionHandoff": "This step is complete.",
       "startConversation": "Your assistant will open this step when the learning environment is ready.",
       "latest": "Go to the latest message",
       "expand": "Expand project workspace",
@@ -3048,36 +3425,46 @@
       "fullscreenUnavailable": "Fullscreen is unavailable. You can continue in the classroom layout.",
       "currentTask": "Current learning step",
       "collectResult": "Collect the execution result before continuing.",
-      "ready": "This step is ready. Choose “{{action}}” when you are ready to move on.",
+      "ready": "This step is ready. The “{{action}}” button is now available.",
       "followStep": "Follow the current step below. The assistant may need your answer or confirmation.",
       "steps": {
         "intro": "Project introduction",
         "teaching": "Learn before deciding",
         "dialogue": "Make your decisions",
-        "plan": "Understand and review the plan",
+        "plan": "計画を理解して確認する",
         "code": "Understand and review the implementation",
         "tests": "Test and repair",
-        "quiz": "Check your understanding",
+        "quiz": "クイズ",
         "recap": "Reflect on your work",
         "explore": "Explore your own idea",
-        "course": "Course"
+        "course": "Course",
+        "learnAndDecide": "学習と意思決定",
+        "planImplementation": "実装計画を立てる",
+        "implementAndTest": "実装とテスト",
+        "recapAndQuiz": "振り返りとクイズ"
       },
       "hints": {
         "intro": "Discuss the project goal with your mentor, then confirm when you are ready.",
-        "teaching": "Learn the concepts and ask for help when something is unclear. Your explanation matters more than keywords.",
+        "teaching": "導入の説明を聞き終えたら、いつでも「{{action}}」を押して進めます。続けて質問することもできます。",
         "dialogue": "Discuss alternatives if needed, choose your decisions below, then continue.",
-        "plan": "Open PLAN.md, understand the proposed steps, review a meaningful risk and confirm the current version.",
-        "code": "Inspect the implementation, trace a meaningful path, review a risk and confirm the current version.",
+        "plan": "現在の計画を読み、問題がなければ「{{action}}」を押してください。押した時点の版を承認したことになります。直したいときは、アシスタントに伝えるか、自分で編集してください。",
+        "code": "現在のコードを確認し、問題がなければ「{{action}}」を押してください。押した時点の版を承認したことになります。直したいときは、アシスタントに伝えるか、自分で編集してください。",
         "tests": "Run and collect the tests. If they fail, discuss the feedback, repair the code and test again.",
-        "quiz": "Answer the questions below. Read the feedback and retry any missed questions before continuing.",
-        "recap": "Explain a choice or correction using your actual implementation, test and quiz results.",
+        "quiz": "下のクイズに答えましょう。次に進む前に、フィードバックを読んで間違えた問題にもう一度答えてください。",
+        "recap": "導入の説明を聞き終えたら、いつでも「{{action}}」を押して進めます。続けて質問することもできます。",
         "explore": "Choose an extension. You can save, leave and return; exploration is optional.",
-        "course": "Return to the classroom for course learning."
+        "course": "Return to the classroom for course learning.",
+        "learnAndDecide": "わからないところを質問するか、決めた内容を入力してください。送信後に計画へ進めます。",
+        "planImplementation": "あなたが決めた内容をもとに、アシスタントが実装計画を作ります。計画ができたら、そのまま実装に進めます。先に質問したり、計画を修正したりすることもできます。",
+        "implementAndTest": "実装を確認してテストを実行します。質問したり、コードを修正して現在の版を再テストしたりできます。",
+        "recapAndQuiz": "選択した内容と成果を振り返ってから、クイズに答えましょう。"
       },
       "outcomes": "Your learning results",
       "noTests": "No retained test result",
-      "noQuiz": "No retained quiz result",
+      "noQuiz": "保存されたクイズの結果はありません",
       "reflected": "Reflection recorded",
+      "recapDelivered": "メンターが振り返りのまとめを送りました",
+      "recapDiscussed": "振り返りの話し合いに参加しました",
       "notReflected": "Reflection not yet recorded",
       "taskDetails": "Current task details",
       "closeDetails": "Close task details",
@@ -3085,8 +3472,10 @@
       "milestoneSteps": "Milestone learning steps",
       "enterStep": "Continue to {{step}}",
       "enterMilestone": "次のステージへ",
-      "planArtifact": "Open PLAN.md in the IDE to read the current plan. Discuss, review and approve it in the conversation.",
-      "codeArtifact": "Inspect the current project files in the IDE. Review the implementation and save edits before continuing.",
+      "finishProject": "プロジェクトを完了",
+      "planArtifact": "計画は IDE の PLAN.md に保存されています。「{{action}}」を押すと、その時点で保存されている版が承認されます。",
+      "codeArtifact": "コードは IDE のプロジェクトファイルです。「{{action}}」を押すと、その時点で保存されている版が承認されます。",
+      "planReference": "承認した計画は IDE の PLAN.md に保存されています。コーディング中は読み取り専用で、いつでも参照できます。",
       "taskTitle": "Current task",
       "confirmedDecisions": "Confirmed decisions",
       "noDecisions": "No decisions required for this step.",
@@ -3094,10 +3483,12 @@
       "planOutput": "Plan output",
       "codeOutput": "Implementation progress",
       "savedVersion": "Version {{version}} · saved",
-      "planReview": "Plan review and approval",
-      "codeReview": "Implementation review and confirmation",
-      "reviewApproved": "Confirmed",
-      "reviewPending": "Awaiting review"
+      "advance": {
+        "plan": "プロジェクト計画を作成",
+        "implementAndTest": "計画に沿って実装する",
+        "recapAndQuiz": "振り返りとクイズへ"
+      },
+      "decisionForm": "決定を入力"
     },
     "activity": {
       "read": "Reading project files",
@@ -3106,7 +3497,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "進行中",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3144,8 +3535,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "復元されたファイルは下書きの元の内容と異なります。下書きは保持されています。再読み込み前にコピーして変更を確認してください。",
-      "copyDraft": "保持された下書きをコピー",
+      "recoveryConflict": "ファイルが更新されました。下書きは保持されています。下書きをコピーしてからファイルを再読み込みし、変更点を確認してください。",
+      "copyDraft": "下書きをコピー",
       "workspace": "Code workspace",
       "resize": "Resize workspace and assistant",
       "resizeFiles": "Resize file explorer",
@@ -3168,20 +3559,35 @@
       "toggleAssistant": "Toggle learning assistant",
       "environmentDetails": "Environment details",
       "saving": "保存中…",
+      "fileIssue": "ファイルエラー",
+      "readFailed": "ファイルを読み込めません",
+      "draftConflict": "下書きの競合",
       "readOnly": "Read-only",
       "saved": "保存済み",
       "saveFailed": "保存失敗 · 再試行",
-      "draftRetained": "変更をこのブラウザに保持"
+      "draftRetained": "変更をこのブラウザに保持",
+      "retryRead": "読み取りを再試行"
     },
+    "waitForReply": "返信が終わるまでお待ちください",
     "inputBlocked": {
       "pending": "Processing your action. Your draft is kept.",
       "busy": "The assistant is replying. Stop the reply before sending another message.",
       "environment": "The project environment is not ready. If setup failed, retry above; your draft is kept.",
-      "unsaved": "Saving project files. You can send once saving finishes; your message stays here.",
+      "unsaved": "プロジェクトファイルに未保存の変更があります。保存するか変更を破棄してから送信してください。入力したメッセージは保持されます。",
       "opening": "The assistant has not opened this step yet. Retry the opening; your draft is kept."
     },
     "recoverEnvironment": "Restore learning environment",
+    "resumeOpening": "このステップの導入説明を再開",
+    "guideFromBeginning": "基礎から教えて",
     "retryOpening": "Retry step opening",
+    "completion": {
+      "quizMilestone": "全問正解です（{{score}}/{{total}}）！ この段階の課題はすべて終わりました。準備ができたら次に進みましょう。",
+      "quizProject": "全問正解です（{{score}}/{{total}}）！ プロジェクトの完成、おめでとうございます。レポートで作品や自分の選択を振り返りましょう。",
+      "title": "おめでとうございます！プロジェクトが完了しました。",
+      "description": "学習レポートで、自分が選んだことや完成した作品を振り返れます。",
+      "openReport": "学習レポートを見る",
+      "stay": "ワークスペースに残る"
+    },
     "reportCopy": {
       "waitFinal": "Wait for the final teaching response to finish before preparing the report.",
       "generating": "Preparing your project report…",
@@ -3202,7 +3608,7 @@
       "decisions": "Decisions made",
       "decisionChanges": "Decisions reconsidered",
       "testRuns": "Test runs",
-      "quizAttempts": "Quiz attempts",
+      "quizAttempts": "クイズの回答回数",
       "fileEdits": "Recorded file edits",
       "interruptedRuns": "Interrupted or failed assistant runs",
       "completed": "Project completed. You can open your learning report.",
@@ -3236,13 +3642,15 @@
     },
     "draftStorageUnavailable": "Browser draft storage is unavailable. This page keeps your text; save files to the workspace and copy unsent text before leaving the page.",
     "pendingActions": {
+      "repair": "コーディングアシスタントに修正を依頼中…",
       "open": "Opening project…",
       "prepare": "Preparing environment…",
       "begin": "Opening this step…",
       "chat": "Sending message…",
       "next": "Entering the next step…",
+      "finish": "プロジェクトを完了しています…",
       "decide": "Submitting decision…",
-      "quiz": "Submitting quiz…",
+      "quiz": "クイズの回答を送信中…",
       "evaluate": "Starting tests…",
       "collect": "Collecting results…",
       "compile": "Starting build…",
@@ -3267,7 +3675,7 @@
       "agent": "The assistant is working. Editing resumes when it finishes to avoid concurrent changes.",
       "teaching": "This is the teaching step. File editing opens during planning and coding.",
       "discussion": "This step is for discussing decisions. File editing opens during planning and coding.",
-      "quiz": "This is the understanding quiz. Project files are read-only.",
+      "quiz": "クイズ中はプロジェクトファイルを編集できません。",
       "recap": "This is the reflection step. Project files are read-only.",
       "assessment": "This is the test step. Files are read-only until a failure opens repair.",
       "stage": "Project files are read-only in this step.",
@@ -3282,18 +3690,22 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "inspectApplication": "アプリの動作状況を確認",
+      "setResponseLanguage": "返信言語を設定",
+      "askLearner": "あなたに質問",
+      "readOpening": "最初の話し合いを振り返る",
+      "input": "入力",
+      "progress": "進捗",
+      "output": "出力",
+      "display": "表示",
+      "stopped": "停止済み"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
     "recoverWorkspace": "プロジェクトファイルを復元",
     "checkpointUnavailable": "最新の変更を保存できませんでした。再試行してください。操作がない状態が続くと環境が解放され、未保存の変更が失われる場合があります。",
     "checkpointSkipped": "アーカイブに繰り返し失敗しました。復元時に保存済みの版より新しい変更が失われる場合があります。",
-    "lastDurableCheckpoint": "今回の解放で復元できる保存日時：{{time}}。",
+    "lastDurableCheckpoint": "復元できる最新の保存時点：{{time}}",
     "noDurableCheckpoint": "復元できるアーカイブがないため、プロジェクトファイルは初期版から再開します。",
     "checkpointReasons": {
       "source-limit": "ファイル数またはサイズの上限を超えています。",
@@ -3318,21 +3730,30 @@
     },
     "decisionResponse": "Your decision",
     "decisionRationale": "Why did you choose this?",
+    "decisionRationaleInput": "Why did you choose this?",
     "submitDecision": "Submit decision",
+    "taskStatus": {
+      "decisionsDone": "決定を提出済み",
+      "decisionProgress": "決定を {{done}}/{{total}} 件提出済み",
+      "quizDone": "小テスト完了",
+      "quizRevise": "小テストを見直す"
+    },
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
     "decisionTooLong": "Responses and reasons can contain up to {max} characters each and must fit the combined encoded size limit. Shorten the text to submit.",
     "decisionInvalidText": "The response or reason contains unsupported characters. Replace them before submitting.",
     "application": {
-      "yourChoice": "あなたの選択",
+      "yourChoice": "あなたの方針",
       "updating": "プレビューを更新中…",
       "open": "Open application",
       "restart": "Restart application",
       "newTab": "一時プレビューを新しいタブで開く",
-      "saveFirst": "Wait for your edits to save before opening the application.",
-      "wait": "Wait for the environment, Agent or assessment to finish.",
+      "unsaved": "最後に保存したコードをプレビューしています。",
+      "assessing": "テストがアプリの実行環境を使用しています。終了後にプレビューを再開します。",
+      "workspaceBusy": "ワークスペースは使用中です。空き次第プレビューを再開します。",
+      "wait": "アプリの実行環境が利用可能になるのを待っています。",
       "notice": "保存済みのコードを実行します。作業が終わると、開いているプレビューが自動更新されます。",
-      "changed": "Saved sources changed after this application started. Restart to try the current version.",
+      "changed": "以前に保存されたバージョンを表示しています。",
       "expired": "Application access expired. Reopen to renew it.",
       "reopen": "Reopen application",
       "starting": "Starting your application…",
@@ -3375,6 +3796,8 @@
       "waiting": "学習環境の準備ができるとガイドを開けます。",
       "loading": "ワークスペースを読み込み中",
       "loadingDetail": "学習環境に接続し、プロジェクトファイルを準備しています。少々お待ちください。",
+      "loadingSlowDetail": "準備に時間がかかっています。プロジェクト紹介に戻っても、開始済みの環境の準備はバックグラウンドで続きます。",
+      "loadingReturn": "プロジェクト紹介に戻る",
       "steps": {
         "progress": {
           "title": "進捗と現在のタスクを確認する",
@@ -3398,6 +3821,212 @@
         }
       },
       "close": "ガイドを閉じる"
+    },
+    "resetProgress": "Reset progress",
+    "resetProgressConfirm": "Resetting takes this project back to before you started: the conversation, step progress, whiteboard and your code changes all start over. Reset now?",
+    "personas": {
+      "mentor": "Mo",
+      "discussion": "Quinn",
+      "planner": "Ray",
+      "coder": "Cody"
+    },
+    "compactActivity": {
+      "openingFailed": "この段階の導入はまだ始まっていません",
+      "retryingSpeech": "読み上げを再試行中",
+      "preparing": "返信を準備中",
+      "thinking": "思考中",
+      "replying": "返信中",
+      "processing": "タスクを処理中",
+      "speaking": "読み上げ中",
+      "paused": "解説を一時停止中",
+      "timeline": "解説中",
+      "repairing": "修復中",
+      "failed": "テスト失敗",
+      "interrupted": "返信が中断されました",
+      "planReady": "計画が完成"
+    },
+    "assistant": {
+      "retryingSpeech": "読み上げを再試行中",
+      "openLetter": "手紙を開く",
+      "avatarHint": "アバターを選ぶと会話が開きます。右上のボタンでサイドバーに固定できます。",
+      "open": "{{name}}との会話を開く",
+      "dock": "サイドバーに固定",
+      "float": "フローティング表示",
+      "pause": "解説を一時停止",
+      "resume": "解説を再開",
+      "narrationFailed": "読み上げが中断されました",
+      "retryNarration": "読み上げを再試行",
+      "repairing": "コーディングアシスタントが修正中",
+      "replying": "{{name}}が返信中",
+      "planReady": "実装計画を保存しました",
+      "overview": "プロジェクトの概要を表示",
+      "preparing": "{{name}}が返信を準備中",
+      "thinking": "{{name}}が考え中",
+      "processing": "{{name}}がタスクを処理中",
+      "speaking": "{{name}}が読み上げ中",
+      "paused": "解説を一時停止中",
+      "ask": "質問"
+    },
+    "board": {
+      "previous": "Previous board",
+      "next": "Next board",
+      "current": "Now",
+      "ops": {
+        "text": "テキスト",
+        "table": "表",
+        "code": "コード",
+        "shape": "図形",
+        "line": "線",
+        "latex": "数式",
+        "chart": "グラフ",
+        "edit": "コードを編集",
+        "delete": "消去",
+        "clear": "すべて消去",
+        "read": "確認",
+        "point": "コードを指す",
+        "open": "open",
+        "close": "close"
+      },
+      "speed": "再生速度 {{speed}}x（クリックで切替）",
+      "collapse": "Minimise",
+      "dock": "Open full conversation",
+      "float": "Shrink to companion"
+    },
+    "tour": {
+      "done": "Let's go",
+      "compactIntro": {
+        "title": "パートナーと話す",
+        "body": "アバターを選ぶと会話が開きます。作品の横に会話を固定するには、ウィンドウ右上の固定ボタンを選びます。"
+      },
+      "compactAudio": {
+        "title": "読み上げの音声",
+        "body": "アバターにポインターを合わせると音量と再生速度を調整できます。タッチ画面では音声設定をタップします。"
+      },
+      "compactCompanion": {
+        "title": "パートナーと現在のタスク",
+        "body": "アバターを押すと会話が開き、右上から固定できます。横にはパートナーの状態が表示されます。最初の返信が終わると決定を入力でき、準備が整うと次へ進むボタンが現れます。"
+      },
+      "compactProgress": {
+        "title": "The ring is your progress",
+        "body": "アバターを囲む弧は、それぞれ一つの段階を表します。弧にポインターを合わせるか、タッチ画面では弧をタップすると、段階の名前が表示されます。"
+      },
+      "compactControls": {
+        "title": "読み上げと質問",
+        "body": "アバターにポインターを合わせるか、タッチ画面で音声設定をタップすると、音量と速度を調整できます。解説はアバター右下で一時停止・再開できます。作成中の返信を止めるには、下の質問欄の四角いボタンを押します。「質問」だけが見える場合は、先に欄を開いてください。"
+      },
+      "assistantPane": {
+        "title": "チャットの表示を切り替える",
+        "body": "ここで会話を読み返せます。上部のボタンでチャットを固定したり、浮動表示にしたり、アバターに戻したりできます。上部の一時停止は解説の音声だけを止めます。作成中の返信を止めるには、入力欄の四角いボタンを押します。"
+      },
+      "collapseAssistant": {
+        "title": "作品に戻る",
+        "body": "会話を折りたたみます。アバターを押せばいつでも戻れます。"
+      },
+      "overviewAfterGuide": {
+        "title": "プロジェクト概要を見る",
+        "body": "封筒が見えたら開いてください。すでに概要が開いていれば、そのまま読めます。目標を確認したら「プロジェクト学習を始める」を押します。"
+      },
+      "welcome": {
+        "title": "Welcome to your project workbench",
+        "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
+      },
+      "preview": {
+        "title": "This is your work, and it runs",
+        "body": "Not a screenshot: the program is live. Click around or send it a line whenever you like, to see what it can do now and what is still missing."
+      },
+      "companion": {
+        "title": "The companion who works with you",
+        "body": "A companion is with you at every step. What it says appears here one sentence at a time, and is read aloud. Click the bubble to pause while it speaks; click its avatar to see the whole conversation."
+      },
+      "progress": {
+        "title": "The ring is your progress",
+        "body": "The ring around the face has one segment per stage. Hover a segment to see what that step is; click it to open the current task."
+      },
+      "controls": {
+        "title": "The buttons beside it",
+        "body": "Move the pointer over the avatar and two buttons open beside it: change the reading speed, or turn the voice off. When it is your turn, an input appears under the bubble where you can type, or tap the mic to speak."
+      },
+      "layout": {
+        "title": "The whiteboard and code show up by themselves",
+        "body": "When something needs drawing the whiteboard appears; when it is about your code the file opens. These three buttons open and close them yourself, or dock the conversation on the right."
+      },
+      "start": {
+        "title": "Start when you are ready",
+        "body": "Press Start learning and your companion will first show you what this lesson builds. Ask anything; it is in no hurry."
+      },
+      "conversationPane": {
+        "title": "パートナーとの会話",
+        "body": "ここでパートナーの説明や質問、フィードバックを読めます。これまでのメッセージも確認できます。"
+      },
+      "learningPath": {
+        "title": "学習の進み具合",
+        "body": "現在のマイルストーンとステップが表示されます。開くとプロジェクトの学習の流れを確認できます。"
+      },
+      "reply": {
+        "title": "パートナーに返信する",
+        "body": "自分の番が来たら、ここに返信を入力して送信します。"
+      },
+      "collapsePane": {
+        "title": "アバター表示に戻す",
+        "body": "このパネルを閉じると、アバターと吹き出しに戻ります。アバターの横で読み上げ速度の変更やミュートができます。"
+      },
+      "replay": {
+        "title": "ガイドをもう一度見る",
+        "body": "操作を確認したいときは、ここからいつでもガイドを開けます。"
+      },
+      "greeting": "Hi, I am {{name}}, and I will work through this lesson with you. Press start below when you are ready, and I will first show you what we are building."
+    },
+    "cast": {
+      "title": "The companions on this project",
+      "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "相談と振り返り",
+        "line": "まずは課題と進め方を一緒に考えましょう。作品ができたら、どんな選択をして、どんな結果になったかを振り返りましょう。",
+        "hint": "私たち3人がワークスペースで待っています。"
+      },
+      "discussion": {
+        "part": "Explaining and deciding",
+        "line": "I start with you: we look at the problem until it is clear, then decide what to do."
+      },
+      "planner": {
+        "part": "計画",
+        "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
+      },
+      "coder": {
+        "part": "実装とテスト",
+        "line": "決めた計画に沿ってコードを書き、テストと修正を手伝います。"
+      },
+      "mentor": {
+        "part": "振り返りとクイズ",
+        "line": "作品を振り返り、短いクイズで学んだことを確かめましょう。"
+      }
     }
+  },
+  "mobileClassroom": {
+    "soundSettings": "音声設定",
+    "playSound": "音声を再生",
+    "materials": "授業資料",
+    "classroom": "教室",
+    "directory": "目次",
+    "lecture": "ノート",
+    "volume": "音量",
+    "mute": "ミュート",
+    "roundtable": "参加者",
+    "captions": "字幕",
+    "controls": "再生操作",
+    "send": "送信",
+    "join": "参加",
+    "skip": "スキップ",
+    "play": "再生",
+    "pause": "一時停止",
+    "pblDesktop": "スマートフォンではプレビューできません。パソコンで開いてお試しください。",
+    "chat": "チャット",
+    "askTeacher": "先生に質問…",
+    "viewInNotes": "ノートで見る",
+    "viewInChat": "チャットで見る",
+    "fullSpeech": "発言の全文",
+    "me": "自分",
+    "listening": "聴講中",
+    "whiteboardTitle": "授業ホワイトボード"
   }
 }

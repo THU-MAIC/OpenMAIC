@@ -97,9 +97,11 @@ scenario. It sends each scripted user turn to `/api/chat/pi`, which runs the Pi
 director with the default legacy child, so start the server with the native
 child runtime explicitly off:
 
+The runner uses the server's `chat-adapter` slot for chat and thinking. `EVAL_CHAT_MODEL` is an optional operator-supplied report label that the runner does not verify. Set `EVAL_SCORER_MODEL` to a provider and model declared in `openmaic.yml` for the eval process.
+
 ```bash
 OPENMAIC_ENABLE_PI_NATIVE_CHILD_RUNTIME=false PORT=3100 pnpm dev &
-EVAL_CHAT_MODEL=<provider:model> EVAL_SCORER_MODEL=<provider:model> \
+EVAL_SCORER_MODEL=<configured-provider:model> \
   pnpm eval:whiteboard --base-url http://localhost:3100 \
   --scenario econ-tech-innovation
 ```

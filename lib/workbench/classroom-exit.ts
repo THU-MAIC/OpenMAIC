@@ -38,18 +38,20 @@ export function resolveClassroomExit({
   return { kind: 'push', href: '/' };
 }
 
-/** Resolve against the current browser, then perform the selected exit. */
+/** An explicit host route takes precedence over the default URL contract. */
 export function exitClassroom(
   router: ClassroomExitRouter,
   searchParams: Pick<URLSearchParams, 'get'>,
+  hostHref?: string,
 ): void {
-  router.push(resolveClassroomExit({ searchParams }).href);
+  router.push(hostHref ?? resolveClassroomExit({ searchParams }).href);
 }
 
 export function classroomExitLabelKey(
   searchParams: Pick<URLSearchParams, 'get'>,
+  hostHref?: string,
 ): 'workbench.common.backToWorkspace' | 'generation.backToHome' {
-  return searchParams.get('from') === 'workspace'
+  return hostHref || searchParams.get('from') === 'workspace'
     ? 'workbench.common.backToWorkspace'
     : 'generation.backToHome';
 }

@@ -1,11 +1,10 @@
 /**
  * Durable contracts for background agent sessions.
  *
- * The four interfaces deliberately separate lifecycle coordination, the
- * per-session event stream, the append-only entry tree, and the sparse
- * per-owner projection. Hosts commonly use one backend for all four, but the
- * split prevents a control-plane reader from accidentally gaining lease-bound
- * write authority and lets projection damage be repaired independently.
+ * The three interfaces deliberately separate lifecycle coordination, the
+ * per-session event stream, and the append-only entry tree. Hosts commonly use
+ * one backend for all three, but the split prevents a control-plane reader from
+ * accidentally gaining lease-bound write authority.
  */
 
 export const AGENT_SESSION_STATUSES = [
@@ -63,7 +62,26 @@ export const AGENT_SESSION_LIFECYCLE = {
   materialExtraction: 'material_extraction',
   userQuestion: 'user_question',
   libraryChanged: 'library_changed',
+  sessionUpdated: 'session_updated',
 } as const;
+
+/**
+ * Data of a `session_updated` event: the session's summary after a change,
+ * complete, so a reader keeps only the newest one. Written in the transaction
+ * that made the change, for the sessions
+ * {@link AgentSessionHooks.recordsSessionSummary} selects. A failure is not
+ * described here; readers get it from the session.
+ */
+export interface AgentSessionSummary {
+  status: AgentSessionStatus;
+  title: string | null;
+  /** See {@link AgentSessionMeta.awaitingAnswer}. */
+  awaitingAnswer: boolean;
+  /** The session's stage. */
+  courseId: string;
+  cancelRequested: boolean;
+  deleted: boolean;
+}
 
 export type AgentSessionLifecycleEventType =
   (typeof AGENT_SESSION_LIFECYCLE)[keyof typeof AGENT_SESSION_LIFECYCLE];
@@ -127,6 +145,35 @@ export interface CreateAgentSessionInput {
 
 export type AgentSessionClaimReason = 'queued' | 'orphaned';
 
+/**
+ * A runner's word on its own capacity, written to the shared store on a
+ * periodic heartbeat: the claim loop's concurrency cap, how many slots are
+ * busy right now, whether the runner has stopped claiming (draining), and
+ * when the word was spoken. A replica whose heartbeat the staleness cutoff
+ * has expired speaks for no capacity — its sessions are claimable again
+ * exactly as an expired lease is.
+ */
+export interface RunnerWorkerHeartbeat {
+  readonly workerId: string;
+  readonly maxConcurrent: number;
+  readonly activeCount: number;
+  readonly draining: boolean;
+  /** Epoch milliseconds; the staleness cutoff compares against this. */
+  readonly at: number;
+}
+
+/**
+ * Claimable runner slots across every live, non-draining replica of a
+ * deployment: capacity is cluster-wide because the claim loop is
+ * (`claimNextSession` scans the shared store, not a process).
+ */
+export interface AgentClusterCapacity {
+  readonly totalSlots: number;
+  readonly busySlots: number;
+  readonly freeSlots: number;
+  readonly liveWorkers: number;
+}
+
 export interface ClaimedAgentSession extends AgentSessionMeta {
   claimReason: AgentSessionClaimReason;
   /** Event-log high-water mark observed while the claim held the session row lock. */
@@ -164,6 +211,31 @@ export interface PostAgentUserMessageResult {
 export interface PostAgentUserMessageOptions {
   /** Revalidates an owner snapshot after the transaction has acquired its locks. */
   expectedOwnerId?: string;
+  /**
+   * Accept the message only as the answer to this `user_question` event.
+   * Checked under the session row lock, so of several concurrent answers one
+   * is stored and the others get {@link AgentSessionQuestionClosedError}. The
+   * text must not be blank: a blank message leaves a question open.
+   */
+  answersQuestionSeq?: number;
+}
+
+/** How a user message answering an `ask_user` question was produced. */
+export type AgentSessionQuestionAnswerSource = 'option' | 'free_text' | 'auto_confirm';
+
+/**
+ * Provenance of a user message that answers an `ask_user` question, as the
+ * client reported it. The message text stays the answer itself; this records
+ * only how it was given: `option` (the user picked canned options),
+ * `free_text` (the user wrote some or all of it), or `auto_confirm` (the
+ * interface sent the recommended option for a user who did not respond).
+ */
+export interface AgentSessionQuestionAnswer {
+  /** The event seq of the `user_question` event being answered. */
+  questionSeq: number;
+  source: AgentSessionQuestionAnswerSource;
+  /** The `ask_user` option ids the answer contains, in the question's order. */
+  optionIds?: string[];
 }
 
 export interface PostAgentUserMessageInput {
@@ -173,6 +245,8 @@ export interface PostAgentUserMessageInput {
   courseRefs?: unknown[];
   /** The interface language the message was sent from; opaque to the package. */
   locale?: string;
+  /** Set when the message answers an `ask_user` question; validated by the host. */
+  questionAnswer?: AgentSessionQuestionAnswer;
 }
 
 /** A control-plane write was attempted through a retired or different owner. */
@@ -182,6 +256,21 @@ export class AgentSessionAccessError extends Error {
   constructor(readonly sessionId: string) {
     super(
       `@openmaic/storage: session ${JSON.stringify(sessionId)} is not accessible by this owner`,
+    );
+  }
+}
+
+/** The question was answered, or superseded by a later one, before this answer arrived. */
+export class AgentSessionQuestionClosedError extends Error {
+  override readonly name = 'AgentSessionQuestionClosedError';
+
+  constructor(
+    readonly sessionId: string,
+    readonly questionSeq: number,
+  ) {
+    super(
+      `@openmaic/storage: question ${questionSeq} of session ${JSON.stringify(sessionId)} ` +
+        'is not open',
     );
   }
 }
@@ -332,6 +421,23 @@ export interface AgentSessionStore {
     patch: FinishAgentSessionPatch,
   ): Promise<boolean>;
   releaseLease(sessionId: string, workerId: string): Promise<void>;
+  /**
+   * Write a runner's capacity word (see {@link RunnerWorkerHeartbeat}), or
+   * refresh the one already stored for that worker. A worker that stops
+   * speaking for `staleBefore` milliseconds stops counting toward
+   * {@link clusterCapacity} — the same expiry that makes its leased sessions
+   * claimable again.
+   */
+  heartbeatWorker(heartbeat: RunnerWorkerHeartbeat): Promise<void>;
+  /** Retract a runner's capacity word immediately: a clean shutdown owes no TTL wait. */
+  removeRunnerWorker(workerId: string): Promise<void>;
+  /**
+   * Sum the claimable slots of every live, non-draining runner as of the
+   * given staleness cutoff: capacity is cluster-wide because the claim loop
+   * is — the runner that takes the next queued session may be another
+   * replica, so a single instance's cap answers the wrong question.
+   */
+  clusterCapacity(staleBefore: number): Promise<AgentClusterCapacity>;
   /** settle also revokes the worker lease and records cancellation without waiting for acknowledgement. */
   requestCancel(sessionId: string, options?: { settle?: boolean }): Promise<void>;
   getCancelRequestedAt(sessionId: string): Promise<number | null>;
@@ -357,8 +463,8 @@ export interface AgentSessionStore {
     options?: PostAgentUserMessageOptions,
   ): Promise<PostAgentUserMessageResult>;
   /**
-   * Re-key package-owned session data and owner projection history. Hosts
-   * remain responsible for merging product tables outside this package.
+   * Re-key package-owned session data. Hosts remain responsible for merging
+   * product tables outside this package.
    */
   mergeOwner(fromOwnerId: string, toOwnerId: string): Promise<number>;
 }
@@ -387,7 +493,19 @@ export interface AgentSessionSkillStore {
 
 /** One-shot automatic-title state transitions, separate from lifecycle authority. */
 export interface AgentSessionAutomaticTitleStore {
-  claimAutomaticSessionTitle(sessionId: string, ownerId: string): Promise<string | null>;
+  /**
+   * Reserve the session's automatic title and return the user text to
+   * summarize, or null when there is nothing to title. A reservation is taken
+   * once. With `resume`, one that was taken but never written is handed out
+   * again, for a process that stopped in between; the caller decides when the
+   * first attempt can no longer be running, and two attempts are harmless
+   * because only the first `setAutomaticSessionTitle` is accepted.
+   */
+  claimAutomaticSessionTitle(
+    sessionId: string,
+    ownerId: string,
+    options?: { resume?: boolean },
+  ): Promise<string | null>;
   setAutomaticSessionTitle(
     sessionId: string,
     ownerId: string,
@@ -417,6 +535,8 @@ export interface AgentSessionUserMessage {
   courseRefs?: unknown[];
   /** The interface language the message was sent from, as posted. */
   locale?: string;
+  /** How the message answered an `ask_user` question, when it was posted as one. */
+  questionAnswer?: AgentSessionQuestionAnswer;
 }
 
 /** The durable stream has separate lease-bound and control-plane writers. */
@@ -441,7 +561,12 @@ export interface AgentSessionEventLog {
   ): Promise<number | null>;
   appendUserMessage(
     sessionId: string,
-    input: { text: string; delivery: 'steer' | 'queued'; clientRequestId?: string },
+    input: {
+      text: string;
+      delivery: 'steer' | 'queued';
+      clientRequestId?: string;
+      questionAnswer?: AgentSessionQuestionAnswer;
+    },
   ): Promise<number>;
   listUserMessages(sessionId: string): Promise<AgentSessionUserMessage[]>;
   readEventsAfter(
@@ -468,69 +593,6 @@ export interface AgentSessionEntryTree {
   ): Promise<AgentSessionEntryTreeHandle>;
 }
 
-export const OWNER_SESSION_EVENT_TYPES = [
-  'session_created',
-  'session_status',
-  'session_deleted',
-  'session_cancel_requested',
-  'session_title',
-] as const;
-
-export type OwnerSessionEventType = (typeof OWNER_SESSION_EVENT_TYPES)[number];
-
-interface OwnerSessionEventBase {
-  sessionId: string;
-  ts: number;
-}
-
-export type NewOwnerSessionEvent =
-  | (OwnerSessionEventBase & {
-      type: 'session_created' | 'session_status';
-      status: AgentSessionStatus;
-      attempt: number;
-      /**
-       * Whether the session awaits an answer in the recorded status (see
-       * {@link AgentSessionMeta.awaitingAnswer}). The projection derives it
-       * itself when the event is appended; a caller-supplied value is ignored.
-       */
-      awaitingAnswer?: true;
-    })
-  | (OwnerSessionEventBase & { type: 'session_deleted' | 'session_cancel_requested' })
-  | (OwnerSessionEventBase & { type: 'session_title'; title: string | null });
-
-export type PersistedOwnerSessionEvent = NewOwnerSessionEvent & {
-  /** Decimal bigint text avoids rounding a replay cursor in JavaScript. */
-  id: string;
-  ownerId: string;
-};
-
-export interface OwnerSessionEventProjection {
-  /**
-   * Append inside the caller's business transaction through a SAVEPOINT.
-   * Any projection error is logged and returns null: derived navigation data
-   * must never veto the authoritative lifecycle write. A client repairs a
-   * missing summary through periodic full-list reconciliation, so hosts must
-   * retain that reconciliation path whenever they enable this projection.
-   */
-  append(event: NewOwnerSessionEvent, transaction: AgentSessionTransaction): Promise<bigint | null>;
-  readAfter(
-    ownerId: string,
-    afterId: bigint,
-    limit?: number,
-  ): Promise<PersistedOwnerSessionEvent[]>;
-  /** Reads the durable counter, not max(id), because event rows may be pruned. */
-  readMaxId(ownerId: string): Promise<bigint>;
-  /**
-   * Returns a replacement identity when the host's resolver retires this owner.
-   * Unlike the reference's direct `owner_merges` table read, this package has
-   * no retirement table — the host resolver is the source of truth, so it is
-   * invoked inside a short transaction because the hook contract assumes
-   * transactional execution (its advisory locks are transaction-scoped). A host
-   * whose resolver is a plain read-only lookup sees a single-statement read.
-   */
-  readRetirement(ownerId: string): Promise<string | null>;
-}
-
 /** The minimal transaction surface exposed to hooks without a driver dependency. */
 export interface AgentSessionTransaction {
   query<TRow extends Record<string, unknown> = Record<string, unknown>>(
@@ -546,6 +608,13 @@ export interface AgentSessionTransaction {
  * otherwise a create can commit under an identity immediately after merge.
  */
 export interface AgentSessionHooks {
+  /**
+   * Which sessions record their summary changes as `session_updated` events in
+   * their own log, with the newest one's seq in `summary_seq`. None when
+   * omitted. The append is part of the business write: if it fails, the write
+   * fails.
+   */
+  recordsSessionSummary?: (sessionId: string) => boolean;
   resolveFinalOwner?: (transaction: AgentSessionTransaction, ownerId: string) => Promise<string>;
   /** Runs after insertion, before the creation transaction can commit. */
   onSessionCreated?: (
@@ -595,20 +664,8 @@ export interface AgentSessionHooks {
     },
   ) => Promise<void> | void;
   /**
-   * Runs after an owner projection row is staged, before COMMIT, inside the
-   * projection's SAVEPOINT: PG emits a queued NOTIFY only when the outer
-   * business transaction commits, and a failed projection rolls the
-   * notification back with it. A throwing hook fails the projection (logged,
-   * non-fatal — the business write still commits) exactly like the
-   * reference's in-savepoint notify.
-   */
-  onOwnerEventAppended?: (
-    transaction: AgentSessionTransaction,
-    event: PersistedOwnerSessionEvent,
-  ) => Promise<void> | void;
-  /**
-   * Runs inside the cancel transaction after the session row update and its
-   * owner projection, before COMMIT. The reference sends the same
+   * Runs inside the cancel transaction after the session row update, before
+   * COMMIT. The reference sends the same
    * `{kind:'session'}` wakeup from `requestCancel` so a running session's
    * runner (and its per-session SSE reader) aborts the instant the cancel
    * becomes durable instead of waiting for the fallback poll.

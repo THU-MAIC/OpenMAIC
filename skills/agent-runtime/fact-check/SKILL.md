@@ -81,8 +81,8 @@ inconclusive, say so rather than inventing a verdict or correction.
 ## Preserve approved inputs
 
 Do not make a correction that would materially conflict with the settled
-course plan, user-uploaded materials, or facts already supplied to generation
-through `materialFacts`. Treat these as approved inputs, not ordinary generated
+course plan, user-uploaded materials, or sourced facts the pages were built
+from. Treat these as approved inputs, not ordinary generated
 copy.
 
 If the evidence indicates that an approved input itself may contain a factual

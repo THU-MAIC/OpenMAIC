@@ -83,6 +83,26 @@ describe('persistence client bootstrap', () => {
     expect(assets.isAssetPoolStorageConfigured()).toBe(false);
   });
 
+  it('deletes a course through the course library of the Runtime', async () => {
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('localStorage', memoryStorage());
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json(
+        { idempotencyKey: 'k', duplicate: false, resource: { type: 'course', id: 'c' }, seq: 2 },
+        { status: 202 },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { getDocumentStore } = await import('@/lib/document-store');
+
+    await getDocumentStore().deleteDocument('c');
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/courses/c/delete',
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
   it('does not cache a failed learner-key request', async () => {
     vi.stubGlobal('window', {});
     const fetchMock = vi

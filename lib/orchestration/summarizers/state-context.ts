@@ -131,10 +131,19 @@ export function summarizeElements(
 // ==================== State Context ====================
 
 /**
+ * Server-only marker: this state has no trustworthy quiz submission, so its
+ * absence proves nothing. A symbol survives object spread but not JSON, so a
+ * browser request cannot set it.
+ */
+export const QUIZ_SUBMISSION_UNKNOWN = Symbol('quizSubmissionUnknown');
+
+/**
  * Build context string from store state
  */
 export function buildStateContext(storeState: StatelessChatRequest['storeState']): string {
-  const { stage, scenes, currentSceneId, mode, whiteboardOpen, quizResults } = storeState;
+  const { stage, scenes, currentSceneId, mode, whiteboardOpen } = storeState;
+  const unknown = QUIZ_SUBMISSION_UNKNOWN in storeState;
+  const quizResults = unknown ? undefined : storeState.quizResults;
 
   const lines: string[] = [];
 
@@ -228,12 +237,18 @@ export function buildStateContext(storeState: StatelessChatRequest['storeState']
             .join('\n');
           lines.push(
             [
-              `Quiz scene — the student has NOT submitted yet. ${questions.length} question(s) below. You have this so you can clarify when the student asks about a specific item — NOT so you can teach them through it preemptively.`,
-              'Strict rules while the quiz is unsubmitted (override everything else):',
+              unknown
+                ? `Quiz scene — whether the student has submitted is unknown here, and no answers or grading are available. ${questions.length} question(s) below. You have this so you can clarify when the student asks about a specific item — NOT so you can teach them through it preemptively.`
+                : `Quiz scene — the student has NOT submitted yet. ${questions.length} question(s) below. You have this so you can clarify when the student asks about a specific item — NOT so you can teach them through it preemptively.`,
+              unknown
+                ? 'Strict rules while results are unavailable (override everything else):'
+                : 'Strict rules while the quiz is unsubmitted (override everything else):',
               '- Do NOT proactively list, recite, paraphrase, summarise, or walk through the questions. Mentioning them at all on your own initiative is a leak.',
               '- Do NOT reveal the correct answer, eliminate options, or hint strongly enough that the answer is obvious. Even a leading phrase like "think about whether x is really an integer" is too much when it points at the answer.',
               '- Do NOT teach the underlying concept end-to-end here. The concepts were already taught earlier; re-teaching them now is equivalent to giving the answers.',
-              '- If the student claims to be done but no submitted results have arrived in this context, treat the absence of `Quiz results` above as authoritative — they have NOT submitted. Point them at the Submit button on the right-hand panel; do not start grading or summarising from memory.',
+              unknown
+                ? '- Do not say whether the student has submitted. If they ask about their score or grading, point them at the quiz panel on the right-hand side; do not start grading or summarising from memory.'
+                : '- If the student claims to be done but no submitted results have arrived in this context, treat the absence of `Quiz results` above as authoritative — they have NOT submitted. Point them at the Submit button on the right-hand panel; do not start grading or summarising from memory.',
               '- If the student asks for help on a SPECIFIC question (by number, by option, or by quoting the stem), you MAY ask a single Socratic question or clarify a concept WITHOUT naming the correct option. Otherwise stay encouraging and meta ("看不懂哪一题？" / "Take it one question at a time").',
               '- You MAY answer how-the-quiz-works questions (how to submit, how many questions, what types) and offer encouragement.',
             ].join('\n') + `\n${qSummary}`,

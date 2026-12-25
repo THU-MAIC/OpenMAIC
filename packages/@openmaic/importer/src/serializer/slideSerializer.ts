@@ -13,6 +13,7 @@ import { parseTableNode } from '../model/nodes/TableNode';
 import type { PresentationData } from '../model/Presentation';
 import type { PptxFiles } from '../parser/ZipParser';
 import { createRenderContext, type MediaMode } from './RenderContext';
+import type { MediaUploader } from '../utils/mediaWebConvert';
 import { resolveSlideFill } from './backgroundSerializer';
 import { shapeToElement } from './shapeSerializer';
 import { pictureToElement } from './imageSerializer';
@@ -22,7 +23,7 @@ import { mathToElement } from './mathSerializer';
 import { groupToElement, type NodeToElement } from './groupSerializer';
 import type { Slide, Element } from '../adapter/types';
 import { parseXml } from '../parser/XmlParser';
-import { resolveRelTarget } from '../parser/RelParser';
+import { readSlideNoteParagraphs } from '../model/Notes';
 
 /**
  * Check whether a shape node is a placeholder (has p:ph in nvPr).
@@ -122,37 +123,6 @@ async function nodeToElement(
   }
 }
 
-function getNoteForSlide(slide: SlideData, files: PptxFiles): string {
-  for (const [, entry] of slide.rels) {
-    if (!entry.type.includes('notesSlide')) continue;
-    const basePath = slide.slidePath.replace(/\/[^/]+$/, '');
-    const notesPath = resolveRelTarget(basePath, entry.target);
-    const notesXml = files.notesSlides.get(notesPath);
-    if (!notesXml) continue;
-    const root = parseXml(notesXml);
-    const cSld = root.child('cSld');
-    if (!cSld.exists()) continue;
-    const spTree = cSld.child('spTree');
-    const parts: string[] = [];
-    for (const sp of spTree.allChildren()) {
-      if (sp.localName !== 'sp') continue;
-      const nvPr = sp.child('nvSpPr').child('nvPr');
-      const ph = nvPr.child('ph');
-      if (ph.attr('type') !== 'body') continue;
-      const txBody = sp.child('txBody');
-      if (!txBody.exists()) continue;
-      for (const p of txBody.children('p')) {
-        for (const r of p.children('r')) {
-          const t = r.child('t');
-          parts.push(t.text());
-        }
-      }
-    }
-    return parts.length > 0 ? parts.join('').trim() : '';
-  }
-  return '';
-}
-
 function getTransitionForSlide(slide: SlideData, files: PptxFiles): Slide['transition'] {
   const slideXml = files.slides.get(slide.slidePath);
   if (!slideXml) return undefined;
@@ -195,9 +165,10 @@ export async function slideToSlide(
   slide: SlideData,
   files: PptxFiles,
   mediaMode: MediaMode = 'base64',
+  uploadMedia?: MediaUploader,
 ): Promise<Slide> {
   // Create render context (resolves slide -> layout -> master -> theme chain)
-  const ctx = createRenderContext(presentation, slide, undefined, mediaMode);
+  const ctx = createRenderContext(presentation, slide, undefined, mediaMode, uploadMedia);
 
   // Render background
   const fill = await resolveSlideFill(ctx);
@@ -257,7 +228,7 @@ export async function slideToSlide(
     fill,
     elements,
     layoutElements,
-    note: getNoteForSlide(slide, files),
+    note: readSlideNoteParagraphs(slide, files).join('').trim(),
     transition: getTransitionForSlide(slide, files),
   };
 }

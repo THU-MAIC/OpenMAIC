@@ -26,7 +26,9 @@ const run = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({
+    t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key,
+  }),
 }));
 vi.mock('@/components/stage', () => ({
   Stage: (props: Record<string, unknown>) => {
@@ -136,7 +138,15 @@ describe('a paused run’s failure, in its classroom', () => {
     run.generatingOutlines = [outline(4)];
     await renderClassroom();
 
-    expect(run.stageProps?.generationFailureMessage).toBe('generation.quotaExhausted');
+    expect(run.stageProps?.generationFailureMessage).toBe('errors.PROVIDER_QUOTA_EXHAUSTED');
+  });
+
+  it('shows the adapter’s recovery instruction on the paused scene', async () => {
+    const message = 'Review your connected account at https://chatgpt.com/settings/usage.';
+    run.view = pausedRun({ message, errorCode: 'PROVIDER_ACTION_REQUIRED', statusCode: 429 });
+    run.generatingOutlines = [outline(4)];
+    await renderClassroom();
+    expect(run.stageProps?.generationFailureMessage).toBe(message);
   });
 
   it('keeps the generic text on a scene the run went on past', async () => {
@@ -151,7 +161,7 @@ describe('a paused run’s failure, in its classroom', () => {
 
     // The same run's guidance follows the pending card once the earlier scene is filled.
     await act(async () => useStageStore.setState({ generatingOutlines: [outline(4)] }));
-    expect(run.stageProps?.generationFailureMessage).toBe('generation.quotaExhausted');
+    expect(run.stageProps?.generationFailureMessage).toBe('errors.PROVIDER_QUOTA_EXHAUSTED');
   });
 
   it('uses the loaded course outlines when the run has no outline snapshot', async () => {
@@ -160,12 +170,10 @@ describe('a paused run’s failure, in its classroom', () => {
     run.generatingOutlines = [outline(4)];
     await renderClassroom();
 
-    expect(run.stageProps?.generationFailureMessage).toBe('generation.quotaExhausted');
+    expect(run.stageProps?.generationFailureMessage).toBe('errors.PROVIDER_QUOTA_EXHAUSTED');
   });
 
   it.each<[string, Partial<NonNullable<RunView['error']>>]>([
-    ['an ordinary failure', { errorCode: 'RATE_LIMITED', statusCode: 429 }],
-    ['the host’s own quota code', { errorCode: 'QUOTA_EXHAUSTED' }],
     ['a stop outside the scenes', { step: 'agents' }],
   ])('gives the stage nothing for %s', async (_case, patch) => {
     run.view = pausedRun(patch);
@@ -179,10 +187,57 @@ describe('a paused run’s failure, in its classroom', () => {
     run.view = pausedRun();
     run.generatingOutlines = [outline(4)];
     const view = await renderClassroom();
-    expect(run.stageProps?.generationFailureMessage).toBe('generation.quotaExhausted');
+    expect(run.stageProps?.generationFailureMessage).toBe('errors.PROVIDER_QUOTA_EXHAUSTED');
 
     run.view = { ...run.view, state: 'generating', error: null };
     await view.rerender();
     expect(run.stageProps?.generationFailureMessage).toBeUndefined();
   });
+
+  it.each<[string, Partial<NonNullable<RunView['error']>>, string]>([
+    [
+      're-clone guidance',
+      { errorCode: 'QWEN_VC_RECLONE_REQUIRED', message: 'QWEN_VC_RECLONE_REQUIRED' },
+      'generation.qwenCloneNewGenerationHint',
+    ],
+    [
+      'provider quota guidance',
+      { errorCode: 'PROVIDER_QUOTA_EXHAUSTED', message: 'insufficient balance' },
+      'errors.PROVIDER_QUOTA_EXHAUSTED',
+    ],
+    [
+      'provider action message',
+      { errorCode: 'PROVIDER_ACTION_REQUIRED', message: 'Review your account usage.' },
+      'Review your account usage.',
+    ],
+    [
+      'speech failure fallback',
+      { errorCode: 'INTERNAL_ERROR', message: 'narration failed' },
+      'generation.speechFailed',
+    ],
+  ])(
+    'surfaces %s when paused at narration on the matching pending card',
+    async (_label, patch, expected) => {
+      run.view = pausedRun({ step: 'scene:3:narration', ...patch });
+      run.generatingOutlines = [outline(4)];
+      const view = await renderClassroom();
+      expect(run.stageProps?.generationFailureMessage).toBe(expected);
+
+      // Earlier skipped card keeps generic text.
+      run.view = { ...run.view, skippedScenes: { 1: 'invalid response' } };
+      await act(async () =>
+        useStageStore.setState({ generatingOutlines: [outline(2), outline(4)] }),
+      );
+      expect(run.stageProps?.generationFailureMessage).toBeUndefined();
+
+      // Returning to the paused narration card restores guidance.
+      await act(async () => useStageStore.setState({ generatingOutlines: [outline(4)] }));
+      expect(run.stageProps?.generationFailureMessage).toBe(expected);
+
+      // Resuming clears guidance.
+      run.view = { ...run.view, state: 'generating', error: null };
+      await view.rerender();
+      expect(run.stageProps?.generationFailureMessage).toBeUndefined();
+    },
+  );
 });

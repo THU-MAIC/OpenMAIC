@@ -3,9 +3,10 @@
  *
  * Four points where a host adds product behavior without forking a route:
  *
- * - {@link PersistenceHooks.authorizeCreate} / {@link PersistenceHooks.onCreate}:
- *   refuse, or add side effects to, the creation of a course, inside the
- *   transaction that creates it.
+ * - {@link CourseHooks}: admit or refuse the creation of a course and attach
+ *   attributes to it, and hear of it once it is created. The earlier
+ *   {@link PersistenceHooks.authorizeCreate} / {@link PersistenceHooks.onCreate}
+ *   run inside the transaction that creates the course and are deprecated.
  * - {@link LibraryProvider}: which courses `GET /api/stages` lists.
  * - {@link BeforeAssetAllocate}: refuse an asset upload before anything is
  *   stored or counted against a quota.
@@ -59,8 +60,66 @@ export type CreateDecision =
     };
 
 /**
+ * String key/value pairs a host attaches to a course when it admits it, kept
+ * in `course_host_attributes`. Never shown to the course's owner.
+ */
+export type CourseAttributes = Readonly<Record<string, string>>;
+
+/** A course being created, as {@link CourseHooks} is told about it. */
+export interface CourseCreateContext {
+  readonly actor: DocumentActor;
+  readonly courseId: string;
+}
+
+/** The answer of {@link CourseHooks.authorizeCreate}. */
+export type CourseCreateDecision =
+  | {
+      readonly allow: true;
+      /** Stored with the course (at most 8 KiB as JSON). */
+      readonly attributes?: CourseAttributes;
+    }
+  | Extract<CreateDecision, { allow: false }>;
+
+/**
+ * A host's say in the creation of courses. It never receives core's database
+ * transaction: what must exist exactly when the course does goes into the
+ * attributes, and the host writes its own tables on its own connection.
+ */
+export interface CourseHooks {
+  /**
+   * May this actor create this course? Called once per created course, before
+   * it commits. A refusal rolls the creation back and answers
+   * `403 CREATE_REFUSED`. The creation holds locks while it waits, so answer
+   * fast: a throw, a malformed answer or none within 5 seconds fails the
+   * creation with a `500`, and nothing is created. No other connection sees
+   * the course yet, so rows that reference it belong in {@link onCreated}.
+   */
+  authorizeCreate?(context: CourseCreateContext): Promise<CourseCreateDecision>;
+  /**
+   * Told once a course was created and committed, with the attributes
+   * {@link authorizeCreate} attached.
+   *
+   * Best effort and **at most once: a call can be missed.** A process that
+   * stops between the commit and the call never repeats it, and a throw or a
+   * rejection is logged and ignored. So:
+   *
+   * - write what it does so that it can run again (an upsert), and repeat it
+   *   for missed courses from the stored attributes;
+   * - do not make an owner's access to its own course depend on it. Core lists
+   *   and serves an owner's courses from its own ownership records.
+   *
+   * Not awaited: the response of the creation can arrive first.
+   */
+  onCreated?(
+    event: CourseCreateContext & { readonly attributes: CourseAttributes },
+  ): void | Promise<void>;
+}
+
+/**
  * Called inside the transaction that creates a course. `tx` is that
  * transaction: statements on it commit or roll back with the course.
+ *
+ * @deprecated Use {@link CourseHooks}.
  */
 export type DocumentCreateHook<T> = (
   tx: Queryable,
@@ -71,7 +130,11 @@ export type DocumentCreateHook<T> = (
 /** What {@link LibraryProvider.list} is given. */
 export interface LibraryListContext {
   readonly principal: OwnerPrincipal;
-  /** A pooled connection for the provider's own reads. Not a transaction. */
+  /**
+   * A pooled connection for the provider's own reads. Not a transaction.
+   *
+   * @deprecated Read the host's tables on the host's own connection.
+   */
   readonly queryable: Queryable;
   /** The default listing: the ids of the principal's own live courses. */
   ownedStageIds(): Promise<string[]>;
@@ -141,16 +204,26 @@ export interface PersistenceHooks {
   /** Short label for logs and boot errors. */
   readonly name: string;
   /**
+   * The creation of courses. Cannot be combined with the deprecated
+   * {@link authorizeCreate} and {@link onCreate}.
+   */
+  readonly courses?: CourseHooks;
+  /**
    * May this actor create this course? Called once per created course, inside
    * the create transaction, after the course rows are written and before
    * {@link onCreate}. A refusal rolls the transaction back and answers
    * `403 CREATE_REFUSED`.
+   *
+   * @deprecated Use {@link CourseHooks.authorizeCreate}.
    */
   readonly authorizeCreate?: DocumentCreateHook<CreateDecision>;
   /**
    * Side effects that must exist exactly when the course does. Called once per
    * created course, inside the create transaction, after
    * {@link authorizeCreate} allowed it. A throw rolls the whole create back.
+   *
+   * @deprecated Return attributes from {@link CourseHooks.authorizeCreate}
+   * and write the host's own rows in {@link CourseHooks.onCreated}.
    */
   readonly onCreate?: DocumentCreateHook<void>;
   readonly library?: LibraryProvider;

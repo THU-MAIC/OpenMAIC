@@ -2,14 +2,18 @@
 
 // Port of OpenPBL's ToolCard/ToolGroup (MoonshotAI/kimi-code, MIT), using host tokens.
 // Full input/output/display are plain text; each card starts folded, its group open.
-import { useState } from 'react';
-import { Check, ChevronDown, ChevronRight, List, X } from 'lucide-react';
-import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronRight, History, List, X } from 'lucide-react';
+import type { LearningBoardDisplay, LearningConversationEntry } from '@/lib/pbl/v3/conversation';
 import type { useI18n } from '@/lib/hooks/use-i18n';
 import { wbStyles as styles } from '@/components/workbench/chat/chat-styles';
 import { StatusDot } from '@/components/workbench/chat/status-dot';
 import { formatDurationBetween } from '@/components/workbench/chat/format';
-import { formatToolPayload, presentTool } from '@/components/workbench/chat/tool-presentation';
+import {
+  formatToolPayload,
+  presentTool,
+  teachingToolLabels,
+} from '@/components/workbench/chat/tool-presentation';
 
 type ToolPart = Extract<LearningConversationEntry['parts'][number], { kind: 'tool' }>;
 type Translator = ReturnType<typeof useI18n>['t'];
@@ -24,17 +28,64 @@ const names = {
   manage: 'manage_file',
   skill: 'read_next_skill',
   tool: 'tool',
+  board: 'tool',
 };
 
+const learningToolLabels: Partial<Record<string, string>> = {
+  inspect_application: 'pblV3.toolDetails.inspectApplication',
+  set_response_language: 'pblV3.toolDetails.setResponseLanguage',
+  request_learner_help: 'pblV3.toolDetails.askLearner',
+};
+
+function presentLearningTool(part: ToolPart, t: Translator) {
+  const name = part.name ?? names[part.action];
+  if (name === 'read_opening_discussion')
+    return { icon: History, label: t('pblV3.toolDetails.readOpening') };
+  const tool = presentTool({ key: part.id, kind: 'tool', text: '', toolName: name }, [], t);
+  const label = learningToolLabels[name];
+  if (typeof label === 'string') return { ...tool, label: t(label) };
+  const board =
+    part.action === 'board' ? (part.display as LearningBoardDisplay | undefined) : undefined;
+  // Open, close and point tools already name the actual target (board, code or preview).
+  if (board?.op && board.op !== 'open' && board.op !== 'close' && board.op !== 'point')
+    return { ...tool, label: `${t('whiteboard.title')} · ${t(`pblV3.board.ops.${board.op}`)}` };
+  return tool;
+}
+
+/** Use only translated action names, never the tool's input, output or wire name. */
+export function thinkingActionLabel(part: ToolPart | undefined, t: Translator): string | null {
+  if (!part || part.status !== 'succeeded' || part.recovered || part.omitted) return null;
+  const name = part.name ?? names[part.action];
+  if (
+    !Object.hasOwn(teachingToolLabels, name) &&
+    !Object.hasOwn(learningToolLabels, name) &&
+    name !== 'read_opening_discussion' &&
+    part.action !== 'board'
+  )
+    return null;
+  const { label } = presentLearningTool(part, t);
+  return label === name ? null : label;
+}
+
 /** Same salient-field order and 80-character collapsed preview as OpenPBL. */
-function inputSummary(input: unknown): string {
+function inputSummary(part: ToolPart): string {
+  if (
+    part.action === 'review' ||
+    part.name === 'respond_to_learner' ||
+    part.name === 'request_learner_help'
+  )
+    return '';
+  const input = part.args;
   let value = input;
   if (input && typeof input === 'object') {
     const record = input as Record<string, unknown>;
-    value = ['path', 'file', 'command', 'cmd', 'pattern', 'query', 'url']
-      .map((key) => record[key])
-      .find((item) => typeof item === 'string' && item.length);
-    value ??= Object.values(record).find((item) => typeof item === 'string' && item.length);
+    if (part.name === 'read_opening_discussion') value = record.query;
+    else {
+      value = ['path', 'file', 'command', 'cmd', 'pattern', 'query', 'url']
+        .map((key) => record[key])
+        .find((item) => typeof item === 'string' && item.length);
+      value ??= Object.values(record).find((item) => typeof item === 'string' && item.length);
+    }
   }
   const flat = value == null ? '' : String(value).replace(/\s+/g, ' ').trim();
   return flat.length > 80 ? `${flat.slice(0, 80)}…` : flat;
@@ -49,13 +100,9 @@ function ToolCard({ part, stack, t }: { part: ToolPart; stack: string; t: Transl
   const hasProgress =
     !!progress && !!(progress.text || progress.percent !== undefined || progressData);
   const expandable = part.args != null || !!output || !!display || hasProgress;
-  const summary = inputSummary(part.args);
+  const summary = inputSummary(part);
   // Reuse host labels/icons only; its content-generation disclosure rules do not apply here.
-  const { icon: Icon, label } = presentTool(
-    { key: part.id, kind: 'tool', text: '', toolName: part.name ?? names[part.action] },
-    [],
-    t,
-  );
+  const { icon: Icon, label } = presentLearningTool(part, t);
   const duration = formatDurationBetween(part.startedAt, part.endedAt);
   const outputLines = output.split('\n'),
     scrollOutput = outputLines.length > 50;
@@ -169,12 +216,26 @@ function ToolCard({ part, stack, t }: { part: ToolPart; stack: string; t: Transl
 }
 
 export function ToolActivity({ tools, t }: { tools: ToolPart[]; t: Translator }) {
-  const [open, setOpen] = useState(true);
   if (!tools.length) return null;
   if (tools.length === 1) return <ToolCard part={tools[0]} stack="single" t={t} />;
-  const status = tools.some((tool) => tool.status === 'running')
+  const completed = tools.every((part) => part.status !== 'running');
+  return <ToolActivityGroup key={String(completed)} tools={tools} t={t} completed={completed} />;
+}
+
+function ToolActivityGroup({
+  tools,
+  t,
+  completed,
+}: {
+  tools: ToolPart[];
+  t: Translator;
+  completed: boolean;
+}) {
+  const [open, setOpen] = useState(!completed);
+  const failed = tools.filter((tool) => tool.status === 'failed').length;
+  const status = !completed
     ? 'running'
-    : tools.some((tool) => tool.status === 'failed')
+    : failed
       ? 'error'
       : tools.some((tool) => tool.status === 'interrupted')
         ? 'cancelled'
@@ -196,9 +257,13 @@ export function ToolActivity({ tools, t }: { tools: ToolPart[]; t: Translator })
         </span>
         <span className={styles.toolGroup.meta}>
           ·{' '}
-          {t(
-            status === 'cancelled' ? 'pblV3.toolDetails.stopped' : `workbench.tool.group.${status}`,
-          )}
+          {status === 'error'
+            ? t('workbench.tool.group.failed', { count: failed })
+            : status === 'cancelled'
+              ? t('pblV3.toolDetails.stopped')
+              : status === 'running'
+                ? t('pblV3.activity.running')
+                : t('workbench.tool.group.done')}
         </span>
         <span className={styles.toolGroup.car} aria-hidden="true">
           <ChevronRight size={13} />
@@ -217,5 +282,62 @@ export function ToolActivity({ tools, t }: { tools: ToolPart[]; t: Translator })
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Tool calls as the speech bubble shows them: under the words they follow, one light line
+ * each in the bubble's own type, with the same name and icon the conversation gives them.
+ * One call is in view at a time; the newest rolls into place and the rest scroll.
+ */
+export function BubbleTools({ tools, t }: { tools: readonly ToolPart[]; t: Translator }) {
+  // One line is in view: each new call rolls up into it, and the earlier ones are a scroll
+  // away. Only a new call moves the line, so scrolling back to read is left alone.
+  const list = useRef<HTMLUListElement>(null);
+  const count = tools.length;
+  useEffect(() => {
+    list.current?.scrollTo({ top: list.current.scrollHeight, behavior: 'smooth' });
+  }, [count]);
+  if (!count) return null;
+  return (
+    <ul
+      ref={list}
+      data-testid="pbl-bubble-tools"
+      className="flex h-6 snap-y snap-mandatory flex-col overflow-y-auto overscroll-contain scrollbar-hide"
+    >
+      {tools.map((part) => {
+        const { icon: Icon, label } = presentLearningTool(part, t);
+        // A whiteboard call is named by what it puts on the board, not by its tool name or
+        // the first argument it happens to carry.
+        const drawn =
+          part.action === 'board' ? (part.display as LearningBoardDisplay | undefined) : undefined;
+        const summary = drawn ? (drawn.label ?? '') : inputSummary(part);
+        const running = part.status === 'running';
+        return (
+          <li
+            key={part.id}
+            data-status={part.status}
+            className="flex h-6 min-w-0 shrink-0 snap-start items-center gap-2 text-[13px] leading-6 text-gray-500 dark:text-gray-400"
+          >
+            <span className="grid size-4 shrink-0 place-items-center">
+              {running ? (
+                <span className="size-3 animate-spin rounded-full border-[1.5px] border-purple-300 border-t-purple-600 dark:border-purple-700 dark:border-t-purple-300" />
+              ) : part.status === 'succeeded' ? (
+                <Check size={13} className="text-emerald-500" />
+              ) : (
+                <X size={13} className="text-red-500" />
+              )}
+            </span>
+            <Icon size={13} className="shrink-0 opacity-70" aria-hidden="true" />
+            <span
+              className={`shrink-0 ${running ? 'font-medium text-gray-800 dark:text-gray-100' : ''}`}
+            >
+              {label}
+            </span>
+            {summary ? <span className="truncate opacity-70">{summary}</span> : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

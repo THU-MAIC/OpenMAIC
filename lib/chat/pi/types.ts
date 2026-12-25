@@ -7,6 +7,7 @@ export type SendEvent = (event: StatelessEvent) => Promise<void>;
 
 export interface DirectorToolTraceEntry {
   sequence: number;
+  toolCallId: string;
   toolName: string;
   args: unknown;
   isError: boolean;

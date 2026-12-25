@@ -49,7 +49,6 @@ function request(config: Partial<StatelessChatRequest['config']> = {}): Stateles
       sessionType: 'qa',
       ...config,
     },
-    apiKey: '',
   };
 }
 

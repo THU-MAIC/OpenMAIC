@@ -1,9 +1,11 @@
+import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { Type, type Static } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { Action } from '@/lib/types/action';
 import type { Scene, SlideContent } from '@/lib/types/stage';
 import { validateAppScene } from '@/lib/document-store/validators';
+import { collectServerCourseIssues } from './course-issues';
 import type { CourseDocument, CourseToolDeps } from './course-tools';
 import { putSceneBringingCurrent } from './document-writes';
 import { runStageMutation } from './mutation-fence';
@@ -16,6 +18,7 @@ import {
   collectStringFields,
   describeStringFieldsNear,
   finalizeSlideContent,
+  formatAddedElementNote,
   inventoryScene,
   textSlide,
   type SlideEditOp,
@@ -26,6 +29,41 @@ import {
 } from './course-edit/media-byte-omission';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import { validateSlideCanvas } from './course-edit/element-schema';
+import { reconcileSettledSlideVideoPlaceholders } from './generate-video';
+import { interactiveRuntimeFeedback } from './interactive-runtime';
+import { getPendingMediaTask } from './pending-media';
+
+function invalidateStaleOverflow(
+  previousCanvas: SlideContent['canvas'],
+  reconciledCanvas: SlideContent['canvas'],
+) {
+  // Only the host may discard stale results, after checking the entire
+  // model batch. Keep the original immutable even for shared elements.
+
+  const layout = ({
+    left: _left,
+    top: _top,
+    defaultColor: _color,
+    fill: _fill,
+    ...rest
+  }: Record<string, unknown>) => rest;
+  const originals = new Map(previousCanvas.elements.map((el) => [el.id, el]));
+  return reconciledCanvas.elements.map((el) => {
+    if (!('textOverflow' in el) || !el.textOverflow) return el;
+    const original = originals.get(el.id);
+    if (
+      original &&
+      isDeepStrictEqual(previousCanvas.theme, reconciledCanvas.theme) &&
+      previousCanvas.viewportSize === reconciledCanvas.viewportSize &&
+      previousCanvas.viewportRatio === reconciledCanvas.viewportRatio &&
+      isDeepStrictEqual(layout({ ...original }), layout({ ...el }))
+    )
+      return el;
+    const copy = { ...el };
+    delete copy.textOverflow;
+    return copy;
+  });
+}
 
 const READ_PAGE_CHARS = 12_000;
 const SEARCH_CONTEXT_CHARS = 200;
@@ -146,6 +184,20 @@ type ReadParams = Static<typeof READ_COURSE_SCHEMA>;
 type PatchParams = Static<typeof PATCH_COURSE_SCHEMA>;
 type GrepParams = Static<typeof GREP_COURSE_SCHEMA>;
 
+export const LIST_COURSE_ISSUES_TOOL_NAME = 'list_course_issues';
+const MAX_LISTED_ISSUES = 50;
+
+export const LIST_COURSE_ISSUES_SCHEMA = Type.Object({
+  stageId: Type.String({ description: COURSE_STAGE_ID_DESCRIPTION }),
+  sceneId: Type.Optional(
+    Type.String({
+      description: 'List one page only: its scene id, as read_stage or list_scenes report it.',
+    }),
+  ),
+});
+
+type ListIssuesParams = Static<typeof LIST_COURSE_ISSUES_SCHEMA>;
+
 function toolResult(text: string, details: Record<string, unknown>, isError = false) {
   return {
     content: [{ type: 'text' as const, text }],
@@ -192,10 +244,12 @@ function resolveCoursePath(doc: CourseDocument, rawPath?: string): ResolvedPath 
   let scene: Scene | undefined;
   if (/^[1-9]\d*$/.test(token)) {
     scene = doc.scenes.find((item) => item.order === Number(token));
-  } else if (/^scene[-_]/.test(token)) {
-    scene = doc.scenes.find((item) => item.id === token);
   } else {
-    return `Scene selector ${JSON.stringify(token)} must be a 1-based order or scene_/scene- id. ${LEGAL_PATHS}`;
+    // Accept any existing scene id directly — a scene added in the editor
+    // can carry a plain nanoid that does not start with scene_/scene-.
+    // The existing promise in LEGAL_PATHS and skill docs already says
+    // "/scenes/<scene_id>" works; this makes the resolver match it.
+    scene = doc.scenes.find((item) => item.id === token);
   }
   if (!scene) return `Scene ${JSON.stringify(token)} was not found. ${LEGAL_PATHS}`;
   return match[2] ? { kind: 'actions', path, scene } : { kind: 'scene', path, scene };
@@ -228,13 +282,15 @@ function sceneTree(scene: Scene) {
     summary.htmlChars = typeof scene.content.html === 'string' ? scene.content.html.length : 0;
   } else if (scene.content.type === 'pbl') {
     const project = scene.content.projectV2;
-    summary.project = project
-      ? {
-          roles: project.roles.length,
-          milestones: project.milestones.length,
-          microtasks: project.milestones.reduce((sum, item) => sum + item.microtasks.length, 0),
-        }
-      : null;
+    summary.project = scene.content.projectV3
+      ? { mode: 'coding', authoringGuide: 'stage-dsl/references/coding-project.md' }
+      : project
+        ? {
+            roles: project.roles.length,
+            milestones: project.milestones.length,
+            microtasks: project.milestones.reduce((sum, item) => sum + item.microtasks.length, 0),
+          }
+        : null;
   } else {
     Object.assign(summary, inventory);
   }
@@ -451,10 +507,15 @@ function pagedResult(value: unknown, path: string, detail: 'tree' | 'source' | '
   });
 }
 
-function validationError(scene: Scene): string | null {
+export function validationError(scene: Scene, previous?: Scene): string | null {
   const validation = validateAppScene(scene);
   if (!validation.valid) {
     return validation.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; ');
+  }
+  const previousRef = previous?.content.type === 'pbl' ? previous.content.projectV3 : undefined;
+  const nextRef = scene.content.type === 'pbl' ? scene.content.projectV3 : undefined;
+  if (!isDeepStrictEqual(previousRef, nextRef)) {
+    return '/content/projectV3: project references are read-only. Read stage-dsl/references/coding-project.md to edit the source.';
   }
   if (scene.content.type === 'quiz') {
     const content = scene.content as unknown as Record<string, unknown>;
@@ -532,7 +593,7 @@ function validationError(scene: Scene): string | null {
   }
   if (scene.content.type === 'pbl') {
     const unknown = Object.keys(scene.content).filter(
-      (key) => !['type', 'projectConfig', 'projectV2'].includes(key),
+      (key) => !['type', 'projectConfig', 'projectV2', 'projectV3'].includes(key),
     );
     if (unknown.length) return `/content: unknown field(s) ${unknown.join(', ')}`;
   }
@@ -625,10 +686,14 @@ function slideOperation(op: ResolvedPatchOp): SlideEditOp | string {
   };
 }
 
-interface PatchOpDetails {
+export interface PatchOpDetails {
   op: string;
   path?: string;
   occurrences?: number;
+  assignedElementId?: string;
+  elementType?: string;
+  index?: number;
+  preview?: string;
   /** Human-readable notes about how the op was interpreted. */
   notes?: string[];
 }
@@ -778,13 +843,23 @@ function applyPatchOp(scene: Scene, raw: RawPatchOp): PatchOpResult {
     const parsed = slideOperation(op);
     if (typeof parsed === 'string') return { ok: false as const, error: parsed };
     const applied = applySlideEdit(scene.content, parsed);
-    return applied.ok
-      ? withNotes({
-          ok: true as const,
-          value: { ...scene, content: applied.value } as Scene,
-          details: baseDetails,
-        })
-      : applied;
+    if (!applied.ok) return applied;
+    const added = applied.addedElement;
+    const details: PatchOpDetails = added
+      ? {
+          ...baseDetails,
+          assignedElementId: added.id,
+          elementType: added.type,
+          index: added.index,
+          ...(added.preview ? { preview: added.preview } : {}),
+          notes: [formatAddedElementNote(added)],
+        }
+      : baseDetails;
+    return withNotes({
+      ok: true as const,
+      value: { ...scene, content: applied.value } as Scene,
+      details,
+    });
   }
   if (op.op === 'str_replace') return withNotes(applyStrReplaceOp(scene, op));
   if (!op.path) return { ok: false as const, error: `${op.op} needs path` };
@@ -913,7 +988,7 @@ function currentIndexListing(scene: Scene, path: string | undefined): string {
  * audioId/audioUrl, since that audio was not generated for the current text.
  * Runs before missing ids are minted.
  */
-function clearUnverifiedSpeechAudio(start: Scene, after: Scene): void {
+export function clearUnverifiedSpeechAudio(start: Scene, after: Scene): void {
   if (!Array.isArray(after.actions)) return;
   const startById = new Map(
     ((start.actions ?? []) as Array<Action | null>).map((action) => [action?.id, action]),
@@ -929,7 +1004,7 @@ function clearUnverifiedSpeechAudio(start: Scene, after: Scene): void {
 }
 
 /** Actions are server-identified like elements: fill a missing id. */
-function assignMissingActionIds(scene: Scene): void {
+export function assignMissingActionIds(scene: Scene): void {
   if (!Array.isArray(scene.actions)) return;
   for (const action of scene.actions as unknown[]) {
     if (!action || typeof action !== 'object' || Array.isArray(action)) continue;
@@ -941,6 +1016,22 @@ function assignMissingActionIds(scene: Scene): void {
     }
     record.id = id;
   }
+}
+
+export function findDuplicateActionIds(scene: Scene): string[] {
+  const actionIds = (Array.isArray(scene.actions) ? (scene.actions as Array<Action | null>) : [])
+    .map((action) => action?.id)
+    .filter((id): id is string => typeof id === 'string');
+  return [...new Set(actionIds.filter((id, index) => actionIds.indexOf(id) !== index))];
+}
+
+export function isIncompleteInteractiveContent(content: { html?: string; url?: string }): boolean {
+  const html = content.html?.trim() ?? '';
+  return (
+    (!html && !content.url?.trim()) ||
+    /^__[A-Za-z0-9_]+__$/.test(html) ||
+    /^<!doctype\s+html\s*>$/i.test(html)
+  );
 }
 
 interface FoldedText {
@@ -1123,12 +1214,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       clearUnverifiedSpeechAudio(resolved.scene, next);
       assignMissingActionIds(next);
       // Non-array actions are reported by the structure validation below.
-      const actionIds = (Array.isArray(next.actions) ? (next.actions as Array<Action | null>) : [])
-        .map((action) => action?.id)
-        .filter((id): id is string => typeof id === 'string');
-      const duplicateIds = [
-        ...new Set(actionIds.filter((id, index) => actionIds.indexOf(id) !== index)),
-      ];
+      const duplicateIds = findDuplicateActionIds(next);
       if (duplicateIds.length > 0) {
         return toolResult(
           `patch_stage rejected after op ${params.ops.length}: duplicate action ids ${duplicateIds.map((id) => JSON.stringify(id)).join(', ')}; every action needs a unique id (omit id on a new action and the server assigns one)`,
@@ -1151,6 +1237,44 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
             true,
           );
         }
+        const reconciledCanvas = reconcileSettledSlideVideoPlaceholders(
+          loaded.stageId,
+          next.content.canvas,
+        );
+        const finalElements = invalidateStaleOverflow(
+          resolved.scene.content.canvas,
+          reconciledCanvas,
+        );
+        next = {
+          ...next,
+          content: { ...next.content, canvas: { ...reconciledCanvas, elements: finalElements } },
+        } as Scene;
+        for (const detail of opDetails) {
+          if (!detail.assignedElementId || detail.elementType === undefined) continue;
+          const finalIndex = finalElements.findIndex(
+            (element) => element.id === detail.assignedElementId,
+          );
+          if (finalIndex >= 0 && finalIndex !== detail.index) {
+            const previousNote = formatAddedElementNote({
+              id: detail.assignedElementId,
+              type: detail.elementType,
+              index: detail.index ?? finalIndex,
+              preview: detail.preview,
+            });
+            const updatedNote = formatAddedElementNote({
+              id: detail.assignedElementId,
+              type: detail.elementType,
+              index: finalIndex,
+              preview: detail.preview,
+            });
+            detail.index = finalIndex;
+            if (detail.notes) {
+              detail.notes = detail.notes.map((note) =>
+                note === previousNote ? updatedNote : note,
+              );
+            }
+          }
+        }
       }
       // Final-state placeholder guard. The per-op checks above are the friendly
       // errors for a model that copies a placeholder verbatim, but they inspect
@@ -1168,7 +1292,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           true,
         );
       }
-      const issue = validationError(next);
+      const issue = validationError(next, resolved.scene);
       if (issue) {
         return toolResult(
           `patch_stage rejected after op ${params.ops.length}: resulting scene fails structure validation (${issue})`,
@@ -1182,13 +1306,8 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         resolved.scene.content.html?.trim() &&
         next.content.html !== resolved.scene.content.html
       ) {
-        const html = next.content.html?.trim() ?? '';
         // Inspect the final batch, so temporary markers within one atomic edit are allowed.
-        if (
-          (!html && !next.content.url?.trim()) ||
-          /^__[A-Za-z0-9_]+__$/.test(html) ||
-          /^<!doctype\s+html\s*>$/i.test(html)
-        ) {
+        if (isIncompleteInteractiveContent(next.content)) {
           return toolResult(
             'patch_stage rejected: do not replace an existing interactive page with an empty value, placeholder, or DOCTYPE alone. Submit the complete replacement in one patch_stage call, or edit exact anchors in the existing HTML. The original page was unchanged.',
             { intent: params.intent, failedOp: params.ops.length },
@@ -1196,6 +1315,21 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           );
         }
       }
+      const previous = resolved.scene;
+      const checkRuntime =
+        deps.checkInteractiveRuntime &&
+        next.type === 'interactive' &&
+        previous.type === 'interactive' &&
+        (next.content.html !== previous.content.html ||
+          !isDeepStrictEqual(next.actions, previous.actions));
+      const runtimeFeedback = checkRuntime
+        ? await interactiveRuntimeFeedback(
+            deps.checkInteractiveRuntime,
+            next,
+            loaded.doc.stage,
+            signal ?? deps.abortSignal,
+          )
+        : '';
       try {
         await runStageMutation(signal, () =>
           putSceneBringingCurrent(deps.store, loaded.stageId, next),
@@ -1220,12 +1354,15 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         (detail.notes ?? []).map((note) => `op ${index + 1}: ${note}`),
       );
       const summary = `Updated scene "${next.title}": ${params.intent}`;
-      return toolResult(notes.length ? `${summary}\nNotes: ${notes.join('; ')}` : summary, {
-        intent: params.intent,
-        updated: { sceneId: next.id, order: next.order, type: next.type, ops: params.ops.length },
-        ops: opDetails,
-        tree: sceneTree(next),
-      });
+      return toolResult(
+        `${summary}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}${runtimeFeedback}`,
+        {
+          intent: params.intent,
+          updated: { sceneId: next.id, order: next.order, type: next.type, ops: params.ops.length },
+          ops: opDetails,
+          tree: sceneTree(next),
+        },
+      );
     },
   };
 
@@ -1355,8 +1492,89 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
     },
   };
 
-  return [readCourse, patchCourse, grepCourse] as unknown as AgentTool<never, never>[];
+  /**
+   * The course's current problems, derived by `collectServerCourseIssues`,
+   * which the editor's issues list reads too (RFC #1899), so a fixed cause is
+   * gone from both. Read-only.
+   *
+   * What the server cannot see is said, not guessed: narration a browser may
+   * still hold on the owner's device is listed and marked "possibly local
+   * audio", where the editor's list checks that device and leaves out what
+   * still plays there. An interactive page's runtime errors are not listed
+   * here: where the deployment checks interactive pages, generate_scene and
+   * patch_stage report them when they write the page.
+   */
+  const listIssues: AgentTool<typeof LIST_COURSE_ISSUES_SCHEMA, unknown> = {
+    name: LIST_COURSE_ISSUES_TOOL_NAME,
+    label: 'List course issues',
+    description:
+      "List what is currently wrong in a stage, page by page, at most 50: speech-without-audio (narration text with no generated audio; generate_tts), media-not-generated (an image or video slot still holding a generation placeholder; generate_image or generate_video — do not regenerate media whose note is 'generating', as a job is already running), dangling-cue (a spotlight, laser or play_video cue bound to an element that is gone, or play_video bound to a non-video; rebind or remove with patch_stage), empty-actions (a page with no playback actions; generate_actions), and empty-speech, unbound-cue, empty-discussion (an action missing its text, element or topic; patch_stage). Each issue carries its page's 1-based `page` (matching the editor's issues list) plus its `scenePath` (pass it as read_stage's path or patch_stage's target), and the actionId or elementId it is about. An issue marked 'possibly local audio' may still play from the owner's device. An issue marked 'generating' has an in-progress generation job; wait for it to finish before acting. Interactive runtime errors are not listed: where the deployment checks interactive pages, generate_scene and patch_stage report them when they write one. Call it again after fixing to confirm the issue is gone.",
+    parameters: LIST_COURSE_ISSUES_SCHEMA,
+    async execute(_id, params: ListIssuesParams) {
+      const loaded = await loadCourse(deps, params.stageId);
+      if ('error' in loaded) return toolResult(loaded.error, {}, true);
+      const scenes = [...loaded.doc.scenes].sort((a, b) => a.order - b.order);
+      const target =
+        params.sceneId === undefined
+          ? scenes
+          : scenes.filter((scene) => scene.id === params.sceneId);
+      if (target.length === 0 && params.sceneId !== undefined)
+        return toolResult(`Scene ${JSON.stringify(params.sceneId)} was not found.`, {}, true);
+      const issues = collectServerCourseIssues(target, deps.capabilities);
+      const byId = new Map(target.map((scene) => [scene.id, scene]));
+      const listed = issues.slice(0, MAX_LISTED_ISSUES).map((issue, _i, _arr) => {
+        const scene = byId.get(issue.sceneId)!;
+        // `page` is the 1-based position in the sorted scene list so the agent
+        // can say "page 3" and match what the editor's list shows, independent
+        // of non-contiguous `order` values after deletions.
+        const page = scenes.indexOf(scene) + 1;
+        // For media-not-generated issues, check whether the generation job is
+        // still running in this process. If so, mark it 'generating' so the
+        // agent knows not to submit another generate request (which could start
+        // a duplicate job). The registry is process-local, so this only fires
+        // when list_course_issues observes the same job; the note is
+        // best-effort and may be absent, which is safe to miss.
+        let note: string | undefined;
+        if (issue.kind === 'media-not-generated' && issue.elementId) {
+          const canvas = scene.content.type === 'slide' ? scene.content.canvas : null;
+          const el = canvas?.elements.find((e) => e.id === issue.elementId) as
+            | { src?: string; mediaRef?: string }
+            | undefined;
+          const ref = el?.mediaRef ?? el?.src;
+          if (ref && getPendingMediaTask(ref)?.status === 'generating') {
+            note = 'generating';
+          }
+        }
+        if (!note && issue.evidence === 'local-audio-unchecked') note = 'possibly local audio';
+        return {
+          kind: issue.kind,
+          severity: issue.severity,
+          scenePath: `/scenes/${scene.id}`,
+          page,
+          order: scene.order,
+          title: scene.title,
+          ...(issue.actionId ? { actionId: issue.actionId } : {}),
+          ...(issue.elementId ? { elementId: issue.elementId } : {}),
+          ...(note ? { note } : {}),
+        };
+      });
+      const details = {
+        stageId: loaded.stageId,
+        total: issues.length,
+        truncated: listed.length < issues.length,
+        issues: listed,
+      };
+      return toolResult(JSON.stringify(details, null, 2), details);
+    },
+  };
+
+  return [readCourse, patchCourse, grepCourse, listIssues] as unknown as AgentTool<never, never>[];
 }
 
-export const DSL_COURSE_TOOL_NAMES = ['read_stage', 'patch_stage', 'grep_stage'] as const;
+export const DSL_COURSE_TOOL_NAMES = [
+  'read_stage',
+  'patch_stage',
+  'grep_stage',
+  LIST_COURSE_ISSUES_TOOL_NAME,
+] as const;
 export const DSL_COURSE_WRITE_TOOLS = ['patch_stage'] as const;

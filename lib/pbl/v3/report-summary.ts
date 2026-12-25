@@ -1,8 +1,39 @@
-import type { ProjectDefinition } from './domain/project/project-schema';
+import { isFourStageMilestone, type ProjectDefinition } from './domain/project/project-schema';
 import type { PblSessionState } from './domain/orchestration/types';
 import { reportTextExcerpt, type LearningReport } from './report';
 import { stageStep } from './presentation';
 import { decisionResponseLabel } from './domain/orchestration/decisions';
+
+export function hasLearnerReflection(state: PblSessionState, milestoneId: string): boolean {
+  const collected = state.collected[milestoneId];
+  return state.journey === 'four-stage'
+    ? collected?.recapParticipated === true
+    : collected?.recapCompleted === true;
+}
+
+export function projectReportOutcomes(
+  project: ProjectDefinition,
+  state: PblSessionState,
+): NonNullable<LearningReport['outcomes']> {
+  return project.milestones.map((milestone) => {
+    const collected = state.collected[milestone.id];
+    const quiz = collected?.quiz;
+    let recapStatus: NonNullable<LearningReport['outcomes']>[number]['recapStatus'];
+    if (isFourStageMilestone(milestone)) {
+      if (collected?.recapParticipated) recapStatus = 'discussed';
+      else if (collected?.openedStages?.includes(milestone.stages.length - 1))
+        recapStatus = 'delivered';
+      else if (collected?.recapCompleted) recapStatus = 'completed';
+    }
+    return {
+      milestoneId: milestone.id,
+      tests: collected?.tests?.status ?? null,
+      quiz: quiz ? { score: quiz.score, total: quiz.total, attempt: quiz.attempt } : null,
+      ...(recapStatus && { recapStatus }),
+      reflected: hasLearnerReflection(state, milestone.id),
+    };
+  });
+}
 
 /** Completion receipts support participation claims, not inferred expertise or rankings. */
 export function projectReportSummary(
@@ -12,12 +43,30 @@ export function projectReportSummary(
   const completed = project.milestones.filter(
     (m) => state.milestones.find((p) => p.milestoneId === m.id)?.status === 'completed',
   );
+  // A later edit can invalidate approval of the current artifact without erasing
+  // the learner's completed review. Workflow describes practice, not approval.
+  const completedReview = (id: string, writes: 'plan' | 'code') => {
+    const progress = state.milestones.find((p) => p.milestoneId === id);
+    return (
+      project.milestones
+        .find((m) => m.id === id)
+        ?.stages.some(
+          (stage, index) =>
+            stage.kind === 'produce' &&
+            stage.writes === writes &&
+            stage.reviewRequired &&
+            progress?.completedStageIndexes.includes(index),
+        ) === true
+    );
+  };
   const criteria = {
     decisions: (id: string) => !!state.collected[id]?.decisions.length,
-    planReview: (id: string) => state.collected[id]?.planReviewCompleted === true,
-    codeReview: (id: string) => state.collected[id]?.codeReviewCompleted === true,
+    planReview: (id: string) =>
+      state.collected[id]?.planReviewCompleted === true || completedReview(id, 'plan'),
+    codeReview: (id: string) =>
+      state.collected[id]?.codeReviewCompleted === true || completedReview(id, 'code'),
     verification: (id: string) => state.collected[id]?.tests?.status === 'passed',
-    reflection: (id: string) => state.collected[id]?.recapCompleted === true,
+    reflection: (id: string) => hasLearnerReflection(state, id),
   };
   return {
     completedMilestones: completed.length,
@@ -65,7 +114,7 @@ export function projectReportMilestones(
     status:
       state.milestones.find((progress) => progress.milestoneId === milestone.id)?.status ??
       'pending',
-    stages: milestone.stages.map(stageStep),
+    stages: milestone.stages.map((stage) => stageStep(stage, isFourStageMilestone(milestone))),
     decisions: (state.collected[milestone.id]?.decisions ?? []).flatMap((record) => {
       const decision = definitions.get(record.id);
       if (!decision) return [];

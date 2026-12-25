@@ -4,9 +4,9 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { createLogger } from '@/lib/logger';
-import { FetchEventSource } from '@/lib/utils/fetch-event-source';
+import { openOwnerNotifications } from '@/lib/owner-notifications-client';
 
-import { listActiveGenerationRuns } from './api';
+import { fetchGenerationRun, listActiveGenerationRuns } from './api';
 import { OwnerRunsWatcher } from './owner-runs';
 import { subscribeRunsChanged } from './runs-changed';
 import type { RunSnapshot } from './types';
@@ -34,10 +34,8 @@ export function useOwnerRuns(options: OwnerRunsOptions = {}): {
   useEffect(() => {
     const watcher = new OwnerRunsWatcher({
       listActive: listActiveGenerationRuns,
-      openStream:
-        typeof EventSource === 'undefined'
-          ? null
-          : () => new FetchEventSource('/api/generation-runs/events'),
+      fetchRun: fetchGenerationRun,
+      openStream: typeof EventSource === 'undefined' ? null : openOwnerNotifications,
       onChange: setRuns,
       onCourseChanged: (run) => onCourseChangedRef.current?.(run),
       onWarn: (message, error) => log.warn(`${message}:`, error),

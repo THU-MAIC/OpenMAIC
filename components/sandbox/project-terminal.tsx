@@ -74,7 +74,10 @@ export function ProjectTerminal({
           signal: controller.signal,
         },
       );
-      if (!response.ok || !response.body) throw new Error(t('sandbox.terminalConnectFailed'));
+      if (!response.ok || !response.body) {
+        if (!controller.signal.aborted) setError(t('sandbox.terminalConnectFailed'));
+        return;
+      }
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let pending = '';
@@ -83,7 +86,10 @@ export function ProjectTerminal({
           const { done, value } = await reader.read();
           if (done) break;
           pending += decoder.decode(value, { stream: true });
-          if (pending.length > 1024 * 1024) throw new Error(t('sandbox.terminalBufferLimit'));
+          if (pending.length > 1024 * 1024) {
+            setError(t('sandbox.terminalBufferLimit'));
+            return;
+          }
           let end;
           while ((end = pending.indexOf('\n\n')) >= 0) {
             const packet = pending.slice(0, end);
@@ -103,8 +109,9 @@ export function ProjectTerminal({
         reader.releaseLock();
       }
     })().catch((e) => {
-      if (!controller.signal.aborted)
-        setError(e instanceof Error ? e.message : t('sandbox.terminalDisconnected'));
+      if (controller.signal.aborted) return;
+      console.warn('Terminal disconnected:', e);
+      setError(t('sandbox.terminalDisconnected'));
     });
     return () => {
       controller.abort();

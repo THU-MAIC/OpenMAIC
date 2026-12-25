@@ -40,6 +40,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { supportedLocales } from '@/lib/i18n';
 import {
+  shellDestination,
   useWorkbenchShellExtensions,
   type WorkbenchShellIcon,
 } from '@/lib/workbench/shell-extensions';
@@ -58,7 +59,7 @@ import { matchesQuery } from '@/lib/workbench/workspace-tree';
 import { workbenchSessionTitle } from '@/lib/workbench/session-title';
 import type { ProHomeSessionItem } from '@/lib/workbench/pro-home-data';
 import {
-  fetchMaterialLibraryPage,
+  searchMaterialLibrary,
   type LibraryMaterial,
 } from '@/lib/workbench/material-library-client';
 
@@ -95,7 +96,10 @@ interface PaletteAction {
 
 /** The knowledge base's answer for one query. */
 type MaterialAnswer =
-  | { readonly query: string; readonly materials: readonly LibraryMaterial[] }
+  | {
+      readonly query: string;
+      readonly materials: Awaited<ReturnType<typeof searchMaterialLibrary>>;
+    }
   | { readonly query: string; readonly failed: true };
 
 export function WorkspaceSearchPalette({
@@ -130,6 +134,10 @@ export function WorkspaceSearchPalette({
   const { t, setLocale } = useI18n();
   const { setTheme } = useTheme();
   const extensions = useWorkbenchShellExtensions();
+  const creation = shellDestination(extensions, 'newSessionView');
+  // A phone has no keyboard: the chord is a claim it cannot keep, so the row
+  // shows no hint below `md` (the element is hidden by CSS, which also keeps
+  // the hint out of a screen reader's announcement there).
   const newChatHint = shortcutLabel('newChat', useIsMac()).label;
   const [query, setQuery] = useState('');
   const trimmed = query.trim();
@@ -142,13 +150,8 @@ export function WorkspaceSearchPalette({
     if (!open || !trimmed) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetchMaterialLibraryPage({
-        scope: { kind: 'all' },
-        query: trimmed,
-        withLimits: false,
-        signal: controller.signal,
-      }).then(
-        (page) => setAnswer({ query: trimmed, materials: page.materials }),
+      searchMaterialLibrary(trimmed, controller.signal).then(
+        (materials) => setAnswer({ query: trimmed, materials }),
         () => {
           if (!controller.signal.aborted) setAnswer({ query: trimmed, failed: true });
         },
@@ -215,9 +218,11 @@ export function WorkspaceSearchPalette({
     return [
       {
         id: 'new-chat',
-        label: t('workspace.newSession'),
-        icon: SquarePen,
-        keywords: ['new chat', 'new conversation', 'new', '新建', '新对话', '新建对话', '对话'],
+        label: creation?.label ?? t('workspace.newSession'),
+        icon: creation?.icon ?? SquarePen,
+        keywords: creation
+          ? [creation.id]
+          : ['new chat', 'new conversation', 'new', '新建', '新对话', '新建对话', '对话'],
         hint: newChatHint,
         primary: true,
         run: onNewSession,
@@ -266,25 +271,28 @@ export function WorkspaceSearchPalette({
           run: () => setLocale(entry.code),
         }),
       ),
-      ...(extensions.navItems ?? []).map(
-        (item): PaletteAction => ({
-          id: `host-${item.id}`,
-          label: item.label,
-          icon: item.icon,
-          keywords: [item.id],
-          run: () => {
-            if (item.render) onOpenView(item.id);
-            else if (item.href) {
-              if (item.external) window.open(item.href, '_blank', 'noopener');
-              else window.location.assign(item.href);
-            } else item.onSelect?.();
-          },
-        }),
-      ),
+      ...(extensions.navItems ?? [])
+        .filter((item) => item !== creation)
+        .map(
+          (item): PaletteAction => ({
+            id: `host-${item.id}`,
+            label: item.label,
+            icon: item.icon,
+            keywords: [item.id],
+            run: () => {
+              if (item.render) onOpenView(item.id);
+              else if (item.href) {
+                if (item.external) window.open(item.href, '_blank', 'noopener');
+                else window.location.assign(item.href);
+              } else item.onSelect?.();
+            },
+          }),
+        ),
     ];
   }, [
     coursesView,
     extensions.navItems,
+    creation,
     libraryView,
     newChatHint,
     onNewSession,
@@ -330,7 +338,10 @@ export function WorkspaceSearchPalette({
               <Icon aria-hidden />
               <span className="min-w-0 flex-1 truncate">{action.label}</span>
               {action.hint ? (
-                <CommandShortcut data-testid={`workspace-search-action-${action.id}-shortcut`}>
+                <CommandShortcut
+                  data-testid={`workspace-search-action-${action.id}-shortcut`}
+                  className="hidden md:inline-flex"
+                >
                   {action.hint}
                 </CommandShortcut>
               ) : null}
@@ -346,7 +357,9 @@ export function WorkspaceSearchPalette({
       onOpenChange={onOpenChange}
       title={t('workspace.nav.search')}
       description={t('workspace.search.placeholder')}
-      className="sm:max-w-[560px]"
+      // A phone centres the palette too low over its tall viewport; lift it so
+      // the list has room above the on-screen keyboard.
+      className="top-[12vh]! translate-y-0! sm:top-1/3! sm:max-w-[560px]"
     >
       {/* Filtering is ours (by name, folder included); cmdk keeps the keyboard. */}
       <Command

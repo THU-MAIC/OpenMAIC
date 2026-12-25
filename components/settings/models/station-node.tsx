@@ -1,5 +1,7 @@
 'use client';
 
+import type { ProviderSettingsSection } from '@/lib/types/settings';
+
 import { forwardRef, useCallback, useRef, useState, type RefObject } from 'react';
 import { ChevronDown, Lock } from 'lucide-react';
 import { toast } from 'sonner';
@@ -28,8 +30,8 @@ export interface NodeContext {
   t: T;
   openKey: string | null;
   setOpenKey: (key: string | null) => void;
-  /** Open Model Services, where the services the slots use are set up; absent when it is not shown. */
-  onManageProviders?: () => void;
+  /** Open the section where this slot’s providers are managed. */
+  onManageProviders?: (section: ProviderSettingsSection) => void;
   /** What each switched-off slot held, to restore when it is switched on. */
   offMemory: OffMemory;
 }
@@ -196,9 +198,9 @@ function SlotLine({
             onDone={() => setOpenKey(null)}
             onManageProviders={
               ctx.onManageProviders &&
-              (() => {
+              ((section) => {
                 setOpenKey(null);
-                ctx.onManageProviders?.();
+                ctx.onManageProviders?.(section);
               })
             }
             t={t}
@@ -241,7 +243,7 @@ export const StationNode = forwardRef<
     y: number;
     width: number;
     /** Root only: nothing offers a language model yet (set one up in Model Services). */
-    empty?: 'workspace' | 'server';
+    empty?: ProviderSettingsSection | 'server';
     /** Expandable stations: whether the children are drawn, and how to toggle it. */
     expanded?: boolean;
     onExpand?: () => void;
@@ -328,15 +330,15 @@ export const StationNode = forwardRef<
           ),
         )}
 
-      {root && empty === 'workspace' && (
+      {root && empty && empty !== 'server' && (
         <div className="flex flex-col items-start gap-2 px-1.5 pb-0.5 pt-2">
           <p className="text-xs leading-relaxed text-muted-foreground">{t(`${MS}.empty.prompt`)}</p>
           <button
             type="button"
-            onClick={() => ctx.onManageProviders?.()}
+            onClick={() => ctx.onManageProviders?.(empty)}
             className="text-xs font-medium text-primary underline-offset-2 hover:underline"
           >
-            {t(`${MS}.empty.open`)}
+            {t(empty === 'token-plan' ? 'settings.tokenPlan.nav' : `${MS}.empty.open`)}
           </button>
         </div>
       )}

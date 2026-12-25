@@ -24,7 +24,11 @@ export function useCreationAdapter({
     () => createHostInsertItems(context, mode, setMode),
     [context, mode],
   );
-  const clear = useCallback(() => setMode(null), []);
+  const clear = useCallback(() => {
+    if (!mode) return false;
+    setMode(null);
+    return true;
+  }, [mode]);
   const onTextCreate = useCallback(
     (rect: TextCreateRect) => {
       const id = host.createElementId('text');

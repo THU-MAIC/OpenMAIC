@@ -45,5 +45,6 @@ export async function assertLearningPlan(
   )
     throw sandboxConflict(
       'Preserve the approved earlier plan and append the current milestone section.',
+      'PBL_PLAN_EARLIER_CHANGED',
     );
 }

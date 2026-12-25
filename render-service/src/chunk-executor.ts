@@ -20,8 +20,9 @@ import {
   type DistributedRenderConfig,
   type PlanResult,
 } from '@hyperframes/producer/distributed';
-import type { RenderOptions, RenderProgress } from './types.js';
+import type { FontFallback, RenderOptions, RenderProgress } from './types.js';
 import { config } from './config.js';
+import { egressLockdownActive, unembeddedFamilies, withOfflineFontLookup } from './font-lookup.js';
 
 export const CHUNK_PLAN_SCHEMA_VERSION = 1 as const;
 export const DEFAULT_CHUNK_COUNT = 1;
@@ -63,6 +64,7 @@ export interface RenderPlanInput {
   /** Plan output root. Defaults to a sibling of the final output. */
   planDir?: string;
   signal?: AbortSignal;
+  onFontFallback?: (fallback: FontFallback) => void;
   runtimeVersions?: { node: string; chromium: string };
 }
 
@@ -135,6 +137,7 @@ export interface ChunkExecutionRequest {
   planDir?: string;
   signal?: AbortSignal;
   onProgress?: (progress: RenderProgress) => void | Promise<void>;
+  onFontFallback?: (fallback: FontFallback) => void;
   runtimeVersions?: { node: string; chromium: string };
 }
 
@@ -205,13 +208,34 @@ async function settleProducer<T>(operation: Promise<T>, signal?: AbortSignal): P
   return result;
 }
 
-function terminateChild(child: ChildProcess): void {
+/** How long a cancelled worker gets to end by itself before its group is killed. */
+const WORKER_EXIT_GRACE_MS = 5_000;
+
+function killWorkerGroup(child: ChildProcess): void {
   if (!child.pid) return;
   try {
     process.kill(-child.pid, 'SIGKILL');
   } catch {
     child.kill('SIGKILL');
   }
+}
+
+/**
+ * End a worker together with its browser. Puppeteer starts the browser in a
+ * process group of its own, which killing the worker's group does not reach,
+ * and kills that group when the worker exits by itself. So the worker is asked
+ * to exit, and killed only when it does not. A message, not a signal: Windows
+ * ends a signalled process at once, without its exit handlers.
+ */
+function terminateChild(child: ChildProcess): void {
+  if (!child.connected) return killWorkerGroup(child);
+  child.send({ type: 'cancel' }, () => {});
+  const timer = setTimeout(() => killWorkerGroup(child), WORKER_EXIT_GRACE_MS);
+  child.once('exit', () => {
+    clearTimeout(timer);
+    // What the worker started in its own group, such as FFmpeg.
+    killWorkerGroup(child);
+  });
 }
 
 export function renderChunkInTerminatedProcess(
@@ -227,45 +251,28 @@ export function renderChunkInTerminatedProcess(
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
   return new Promise((resolveResult, rejectResult) => {
-    let settled = false;
-    let aborting = false;
-    const finish = (callback: () => void): void => {
-      if (settled) return;
-      settled = true;
-      signal?.removeEventListener('abort', onAbort);
-      if (child.connected) {
-        try {
-          child.disconnect();
-        } catch {
-          // SIGKILL may close IPC between the connected check and disconnect.
-        }
-      }
-      callback();
-    };
-    const onAbort = (): void => {
-      aborting = true;
+    let result: ChunkResult | undefined;
+    let failure: Error | undefined;
+    const onAbort = (): void => terminateChild(child);
+    child.on('error', (error) => {
+      failure ??= error;
       terminateChild(child);
-    };
-    child.once('error', (error) =>
-      finish(() =>
-        rejectResult(
-          aborting ? new ChunkExecutorError('chunk_execution_failed', 'Render cancelled') : error,
-        ),
-      ),
-    );
-    child.once('exit', (code) => {
-      if (aborting) {
-        finish(() =>
-          rejectResult(new ChunkExecutorError('chunk_execution_failed', 'Render cancelled')),
-        );
-        return;
-      }
-      if (!settled && code !== 0)
-        finish(() => rejectResult(new Error(`Chunk worker exited with code ${code}`)));
     });
-    child.on('message', (message: { ok: boolean; result?: ChunkResult; error?: string }) => {
-      if (message.ok && message.result) finish(() => resolveResult(message.result!));
-      else finish(() => rejectResult(new Error(message.error ?? 'Chunk worker failed')));
+    child.once('message', (message: { ok: boolean; result?: ChunkResult; error?: string }) => {
+      if (message.ok && message.result) result = message.result;
+      else {
+        failure = new Error(message.error ?? 'Chunk worker failed');
+        terminateChild(child);
+      }
+    });
+    // IPC can deliver a result before the worker has stopped writing to the plan.
+    child.once('close', (code) => {
+      signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted) {
+        rejectResult(new ChunkExecutorError('chunk_execution_failed', 'Render cancelled'));
+      } else if (failure) rejectResult(failure);
+      else if (code === 0 && result) resolveResult(result);
+      else rejectResult(new Error(`Chunk worker exited without a valid result (code ${code})`));
     });
     signal?.addEventListener('abort', onAbort, { once: true });
     if (signal?.aborted) return onAbort();
@@ -275,6 +282,11 @@ export function renderChunkInTerminatedProcess(
 
 function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+export function planPathForProject(projectDir: string): string {
+  const project = resolve(projectDir);
+  return join(dirname(project), `.render-plan-${digest(project).slice(0, 12)}`);
 }
 
 async function readCompositionDimensions(
@@ -484,7 +496,10 @@ function toDistributedConfig(
     targetChunkFrames: input.targetChunkFrames,
     hdrMode: 'force-sdr',
     rejectOnSystemFonts: true,
-    failClosedFontFetch: true,
+    // Every chunk replays this one compiled plan on the same host, so a family
+    // that cannot be resolved falls back through its authored stack instead
+    // of failing the export, as it does on the in-process render path.
+    failClosedFontFetch: false,
   };
 }
 
@@ -582,13 +597,10 @@ export async function createRenderPlan(
   if (request.options.fps !== 24 && request.options.fps !== 30 && request.options.fps !== 60) {
     throw new TypeError('Distributed chunk execution supports fps 24, 30, or 60');
   }
-  const planDir = resolve(
-    request.planDir ??
-      join(
-        dirname(resolve(request.projectDir)),
-        `.render-plan-${digest(resolve(request.projectDir)).slice(0, 12)}`,
-      ),
-  );
+  const planDir =
+    request.planDir === undefined
+      ? planPathForProject(request.projectDir)
+      : resolve(request.planDir);
   assertPlanDirectory(planDir, request.projectDir);
   const projectDir = resolve(request.projectDir);
   const projectHash = hashProjectDir(projectDir);
@@ -627,20 +639,32 @@ export async function createRenderPlan(
     process.env.PRODUCER_MIN_PARALLEL_FRAMES = SERIAL_CAPTURE_MIN_PARALLEL_FRAMES;
   }
   let result: PlanResult;
+  let fontLookups: string[] = [];
   try {
-    result = await (dependencies.plan ?? defaultDeps.plan)(
-      projectDir,
-      {
-        ...toDistributedConfig(request.options, dimensions, {
-          chunkSizeFrames: request.chunkSizeFrames,
+    const compile = () =>
+      (dependencies.plan ?? defaultDeps.plan)(
+        projectDir,
+        {
+          ...toDistributedConfig(request.options, dimensions, {
+            chunkSizeFrames: request.chunkSizeFrames,
+            maxParallelChunks: chunkCount,
+            targetChunkFrames: request.targetChunkFrames,
+          }),
           maxParallelChunks: chunkCount,
-          targetChunkFrames: request.targetChunkFrames,
-        }),
-        maxParallelChunks: chunkCount,
-        abortSignal: request.signal,
-      },
-      planDir,
-    );
+          abortSignal: request.signal,
+        },
+        planDir,
+      );
+    // Behind the egress lockdown, answer Producer's Google Fonts lookups
+    // locally instead of waiting on dropped connections. With egress open,
+    // Producer downloads fonts as on the in-process render path.
+    if (egressLockdownActive()) {
+      const compiled = await withOfflineFontLookup(compile);
+      result = compiled.result;
+      fontLookups = compiled.requestedFamilies;
+    } else {
+      result = await compile();
+    }
   } finally {
     if (previousWorkers === undefined) delete process.env.PRODUCER_MAX_WORKERS;
     else process.env.PRODUCER_MAX_WORKERS = previousWorkers;
@@ -666,6 +690,11 @@ export async function createRenderPlan(
     outputPath: chunkPath(planDir, slice.index, result.format),
     status: 'pending' as const,
   }));
+  if (fontLookups.length) {
+    const compiledHtml = await readFile(join(planDir, 'compiled', 'index.html'), 'utf8');
+    const families = unembeddedFamilies(compiledHtml, fontLookups);
+    if (families.length) request.onFontFallback?.({ families });
+  }
   const assets = await collectPlanAssets(planDir);
   const fonts = assets.filter((asset) =>
     /(?:fonts?|\.woff2?|\.ttf|\.otf)(?:\/|$)/i.test(asset.path),

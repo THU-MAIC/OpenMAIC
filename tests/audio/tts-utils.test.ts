@@ -2,10 +2,33 @@ import { describe, expect, it } from 'vitest';
 
 import {
   splitLongSpeechText,
+  splitNarrationText,
   splitLongSpeechActions,
   TTS_MAX_TEXT_LENGTH,
 } from '@/lib/audio/tts-utils';
 import type { Action, SpeechAction } from '@/lib/types/action';
+
+describe('interactive narration chunks', () => {
+  it('puts a long passage into bounded requests without losing words, punctuation, or Unicode', () => {
+    const text =
+      'First sentence. “Keep the quoted words.” ' +
+      '中文句子，含有连接标点。'.repeat(43) +
+      '🙂'.repeat(172);
+    const chunks = splitNarrationText(text);
+    expect(chunks.length).toBeGreaterThan(3);
+    expect(chunks.join('')).toBe(text);
+    expect(chunks.every((chunk) => Array.from(chunk).length <= 160)).toBe(true);
+    expect(chunks.flatMap((chunk) => [...chunk]).filter((c) => c === '🙂')).toHaveLength(172);
+  });
+  it('packs short sentences and prefers a clause boundary in a single long sentence', () => {
+    const short = 'Look at this. Then continue.';
+    expect(splitNarrationText(short)).toEqual([short]);
+    const a = 'a'.repeat(90) + ',';
+    const b = 'b'.repeat(100) + '.';
+    expect(splitNarrationText(a + b)).toEqual([a, b]);
+    expect(splitNarrationText('   ')).toEqual([]);
+  });
+});
 
 describe('splitLongSpeechText', () => {
   it('returns the trimmed text unchanged when within the limit', () => {

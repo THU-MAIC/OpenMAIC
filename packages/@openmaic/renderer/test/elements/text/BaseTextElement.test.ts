@@ -2,6 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { PPTTextElement } from '@openmaic/dsl';
 import { describe, expect, it } from 'vitest';
+import { SlideRendererProvider } from '../../../src/context';
 import { BaseTextElement } from '../../../src/elements/text/BaseTextElement';
 
 const textElement: PPTTextElement = {
@@ -116,6 +117,34 @@ describe('BaseTextElement', () => {
 });
 
 describe('BaseTextElement imported text insets', () => {
+  it.each([
+    ['a PPTX textbox', '<div data-pptx-text-insets="true"><p>01</p></div>', false, '10px 0'],
+    ['an older PPTX textbox', '<div style="padding: 4.8px 9.6px"><p>01</p></div>', false, '10px 0'],
+    ['an authored textbox', '<p>01</p>', false, '10px'],
+    ['a recovered shape label', '<div data-pptx-text-insets="true"><p>01</p></div>', true, '0'],
+  ])(
+    'uses the expected outer padding in the classroom for %s',
+    (_, content, fillHeight, padding) => {
+      const element = { ...textElement, content };
+      const slide = {
+        id: 'slide-1',
+        viewportSize: 1000,
+        viewportRatio: 0.5625,
+        theme: { backgroundColor: '#fff', themeColors: [], fontColor: '#333', fontName: 'Arial' },
+        elements: [element],
+      };
+      const markup = renderToStaticMarkup(
+        React.createElement(
+          SlideRendererProvider,
+          { slide, classroomSizing: true },
+          React.createElement(BaseTextElement, { elementInfo: element, fillHeight }),
+        ),
+      );
+
+      expect(markup).toContain(`box-sizing:border-box;padding:${padding};`);
+    },
+  );
+
   it.each([false, true])(
     'does not add a second inset to imported text (vertical=%s)',
     (vertical) => {

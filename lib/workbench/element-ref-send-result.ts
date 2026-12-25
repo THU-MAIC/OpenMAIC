@@ -2,9 +2,8 @@ import { useElementRefsStore } from '@/lib/store/element-refs';
 import type { ElementRef } from '@/lib/workbench/element-refs';
 
 /**
- * Finalize a successful message POST without losing a retryable ref draft.
- * A missing capability receipt means an old route accepted the text but
- * silently ignored elementRefs during a rolling deploy.
+ * Finalize a sent message without losing a retryable ref draft: a new
+ * conversation about no course has no place for the refs, which then stay.
  */
 export function settleSentElementRefs({
   sessionId,

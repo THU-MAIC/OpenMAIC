@@ -4,11 +4,51 @@ import { normalizeASRUploadAudio } from '@/lib/audio/wav-utils';
 import { loadModelCapabilities } from '@/lib/model-settings/capabilities';
 import { createLogger } from '@/lib/logger';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { errorText } from '@/lib/i18n/error-text';
 
 const log = createLogger('AudioRecorder');
 
-/** Shown when the workspace's asr slot resolves to nothing. */
-export const ASR_NOT_CONFIGURED_MESSAGE = 'Speech recognition is not set up';
+/** A transcription the server refused; its message is for the console. */
+class TranscriptionError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+  }
+}
+
+/** The sentence of a failed transcription. The codes speak of the model service, so few apply. */
+function transcriptionFailureText(t: (key: string) => string, error: unknown): string {
+  if (!(error instanceof TranscriptionError)) return t('voice.error.failed');
+  if (error.code === 'ASR_INPUT_TOO_LARGE') return t('voice.error.tooLarge');
+  return errorText(t, error.code, 'voice.error.failed');
+}
+
+/** What the browser's own recognition says by the error it reports. */
+const RECOGNITION_ERRORS: Readonly<Record<string, string>> = {
+  'no-speech': 'voice.error.noSpeech',
+  'audio-capture': 'voice.error.noMicrophone',
+  'not-allowed': 'voice.error.microphoneDenied',
+  'service-not-allowed': 'voice.error.microphoneDenied',
+  network: 'voice.error.network',
+};
+
+/**
+ * Form fields `/api/transcription` reads. Caller-supplied transcription fields
+ * with these names are dropped, so they cannot replace the audio or language
+ * or choose a provider.
+ */
+export const TRANSCRIPTION_REQUEST_FIELDS: ReadonlySet<string> = new Set([
+  'audio',
+  'language',
+  'providerId',
+  'modelId',
+  'apiKey',
+  'baseUrl',
+  'previewProvider',
+  'previewModel',
+]);
 
 /**
  * The provider the workspace's asr slot resolves to (its registry id), and the
@@ -36,19 +76,33 @@ async function asrSetup(locale: string): Promise<{
 // declarations in types/web-speech.d.ts; this hook casts the richer instance.
 
 export interface UseAudioRecorderOptions {
-  onTranscription?: (text: string) => void;
+  onTranscription?: (text: string, attribution?: { callId: string }) => void;
+  /** Called with a sentence in the user's language. */
   onError?: (error: string) => void;
   /** When true and using browser-native ASR, recognition stays active until explicitly stopped. */
   continuous?: boolean;
+  /**
+   * Extra fields for the server transcription request, for example to relate
+   * it to the caller's context. The latest value is read when a recording is
+   * uploaded. Names the transcription route reads are ignored. Browser-native
+   * recognition sends no request, so it does not use them.
+   */
+  transcriptionFields?: Readonly<Record<string, string>>;
 }
 
 export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
-  const { onTranscription, onError, continuous = false } = options;
-  const { locale } = useI18n();
+  const { onTranscription, onError, continuous = false, transcriptionFields } = options;
+  const { locale, t } = useI18n();
   const localeRef = useRef(locale);
+  const tRef = useRef(t);
   useEffect(() => {
     localeRef.current = locale;
-  }, [locale]);
+    tRef.current = t;
+  }, [locale, t]);
+  const transcriptionFieldsRef = useRef(transcriptionFields);
+  useEffect(() => {
+    transcriptionFieldsRef.current = transcriptionFields;
+  }, [transcriptionFields]);
 
   const [isStarting, setIsStarting] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -150,6 +204,13 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
         } else {
           formData.append('audio', audioBlob, 'recording.webm');
         }
+        for (const [name, value] of Object.entries(transcriptionFieldsRef.current ?? {})) {
+          if (TRANSCRIPTION_REQUEST_FIELDS.has(name)) {
+            log.warn(`Ignoring reserved transcription field: ${name}`);
+            continue;
+          }
+          formData.append(name, value);
+        }
 
         if (!isCurrentSession(session)) return;
         const response = await fetch('/api/transcription', {
@@ -159,16 +220,23 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
         });
 
         if (!response.ok) {
-          const error = await response.json();
-          throw new Error(error.error || 'Transcription failed');
+          const refusal = await response.json().catch(() => null);
+          throw new TranscriptionError(
+            `Transcription failed (${response.status}): ${refusal?.error ?? ''}`,
+            typeof refusal?.errorCode === 'string' ? refusal.errorCode : undefined,
+          );
         }
 
         const result = await response.json();
-        if (isCurrentSession(session)) onTranscription?.(result.text);
+        if (isCurrentSession(session)) {
+          if (typeof result.callId === 'string' && result.callId)
+            onTranscription?.(result.text, { callId: result.callId });
+          else onTranscription?.(result.text);
+        }
       } catch (error) {
         if (!isCurrentSession(session) || controller.signal.aborted) return;
         log.error('Transcription error:', error);
-        onError?.(error instanceof Error ? error.message : '语音识别失败，请重试');
+        onError?.(transcriptionFailureText(tRef.current, error));
       } finally {
         if (isCurrentSession(session)) {
           transcriptionAbortRef.current = null;
@@ -198,7 +266,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
           // Release the lock: a later click (once speech input is set up) must work.
           busyRef.current = false;
           setIsStarting(false);
-          onError?.(ASR_NOT_CONFIGURED_MESSAGE);
+          onError?.(tRef.current('voice.error.notConfigured'));
           return;
         }
         const asrLanguage = setup.language;
@@ -209,7 +277,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
           if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
             busyRef.current = false;
             setIsStarting(false);
-            onError?.('您的浏览器不支持语音识别功能');
+            onError?.(tRef.current('voice.error.unsupported'));
             return;
           }
 
@@ -259,38 +327,29 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
 
           recognition.onerror = (event: { error: string }) => {
             if (!isCurrentSession(session)) return;
+            setIsProcessing(false);
             setIsStarting(false);
             log.error('Speech recognition error:', event.error);
-            let errorMessage = '语音识别失败';
 
-            switch (event.error) {
-              case 'aborted':
-                // Non-fatal: caused by our own cancel/stop logic or rapid toggle
-                busyRef.current = false;
-                setIsRecording(false);
-                setRecordingTime(0);
-                if (timerRef.current) {
-                  clearInterval(timerRef.current);
-                  timerRef.current = null;
-                }
-                return;
-              case 'no-speech':
-                errorMessage = '未检测到语音输入';
-                break;
-              case 'audio-capture':
-                errorMessage = '无法访问麦克风';
-                break;
-              case 'not-allowed':
-                errorMessage = '麦克风权限被拒绝';
-                break;
-              case 'network':
-                errorMessage = '网络错误';
-                break;
-              default:
-                errorMessage = `语音识别错误: ${event.error}`;
+            if (event.error === 'aborted') {
+              // Non-fatal: caused by our own cancel/stop logic or rapid toggle
+              busyRef.current = false;
+              setIsRecording(false);
+              setRecordingTime(0);
+              if (timerRef.current) {
+                clearInterval(timerRef.current);
+                timerRef.current = null;
+              }
+              return;
             }
 
-            onError?.(errorMessage);
+            onError?.(
+              tRef.current(
+                Object.hasOwn(RECOGNITION_ERRORS, event.error)
+                  ? RECOGNITION_ERRORS[event.error]
+                  : 'voice.error.failed',
+              ),
+            );
             busyRef.current = false;
             setIsRecording(false);
             setRecordingTime(0);
@@ -303,6 +362,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
           recognition.onend = () => {
             if (!isCurrentSession(session)) return;
             speechRecognitionRef.current = null;
+            setIsProcessing(false);
             setIsStarting(false);
             busyRef.current = false;
             setIsRecording(false);
@@ -377,7 +437,8 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
       setIsRecording(false);
       setIsProcessing(false);
       log.error('Failed to start recording:', error);
-      onError?.('无法访问麦克风，请检查权限设置');
+      const denied = error instanceof DOMException && error.name === 'NotAllowedError';
+      onError?.(tRef.current(denied ? 'voice.error.microphoneDenied' : 'voice.error.noMicrophone'));
     }
   }, [
     onTranscription,
@@ -393,6 +454,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
   // Explicit stop preserves the final transcription; cancellation discards it.
   const stopRecording = useCallback(() => {
     if (speechRecognitionRef.current) {
+      setIsProcessing(true);
       speechRecognitionRef.current.stop();
       setIsStarting(false);
       setIsRecording(false);

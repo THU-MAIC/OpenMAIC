@@ -36,10 +36,7 @@ export function projectEditAccess(
   if (state.status === 'completed') return blocked('completed');
   if (state.status === 'paused') return blocked('paused');
   if (state.status === 'failed') return blocked('stopped');
-  if (evaluation)
-    return blocked(
-      evaluation.purpose === 'compile' || stage.kind === 'produce' ? 'building' : 'testing',
-    );
+  if (evaluation) return blocked(evaluation.purpose === 'compile' ? 'building' : 'testing');
   if (busy) return blocked('agent');
   if (!actions.includes('edit')) {
     if (stage.kind === 'dialogue') return blocked('discussion');

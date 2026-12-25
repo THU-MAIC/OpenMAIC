@@ -1,20 +1,49 @@
 import { nanoid } from 'nanoid';
-import { Type } from 'typebox';
+import { Type, type Static } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 
+import type { PPTElement } from '@openmaic/dsl';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
-import type { Scene } from '@/lib/types/stage';
+import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
+import type { Action } from '@/lib/types/action';
+import type {
+  InteractiveContent,
+  PBLContent,
+  QuizContent,
+  Scene,
+  SlideContent,
+} from '@/lib/types/stage';
 import { matchOutlineEntries } from '../course-outline-union';
-import { putSceneBringingCurrent } from '../document-writes';
-import { createBlankScene } from './apply';
-import type { CourseToolDeps } from '../course-tools';
+import { persistStampedNarration } from '../narration-writeback';
+import {
+  createBlankScene,
+  elementTextPreview,
+  formatAddedElementNote,
+  normalizeElementInput,
+  type AddedSlideElementSummary,
+} from './apply';
+import { validateSlideCanvas } from './element-schema';
+import { containsReadSceneMediaPlaceholder } from './media-byte-omission';
+import type { CourseDocument, CourseToolDeps } from '../course-tools';
 import { COURSE_STAGE_ID_DESCRIPTION } from '../course-stage';
+import {
+  assignMissingActionIds,
+  clearUnverifiedSpeechAudio,
+  findDuplicateActionIds,
+  isIncompleteInteractiveContent,
+  validationError,
+} from '../dsl-tools';
+import { reconcileSettledSlideVideoPlaceholders } from '../generate-video';
+import { interactiveRuntimeFeedback } from '../interactive-runtime';
 import {
   describeNarrationVoice,
   formatTtsFailureTally,
   synthesizeSceneNarration,
 } from '../scene-tts';
 import { runStageMutation } from '../mutation-fence';
+import { pendingProjectGuard } from '../project-tools';
+import { skillConstraintCheck } from '../skills';
+import { pageContentGaps } from './page-content-gaps';
 
 const Target = {
   stageId: Type.String({ description: COURSE_STAGE_ID_DESCRIPTION }),
@@ -48,10 +77,342 @@ const DeckParams = Type.Object({
   ),
   atOrder: Type.Optional(Type.Integer({ minimum: 1 })),
   orderedIds: Type.Optional(Type.Array(Type.String())),
+  // Open object/array-of-objects (not Type.Unknown / Type.Record) so the
+  // model-facing JSON Schema says `type: object` without patternProperties.
+  content: Type.Optional(
+    Type.Object(
+      {},
+      {
+        description:
+          'For op "insert" only: optional initial scene content matching `type` (e.g. slide `{ canvas: { elements, background, theme } }` or `{ elements, background, theme }`, quiz `{ questions }`, interactive `{ html, widgetType, widgetConfig }`, or pbl `{ projectV2 }`). Validated atomically before persisting.',
+      },
+    ),
+  ),
+  actions: Type.Optional(
+    Type.Array(Type.Object({}), {
+      description:
+        'For op "insert" only: optional initial playback actions for the inserted page. Missing action ids are assigned by the server.',
+    }),
+  ),
 });
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * `op` is the argument a model most often leaves out of a long page insert, and
+ * asking again costs the whole page. Only an insert carries `content`, so a call
+ * with content and no `op` has one reading. Nothing else is guessed.
+ */
+function withInferredInsert(args: unknown): Static<typeof DeckParams> {
+  const inferred =
+    isRecord(args) && args.op === undefined && isRecord(args.content)
+      ? { ...args, op: 'insert' }
+      : args;
+  return inferred as Static<typeof DeckParams>;
+}
+
+function buildInsertedScene(
+  blank: Scene,
+  stageId: string,
+  rawContent: unknown,
+  rawActions: unknown,
+):
+  | { ok: true; scene: Scene; addedElements: AddedSlideElementSummary[] }
+  | { ok: false; error: string } {
+  const candidate = structuredClone(blank);
+  const blankBaseline = structuredClone(blank);
+  const addedElements: AddedSlideElementSummary[] = [];
+
+  if (rawContent !== undefined) {
+    if (!isRecord(rawContent)) {
+      return { ok: false, error: 'edit_deck insert content must be an object.' };
+    }
+    if (containsReadSceneMediaPlaceholder(rawContent)) {
+      return {
+        ok: false,
+        error:
+          'edit_deck insert rejected: content contains a read-time media placeholder; write a real media src/URL instead.',
+      };
+    }
+
+    if (candidate.type === 'slide') {
+      let rawCanvas: Record<string, unknown>;
+      if ('canvas' in rawContent) {
+        if (rawContent.type !== undefined && rawContent.type !== 'slide') {
+          return {
+            ok: false,
+            error: `edit_deck insert rejected: content type ${JSON.stringify(rawContent.type)} does not match scene type "slide"`,
+          };
+        }
+        const unknown = Object.keys(rawContent).filter((key) => key !== 'type' && key !== 'canvas');
+        if (unknown.length > 0) {
+          return {
+            ok: false,
+            error: `edit_deck insert rejected: /content: unknown field(s) ${unknown.join(', ')}`,
+          };
+        }
+        if (!isRecord(rawContent.canvas)) {
+          return {
+            ok: false,
+            error:
+              'edit_deck insert rejected: /content/canvas: slide content requires an object canvas',
+          };
+        }
+        rawCanvas = rawContent.canvas;
+      } else if (rawContent.type !== undefined) {
+        if (
+          rawContent.type === 'quiz' ||
+          rawContent.type === 'interactive' ||
+          rawContent.type === 'pbl'
+        ) {
+          return {
+            ok: false,
+            error: `edit_deck insert rejected: content type ${JSON.stringify(rawContent.type)} does not match scene type "slide"`,
+          };
+        }
+        if (rawContent.type === 'slide') {
+          const { type: _sceneType, ...rest } = rawContent;
+          rawCanvas = rest;
+        } else {
+          rawCanvas = rawContent;
+        }
+      } else {
+        rawCanvas = rawContent;
+      }
+
+      const baseCanvas = (candidate.content as SlideContent).canvas;
+      if (
+        rawCanvas.id !== undefined &&
+        (typeof rawCanvas.id !== 'string' || !rawCanvas.id.trim())
+      ) {
+        return {
+          ok: false,
+          error: 'edit_deck insert rejected: canvas/id: expected non-empty string',
+        };
+      }
+      const canvasId = typeof rawCanvas.id === 'string' ? rawCanvas.id : baseCanvas.id;
+
+      if (rawCanvas.elements !== undefined && !Array.isArray(rawCanvas.elements)) {
+        return {
+          ok: false,
+          error: 'edit_deck insert rejected: canvas/elements: expected array',
+        };
+      }
+      const rawElements = Array.isArray(rawCanvas.elements) ? rawCanvas.elements : [];
+      const seenIds = new Set<string>();
+      for (let index = 0; index < rawElements.length; index += 1) {
+        const item = rawElements[index];
+        if (!isRecord(item)) {
+          return {
+            ok: false,
+            error: `edit_deck insert rejected: canvas/elements/${index}: expected an element object`,
+          };
+        }
+        if ('id' in item && item.id !== undefined) {
+          if (typeof item.id !== 'string' || !item.id.trim()) {
+            return {
+              ok: false,
+              error: `edit_deck insert rejected: canvas/elements/${index}/id: element id must be a non-empty string when provided`,
+            };
+          }
+          if (seenIds.has(item.id)) {
+            return {
+              ok: false,
+              error: `edit_deck insert rejected: duplicate element ids: ${JSON.stringify(item.id)}`,
+            };
+          }
+          seenIds.add(item.id);
+        }
+      }
+
+      const normalizedElements: PPTElement[] = [];
+      for (let index = 0; index < rawElements.length; index += 1) {
+        const rawEl = rawElements[index] as Record<string, unknown>;
+        const { id: rawId, ...withoutId } = rawEl;
+        const normalized = normalizeElementInput(withoutId);
+        let id: string;
+        if (typeof rawId === 'string') {
+          id = rawId;
+        } else {
+          id = `el-${nanoid(8)}`;
+          while (seenIds.has(id)) id = `el-${nanoid(8)}`;
+          seenIds.add(id);
+        }
+        const element = { ...structuredClone(normalized), id } as unknown as PPTElement;
+        normalizedElements.push(element);
+        const preview = elementTextPreview(element);
+        addedElements.push({
+          id,
+          type: String(element.type),
+          index,
+          ...(preview ? { preview } : {}),
+        });
+      }
+
+      const theme =
+        rawCanvas.theme === undefined
+          ? baseCanvas.theme
+          : isRecord(rawCanvas.theme)
+            ? { ...baseCanvas.theme, ...structuredClone(rawCanvas.theme) }
+            : rawCanvas.theme;
+
+      const candidateCanvas = {
+        ...structuredClone(rawCanvas),
+        id: canvasId,
+        viewportSize: rawCanvas.viewportSize ?? baseCanvas.viewportSize,
+        viewportRatio: rawCanvas.viewportRatio ?? baseCanvas.viewportRatio,
+        theme,
+        elements: normalizedElements,
+      };
+      const canvasIssues = validateSlideCanvas(candidateCanvas);
+      if (canvasIssues.length > 0) {
+        return {
+          ok: false,
+          error: `edit_deck insert rejected: ${canvasIssues.join('; ')}`,
+        };
+      }
+      const reconciledCanvas = reconcileSettledSlideVideoPlaceholders(
+        stageId,
+        candidateCanvas as SlideContent['canvas'],
+      );
+      candidate.content = { type: 'slide', canvas: reconciledCanvas };
+    } else {
+      if (rawContent.type !== undefined && rawContent.type !== candidate.type) {
+        return {
+          ok: false,
+          error: `edit_deck insert rejected: content type ${JSON.stringify(rawContent.type)} does not match scene type ${JSON.stringify(candidate.type)}`,
+        };
+      }
+      if (candidate.type === 'quiz') {
+        candidate.content = {
+          ...candidate.content,
+          ...structuredClone(rawContent),
+          type: 'quiz',
+        } as QuizContent;
+      } else if (candidate.type === 'interactive') {
+        candidate.content = {
+          ...structuredClone(rawContent),
+          type: 'interactive',
+        } as unknown as InteractiveContent;
+      } else {
+        if (
+          rawContent.projectV2 === undefined &&
+          rawContent.projectConfig === undefined &&
+          rawContent.projectV3 === undefined
+        ) {
+          return {
+            ok: false,
+            error:
+              'edit_deck insert rejected: /content: pbl content requires projectV2 or projectConfig',
+          };
+        }
+        const nextPbl = { ...structuredClone(rawContent), type: 'pbl' } as Record<string, unknown>;
+        if (
+          isRecord(nextPbl.projectV2) &&
+          Array.isArray(nextPbl.projectV2.roles) &&
+          Array.isArray(nextPbl.projectV2.milestones)
+        ) {
+          const stubProject = (blank.content as { projectV2: PBLProjectV2 }).projectV2;
+          const rawProject = nextPbl.projectV2;
+          const rawRoles = rawProject.roles as unknown[];
+          const defaultThreads = rawRoles
+            .filter(isRecord)
+            .filter((role) => typeof role.id === 'string' && role.id.length > 0)
+            .map((role) => ({ agentId: role.id as string, messages: [] }));
+          nextPbl.projectV2 = {
+            uiPhase: stubProject.uiPhase,
+            title: candidate.title,
+            description: stubProject.description,
+            proficiency: stubProject.proficiency,
+            language: stubProject.language,
+            tags: stubProject.tags,
+            status: stubProject.status,
+            submissions: [],
+            evaluations: [],
+            threads: defaultThreads,
+            engagementEvents: [],
+            createdAt: stubProject.createdAt,
+            updatedAt: stubProject.updatedAt,
+            ...rawProject,
+          };
+        }
+        candidate.content = nextPbl as unknown as PBLContent;
+      }
+    }
+  }
+
+  if (rawActions !== undefined) {
+    if (!Array.isArray(rawActions)) {
+      return { ok: false, error: 'edit_deck insert actions must be an array.' };
+    }
+    if (containsReadSceneMediaPlaceholder(rawActions)) {
+      return {
+        ok: false,
+        error:
+          'edit_deck insert rejected: actions contain a read-time media placeholder; write a real media src/URL instead.',
+      };
+    }
+    candidate.actions = structuredClone(rawActions) as Action[];
+    clearUnverifiedSpeechAudio(blankBaseline, candidate);
+    assignMissingActionIds(candidate);
+    const duplicateIds = findDuplicateActionIds(candidate);
+    if (duplicateIds.length > 0) {
+      return {
+        ok: false,
+        error: `edit_deck insert rejected: duplicate action ids ${duplicateIds.map((id) => JSON.stringify(id)).join(', ')}; every action needs a unique id (omit id on a new action and the server assigns one)`,
+      };
+    }
+  }
+
+  if (containsReadSceneMediaPlaceholder(JSON.stringify(candidate))) {
+    return {
+      ok: false,
+      error:
+        'edit_deck insert rejected: the resulting scene contains a read-only media placeholder; write a real media src/URL instead.',
+    };
+  }
+  const issue = validationError(candidate);
+  if (issue) {
+    return {
+      ok: false,
+      error: `edit_deck insert rejected: resulting scene fails structure validation (${issue})`,
+    };
+  }
+  if (
+    rawContent !== undefined &&
+    candidate.type === 'interactive' &&
+    isIncompleteInteractiveContent(candidate.content)
+  ) {
+    return {
+      ok: false,
+      error:
+        'edit_deck insert rejected: interactive content must provide complete HTML or a URL, not an empty value, placeholder, or DOCTYPE alone.',
+    };
+  }
+
+  return { ok: true, scene: candidate, addedElements };
+}
 
 function result(text: string, details: Record<string, unknown>, isError = false) {
   return { content: [{ type: 'text' as const, text }], details, ...(isError ? { isError } : {}) };
+}
+
+/** Reload, apply one mutation, save — so a concurrent edit of another page is kept. */
+export async function persistLatestDocument(
+  deps: CourseToolDeps,
+  stageId: string,
+  signal: AbortSignal | undefined,
+  mutate: (doc: CourseDocument) => CourseDocument,
+): Promise<CourseDocument | null> {
+  return runStageMutation(signal, async () => {
+    const latest = await deps.store.loadDocument(stageId);
+    if (!latest) return null;
+    const next = mutate(latest);
+    await deps.store.saveDocument(next);
+    return next;
+  });
 }
 
 function resolveScene(scenes: readonly Scene[], target: { sceneId?: string; order?: number }) {
@@ -135,16 +496,15 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           true,
         );
       }
+      let persisted = scene;
       if (summary.changed) {
-        await runStageMutation(signal, () =>
-          putSceneBringingCurrent(deps.store, params.stageId, scene),
-        );
+        persisted = await persistStampedNarration(deps.store, params.stageId, scene, signal);
         deps.onCheckpoint({
           tool: 'generate_tts',
           stageId: params.stageId,
           sceneId: scene.id,
           order: scene.order,
-          title: scene.title,
+          title: persisted.title,
           sceneType: scene.type,
           detail: `narration audio persisted for ${scene.id}`,
         });
@@ -163,7 +523,9 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           ...notes,
         ].join(' '),
         {
+          stageId: params.stageId,
           sceneId: scene.id,
+          ...(summary.changed && persisted.actions ? { sceneActions: persisted.actions } : {}),
           ...summary,
         },
       );
@@ -173,30 +535,46 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
   const editDeck: AgentTool<typeof DeckParams> = {
     name: 'edit_deck',
     label: 'Edit course pages',
-    description: 'Retitle, insert, delete, or reorder pages without regenerating their content.',
+    description:
+      'Retitle, insert, delete, or reorder pages without regenerating their content. op "insert" optionally accepts initial `content` and `actions` so a new page can be populated atomically in one turn.',
     parameters: DeckParams,
+    prepareArguments: withInferredInsert,
     async execute(_callId, params, signal) {
       const doc = await deps.store.loadDocument(params.stageId);
       if (!doc) return result('No course document yet. Call create_stage first.', {}, true);
+      if (
+        params.op !== 'insert' &&
+        (params.content !== undefined || params.actions !== undefined)
+      ) {
+        return result(
+          `edit_deck only accepts content and actions when op is "insert" (got "${params.op}").`,
+          { error: 'content-requires-insert', op: params.op },
+          true,
+        );
+      }
       const scenes = [...doc.scenes].sort((a, b) => a.order - b.order);
-      const outline = doc.outline as AppDocumentOutline | undefined;
       if (params.op === 'retitle') {
         const scene = resolveScene(scenes, params);
         if (!scene || !params.title?.trim())
           return result('retitle needs a page and title.', {}, true);
         const next = { ...scene, title: params.title.trim() } as Scene;
-        const nextOutline = outline?.outlines?.map((entry) =>
-          entry.id === scene.outlineId || entry.order === scene.order
-            ? { ...entry, title: next.title }
-            : entry,
-        );
-        await runStageMutation(signal, () =>
-          deps.store.saveDocument({
-            ...doc,
-            scenes: scenes.map((item) => (item.id === scene.id ? next : item)),
-            outline: nextOutline ? { ...outline, outlines: nextOutline } : doc.outline,
-          }),
-        );
+        const written = await persistLatestDocument(deps, params.stageId, signal, (latest) => {
+          const latestScenes = [...latest.scenes].sort((a, b) => a.order - b.order);
+          const target = resolveScene(latestScenes, params) ?? next;
+          const renamed = { ...target, title: next.title } as Scene;
+          const latestOutline = latest.outline as AppDocumentOutline | undefined;
+          const nextOutline = latestOutline?.outlines?.map((entry) =>
+            entry.id === target.outlineId || entry.order === target.order
+              ? { ...entry, title: renamed.title }
+              : entry,
+          );
+          return {
+            ...latest,
+            scenes: latestScenes.map((item) => (item.id === renamed.id ? renamed : item)),
+            outline: nextOutline ? { ...latestOutline, outlines: nextOutline } : latest.outline,
+          };
+        });
+        if (!written) return result('No course document yet. Call create_stage first.', {}, true);
         deps.onCheckpoint({
           tool: 'edit_deck',
           stageId: params.stageId,
@@ -207,43 +585,118 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
       }
       if (params.op === 'insert') {
         const at = Math.min(params.atOrder ?? scenes.length + 1, scenes.length + 1);
-        const shifted = shiftCourseOrders(scenes, outline, at, 1);
-        const created = createBlankScene({
+        const placeholder =
+          params.type === 'pbl' &&
+          !(isRecord(params.content) && isRecord(params.content.projectV2));
+        // A failed coding page has no scene yet. Clamping a later page to the
+        // end of the deck would silently occupy the draft's recovery slot.
+        const clamped = params.atOrder !== undefined && params.atOrder > at;
+        if (
+          (placeholder || (clamped && deps.projectAuthoring?.())) &&
+          !scenes.some((s) => s.order === at)
+        ) {
+          const blocked = await pendingProjectGuard(deps, { stageId: params.stageId, order: at });
+          if (blocked) return blocked;
+        }
+        const blank = createBlankScene({
           id: `scene-${nanoid(12)}`,
           stageId: params.stageId,
           order: at,
           title: params.title?.trim() || `Page ${at}`,
           type: params.type ?? 'slide',
         });
-        await runStageMutation(signal, () =>
-          deps.store.saveDocument({
-            ...doc,
-            scenes: [...shifted.scenes, created].sort((a, b) => a.order - b.order),
-            outline: shifted.outline,
-          }),
-        );
+        let created = blank;
+        let addedElements: AddedSlideElementSummary[] = [];
+        let runtimeFeedback = '';
+        if (params.content !== undefined || params.actions !== undefined) {
+          const built = buildInsertedScene(blank, params.stageId, params.content, params.actions);
+          if (!built.ok) return result(built.error, { error: 'invalid-insert-payload' }, true);
+          created = built.scene;
+          const gaps =
+            deps.directPageAuthoring && params.content !== undefined
+              ? pageContentGaps(created)
+              : [];
+          if (gaps.length > 0) {
+            return result(
+              `edit_deck insert rejected, nothing was written: ${gaps.join('; ')}.`,
+              { error: 'incomplete-page', gaps },
+              true,
+            );
+          }
+          addedElements = built.addedElements;
+          const shouldCheckRuntime =
+            deps.checkInteractiveRuntime &&
+            created.type === 'interactive' &&
+            ((params.content !== undefined && Boolean(created.content.html?.trim())) ||
+              (created.actions?.length ?? 0) > 0);
+          if (shouldCheckRuntime) {
+            runtimeFeedback = await interactiveRuntimeFeedback(
+              deps.checkInteractiveRuntime,
+              created,
+              doc.stage,
+              signal ?? deps.abortSignal,
+            );
+          }
+        }
+        const written = await persistLatestDocument(deps, params.stageId, signal, (latest) => {
+          const latestScenes = [...latest.scenes].sort((a, b) => a.order - b.order);
+          const latestShifted = shiftCourseOrders(
+            latestScenes,
+            latest.outline as AppDocumentOutline | undefined,
+            at,
+            1,
+          );
+          return {
+            ...latest,
+            scenes: [...latestShifted.scenes, created].sort((a, b) => a.order - b.order),
+            outline: latestShifted.outline,
+          };
+        });
+        if (!written) return result('No course document yet. Call create_stage first.', {}, true);
+        const pages = written.scenes;
+        // The structural check of the active skill runs after every page that
+        // lands with its content, whichever tool wrote it.
+        const skillCheck =
+          params.content !== undefined
+            ? skillConstraintCheck(deps.getActiveSkill?.() ?? null, pages)
+            : { text: '', details: {} };
         deps.onCheckpoint({
           tool: 'edit_deck',
           stageId: params.stageId,
           sceneId: created.id,
           order: at,
+          title: created.title,
+          sceneType: created.type,
+          ...skillCheck.details,
           detail: `inserted ${created.id}`,
         });
-        return result(`Inserted page "${created.title}" at order ${at}.`, {
-          sceneId: created.id,
-          order: at,
-        });
+        const elementNotes = addedElements.map(formatAddedElementNote);
+        return result(
+          `Inserted page "${created.title}" at order ${at}.${skillCheck.text}${elementNotes.length ? `\nNotes: ${elementNotes.join('; ')}` : ''}${runtimeFeedback}`,
+          {
+            sceneId: created.id,
+            order: at,
+            ...(params.content !== undefined ? { title: created.title, type: created.type } : {}),
+            ...skillCheck.details,
+            ...(addedElements.length ? { elements: addedElements } : {}),
+          },
+        );
       }
       if (params.op === 'delete') {
         const scene = resolveScene(scenes, params);
         if (!scene) return result('delete needs an existing page.', {}, true);
-        const next = renumberCourseOrders(
-          scenes.filter((item) => item.id !== scene.id),
-          outline,
-        );
-        await runStageMutation(signal, () =>
-          deps.store.saveDocument({ ...doc, scenes: next.scenes, outline: next.outline }),
-        );
+        const written = await persistLatestDocument(deps, params.stageId, signal, (latest) => {
+          const remaining = [...latest.scenes]
+            .sort((a, b) => a.order - b.order)
+            .filter((item) => item.id !== scene.id);
+          const next = renumberCourseOrders(
+            remaining,
+            latest.outline as AppDocumentOutline | undefined,
+          );
+          return { ...latest, scenes: next.scenes, outline: next.outline };
+        });
+        if (!written) return result('No course document yet. Call create_stage first.', {}, true);
+        const next = { scenes: written.scenes };
         deps.onCheckpoint({
           tool: 'edit_deck',
           stageId: params.stageId,
@@ -252,18 +705,23 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
         return result(`Deleted page "${scene.title}".`, { pageCount: next.scenes.length });
       }
       if (!params.orderedIds?.length) return result('reorder needs orderedIds.', {}, true);
-      const byId = new Map(scenes.map((scene) => [scene.id, scene]));
-      const ordered = params.orderedIds.flatMap((id) => {
-        const scene = byId.get(id);
-        if (!scene) return [];
-        byId.delete(id);
-        return [scene];
+      const written = await persistLatestDocument(deps, params.stageId, signal, (latest) => {
+        const latestById = new Map(latest.scenes.map((item) => [item.id, item]));
+        const latestOrdered = (params.orderedIds ?? []).flatMap((id) => {
+          const item = latestById.get(id);
+          if (!item) return [];
+          latestById.delete(id);
+          return [item];
+        });
+        latestOrdered.push(...latest.scenes.filter((item) => latestById.has(item.id)));
+        const next = renumberCourseOrders(
+          latestOrdered,
+          latest.outline as AppDocumentOutline | undefined,
+        );
+        return { ...latest, scenes: next.scenes, outline: next.outline };
       });
-      ordered.push(...scenes.filter((scene) => byId.has(scene.id)));
-      const next = renumberCourseOrders(ordered, outline);
-      await runStageMutation(signal, () =>
-        deps.store.saveDocument({ ...doc, scenes: next.scenes, outline: next.outline }),
-      );
+      if (!written) return result('No course document yet. Call create_stage first.', {}, true);
+      const next = { scenes: written.scenes };
       deps.onCheckpoint({ tool: 'edit_deck', stageId: params.stageId, detail: 'reordered pages' });
       return result('Reordered pages.', {
         pages: next.scenes.map(({ id, order, title }) => ({ id, order, title })),

@@ -47,6 +47,29 @@ describe('grok-image-adapter', () => {
     });
   });
 
+  it.each(['16:9', '4:3', '1:1', '9:16'] as const)(
+    'sends the requested %s aspect ratio and no resolution',
+    async (aspectRatio) => {
+      respondWith({ data: [{ b64_json: JPEG_B64 }] });
+
+      await generateWithGrokImage(config, { ...options, aspectRatio });
+
+      const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+      expect(body.aspect_ratio).toBe(aspectRatio);
+      expect(body).not.toHaveProperty('resolution');
+    },
+  );
+
+  it('sends no aspect ratio when the request names none, so Grok picks one', async () => {
+    respondWith({ data: [{ b64_json: JPEG_B64 }] });
+
+    await generateWithGrokImage(config, { prompt: 'a classroom diagram' });
+
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty('aspect_ratio');
+    expect(body).not.toHaveProperty('resolution');
+  });
+
   it('reports a JPEG inline response as image/jpeg, in the URL and in mimeType', async () => {
     respondWith({ data: [{ b64_json: JPEG_B64 }] });
 

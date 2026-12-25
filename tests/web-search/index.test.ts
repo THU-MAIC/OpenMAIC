@@ -11,6 +11,7 @@ const searchWithMiniMaxMock = vi.hoisted(() => vi.fn());
 const searchWithDoubaoMock = vi.hoisted(() => vi.fn());
 const searchWithExaMock = vi.hoisted(() => vi.fn());
 const searchWithFirecrawlMock = vi.hoisted(() => vi.fn());
+const searchWithJinaMock = vi.hoisted(() => vi.fn());
 const searchWithSearxngMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/web-search/bocha', () => ({
@@ -53,11 +54,18 @@ vi.mock('@/lib/web-search/firecrawl', () => ({
   searchWithFirecrawl: searchWithFirecrawlMock,
 }));
 
+vi.mock('@/lib/web-search/jina', () => ({
+  searchWithJina: searchWithJinaMock,
+}));
+
 vi.mock('@/lib/web-search/searxng', () => ({
   searchWithSearxng: searchWithSearxngMock,
 }));
 
 import { searchWeb } from '@/lib/web-search';
+import { WEB_SEARCH_PROVIDERS } from '@/lib/web-search/constants';
+import { getWebSearchAdapter, WEB_SEARCH_REGISTRY } from '@/lib/web-search/registry';
+import type { WebSearchProviderId } from '@/lib/web-search/types';
 
 describe('searchWeb', () => {
   beforeEach(() => {
@@ -71,6 +79,7 @@ describe('searchWeb', () => {
     searchWithDoubaoMock.mockReset();
     searchWithExaMock.mockReset();
     searchWithFirecrawlMock.mockReset();
+    searchWithJinaMock.mockReset();
     searchWithSearxngMock.mockReset();
   });
 
@@ -188,6 +197,36 @@ describe('searchWeb', () => {
     });
   });
 
+  it('dispatches Jina AI provider requests', async () => {
+    searchWithJinaMock.mockResolvedValueOnce({
+      answer: '',
+      sources: [],
+      query: 'q',
+      responseTime: 0.2,
+    });
+
+    await expect(
+      searchWeb({
+        providerId: 'jina',
+        query: 'q',
+        apiKey: 'jina-key',
+        maxResults: 8,
+        baseUrl: 'https://s.jina.ai',
+      }),
+    ).resolves.toEqual({
+      answer: '',
+      sources: [],
+      query: 'q',
+      responseTime: 0.2,
+    });
+    expect(searchWithJinaMock).toHaveBeenCalledWith({
+      query: 'q',
+      apiKey: 'jina-key',
+      maxResults: 8,
+      baseUrl: 'https://s.jina.ai',
+    });
+  });
+
   it('dispatches Claude provider requests with the selected model', async () => {
     searchWithClaudeMock.mockResolvedValueOnce({
       answer: 'claude answer',
@@ -257,36 +296,6 @@ describe('searchWeb', () => {
       query: 'q',
       maxResults: undefined,
       baseUrl: undefined,
-    });
-  });
-
-  it('dispatches Baidu provider requests with sub-source toggles', async () => {
-    searchWithBaiduMock.mockResolvedValueOnce({
-      answer: '',
-      sources: [],
-      query: 'q',
-      responseTime: 0.4,
-    });
-
-    await expect(
-      searchWeb({
-        providerId: 'baidu',
-        query: 'q',
-        apiKey: 'baidu-key',
-        baiduSubSources: { webSearch: false, baike: true, scholar: false },
-      }),
-    ).resolves.toEqual({
-      answer: '',
-      sources: [],
-      query: 'q',
-      responseTime: 0.4,
-    });
-    expect(searchWithBaiduMock).toHaveBeenCalledWith({
-      query: 'q',
-      apiKey: 'baidu-key',
-      maxResults: undefined,
-      baseUrl: undefined,
-      subSources: { webSearch: false, baike: true, scholar: false },
     });
   });
 
@@ -390,6 +399,7 @@ describe('searchWeb', () => {
       { providerId: 'tavily', adapter: searchWithTavilyMock },
       { providerId: 'exa', adapter: searchWithExaMock },
       { providerId: 'firecrawl', adapter: searchWithFirecrawlMock },
+      { providerId: 'jina', adapter: searchWithJinaMock },
       { providerId: 'bocha', adapter: searchWithBochaMock },
       { providerId: 'brave', adapter: searchWithBraveMock },
       { providerId: 'baidu', adapter: searchWithBaiduMock },
@@ -416,5 +426,24 @@ describe('searchWeb', () => {
       });
       expect(testCase.adapter).toHaveBeenLastCalledWith(expect.objectContaining({ signal }));
     }
+  });
+
+  it('registers an adapter for every cataloged web search provider', () => {
+    expect(Object.keys(WEB_SEARCH_REGISTRY).sort()).toEqual(
+      Object.keys(WEB_SEARCH_PROVIDERS).sort(),
+    );
+  });
+
+  it('rejects unknown and inherited prototype provider ids', async () => {
+    expect(getWebSearchAdapter('toString')).toBeUndefined();
+    expect(getWebSearchAdapter('constructor')).toBeUndefined();
+    expect(getWebSearchAdapter(123)).toBeUndefined();
+
+    await expect(
+      searchWeb({ providerId: 'unknown' as WebSearchProviderId, query: 'q' }),
+    ).rejects.toThrow('Unsupported web search provider: unknown');
+    await expect(
+      searchWeb({ providerId: 'toString' as WebSearchProviderId, query: 'q' }),
+    ).rejects.toThrow('Unsupported web search provider: toString');
   });
 });

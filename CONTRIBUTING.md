@@ -6,27 +6,45 @@ Thank you for your interest in contributing to OpenMAIC! This guide will help yo
 
 | Contribution type | What to do |
 | --- | --- |
-| **Bug fix** | Open a PR directly (link the issue if one exists) |
-| **Extending existing features** (e.g. adding a new model provider, new TTS engine) | Open a PR directly |
-| **New feature or architecture change** | Start a [GitHub Discussion](https://github.com/THU-MAIC/OpenMAIC/discussions) or ask in [Discord](https://discord.gg/p8Pf2r3SaG) **before** opening a PR |
-| **Design / UI change** | Discuss in a GitHub Discussion or Discord first — include mockups or screenshots |
+| **Bug report** | Open an issue with the [Bug Report](https://github.com/THU-MAIC/OpenMAIC/issues/new?template=bug_report.yml) template |
+| **Bug fix or small change** | Open a PR directly (link the issue if one exists) |
+| **Extending existing features** (e.g. adding a new model provider, new TTS engine) | Open a PR directly; see [Provider and Vendor Integrations](#provider-and-vendor-integrations) |
+| **New feature or architecture change** | Needs an accepted issue or a [Discussion](https://github.com/THU-MAIC/OpenMAIC/discussions/categories/ideas) **before** opening a PR |
+| **Feature idea** | Start a thread in [Discussions → Ideas](https://github.com/THU-MAIC/OpenMAIC/discussions/new?category=ideas) |
+| **Design / UI change** | Discuss in a GitHub Discussion first — include mockups or screenshots |
 | **Refactor-only PR** | Not accepted unless a maintainer explicitly requests it |
 | **Documentation** | Open a PR directly |
-| **Question** | Ask in [Discord](https://discord.gg/p8Pf2r3SaG) |
+| **Question** | Ask in [Discussions → Q&A](https://github.com/THU-MAIC/OpenMAIC/discussions/new?category=q-a) so the answer stays searchable; [Discord](https://discord.gg/p8Pf2r3SaG) is there for chat |
+
+Issues are for bugs. Feature ideas and questions go to Discussions; an idea that maintainers accept becomes an issue.
+
+## Issue Lifecycle
+
+Every open issue is untriaged until a maintainer looks at it, then gets one of these outcomes:
+
+| You see | It means |
+| --- | --- |
+| An assignee | Accepted, and someone is working on it or plans to |
+| `help wanted` | Accepted and open to outside contributors: comment to claim it |
+| `status:needs-info` | A maintainer asked a question. Replying removes the label; with no reply from the reporter within **14 days**, the issue is closed as not planned and can be reopened once the information is added |
+| `status:blocked` | Waiting on maintainers, usually a design decision or an RFC |
+| Closed as duplicate or not planned | Not an issue to work on here; ideas move to Discussions → Ideas, questions to Discussions → Q&A |
+
+An issue with an open linked PR counts as in progress. An assigned issue with no activity for 14 days gets a reminder (and may be closed 7 days later if still inactive, subject to the exemptions in [MAINTAINING.md](MAINTAINING.md)), and a `help wanted` issue with no activity for 90 days is closed. Maintainers describe the full process in [MAINTAINING.md](MAINTAINING.md).
 
 ## Claiming Issues
 
 To avoid duplicate effort, please **comment on an issue** to claim it before you start working. A maintainer will assign you.
 
-- If **no PR or meaningful update** (WIP commit, progress comment) appears within **1 day**, the issue may be reassigned to someone else.
+- If **no PR or meaningful update** (WIP commit, progress comment) appears within **7 days**, the issue may be reassigned to someone else.
 - If you see an issue already assigned, reach out to the assignee first to coordinate — you may be able to collaborate or split the work.
 - If you can no longer work on a claimed issue, please leave a comment so others can pick it up.
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) >= 22.19.0
+- [Node.js](https://nodejs.org/) >= 24
 - [pnpm](https://pnpm.io/) (latest)
-- [Docker](https://docs.docker.com/get-docker/) for the local PostgreSQL database (`pnpm db:up`), or any PostgreSQL 16 you can point `DATABASE_URL` at
+- On Alpine Linux and Windows on ARM: [Docker](https://docs.docker.com/get-docker/) for a local PostgreSQL database (`pnpm db:up`), or any PostgreSQL 16 you can point `DATABASE_URL` at. On macOS, other Linux systems and Windows (x64) `pnpm install` brings a database
 - A copy of `.env.local` — see [`.env.example`](.env.example) for reference
 
 ## Getting Started
@@ -43,23 +61,26 @@ pnpm install
 cp .env.example .env.local
 # Edit .env.local with your API keys
 
-# Start the local development database (a separate PostgreSQL on 127.0.0.1:5432,
-# shared by every checkout on this machine;
-# set OPENMAIC_DB_PORT for another port), then uncomment the local
-# DATABASE_URL line in .env.local:
-#   DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
-pnpm db:up
-
-# Start the development server (it refuses to start without DATABASE_URL)
+# Start the development server. Without DATABASE_URL it uses a database of its own
+# for this checkout, and prints where that is.
 pnpm dev
 ```
 
-`pnpm db:down` stops the development database and keeps its data. The E2E
-suite (`pnpm test:e2e`) also needs `DATABASE_URL`.
+The E2E suite (`pnpm test:e2e`) needs a `DATABASE_URL`. `pnpm db:up` starts a
+separate PostgreSQL in Docker on `127.0.0.1:5432`, shared by every checkout on this
+machine (set `OPENMAIC_DB_PORT` for another port). Uncomment the local
+`DATABASE_URL` line in `.env.local` and use the same port. `pnpm db:down` stops it
+and keeps its data.
 
 `pnpm dev` also builds the standalone HTML player (`lib/standalone-player`,
 used by "Export as HTML") once at startup. It is not rebuilt on change: after
 editing the player, run `pnpm build:standalone-player` before exporting again.
+
+`pnpm dev` starts the Runtime next to the dev server. The pages and routes of the web
+server reload after an edit; the Runtime (`runtime/`, and what it runs of `lib/`: the
+background workers, course generation and the agent) keeps the code it started with.
+Restart `pnpm dev` after editing that: it builds the Runtime again when its sources
+changed, as `pnpm runtime` and `pnpm openmaic serve` do.
 
 ## Development Workflow
 
@@ -108,15 +129,16 @@ Before marking a PR as **Ready for Review**, you **must**:
 1. **Verify your goal** — confirm that the PR achieves what it set out to do (bug is fixed, feature works as expected, etc.)
 2. **Regression test** — manually check that existing functionality is not broken by your changes (e.g. navigate key flows, verify related features still work)
 3. **Run CI checks locally** (see above)
+4. **Verify behavior changes against a real model or running app** — for prompt, orchestration, or large feature changes, unit or mocked tests alone are not enough; attach evidence from the running app or real model (with a comparable baseline when claiming a generation improvement)
 
 If you have not completed local verification, keep your PR in **Draft** status. Only move it to Ready for Review once you are confident it works and does not regress other features.
 
 ### PR Guidelines
 
-- **Every PR must link to an issue** — use `Closes #123` or `Fixes #456` in the PR description. If no issue exists yet, create one first. PRs without a linked issue will not be reviewed.
+- **Link the issue if one exists** — use `Closes #123` or `Fixes #456` in the PR description. Bug fixes and small changes do not need an issue first; new features and architecture changes need an accepted issue or a Discussion.
 - **Keep PRs focused** — one concern per PR; do not mix unrelated changes
 - **Describe what and why** — fill out the [PR template](.github/pull_request_template.md)
-- **Include screenshots** — for UI changes, show before/after
+- **Attach complete visual evidence** — for UI changes, attach before/after screenshots of the full page or with surrounding layout context (not isolated crops), covering affected states, themes, and viewports, plus short recordings for interaction changes. Upload media in the PR description rather than committing review images to the repo, and note real-device checks for mobile changes
 - **Ensure CI passes** before requesting review
 - **All UI text must be internationalized (i18n)** — do not hardcode user-facing strings
 
@@ -126,6 +148,7 @@ Every non-draft PR gets an automated Codex review on each push; a draft is not r
 
 `main` only accepts a PR once every review thread is resolved, so handling the threads is part of getting a PR merged:
 
+- **PR authors resolve addressed threads.** After fixing a finding or explaining why it stays, the PR author clicks Resolve; do not leave addressed threads open waiting for a maintainer, and do not request maintainer review while Codex threads remain unresolved.
 - **Answer every thread before resolving it.** Either fix the finding and reply with the commit, or reply with why it stays (tracked in another issue or PR, or a deliberate trade-off). Do not resolve a thread silently.
 - **Outdated threads too.** When a later change removes or rewrites the code a thread points at, reply briefly to say so and resolve it.
 - **Keep the PR in draft while it is still changing.** Every push to a ready PR triggers a new review and dismisses earlier approvals; mark it ready once the changes are in.
@@ -187,6 +210,13 @@ App versions (the `vX.Y.Z` tags and GitHub Releases) say what a release is about
 
 Every release has a `CHANGELOG.md` section, and the GitHub Release title names its headline.
 
+## Provider and Vendor Integrations
+
+PRs that add or extend a model, media, search or other third-party provider (`area:providers`) get an accept or decline decision from a maintainer within **7 days**, before any code review. To help that decision, the PR should:
+
+- **Show a real call** against the provider (sanitized output, logs or a screenshot), not only mocked tests
+- **Say who will maintain the integration** when the provider's API changes
+
 ## AI-Assisted PRs 🤖
 
 PRs built with AI tools (Codex, Claude, Cursor, etc.) are welcome! We just ask for transparency and self-review:
@@ -222,7 +252,7 @@ Use the [Bug Report](https://github.com/THU-MAIC/OpenMAIC/issues/new?template=bu
 
 ## Requesting Features
 
-Use the [Feature Request](https://github.com/THU-MAIC/OpenMAIC/issues/new?template=feature_request.yml) issue template. For larger features, please open a [Discussion](https://github.com/THU-MAIC/OpenMAIC/discussions) first.
+Start a thread in [Discussions → Ideas](https://github.com/THU-MAIC/OpenMAIC/discussions/new?category=ideas) with the problem you want solved and what a good outcome looks like. Issues are reserved for bugs and for ideas that maintainers have accepted.
 
 ## Security Vulnerabilities
 

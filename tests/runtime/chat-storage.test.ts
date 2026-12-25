@@ -1,3 +1,5 @@
+import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import {
@@ -5,10 +7,13 @@ import {
   RuntimeAppendConflictError,
   type RuntimeStore,
 } from '@openmaic/storage';
-import { HttpRuntimeStoreError } from '@openmaic/storage/runtime/http';
+import { HttpRuntimeStore, HttpRuntimeStoreError } from '@openmaic/storage/runtime/http';
+import { createStorageHttpHandler } from '@openmaic/storage/server';
 import type { RuntimeRecord } from '@openmaic/dsl';
 import type { UIMessage } from 'ai';
 
+import { configureRuntimeStorage, resetRuntimeStorageForTests } from '@/lib/runtime/config';
+import { getLearnerKey } from '@/lib/runtime/learner-key';
 import {
   interruptActiveChatSessions,
   nextChatUpdatedAt,
@@ -23,7 +28,12 @@ import {
   saveChatSessions,
   type ChatStorageSnapshot,
 } from '@/lib/utils/chat-storage';
-import { buildChatRecordInit, runtimeSessionId, statePayload } from '@/lib/utils/chat-storage-core';
+import {
+  buildChatRecordInit,
+  chatRuntimeIdentity,
+  runtimeSessionId,
+  statePayload,
+} from '@/lib/utils/chat-storage-core';
 
 if (!('IDBKeyRange' in globalThis)) {
   Object.defineProperty(globalThis, 'IDBKeyRange', { value: IDBKeyRange, configurable: true });
@@ -123,6 +133,50 @@ function withCreateRace(backing: RuntimeStore): RuntimeStore {
   });
 }
 
+function handlerFetch(handler: RequestListener): typeof globalThis.fetch {
+  return async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const body = await request.text();
+    const fakeRequest = {
+      method: request.method,
+      url: `${url.pathname}${url.search}`,
+      headers: Object.fromEntries(request.headers.entries()),
+      async *[Symbol.asyncIterator]() {
+        if (body !== '') yield Buffer.from(body);
+      },
+    } as unknown as IncomingMessage;
+    return new Promise<Response>((resolve, reject) => {
+      let status = 200;
+      let headers: Record<string, string> = {};
+      const fakeResponse = {
+        get headersSent() {
+          return false;
+        },
+        writeHead(nextStatus: number, nextHeaders?: Record<string, string>) {
+          status = nextStatus;
+          headers = nextHeaders ?? {};
+          return this;
+        },
+        end(chunk?: string | Buffer) {
+          resolve(
+            new Response(status === 204 ? null : chunk?.toString(), {
+              status,
+              headers,
+            }),
+          );
+          return this;
+        },
+        destroy(error?: Error) {
+          reject(error ?? new Error('response destroyed'));
+          return this;
+        },
+      } as unknown as ServerResponse;
+      handler(fakeRequest, fakeResponse);
+    });
+  };
+}
+
 async function runtimeChatRecords(store: RuntimeStore): Promise<RuntimeRecord[]> {
   const sessions = (await store.listSessions(STAGE_ID, LEARNER_KEY)).filter(
     (candidate) => candidate.kind === 'chat',
@@ -131,12 +185,165 @@ async function runtimeChatRecords(store: RuntimeStore): Promise<RuntimeRecord[]>
 }
 
 beforeEach(() => {
+  // These cases cover the save path without cross-tab locks, and some hold two
+  // saves at a barrier that a real lock would never let the second one reach.
+  // Node 24 has its own `navigator.locks`, so it is removed here; cases about
+  // the locked path stub their own lock manager.
+  vi.stubGlobal('navigator', {});
   vi.clearAllMocks();
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe('scoped chat saves', () => {
+  const lecture = session({ id: 'history', type: 'lecture' });
+  const qa = session();
+  async function observe(store: RuntimeStore): Promise<ChatStorageSnapshot> {
+    let snapshot!: ChatStorageSnapshot;
+    await loadChatSessions(STAGE_ID, {
+      store,
+      learnerKey: LEARNER_KEY,
+      onSnapshot: (loaded) => {
+        snapshot = { ...loaded, managedTypes: ['qa'] };
+      },
+    });
+    return snapshot;
+  }
+
+  it.each([false, true])(
+    'leaves excluded history untouched over HTTP (locks: %s)',
+    async (locks) => {
+      vi.stubGlobal(
+        'navigator',
+        locks
+          ? {
+              locks: {
+                request: async (_: string, ...args: unknown[]) =>
+                  (args.at(-1) as () => Promise<unknown>)(),
+              },
+            }
+          : {},
+      );
+      const runtime = makeRuntimeStore();
+      const serve = handlerFetch(
+        createStorageHttpHandler(runtime, undefined, {
+          authenticate: async () => ({ learnerKey: LEARNER_KEY }),
+          authorizeDocuments: async () => false,
+        }),
+      );
+      const requests: string[] = [];
+      const store = new HttpRuntimeStore({
+        baseUrl: 'http://chat-storage.invalid',
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          requests.push(decodeURIComponent(request.url) + ' ' + (await request.text()));
+          return serve(input, init);
+        },
+      });
+      const options = { store, learnerKey: LEARNER_KEY };
+      await saveChatSessions(STAGE_ID, [lecture, qa], options);
+      const snapshot = await observe(store);
+      requests.length = 0;
+      const edit = { ...qa, title: 'new', updatedAt: 2000 };
+      await saveChatSessions(STAGE_ID, [edit], { ...options, snapshot });
+      await saveChatSessions(STAGE_ID, [{ ...lecture, updatedAt: 2001 }, edit], {
+        ...options,
+        snapshot,
+      });
+      expect(requests.filter((request) => request.includes(lecture.id))).toEqual([]);
+      expect(await loadChatSessions(STAGE_ID, options)).toMatchObject([
+        { id: lecture.id, updatedAt: lecture.updatedAt },
+        { id: qa.id, title: 'new' },
+      ]);
+      await expect(
+        saveChatSessions(STAGE_ID, [], {
+          ...options,
+          snapshot: { ...snapshot, managedTypes: undefined, deleteIds: [lecture.id] },
+        }),
+      ).rejects.toThrow();
+      // Explicit removal of one observed history item must leave the other chat intact.
+      await saveChatSessions(STAGE_ID, [], {
+        ...options,
+        snapshot: { ...snapshot, managedTypes: [], deleteIds: [lecture.id] },
+      });
+      expect(await loadChatSessions(STAGE_ID, options)).toMatchObject([{ id: qa.id }]);
+    },
+  );
+
+  it('rejects a different learner or stage and a conflicting type before writing', async () => {
+    const store = makeRuntimeStore();
+    const options = { store, learnerKey: LEARNER_KEY };
+    await saveChatSessions(STAGE_ID, [lecture], options);
+    const snapshot = await observe(store);
+    await expect(
+      saveChatSessions(STAGE_ID, [qa], { store, learnerKey: 'other', snapshot }),
+    ).rejects.toThrow();
+    await expect(
+      saveChatSessions(STAGE_ID, [qa], {
+        ...options,
+        snapshot: { stageId: STAGE_ID, sessions: [], restoreMarker: undefined },
+      }),
+    ).rejects.toThrow();
+    await expect(saveChatSessions('other', [qa], { ...options, snapshot })).rejects.toThrow();
+    await expect(
+      saveChatSessions(STAGE_ID, [{ ...qa, id: lecture.id }], { ...options, snapshot }),
+    ).rejects.toThrow();
+    expect(await store.listSessions(STAGE_ID, 'other')).toEqual([]);
+    expect(await loadChatSessions(STAGE_ID, options)).toMatchObject([
+      { id: lecture.id, type: 'lecture' },
+    ]);
+  });
+
+  it('drops a queued save after an account switch even with a cached learner key', async () => {
+    const store = makeRuntimeStore();
+    let learnerKey = LEARNER_KEY;
+    resetRuntimeStorageForTests();
+    configureRuntimeStorage({ store, learnerKey: () => learnerKey });
+    try {
+      expect(await getLearnerKey()).toBe(LEARNER_KEY);
+      const snapshot = await observe(store);
+      let release!: () => void;
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const listing = vi.spyOn(store, 'listSessions').mockImplementationOnce(async () => {
+        await blocked;
+        return [];
+      });
+      const load = loadChatSessions(STAGE_ID);
+      await vi.waitFor(() => expect(listing).toHaveBeenCalledOnce());
+      const save = saveChatSessions(STAGE_ID, [qa], { snapshot });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      learnerKey = 'other';
+      release();
+      await load;
+      await expect(save).rejects.toThrow(/learner/);
+      expect(listing).toHaveBeenCalledOnce();
+    } finally {
+      resetRuntimeStorageForTests();
+    }
+  });
+
+  it('does not treat a failed read as permission to retire a deletion marker', async () => {
+    const store = makeRuntimeStore();
+    const options = { store, learnerKey: LEARNER_KEY };
+    await saveChatSessions(STAGE_ID, [qa], options);
+    const before = await observe(store);
+    await saveChatSessions(STAGE_ID, [], { ...options, snapshot: before });
+    const empty = await observe(store);
+    await expect(
+      saveChatSessions(STAGE_ID, [qa], {
+        ...options,
+        snapshot: { ...empty, restoreMarker: undefined },
+      }),
+    ).rejects.toThrow();
+    expect(await loadChatSessions(STAGE_ID, options)).toEqual([]);
+    await saveChatSessions(STAGE_ID, [qa], { ...options, snapshot: empty });
+    expect(await loadChatSessions(STAGE_ID, options)).toMatchObject([{ id: qa.id }]);
+  });
 });
 
 describe('chat RuntimeStore cutover', () => {
@@ -505,7 +712,10 @@ describe('chat RuntimeStore cutover', () => {
       legacyStore,
     });
 
-    expect(listRecordCalls).toBe(6);
+    // One record read per chat for the snapshot the save starts from and one
+    // for the snapshot it reports afterwards. The write refreshes in between
+    // stay on their own chat instead of rescanning the whole partition.
+    expect(listRecordCalls).toBe(4);
   });
 
   it('recovers when another tab wins the deterministic session create race', async () => {
@@ -849,6 +1059,85 @@ describe('chat RuntimeStore cutover', () => {
       {
         messages: [{ parts: [{ type: 'text', text: 'Streamed 19' }] }],
         updatedAt: 2_000,
+      },
+    ]);
+  });
+
+  it('uses one record request per streamed autosave over HTTP', async () => {
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (
+          _name: string,
+          optionsOrWork: LockOptions | (() => Promise<unknown>),
+          maybeWork?: () => Promise<unknown>,
+        ) => (typeof optionsOrWork === 'function' ? optionsOrWork : maybeWork!)(),
+      },
+    });
+    const runtime = new BrowserRuntimeStore({
+      indexedDB: new IDBFactory(),
+      dbName: 'chat-http-autosave',
+    });
+    const handler = createStorageHttpHandler(runtime, undefined, {
+      authenticate: async () => ({ learnerKey: LEARNER_KEY }),
+      authorizeDocuments: async () => false,
+    });
+    const serve = handlerFetch(handler);
+    const requests: string[] = [];
+    const store = new HttpRuntimeStore({
+      baseUrl: 'http://chat-storage.invalid',
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        requests.push(`${request.method} ${new URL(request.url).pathname}`);
+        return serve(input, init);
+      },
+    });
+    const legacyStore = new MemoryLegacyChatStore();
+    const streamed = (text: string): ChatSession =>
+      session({
+        status: 'active',
+        messages: [
+          message('message-1', 'user', 'Hello', 1_000),
+          message('message-2', 'assistant', text, 1_010),
+        ],
+        updatedAt: 1_200,
+      });
+
+    await saveChatSessions(STAGE_ID, [streamed('Streamed 0')], {
+      store,
+      learnerKey: LEARNER_KEY,
+      legacyStore,
+    });
+    const afterFirst = requests.length;
+    for (let index = 1; index <= 5; index += 1) {
+      await saveChatSessions(STAGE_ID, [streamed(`Streamed ${index}`)], {
+        store,
+        learnerKey: LEARNER_KEY,
+        legacyStore,
+      });
+    }
+
+    const autosaveRequests = requests.slice(afterFirst);
+    expect(autosaveRequests.filter((entry) => entry === 'POST /runtime/sessions')).toEqual([]);
+    expect(autosaveRequests.filter((entry) => entry.startsWith('PATCH '))).toEqual([]);
+    expect(autosaveRequests.filter((entry) => entry.startsWith('DELETE '))).toEqual([]);
+    expect(
+      autosaveRequests.filter((entry) => entry.startsWith('POST ') && entry.endsWith('/records')),
+    ).toHaveLength(5);
+
+    const runtimeSessions = (await runtime.listSessions(STAGE_ID, LEARNER_KEY)).filter(
+      (candidate) => candidate.kind === 'chat',
+    );
+    expect(runtimeSessions).toHaveLength(1);
+    expect(await runtime.listRecords(runtimeSessions[0]!.id)).toHaveLength(8);
+    await expect(
+      loadChatSessions(STAGE_ID, { store, learnerKey: LEARNER_KEY, legacyStore }),
+    ).resolves.toMatchObject([
+      {
+        messages: [
+          { id: 'message-1' },
+          { id: 'message-2', parts: [{ type: 'text', text: 'Streamed 5' }] },
+        ],
+        updatedAt: 1_200,
       },
     ]);
   });
@@ -2226,5 +2515,83 @@ describe('chat RuntimeStore cutover', () => {
         legacyStore: freshLegacy,
       }),
     ).resolves.toEqual([{ ...fresh, status: 'interrupted', pendingToolCalls: [] }]);
+  });
+  it('does not re-read unrelated chats when a save refreshes its own session', async () => {
+    const backing = makeRuntimeStore();
+    const legacyStore = new MemoryLegacyChatStore();
+    const other = session({ id: 'other-chat', title: 'Other chat', updatedAt: 2_000 });
+    const target = session({ id: 'target-chat', title: 'Target chat', updatedAt: 3_000 });
+
+    await saveChatSessions(STAGE_ID, [other, target], {
+      store: backing,
+      learnerKey: LEARNER_KEY,
+      legacyStore,
+    });
+
+    const listRecords = vi.fn(backing.listRecords.bind(backing));
+    const store = new Proxy(backing, {
+      get(target0, property) {
+        if (property === 'listRecords') return listRecords;
+        const value = Reflect.get(target0, property, target0) as unknown;
+        return typeof value === 'function' ? value.bind(target0) : value;
+      },
+    });
+
+    // A completed session with a new message takes the complete-and-refresh
+    // branch, so the save re-reads the partition after its own write.
+    await saveChatSessions(
+      STAGE_ID,
+      [
+        other,
+        {
+          ...target,
+          status: 'completed',
+          messages: [...target.messages, message('message-2', 'assistant', 'Done', 3_100)],
+          updatedAt: 3_200,
+        },
+      ],
+      { store, learnerKey: LEARNER_KEY, legacyStore },
+    );
+
+    // Match through chatRuntimeIdentity, not the bare runtime id: a store
+    // without Web Locks writes generation-suffixed ids, so an equality check
+    // against runtimeSessionId() would count nothing and pass for the wrong
+    // reason.
+    const otherReads = listRecords.mock.calls.filter(
+      ([runtimeId]) => chatRuntimeIdentity(String(runtimeId), STAGE_ID, other.id) !== undefined,
+    ).length;
+    // Exactly two: the snapshot the save starts from and the one it reports
+    // after its writes. The refresh that follows the target's own write must
+    // not pull the other chat's records over the wire again.
+    expect(otherReads).toBe(2);
+  });
+
+  it('reads each chat partition once per load', async () => {
+    const backing = makeRuntimeStore();
+    const legacyStore = new MemoryLegacyChatStore();
+    await saveChatSessions(
+      STAGE_ID,
+      [session({ id: 'load-a', updatedAt: 2_000 }), session({ id: 'load-b', updatedAt: 2_100 })],
+      { store: backing, learnerKey: LEARNER_KEY, legacyStore },
+    );
+
+    const listRecords = vi.fn(backing.listRecords.bind(backing));
+    const store = new Proxy(backing, {
+      get(target0, property) {
+        if (property === 'listRecords') return listRecords;
+        const value = Reflect.get(target0, property, target0) as unknown;
+        return typeof value === 'function' ? value.bind(target0) : value;
+      },
+    });
+
+    const loaded = await loadChatSessions(STAGE_ID, {
+      store,
+      learnerKey: LEARNER_KEY,
+      legacyStore,
+    });
+    expect(loaded.map((chat) => chat.id).sort()).toEqual(['load-a', 'load-b']);
+    // One record read per chat: the load hands the views it already read to
+    // the session builder instead of reading the whole stage a second time.
+    expect(listRecords.mock.calls).toHaveLength(2);
   });
 });

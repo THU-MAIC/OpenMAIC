@@ -3,14 +3,21 @@
 import { useState, useCallback, useEffect } from 'react';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { OPENAI_COMPATIBLE_IMAGE_PRESET_ID } from '@/lib/config/preset-ids';
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
 import type { ImageProviderId } from '@/lib/media/types';
-import { Loader2, CheckCircle2, RefreshCw } from 'lucide-react';
+import { Loader2, CheckCircle2, RefreshCw, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { modelChange, modelRef } from '@/lib/model-settings/edit';
 import { MediaServicePanel } from './media-service-panel';
-import { reportApply, rootUse, type ServicePanelProps } from './server-settings';
+import {
+  reportApply,
+  rootUse,
+  saveServiceProvider,
+  type ServicePanelProps,
+} from './server-settings';
 
 interface WorkflowEntry {
   id: string;
@@ -27,7 +34,50 @@ export function ImageSettings(props: ServicePanelProps) {
   const { t } = useI18n();
   const registry = IMAGE_PROVIDERS[entry.registryId as ImageProviderId];
   const isComfyUI = entry.registryId === 'comfyui-image';
+  const isCustomImage = entry.provider?.preset === OPENAI_COMPATIBLE_IMAGE_PRESET_ID;
+  const editable = entry.state === 'workspace' || entry.state === 'available';
   const use = rootUse(view, 'image', entry.id);
+
+  // Custom image provider model input
+  const [newModelId, setNewModelId] = useState('');
+  const customModels = entry.provider?.capabilities.image?.models ?? [];
+
+  const pickImageModel = async (modelId: string) => {
+    if (!use.slot || use.slot.locked || !entry.provider) return;
+    reportApply(await apply(modelChange(use.slot, modelRef(entry.id, modelId)), view), t);
+  };
+
+  const addCustomModel = async () => {
+    const id = newModelId.trim();
+    if (!id || !entry.provider) return;
+    const current = entry.provider.models ?? customModels.map((model) => model.id);
+    if (current.includes(id)) {
+      setNewModelId('');
+      return;
+    }
+    const saved = await saveServiceProvider(view, apply, entry, { models: [...current, id] }, t);
+    if (saved) setNewModelId('');
+  };
+
+  const removeCustomModel = async (modelId: string) => {
+    if (!entry.provider) return;
+    const current = entry.provider.models ?? customModels.map((model) => model.id);
+    const next = current.filter((id) => id !== modelId);
+    const nextView = await saveServiceProvider(
+      view,
+      apply,
+      entry,
+      { models: next.length ? next : null },
+      t,
+    );
+    if (nextView && use.inUse && use.modelId === modelId && use.slot && !use.slot.locked) {
+      const nextSlot = nextView.slots.find((slot) => slot.slot === 'image') ?? use.slot;
+      const change = next.length
+        ? modelChange(nextSlot, modelRef(entry.id, next[0]))
+        : { kind: 'slots' as const, clear: ['image'] };
+      reportApply(await apply(change, nextView), t);
+    }
+  };
 
   // ComfyUI workflow list state
   const [workflows, setWorkflows] = useState<WorkflowEntry[]>([]);
@@ -133,6 +183,80 @@ export function ImageSettings(props: ServicePanelProps) {
     </div>
   );
 
+  const customModelList = isCustomImage && entry.provider && (
+    <div className="space-y-3">
+      <Label className="text-base">{t('settings.models')}</Label>
+      {editable && (
+        <div className="flex gap-2">
+          <Input
+            name={`image-new-model-${entry.id}`}
+            placeholder="e.g., flux-schnell"
+            value={newModelId}
+            onChange={(e) => setNewModelId(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void addCustomModel();
+            }}
+            className="h-8 flex-1"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void addCustomModel()}
+            disabled={!newModelId.trim()}
+            className="gap-1.5"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t('settings.addNewModel')}
+          </Button>
+        </div>
+      )}
+      <div className="space-y-1.5">
+        {customModels.map((model) => {
+          const selected = use.inUse && use.modelId === model.id;
+          return (
+            <div
+              key={model.id}
+              className={cn(
+                'flex items-center justify-between gap-2 rounded-lg border p-3 transition-colors',
+                selected
+                  ? 'border-primary bg-primary/5'
+                  : 'border-border/50 bg-card hover:border-border hover:bg-accent/30',
+              )}
+            >
+              <button
+                type="button"
+                disabled={use.slot?.locked}
+                onClick={() => void pickImageModel(model.id)}
+                className="flex flex-1 min-w-0 items-center justify-between text-left disabled:cursor-not-allowed"
+              >
+                <div className="min-w-0">
+                  <div className="font-mono text-sm font-medium truncate">{model.name}</div>
+                  <div className="text-xs text-muted-foreground font-mono mt-0.5 truncate">
+                    {model.id}
+                  </div>
+                </div>
+                {selected && <CheckCircle2 className="h-4 w-4 text-primary shrink-0 ml-2" />}
+              </button>
+              {editable && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0 text-muted-foreground hover:text-destructive"
+                  aria-label={t('settings.deleteModel')}
+                  onClick={() => void removeCustomModel(model.id)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <MediaServicePanel
       {...props}
@@ -140,7 +264,7 @@ export function ImageSettings(props: ServicePanelProps) {
       defaultBaseUrl={registry?.defaultBaseUrl}
       catalogue={registry?.models ?? []}
     >
-      {workflowList || undefined}
+      {workflowList || customModelList || undefined}
     </MediaServicePanel>
   );
 }

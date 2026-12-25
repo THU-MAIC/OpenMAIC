@@ -10,10 +10,13 @@ import type { LearningView } from '@/lib/pbl/v3/types';
 const targets: Record<OnboardingStep, string> = {
   progress: '[data-pbl-tour="task"]',
   discussion: '[data-pbl-tour="conversation"]',
-  code: '[data-testid="pbl-ide"], [data-pbl-tour="workspace-toggle"]',
+  code: '[data-testid="pbl-ide"], [data-pbl-tour-legacy="workspace-toggle"]',
   application: '[data-testid="pbl-application-panel"], [data-testid="pbl-application-open"]',
   replay: '[data-pbl-tour="replay"]',
 };
+
+// The initial overview is a plain reading pane, before the chat viewport mounts.
+const readingViewport = '.pbl-conversation-scroll, .pbl-overview-scroll';
 
 type Box = { x: number; y: number; width: number; height: number };
 type Layout = {
@@ -62,7 +65,7 @@ export function WorkbenchOnboarding({
   // conversation is safe, so forward only scroll gestures inside its viewport.
   const scrollReading = (x: number, y: number, delta: number, mode = 0) => {
     if (step !== 'discussion') return false;
-    const viewport = root.current?.querySelector<HTMLElement>('.pbl-conversation-scroll');
+    const viewport = root.current?.querySelector<HTMLElement>(readingViewport);
     if (!viewport) return false;
     const bounds = viewport.getBoundingClientRect();
     if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return false;
@@ -152,7 +155,7 @@ export function WorkbenchOnboarding({
         edge = 12;
       const compactDiscussion = step === 'discussion' && width < 640;
       const reading = compactDiscussion
-        ? anchor?.querySelector('.pbl-conversation-scroll')?.getBoundingClientRect()
+        ? anchor?.querySelector(readingViewport)?.getBoundingClientRect()
         : undefined;
       const cardMaxHeight = compactDiscussion
         ? Math.max(

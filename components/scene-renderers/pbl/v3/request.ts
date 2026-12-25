@@ -1,14 +1,19 @@
 import { readPblJson } from '@/lib/pbl/v3/response';
 import { sandboxErrorMessage } from '@/lib/sandbox/error-message';
-import { SandboxRequestError } from '@/components/sandbox/client';
+import { rethrowConnectionLoss, SandboxRequestError } from '@/components/sandbox/client';
 
 const headers = { 'content-type': 'application/json', 'x-openmaic-sandbox': '1' };
-export async function pblRequest<T>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function pblRequest<T>(
+  url: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
   const response = await fetch(url, {
-    headers,
+    headers: { ...extraHeaders, ...headers },
     ...(signal ? { signal } : {}),
     ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
-  });
+  }).catch(rethrowConnectionLoss);
   const data = await readPblJson(response);
   if (!response.ok)
     throw new SandboxRequestError(

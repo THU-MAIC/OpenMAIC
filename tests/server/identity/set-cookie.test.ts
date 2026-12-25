@@ -15,6 +15,15 @@ describe('one answer per cookie in Set-Cookie', () => {
     expect(resolveSetCookieValues([CLEAR, OTHER, RENEW])).toEqual([CLEAR, OTHER]);
   });
 
+  it('keeps a cookie that names someone else from being cleared', () => {
+    const cleared = [CLEAR, 'guest=; Max-Age=0'];
+    expect(resolveSetCookieValues([...cleared, OTHER], 'anonymous_id')).toEqual([
+      cleared[1],
+      OTHER,
+    ]);
+    expect(resolveSetCookieValues([RENEW, CLEAR], 'anonymous_id')).toEqual([RENEW]);
+  });
+
   it('treats a past Expires and a negative Max-Age as clearing', () => {
     const expired = 'anonymous_id=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT';
     expect(resolveSetCookieValues([RENEW, expired])).toEqual([expired]);

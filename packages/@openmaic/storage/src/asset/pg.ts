@@ -53,7 +53,7 @@ import {
 import { assertJsonValue, isLosslessJsonString } from '../runtime/json-value.js';
 import { encodeJson } from '../pg-json.js';
 import { applySchemaMigrations, type SchemaMigrationSet } from '../pg-migrations.js';
-import type { Queryable, WithTransaction } from '../runtime/pg.js';
+import { asStorageLockUnavailable, type Queryable, type WithTransaction } from '../runtime/pg.js';
 
 export type { QueryResult, Queryable, WithTransaction } from '../runtime/pg.js';
 export type { AssetByteStore, AssetSignedReadHeaders } from './byte-store.js';
@@ -277,10 +277,27 @@ const ASSET_PG_STAGES: readonly string[] = [
      ON asset_blob_stages (expires_at)`,
 ];
 
+/**
+ * `asset_prefixed_bytes` holds the bytes of the isolated namespaces
+ * `PgAssetByteStore.withPrefix` hands out, keyed by `(prefix, key)`. It
+ * is outside the course registry on purpose: nothing references these rows
+ * from `asset_entries`, the collector never reads the table, and a namespace's
+ * consumer records its own keys and deletes them itself.
+ */
+const ASSET_PG_PREFIXED_BYTES: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS asset_prefixed_bytes (
+     prefix TEXT NOT NULL,
+     key TEXT NOT NULL,
+     bytes BYTEA NOT NULL,
+     PRIMARY KEY (prefix, key)
+   )`,
+];
+
 export const ASSET_PG_SCHEMA: readonly string[] = [
   ...ASSET_PG_BASELINE,
   ...ASSET_PG_ROOTS,
   ...ASSET_PG_STAGES,
+  ...ASSET_PG_PREFIXED_BYTES,
 ];
 
 /** The asset backend's migrations, recorded under the store `asset`. */
@@ -297,6 +314,12 @@ export const ASSET_PG_MIGRATIONS: SchemaMigrationSet = {
       up: `ALTER TABLE document_asset_refs DROP CONSTRAINT document_asset_refs_scope_check;
 ALTER TABLE document_asset_refs ADD CONSTRAINT document_asset_refs_scope_check
  CHECK (scope IN ('stage', 'scene', 'retained'));`,
+    },
+    {
+      version: 5,
+      name: 'prefixed_bytes',
+      up: ASSET_PG_PREFIXED_BYTES.join(';\n'),
+      transaction: true,
     },
   ],
 };
@@ -432,7 +455,14 @@ function registryConfigurationFailure(problem: string): Error {
   return new Error(`@openmaic/storage: ${problem}`);
 }
 
-function registryFailure(operation: string): Error {
+/**
+ * What a failed registry operation throws: a `StorageLockUnavailableError` when
+ * `cause` is lock contention, so that a host can answer it as retryable, and
+ * otherwise an error that names only the operation.
+ */
+function registryFailure(operation: string, cause?: unknown): Error {
+  const contention = asStorageLockUnavailable(cause);
+  if (contention) return contention;
   return new Error(`@openmaic/storage: asset registry ${operation} failed`);
 }
 
@@ -467,7 +497,7 @@ function replaceFailure(error: unknown): Error {
   if (error instanceof RegistryAssetNotFound) return new AssetNotFoundError();
   if (error instanceof RegistryAssetQuotaExceeded) return new AssetQuotaExceededError();
   if (error instanceof AssetRootedError) return error;
-  return registryFailure('replace');
+  return registryFailure('replace', error);
 }
 
 function encodeMeta(meta: AssetMeta): string {
@@ -862,8 +892,8 @@ export class PgAssetStore implements AssetStore {
     let record: StagedRecord;
     try {
       record = await this.stage(contentHash, byteView(buffer), data.type);
-    } catch {
-      throw registryFailure('stage');
+    } catch (error) {
+      throw registryFailure('stage', error);
     }
     const handle: StagedAssetBytes = Object.freeze({
       byteLength: record.byteLength,
@@ -954,7 +984,7 @@ export class PgAssetStore implements AssetStore {
       });
     } catch (error) {
       if (error instanceof RegistryAssetQuotaExceeded) throw new AssetQuotaExceededError();
-      throw registryFailure('put');
+      throw registryFailure('put', error);
     }
   }
 
@@ -1000,8 +1030,8 @@ export class PgAssetStore implements AssetStore {
           WHERE entries.principal = $1 AND entries.unreferenced_at IS NULL`,
         [principal.key],
       );
-    } catch {
-      throw registryFailure('quota check');
+    } catch (error) {
+      throw registryFailure('quota check', error);
     }
     const used = Number(result.rows[0]?.logical_bytes ?? 0);
     if (used + addedBytes > this.quotaBytes) throw new RegistryAssetQuotaExceeded();
@@ -1039,8 +1069,8 @@ export class PgAssetStore implements AssetStore {
           WHERE current_entry.id = $1 AND current_entry.principal = $2`,
         [ref, principal.key],
       );
-    } catch {
-      throw registryFailure('quota check');
+    } catch (error) {
+      throw registryFailure('quota check', error);
     }
     const row = result.rows[0];
     if (!row) throw new RegistryAssetNotFound();
@@ -1080,7 +1110,7 @@ export class PgAssetStore implements AssetStore {
         await this.assertPutQuota(this.queryable, principal, bytes.byteLength, false);
       } catch (error) {
         if (error instanceof RegistryAssetQuotaExceeded) throw new AssetQuotaExceededError();
-        throw registryFailure('put');
+        throw registryFailure('put', error);
       }
       let record: StagedRecord;
       try {
@@ -1091,8 +1121,8 @@ export class PgAssetStore implements AssetStore {
             ? Promise.resolve()
             : this.lockPrincipal(queryable, principal),
         );
-      } catch {
-        throw registryFailure('put');
+      } catch (error) {
+        throw registryFailure('put', error);
       }
       try {
         await this.allocateStaged(principal, id, record, mime, encodedMeta);
@@ -1121,7 +1151,7 @@ export class PgAssetStore implements AssetStore {
       });
     } catch (error) {
       if (error instanceof RegistryAssetQuotaExceeded) throw new AssetQuotaExceededError();
-      throw registryFailure('put');
+      throw registryFailure('put', error);
     }
     return id;
   }
@@ -1178,8 +1208,8 @@ export class PgAssetStore implements AssetStore {
           if (bytes === null) return null;
           return { bytes, mime: read.mime, revision: read.revision };
         });
-      } catch {
-        throw registryFailure('resolve');
+      } catch (error) {
+        throw registryFailure('resolve', error);
       }
     }
     try {
@@ -1190,8 +1220,8 @@ export class PgAssetStore implements AssetStore {
       const bytes = await store.read(read.hash);
       if (bytes === null) return null;
       return { bytes, mime: read.mime, revision: read.revision };
-    } catch {
-      throw registryFailure('resolve');
+    } catch (error) {
+      throw registryFailure('resolve', error);
     }
   }
 
@@ -1226,8 +1256,8 @@ export class PgAssetStore implements AssetStore {
     let read: { hash: ContentHash; mime: string; revision: number } | null;
     try {
       read = await this.transaction((queryable) => this.readEntryHash(queryable, principal, ref));
-    } catch {
-      throw registryFailure('resolve');
+    } catch (error) {
+      throw registryFailure('resolve', error);
     }
     if (read === null) return null;
     let url: string | undefined;
@@ -1237,8 +1267,8 @@ export class PgAssetStore implements AssetStore {
         cacheControl: request.cacheControl,
         expiresInSeconds: request.expiresInSeconds,
       });
-    } catch {
-      throw registryFailure('resolve');
+    } catch (error) {
+      throw registryFailure('resolve', error);
     }
     return url === undefined ? undefined : { url, revision: read.revision };
   }
@@ -1260,8 +1290,8 @@ export class PgAssetStore implements AssetStore {
         revision: Number(identity.revision),
         byteLength: Number(identity.byte_size),
       };
-    } catch {
-      throw registryFailure('identify');
+    } catch (error) {
+      throw registryFailure('identify', error);
     }
   }
 
@@ -1311,7 +1341,7 @@ export class PgAssetStore implements AssetStore {
       });
     } catch (error) {
       if (error instanceof AssetRootedError) throw error;
-      throw registryFailure('remove');
+      throw registryFailure('remove', error);
     }
   }
 
@@ -1327,11 +1357,17 @@ export class PgAssetStore implements AssetStore {
    * document did commit is no longer pending, and one it references has a
    * reference row, so neither is touched. The blob is stamped like
    * {@link remove} does when no entry names it any more.
+   *
+   * Under a quota the principal's lock comes first, as in `put` and `replace`:
+   * a transaction may release one entry and then `put` another, and would
+   * otherwise hold the blob row while it waits for a writer of the same bytes
+   * that holds the principal's lock and waits for the blob row.
    */
   async releasePending(principal: AssetPrincipal, ref: AssetRef): Promise<boolean> {
     if (!isLosslessJsonString(ref) || !isLosslessJsonString(principal.key)) return false;
     try {
       return await this.writeTransaction(async (queryable) => {
+        if (this.quotaBytes !== undefined) await this.lockPrincipal(queryable, principal);
         // TWO statements, for the reason the collector's entry pass gives
         // (`AssetCollector.releaseEntries`). The first locks the entry while
         // it is still this principal's pending allocation; a document write
@@ -1373,8 +1409,8 @@ export class PgAssetStore implements AssetStore {
         );
         return true;
       });
-    } catch {
-      throw registryFailure('releasePending');
+    } catch (error) {
+      throw registryFailure('releasePending', error);
     }
   }
 

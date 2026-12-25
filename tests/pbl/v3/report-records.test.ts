@@ -3,12 +3,12 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectReport } from '@/components/scene-renderers/pbl/v3/project-report';
+import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import type { LearningReport } from '@/lib/pbl/v3/report';
 
-vi.mock('@/lib/hooks/use-i18n', async () => {
-  const { default: zh } = await import('@/lib/i18n/locales/zh-CN.json');
+vi.mock('@/lib/hooks/use-i18n', () => {
   const t = (key: string) => {
-    let value: unknown = zh;
+    let value: unknown = zhCN;
     for (const part of key.split('.')) value = (value as Record<string, unknown>)?.[part];
     return typeof value === 'string' ? value : key;
   };
@@ -92,6 +92,9 @@ async function render(open = true) {
 function records() {
   return host.querySelector<HTMLDetailsElement>('[data-testid="pbl-report-records"]')!;
 }
+function projectJourney() {
+  return host.querySelector(`section[aria-label="${zhCN.pblV3.reportCopy.journey}"]`)!;
+}
 function source(id: string) {
   return document.getElementById(`report-source-records-test-${id}`) as HTMLDetailsElement;
 }
@@ -118,7 +121,7 @@ it('labels questions and decisions and only offers collapsed reasons when record
     ),
   );
   await render();
-  const journey = host.querySelector('section[aria-label="你走过的项目过程"]')!;
+  const journey = projectJourney();
   expect([...journey.querySelectorAll('dt')].map((label) => label.textContent)).toEqual([
     '决策问题',
     '你的决策',
@@ -140,6 +143,25 @@ it('labels questions and decisions and only offers collapsed reasons when record
   toggle.click();
   expect(reason.open).toBe(false);
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [{ recapStatus: 'delivered', reflected: false }, 'recapDelivered'],
+  [{ recapStatus: 'discussed', reflected: true }, 'recapDiscussed'],
+  [{ recapStatus: 'completed', reflected: false }, 'reflected'],
+  [{ reflected: false }, 'notReflected'],
+  [{ reflected: true }, 'reflected'],
+] as const)('shows the milestone’s recorded recap outcome %o', async (recap, label) => {
+  vi.mocked(fetch).mockResolvedValueOnce(
+    Response.json({
+      ...report,
+      outcomes: [{ milestoneId: 'one', tests: 'passed', quiz: { score: 4, total: 4 }, ...recap }],
+    }),
+  );
+  await render();
+  const journey = projectJourney();
+  expect(journey.textContent).toContain(zhCN.pblV3.journey[label]);
+  expect(journey.textContent).toContain('4/4');
 });
 
 it.each([

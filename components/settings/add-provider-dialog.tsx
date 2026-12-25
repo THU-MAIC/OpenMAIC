@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Plus } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils';
+import { OPENAI_COMPATIBLE_IMAGE_PRESET_ID } from '@/lib/config/preset-ids';
 import type { ApplyChange, ModelSettingsView } from '@/lib/model-settings/client';
 import { newProviderId } from '@/lib/model-settings/edit';
 import { reportApply } from './server-settings';
@@ -35,27 +36,32 @@ interface AddProviderDialogProps {
   onOpenChange: (open: boolean) => void;
   view: ModelSettingsView;
   apply: ApplyChange;
+  /** Capability of the custom provider to add (defaults to chat). */
+  capability?: 'chat' | 'image';
   /** Called with the new provider's id once it is saved. */
   onAdded: (providerId: string) => void;
 }
 
 /**
- * Add a language model service at an endpoint of the workspace's own: an
- * OpenAI-, Anthropic- or Google-compatible API. Its name becomes the
- * provider's id; its key and models are set in its panel afterwards.
+ * Add a language model or custom OpenAI-compatible image service at an
+ * endpoint of the workspace's own. Its name becomes the provider's id; its
+ * key and additional models can be edited in its panel afterwards.
  */
 export function AddProviderDialog({
   open,
   onOpenChange,
   view,
   apply,
+  capability = 'chat',
   onAdded,
 }: AddProviderDialogProps) {
   const { t } = useI18n();
+  const isImage = capability === 'image';
 
   const [name, setName] = useState('');
   const [type, setType] = useState<ApiMode>('openai');
   const [baseUrl, setBaseUrl] = useState('');
+  const [modelId, setModelId] = useState('');
   const [saving, setSaving] = useState(false);
 
   // Reset form when dialog closes (derived state pattern)
@@ -66,19 +72,33 @@ export function AddProviderDialog({
       setName('');
       setType('openai');
       setBaseUrl('');
+      setModelId('');
     }
   }
 
-  const preset = API_MODE_PRESETS[type];
+  const preset = isImage ? OPENAI_COMPATIBLE_IMAGE_PRESET_ID : API_MODE_PRESETS[type];
   const available = view.presets.some((entry) => entry.id === preset);
   const slug = providerIdFromName(name);
+  // A name with no Latin letter or digit (all Chinese, say) yields no id.
+  const nameWithoutId = name.trim() !== '' && !slug;
+  const trimmedModelId = modelId.trim();
+  const canSubmit = Boolean(slug && baseUrl.trim() && (!isImage || trimmedModelId) && available);
 
   const handleAdd = async () => {
-    if (!slug || !baseUrl.trim()) return;
+    if (!canSubmit) return;
     const id = newProviderId(view, slug);
     setSaving(true);
     try {
-      const result = await apply({ kind: 'provider', id, preset, baseUrl: baseUrl.trim() }, view);
+      const result = await apply(
+        {
+          kind: 'provider',
+          id,
+          preset,
+          baseUrl: baseUrl.trim(),
+          ...(isImage && trimmedModelId ? { models: [trimmedModelId] } : {}),
+        },
+        view,
+      );
       if (reportApply(result, t)) onAdded(id);
     } finally {
       setSaving(false);
@@ -104,40 +124,48 @@ export function AddProviderDialog({
               placeholder={t('settings.providerNamePlaceholder')}
               value={name}
               onChange={(e) => setName(e.target.value)}
+              aria-invalid={nameWithoutId || undefined}
             />
             {slug && (
               <p className="text-xs text-muted-foreground">
                 {t('settings.serverConfig.providerIdHint', { id: slug })}
               </p>
             )}
+            {nameWithoutId && (
+              <p className="text-xs text-destructive">
+                {t('settings.serverConfig.providerNameNeedsLatin')}
+              </p>
+            )}
           </div>
 
           {/* API Mode */}
-          <div className="space-y-2">
-            <Label>{t('settings.providerApiMode')}</Label>
-            <div className="grid grid-cols-3 gap-2">
-              {(Object.keys(API_MODE_PRESETS) as ApiMode[]).map((mode) => (
-                <button
-                  key={mode}
-                  onClick={() => setType(mode)}
-                  className={cn(
-                    'p-2 rounded-lg border text-left text-sm transition-colors',
-                    type === mode
-                      ? 'bg-primary/5 border-primary/50'
-                      : 'hover:bg-muted/50 border-transparent',
-                  )}
-                >
-                  {t(
-                    mode === 'openai'
-                      ? 'settings.apiModeOpenAI'
-                      : mode === 'anthropic'
-                        ? 'settings.apiModeAnthropic'
-                        : 'settings.apiModeGoogle',
-                  )}
-                </button>
-              ))}
+          {!isImage && (
+            <div className="space-y-2">
+              <Label>{t('settings.providerApiMode')}</Label>
+              <div className="grid grid-cols-3 gap-2">
+                {(Object.keys(API_MODE_PRESETS) as ApiMode[]).map((mode) => (
+                  <button
+                    key={mode}
+                    onClick={() => setType(mode)}
+                    className={cn(
+                      'p-2 rounded-lg border text-left text-sm transition-colors',
+                      type === mode
+                        ? 'bg-primary/5 border-primary/50'
+                        : 'hover:bg-muted/50 border-transparent',
+                    )}
+                  >
+                    {t(
+                      mode === 'openai'
+                        ? 'settings.apiModeOpenAI'
+                        : mode === 'anthropic'
+                          ? 'settings.apiModeAnthropic'
+                          : 'settings.apiModeGoogle',
+                    )}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Base URL */}
           <div className="space-y-2">
@@ -149,6 +177,18 @@ export function AddProviderDialog({
               onChange={(e) => setBaseUrl(e.target.value)}
             />
           </div>
+
+          {/* Initial Model ID (for custom OpenAI-compatible image providers) */}
+          {isImage && (
+            <div className="space-y-2">
+              <Label>{t('settings.modelId')}</Label>
+              <Input
+                placeholder="e.g., flux-schnell"
+                value={modelId}
+                onChange={(e) => setModelId(e.target.value)}
+              />
+            </div>
+          )}
 
           {!available && (
             <p className="text-xs text-amber-600 dark:text-amber-400">
@@ -164,7 +204,7 @@ export function AddProviderDialog({
             <Button
               size="sm"
               onClick={() => void handleAdd()}
-              disabled={!slug || !baseUrl.trim() || !available || saving}
+              disabled={!canSubmit || saving}
               className="gap-1.5"
             >
               <Plus className="h-3.5 w-3.5" />

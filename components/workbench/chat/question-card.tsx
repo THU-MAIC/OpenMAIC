@@ -41,7 +41,9 @@ import type { ChatNode } from '@/lib/workbench/session-store';
 import { defaultWorkbenchTranslator, type WorkbenchTranslator } from '@/lib/i18n/workbench';
 import { wbStyles as styles } from './chat-styles';
 import { TextBlock } from './text-block';
+import { QuestionDetails } from './question-details';
 import { isFreeTextOption, useQuestionAnswer } from './question-card-state';
+import type { QuestionAnswerHandler } from '@/lib/workbench/question-answer';
 
 /** What the surfaces say about whose move it is. */
 export const QUESTION_WAITING_LABEL = defaultWorkbenchTranslator('workbench.question.waiting');
@@ -68,7 +70,7 @@ export function QuestionCard({
    *
    * Absent when the host has no send path at all (a read-only transcript).
    */
-  readonly onAnswer?: (text: string) => Promise<boolean>;
+  readonly onAnswer?: QuestionAnswerHandler;
   /**
    * Present only while this question's composer form is dismissed: take the
    * composer back over with it. The card never knows about that state itself —
@@ -93,6 +95,9 @@ export function QuestionCard({
   // An answered question is a record, so it never collapses: the form is gone by
   // then and this row is the only place the question survives.
   const summaryOnly = collapsed && !answered;
+  // Answered by the auto-confirm countdown, not by a click: said once, quietly,
+  // so the user knows a later message is how to change it.
+  const autoConfirmed = answered && node.questionAutoConfirmed === true;
 
   return (
     <div
@@ -101,6 +106,7 @@ export function QuestionCard({
       data-answered={answered ? 'true' : 'false'}
       data-collapsed={summaryOnly ? 'true' : 'false'}
       data-mode={mode}
+      data-auto-confirmed={autoConfirmed ? 'true' : undefined}
     >
       <div className={styles.questionCard.head}>
         {answered ? (
@@ -124,6 +130,9 @@ export function QuestionCard({
           <TextBlock text={node.text} />
         </div>
       )}
+      {summaryOnly || !node.questionDetails ? null : (
+        <QuestionDetails text={node.questionDetails} t={t} />
+      )}
       {options.length > 0 && !summaryOnly ? (
         <div className={styles.questionCard.options} role="group" aria-label={node.text}>
           {options.map((option) => {
@@ -142,17 +151,27 @@ export function QuestionCard({
                 onClick={() => {
                   if (isFreeTextOption(option.id)) onRevive?.(true);
                   else if (mode === 'multi') answer.toggle(option.id);
-                  else answer.answerWith(option.label);
+                  else answer.answerWith(option);
                 }}
               >
                 {isPicked ? (
                   <Check className={styles.questionCard.optionCheck} aria-hidden="true" />
                 ) : null}
                 <span className={styles.questionCard.optionLabel}>{option.label}</span>
+                {option.recommended ? (
+                  <span className={styles.questionCard.recommended}>
+                    {t('workbench.question.recommended')}
+                  </span>
+                ) : null}
               </button>
             );
           })}
         </div>
+      ) : null}
+      {autoConfirmed ? (
+        <p className={styles.questionCard.autoNote} data-testid="workbench-question-auto-confirmed">
+          {t('workbench.question.autoConfirmed')}
+        </p>
       ) : null}
       {footer && !summaryOnly ? (
         <div className={styles.questionCard.footer}>

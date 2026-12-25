@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   persistenceConfigured: true,
   resolveRequestOwnerId: vi.fn(),
   fakeStore: null as ReturnType<typeof createFakeDocumentStore> | null,
+  storeOwner: vi.fn(),
 }));
 
 vi.mock('@/lib/config/feature-flags', () => ({
@@ -21,7 +22,14 @@ vi.mock('@/lib/server/identity/resolve', async () =>
   ),
 );
 vi.mock('@/lib/server/agent-runtime/owner-scoped-documents', () => ({
-  getOwnerScopedDocumentStore: async () => mocks.fakeStore!.store,
+  getOwnerScopedDocumentStore: async (owner: unknown) => {
+    mocks.storeOwner(owner);
+    return mocks.fakeStore!.store;
+  },
+  withOwnerDocuments: async (owner: unknown, body: (documents: unknown) => unknown) => {
+    mocks.storeOwner(owner);
+    return body(mocks.fakeStore!.store);
+  },
 }));
 
 import { DELETE, GET, PATCH, PUT } from '@/app/api/stages/[id]/route';
@@ -87,12 +95,10 @@ describe('PATCH /api/stages/[id]', () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ success: true, name: 'New Name' });
 
-    expect(mocks.fakeStore!.saveCalls).toHaveLength(1);
-    const saved = mocks.fakeStore!.saveCalls[0]!;
-    expect(saved.stage.name).toBe('New Name');
-    expect(saved.stage.updatedAt).toBeGreaterThan(FIXED_NOW);
-    // Scenes and outline survive a rename untouched.
-    expect(saved.scenes.map((scene) => scene.id)).toEqual(['scene-1', 'scene-2']);
+    // The name alone is written: a whole-document save could drop a page that
+    // another writer added meanwhile.
+    expect(mocks.fakeStore!.renameCalls).toEqual([{ stageId: STAGE_ID, name: 'New Name' }]);
+    expect(mocks.fakeStore!.saveCalls).toHaveLength(0);
   });
 
   it.each([
@@ -110,7 +116,7 @@ describe('PATCH /api/stages/[id]', () => {
   ])('rejects %s with 400', async (_label, init) => {
     const response = await call(PATCH, init);
     expect(response.status).toBe(400);
-    expect(mocks.fakeStore!.saveCalls).toHaveLength(0);
+    expect(mocks.fakeStore!.renameCalls).toHaveLength(0);
   });
 
   it('rejects a name over the 120-char cap', async () => {
@@ -126,7 +132,7 @@ describe('PATCH /api/stages/[id]', () => {
   it('answers 404 for a missing or foreign stage (no existence oracle)', async () => {
     const response = await call(PATCH, jsonInit('PATCH', { name: 'X' }), 'stage-absent');
     expect(response.status).toBe(404);
-    expect(mocks.fakeStore!.saveCalls).toHaveLength(0);
+    expect(mocks.fakeStore!.renameCalls).toHaveLength(0);
   });
 
   it('answers 404 when the write is refused by the owner scope', async () => {
@@ -137,7 +143,7 @@ describe('PATCH /api/stages/[id]', () => {
     expect(response.status).toBe(404);
   });
 
-  it('answers 400 with the store message when the saved document is invalid', async () => {
+  it('answers 400 with the store message when the new name is invalid', async () => {
     mocks.fakeStore!.failNextSaveWith(new Error('@openmaic/storage: invalid stage: /name: x'));
     const response = await call(PATCH, jsonInit('PATCH', { name: 'X' }));
     expect(response.status).toBe(400);
@@ -237,9 +243,25 @@ describe('DELETE /api/stages/[id]', () => {
     expect(mocks.fakeStore!.docs.has(STAGE_ID)).toBe(false);
   });
 
-  it('is idempotent for an already-absent stage', async () => {
+  it('answers 404 for a missing or foreign stage (no existence oracle)', async () => {
     const response = await call(DELETE, {}, 'stage-absent');
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ ok: true });
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe('Not found');
+  });
+});
+
+describe('store owner binding', () => {
+  it.each([
+    ['PATCH', () => call(PATCH, jsonInit('PATCH', { name: 'X' }))],
+    ['PUT', () => call(PUT, jsonInit('PUT', mocks.fakeStore!.docs.get(STAGE_ID)))],
+    ['DELETE', () => call(DELETE, { method: 'DELETE' })],
+  ])('%s writes as the request principal, not as a background write', async (_name, run) => {
+    await run();
+    expect(mocks.storeOwner).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'owner-1' }));
+  });
+
+  it('GET reads by owner id', async () => {
+    await call(GET);
+    expect(mocks.storeOwner).toHaveBeenCalledWith('owner-1');
   });
 });

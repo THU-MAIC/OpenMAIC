@@ -5,6 +5,7 @@ import type { CanvasCommands } from './canvasCommands';
 
 interface CanvasShortcutEvent {
   readonly key: string;
+  readonly defaultPrevented?: boolean;
   readonly ctrlKey: boolean;
   readonly metaKey: boolean;
   readonly altKey: boolean;
@@ -31,7 +32,11 @@ function isEditableTarget(target: unknown): boolean {
     tagName === 'textarea' ||
     tagName === 'select' ||
     Boolean(element.isContentEditable) ||
-    Boolean(element.closest?.('.ProseMirror, [contenteditable="true"]'))
+    Boolean(
+      element.closest?.(
+        '.ProseMirror, [contenteditable="true"], [role="listbox"], [role="dialog"]',
+      ),
+    )
   );
 }
 
@@ -41,6 +46,7 @@ export function handleCanvasShortcut(
   options: CanvasShortcutOptions = {},
 ): boolean {
   if (
+    event.defaultPrevented ||
     options.enabled === false ||
     options.pickActive ||
     event.repeat ||
@@ -48,11 +54,16 @@ export function handleCanvasShortcut(
   ) {
     return false;
   }
+  if (event.key === 'Escape') {
+    // Legacy commands return void. Only an explicit false leaves Escape to the host.
+    if (commands.clearSelection() === false) return false;
+    event.preventDefault();
+    return true;
+  }
   const key = event.key.toLowerCase();
   const mod = event.ctrlKey || event.metaKey;
   let command: (() => void) | undefined;
   if (event.key === 'Delete' || event.key === 'Backspace') command = commands.deleteSelection;
-  else if (event.key === 'Escape') command = commands.clearSelection;
   else if (mod && !event.altKey && key === 'a') command = commands.selectAll;
   else if (mod && !event.altKey && key === 'c') command = () => void commands.copySelection();
   else if (mod && !event.altKey && key === 'x') command = () => void commands.cutSelection();

@@ -8,12 +8,16 @@
  * task API instead: POST /v2/video_generation with a content array, then
  * GET /v2/query/video_generation/{task_id}, which returns a task envelope whose
  * finished video URL is inline (no file-retrieve step).
+ *
+ * The resolution is sent in MiniMax's spelling (`768p` as `768P`). v1 takes no
+ * aspect ratio; H3 takes the requested resolution, duration and ratio.
  */
 
 import type {
   VideoGenerationConfig,
   VideoGenerationOptions,
   VideoGenerationResult,
+  VideoResolution,
 } from '../types';
 import { mediaFetchFor } from '../media-fetch';
 import { connectivityHttpFailure, connectivityTransportFailure, probeAuth } from '../probe-auth';
@@ -76,6 +80,9 @@ interface MiniMaxV2Task {
   status?: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'expired';
   content?: { url?: string };
   error?: { message?: string } | string;
+  resolution?: string;
+  duration?: number;
+  ratio?: string;
 }
 
 interface MiniMaxV2Response extends MiniMaxV2Task {
@@ -84,13 +91,38 @@ interface MiniMaxV2Response extends MiniMaxV2Task {
   task?: MiniMaxV2Task;
 }
 
-/** Reported size of an H3 768P clip for each requested aspect ratio. */
-const V2_DIMENSIONS: Record<string, { width: number; height: number }> = {
-  '16:9': { width: 1366, height: 768 },
-  '9:16': { width: 768, height: 1366 },
-  '4:3': { width: 1024, height: 768 },
-  '1:1': { width: 768, height: 768 },
+/** MiniMax's spelling of each resolution it renders. */
+const MINIMAX_RESOLUTIONS: Partial<Record<VideoResolution, string>> = {
+  '480p': '480P',
+  '720p': '720P',
+  '768p': '768P',
+  '1080p': '1080P',
+  '2k': '2K',
 };
+
+/** Short side of each H3 resolution; MiniMax gives no pixel size for 2K. */
+const V2_SHORT_SIDES: Record<string, number> = { '480P': 480, '768P': 768, '2K': 1440 };
+
+/**
+ * Estimated size of an H3 clip; the v2 task reports no pixel size. Tolerant of any
+ * value: a task submitted before the current options were checked may carry
+ * one, and polling it must not fail on that. Sides are rounded to even pixels
+ * (768P 16:9 is 1366×768).
+ */
+function v2Dimensions(resolution?: string, ratio?: string): { width: number; height: number } {
+  const short = V2_SHORT_SIDES[resolution?.toUpperCase() ?? ''] ?? 768;
+  const [w, h] = (ratio ?? '').split(':').map(Number);
+  const [a, b] = w > 0 && h > 0 ? [w, h] : [16, 9];
+  const long = Math.round((short * Math.max(a, b)) / Math.min(a, b) / 2) * 2;
+  return a >= b ? { width: long, height: short } : { width: short, height: long };
+}
+
+/** MiniMax's spelling of a requested resolution; refuses one it does not render. */
+function minimaxResolution(resolution: VideoResolution): string {
+  const value = MINIMAX_RESOLUTIONS[resolution];
+  if (!value) throw new Error(`MiniMax Video does not support resolution ${resolution}`);
+  return value;
+}
 
 /** H3-family models only accept the v2 task API. */
 function usesV2TaskApi(model: string | undefined): boolean {
@@ -104,20 +136,12 @@ async function submitTask(
   const baseUrl = (config.baseUrl || BASE_URL).replace(/\/$/, '');
 
   const model = requireModel(config.model, 'MiniMax Video');
-  const duration = options.duration || 6;
-  // Map OpenMAIC resolution to MiniMax format. MiniMax's mid tier is 768P, not
-  // 720P — Hailuo 2.3 rejects 720P with "2013 ... does not support resolution
-  // 720P". Our shared resolution enum has no 768p, so the UI's "720p" maps to
-  // MiniMax 768P here (and 768P is also the safe fallback for any other value).
-  const resolutionMap: Record<string, string> = {
-    '720p': '768P',
-    '1080p': '1080P',
-  };
-  const resolution = resolutionMap[options.resolution || ''] || '768P';
+  // Options are checked against the model before any call, which fills in its
+  // defaults; only a direct caller reaches this unset or with an unlisted value.
+  const resolution = options.resolution ? minimaxResolution(options.resolution) : undefined;
 
   if (usesV2TaskApi(model)) {
-    // H3 renders 768P clips; request the fixed 6s tier so the reported
-    // duration below matches the delivered video.
+    // H3 requires all three; unset falls back to the catalog's H3 defaults.
     const response = await mediaFetchFor(config)(`${baseUrl}/v2/video_generation`, {
       method: 'POST',
       redirect: 'manual',
@@ -127,8 +151,8 @@ async function submitTask(
       },
       body: JSON.stringify({
         model,
-        resolution: '768P',
-        duration: 6,
+        resolution: resolution ?? '768P',
+        duration: options.duration || 6,
         ratio: options.aspectRatio || '16:9',
         content: [{ type: 'text', text: options.prompt }],
       }),
@@ -159,8 +183,9 @@ async function submitTask(
     body: JSON.stringify({
       model,
       prompt: options.prompt,
-      duration,
-      resolution,
+      duration: options.duration || 6,
+      // Unset: MiniMax's own default for the model.
+      ...(resolution ? { resolution } : {}),
       prompt_optimizer: false,
     }),
   });
@@ -270,9 +295,13 @@ export async function generateWithMiniMaxVideo(
         if (task.status === 'succeeded') {
           const url = task.content?.url;
           if (!url) throw new Error('MiniMax Video: task succeeded but no video url returned');
-          const { width, height } =
-            V2_DIMENSIONS[options.aspectRatio || '16:9'] ?? V2_DIMENSIONS['16:9'];
-          return { status: 'done', result: { url, width, height, duration: 6 } };
+          // The task's own values where it reports them, else the request's.
+          const { width, height } = v2Dimensions(
+            task.resolution || options.resolution,
+            task.ratio || options.aspectRatio,
+          );
+          const duration = Number(task.duration) || options.duration || 6;
+          return { status: 'done', result: { url, width, height, duration } };
         }
         if (task.status === 'failed' || task.status === 'cancelled' || task.status === 'expired') {
           const message = typeof task.error === 'string' ? task.error : task.error?.message;

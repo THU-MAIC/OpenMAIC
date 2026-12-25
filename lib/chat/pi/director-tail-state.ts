@@ -1,6 +1,9 @@
 import type { FoldedWhiteboardRuntimeState } from '@/lib/whiteboard/runtime/types';
+import { requestStartVisibility } from '@/lib/chat/store-state';
+import { tableBounds } from './whiteboard-table-bounds';
 import type { WhiteboardPreview } from './whiteboard-preview';
 import { estimateTokens, type AgentMessage } from '@earendil-works/pi-agent-core';
+import type { AgentStepKey } from '@/lib/agent/runtime/tool-observer';
 import type { PPTElement } from '@openmaic/dsl';
 import { Parser } from 'htmlparser2';
 import { createLogger } from '@/lib/logger';
@@ -8,6 +11,7 @@ import type { AgentTurnSummary } from '@/lib/orchestration/types';
 import type { StatelessChatRequest } from '@/lib/types/chat';
 import type { WhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
 import type { DirectorCompactionRuntime } from './director-compaction';
+import { getLatestLearnerText } from './prompts';
 
 const log = createLogger('DirectorTailState');
 export const DIRECTOR_STATE_PREFIX =
@@ -102,8 +106,18 @@ export function createDirectorTailStateTransform(opts: {
   getAgentResponses: () => AgentTurnSummary[];
   compaction: DirectorCompactionRuntime;
 }) {
+  const learnerText = getLatestLearnerText(opts.body.messages);
+  // The tag marks where the learner's text ends and the state data begins. A
+  // closing tag typed by the learner is neutralized so it cannot end it early.
+  const learnerBlock = learnerText?.trim()
+    ? `<latest_user_message>\n${learnerText.replace(/<\/(latest_user_message)/gi, '<\\/$1')}\n</latest_user_message>\n\n`
+    : '';
   let requestIndex = 0;
-  const readMessage = async (signal?: AbortSignal): Promise<AgentMessage> => {
+  const readMessage = async (
+    signal: AbortSignal | undefined,
+    stepKey: AgentStepKey | undefined,
+    afterCompaction: boolean,
+  ): Promise<AgentMessage> => {
     signal?.throwIfAborted();
     const started = performance.now();
     let snapshot: FoldedWhiteboardRuntimeState | undefined;
@@ -136,17 +150,23 @@ export function createDirectorTailStateTransform(opts: {
       }
     }
     const readDurationMs = performance.now() - started;
-    const preview = snapshot ? await opts.preview?.(snapshot, signal) : undefined;
+    // A failed read (no snapshot) is reported too: the model step gets no image.
+    const preview =
+      opts.service && opts.stageId
+        ? await opts.preview?.(snapshot, { actor: 'director', stepKey, afterCompaction }, signal)
+        : undefined;
+    if (snapshot) board.tableBounds = tableBounds(snapshot, preview?.tables);
     const scene = opts.body.storeState.scenes.find(
       (candidate) => candidate.id === opts.body.storeState.currentSceneId,
     );
     const content =
+      learnerBlock +
       DIRECTOR_STATE_PREFIX +
       JSON.stringify({
         requestStart: {
           source: 'request_start_snapshot',
           currentScene: scene ? { id: scene.id, order: scene.order, title: scene.title } : null,
-          whiteboardPanel: opts.body.storeState.whiteboardOpen ? 'open' : 'closed',
+          whiteboardPanel: requestStartVisibility(opts.body.storeState.whiteboardOpen),
         },
         agentResponses: {
           source: 'existing_request_and_loop_summaries',
@@ -183,9 +203,13 @@ export function createDirectorTailStateTransform(opts: {
       timestamp: Date.now(),
     };
   };
-  return async (messages: AgentMessage[], signal?: AbortSignal): Promise<AgentMessage[]> => {
+  return async (
+    messages: AgentMessage[],
+    signal?: AbortSignal,
+    stepKey?: AgentStepKey,
+  ): Promise<AgentMessage[]> => {
     requestIndex += 1;
-    let tail = await readMessage(signal);
+    let tail = await readMessage(signal, stepKey, false);
     const traceBefore = opts.compaction.getTrace();
     const history = await opts.compaction.transformContext(messages, signal, estimateTokens(tail));
     signal?.throwIfAborted();
@@ -195,7 +219,7 @@ export function createDirectorTailStateTransform(opts: {
       traceAfter.triggerCount !== traceBefore.triggerCount ||
       (traceAfter.failures?.length ?? 0) !== (traceBefore.failures?.length ?? 0)
     )
-      tail = await readMessage(signal);
+      tail = await readMessage(signal, stepKey, true);
     return [...history, tail];
   };
 }

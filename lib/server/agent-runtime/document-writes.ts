@@ -1,6 +1,10 @@
-import { DocumentVersionError, type DocumentStore } from '@openmaic/storage';
-
-import type { Scene, Stage } from '@/lib/types/stage';
+import type { Stage } from '@openmaic/dsl';
+import {
+  DocumentVersionError,
+  type DocumentStore,
+  type MaicDocument,
+  type SceneLike,
+} from '@openmaic/storage';
 
 /**
  * Incremental scene writes land only in already-current documents (see the
@@ -19,7 +23,9 @@ import type { Scene, Stage } from '@/lib/types/stage';
  * document that vanished between the failed write and the reload rethrows the
  * original error — nothing exists to bring current.
  *
- * Accepted limitation (reviewed in #1261): the fallback's reload → splice →
+ * Callers with a transaction-pinned store keep the fallback inside that
+ * transaction and can apply the owner's full-document sanitizer on save.
+ * For ordinary stores (reviewed in #1261), the fallback's reload → splice →
  * save spans two transactions, so a writer committing another scene inside
  * that window would be pruned by the snapshot save. Cross-session server
  * writers are excluded by the per-stage lease; the remaining competitor is
@@ -29,10 +35,11 @@ import type { Scene, Stage } from '@/lib/types/stage';
  * the next tick. The window is one-shot per document: once the stamp is
  * current, every later write takes the `putScene` fast path.
  */
-export async function putSceneBringingCurrent(
-  store: DocumentStore<Scene, Stage>,
+export async function putSceneBringingCurrent<TScene extends SceneLike, TStage extends Stage>(
+  store: DocumentStore<TScene, TStage>,
   stageId: string,
-  scene: Scene,
+  scene: TScene,
+  prepareSnapshot?: (doc: MaicDocument<TScene, TStage>) => MaicDocument<TScene, TStage>,
 ): Promise<void> {
   try {
     await store.putScene(stageId, scene);
@@ -44,6 +51,7 @@ export async function putSceneBringingCurrent(
     const scenes = doc.scenes.filter((item) => item.id !== scene.id);
     scenes.push(scene);
     scenes.sort((a, b) => a.order - b.order);
-    await store.saveDocument({ ...doc, scenes });
+    const snapshot = { ...doc, scenes };
+    await store.saveDocument(prepareSnapshot ? prepareSnapshot(snapshot) : snapshot);
   }
 }

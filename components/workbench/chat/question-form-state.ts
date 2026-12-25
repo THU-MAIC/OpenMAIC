@@ -29,15 +29,20 @@ import { useQuestionDraft } from '@/lib/workbench/question-host';
 import type { ChatNode, QuestionOption } from '@/lib/workbench/session-store';
 import { defaultWorkbenchTranslator, type WorkbenchTranslator } from '@/lib/i18n/workbench';
 import {
-  isFreeTextOption,
-  isQuestionLocked,
-  questionMode,
-  togglePicked,
-  multiAnswerSeparator,
-} from './question-card-state';
+  questionAnswerFor,
+  type QuestionAnswer,
+  type QuestionAnswerHandler,
+  type QuestionAnswerSource,
+} from '@/lib/workbench/question-answer';
+import { formAnswerText, isFreeTextOption } from '@/lib/workbench/question-answer-text';
+import { isQuestionLocked, questionMode, togglePicked } from './question-card-state';
 
-// The reserved free-text option lives with the card's rules; re-exported for the form's callers.
-export { FREE_TEXT_OPTION_ID, isFreeTextOption } from './question-card-state';
+// The answer's text has one set of rules, shared with the server; re-exported for the form's callers.
+export {
+  FREE_TEXT_OPTION_ID,
+  formAnswerText,
+  isFreeTextOption,
+} from '@/lib/workbench/question-answer-text';
 
 /**
  * The free-text row's label, and what the keyboard hint calls it — in the
@@ -77,7 +82,12 @@ export function composerTakeover(input: {
  * would be one collision away from sending the sentinel as an answer.
  */
 export type QuestionFormRow =
-  | { readonly kind: 'option'; readonly id: string; readonly label: string }
+  | {
+      readonly kind: 'option';
+      readonly id: string;
+      readonly label: string;
+      readonly recommended?: true;
+    }
   /** `label` is the agent's own wording for it, when it supplied the row. */
   | { readonly kind: 'other'; readonly label?: string };
 
@@ -131,28 +141,21 @@ export function pickOther(state: QuestionFormPicks, multi: boolean): QuestionFor
 }
 
 /**
- * The message these picks send.
- *
- * ENVELOPE ORDER for the canned labels (the agent listed them in the order it
- * wants them read), and the written answer always last — the same place its row
- * sits in the list. An empty string means "nothing to send", which is exactly
- * the condition submit is disabled on: an unpicked question, or the "other" box
- * with a blank answer.
+ * How the message these picks send was given, beside `formAnswerText`: written
+ * text anywhere in it makes it `free_text` (with any canned picks it carries),
+ * and canned picks alone make it `option`. Option ids in envelope order.
  */
-export function formAnswerText(input: {
+export function formAnswerSource(input: {
   mode: 'open' | 'single' | 'multi';
   options: readonly QuestionOption[];
   picks: QuestionFormPicks;
   otherText: string;
-  openText: string;
-  t?: WorkbenchTranslator;
-}): string {
-  const { mode, options, picks, otherText, openText, t = defaultWorkbenchTranslator } = input;
-  if (mode === 'open') return openText.trim();
-  const labels = options.filter((o) => picks.picked.includes(o.id)).map((o) => o.label);
-  const written = picks.otherPicked ? otherText.trim() : '';
-  // Single choice can only ever produce one part, so one join serves both modes.
-  return (written ? [...labels, written] : labels).join(multiAnswerSeparator(t));
+}): { source: QuestionAnswerSource; optionIds: string[] } {
+  const { mode, options, picks, otherText } = input;
+  if (mode === 'open') return { source: 'free_text', optionIds: [] };
+  const optionIds = options.filter((o) => picks.picked.includes(o.id)).map((o) => o.id);
+  const written = picks.otherPicked && otherText.trim().length > 0;
+  return { source: written ? 'free_text' : 'option', optionIds };
 }
 
 /**
@@ -180,6 +183,28 @@ export function quickPickIndex(key: string, rowCount: number): number | null {
   if (key.length !== 1 || key < '1' || key > '9') return null;
   const index = Number(key) - 1;
   return index < rowCount ? index : null;
+}
+
+/**
+ * Marks the form's own keyboard stops: the option rows and submit. Arrow keys,
+ * digits and Enter are the form's there.
+ */
+export const QUESTION_NAV_ATTR = 'data-question-nav';
+
+const CONTROLS =
+  'button, a[href], [role="switch"], select, [contenteditable=""], [contenteditable="true"]';
+
+/**
+ * Whether a key event comes from a control that owns its own keys — the
+ * auto-confirm switch, Collapse, a details toggle, a link in the question —
+ * rather than from an option row, submit or the form's text boxes. Enter and
+ * Space there must do what that control does (toggle, collapse, expand), not
+ * pick the highlighted row; only Escape still belongs to the form.
+ */
+export function isForeignKeyTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest(`[${QUESTION_NAV_ATTR}]`)) return false;
+  return target.closest(CONTROLS) !== null;
 }
 
 /** Whether the event's target is a text box, and whether Enter belongs to it. */
@@ -267,7 +292,7 @@ export function questionFormKeyAction(input: {
  */
 export function useQuestionForm(
   node: ChatNode,
-  onAnswer?: (text: string) => Promise<boolean>,
+  onAnswer?: QuestionAnswerHandler,
   t: WorkbenchTranslator = defaultWorkbenchTranslator,
   /** Open on the free-text row, picked: the user asked to write the answer. */
   startInFreeText = false,
@@ -290,6 +315,12 @@ export function useQuestionForm(
   /** Keyboard: confirm this row (single choice sends; past the last row is submit). */
   activate: (index: number) => void;
   submit: () => void;
+  /**
+   * Answer with exactly this option, as picking it alone and submitting would
+   * (the auto-confirm path, which says so with `source`). Resolves whether the
+   * send was accepted.
+   */
+  answerWithOption: (id: string, source: QuestionAnswerSource) => Promise<boolean>;
 } {
   const mode = questionMode(node);
   const options = node.questionOptions ?? [];
@@ -323,12 +354,19 @@ export function useQuestionForm(
     canSend: Boolean(onAnswer),
   });
   const answerText = formAnswerText({ mode, options, picks, otherText, openText, t });
+  /** The provenance of sending these picks. */
+  const provenance = (next: QuestionFormPicks): QuestionAnswer | undefined => {
+    const { source, optionIds } = formAnswerSource({ mode, options, picks: next, otherText });
+    const written = mode === 'open' ? openText : next.otherPicked ? otherText : '';
+    return questionAnswerFor(node.key, source, optionIds, written.trim());
+  };
 
-  const send = (text: string) => {
-    if (locked || !onAnswer || !text) return;
+  const send = (text: string, answer: QuestionAnswer | undefined): Promise<boolean> => {
+    if (locked || !onAnswer || !text) return Promise.resolve(false);
     setSending(true);
-    void onAnswer(text).then((ok) => {
+    return onAnswer(text, answer).then((ok) => {
       if (!ok) setSending(false);
+      return ok;
     });
   };
 
@@ -373,16 +411,30 @@ export function useQuestionForm(
       if (locked) return;
       // Past the last row is submit — one highlight space, one Enter.
       if (index >= rows.length) {
-        send(answerText);
+        void send(answerText, provenance(picks));
         return;
       }
       const next = pick(index);
       // A single-choice canned row IS the answer. The "other" row never sends on
       // confirm: there is a box to fill first, and the focus lands in it.
       if (next && mode === 'single' && rows[index]?.kind === 'option') {
-        send(formAnswerText({ mode, options, picks: next, otherText, openText, t }));
+        void send(
+          formAnswerText({ mode, options, picks: next, otherText, openText, t }),
+          provenance(next),
+        );
       }
     },
-    submit: () => send(answerText),
+    submit: () => void send(answerText, provenance(picks)),
+    answerWithOption: (id, source) => {
+      if (locked || !rows.some((row) => row.kind === 'option' && row.id === id)) {
+        return Promise.resolve(false);
+      }
+      const only: QuestionFormPicks = { picked: [id], otherPicked: false };
+      setPicks(only);
+      return send(
+        formAnswerText({ mode, options, picks: only, otherText: '', openText: '', t }),
+        questionAnswerFor(node.key, source, [id]),
+      );
+    },
   };
 }

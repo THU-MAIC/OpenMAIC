@@ -1,30 +1,40 @@
 'use client';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { AppWindow, ChevronRight, ExternalLink, Info, LoaderCircle, RefreshCw } from 'lucide-react';
+import { useEffect, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { LaserOverlay } from '@/components/slide-renderer/Editor/LaserOverlay';
+import type { PreviewPointer } from '@/lib/pbl/v3/conversation';
+import {
+  AppWindow,
+  ChevronRight,
+  ExternalLink,
+  Info,
+  LoaderCircle,
+  RefreshCw,
+  TriangleAlert,
+} from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { ApplicationPreviewController } from './use-application-preview';
+import { visibleAfterBoardYields } from './target-visibility';
+import { DismissibleDetails } from './dismissible-details';
 
 export function ApplicationPreviewToggle({ preview }: { preview: ApplicationPreviewController }) {
   const { t } = useI18n();
-  const { setTrigger, disabled, open, dirty, toggle, panelId } = preview;
+  const { setTrigger, unavailable, open, toggle, panelId } = preview;
   return (
     <button
       ref={setTrigger}
       type="button"
       data-testid="pbl-application-open"
-      disabled={disabled && !open}
+      disabled={unavailable && !open}
       onClick={toggle}
       aria-expanded={open}
       aria-controls={panelId}
       title={t(
         open
           ? 'pblV3.application.collapse'
-          : dirty
-            ? 'pblV3.application.saveFirst'
-            : disabled
-              ? 'pblV3.application.wait'
-              : 'pblV3.application.open',
+          : unavailable
+            ? 'pblV3.application.wait'
+            : 'pblV3.application.open',
       )}
       className="inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-1.5 text-xs aria-expanded:bg-primary aria-expanded:text-primary-foreground disabled:opacity-40"
     >
@@ -34,21 +44,36 @@ export function ApplicationPreviewToggle({ preview }: { preview: ApplicationPrev
   );
 }
 
+type PreparationRecovery = { message?: string; disabled: boolean; retry: () => void };
+
 export function ApplicationPreview({
   application,
   preview,
+  onFrameSettled,
+  onPointReady,
+  preparationRecovery,
   inputPaused = false,
+  pointer,
 }: {
   application: NonNullable<LearningView['application']>;
   preview: ApplicationPreviewController;
+  onFrameSettled?: (ready: boolean) => void;
+  onPointReady?: (pointer: PreviewPointer | null) => void;
+  preparationRecovery?: PreparationRecovery;
   inputPaused?: boolean;
+  /** An element of the running application the role points at while speaking. */
+  pointer?: PreviewPointer | null;
 }) {
   return (
     <ApplicationPreviewContent
       key={preview.documentScope}
       application={application}
       preview={preview}
+      onFrameSettled={onFrameSettled}
+      onPointReady={onPointReady}
+      preparationRecovery={preparationRecovery}
       inputPaused={inputPaused}
+      pointer={pointer ?? null}
     />
   );
 }
@@ -56,16 +81,26 @@ export function ApplicationPreview({
 function ApplicationPreviewContent({
   application,
   preview,
+  onFrameSettled,
+  onPointReady,
+  preparationRecovery,
   inputPaused,
+  pointer,
 }: {
   application: NonNullable<LearningView['application']>;
   preview: ApplicationPreviewController;
+  onFrameSettled?: (ready: boolean) => void;
+  onPointReady?: (pointer: PreviewPointer | null) => void;
+  preparationRecovery?: PreparationRecovery;
   inputPaused: boolean;
+  pointer: PreviewPointer | null;
 }) {
   const { t } = useI18n();
   const { pending, observation, expired, disabled } = preview;
+  const requestPending = pending || preview.frontendPending;
   const standalone = preview.standaloneFrontend;
   const mounted = !!preview.document;
+  const recovery = !mounted ? preparationRecovery : undefined;
   const frame = useRef<HTMLIFrameElement | null>(null);
   const candidate = useRef<HTMLIFrameElement | null>(null);
   const panel = useRef<HTMLElement | null>(null);
@@ -79,18 +114,29 @@ function ApplicationPreviewContent({
     null,
   );
   const readinessError =
-    readinessFailure?.url === url && readinessFailure?.version === preview.frameVersion;
+    preview.documentFailureApplies &&
+    readinessFailure?.url === url &&
+    readinessFailure?.version === preview.frameVersion;
   const documentError = preview.error || (readinessError ? t('pblV3.application.unavailable') : '');
-  const error = documentError || (standalone && !currentReady ? preview.applicationError : '');
-  const recoverApplication = standalone && currentReady && !expired && !!preview.applicationError;
+  const error = documentError || preview.applicationError;
+  const recoverDocument = standalone && !!documentError;
+  const showReopen =
+    recoverDocument || (standalone && currentReady && !expired && !!preview.applicationError);
   const applicationAction = t(
-    recoverApplication ? 'pblV3.application.reopen' : 'pblV3.application.restart',
+    showReopen ? 'pblV3.application.reopen' : 'pblV3.application.restart',
   );
+  function reopen() {
+    if (
+      recoverDocument &&
+      observation?.state === 'running' &&
+      !observation.sourceChanged &&
+      !preview.applicationError
+    )
+      preview.reloadFrontend();
+    else void preview.load('open', 'explicit');
+  }
   const previous =
-    !preview.standaloneFrontend &&
-    displayed &&
-    current &&
-    (displayed.url !== current.url || displayed.version !== current.version)
+    displayed && current && (displayed.url !== current.url || displayed.version !== current.version)
       ? displayed
       : null;
   const available =
@@ -100,11 +146,23 @@ function ApplicationPreviewContent({
     !preview.updating &&
     !error &&
     !preview.applicationError &&
+    !observation?.sourceChanged &&
     observation?.state === 'running' &&
     !previous &&
     currentReady;
+  useLayoutEffect(() => {
+    if (available && preview.open) onFrameSettled?.(true);
+    else if (readinessError) onFrameSettled?.(false);
+  }, [available, preview.open, readinessError, onFrameSettled]);
   const paused = standalone && currentReady && observation?.state === 'running' && preview.updating;
+  const waitMessage =
+    preview.blockedBy === 'assessment' || (preview.launchPaused && !preview.blockedBy)
+      ? 'pblV3.application.assessing'
+      : preview.blockedBy
+        ? 'pblV3.application.workspaceBusy'
+        : 'pblV3.application.wait';
   const updating =
+    !recovery &&
     !expired &&
     !error &&
     (standalone
@@ -113,6 +171,12 @@ function ApplicationPreviewContent({
   // Modal presentation pauses input only. Readiness and candidate promotion
   // continue independently; closing a tour must never launch a replacement.
   const inputAvailable = available && !inputPaused;
+  const { setVisibleProcessFrame, frameVersion } = preview;
+  useLayoutEffect(() => {
+    if (standalone || !inputAvailable || !preview.open) return;
+    setVisibleProcessFrame(frameVersion);
+    return () => setVisibleProcessFrame(null);
+  }, [standalone, inputAvailable, preview.open, frameVersion, setVisibleProcessFrame]);
   const runId = standalone ? observation?.runId : undefined;
   const sendInput = useCallback(
     (element: HTMLIFrameElement | null) => {
@@ -218,7 +282,6 @@ function ApplicationPreviewContent({
   const documentReady = preview.documentReady;
   useLayoutEffect(() => {
     if (!url) return;
-    const origin = new URL(previous?.url ?? url).origin;
     const candidateOrigin = new URL(url).origin;
     const receive = (event: MessageEvent) => {
       if (event.data?.type === 'openmaic-preview-input-request') {
@@ -234,24 +297,29 @@ function ApplicationPreviewContent({
         if (event.data?.type === 'openmaic-preview-ready') {
           setReadinessFailure(null);
           setDisplayed({ url, version: preview.frameVersion });
-          documentReady(preview.frameVersion);
+          documentReady(
+            preview.frameVersion,
+            event.data.canReconnect === true,
+            event.data.expiresAt,
+          );
         } else if (event.data?.type === 'openmaic-preview-error') {
           if (!standalone || !retryFrontendOnce())
             setReadinessFailure({ url, version: preview.frameVersion });
         }
       }
       if (
+        currentReady &&
         event.source === frame.current?.contentWindow &&
-        event.origin === origin &&
+        event.origin === candidateOrigin &&
         event.data?.type === 'openmaic-preview-activity'
       )
-        renew(event.data.expiresAt);
+        renew(event.data.expiresAt, event.data.startedAt);
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
   }, [
     url,
-    previous?.url,
+    currentReady,
     preview.frameVersion,
     renew,
     documentReady,
@@ -259,6 +327,118 @@ function ApplicationPreviewContent({
     standalone,
     retryFrontendOnce,
   ]);
+  // Where the pointed element sits, as a share of the preview box. The isolated shell
+  // measures it; this page never reaches into the application's document.
+  const [measurement, setMeasurement] = useState<{
+    pointer: PreviewPointer;
+    document: typeof displayed;
+    visibleInWorkbench: boolean;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  } | null>(null);
+  const measureId = useRef(0);
+  const spot =
+    inputAvailable &&
+    preview.open &&
+    measurement &&
+    measurement.pointer === pointer &&
+    measurement.document === displayed
+      ? measurement
+      : null;
+  const readyPoint = spot?.visibleInWorkbench ? spot.pointer : undefined;
+  useLayoutEffect(() => {
+    if (!readyPoint) return;
+    onPointReady?.(readyPoint);
+    return () => onPointReady?.(null);
+  }, [readyPoint, onPointReady]);
+  useEffect(() => {
+    if (!pointer || !inputAvailable || !preview.open) return;
+    const ask = (reveal: boolean) => {
+      const element = frame.current;
+      if (!element || new URL(element.src).pathname !== '/__openmaic_preview') return;
+      element.contentWindow?.postMessage(
+        {
+          type: 'openmaic-preview-measure',
+          ...(pointer.label ? { label: pointer.label } : { selector: pointer.selector }),
+          requestId: ++measureId.current,
+          reveal,
+        },
+        new URL(element.src).origin,
+      );
+    };
+    const receive = (event: MessageEvent) => {
+      const element = frame.current;
+      if (
+        !element ||
+        event.source !== element.contentWindow ||
+        event.origin !== new URL(element.src).origin ||
+        event.data?.type !== 'openmaic-preview-rect' ||
+        event.data.requestId !== measureId.current
+      )
+        return;
+      const { rect, viewport } = event.data as {
+        rect: { x: number; y: number; width: number; height: number } | null;
+        viewport: { width: number; height: number };
+      };
+      if (!rect || !viewport) {
+        setMeasurement(null);
+        return;
+      }
+      const left = Math.max(0, rect.x);
+      const top = Math.max(0, rect.y);
+      const right = Math.min(viewport.width, rect.x + rect.width);
+      const bottom = Math.min(viewport.height, rect.y + rect.height);
+      const bounds = element.getBoundingClientRect();
+      setMeasurement(
+        right > left && bottom > top
+          ? {
+              pointer,
+              document: displayed,
+              visibleInWorkbench:
+                bounds.width > 0 &&
+                bounds.height > 0 &&
+                visibleAfterBoardYields(
+                  element,
+                  bounds.left + ((left + right) / (2 * viewport.width)) * bounds.width,
+                  bounds.top + ((top + bottom) / (2 * viewport.height)) * bounds.height,
+                ),
+              x: (left / viewport.width) * 100,
+              y: (top / viewport.height) * 100,
+              w: ((right - left) / viewport.width) * 100,
+              h: ((bottom - top) / viewport.height) * 100,
+            }
+          : null,
+      );
+    };
+    window.addEventListener('message', receive);
+    ask(true);
+    // The application scrolls and reflows on its own; keep the pointer on the element.
+    const timer = setInterval(() => ask(false), 300);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('message', receive);
+      setMeasurement(null);
+    };
+  }, [pointer, inputAvailable, preview.open, displayed]);
+  const recoveryNotice = recovery && (
+    <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 overflow-auto p-4 text-center">
+      <TriangleAlert size={20} className="shrink-0 text-amber-600" aria-hidden="true" />
+      <p className="text-sm font-medium">{t('pblV3.statusDetails.environmentUnavailable')}</p>
+      {recovery.message && (
+        <p className="max-w-prose text-sm text-muted-foreground">{recovery.message}</p>
+      )}
+      <button
+        type="button"
+        className="rounded border px-3 py-2 text-sm hover:bg-muted disabled:opacity-40"
+        disabled={recovery.disabled}
+        onClick={recovery.retry}
+      >
+        {t('pblV3.prepare')}
+      </button>
+    </div>
+  );
   const status = !available && !updating && (!standalone || !currentReady || expired) && (
     <div
       role="status"
@@ -268,19 +448,19 @@ function ApplicationPreviewContent({
           : 'flex h-full min-h-0 flex-col items-center justify-center gap-3 overflow-auto p-4 text-center text-sm text-muted-foreground'
       }
     >
-      {(pending || preview.frontendPending || preview.updating || !!previous) && (
+      {(requestPending || preview.updating || !!previous) && (
         <LoaderCircle size={16} className="shrink-0 animate-spin" />
       )}
       {!error && (
         <p>
           {t(
             expired
-              ? 'pblV3.application.expired'
-              : disabled
-                ? preview.dirty
-                  ? 'pblV3.application.saveFirst'
-                  : 'pblV3.application.wait'
-                : pending || preview.frontendPending || observation?.state === 'starting'
+              ? requestPending
+                ? 'common.loading'
+                : 'pblV3.application.expired'
+              : disabled || preview.launchPaused
+                ? waitMessage
+                : requestPending || observation?.state === 'starting'
                   ? 'pblV3.application.starting'
                   : observation?.state === 'failed'
                     ? 'pblV3.application.failed'
@@ -295,15 +475,8 @@ function ApplicationPreviewContent({
           {observation.output}
         </pre>
       )}
-      {!pending && !preview.frontendPending && !disabled && (
-        <button
-          type="button"
-          className="rounded border px-3 py-2 text-foreground"
-          onClick={() => {
-            if (standalone && documentError) preview.reloadFrontend();
-            else void preview.load('open', 'explicit');
-          }}
-        >
+      {!requestPending && !disabled && !preview.launchPaused && (
+        <button type="button" className="rounded border px-3 py-2 text-foreground" onClick={reopen}>
           {t('pblV3.application.reopen')}
         </button>
       )}
@@ -319,11 +492,15 @@ function ApplicationPreviewContent({
       inert={!preview.open}
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
       data-testid="pbl-application-panel"
+      data-companion-pane="application"
     >
-      <header className="relative flex shrink-0 items-center gap-2 border-b px-3 py-2 text-xs">
+      <header
+        data-companion-toolbar
+        className="pbl-pane-header relative flex shrink-0 items-center gap-2 border-b px-3 text-xs"
+      >
         <AppWindow size={15} className="shrink-0" />
         <h3 className="min-w-0 flex-1 truncate font-semibold">{application.title}</h3>
-        <details>
+        <DismissibleDetails>
           <summary
             aria-label={t('pblV3.application.help')}
             title={t('pblV3.application.help')}
@@ -333,8 +510,22 @@ function ApplicationPreviewContent({
           </summary>
           <div className="absolute left-3 right-3 top-full z-30 space-y-2 rounded border bg-popover p-3 text-popover-foreground shadow-lg">
             <p className="whitespace-pre-line">{application.description}</p>
-            <p className="text-muted-foreground">{t('pblV3.application.notice')}</p>
-            {preview.applicationError && <p>{preview.applicationError}</p>}
+            {!!application.choices?.length && (
+              <dl className="flex items-baseline gap-2" data-testid="pbl-application-choices">
+                <dt className="shrink-0 text-muted-foreground">
+                  {t('pblV3.application.yourChoice')}
+                </dt>
+                <dd className="min-w-0 flex-1">
+                  <ul className="space-y-1 break-words font-medium">
+                    {application.choices.map((choice) => (
+                      <li key={choice.id} title={choice.label}>
+                        {choice.choice}
+                      </li>
+                    ))}
+                  </ul>
+                </dd>
+              </dl>
+            )}
             {standalone && observation?.output && (
               <pre className="max-h-40 overflow-auto whitespace-pre-wrap">{observation.output}</pre>
             )}
@@ -348,25 +539,25 @@ function ApplicationPreviewContent({
               </button>
             )}
           </div>
-        </details>
+        </DismissibleDetails>
         <button
           type="button"
-          disabled={pending || disabled || preview.launchPaused}
+          disabled={requestPending || disabled || preview.launchPaused}
           className="rounded p-1 hover:bg-muted disabled:opacity-40"
           title={applicationAction}
           aria-label={applicationAction}
-          onClick={() =>
-            recoverApplication
-              ? void preview.load('open', 'explicit')
-              : void preview.load('restart')
-          }
+          onClick={showReopen ? reopen : () => void preview.load('restart')}
         >
-          {pending ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+          {requestPending ? (
+            <LoaderCircle size={15} className="animate-spin" />
+          ) : (
+            <RefreshCw size={15} />
+          )}
         </button>
         {available && (
           <button
             type="button"
-            disabled={pending}
+            disabled={pending || (!standalone && preview.launchPaused)}
             title={t('pblV3.application.newTab')}
             aria-label={t('pblV3.application.newTab')}
             className="rounded p-1 hover:bg-muted disabled:opacity-40"
@@ -385,18 +576,10 @@ function ApplicationPreviewContent({
           <ChevronRight size={15} />
         </button>
       </header>
-      {!!application.choices?.length && (
-        <div
-          className="flex shrink-0 flex-wrap gap-x-3 gap-y-1 border-b bg-primary/5 px-3 py-2 text-xs"
-          data-testid="pbl-application-choices"
-        >
-          {application.choices.map((choice) => (
-            <p key={choice.id} title={choice.label}>
-              <span className="text-muted-foreground">{t('pblV3.application.yourChoice')}：</span>{' '}
-              <span className="font-medium">{choice.choice}</span>
-            </p>
-          ))}
-        </div>
+      {available && preview.dirty && (
+        <p role="status" className="px-3 py-1 text-xs text-muted-foreground">
+          {t('pblV3.application.unsaved')}
+        </p>
       )}
       {observation?.sourceChanged && (
         <p role="status" className="px-3 py-2 text-xs text-amber-600">
@@ -415,15 +598,13 @@ function ApplicationPreviewContent({
         >
           <LoaderCircle size={14} className="shrink-0 animate-spin" />
           {t(
-            standalone && !currentReady
-              ? observation?.state === 'running'
-                ? 'common.loading'
-                : 'pblV3.application.starting'
-              : preview.dirty
-                ? 'pblV3.application.saveFirst'
-                : paused && disabled
-                  ? 'pblV3.application.wait'
-                  : 'pblV3.application.updating',
+            disabled || preview.launchPaused
+              ? waitMessage
+              : standalone && !currentReady
+                ? observation?.state === 'running'
+                  ? 'common.loading'
+                  : 'pblV3.application.starting'
+                : 'pblV3.application.updating',
           )}
         </p>
       )}
@@ -444,8 +625,10 @@ function ApplicationPreviewContent({
                   title={visible ? application.title : t('pblV3.application.updating')}
                   src={(() => {
                     const target = new URL(item.url);
-                    if (target.pathname === '/__openmaic_preview')
+                    if (target.pathname === '/__openmaic_preview') {
                       target.searchParams.set('openmaic-input', '1');
+                      if (standalone) target.searchParams.set('openmaic-renew', 'owner');
+                    }
                     return target.href;
                   })()}
                   onLoad={(event) => {
@@ -466,7 +649,34 @@ function ApplicationPreviewContent({
                 />
               );
             })}
-        {status}
+        {pointer && spot && (
+          <div
+            className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+            data-testid={`pbl-preview-${pointer.pointer}`}
+          >
+            {pointer.pointer === 'spotlight' ? (
+              <div
+                className="absolute rounded-lg ring-2 ring-purple-400/80 transition-all duration-300"
+                style={{
+                  left: `calc(${spot.x}% - 6px)`,
+                  top: `calc(${spot.y}% - 6px)`,
+                  width: `calc(${spot.w}% + 12px)`,
+                  height: `calc(${spot.h}% + 12px)`,
+                  boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.45)',
+                }}
+              />
+            ) : (
+              <LaserOverlay
+                geometry={{
+                  ...spot,
+                  centerX: spot.x + spot.w / 2,
+                  centerY: spot.y + spot.h / 2,
+                }}
+              />
+            )}
+          </div>
+        )}
+        {recoveryNotice || status}
       </div>
     </section>
   );

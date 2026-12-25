@@ -7,9 +7,11 @@ const actions = new Set([
   'begin',
   'chat',
   'next',
+  'finish',
   'decide',
   'quiz',
   'evaluate',
+  'repair',
   'collect',
   'compile',
   'retry',
@@ -23,11 +25,14 @@ const actions = new Set([
   'terminal',
   'stop',
 ]);
+export function pendingActionKey(action: string) {
+  return `pblV3.pendingActions.${actions.has(action) ? action : 'working'}`;
+}
 /** Acknowledge the click immediately; only server receipts change learning progress. */
 export function PendingAction({ action }: { action: string | null }) {
   const { t } = useI18n();
   if (!action) return null;
-  const label = t(`pblV3.pendingActions.${actions.has(action) ? action : 'working'}`);
+  const label = t(pendingActionKey(action));
   return (
     <span
       role="status"

@@ -1,7 +1,7 @@
 'use client';
 
 import {
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -42,19 +42,15 @@ export function useLineCreateGesture({
   const teardownRef = useRef<(() => void) | null>(null);
   const activePointerRef = useRef<number | null>(null);
 
-  const clearGesture = () => {
+  const dropGesture = () => {
     teardownRef.current?.();
     teardownRef.current = null;
     activePointerRef.current = null;
-    setPreview(null);
   };
 
-  useEffect(() => () => clearGesture(), []);
-  useEffect(() => {
-    if (active) return;
-    const timer = window.setTimeout(clearGesture);
-    return () => window.clearTimeout(timer);
-  }, [active]);
+  // At once: the pointer may be released right after Escape left the mode.
+  if (!active && preview) setPreview(null);
+  useLayoutEffect(() => (active ? dropGesture : undefined), [active]);
 
   const onCanvasPointerDown = (event: ReactPointerEvent) => {
     if (!active || !onCreate || event.button !== 0 || activePointerRef.current !== null) return;
@@ -118,7 +114,8 @@ export function useLineCreateGesture({
   const onCanvasContextMenu = (event: ReactMouseEvent) => {
     if (!active) return;
     event.preventDefault();
-    clearGesture();
+    dropGesture();
+    setPreview(null);
     onCancel?.();
   };
 

@@ -23,7 +23,6 @@ import {
 } from '@/lib/server/generation/run/store';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import { storeGeneratedAsset } from '@/lib/server/store-generated-asset';
-import { setMaterialByteStoreForTests } from '@/lib/server/materials/bytes';
 import {
   backgroundWorkspaceId,
   setDeploymentConfigForTests,
@@ -32,6 +31,9 @@ import { resolveModel } from '@/lib/server/resolve-model';
 import type { LlmStage } from '@/lib/server/model-routes';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
+
+import { startTestRuntime } from '../helpers/web-runtime';
+import { uploadMaterial } from './materials/_upload';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generate_classroom_api_test';
@@ -166,7 +168,7 @@ const MODEL_CONFIG = {
 describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
-  const bytes = new Map<string, Buffer>();
+  let runtime: Awaited<ReturnType<typeof startTestRuntime>>;
   const previousEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
     ASSET_S3_BUCKET: process.env.ASSET_S3_BUCKET,
@@ -183,17 +185,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
     process.env.ASSET_S3_BUCKET = '';
     resetGenerationRunSchemaForTests();
     await getServerPersistenceProvider(databaseUrl, () => pool);
-    setMaterialByteStoreForTests({
-      put: async (key, body) => {
-        bytes.set(key, Buffer.from(await new Response(body as BodyInit).arrayBuffer()));
-      },
-      get: async (key) => bytes.get(key)!,
-      delete: async (key) => void bytes.delete(key),
-      deletePrefix: async (prefix: string) => {
-        for (const key of [...bytes.keys()]) if (key.startsWith(prefix)) bytes.delete(key);
-      },
-      list: async () => [],
-    });
+    runtime = await startTestRuntime();
   });
 
   beforeEach(() => {
@@ -202,9 +194,9 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
   });
 
   afterAll(async () => {
+    await runtime.close();
     await stopAgentEventNotifyBus();
     setDeploymentConfigForTests();
-    setMaterialByteStoreForTests(null);
     for (const [name, value] of Object.entries(previousEnv)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -215,22 +207,8 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
     await admin.end();
   });
 
-  async function upload(ownerCookie: string, text: string): Promise<string> {
-    const { POST } = await import('@/app/api/materials/route');
-    const response = await POST(
-      new NextRequest('http://localhost/api/materials', {
-        method: 'POST',
-        headers: {
-          ...cookie(ownerCookie),
-          'content-type': 'text/markdown',
-          'x-material-filename': 'notes.md',
-        },
-        body: text,
-      }),
-    );
-    expect(response.status).toBe(201);
-    return ((await response.json()) as { materialId: string }).materialId;
-  }
+  const upload = (ownerCookie: string, text: string) =>
+    uploadMaterial(`anon:${ownerCookie}`, 'notes.md', text);
 
   async function submit(ownerCookie: string, body: unknown) {
     const { POST } = await import('@/app/api/generate-classroom/route');

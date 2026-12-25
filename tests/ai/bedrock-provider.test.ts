@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const bedrockMock = vi.hoisted(() => ({
   languageModel: vi.fn((modelId: string) => ({ endpoint: 'bedrock', modelId })),
@@ -17,6 +17,11 @@ vi.mock('@aws-sdk/credential-providers', () => ({
 
 import { getModel, getModelInfo, getProvider, isProviderKeyRequired } from '@/lib/ai/providers';
 
+import { resolveModel } from '@/lib/server/resolve-model';
+import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
+
+afterEach(() => setDeploymentConfigForTests());
+
 describe('Bedrock provider defaults', () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
@@ -32,6 +37,27 @@ describe('Bedrock provider defaults', () => {
       expiration: new Date('2030-01-01T00:00:00.000Z'),
     });
     bedrockMock.fromNodeProviderChain.mockReturnValue(bedrockMock.credentialProvider);
+  });
+
+  it('keeps an operator-configured Bedrock classroom slot usable', async () => {
+    const modelId = 'us.anthropic.claude-sonnet-5';
+    setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: { bedrock: { preset: 'bedrock', models: [modelId] } },
+          slots: { classroom: `bedrock:${modelId}` },
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
+    await expect(resolveModel({ stage: 'chat-adapter' })).resolves.toMatchObject({
+      providerId: 'bedrock',
+      modelId,
+      serverManaged: true,
+    });
+    expect(bedrockMock.languageModel).toHaveBeenCalledWith(modelId);
   });
 
   it('registers Bedrock as a built-in keyless LLM provider', () => {

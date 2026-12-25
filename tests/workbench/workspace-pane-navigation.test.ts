@@ -7,6 +7,7 @@ import {
   useWorkspacePaneNavigation,
   type WorkspacePaneNavigation,
 } from '@/lib/workbench/use-workspace-pane-navigation';
+import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
 import type { WorkspacePanes } from '@/lib/workbench/workspace-panes';
 
 let root: Root | null = null;
@@ -87,6 +88,44 @@ afterEach(async () => {
 });
 
 describe('workspace pane navigation', () => {
+  it('retains the embedding route on push and replace without copying unrelated parameters', async () => {
+    window.history.replaceState(null, '', '/embed/studio?source=demo');
+    await act(async () => {
+      root!.render(
+        createElement(
+          WorkbenchShellExtensionsProvider,
+          { value: { preservePathname: true } },
+          createElement(Probe, { initial: { sessionId: 's', courseId: null } }),
+        ),
+      );
+    });
+    await click('push-course');
+    expect(window.location.pathname + window.location.search).toBe(
+      '/embed/studio?session=s&course=course-2',
+    );
+    await click('replace-session');
+    expect(window.location.pathname + window.location.search).toBe(
+      '/embed/studio?session=session-2&course=course-2',
+    );
+    await click('open-library');
+    expect(window.location.pathname).toBe('/embed/studio');
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('library');
+
+    window.history.replaceState(null, '', '/embed/studio?session=restored');
+    await act(async () => window.dispatchEvent(new PopStateEvent('popstate')));
+    expect(JSON.parse(state()!)).toEqual({ sessionId: 'restored', courseId: null });
+    await click('push-course');
+    expect(window.location.pathname + window.location.search).toBe(
+      '/embed/studio?session=restored&course=course-2',
+    );
+  });
+
+  it('still canonicalizes navigation from the home page by default', async () => {
+    window.history.replaceState(null, '', '/');
+    await click('push-course');
+    expect(window.location.pathname).toBe('/workspace');
+  });
+
   it('updates pane state and the address bar through native history', async () => {
     const push = vi.spyOn(window.history, 'pushState');
     const replace = vi.spyOn(window.history, 'replaceState');

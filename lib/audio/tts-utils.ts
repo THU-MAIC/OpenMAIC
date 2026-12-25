@@ -74,6 +74,38 @@ export function splitLongSpeechText(text: string, maxLength: number): string[] {
   return chunks;
 }
 
+/** Bound interactive synthesis latency while preserving every word and its punctuation. */
+export function splitNarrationText(text: string): string[] {
+  const chars = Array.from(text.trim());
+  const max = 160;
+  const chunks: string[] = [];
+  let start = 0;
+  while (start < chars.length) {
+    let end = Math.min(start + max, chars.length);
+    if (end < chars.length) {
+      // Prefer a complete sentence, then a clause, then a word. Keep the closing quote
+      // with the sentence. A period inside a number or file name is not a boundary.
+      let sentence = 0;
+      let clause = 0;
+      let word = 0;
+      for (let i = start; i < end; i++) {
+        const char = chars[i];
+        if (/[。！？!?\n]/u.test(char) || (char === '.' && /\s/u.test(chars[i + 1] ?? '')))
+          sentence = i + 1;
+        else if (sentence > start && sentence === i && /[”’」』）"'»]/u.test(char))
+          sentence = i + 1;
+        if (/[，、,；;：:]/u.test(char)) clause = i + 1;
+        if (/\s/u.test(char)) word = i + 1;
+      }
+      end = sentence || clause || word || end;
+    }
+    const chunk = chars.slice(start, end).join('');
+    if (chunk.trim()) chunks.push(chunk);
+    start = end;
+  }
+  return chunks;
+}
+
 /**
  * Split long speech actions into multiple shorter actions so each stays
  * within the TTS provider's text length limit. Each sub-action gets its

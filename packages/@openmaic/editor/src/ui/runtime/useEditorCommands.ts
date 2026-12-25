@@ -21,7 +21,7 @@ interface EditorCommandsOptions {
   readonly editorFocused: boolean;
   readonly onTransaction: (transaction: EditorTransaction) => void;
   readonly onSelectionChange: (selection: Selection) => void;
-  readonly onClearCreation: () => void;
+  readonly onClearCreation: () => boolean;
 }
 
 export function useEditorCommands({
@@ -64,8 +64,8 @@ export function useEditorCommands({
     () => ({
       ...commands,
       clearSelection: () => {
-        onClearCreation();
-        commands.clearSelection();
+        const clearedCreation = onClearCreation();
+        return commands.clearSelection() === true || clearedCreation;
       },
     }),
     [commands, onClearCreation],

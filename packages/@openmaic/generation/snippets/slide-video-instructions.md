@@ -18,7 +18,7 @@
 **Video Sizing Rules**:
 
 - `mediaRef` must be copied exactly from the assigned video media list
-- Default aspect ratio: 16:9 -> `height = width / 1.778`
+- Size the video using its assigned aspect ratio. If none is specified, reserve a 16:9 placeholder (`height = width / 1.778`).
 - Typical video width: 400-600px (prominent on slide)
 - Position video as a focal element, usually centered or in the main content area
 - Leave space for a title and optional caption text

@@ -5,12 +5,10 @@
  * Endpoint: https://ark.cn-beijing.volces.com/api/v3/images/generations
  *
  * Supported models:
- * - doubao-seedream-5-0-260128  (latest / Lite, text2img + img2img + multi-ref + group)
- * - doubao-seedream-5-0-lite-260128  (explicit Lite alias)
- * - doubao-seedream-4-5-251128
- * - doubao-seedream-4-0-250828
+ * - doubao-seedream-5-5-261028
+ * - doubao-seedream-4-0-260415
  *
- * API docs: https://www.volcengine.com/docs/6791/1399028
+ * API docs: https://docs.volcengine.com/docs/ark/image-generation-api
  */
 
 import type {
@@ -24,7 +22,7 @@ import { assertNotRedirected } from '../redirect-guard';
 import { requireModel } from '../require-model';
 import { appAttributionHeaders } from '@/lib/config/app-attribution';
 
-const DEFAULT_MODEL = 'doubao-seedream-5-0-260128';
+const DEFAULT_MODEL = 'doubao-seedream-5-5-261028';
 const DEFAULT_BASE_URL = 'https://ark.cn-beijing.volces.com';
 
 /**
@@ -41,22 +39,12 @@ function resolveArkRoot(baseUrl: string): string {
 }
 
 /**
- * Map our aspect ratio + size to Seedream size format "WxH".
- * Seedream requires minimum 3,686,400 pixels total.
- * Common sizes: 2048x2048 (2K), 2560x1440 (16:9), 1920x1920.
+ * Seedream's `size`: the width x height the request was sized to (checked
+ * against the model's limits before the call), or the 2K size tier when it
+ * names none.
  */
 function resolveSeedreamSize(options: ImageGenerationOptions): string {
-  if (options.width && options.height) {
-    // Ensure minimum pixel count (3,686,400)
-    const pixels = options.width * options.height;
-    if (pixels < 3_686_400) {
-      // Scale up proportionally
-      const scale = Math.ceil(Math.sqrt(3_686_400 / pixels));
-      return `${options.width * scale}x${options.height * scale}`;
-    }
-    return `${options.width}x${options.height}`;
-  }
-  // Default to 2K for quality
+  if (options.width && options.height) return `${options.width}x${options.height}`;
   return '2K';
 }
 

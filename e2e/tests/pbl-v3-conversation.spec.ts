@@ -415,11 +415,13 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   fileReadFailures = 1;
   view.revision++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
-  await expect(ide.getByRole('alert')).toBeVisible();
+  await expect(ide.getByRole('alert')).toHaveText(/\S/);
+  await expect(ide.getByLabel('File could not be read', { exact: true })).toBeVisible();
   await ide.screenshot({ path: 'test-results/pbl-ide-read-failure.png' });
   view.revision++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
-  await expect(ide.getByRole('alert')).toHaveCount(0);
+  await expect(ide.getByRole('alert')).toBeEmpty();
+  await expect(ide.getByLabel('File could not be read', { exact: true })).toHaveCount(0);
   await ide.screenshot({ path: 'test-results/pbl-ide-read-recovered.png' });
 
   const baselineConversation = view.conversation!;
@@ -491,6 +493,8 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   view.conversation = markRecoveredTeachingTools(view.conversation);
   view.activitySequence!++;
   publishLearning();
+  // Completed groups fold automatically, including a group with a failed call.
+  await transcript.getByRole('button', { name: '3 tool calls · 1 failed' }).click();
   await expect(
     transcript.locator('[data-testid="workbench-tool-card"][data-status="failed"]'),
   ).toHaveCount(1);
@@ -604,7 +608,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   view.revision++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
   await expect.poll(() => openings).toBe(1);
-  const openingRetry = page.getByRole('button', { name: 'Retry step opening', exact: true });
+  const openingRetry = page
+    .getByTestId('pbl-input-blocked')
+    .getByRole('button', { name: 'Retry step opening', exact: true });
   await expect(openingRetry).toBeVisible();
   await page.getByLabel('Your message', { exact: true }).fill('My unsent answer');
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
@@ -765,6 +771,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   });
   await expect(enterDecisions).toHaveCount(0);
   view.actions = ['chat', 'next'];
+  view.conversation![1]!.currentStage = true;
   view.conversation![1]!.parts.push({
     kind: 'tool',
     id: 'completion',
@@ -774,12 +781,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   view.revision++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
   await expect(enterDecisions).toBeVisible();
-  await expect(
-    page.getByText(
-      'This step is complete. See the task bar at the bottom of the Learning Assistant pane for the next action.',
-      { exact: true },
-    ),
-  ).toBeVisible();
+  await expect(page.getByTestId('pbl-completion-handoff')).toHaveText(
+    'This step is ready. The “Continue to Make your decisions” button is now available.',
+  );
   await expect(enterDecisions).toHaveAttribute('data-state', 'ready');
   await expect(enterDecisions).toBeEnabled();
   const readyGradient = () => enterDecisions.evaluate((el) => getComputedStyle(el).backgroundImage);
@@ -841,7 +845,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(choice).toBeEnabled();
   await choice.click();
   await expect(choice).toHaveAttribute('aria-pressed', 'true');
-  await expect(choice).toBeEnabled();
+  await expect(choice).toHaveAttribute('aria-busy', 'false');
+  await expect(choice).toBeDisabled();
+  await expect(details.getByText('Submitted', { exact: true })).toBeVisible();
 
   await expect(details.getByRole('listitem')).toHaveCount(0);
   expect((await page.getByLabel('Your message', { exact: true }).boundingBox())?.y).toBe(
@@ -875,7 +881,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(details.getByText('A Python list', { exact: true })).toBeVisible();
   await expect(details.getByRole('heading', { name: 'Plan output', exact: true })).toBeVisible();
   await expect(
-    details.getByText('Plan review and approval · Awaiting review', { exact: true }),
+    details.getByText(/The plan is saved in PLAN\.md.*accepts the version saved there/),
   ).toBeVisible();
   await details.getByRole('button', { name: 'Close task details' }).click({ timeout: 7000 });
   await expect(details).toHaveCount(0);
@@ -1010,7 +1016,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(thinking).toHaveAttribute('data-streaming', 'true');
   await expect(thinking.getByRole('button')).toHaveAttribute('aria-expanded', 'false');
   await expect(thinking.getByRole('button')).toBeEnabled();
-  await expect(thinking.getByRole('button')).toContainText('Consider the return value.');
+  await expect(thinking.getByRole('button')).toHaveAccessibleName('Thinking…');
   await expect(thinking.locator('pre')).toHaveCount(0);
   await thinking.getByRole('button').click();
   await expect(thinking.locator('pre')).toContainText(
@@ -1050,6 +1056,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(thinking).not.toHaveAttribute('data-streaming', 'true');
   await thinking.getByRole('button').click();
   const tools = conversation.getByTestId('workbench-tool-group');
+  await expect(thinking.getByRole('button')).toHaveAccessibleName('Thought for 2.0s');
   await expect(tools).toBeVisible();
   await expect(tools.getByTestId('workbench-tool-card')).toHaveCount(2);
   await tools.getByTestId('workbench-tool-card').first().getByRole('button').click();
@@ -1072,6 +1079,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   view.activitySequence++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
   await expect(conversation.getByTestId('workbench-waiting-bar')).toHaveCount(1);
+  await expect(tools).toHaveAttribute('data-open', 'false');
+  await tools.getByRole('button', { name: '2 tool calls · Completed' }).click();
+  await tools.getByTestId('workbench-tool-card').first().getByRole('button').click();
   await expect(tools.locator('[data-scroll="true"]')).toContainText('Line 55');
   await expect(tools.getByText('Complete structured display', { exact: false })).toBeVisible();
   await expect(tools.locator('img')).toHaveCount(0);
@@ -1091,7 +1101,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
   await expect(conversation.getByTestId('workbench-waiting-bar')).toHaveCount(0);
   await expect(conversation.getByText('Where does the value go?', { exact: true })).toBeVisible();
-  // OpenPBL groups stay open after settlement, until the learner folds them.
+  // A manually reopened completed group stays open across subsequent snapshots.
   await expect(tools).toHaveAttribute('data-open', 'true');
   const toolGroupToggle = tools.getByRole('button', {
     name: '2 tool calls · Completed',
@@ -1301,7 +1311,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
     'aria-expanded',
     'false',
   );
-  await expect(page.getByTestId('workbench-tool-group')).toHaveAttribute('data-open', 'true');
+  await expect(page.getByTestId('workbench-tool-group')).toHaveAttribute('data-open', 'false');
   await expect(page.getByTestId('workbench-waiting-bar')).toHaveCount(0);
   await expect(page.getByLabel('Your message', { exact: true })).toHaveValue('My draft answer');
   // The test control and verdict stay outside the drawer. Execution is not
@@ -1324,12 +1334,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(summary).toHaveAttribute('data-state', 'idle');
   await expect(runTests).toBeEnabled();
   await page.mouse.move(0, 0);
-  const runTestColors = ['rgb(11, 122, 82)', 'rgb(59, 240, 164)'];
-  await expect
-    .poll(async () =>
-      runTestColors.includes(await runTests.evaluate((el) => getComputedStyle(el).backgroundColor)),
-    )
-    .toBe(true);
+  // Running an assessment is a local action. The stage advance keeps its distinct gradient.
+  await expect(runTests).toHaveAttribute('data-state', 'ready');
+  await expect(runTests).toHaveCSS('background-image', 'none');
   let releaseEvaluate = () => {};
   evaluateGate = new Promise<void>((resolve) => {
     releaseEvaluate = resolve;
@@ -1375,9 +1382,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(summary).toHaveAttribute('aria-busy', 'false');
   await expect(summary.locator('.animate-spin')).toHaveCount(0);
   await expect(summary).toContainText('1/2 passed');
-  await expect(
-    task.getByRole('button', { name: 'Continue to Check your understanding', exact: true }),
-  ).toHaveCount(0);
+  await expect(task.getByRole('button', { name: 'Continue to Quiz', exact: true })).toHaveCount(0);
   await task.getByRole('button', { name: /^Current task$/ }).click();
   await expect(page.getByTestId('pbl-test-details')).toHaveAttribute('data-state', 'failed');
   await expect(
@@ -1392,6 +1397,8 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   ];
   view.revision++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
+  await expect(details).toHaveCount(0);
+  await task.getByRole('button', { name: /^Current task$/ }).click();
   await expect(details.getByTestId('pbl-test-locations')).toContainText('src/Greeting.java:7');
   await expect(details.getByTestId('pbl-test-locations')).toContainText('Symbol not found');
   await expect(summary).toContainText('Code could not compile');
@@ -1412,7 +1419,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   view.busy = false;
   view.revision++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
-  await details.getByRole('button', { name: 'Close task details' }).click({ timeout: 7000 });
+  await expect(details).toHaveCount(0);
   await runTests.click();
   await expect(summary).toHaveAttribute('data-state', 'running');
   // Refresh/reopen during a completed run must still collect it automatically.
@@ -1425,7 +1432,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(summary).toContainText('2/2 passed');
   await expect(details).toHaveCount(0);
   const enterQuiz = task.getByRole('button', {
-    name: 'Continue to Check your understanding',
+    name: 'Continue to Quiz',
     exact: true,
   });
   await expect(enterQuiz).toBeEnabled();
@@ -1451,14 +1458,6 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await page.keyboard.press('Escape');
   await expect(details).toHaveCount(0);
   await expect(task.getByRole('button', { name: /^Current task$/ })).toBeFocused();
-  await page.getByRole('button', { name: 'Exit fullscreen workspace' }).click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  if (
-    await page.getByRole('button', { name: 'Exit fullscreen workspace', exact: true }).isVisible()
-  )
-    await page.getByRole('button', { name: 'Exit fullscreen workspace', exact: true }).click();
-  await page.getByRole('button', { name: 'Expand to fullscreen workspace', exact: true }).click();
-  await expect(page.getByLabel('Your message', { exact: true })).toBeInViewport();
   const splitSize = await page.getByTestId('pbl-workbench-split').evaluate((el) => ({
     height: el.clientHeight,
     contents: el.firstElementChild!.getBoundingClientRect().height,
@@ -1467,10 +1466,20 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await page.getByTestId('pbl-v3-frame').evaluate((el) => {
     el.scrollTop = 0;
   });
-  await page.screenshot({ path: 'test-results/pbl-v3-conversation-mobile.png' });
   await expect
     .poll(() =>
       page.getByTestId('pbl-v3-workspace').evaluate((el) => el.scrollWidth - el.clientWidth),
     )
     .toBeLessThanOrEqual(1);
+  await page.screenshot({ path: 'test-results/pbl-v3-conversation-compact-desktop.png' });
+  await page.getByRole('button', { name: 'Exit fullscreen workspace' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('note')).toHaveText(
+    'Preview is not available on phones. Open this project on a computer to try it.',
+  );
+  await expect(page.getByTestId('pbl-workspace-frame')).not.toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Expand to fullscreen workspace', exact: true }),
+  ).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/pbl-v3-conversation-phone-gate.png' });
 });

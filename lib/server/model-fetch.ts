@@ -7,8 +7,20 @@
  * suffix-strip fallback) and try each until one returns a model list.
  */
 
+import { z } from 'zod';
+
 import { appAttributionHeaders } from '@/lib/config/app-attribution';
+import { createLogger } from '@/lib/logger';
+import { DownloadSizeLimitError, readResponseBodyWithLimit } from '@/lib/media/bounded-download';
 import { createProviderFetch, isRejectedRedirectError } from '@/lib/server/provider-fetch';
+
+const log = createLogger('ModelFetch');
+
+/**
+ * Ceiling on a decoded model list. The largest public catalogs list a few
+ * hundred models in well under a megabyte, so this leaves generous headroom.
+ */
+export const MAX_MODEL_LIST_BYTES = 8 * 1024 * 1024;
 
 /** The `fetch`-shaped transport one candidate request is issued with. */
 export type ModelFetchTransport = (url: string, init: RequestInit) => Promise<Response>;
@@ -22,6 +34,7 @@ export type ModelFetchTransport = (url: string, init: RequestInit) => Promise<Re
 const pinnedModelsFetch: ModelFetchTransport = createProviderFetch({
   allowLocalNetworks: undefined,
   rejectRedirects: true,
+  maxResponseBytes: MAX_MODEL_LIST_BYTES,
 });
 
 /** A model id discovered from a provider's /models endpoint. */
@@ -121,9 +134,16 @@ export function buildModelsUrlCandidates(
   return candidates.filter((url, i) => candidates.indexOf(url) === i);
 }
 
-interface ModelsApiResponse {
-  data?: Array<{ id: string; owned_by?: string }>;
-}
+const modelsApiResponse = z.object({
+  data: z.array(
+    z.object({
+      id: z.string().min(1),
+      owned_by: z.string().optional().catch(undefined),
+    }),
+  ),
+});
+
+type ModelsApiResponse = z.infer<typeof modelsApiResponse>;
 
 /**
  * Fetches the model list by trying each candidate URL in order. A 404/405 means
@@ -175,7 +195,7 @@ export async function fetchModels(
       }
     }
     if (body === null) continue;
-    return (body.data ?? [])
+    return body.data
       .map((m) => ({ id: m.id, ownedBy: m.owned_by }))
       .sort((a, b) => a.id.localeCompare(b.id));
   }
@@ -220,13 +240,29 @@ async function fetchModelsCandidate(
       throw new ModelFetchError(res.status, 'Redirects are not allowed');
     }
     if (res.ok) {
+      let json: unknown;
       try {
-        return (await res.json()) as ModelsApiResponse;
+        // Bounded here as well as in the default transport, so an injected
+        // transport cannot reintroduce an unbounded read.
+        const bytes = await readResponseBodyWithLimit(res, {
+          maxBytes: MAX_MODEL_LIST_BYTES,
+          label: 'Model list',
+        });
+        json = JSON.parse(new TextDecoder().decode(bytes));
       } catch (error) {
+        if (error instanceof DownloadSizeLimitError) {
+          log.warn(`Model list response exceeded the ${error.maxBytes}-byte limit`);
+          throw new ModelListTooLargeError(res.status);
+        }
         if (controller.signal.aborted) throw error;
         // A SyntaxError quotes a snippet of the body; report the status only.
         throw new ModelFetchError(res.status, 'The model list response is not valid JSON');
       }
+      const parsed = modelsApiResponse.safeParse(json);
+      if (!parsed.success) {
+        throw new ModelFetchError(res.status, 'The model list response is invalid');
+      }
+      return parsed.data;
     }
     if (res.status === 404 || res.status === 405) return null;
     throw new ModelFetchError(res.status, `HTTP ${res.status}`);
@@ -249,5 +285,13 @@ export class ModelFetchError extends Error {
   ) {
     super(message);
     this.name = 'ModelFetchError';
+  }
+}
+
+/** The model list was larger than {@link MAX_MODEL_LIST_BYTES}; not retried. */
+export class ModelListTooLargeError extends ModelFetchError {
+  constructor(status: number) {
+    super(status, 'The model list response is too large');
+    this.name = 'ModelListTooLargeError';
   }
 }

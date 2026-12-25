@@ -57,6 +57,7 @@ vi.mock('@/components/workbench/workspace/WorkspaceCourseTabs', () => ({
   WorkspaceCourseTabs: () => null,
 }));
 vi.mock('@/lib/workbench/session-store', () => ({
+  sessionBuildsCourse: () => false,
   useWorkbenchStore: (selector: (state: { setPlaybackOn: () => void }) => unknown) =>
     selector({ setPlaybackOn: vi.fn() }),
 }));
@@ -96,7 +97,13 @@ function surfaceFor(sceneType: SceneType): SceneEditorSurface {
 }
 
 let root: Root | null = null;
-type PaneProps = { readOnly: boolean; fullscreen: boolean; hidden: boolean };
+type PaneProps = {
+  readOnly: boolean;
+  fullscreen: boolean;
+  hidden: boolean;
+  singlePane?: boolean;
+  onRevealChat?: () => void;
+};
 
 async function mount(element: Parameters<Root['render']>[0]) {
   if (!root) {
@@ -163,14 +170,17 @@ describe('undo and redo in the classroom pane header', () => {
       const redoControl = redoButton()!;
       expect(header.contains(undoButton())).toBe(true);
       expect(header.contains(redoControl)).toBe(true);
-      // With the other editing control between them at most: the tour's ?.
+      // With the other editing controls between them at most: the tour's ?
+      // and the course-issues button (both are optional, order may vary).
       const modeGroup = byTestId('workbench-mode-learning')!.parentElement;
-      const next = redoControl.parentElement!.nextElementSibling;
-      expect(
-        next === modeGroup ||
-          (next?.getAttribute('data-testid') === 'workspace-edit-guide' &&
-            next.nextElementSibling === modeGroup),
-      ).toBe(true);
+      const EDIT_CONTROLS = new Set(['workspace-edit-guide', 'edit-course-issues']);
+      let cursor = redoControl.parentElement!.nextElementSibling;
+      while (cursor && cursor !== modeGroup) {
+        const tid = cursor.getAttribute('data-testid');
+        expect(EDIT_CONTROLS.has(tid ?? '')).toBe(true);
+        cursor = cursor.nextElementSibling;
+      }
+      expect(cursor).toBe(modeGroup);
       expect(undoButton()!.getAttribute('aria-label')).toBe('edit.undo');
       expect(undoButton()!.title).toBe('edit.undo');
       expect(redoControl.getAttribute('aria-label')).toBe('edit.redo');
@@ -298,12 +308,13 @@ describe('the Edit guide (?) in the pane header', () => {
     expect(byTestId('workspace-edit-guide')).toBeNull();
   });
 
-  it('leaves out the conversation step full screen, where there is no conversation', () => {
-    expect(editTourSteps(false).map((step) => step.id)).toContain('edit.chat');
-    const fullscreen = editTourSteps(true);
-    expect(fullscreen.map((step) => step.id)).not.toContain('edit.chat');
-    // Every step left points inside the classroom pane, which full screen keeps.
-    for (const step of fullscreen) {
+  it('leaves out the conversation step where it is not beside the course', () => {
+    expect(editTourSteps(true).map((step) => step.id)).toContain('edit.chat');
+    const withoutChat = editTourSteps(false);
+    expect(withoutChat.map((step) => step.id)).not.toContain('edit.chat');
+    expect(withoutChat).toHaveLength(6);
+    // Every step left points inside the classroom pane, which both layouts keep.
+    for (const step of withoutChat) {
       for (const group of step.target ?? []) {
         for (const target of group) {
           const selector = typeof target === 'string' ? target : target.selector;
@@ -311,6 +322,71 @@ describe('the Edit guide (?) in the pane header', () => {
         }
       }
     }
+  });
+
+  it('brings the conversation into view as the last step is entered', async () => {
+    const onRevealChat = vi.fn();
+    await renderPane({ onRevealChat });
+    await setMode('editing');
+    for (let step = 0; step < 6; step += 1) {
+      await act(async () => byTestId('workspace-tour-next')!.click());
+    }
+    expect(byTestId('workspace-tour-done')).not.toBeNull();
+    expect(onRevealChat).toHaveBeenCalledTimes(1);
+    // The last step's primary button is Done, and the card still holds the
+    // focus the reveal would otherwise hand to the composer: Enter finishes
+    // the guide, and typing never reaches the chat behind it.
+    expect(document.activeElement).toBe(byTestId('workspace-tour-done'));
+  });
+
+  it('takes the focus back when the revealed pane tries to autofocus', async () => {
+    const onRevealChat = vi.fn();
+    await renderPane({ onRevealChat });
+    await setMode('editing');
+    for (let step = 0; step < 6; step += 1) {
+      await act(async () => byTestId('workspace-tour-next')!.click());
+    }
+    const done = byTestId('workspace-tour-done')!;
+    expect(document.activeElement).toBe(done);
+    // Something behind the modal card takes the focus (the composer the reveal
+    // mounts): the card's focus guard puts it back on Done.
+    const outside = document.createElement('input');
+    document.body.appendChild(outside);
+    await act(async () => outside.focus());
+    expect(document.activeElement).toBe(done);
+    outside.remove();
+  });
+
+  it('ends on the step before it where the window folds the conversation to a tab', async () => {
+    const onRevealChat = vi.fn();
+    await renderPane({ singlePane: true, onRevealChat });
+    await setMode('editing');
+    for (let step = 0; step < 5; step += 1) {
+      await act(async () => byTestId('workspace-tour-next')!.click());
+    }
+    // Six steps, not seven: the last one is the one about the chat.
+    expect(byTestId('workspace-tour-done')).not.toBeNull();
+    expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.learn');
+    expect(onRevealChat).not.toHaveBeenCalled();
+  });
+
+  it('steps back from where it stands when the window shrinks the list under it', async () => {
+    const onRevealChat = vi.fn();
+    await renderPane({ onRevealChat });
+    await setMode('editing');
+    for (let step = 0; step < 6; step += 1) {
+      await act(async () => byTestId('workspace-tour-next')!.click());
+    }
+    expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.chat');
+    // The window narrows past the split while the last step is up: the list is
+    // six steps now, and the card stands on the sixth.
+    await renderPane({ singlePane: true, onRevealChat });
+    expect(document.querySelector('.ws-tour-badge')!.textContent).toBe('6');
+    expect(byTestId('workspace-tour-done')).not.toBeNull();
+    expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.learn');
+    // One Prev reaches the fifth step; it does not spend itself on the seventh.
+    await act(async () => byTestId('workspace-tour-prev')!.click());
+    expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.dock');
   });
 });
 

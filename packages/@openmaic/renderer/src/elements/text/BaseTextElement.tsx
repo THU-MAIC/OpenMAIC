@@ -6,6 +6,7 @@ import { useElementShadow } from '../shared/useElementShadow';
 import { ElementOutline } from '../shared/ElementOutline';
 import { preservesPlainTextLineBreaks } from '../../utils/richText';
 import { useInlineMath, useInnerHtml } from '../../utils/inlineMath';
+import { useOptionalSlideContext } from '../../context';
 import { hasTextInsets } from '../shared/hasTextInsets';
 
 export interface BaseTextElementProps {
@@ -26,11 +27,11 @@ export function BaseTextElement({
   const proseRef = useRef<HTMLDivElement>(null);
   const innerHtml = useInnerHtml(elementInfo.content);
   useInlineMath(proseRef, elementInfo.content);
-  // Imported OOXML text carries its own bodyPr insets on the outer div.
-  // Adding the editor's default inset again shifts the label and reduces line width.
   const contentHasTextInsets = hasTextInsets(elementInfo.content);
-
-  const vAlign = elementInfo.vAlign ?? 'top';
+  const usesClassroomSizing = useOptionalSlideContext()?.classroomSizing && !fillHeight;
+  // Imported text already supplies its horizontal insets. Keep the classroom's vertical spacing.
+  const padding = contentHasTextInsets ? (usesClassroomSizing ? '10px 0' : 0) : '10px';
+  const vAlign = usesClassroomSizing ? 'top' : (elementInfo.vAlign ?? 'top');
   const justifyContent =
     vAlign === 'middle' ? 'center' : vAlign === 'bottom' ? 'flex-end' : 'flex-start';
   const defaultContent = (
@@ -77,7 +78,7 @@ export function BaseTextElement({
           style={{
             position: 'relative',
             boxSizing: 'border-box',
-            padding: contentHasTextInsets ? 0 : '10px',
+            padding,
             overflowWrap: 'break-word',
             width: elementInfo.vertical ? 'auto' : '100%',
             height: elementInfo.vertical || fillHeight ? '100%' : 'auto',

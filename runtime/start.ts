@@ -1,0 +1,303 @@
+/**
+ * `startRuntime()`: the kernel's one entry point. It starts the background
+ * workers (`lib/server/instrumentation-node.ts`), then the HTTP listener, and
+ * writes the connection file.
+ *
+ * A host passes its own extension points here; anything it leaves out uses
+ * the open-source default (`./extensions.ts`).
+ */
+import { CONTRACT_VERSION } from '@/runtime/contract';
+import {
+  defaultAdmission,
+  defaultEvents,
+  defaultModels,
+  type RuntimeAdmission,
+  type RuntimeEvents,
+  type RuntimeIdentity,
+  type RuntimeModels,
+} from '@/runtime/extensions';
+import { getCapabilities } from '@/runtime/handlers/capabilities';
+import {
+  createCourse,
+  deleteCourse,
+  getCourseScenes,
+  getCourseSnapshot,
+  listCourses,
+  moveCourse,
+  renameCourse,
+} from '@/runtime/handlers/courses';
+import { createFolder, deleteFolder, listFolders, renameFolder } from '@/runtime/handlers/folders';
+import {
+  cancelGeneration,
+  confirmGenerationOutline,
+  getGenerationSnapshot,
+  holdGenerationOutline,
+  listGenerations,
+  retryGeneration,
+  startGeneration,
+  streamGenerationEvents,
+} from '@/runtime/handlers/generations';
+import {
+  completeMaterial,
+  createMaterialFolder,
+  deleteMaterial,
+  deleteMaterialFolder,
+  getMaterialContent,
+  getMaterialSnapshot,
+  listMaterialFolders,
+  listMaterials,
+  moveMaterial,
+  processMaterial,
+  putMaterialPart,
+  registerMaterial,
+  renameMaterial,
+  renameMaterialFolder,
+  stopMaterialProcessing,
+} from '@/runtime/handlers/materials';
+import { pblReportHandlers } from '@/runtime/handlers/pbl-report';
+import { pblStudyHandlers } from '@/runtime/handlers/pbl-studies';
+import { pblWorkspaceHandlers } from '@/runtime/handlers/pbl-workspace';
+import { streamNotifications } from '@/runtime/handlers/notifications';
+import {
+  answerSessionQuestion,
+  cancelSession,
+  createSession,
+  deleteSession,
+  getSessionSnapshot,
+  listSessions,
+  renameSession,
+  sendSessionMessage,
+  streamSessionEvents,
+} from '@/runtime/handlers/sessions';
+import type { Authenticator } from '@/runtime/server/auth';
+import {
+  connectUrl,
+  HOST_ENV,
+  isLoopbackAddress,
+  PORT_ENV,
+  readListenConfig,
+  type RuntimeEnv,
+  type RuntimeListenConfig,
+} from '@/runtime/server/config';
+import {
+  ConnectionFileNotPrivateError,
+  holdConnectionFile,
+} from '@/runtime/server/connection-file';
+import { generateLocalToken } from '@/runtime/server/credentials';
+import type { HandlerTable } from '@/runtime/server/handler';
+import { listen } from '@/runtime/server/http';
+import { resolveLocalOwner } from '@/runtime/server/local-owner';
+import { readServiceKey, SERVICE_KEY_ENV, serviceKeyIdentity } from '@/runtime/server/service-key';
+import {
+  InvalidBootConfigurationError,
+  runConfigurationCheck,
+} from '@/lib/server/boot-configuration-error';
+import { createLogger } from '@/lib/logger';
+
+const log = createLogger('Runtime');
+
+export interface StartRuntimeOptions {
+  /** Who a request comes from when it does not carry the local token. Default: the service key. */
+  identity?: RuntimeIdentity;
+  admission?: RuntimeAdmission;
+  models?: RuntimeModels;
+  events?: RuntimeEvents;
+  /**
+   * Start the background workers in this process (the default). Off only
+   * where they already run, such as a test that drives the HTTP listener.
+   */
+  workers?: boolean;
+  /**
+   * What to do when the connection file cannot be made private to this account:
+   * `required` refuses to start, `optional` goes on without it. By default it is
+   * optional next to a web server, whose pages work without the file.
+   */
+  localClients?: 'required' | 'optional';
+  env?: RuntimeEnv;
+}
+
+export interface RuntimeHandle {
+  /** Where a client on this machine connects. */
+  readonly url: string;
+  readonly connectionFile: string;
+  /** Stop listening and remove the connection file. The workers stop on their own signal. */
+  close(): Promise<void>;
+}
+
+export interface RuntimeExtensions {
+  readonly identity: RuntimeIdentity;
+  readonly admission: RuntimeAdmission;
+  readonly models: RuntimeModels;
+  readonly events: RuntimeEvents;
+}
+
+const handlers: HandlerTable = {
+  ...pblReportHandlers,
+  ...pblStudyHandlers,
+  ...pblWorkspaceHandlers,
+  getCapabilities,
+  listGenerations,
+  startGeneration,
+  confirmGenerationOutline,
+  holdGenerationOutline,
+  retryGeneration,
+  cancelGeneration,
+  getGenerationSnapshot,
+  streamGenerationEvents,
+  listCourses,
+  createCourse,
+  getCourseSnapshot,
+  getCourseScenes,
+  renameCourse,
+  moveCourse,
+  deleteCourse,
+  listFolders,
+  createFolder,
+  renameFolder,
+  deleteFolder,
+  listSessions,
+  createSession,
+  getSessionSnapshot,
+  streamSessionEvents,
+  sendSessionMessage,
+  answerSessionQuestion,
+  cancelSession,
+  renameSession,
+  deleteSession,
+  listMaterials,
+  registerMaterial,
+  putMaterialPart,
+  completeMaterial,
+  getMaterialSnapshot,
+  getMaterialContent,
+  renameMaterial,
+  moveMaterial,
+  processMaterial,
+  stopMaterialProcessing,
+  deleteMaterial,
+  listMaterialFolders,
+  createMaterialFolder,
+  renameMaterialFolder,
+  deleteMaterialFolder,
+  streamNotifications,
+};
+
+/**
+ * The listen settings and the extension points, checked before anything
+ * starts. Refuses a non-loopback listener that no identity protects.
+ */
+export function resolveRuntimeConfiguration(options: StartRuntimeOptions = {}): {
+  listen: RuntimeListenConfig;
+  extensions: RuntimeExtensions;
+} {
+  const env = options.env ?? process.env;
+  let listen!: RuntimeListenConfig;
+  let identity!: RuntimeIdentity;
+  runConfigurationCheck(() => {
+    listen = readListenConfig(env);
+    identity = options.identity ?? serviceKeyIdentity(readServiceKey(env));
+    if (!isLoopbackAddress(listen.host) && !identity.authenticatesRemoteCallers) {
+      throw new Error(
+        `${HOST_ENV}=${listen.host} accepts connections from other machines, but no credential ` +
+          `for remote callers is configured. Set ${SERVICE_KEY_ENV}, or listen on 127.0.0.1.`,
+      );
+    }
+  });
+  return {
+    listen,
+    extensions: {
+      identity,
+      admission: options.admission ?? defaultAdmission,
+      models: options.models ?? defaultModels,
+      events: options.events ?? defaultEvents,
+    },
+  };
+}
+
+export async function startRuntime(options: StartRuntimeOptions = {}): Promise<RuntimeHandle> {
+  // Set by launcher/processes.mjs, which starts the web server as well.
+  const launched = !!process.env.OPENMAIC_ENTRY;
+  const { localClients = launched ? 'optional' : 'required' } = options;
+  const { listen: config, extensions } = resolveRuntimeConfiguration(options);
+
+  if (options.workers !== false) {
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
+    await registerNode('standalone');
+  }
+
+  const localOwner = resolveLocalOwner();
+  const authenticator: Authenticator = {
+    localToken: generateLocalToken(),
+    localOwner: () => localOwner,
+    identity: extensions.identity,
+  };
+  const listener = await listen({ authenticator, handlers }, config.host, config.port).catch(
+    (error: NodeJS.ErrnoException) => {
+      // A setting the operator has to change, reported as one: the port is
+      // taken, or the address is not one of this machine's.
+      if (error.code === 'EADDRINUSE' || error.code === 'EADDRNOTAVAIL') {
+        throw new InvalidBootConfigurationError(
+          `Cannot listen on ${config.host}:${config.port} (${error.code}). ` +
+            `Set ${PORT_ENV} to a free port, or ${HOST_ENV} to an address of this machine.`,
+        );
+      }
+      throw error;
+    },
+  );
+  const { address } = listener;
+  // `localhost` or a host name may resolve to more than the name suggests:
+  // judge the address actually bound.
+  if (!isLoopbackAddress(address.address) && !extensions.identity.authenticatesRemoteCallers) {
+    await listener.close();
+    throw new InvalidBootConfigurationError(
+      `${HOST_ENV}=${config.host} bound ${address.address}, which is not a loopback address, ` +
+        `and no credential for remote callers is configured. Set ${SERVICE_KEY_ENV}.`,
+    );
+  }
+
+  const url = connectUrl(address.address, address.port);
+  const connectionFile = await holdConnectionFile(
+    config.connectionFile,
+    {
+      version: 1,
+      url,
+      token: authenticator.localToken,
+      pid: process.pid,
+      contractVersion: CONTRACT_VERSION,
+      startedAt: new Date().toISOString(),
+    },
+    { requirePrivate: localClients === 'required' },
+  ).catch(async (error: unknown) => {
+    await listener.close();
+    if (error instanceof ConnectionFileNotPrivateError) {
+      throw new InvalidBootConfigurationError(error.message);
+    }
+    throw error;
+  });
+  process.once('exit', connectionFile.release);
+  log.info(
+    `Runtime listening on ${url}` +
+      (isLoopbackAddress(address.address) ? '' : ` (bound to ${address.address})`) +
+      `; connection file ${config.connectionFile}`,
+  );
+
+  // The launcher gives the web server this address.
+  if (launched) process.send?.({ url });
+
+  let closing: Promise<void> | undefined;
+  const close = (): Promise<void> =>
+    (closing ??= (async () => {
+      process.off('SIGTERM', onSignal);
+      process.off('SIGINT', onSignal);
+      connectionFile.release();
+      process.off('exit', connectionFile.release);
+      await listener.close();
+    })());
+  // The workers drain on the same signals (instrumentation-node.ts); stop
+  // taking requests and end the open streams at once.
+  const onSignal = () => void close();
+  process.once('SIGTERM', onSignal);
+  process.once('SIGINT', onSignal);
+
+  return { url, connectionFile: config.connectionFile, close };
+}

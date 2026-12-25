@@ -1,7 +1,7 @@
 /**
  * The importer against the real app routes and a real PostgreSQL: the
- * persistence endpoint (documents, runtime, assets), the library listing and
- * the folder routes, each resolving the owner from the anonymous cookie. The
+ * persistence endpoint (documents, runtime, assets) and the Runtime's course
+ * library, each resolving the owner from the anonymous cookie. The
  * browser side is fake-indexeddb; every request the importer and the app
  * seams send is routed in-process to the route handlers.
  *
@@ -21,6 +21,7 @@ import { freshStageId } from '@/lib/legacy-browser-import/ids';
 import { LEDGER_KEY, loadLedger } from '@/lib/legacy-browser-import/ledger';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 
+import { startTestRuntime } from '../helpers/web-runtime';
 import { MemoryStorage, NOW, course, dumpLegacyDatabases, freshBrowser } from './harness';
 import { DOCS_COURSE, GEN_IMAGE, NARRATION, TABLES_COURSE, seedLatestBrowser } from './fixtures';
 
@@ -33,6 +34,7 @@ const OWNER_A = `anon:${COOKIE_A}`;
 describe.skipIf(!contractUrl)('the legacy browser importer against the app routes', () => {
   let admin: Pool;
   let pool: Pool;
+  let runtime: Awaited<ReturnType<typeof startTestRuntime>>;
   /** The browser's owner cookie; `undefined` is a browser that holds none. */
   let cookie: string | undefined = COOKIE_A;
   let storage: MemoryStorage;
@@ -69,17 +71,17 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
       const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
       return handlePersistenceRequest(request, { poolFactory: () => pool });
     }
+    if (path.startsWith('/api/v1/')) {
+      const route = await import('@/app/api/v1/[...path]/route');
+      return method === 'POST' ? route.POST(request) : route.GET(request);
+    }
     if (path === '/api/stages') {
       const route = await import('@/app/api/stages/route');
       return route.GET(request as never);
     }
     if (path === '/api/folders') {
       const route = await import('@/app/api/folders/route');
-      return method === 'POST' ? route.POST(request as never) : route.GET(request as never);
-    }
-    if (path === '/api/folders/members') {
-      const route = await import('@/app/api/folders/members/route');
-      return route.POST(request as never);
+      return route.GET(request as never);
     }
     if (path === '/api/identity/legacy-import-binding') {
       const route = await import('@/app/api/identity/legacy-import-binding/route');
@@ -149,9 +151,11 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
     // Prime the provider for this URL so the library and folder routes use
     // this schema's pool too.
     await getServerPersistenceProvider(databaseUrl, () => pool);
+    runtime = await startTestRuntime();
   });
 
   afterAll(async () => {
+    await runtime?.close();
     for (const [name, value] of Object.entries(previousEnv)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -361,10 +365,10 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
     if (match) cookie = match[1];
   }
 
-  /** The browser loading a page: the document request, through the middleware. */
+  /** The browser loading a page: the document request, through the proxy. */
   async function loadPage(path = '/'): Promise<void> {
-    const { middleware } = await import('@/middleware');
-    const response = await middleware(
+    const { proxy } = await import('@/proxy');
+    const response = await proxy(
       new NextRequest(`http://localhost${path}`, {
         headers: {
           accept: 'text/html',

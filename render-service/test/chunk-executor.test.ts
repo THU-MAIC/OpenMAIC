@@ -1,9 +1,14 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { LocalDiskArtifactStore } from '../src/artifact-store.js';
+import { RenderCoordinator } from '../src/render-coordinator.js';
+import { InProcessExecutor } from '../src/render-executor.js';
+import { createMemoryJobStore } from './support/fakes.js';
+import { owner, submitRender } from './support/identities.js';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ChunkExecutorError,
   createRenderPlan,
@@ -19,6 +24,7 @@ const scratch: string[] = [];
 const options = { fps: 30, quality: 'draft', format: 'mp4' } as const;
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(scratch.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
@@ -131,6 +137,63 @@ function deps(overrides: Partial<ChunkExecutorDependencies> = {}): ChunkExecutor
 }
 
 describe('local bounded chunk executor', () => {
+  it('answers Producer font lookups offline under the egress lockdown', async () => {
+    vi.stubEnv('RENDER_EGRESS_LOCKDOWN_ACTIVE', 'true');
+    const request = { ...setup(), options };
+    await materializeProject(request.projectDir);
+    const authored = await readFile(join(request.projectDir, 'index.html'), 'utf8');
+    const seen: unknown[] = [];
+    const lookups: number[] = [];
+    const google = 'https://fonts.googleapis.com/css2?family=';
+    await createRenderPlan(
+      { ...request, onFontFallback: (fallback) => seen.push(fallback) },
+      {
+        plan: async (dir, config, planDir) => {
+          expect(config).toMatchObject({ failClosedFontFetch: false, rejectOnSystemFonts: true });
+          for (const family of ['LXGW%20WenKai', 'Calibri', 'MissingFace']) {
+            lookups.push((await fetch(`${google}${family}:ital,wght@0,400`)).status);
+          }
+          lookups.push((await fetch('https://fonts.gstatic.com/s/inter/v1/face.woff2')).status);
+          expect(await readFile(join(dir, 'index.html'), 'utf8')).toBe(authored);
+          const result = await fakePlan(dir, config, planDir);
+          // Producer embeds a bundled face under an alias such as Calibri.
+          await writeFile(
+            join(planDir, 'compiled', 'index.html'),
+            '<style>@font-face { font-family: "Calibri"; src: url("data:,") }</style>',
+          );
+          return result;
+        },
+      },
+    );
+    expect(lookups).toEqual([404, 404, 404, 404]);
+    expect(seen).toEqual([{ families: ['LXGW WenKai', 'MissingFace'] }]);
+  });
+
+  it('leaves font lookups to Producer when egress is open', async () => {
+    const request = { ...setup(), options };
+    await materializeProject(request.projectDir);
+    const seen: unknown[] = [];
+    const online = vi.fn(async () => new Response('css', { status: 200 }));
+    vi.stubGlobal('fetch', online);
+    try {
+      await createRenderPlan(
+        { ...request, onFontFallback: (fallback) => seen.push(fallback) },
+        {
+          plan: async (dir, config, planDir) => {
+            expect(config).toMatchObject({ failClosedFontFetch: false });
+            const response = await fetch('https://fonts.googleapis.com/css2?family=Kanit');
+            expect(response.status).toBe(200);
+            return fakePlan(dir, config, planDir);
+          },
+        },
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(online).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([]);
+  });
+
   it.each(['audio.m4a', 'audio.aac', null])(
     'passes the plan audio artifact %s to assembly',
     async (filename) => {
@@ -210,6 +273,25 @@ describe('local bounded chunk executor', () => {
     expect(assembledAudio).toBeNull();
   });
 
+  it('waits for a worker to exit after reporting a result', async () => {
+    const { projectDir, outputPath } = setup();
+    await materializeProject(projectDir);
+    const worker = join(projectDir, 'worker.mjs');
+    await writeFile(
+      worker,
+      `
+      import { writeFileSync } from 'node:fs';
+      process.once('message', ({ outputPath }) => {
+        process.send({ ok: true, result: { outputPath } });
+        process.disconnect();
+        setTimeout(() => writeFileSync(outputPath, 'done'), 100);
+      });
+    `,
+    );
+    await renderChunkInTerminatedProcess(projectDir, 0, outputPath, undefined, worker);
+    expect(await readFile(outputPath, 'utf8')).toBe('done');
+  });
+
   it('terminates a real child worker on deadline without crashing the parent', async () => {
     const controller = new AbortController();
     const fixture = join(
@@ -230,7 +312,41 @@ describe('local bounded chunk executor', () => {
       message: 'Render cancelled',
     });
     expect(process.connected).not.toBe(false);
-  });
+    // This worker ignores the request to exit, so the grace period has to pass.
+  }, 15_000);
+
+  it('ends the browser of a cancelled worker', async () => {
+    const { projectDir, outputPath: pidPath } = setup();
+    await mkdir(projectDir, { recursive: true });
+    const browser = join(projectDir, 'browser.sh');
+    await writeFile(browser, '#!/bin/sh\necho $$ > "$BROWSER_PID_PATH"\nexec sleep 60\n', {
+      mode: 0o755,
+    });
+    const hooks = new URL('./fixtures/browser-chunk-render.mjs', import.meta.url).href;
+    vi.stubEnv('NODE_OPTIONS', `--import ${hooks}`);
+    const controller = new AbortController();
+    const operation = renderChunkInTerminatedProcess(browser, 0, pidPath, controller.signal);
+    const cancelled = expect(operation).rejects.toThrow('Render cancelled');
+    const pid = await vi.waitFor(
+      async () => {
+        const value = Number(await readFile(pidPath, 'utf8'));
+        expect(value).toBeGreaterThan(0);
+        return value;
+      },
+      { timeout: 10_000 },
+    );
+    try {
+      controller.abort();
+      await cancelled;
+      await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow('ESRCH'));
+    } finally {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // Already gone, as it should be.
+      }
+    }
+  }, 20_000);
 
   it('freezes immutable plan metadata and preserves producer frame boundaries', async () => {
     const paths = setup();
@@ -511,4 +627,65 @@ describe('local bounded chunk executor', () => {
       }),
     ).not.toThrow();
   });
+});
+
+describe('coordinated chunk cleanup', () => {
+  it.each(['success', 'failure', 'deadline', 'cancel'])(
+    'removes plan files after %s',
+    async (outcome) => {
+      const { projectDir } = setup();
+      await materializeProject(projectDir);
+      const jobs = createMemoryJobStore();
+      const artifacts = new LocalDiskArtifactStore();
+      const started = Promise.withResolvers<void>();
+      const executor = new InProcessExecutor({
+        chunkExecution: {},
+        requireBeginFrame: false,
+        chunkExecutor: (request) =>
+          executeRenderChunks(
+            request,
+            outcome === 'success'
+              ? deps()
+              : deps({
+                  renderChunk: async (planDir) => {
+                    started.resolve();
+                    if (outcome !== 'failure') {
+                      await new Promise<void>((resolve) =>
+                        request.signal!.addEventListener('abort', () => resolve(), { once: true }),
+                      );
+                      await mkdir(planDir, { recursive: true });
+                      await writeFile(join(planDir, 'late-frame'), 'frame');
+                    }
+                    throw new Error('chunk failed');
+                  },
+                }),
+          ),
+      });
+      const coordinator = new RenderCoordinator(executor, jobs, artifacts, {
+        jobDeadlineMs: outcome === 'deadline' ? 500 : 10000,
+      });
+      const id = await submitRender(coordinator, 'client', projectDir, options);
+      if (outcome === 'cancel') {
+        await started.promise;
+        await coordinator.cancelForOwner(id, owner('client'));
+      }
+      await new Promise<void>((resolve) => coordinator.closeAdmission(resolve));
+      const job = await jobs.get(id);
+      if (outcome === 'success') {
+        expect(job?.status).toBe('succeeded');
+        const output = join(projectDir, 'output.mp4');
+        expect(await artifacts.locate(id)).toEqual({ kind: 'file', path: output });
+        expect(await readFile(output, 'utf8')).toBe('chunk-0chunk-1chunk-2');
+      } else {
+        expect(job?.failure?.code).toBe(
+          { failure: 'execution_failed', deadline: 'deadline_exceeded', cancel: 'cancelled' }[
+            outcome
+          ],
+        );
+      }
+      expect(
+        (await readdir(dirname(projectDir))).filter((name) => name.startsWith('.render-plan-')),
+      ).toEqual([]);
+    },
+  );
 });

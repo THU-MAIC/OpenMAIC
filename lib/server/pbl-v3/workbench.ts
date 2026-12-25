@@ -1,18 +1,23 @@
 import 'server-only';
+import type { WithTransaction } from '@openmaic/storage/document/pg';
+import type { PoolClient } from 'pg';
 import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 import { recordLearningEvidence } from './evidence';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { projectEditAccess } from '@/lib/pbl/v3/edit-access';
-import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
+import type { ApplicationRuntimeSnapshot, LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import { allowedStudentActions } from '@/lib/pbl/v3/domain/orchestration/transition';
-import { sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
+import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
 import { SandboxService } from '@/lib/server/sandbox/service';
+import type { WorkspaceStopTargets } from '@/lib/server/sandbox/store';
 import {
   learningWorkspaceId,
   withLearningWorkspaceAccess,
   type WorkspaceMutation,
 } from '@/lib/server/sandbox/managed-workspace';
 import { LearningStore, type Study } from './store';
+import { studyTransaction, type StudyAdmission } from './commands';
+import { authorizeStudy } from './study-access';
 import {
   busy,
   digest,
@@ -22,6 +27,7 @@ import {
   stageFor,
   stageKey,
 } from './runtime';
+import { applicationCommand, applicationSourceSequence, lastApplicationRun } from './application';
 import { assertProjectSource, projectFiles } from './workspace-files';
 import { touchEnvironment, assertEnvironmentReady, assertEnvironmentWritable } from './environment';
 
@@ -37,15 +43,12 @@ async function permissions(store: LearningStore, row: Study) {
   });
   const canEdit = access.canEdit;
   const planning = access.mode === 'plan';
-  const pending = (await store.roles(row.id)).some(
-    (b) => b.stage_key === stageKey(row) && b.guided?.pending,
-  );
   return {
     canEdit,
     editReason: access.reason,
     planning,
     canManageFiles: canEdit && !planning && !!project.sourceRoots?.length,
-    canRun: canEdit && !planning && !pending,
+    canRun: canEdit && !planning,
   };
 }
 export async function workbenchView(
@@ -53,7 +56,7 @@ export async function workbenchView(
   id: string,
   options: { passive?: boolean } = {},
 ): Promise<LearningWorkbench> {
-  const store = await LearningStore.open(),
+  const store = await LearningStore.open(principal),
     row = await store.get(id, principal.ownerId),
     service = await SandboxService.forOwner(principal);
   assertEnvironmentReady(
@@ -63,19 +66,65 @@ export async function workbenchView(
   );
   const environmentId = requireEnvironment(row),
     policy = await permissions(store, row);
+  const recorded = await service.listCommands(environmentId);
+  const stoppedApplicationRunIds = recorded
+    .filter(
+      (command) =>
+        command.purpose === 'application' &&
+        ['exited', 'cancelled', 'timed_out', 'failed'].includes(command.state),
+    )
+    .map((command) => command.id);
   const commands = [];
-  for (const command of (await service.listCommands(environmentId))
+  for (const command of recorded
     .filter((command) => command.purpose !== 'application')
     .slice(0, 20))
     commands.push(await service.command(environmentId, command.id));
   const terminals = [];
   for (const terminal of await service.listTerminals(environmentId))
     terminals.push(await service.terminal(environmentId, terminal.id));
+  const epoch = await service.workspaceEpoch(environmentId);
+  let applicationRuntime: ApplicationRuntimeSnapshot | undefined;
+  if (projectFor(row).application) {
+    const run = await lastApplicationRun(store, row);
+    const current = run?.epoch === epoch ? run : undefined;
+    // Observe only the current supervised application. Older command receipts may
+    // belong to a retired run, and the absence of a startup reservation is not liveness.
+    const stopping = current && (await service.applicationStopping(environmentId));
+    // A failed provider read is unknown. Keep the classroom stream available.
+    const process =
+      current && !stopping
+        ? await applicationCommand(store, row, current, service, AbortSignal.timeout(5_000)).catch(
+            () => null,
+          )
+        : null;
+    const assessment = row.evaluation;
+    let blockedBy: ApplicationRuntimeSnapshot['blockedBy'];
+    if (assessment && !assessment.isolatedSources)
+      blockedBy = assessment.purpose === 'compile' ? 'command' : 'assessment';
+    else if (
+      stopping ||
+      commands.some(
+        (command) =>
+          command.id !== assessment?.id &&
+          ['starting', 'running', 'unknown'].includes(command.state),
+      )
+    )
+      blockedBy = 'command';
+    else if (terminals.some((terminal) => terminal.state !== 'closed')) blockedBy = 'terminal';
+    applicationRuntime = {
+      sourceSequence: await applicationSourceSequence(store, id),
+      ...(current && { runId: current.commandId, runState: process?.state ?? 'unknown' }),
+      ...(blockedBy && { blockedBy }),
+      launchPaused: !!assessment || !!blockedBy,
+    };
+  }
   return {
     environmentId,
     revision: row.revision,
-    epoch: await service.workspaceEpoch(environmentId),
+    epoch,
+    ...(applicationRuntime && { applicationRuntime }),
     ...policy,
+    ...(stoppedApplicationRunIds.length ? { stoppedApplicationRunIds } : {}),
     commands,
     terminals,
   };
@@ -96,11 +145,46 @@ export interface WorkbenchCommand {
   cols?: number;
   rows?: number;
 }
+
+/** Only resume the targets of a stop whose owner and request key were verified. */
+export async function resumeStudyStop(
+  store: LearningStore,
+  admission: StudyAdmission,
+  id: string,
+  request: { environmentId: string; runId?: string },
+) {
+  const { principal, command } = admission;
+  if (command.action === 'application.stop') {
+    if (!request.runId) throw sandboxInvalid('An application run is required.');
+    const service = await SandboxService.forOwner(principal);
+    return service.stopApplications(request.environmentId, undefined, { runId: request.runId });
+  }
+  const pendingId = 'workspace-stop:' + command.key;
+  const { rows } = await store.pool.query<{ result: WorkspaceStopTargets }>(
+    'SELECT result FROM pbl_v3_commands WHERE study_id=$1 AND id=$2',
+    [id, pendingId],
+  );
+  if (!rows[0]) return;
+  const service = await SandboxService.forOwner(principal);
+  await service.resumeWorkspaceStop(request.environmentId, rows[0].result);
+  await finishWorkspaceStop(store, id, pendingId);
+}
+
+async function finishWorkspaceStop(store: LearningStore, id: string, pendingId?: string) {
+  if (pendingId)
+    await store.pool.query('DELETE FROM pbl_v3_commands WHERE study_id=$1 AND id=$2', [
+      id,
+      pendingId,
+    ]);
+  await notifyDurableAgentEvent(store.pool, { kind: 'session', sessionId: id });
+}
+
 /** Uses the same study lock, command receipts and sandbox service as the teaching runtime. */
 export async function workbenchCommand(
   principal: OwnerPrincipal,
   id: string,
   command: WorkbenchCommand,
+  admission?: StudyAdmission,
 ) {
   if (
     !command ||
@@ -111,7 +195,7 @@ export async function workbenchCommand(
     typeof command.environmentId !== 'string'
   )
     throw sandboxInvalid('A request ID, environment and revision are required.');
-  const store = await LearningStore.open();
+  const store = await LearningStore.open(principal);
   let row = await store.get(id, principal.ownerId);
   const service = await SandboxService.forOwner(principal);
   if (row.environment_id !== command.environmentId)
@@ -121,14 +205,26 @@ export async function workbenchCommand(
     );
   // Closing/cancelling is control traffic; it must not wait behind a stalled writer.
   if (command.action === 'stop') {
-    await service.revokePreviews(command.environmentId);
-    for (const cmd of await service.listCommands(command.environmentId))
-      if (['starting', 'running', 'unknown'].includes(cmd.state))
-        await service.cancelCommand(command.environmentId, cmd.id);
-    for (const terminal of await service.listTerminals(command.environmentId))
-      if (terminal.state !== 'closed')
-        await service.closeTerminal(command.environmentId, terminal.id);
-    await notifyDurableAgentEvent(store.pool, { kind: 'session', sessionId: id });
+    // Commit the original IDs with the epoch and receipt, before contacting the provider.
+    const pendingId = admission && 'workspace-stop:' + command.id;
+    await service.stopWorkspace(command.environmentId, command.epoch, (apply) =>
+      studyTransaction(store, admission, async (db) => {
+        const targets = await apply(db);
+        if (pendingId)
+          await db.query(
+            'INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,$4,$5)',
+            [
+              id,
+              pendingId,
+              digest(JSON.stringify(command)),
+              JSON.stringify(targets),
+              stageKey(row),
+            ],
+          );
+        return targets;
+      }),
+    );
+    await finishWorkspaceStop(store, id, pendingId);
     return { stopped: true };
   }
   if (command.action === 'input') {
@@ -157,6 +253,9 @@ export async function workbenchCommand(
                 'WORKBENCH_ACCESS_DENIED',
               );
             await assertEnvironmentWritable(store, id, principal.ownerId, command.environmentId);
+            // A PTY has no replay log. Consume the key immediately before dispatch,
+            // without storing keystrokes or holding a transaction over the network.
+            if (admission) await studyTransaction(store, admission, async () => undefined);
           },
         ),
     );
@@ -233,16 +332,27 @@ export async function workbenchCommand(
       : command.action === 'run'
         ? 'command'
         : 'terminal';
-    if (!receipt)
-      await store.pool.query(
-        'INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,NULL,$4)',
-        [id, receiptId, hash, stageKey(row)],
-      );
-    const invalidate = async () => {
-      row = await store.transaction((db) =>
-        store.commit(db, row, invalidateWorkspace(row, command.path)),
-      );
+    if (
+      command.action === 'run' &&
+      (typeof command.text !== 'string' || !command.text.trim() || command.text.length > 16000)
+    )
+      throw sandboxInvalid('Enter a command of at most 16000 characters.');
+    const invalidate = async (db: PoolClient) => {
+      if (!receipt)
+        await db.query(
+          'INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,NULL,$4)',
+          [id, receiptId, hash, stageKey(row)],
+        );
+      row = await store.commit(db, row, invalidateWorkspace(row, command.path));
     };
+    // Commit the receipt and revision only with a successful sandbox reservation.
+    // The provider is called after this transaction, never on a rejected request.
+    const reserve: WithTransaction = (apply) =>
+      studyTransaction(store, admission, async (db) => {
+        const reserved = await apply(db);
+        await invalidate(db);
+        return reserved;
+      });
     const result = await withLearningWorkspaceAccess(
       {
         ownerId: principal.ownerId,
@@ -262,28 +372,21 @@ export async function workbenchCommand(
               expectedHash: command.expectedHash,
               text: command.text,
             },
-            invalidate,
+            () => studyTransaction(store, admission, invalidate),
           );
         if (command.action === 'run') {
-          if (
-            typeof command.text !== 'string' ||
-            !command.text.trim() ||
-            command.text.length > 16000
-          )
-            throw sandboxInvalid('Enter a command of at most 16000 characters.');
-          await invalidate();
           return service.startCommand(
             environmentId,
             {
               requestId: command.id,
-              command: command.text,
+              command: command.text!,
               timeoutMs: Math.min(300000, (await service.capabilities()).lifetimeMs),
             },
             command.epoch,
+            reserve,
           );
         }
         if (command.action === 'terminal') {
-          await invalidate();
           return service.createTerminal(
             environmentId,
             {
@@ -292,6 +395,7 @@ export async function workbenchCommand(
               rows: 28,
             },
             command.epoch,
+            reserve,
           );
         }
         throw sandboxInvalid('Unknown workbench operation.');
@@ -319,4 +423,40 @@ export async function workbenchCommand(
     await notifyDurableAgentEvent(store.pool, { kind: 'session', sessionId: id });
     return result;
   });
+}
+
+/** A terminal belongs to this learner's current environment, even on reconnect. */
+export async function workbenchTerminal(
+  principal: OwnerPrincipal,
+  id: string,
+  environmentId: string,
+  terminalId: string,
+  signal: AbortSignal,
+) {
+  const row = await (await LearningStore.open(principal)).get(id, principal.ownerId);
+  if (row.environment_id !== environmentId)
+    throw sandboxConflict('The learning environment changed.', 'ENVIRONMENT_CHANGED');
+  const service = await SandboxService.forOwner(principal);
+  const stream = await service.terminalStream(environmentId, terminalId, signal);
+  // Recheck before forwarding new output after a pause, and once a second
+  // during a burst. A quiet terminal needs no timer or database polling.
+  let checkAt = 0;
+  return stream.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      async transform(chunk, controller) {
+        if (Date.now() >= checkAt) {
+          try {
+            const current = await authorizeStudy(principal, id);
+            if (current.environmentId !== environmentId) return controller.terminate();
+          } catch (error) {
+            if (error instanceof SandboxError && error.status === 404)
+              return controller.terminate();
+            throw error;
+          }
+          checkAt = Date.now() + 1_000;
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
 }

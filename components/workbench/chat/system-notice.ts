@@ -17,6 +17,7 @@
  *     five rows. The collapse is render-only — the fold keeps every marker, so
  *     the transcript remains a faithful record.
  */
+import { errorText } from '@/lib/i18n/error-text';
 import type { ChatNode, SystemTone } from '@/lib/workbench/session-store';
 import { defaultWorkbenchTranslator, type WorkbenchTranslator } from '@/lib/i18n/workbench';
 
@@ -27,14 +28,23 @@ import { defaultWorkbenchTranslator, type WorkbenchTranslator } from '@/lib/i18n
  */
 export type NoticeTone = SystemTone | 'stopped';
 
+/**
+ * What the notice offers to DO. Derived, not persisted: the node's copyKey
+ * already names the situation, and an affordance is presentation — the fold
+ * stays a faithful record and a replayed log renders the same button.
+ */
+export type NoticeAction = 'newChat';
+
 export interface SystemNotice {
   tone: NoticeTone;
   /** One statement of what happened. Never carries the technical cause. */
   summary: string;
   /** What the user can do next, one clause. */
   hint?: string;
-  /** The raw cause, verbatim, for the disclosure. */
+  /** The error code and the raw cause, verbatim, for the disclosure. */
   detail?: string;
+  /** The way out, when the notice itself is the only place it can be offered. */
+  action?: NoticeAction;
 }
 
 /** Notice-shaped nodes: everything the run says about itself. */
@@ -59,23 +69,50 @@ const oneLine = (value: string): string =>
  */
 const cleanDetail = (value: string): string => value.trim().replace(/[\s:：]+$/u, '');
 
+/**
+ * The context-limit notices that offer a "Start a new chat" action — every
+ * recoverable and non-recoverable length-limit reason. `contextBudgetInvalid`
+ * is a misconfiguration an operator fixes; a new chat does not help there.
+ */
+const CONTEXT_LIMIT_NEW_CHAT_KEYS = new Set([
+  'workbench.system.contextSummaryFailed',
+  'workbench.system.contextStillTooLarge',
+  'workbench.system.contextNoBoundary',
+]);
+
 export function presentSystemNotice(
   node: ChatNode,
   t: WorkbenchTranslator = defaultWorkbenchTranslator,
 ): SystemNotice {
   const tone: NoticeTone = node.kind === 'boundary' ? 'stopped' : (node.tone ?? 'info');
-  const summary = oneLine(node.copyKey ? t(node.copyKey) : node.text);
+  const general = node.copyKey ?? 'workbench.system.runFailed';
+  const summary = oneLine(
+    node.errorCode
+      ? errorText(t as (key: string) => string, node.errorCode, general)
+      : node.copyKey
+        ? t(node.copyKey)
+        : node.text,
+  );
   const hint = node.hintCopyKey
     ? oneLine(t(node.hintCopyKey))
     : node.hint
       ? oneLine(node.hint)
       : '';
-  const detail = node.detail ? cleanDetail(node.detail) : '';
+  const detail = [node.errorCode, node.detail && cleanDetail(node.detail)]
+    .filter(Boolean)
+    .join('\n');
+  // The length-limit notices carry the way out. `invalid_output_budget` is an
+  // operator misconfiguration — a new chat hits the same limit, so no button.
+  const action: NoticeAction | undefined =
+    node.kind === 'system' && node.copyKey && CONTEXT_LIMIT_NEW_CHAT_KEYS.has(node.copyKey)
+      ? 'newChat'
+      : undefined;
   return {
     tone,
     summary,
     ...(hint ? { hint } : {}),
     ...(detail ? { detail } : {}),
+    ...(action ? { action } : {}),
   };
 }
 
@@ -91,6 +128,7 @@ export function isSameNotice(a: ChatNode, b: ChatNode): boolean {
     (a.tone ?? 'info') === (b.tone ?? 'info') &&
     (a.copyKey ?? a.text) === (b.copyKey ?? b.text) &&
     (a.detail ?? '') === (b.detail ?? '') &&
+    a.errorCode === b.errorCode &&
     (a.hintCopyKey ?? a.hint ?? '') === (b.hintCopyKey ?? b.hint ?? '')
   );
 }

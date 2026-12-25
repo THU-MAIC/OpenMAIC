@@ -1,12 +1,18 @@
 /**
- * Starting a run, shared by `POST /api/generation-runs` and the headless
- * `POST /api/generate-classroom`: the checks a run must pass before it exists,
- * the create under the owner's limits, and the runner's wake-up.
+ * Starting a run, shared by `POST /api/generation-runs`, the headless
+ * `POST /api/generate-classroom` and the Runtime kernel: the checks a run must
+ * pass before it exists, the create under the owner's limits, and the
+ * runner's wake-up.
  */
+import { extractionRefused } from '@/lib/persistence/material-extraction-format';
 import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { MODEL_SLOTS, type SlotId } from '@/lib/config/model-slots';
-import type { ApiErrorCode } from '@/lib/server/api-response';
+import {
+  hostErrorCode,
+  type ErrorCode,
+  type HostErrorCode,
+} from '@/runtime/contract/schema/error-codes';
 import { resolveAgentsForOwner, UnknownAgentsError } from '@/lib/server/agents/registry';
 import { getVoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
 import { clipVoice } from '@/lib/server/generation/run/narration-voice';
@@ -33,13 +39,18 @@ import {
   SlotDisabledError,
   SlotUnassignedError,
 } from '@/lib/server/model-config/runtime';
+import { extractionFailureMessage } from '@/lib/types/material-extraction-failure';
 
 import { generationRunConfig } from './config';
 import { wakeGenerationRunner } from './runner';
 import {
   ActiveRunLimitError,
   createGenerationRun,
+  createGenerationRunOnce,
+  findStartedGenerationRun,
   WaitingRunLimitError,
+  type CreateRunOptions,
+  type StartResult,
   type StoredRun,
 } from './store';
 import type { GenerationRunInput } from './types';
@@ -54,7 +65,7 @@ export const GENERATION_MODEL_SLOTS: readonly SlotId[] = [
 
 /** A start refused for a reason the caller can act on; the message is caller-facing. */
 export interface StartRefusal {
-  code: ApiErrorCode;
+  code: ErrorCode | HostErrorCode;
   status: number;
   message: string;
   /** Headers the refusal carries (a host's refusal may set them). */
@@ -186,7 +197,7 @@ export function startRefusal(error: unknown): StartRefusal | null {
   // The host's own refusal, with its own code.
   if (error instanceof GenerationStartRefusedError) {
     return {
-      code: error.code as ApiErrorCode,
+      code: hostErrorCode(error.code),
       status: error.status,
       message: error.message,
       headers: error.headers,
@@ -215,17 +226,56 @@ export async function startGenerationRun(
   input: GenerationRunInput,
   start?: StartRequest,
 ): Promise<StoredRun> {
+  const run = await createGenerationRun(ownerId, input, await admitStart(ownerId, input, start));
+  wakeGenerationRunner();
+  return run;
+}
+
+/**
+ * {@link startGenerationRun}, once per `commandId` (the Runtime contract's
+ * `Idempotency-Key`): a repeat answers the run the key started, and none of
+ * the checks, limits or the host is asked again. Throws a
+ * `RunCommandConflictError` (`command-reused`) for a key the owner used
+ * for another command or another input.
+ */
+export async function startGenerationRunOnce(
+  ownerId: string,
+  input: GenerationRunInput,
+  commandId: string,
+  start: StartRequest,
+): Promise<StartResult> {
+  // Before the checks, which a repeat must not be refused by; the create
+  // looks again under the owner's lock.
+  const started = await findStartedGenerationRun(ownerId, input, commandId);
+  if (started) return started;
+  const options = await admitStart(ownerId, input, start);
+  const result = await createGenerationRunOnce(ownerId, input, commandId, options);
+  wakeGenerationRunner();
+  return result;
+}
+
+/** The checks of a start; answers the limits and the admission its create applies. */
+async function admitStart(
+  ownerId: string,
+  input: GenerationRunInput,
+  start?: StartRequest,
+): Promise<CreateRunOptions> {
   const agentIds =
     input.agents.mode === 'preset' ? input.agents.agentIds : (input.agents.presetAgentIds ?? []);
   const agents = agentIds.length > 0 ? await resolveAgentsForOwner(ownerId, agentIds) : [];
   await validateQwenNarratorVoices(ownerId, input, agents);
   await assertWorkspaceModelsAuthorized(ownerId, GENERATION_MODEL_SLOTS);
   if (input.materialIds.length > 0) {
-    await resolveClassroomMaterials(ownerId, input.materialIds, { forward: false });
+    const materials = await resolveClassroomMaterials(ownerId, input.materialIds, {
+      forward: false,
+    });
+    if (materials.some(extractionRefused)) {
+      throw new ClassroomMaterialsRejectedError(extractionFailureMessage('refused'));
+    }
   }
 
   const config = generationRunConfig();
-  const run = await createGenerationRun(ownerId, input, {
+  return {
     maxActiveRunsPerOwner: config.maxActiveRunsPerOwner,
     maxWaitingRunsPerOwner: config.maxWaitingRunsPerOwner,
     // Asked only when a host registered it: a start is unchanged without.
@@ -243,7 +293,5 @@ export async function startGenerationRun(
             }),
         }
       : {}),
-  });
-  wakeGenerationRunner();
-  return run;
+  };
 }

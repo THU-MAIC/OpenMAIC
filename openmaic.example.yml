@@ -16,8 +16,7 @@
 #   Set models for each provider with credentials; restart after changes.
 #   A provider with neither has no authorized models. SDK catalogues and
 #   workspace assignments never grant access to additional server-paid models.
-#   These rules also apply to connection tests. With legacy configuration,
-#   use <PREFIX>_MODELS and/or DEFAULT_MODEL / MODEL_FALLBACK.
+#   These rules also apply to connection tests.
 # - slots: which provider and model each use of AI gets by default. Users
 #   may change them in the model settings; slots left out are theirs to set.
 # - lock: the slots fixed for everyone, each with its whole subtree.
@@ -121,6 +120,10 @@ slots:
   # course.outline:
   #   model: anthropic:claude-sonnet-4-6
   #   fallback: openai:gpt-5.4-mini
+
+  # Chapter recognition for long documents follows llm unless assigned here.
+  # This optional step makes one attempt; it does not use model fallbacks.
+  # material.chapters: openai:gpt-5.5
 
   # The workbench agent needs a model with tool calling. It may set
   # thinking.mode but not thinking.effort; an effort set on llm is dropped

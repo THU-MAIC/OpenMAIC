@@ -72,11 +72,17 @@ export enum ElementTypes {
  */
 export type GradientType = 'linear' | 'radial';
 export type GradientColor = {
+  /**
+   * Stop position in percent.
+   * @minimum 0
+   * @maximum 100
+   */
   pos: number;
   color: string;
 };
 export interface Gradient {
   type: GradientType;
+  /** @minItems 1 */
   colors: GradientColor[];
   rotate: number;
 }
@@ -97,6 +103,7 @@ export type LineStyleType = 'solid' | 'dashed' | 'dotted';
 export interface PPTElementShadow {
   h: number;
   v: number;
+  /** @minimum 0 */
   blur: number;
   color: string;
 }
@@ -112,6 +119,7 @@ export interface PPTElementShadow {
  */
 export interface PPTElementOutline {
   style?: LineStyleType;
+  /** @minimum 0 */
   width?: number;
   color?: string;
 }
@@ -159,7 +167,9 @@ export interface PPTBaseElement {
   top: number;
   lock?: boolean;
   groupId?: string;
+  /** @minimum 0 */
   width: number;
+  /** @minimum 0 */
   height: number;
   rotate: number;
   link?: PPTElementLink;
@@ -209,6 +219,10 @@ export type TextType =
  */
 export interface PPTTextElement extends PPTBaseElement {
   type: 'text';
+  /** Only for trusted free text. Absence protects the stored height. */
+  autoHeight?: true;
+  /** Local text extents outside the box. Absence means unknown. */
+  textOverflow?: TextOverflow;
   /** @default "" */
   content: string;
   /** @default "Microsoft YaHei" */
@@ -217,8 +231,13 @@ export interface PPTTextElement extends PPTBaseElement {
   defaultColor: string;
   outline?: PPTElementOutline;
   fill?: string;
+  /** @exclusiveMinimum 0 */
   lineHeight?: number;
   wordSpace?: number;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
   opacity?: number;
   shadow?: PPTElementShadow;
   paragraphSpace?: number;
@@ -345,6 +364,7 @@ export interface PPTImageElement extends PPTBaseElement {
   flipH?: boolean;
   flipV?: boolean;
   shadow?: PPTElementShadow;
+  /** @minimum 0 */
   radius?: number;
   colorMask?: string;
   imageType?: ImageType;
@@ -386,6 +406,7 @@ export interface ShapeText {
   defaultColor: string;
   /** @default "middle" */
   align: ShapeTextAlign;
+  /** @exclusiveMinimum 0 */
   lineHeight?: number;
   wordSpace?: number;
   paragraphSpace?: number;
@@ -431,6 +452,8 @@ export interface ShapeText {
  */
 export interface PPTShapeElement extends PPTBaseElement {
   type: 'shape';
+  /** Label overflow never changes the shape geometry. */
+  textOverflow?: TextOverflow;
   viewBox: [number, number];
   path: string;
   /** @default false */
@@ -440,6 +463,10 @@ export interface PPTShapeElement extends PPTBaseElement {
   gradient?: Gradient;
   pattern?: string;
   outline?: PPTElementOutline;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
   opacity?: number;
   flipH?: boolean;
   flipV?: boolean;
@@ -477,8 +504,13 @@ export type LinePoint = '' | 'arrow' | 'dot';
  *
  * cubic?: 三次曲线控制点位置（[[x1, y1], [x2, y2]]）
  */
-export interface PPTLineElement extends Omit<PPTBaseElement, 'height' | 'rotate'> {
+export interface PPTLineElement extends Omit<PPTBaseElement, 'width' | 'height' | 'rotate'> {
   type: 'line';
+  /**
+   * Stroke thickness in canvas units.
+   * @exclusiveMinimum 0
+   */
+  width: number;
   start: [number, number];
   end: [number, number];
   /** @default "solid" */
@@ -856,6 +888,7 @@ export interface PPTCodeElement extends PPTBaseElement {
   lines: CodeLine[];
   fileName?: string;
   showLineNumbers?: boolean;
+  /** @exclusiveMinimum 0 */
   fontSize?: number;
 }
 
@@ -1034,4 +1067,18 @@ export interface SlideData {
   elements: PPTElement[];
   background?: SlideBackground;
   animations?: unknown[];
+}
+
+/** Outward distances in local logical pixels. The key detects stale inputs, not authorship. */
+export interface TextOverflow {
+  /** @pattern ^v1:[a-f0-9]{64}$ */
+  key: string;
+  /** @minimum 0 */
+  left: number;
+  /** @minimum 0 */
+  top: number;
+  /** @minimum 0 */
+  right: number;
+  /** @minimum 0 */
+  bottom: number;
 }

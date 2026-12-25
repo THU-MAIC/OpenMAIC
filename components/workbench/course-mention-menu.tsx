@@ -61,6 +61,7 @@ import { extractionLabelKey } from '@/lib/workbench/material-library-client';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { hostErrorText } from '@/lib/i18n/error-text';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils/cn';
 import { COURSE_MENTION_LIMIT, type CourseMentionCandidate } from '@/lib/workbench/course-mention';
@@ -394,8 +395,15 @@ export function CourseMentionMenu({
                 // Every state is named, so a material not yet extracted and one
                 // ready to read look different (RFC #1716 §4).
                 const unavailable = !materialAttachable(candidate.extractionStatus);
+                // The host's sentence for its own refusal is in the tooltip, whole.
+                const host = unavailable ? hostErrorText(t, candidate.errorCode) : undefined;
                 const status = t(
-                  extractionLabelKey(candidate.extractionStatus, candidate.reasonCode),
+                  extractionLabelKey(
+                    candidate.extractionStatus,
+                    candidate.reasonCode,
+                    candidate.textless,
+                    host !== undefined,
+                  ),
                 );
                 // The folder only when it is in one; nothing, and no separator, at the top level.
                 const where = [candidate.folderName, status].filter(Boolean).join(' · ');
@@ -403,11 +411,14 @@ export function CourseMentionMenu({
                 // be handled: the knowledge base page, not this menu (#1880).
                 // Not `disabled`: a disabled button takes no hover or focus, so
                 // it could show no tooltip.
+                const guidance =
+                  host ??
+                  (candidate.reasonCode && failureGuidance(candidate.reasonCode, candidate));
                 const label = unavailable
-                  ? candidate.reasonCode
+                  ? guidance
                     ? t('workspace.courseMention.materialUnavailableGuidance', {
                         name: candidate.name,
-                        guidance: failureGuidance(candidate.reasonCode, candidate),
+                        guidance,
                       })
                     : t('workspace.courseMention.materialUnavailable', {
                         name: candidate.name,

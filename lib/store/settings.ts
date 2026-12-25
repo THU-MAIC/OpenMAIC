@@ -20,6 +20,8 @@ import type { ASRProviderId } from '@/lib/audio/types';
 import type { AgentVoiceOverride } from '@/lib/audio/voice-resolver';
 import { isCustomASRProvider } from '@/lib/audio/types';
 import { ASR_PROVIDERS, CUSTOM_ASR_DEFAULT_LANGUAGES } from '@/lib/audio/constants';
+import { ownedVoiceScope, voiceAccountScope } from '@/lib/audio/voice-account';
+import { modelSettingsClient } from '@/lib/model-settings/client';
 import { createKVPersistStorage, purgeLegacyPersistKey } from '@/lib/store/kv-persist';
 import {
   normalizeLegacyModelSettings,
@@ -97,12 +99,19 @@ export interface SettingsState {
    */
   ttsVoice: string;
   ttsVoiceProviderId: string;
+  /** The service a private voice was selected from. Older and portable picks omit it. */
+  ttsVoiceAccount?: string;
   ttsSpeed: number;
   /** Speech input language; empty uses auto-detection when supported, otherwise the UI locale. */
   asrLanguage: string;
 
   /** Always open the outline review before generating scenes. */
   reviewOutlineEnabled: boolean;
+  /**
+   * When the workbench agent asks a question with a recommended option, choose
+   * it for the user after a short countdown they can interrupt.
+   */
+  autoConfirmRecommendedAnswer: boolean;
 
   // Playback controls
   ttsMuted: boolean;
@@ -157,6 +166,7 @@ export interface SettingsState {
   setTTSSpeed: (speed: number) => void;
   setASRLanguage: (language: string) => void;
   setReviewOutlineEnabled: (enabled: boolean) => void;
+  setAutoConfirmRecommendedAnswer: (enabled: boolean) => void;
 
   // Playback actions
   setTTSMuted: (muted: boolean) => void;
@@ -186,9 +196,11 @@ export interface SettingsState {
 const PERSISTED_FIELDS = [
   'ttsVoice',
   'ttsVoiceProviderId',
+  'ttsVoiceAccount',
   'ttsSpeed',
   'asrLanguage',
   'reviewOutlineEnabled',
+  'autoConfirmRecommendedAnswer',
   'ttsMuted',
   'ttsVolume',
   'autoPlayLecture',
@@ -270,6 +282,7 @@ export const useSettingsStore = create<SettingsState>()(
       // 留空后在录音时解析界面语言，避免初次加载或后续切换语言时固定为中文。
       asrLanguage: '',
       reviewOutlineEnabled: false,
+      autoConfirmRecommendedAnswer: true,
 
       // Playback controls
       ttsMuted: false,
@@ -293,10 +306,21 @@ export const useSettingsStore = create<SettingsState>()(
       dockHeight: DOCK_DEFAULT_HEIGHT,
       dockCollapsed: false,
 
-      setTTSVoice: (voice, providerId) => set({ ttsVoice: voice, ttsVoiceProviderId: providerId }),
+      setTTSVoice: (voice, providerId) => {
+        const service = voiceAccountScope(modelSettingsClient.getState().view, providerId, voice);
+        const account = ownedVoiceScope(service);
+        // The picker releases private choices once their owner has been read.
+        if (service && !account) return;
+        set({
+          ttsVoice: voice,
+          ttsVoiceProviderId: providerId,
+          ttsVoiceAccount: account,
+        });
+      },
       setTTSSpeed: (speed) => set({ ttsSpeed: speed }),
       setASRLanguage: (language) => set({ asrLanguage: language }),
       setReviewOutlineEnabled: (enabled) => set({ reviewOutlineEnabled: enabled }),
+      setAutoConfirmRecommendedAnswer: (enabled) => set({ autoConfirmRecommendedAnswer: enabled }),
 
       setTTSMuted: (muted) => set({ ttsMuted: muted }),
       setTTSVolume: (volume) => set({ ttsVolume: Math.max(0, Math.min(1, volume)) }),

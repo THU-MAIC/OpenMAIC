@@ -1,5 +1,6 @@
 'use client';
 
+import { useVisualViewport } from '@/lib/hooks/use-visual-viewport';
 import { useMediaQuery } from '@/lib/hooks/use-media-query';
 import { WORKSPACE_NARROW_QUERY } from '@/lib/adaptive/media-queries';
 
@@ -50,7 +51,15 @@ import { WORKSPACE_NARROW_QUERY } from '@/lib/adaptive/media-queries';
  * under `.ws-root` and imported from this file so it never reaches `/`.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 // The workspace's visual layer. Imported HERE rather than from `globals.css`
@@ -64,12 +73,13 @@ import {
 } from '@/lib/workbench/pro-home-data';
 import { OwnerSessionClient } from '@/lib/workbench/owner-session-client';
 import { useRunningSessions } from '@/lib/workbench/running-sessions';
+import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
 import { resolveCourseChatBootstrap } from '@/lib/workbench/course-chat-bootstrap';
 import { startConversationWithFirstMessage } from '@/lib/workbench/first-message-session';
 import { createdCourseTabsToOpen } from '@/lib/workbench/created-course-tabs';
 import {
-  classroomHref,
   isCourseReadOnly,
+  isCourseWriteLocked,
   resolveCourseAccess,
 } from '@/lib/workbench/course-read-only';
 import { fetchStageMeta, type StageMetaResult } from '@/lib/classroom/stage-meta-client';
@@ -130,17 +140,18 @@ import {
 } from '@/lib/workbench/workspace-session-memory';
 import type { WorkbenchCourseSummary } from '@/lib/workbench/panel-context';
 import { useWorkbenchStore, type WorkbenchMaterial } from '@/lib/workbench/session-store';
-import { renameWorkbenchSession } from '@/lib/workbench/session-store';
+import { workbenchSessions } from '@/lib/workbench/session-client';
 import { commitSessionRename, createSessionRenameQueue } from '@/lib/workbench/session-title';
 import type { ElementRef } from '@/lib/workbench/element-refs';
 import type { CourseRef } from '@/lib/workbench/course-refs';
 import { useStageFreshnessSync, useWorkbenchStream } from '@/lib/workbench/use-workbench-session';
 import { useGeneratedCourseDiscoverySync } from '@/lib/workbench/course-discovery-sync';
-import { useStageStore } from '@/lib/store/stage';
+import { settlePendingStageSave, useStageStore } from '@/lib/store/stage';
 import { useOwnerRuns } from '@/lib/generation-run-client/use-owner-runs';
 import { discardGenerationRun } from '@/lib/generation-run-client/api';
 import { pendingCourseRuns, runsByCourse } from '@/lib/generation-run-client/course-card';
 import { WorkspaceRail } from './WorkspaceRail';
+import { WorkspaceMobileBar, WorkspaceMobileDrawer } from './WorkspaceMobileBar';
 import { WorkspaceHome } from './WorkspaceHome';
 import { WorkspaceChatPane } from './WorkspaceChatPane';
 import { WorkspaceClassroomPane } from './WorkspaceClassroomPane';
@@ -163,34 +174,27 @@ import { WorkspaceSearchPalette } from './WorkspaceSearchPalette';
 import { SettingsDialog } from '@/components/settings';
 import { isMacPlatform, isNewChatShortcut, isSearchShortcut } from '@/lib/workbench/shortcuts';
 import type { LibraryMaterial } from '@/lib/workbench/material-library-client';
-import { hostPageItems, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
+import {
+  hostPageItems,
+  shellDestination,
+  useClassroomHref,
+  useWorkbenchShellExtensions,
+} from '@/lib/workbench/shell-extensions';
 import type { MaterialSeed, MaterialSeedTarget } from '@/components/workbench/compose-extras';
+import {
+  dropStagedAgentFix,
+  nextAgentFixSeedKey,
+  peekStagedAgentFix,
+  type AgentFixDraftSeed,
+  type AgentFixRequest,
+} from '@/lib/workbench/agent-fix-handoff';
 import { pendingQuestion } from '@/components/workbench/chat/question-card-state';
-import { FetchEventSource } from '@/lib/utils/fetch-event-source';
 
 const EMPTY_SESSIONS: ProHomeSessionItem[] = [];
 
-const SESSION_LIST_TIMEOUT_MS = 15_000;
 // A shell is replaceable navigation UI, not a persistence boundary. Keeping the
 // queue in this client module preserves one writer per session across remounts.
 const sessionRenameQueue = createSessionRenameQueue();
-
-async function fetchSessions(): Promise<ProHomeSessionItem[]> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), SESSION_LIST_TIMEOUT_MS);
-  try {
-    const response = await fetch('/api/agent/sessions', {
-      credentials: 'include',
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error(`${response.status}`);
-    const body: unknown = await response.json();
-    if (!Array.isArray(body)) throw new Error('invalid list response');
-    return body as ProHomeSessionItem[];
-  } finally {
-    clearTimeout(timeout);
-  }
-}
 
 function syncAttachedSessionTitle(sessionId: string, title: string | null): void {
   const store = useWorkbenchStore.getState();
@@ -209,9 +213,25 @@ export function WorkspaceShell() {
   return <WorkspaceShellController initialPanes={initialPanes} />;
 }
 
+/** A ref that says whether the component is still mounted, for work that finishes later. */
+function useMountedRef() {
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
+}
+
 function WorkspaceShellController({ initialPanes }: { readonly initialPanes: WorkspacePanes }) {
   const { t } = useI18n();
   const navigation = useWorkspacePaneNavigation(initialPanes);
+  const shellExtensions = useWorkbenchShellExtensions();
+  const newSessionView = shellDestination(shellExtensions, 'newSessionView')?.id;
+  // Without a valid creation page the default composer must remain reachable.
+  const homeView = newSessionView && shellDestination(shellExtensions, 'homeView')?.id;
 
   // Discover-only: course management lives in the navigation tree.
   const courses = useHomeDiscovery({ mode: 'discover-only' });
@@ -290,12 +310,21 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
    * it drops it, so it can never land in a conversation they went to instead.
    */
   const [materialSeed, setMaterialSeed] = useState<MaterialSeed | null>(null);
+  /**
+   * "Fix with agent" from a course: the issue on its way to an empty
+   * conversation beside that course, as draft text the owner reviews. Held
+   * until the composer it names takes it, then dropped — like the material
+   * seed, an event, never a conversation's remembered state.
+   */
+  const [agentFixSeed, setAgentFixSeed] = useState<AgentFixDraftSeed | null>(null);
   // Back and Forward are the teacher's navigation too. Nothing in the
   // workspace raises `popstate` itself, so this is never the hand-over's own
   // navigation (a push) or a background change (a replace).
   useEffect(() => {
     const dropMaterialSeed = () => {
       setMaterialSeed(null);
+      setAgentFixSeed(null);
+      dropStagedAgentFix();
       setNewConversationRequested(false);
     };
     window.addEventListener('popstate', dropMaterialSeed);
@@ -305,6 +334,9 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   const materialSeedKeys = useRef(0);
   const consumeMaterialSeed = useCallback((key: number) => {
     setMaterialSeed((current) => (current?.key === key ? null : current));
+  }, []);
+  const consumeAgentFixSeed = useCallback((key: number) => {
+    setAgentFixSeed((current) => (current?.key === key ? null : current));
   }, []);
   const ownerSessionClient = useRef<OwnerSessionClient | null>(null);
   const shellGeneration = useRef(0);
@@ -392,6 +424,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   useLayoutEffect(() => {
     courseTabsRef.current = courseTabs;
   }, [courseTabs]);
+  const viewport = useVisualViewport();
   const narrow = useMediaQuery(WORKSPACE_NARROW_QUERY);
   // Which of the two content panes has the column, on a window too narrow for
   // both. Not persisted: it is a consequence of the window, not a preference.
@@ -432,12 +465,15 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   const render = useMemo(
     () =>
       resolveWorkspaceRender({
-        panes,
+        panes:
+          homeView && !panes.view && !panes.sessionId && !panes.courseId
+            ? withView(panes, homeView)
+            : panes,
         collapse: collapse.value,
         playback: playbackOn,
         draftConversation: draftCourseId !== null,
       }),
-    [panes, collapse.value, draftCourseId, playbackOn],
+    [homeView, panes, collapse.value, draftCourseId, playbackOn],
   );
 
   /**
@@ -500,11 +536,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       const snapshot = [...next];
       sessionsRef.current = snapshot;
       setSessions(snapshot);
-      // Sparse owner events carry only their own field. A status publication
-      // therefore has no authority over the title it happens to copy from the
-      // client's current row; only a complete list snapshot may repair the
-      // attached header here. Local renames and title events use their explicit
-      // paths below.
+      // Only a list the server answered may repair the attached header. Local
+      // renames use their explicit path below.
       if (source !== 'snapshot') return;
       const attachedId = useWorkbenchStore.getState().sessionId;
       const attached = snapshot.find((session) => session.id === attachedId);
@@ -515,10 +548,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
 
   useEffect(() => {
     const client = new OwnerSessionClient({
-      fetchSessions,
-      createEventSource: (url) => new FetchEventSource(url),
+      fetchSessions: workbenchSessions.listSessions,
       onSessions: publishOwnerSessions,
-      onSessionTitle: syncAttachedSessionTitle,
       onState: setSessionState,
     });
     ownerSessionClient.current = client;
@@ -642,6 +673,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       persistCourseTabs(next);
       collapse.expandClassroom();
       setMaterialSeed(null);
+      setAgentFixSeed(null);
       goTo(withView(withCourse(panes, next.activeCourseId), null));
     },
     [collapse, courseTabs, goTo, panes, persistCourseTabs],
@@ -663,6 +695,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       persistCourseTabs(next);
       collapse.expandClassroom();
       setMaterialSeed(null);
+      setAgentFixSeed(null);
       setNewConversationRequested(startConversation);
       setDraftNamesCourse(startConversation);
       if (startConversation) {
@@ -702,8 +735,11 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   const openSession = useCallback(
     (sessionId: string) => {
       setNewConversationRequested(false);
+      setNarrowFocus('chat');
       collapse.expandChat();
       setMaterialSeed(null);
+      setAgentFixSeed(null);
+      dropStagedAgentFix();
       goTo(withView(withSession(panes, sessionId), null));
     },
     [collapse, goTo, panes],
@@ -728,7 +764,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     (sessionId: string) => {
       setHomeRequest({ sessionId, requestKey: null, used: false });
       // Opening the pane is immediate, but the rail still needs a pull fallback
-      // when the owner EventSource is reconnecting or missed session_created.
+      // when the owner's event stream is reconnecting.
       loadSessions();
       setNewConversationRequested(false);
       collapse.expandChat();
@@ -772,6 +808,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       const next = activateCourseTab(courseTabs, courseId);
       if (next === courseTabs) return;
       setMaterialSeed(null);
+      setAgentFixSeed(null);
       setCourseTabs(next);
       persistCourseTabs(next);
       goTo(withCourse(panes, next.activeCourseId));
@@ -795,31 +832,45 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   );
 
   /**
-   * The attached chat was deleted from the rail. The URL is the only thing
-   * still holding it open, so it has to move: the session param is dropped —
-   * the course pane, its tabs, and its browser memory are independent and stay.
-   * The rail's own row is already gone optimistically; this runs only after the
-   * server confirmed the delete, so a failed delete never navigates (the row
-   * comes back and the toast explains why).
+   * The conversation exists no longer. If it is the attached one, the URL is
+   * the only thing still holding it open, so it has to move: the session param
+   * is dropped — the course pane, its tabs, and its browser memory are
+   * independent and stay. With no course open, that is home.
    */
-  const handleSessionDeleted = useCallback(
-    (sessionId: string) => {
+  const leaveSession = useCallback(
+    (sessionId: string, mode: 'push' | 'replace') => {
       forgetWorkspaceSession(sessionId);
       let attached = false;
       navigateInBackground((current) => {
         if (current.sessionId !== sessionId) return null;
         attached = true;
         return withSession(current, null);
-      }, 'push');
+      }, mode);
       if (attached) setNewConversationRequested(false);
     },
     [navigateInBackground],
+  );
+  /**
+   * Deleted from the rail, whose own row is already gone optimistically. This
+   * runs only after the server confirmed the delete, so a failed delete never
+   * navigates (the row comes back and the toast explains why).
+   */
+  const handleSessionDeleted = useCallback(
+    (sessionId: string) => leaveSession(sessionId, 'push'),
+    [leaveSession],
+  );
+  /** Deleted elsewhere, or no longer this owner's: Back must not lead to it again. */
+  const handleSessionGone = useCallback(
+    (sessionId: string) => leaveSession(sessionId, 'replace'),
+    [leaveSession],
   );
 
   /** A rail destination (the knowledge base, my courses, a host page) takes the main area. */
   const openView = useCallback(
     (view: string) => {
       setMaterialSeed(null);
+      setAgentFixSeed(null);
+      dropStagedAgentFix();
       goTo(withView(panes, view));
     },
     [goTo, panes],
@@ -833,6 +884,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
    * search's Settings action both open it.
    */
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** The phone's navigation sheet (`WorkspaceMobileDrawer`): the rail, below `md`. */
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   useEffect(() => {
     const mac = isMacPlatform();
     const onKeyDown = (event: KeyboardEvent) => {
@@ -872,6 +925,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
    */
   const leaveView = useCallback(() => {
     setMaterialSeed(null);
+    setAgentFixSeed(null);
+    dropStagedAgentFix();
     goTo(withView(panes, null));
   }, [goTo, panes]);
 
@@ -881,7 +936,6 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
    * a host page since removed -- is dropped rather than leaving an empty main
    * area.
    */
-  const shellExtensions = useWorkbenchShellExtensions();
   const hostPages = useMemo(() => hostPageItems(shellExtensions), [shellExtensions]);
   /*
    * The guide course: seeded into the owner's library the first time it loads
@@ -980,7 +1034,10 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             if (!isOriginCurrent()) return;
             decision = applySessionTitle(sessionId, title, settled);
           },
-          save: (title) => renameWorkbenchSession(sessionId, title),
+          save: async (title) => {
+            await workbenchSessions.renameSession(sessionId, title);
+            return title;
+          },
           isCurrent: () => {
             if (!isOriginCurrent() || !decision?.client || decision.revision === null) {
               return false;
@@ -1045,6 +1102,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     persistCourseTabs(NO_COURSE_TABS);
     setNewConversationRequested(false);
     setMaterialSeed(null);
+    setAgentFixSeed(null);
     setComposerReset((value) => value + 1);
   };
 
@@ -1061,7 +1119,10 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   const accessGateOpen = useAccessCodeGateOpen();
   const [tourRunning, setTourRunning] = useState(false);
   const showTour =
-    accessGateOpen && tourPending && (tourRunning || (render.home && tourFits && guideSettled));
+    !newSessionView &&
+    accessGateOpen &&
+    tourPending &&
+    (tourRunning || (render.home && tourFits && guideSettled));
   const currentTourSteps = useMemo(
     () => TOUR_STEPS.filter((step) => !step.needsGuide || !!guideCourseId),
     [guideCourseId],
@@ -1107,13 +1168,19 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
    * its empty-composer state (lazy creation) and the session is minted by the
    * first message. With no classroom open this is the home surface, which is where
    * the empty composer already lives.
+   *
+   * `keepClassroomFocus` leaves a narrow window's focus alone. It is an object
+   * rather than a flag because the rail passes this straight to `onClick`.
    */
-  const startNewConversation = () => {
+  const startNewConversation = (options: { keepClassroomFocus?: boolean } = {}) => {
     draftVisit.current += 1;
     setNewConversationRequested(true);
     setDraftNamesCourse(false);
+    if (!options.keepClassroomFocus) setNarrowFocus('chat');
     collapse.expandChat();
     setMaterialSeed(null);
+    setAgentFixSeed(null);
+    dropStagedAgentFix();
     // The teacher's own choice, so it also leaves the knowledge base page.
     if (panes.courseId) {
       if (panes.sessionId || panes.view) {
@@ -1137,7 +1204,6 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       // strip opens an ordinary new one, naming nothing.
       if (readOnlyCourse) {
         startNewConversation();
-        setNarrowFocus('chat');
       } else {
         talkAboutCourse();
       }
@@ -1152,22 +1218,116 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
    * new-course preview). The conversation that was open before stays in the
    * rail.
    */
-  const talkAboutCourse = () => {
-    startNewConversation();
+  const talkAboutCourse = (options?: { keepClassroomFocus?: boolean }) => {
+    startNewConversation(options);
     setDraftNamesCourse(true);
-    setNarrowFocus('chat');
   };
+  // The panes as last committed, for a hand-off that finishes after later
+  // renders (see `startAgentFix`).
+  const panesRef = useRef(panes);
+  useLayoutEffect(() => {
+    panesRef.current = panes;
+  }, [panes]);
+  // False once the shell is gone, so a hand-off still waiting on the save
+  // never acts on an unmounted workspace.
+  const mountedRef = useMountedRef();
+  /**
+  /**
+   * The Edit tour's last step: bring the conversation beside the course the way
+   * the folded column's tab does, but leave a narrow window's focus on the
+   * classroom. The tour lives in that pane, and handing the column to the
+   * conversation would hide the pane and unmount the tour mid-step.
+   */
+  const revealChat = () => {
+    if (browsingCourse) {
+      if (readOnlyCourse) {
+        startNewConversation({ keepClassroomFocus: true });
+      } else {
+        talkAboutCourse({ keepClassroomFocus: true });
+      }
+      return;
+    }
+    collapse.expandChat();
+  };
+  /**
+   * "Fix with agent" (issue #2329): "Edit with AI" for one observed problem —
+   * an empty conversation beside the course, naming it, with the problem
+   * pre-filled for the owner to review and send. Set only AFTER
+   * `startNewConversation`, which drops any earlier hand-over. Only for the
+   * course on screen: a request from anywhere else is stale.
+   *
+   * Unlike "Edit with AI", its entry (the editor's issues list) is
+   * reachable while the classroom is full screen, where every other pane
+   * steps aside: the conversation it opens would be there but hidden, so full
+   * screen ends first — exactly the pane's own "exit full screen", which keeps
+   * the classroom mounted.
+   */
+  const startAgentFix = async (request: AgentFixRequest) => {
+    if (request.courseId !== panes.courseId) return;
+    useWorkbenchStore.getState().setPlaybackOn(false);
+    // Browser fullscreen (presentation mode inside the pane) hides the chat
+    // behind the stage and captures keyboard focus; exit it first so the
+    // prefilled composer is immediately visible and no key goes to the stage.
+    if (document.fullscreenElement) void document.exitFullscreen();
+    // The issues list was drawn from the editor's local state, so a pending
+    // save has to reach the server before the conversation opens: otherwise
+    // the agent's first read can miss a just-created issue or see stale page
+    // numbers. Bounded (3 s) and never rejects.
+    await settlePendingStageSave();
+    // The workspace may have moved on while the save settled: another course,
+    // a conversation or a page opened from the rail, or this shell unmounted.
+    // A hand-off into a changed workspace would land in the wrong
+    // conversation, so it is dropped; the owner can ask again.
+    if (!mountedRef.current || !samePanes(panesRef.current, panes)) return;
+    talkAboutCourse();
+    setAgentFixSeed({
+      key: nextAgentFixSeedKey(),
+      ownerKey: `draft:${request.courseId}`,
+      courseId: request.courseId,
+      text: request.prefill,
+    });
+  };
+  // Stable for the memoised classroom pane; always runs the latest render's.
+  const startAgentFixRef = useRef(startAgentFix);
+  useLayoutEffect(() => {
+    startAgentFixRef.current = startAgentFix;
+  });
+  const [startAgentFixStable] = useState(() => (request: AgentFixRequest): void => {
+    void startAgentFixRef.current(request);
+  });
   // Stable for the memoised classroom pane; always runs the latest render's.
   const talkAboutCourseRef = useRef(talkAboutCourse);
   useLayoutEffect(() => {
     talkAboutCourseRef.current = talkAboutCourse;
   });
   const [talkAboutCourseStable] = useState(() => () => talkAboutCourseRef.current());
+  // Same for the phone classroom's exit: `goHome` is rebuilt every render, and a
+  // fresh identity would rerender the memoised pane and its panel context.
+  const goHomeRef = useRef(goHome);
+  useLayoutEffect(() => {
+    goHomeRef.current = goHome;
+  });
+  const [goHomeStable] = useState(() => () => goHomeRef.current());
+
+  /**
+   * The context-limit notice's "Start a new chat": opens an ordinary new
+   * conversation. Stable, so `WorkbenchChat` publishes it to the host store
+   * once rather than on every render; the ref keeps it calling the current
+   * `startNewConversation`.
+   */
+  const startChatOutOfBlockedRef = useRef(startNewConversation);
+  useLayoutEffect(() => {
+    startChatOutOfBlockedRef.current = startNewConversation;
+  });
+  const [startChatOutOfBlockedStable] = useState(() => () => startChatOutOfBlockedRef.current());
+
+  // Explicit creation is independent of editing the current classroom.
+  const openNewSession = newSessionView ? () => openView(newSessionView) : startNewConversation;
 
   // ⌘J / Ctrl+J: a new chat from anywhere, exactly as the rail's button.
-  const startNewConversationRef = useRef(startNewConversation);
+  const startNewConversationRef = useRef(openNewSession);
   useEffect(() => {
-    startNewConversationRef.current = startNewConversation;
+    startNewConversationRef.current = openNewSession;
   });
   useEffect(() => {
     const mac = isMacPlatform();
@@ -1193,7 +1353,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     const target: MaterialSeedTarget = panes.courseId
       ? { kind: 'chat', ownerKey: `draft:${panes.courseId}` }
       : { kind: 'home' };
-    startNewConversation();
+    if (target.kind === 'home') openNewSession();
+    else startNewConversation();
     materialSeedKeys.current += 1;
     setMaterialSeed({ key: materialSeedKeys.current, material, target });
   };
@@ -1520,16 +1681,15 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     [detach],
   );
 
-  useWorkbenchStream(panes.sessionId);
+  useWorkbenchStream(panes.sessionId, handleSessionGone);
 
   /**
    * The empty conversation: a composer with no session behind it yet.
    *
    * `start` is the whole creation path, and it runs on the user's first message —
-   * mint an idle session, then deliver that message through the ordinary message
-   * endpoint so its materials, element refs and `@`-named courses are not a
-   * special case (see `lib/workbench/first-message-session`). Opening a course
-   * therefore starts no run until the user actually asks for something.
+   * one command that creates the conversation with that message, its materials,
+   * element refs and `@`-named courses (see `lib/workbench/first-message-session`).
+   * Opening a course therefore starts no run until the user asks for something.
    */
   // A course not in the rail's list (someone else's, opened read-only) is
   // named by the document loaded in the classroom pane.
@@ -1569,7 +1729,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
               // is the conversation's course; without it, an ordinary one.
               const { boundCourseId, ...rest } = message;
               const started = await startConversationWithFirstMessage({
-                ...(boundCourseId ? { stageId: boundCourseId } : {}),
+                ...(boundCourseId ? { courseId: boundCourseId } : {}),
                 ...rest,
               });
               // The rail should show the conversation that just came into being,
@@ -1594,7 +1754,6 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
               return {
                 accepted: true,
                 elementRefsAccepted: started.elementRefsAccepted,
-                courseRefsAccepted: started.courseRefsAccepted,
               };
             },
           }
@@ -1610,7 +1769,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     ],
   );
 
-  // The owner list stream and attached conversation stream have independent
+  // The owner's list and the attached conversation stream have independent
   // clocks. Project the attached fold onto its own row so `session_end` removes
   // the spinner even when that frame wins the race. The id fence matters during navigation:
   // until attach() has switched the store, the previous chat must not lend its
@@ -1636,8 +1795,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     ],
   );
 
-  // Keep an observed status after the user leaves this chat. The owner event
-  // may still be in flight on its independent stream.
+  // Keep an observed status after the user leaves this chat. The list that says
+  // the same may still be on its way.
   useEffect(() => {
     ownerSessionClient.current?.updateSessions((current) => {
       const reconciled = reconcileAttachedSessionStatus(current, {
@@ -1726,15 +1885,46 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     !activeCourseMeta.meta.isOwner
       ? panes.courseId
       : null;
+  const classroomHref = useClassroomHref();
+  const strangerHref = strangerCourseId && classroomHref(strangerCourseId);
   useEffect(() => {
-    if (!strangerCourseId) return;
-    router.replace(classroomHref(strangerCourseId));
-  }, [router, strangerCourseId]);
+    if (strangerHref) router.replace(strangerHref);
+  }, [router, strangerHref]);
   const courseGenerating = useStageStore((s) => s.courseGenerating);
+  const agentBuilding = useAgentBuildingCourse(panes.courseId);
   const readOnlyCourse = isCourseReadOnly({
     access: courseAccess,
-    generating: courseGenerating,
+    generating: isCourseWriteLocked({ courseGenerating, agentBuilding }),
   });
+  // The Edit tour's last step asks for the conversation, whichever reason it is
+  // not on screen: the user's own fold, or a browsed course with none beside it.
+  // Declared after `readOnlyCourse`, the one thing `revealChat` reads that is made
+  // this late: a hook's argument may not close over a later declaration.
+  const revealChatRef = useRef(revealChat);
+  useLayoutEffect(() => {
+    revealChatRef.current = revealChat;
+  });
+  const [revealChatStable] = useState(() => () => revealChatRef.current());
+  // "Fix with agent" from the standalone classroom arrives staged in this tab
+  // (see `lib/workbench/agent-fix-handoff`): taken once the course it names is
+  // the one open here and the viewer's access to it is known. Only a course a
+  // conversation could change gets one; any other answer drops it.
+  useEffect(() => {
+    const staged = peekStagedAgentFix();
+    if (!staged) return;
+    if (staged.courseId !== panes.courseId) {
+      dropStagedAgentFix();
+      return;
+    }
+    if (courseAccess === 'unknown') return;
+    // A run-generated course's owner arrives while `useRunCourse` is still
+    // reading the manifest and scenes (2-3 round trips after the access answer).
+    // Keep the request staged; `readOnlyCourse` changes when the run read
+    // completes and re-triggers this effect. The 2-minute TTL bounds the wait.
+    if (courseAccess === 'owner' && courseGenerating) return;
+    dropStagedAgentFix();
+    if (!readOnlyCourse) void startAgentFixRef.current(staged);
+  }, [panes.courseId, courseAccess, readOnlyCourse, courseGenerating]);
   // The names of courses that are not in the list (someone else's), as their
   // documents loaded here: a tab says what it is, not "untitled".
   const loadedStageId = useStageStore((s) => s.stage?.id ?? null);
@@ -1749,6 +1939,16 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   ) {
     setLoadedCourseNames((names) => new Map(names).set(loadedStageId, loadedStageName));
   }
+  // The open course took a name it was given elsewhere: the list, which names the
+  // tabs, still has the old one.
+  const shownCourseRef = useRef({ id: loadedStageId, name: loadedStageName });
+  useEffect(() => {
+    const before = shownCourseRef.current;
+    shownCourseRef.current = { id: loadedStageId, name: loadedStageName };
+    if (loadedStageId && before.id === loadedStageId && before.name !== loadedStageName) {
+      void reloadCourses();
+    }
+  }, [loadedStageId, loadedStageName, reloadCourses]);
 
   /* ── What a course is CALLED ───────────────────────────────────────────
      Tabs and in-chat links both need a name and a page count for an id, and
@@ -1823,6 +2023,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       // The teacher closing a tab; `closeCourse` alone is also the end of a
       // course deletion, which is not a navigation of theirs.
       setMaterialSeed(null);
+      setAgentFixSeed(null);
       closeCourse(courseId);
     },
     [closeCourse, closePreview, previewTab.requestKey],
@@ -1968,10 +2169,14 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     fold.toggleRail();
   }, []);
 
+  const homeKeyboardOpen =
+    render.home && viewport?.scale === 1 && window.innerHeight - viewport.height > 100;
+
   return (
     <div
       ref={rootRef}
       data-testid="pro-workspace"
+      data-home-keyboard={homeKeyboardOpen || undefined}
       data-ws-layout={
         render.view
           ? `view:${render.view}`
@@ -1980,241 +2185,339 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             : `${chatOpen ? 'chat' : ''}${classroomOpen ? 'classroom' : ''}`
       }
       data-ws-pane-steady={paneSteady || undefined}
-      className="ws-root flex h-[100dvh] w-full overflow-hidden"
+      // A column, so the phone's bar (`md:hidden`) sits over the panes; the panes
+      // keep their own row underneath, exactly as before on wider screens.
+      className="ws-root flex h-[100dvh] w-full flex-col overflow-hidden"
       // The default only — the persisted width is applied to this same
       // variable in a layout effect, so server and client markup agree.
-      style={{ ['--ws-rail-w' as string]: `${RAIL_WIDTH_DEFAULT}px` }}
+      style={
+        {
+          '--ws-rail-w': `${RAIL_WIDTH_DEFAULT}px`,
+          ...(homeKeyboardOpen && {
+            '--ws-visible-top': `${viewport.offsetTop}px`,
+            '--ws-visible-height': `${viewport.height}px`,
+          }),
+        } as CSSProperties
+      }
     >
-      {courses.importInput}
-
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
-
-      {/* Mounted only while open, so every opening starts from an empty query. */}
-      {searchOpen ? (
-        <WorkspaceSearchPalette
-          open
-          onOpenChange={setSearchOpen}
-          sessions={visibleSessions}
-          courses={courses.classrooms}
-          folders={courses.folders}
-          onOpenSession={openSession}
-          onOpenCourse={browseCourse}
-          onOpenMaterial={openMaterial}
-          onNewSession={startNewConversation}
-          onOpenView={openView}
-          onOpenSettings={() => setSettingsOpen(true)}
-          coursesView={WORKSPACE_COURSES_VIEW}
-          libraryView={WORKSPACE_LIBRARY_VIEW}
-        />
-      ) : null}
-
       {classroomOpen && playbackOn ? null : (
-        <WorkspaceRail
-          sessions={visibleSessions}
-          sessionState={sessionState}
-          onReloadSessions={() => {
-            loadSessions(true);
-          }}
-          activeSessionId={panes.sessionId}
-          collapsed={navCollapsed}
-          onToggleCollapsed={toggleRail}
-          fadeIn={!railUnfoldedByDrag}
-          onOpenSession={openSession}
-          onNewSession={startNewConversation}
-          onGoHome={goHome}
-          onSessionDeleted={handleSessionDeleted}
-          onRenameSession={renameSession}
-          onOpenSearch={() => setSearchOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onOpenGuide={() => {
-            resetOnboarding('home');
-            goHome();
-          }}
-          activeView={render.view}
-          onOpenView={openView}
-          resizeHandle={
-            <ResizeHandle
-              testId="pro-rail-resize-handle"
-              label={t('workspace.resizeAria')}
-              edge="right"
-              current={railWidth.current}
-              clamp={clampRailWidth}
-              onPreview={railWidth.preview}
-              onCommit={railWidth.commit}
-              onReset={railWidth.reset}
-              collapseBelow={RAIL_COLLAPSE_THRESHOLD}
-              onCollapse={collapseRail}
-              onExpand={expandRail}
-              drag={railDrag}
+        <>
+          <WorkspaceMobileBar
+            isHome={render.home}
+            onOpenMenu={() => setMobileNavOpen(true)}
+            onGoHome={goHome}
+            onNewSession={openNewSession}
+          />
+          <WorkspaceMobileDrawer open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+            <WorkspaceRail
+              variant="drawer"
+              // The sheet slides in on its own; the rail's fade on top would double it.
+              fadeIn={false}
+              onCloseDrawer={() => setMobileNavOpen(false)}
+              sessions={visibleSessions}
+              sessionState={sessionState}
+              onReloadSessions={() => {
+                loadSessions(true);
+              }}
+              activeSessionId={panes.sessionId}
+              collapsed={false}
+              onToggleCollapsed={() => setMobileNavOpen(false)}
+              // Every way out of the sheet goes somewhere, so each one also closes it.
+              // Rename and delete stay in place: they edit the list, not leave it.
+              onOpenSession={(id) => {
+                setMobileNavOpen(false);
+                openSession(id);
+              }}
+              onNewSession={() => {
+                setMobileNavOpen(false);
+                openNewSession();
+              }}
+              onGoHome={() => {
+                setMobileNavOpen(false);
+                goHome();
+              }}
+              onSessionDeleted={handleSessionDeleted}
+              onRenameSession={renameSession}
+              onOpenSearch={() => {
+                setMobileNavOpen(false);
+                setSearchOpen(true);
+              }}
+              onOpenSettings={() => {
+                setMobileNavOpen(false);
+                setSettingsOpen(true);
+              }}
+              onOpenGuide={
+                newSessionView
+                  ? undefined
+                  : () => {
+                      setMobileNavOpen(false);
+                      resetOnboarding('home');
+                      goHome();
+                    }
+              }
+              activeView={render.view}
+              onOpenView={(view) => {
+                setMobileNavOpen(false);
+                openView(view);
+              }}
+              resizeHandle={null}
             />
-          }
-          miniResizeHandle={
-            <ResizeHandle
-              testId="pro-rail-mini-resize-handle"
-              label={t('workspace.expandNav')}
-              edge="right"
-              current={railWidth.current}
-              clamp={clampRailWidth}
-              onPreview={railWidth.preview}
-              onCommit={railWidth.commit}
-              onReset={() => {}}
-              folded
-              collapseBelow={RAIL_COLLAPSE_THRESHOLD}
-              onCollapse={collapseRail}
-              onExpand={expandRail}
-              drag={railDrag}
-            />
-          }
-        />
+          </WorkspaceMobileDrawer>
+        </>
       )}
+      <div className="ws-pane-row flex min-h-0 w-full flex-1 overflow-hidden">
+        {courses.importInput}
 
-      {chatTab ? (
-        <PaneTab
-          testId="workspace-chat-reopen"
-          label={t('workspace.expandChat')}
-          onClick={focusChat}
-        />
-      ) : null}
+        <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
 
-      {chatOpen || chatMounted ? (
-        <WorkspaceChatPane
-          hidden={!chatOpen}
-          covered={render.view !== null}
-          fill={chatFills && !previewPaneOpen}
-          width={chatWidth.value}
-          navigation={courseNavigation}
-          materialSeed={materialSeed}
-          onMaterialSeedConsumed={consumeMaterialSeed}
-          newConversation={composerReset}
-          conversation={panes.sessionId ?? (draftCourseId ? `draft:${draftCourseId}` : null)}
-          draftConversation={draftConversation}
-          onRename={
-            // Only a conversation that exists can be named. A draft one has no
-            // id to PATCH — its first message mints the session, and the title
-            // it derives from that message is nameable from then on.
-            attachedSessionId
-              ? (title: string) => renameSession(attachedSessionId, title)
-              : undefined
-          }
-          // Folding is offered only while the classroom is there to take the
-          // column: see `resolveWorkspaceRender`, which refuses to fold the last
-          // visible pane anyway.
-          onCollapse={bothPanesOnScreen ? collapse.collapseChat : undefined}
-          resizeHandle={
-            bothPanesOnScreen || previewPaneOpen ? (
+        {/* Mounted only while open, so every opening starts from an empty query. */}
+        {searchOpen ? (
+          <WorkspaceSearchPalette
+            open
+            onOpenChange={setSearchOpen}
+            sessions={visibleSessions}
+            courses={courses.classrooms}
+            folders={courses.folders}
+            onOpenSession={openSession}
+            onOpenCourse={browseCourse}
+            onOpenMaterial={openMaterial}
+            onNewSession={openNewSession}
+            onOpenView={openView}
+            onOpenSettings={() => setSettingsOpen(true)}
+            coursesView={WORKSPACE_COURSES_VIEW}
+            libraryView={WORKSPACE_LIBRARY_VIEW}
+          />
+        ) : null}
+
+        {classroomOpen && playbackOn ? null : (
+          <WorkspaceRail
+            sessions={visibleSessions}
+            sessionState={sessionState}
+            onReloadSessions={() => {
+              loadSessions(true);
+            }}
+            activeSessionId={panes.sessionId}
+            collapsed={navCollapsed}
+            onToggleCollapsed={toggleRail}
+            fadeIn={!railUnfoldedByDrag}
+            onOpenSession={openSession}
+            onNewSession={openNewSession}
+            onGoHome={goHome}
+            onSessionDeleted={handleSessionDeleted}
+            onRenameSession={renameSession}
+            onOpenSearch={() => setSearchOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenGuide={
+              newSessionView
+                ? undefined
+                : () => {
+                    resetOnboarding('home');
+                    goHome();
+                  }
+            }
+            activeView={render.view}
+            onOpenView={openView}
+            resizeHandle={
               <ResizeHandle
-                testId="workspace-chat-resize-handle"
-                label={t('workspace.resizeChatAria')}
+                testId="pro-rail-resize-handle"
+                label={t('workspace.resizeAria')}
                 edge="right"
-                current={chatWidth.current}
-                clamp={clampChatWidth}
-                onPreview={chatWidth.preview}
-                onCommit={chatWidth.commit}
-                onReset={chatWidth.reset}
+                current={railWidth.current}
+                clamp={clampRailWidth}
+                onPreview={railWidth.preview}
+                onCommit={railWidth.commit}
+                onReset={railWidth.reset}
+                collapseBelow={RAIL_COLLAPSE_THRESHOLD}
+                onCollapse={collapseRail}
+                onExpand={expandRail}
+                drag={railDrag}
               />
-            ) : undefined
-          }
-        />
-      ) : null}
+            }
+            miniResizeHandle={
+              <ResizeHandle
+                testId="pro-rail-mini-resize-handle"
+                label={t('workspace.expandNav')}
+                edge="right"
+                current={railWidth.current}
+                clamp={clampRailWidth}
+                onPreview={railWidth.preview}
+                onCommit={railWidth.commit}
+                onReset={() => {}}
+                folded
+                collapseBelow={RAIL_COLLAPSE_THRESHOLD}
+                onCollapse={collapseRail}
+                onExpand={expandRail}
+                drag={railDrag}
+              />
+            }
+          />
+        )}
 
-      {previewEligible ? (
-        <WorkspaceRequestActivity
-          onStateChange={setPreviewTab}
-          hidden={!previewShowing || collapse.value.classroom}
-          onCollapse={collapse.collapseClassroom}
-          closedKey={closedPreviewKey}
-          onClose={closePreview}
-          strip={previewStrip}
-        />
-      ) : null}
+        {chatTab ? (
+          <PaneTab
+            testId="workspace-chat-reopen"
+            label={t('workspace.expandChat')}
+            onClick={focusChat}
+          />
+        ) : null}
 
-      {previewTabOpen && !panes.courseId && collapse.value.classroom ? (
-        <PaneTab
-          testId="workspace-preview-reopen"
-          label={t('workspace.expandClassroom')}
-          side="right"
-          onClick={collapse.expandClassroom}
-        />
-      ) : null}
+        {chatOpen || chatMounted ? (
+          <WorkspaceChatPane
+            hidden={!chatOpen}
+            covered={render.view !== null}
+            fill={chatFills && !previewPaneOpen}
+            width={chatWidth.value}
+            listedPrompt={sessions.find((session) => session.id === attachedSessionId)?.prompt}
+            navigation={courseNavigation}
+            materialSeed={materialSeed}
+            onMaterialSeedConsumed={consumeMaterialSeed}
+            agentFixSeed={agentFixSeed}
+            onAgentFixSeedConsumed={consumeAgentFixSeed}
+            newConversation={composerReset}
+            conversation={panes.sessionId ?? (draftCourseId ? `draft:${draftCourseId}` : null)}
+            draftConversation={draftConversation}
+            onStartNewChat={startChatOutOfBlockedStable}
+            onRename={
+              // Only a conversation that exists can be named. A draft one has no
+              // id to PATCH — its first message mints the session, and the title
+              // it derives from that message is nameable from then on.
+              attachedSessionId
+                ? (title: string) => renameSession(attachedSessionId, title)
+                : undefined
+            }
+            // Folding is offered only while the classroom is there to take the
+            // column: see `resolveWorkspaceRender`, which refuses to fold the last
+            // visible pane anyway.
+            onCollapse={bothPanesOnScreen ? collapse.collapseChat : undefined}
+            resizeHandle={
+              bothPanesOnScreen || previewPaneOpen ? (
+                <ResizeHandle
+                  testId="workspace-chat-resize-handle"
+                  label={t('workspace.resizeChatAria')}
+                  edge="right"
+                  current={chatWidth.current}
+                  clamp={clampChatWidth}
+                  onPreview={chatWidth.preview}
+                  onCommit={chatWidth.commit}
+                  onReset={chatWidth.reset}
+                />
+              ) : undefined
+            }
+          />
+        ) : null}
 
-      {panes.courseId ? (
-        <WorkspaceClassroomPane
-          browser={classroomBrowser}
-          hidden={!classroomOpen || previewShowing}
-          readOnly={readOnlyCourse}
-          // Not known yet is read-only too, but says nothing until it is known.
-          readOnlyKnown={courseAccess !== 'unknown'}
-          fullscreen={playbackOn}
-          // Symmetric with the conversation's fold: offered only while both
-          // panes are on screen (the last visible pane cannot fold — see
-          // `resolveWorkspaceRender`). Its button lives in the pane's own header.
-          onCollapse={bothPanesOnScreen ? collapse.collapseClassroom : undefined}
-          onTalkAboutCourse={browsingCourse && !readOnlyCourse ? talkAboutCourseStable : undefined}
-        />
-      ) : null}
+        {previewEligible ? (
+          <WorkspaceRequestActivity
+            onStateChange={setPreviewTab}
+            hidden={!previewShowing || collapse.value.classroom}
+            onCollapse={collapse.collapseClassroom}
+            closedKey={closedPreviewKey}
+            onClose={closePreview}
+            strip={previewStrip}
+          />
+        ) : null}
 
-      {classroomTab ? (
-        <PaneTab
-          testId="workspace-classroom-reopen"
-          label={t('workspace.expandClassroom')}
-          side="right"
-          onClick={focusClassroom}
-        />
-      ) : null}
+        {previewTabOpen && !panes.courseId && collapse.value.classroom ? (
+          <PaneTab
+            testId="workspace-preview-reopen"
+            label={t('workspace.expandClassroom')}
+            side="right"
+            onClick={collapse.expandClassroom}
+          />
+        ) : null}
 
-      {render.home ? (
-        <WorkspaceHome
-          composerReset={composerReset}
-          // The home composer's `@` picker names courses from the same one list
-          // the rail and the conversation composer use.
-          courseOptions={courseOptions}
-          onOpenSession={openCreatedSession}
-          onOpenSessionAfterLeaving={openCreatedSessionAfterLeaving}
-          materialSeed={materialSeed}
-          onMaterialSeedConsumed={consumeMaterialSeed}
-          promptSeed={promptSeeds.seed}
-          onPromptSeedConsumed={promptSeeds.consume}
-        />
-      ) : null}
+        {panes.courseId ? (
+          <WorkspaceClassroomPane
+            onMobileExit={goHomeStable}
+            browser={classroomBrowser}
+            hidden={!classroomOpen || previewShowing}
+            readOnly={readOnlyCourse}
+            // Not known yet is read-only too, but says nothing until it is known.
+            readOnlyKnown={courseAccess !== 'unknown'}
+            fullscreen={playbackOn}
+            singlePane={narrow}
+            // Symmetric with the conversation's fold: offered only while both
+            // panes are on screen (the last visible pane cannot fold — see
+            // `resolveWorkspaceRender`). Its button lives in the pane's own header.
+            onCollapse={bothPanesOnScreen ? collapse.collapseClassroom : undefined}
+            onTalkAboutCourse={
+              browsingCourse && !readOnlyCourse ? talkAboutCourseStable : undefined
+            }
+            onRevealChat={revealChatStable}
+            // A conversation can only take a course's problems on while it
+            // could change the course.
+            onAgentFix={readOnlyCourse ? undefined : startAgentFixStable}
+          />
+        ) : null}
 
-      {/* A page covers the main area: the knowledge base, my courses, or a
+        {classroomTab ? (
+          <PaneTab
+            testId="workspace-classroom-reopen"
+            label={t('workspace.expandClassroom')}
+            side="right"
+            onClick={focusClassroom}
+          />
+        ) : null}
+
+        {render.home ? (
+          <WorkspaceHome
+            composerReset={composerReset}
+            // The home composer's `@` picker names courses from the same one list
+            // the rail and the conversation composer use.
+            courseOptions={courseOptions}
+            onOpenSession={openCreatedSession}
+            onOpenSessionAfterLeaving={openCreatedSessionAfterLeaving}
+            materialSeed={materialSeed}
+            onMaterialSeedConsumed={consumeMaterialSeed}
+            promptSeed={promptSeeds.seed}
+            onPromptSeedConsumed={promptSeeds.consume}
+          />
+        ) : null}
+
+        {/* A page covers the main area: the knowledge base, my courses, or a
           host page. The conversation and classroom panes above stay mounted,
           hidden (`render` turns both off), so leaving the page finds them as
           they were and the run's stream is never detached. */}
-      {render.view === WORKSPACE_LIBRARY_VIEW ? (
-        <MaterialLibraryPage
-          onChatWithMaterial={chatWithMaterial}
-          onLeave={leaveView}
-          locate={locatedMaterial}
-        />
-      ) : render.view === WORKSPACE_COURSES_VIEW ? (
-        <WorkspaceCoursesPage
-          courses={courses}
-          courseRuns={courseRuns}
-          pendingRuns={pendingRuns}
-          onOpenCourse={browseCourse}
-          onDeleteCourse={handleCourseDeleted}
-          onMakeCourse={goHome}
-          onDiscardRun={discardPendingRun}
-        />
-      ) : render.view ? (
-        <main
-          data-testid={`workspace-host-view-${render.view}`}
-          className="ws-canvas relative flex min-w-0 flex-1 flex-col overflow-y-auto"
-        >
-          {hostPages.get(render.view)?.render?.()}
-        </main>
-      ) : null}
+        {render.view === WORKSPACE_LIBRARY_VIEW ? (
+          <MaterialLibraryPage
+            onChatWithMaterial={chatWithMaterial}
+            onLeave={leaveView}
+            locate={locatedMaterial}
+          />
+        ) : render.view === WORKSPACE_COURSES_VIEW ? (
+          <WorkspaceCoursesPage
+            courses={courses}
+            courseRuns={courseRuns}
+            pendingRuns={pendingRuns}
+            onOpenCourse={browseCourse}
+            onDeleteCourse={handleCourseDeleted}
+            onMakeCourse={newSessionView ? openNewSession : goHome}
+            onDiscardRun={discardPendingRun}
+          />
+        ) : render.view ? (
+          <main
+            data-testid={`workspace-host-view-${render.view}`}
+            className="ws-canvas relative flex min-w-0 flex-1 flex-col overflow-y-auto"
+          >
+            {hostPages.get(render.view)?.render?.({
+              openView,
+              ...(render.view === newSessionView && materialSeed?.target.kind === 'home'
+                ? { materialSeed, onMaterialSeedConsumed: consumeMaterialSeed }
+                : {}),
+            })}
+          </main>
+        ) : null}
 
-      {showTour && tourSteps.length > 0 ? (
-        <WorkspaceTour
-          steps={tourSteps}
-          onNavigate={tourNavigate}
-          onEnd={endTour}
-          onSendExample={sendTourExample}
-          onStart={() => setTourRunning(true)}
-        />
-      ) : null}
+        {showTour && tourSteps.length > 0 ? (
+          <WorkspaceTour
+            steps={tourSteps}
+            onNavigate={tourNavigate}
+            onEnd={endTour}
+            onSendExample={sendTourExample}
+            onStart={() => setTourRunning(true)}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

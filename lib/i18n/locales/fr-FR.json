@@ -5,10 +5,27 @@
     "confirm": "Confirmer",
     "cancel": "Annuler",
     "loading": "Chargement…",
-    "errorPrefix": "Erreur : ",
     "loadingClassroom": "Chargement de la classe…",
     "retry": "Réessayer",
     "close": "Fermer"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "Votre session a expiré. Reconnectez-vous.",
+    "RUNTIME_UNAVAILABLE": "Le service ne répond pas. Réessayez plus tard.",
+    "OWNER_RETIRED": "Les données actuelles sont désormais associées à votre compte. Connectez-vous pour continuer.",
+    "OWNER_BUSY": "Une autre modification est en cours d’enregistrement. Réessayez plus tard.",
+    "ACTIVE_RUN_LIMIT": "Le nombre maximal de cours générés simultanément est atteint. Réessayez lorsque l’un d’eux sera terminé.",
+    "MISSING_API_KEY": "Aucune clé API n’est configurée pour ce service. Ajoutez-la dans les paramètres.",
+    "MODEL_CONFIG_INVALID": "La configuration du modèle est incorrecte. Vérifiez-la dans les paramètres.",
+    "INVALID_URL": "L’adresse de l’API dans les paramètres n’est pas valide. Vérifiez-la, puis réessayez.",
+    "PROVIDER_DISABLED": "Le modèle actuel n’est pas disponible. Choisissez-en un autre dans les paramètres.",
+    "PROVIDER_AUTH_FAILED": "Le service de modèles a refusé la clé API actuelle. Vérifiez-la dans les paramètres.",
+    "PLAN_CONNECTION_EXPIRED": "La connexion à votre forfait a expiré. Reconnectez-le dans les paramètres.",
+    "PROVIDER_NOT_FOUND": "Le service de modèles n’a pas trouvé ce modèle ou cette adresse d’API. Vérifiez-les dans les paramètres.",
+    "PROVIDER_UNREACHABLE": "Impossible de se connecter au service de modèles. Vérifiez votre réseau et l’adresse de l’API dans les paramètres, ou réessayez plus tard.",
+    "PROVIDER_QUOTA_EXHAUSTED": "Le quota de génération est épuisé. Vérifiez le quota de votre forfait ou le solde de votre compte, ou contactez l’administrateur avant de réessayer.",
+    "RATE_LIMITED": "Trop de requêtes. Réessayez plus tard.",
+    "UPSTREAM_ERROR": "Le service de modèles a renvoyé une erreur. Réessayez plus tard."
   },
   "home": {
     "resumeGeneration": "Poursuivre la génération",
@@ -71,7 +88,8 @@
     "materialFailed": "Échec",
     "materialRetry": "Réessayer",
     "materialMediaLabel": "Audio/vidéo",
-    "materialUnavailable": "Ce support n'est plus disponible. Retirez-le et joignez à nouveau le fichier."
+    "materialUnavailable": "Ce support n'est plus disponible. Retirez-le et joignez à nouveau le fichier.",
+    "usingAccount": "Via {{provider}}"
   },
   "export": {
     "pptx": "Exporter en PPTX",
@@ -167,7 +185,11 @@
     "videoQueueFull": "La file d’attente de rendu est pleine. Réessayez dans quelques instants.",
     "videoRenderInProgress": "Un rendu est déjà en cours. Réessayez dans quelques instants.",
     "videoTooLarge": "Le fichier d’exportation dépasse la taille maximale autorisée par le service.",
+    "videoUploading": "Envoi du projet vidéo...",
+    "videoQueued": "Dans la file d’attente de rendu...",
+    "videoQueuePosition": "Dans la file, position {{position}}",
     "videoWarnings": "Rapport d’export : {{assets}} ressources manquantes et {{diagnostics}} problèmes.",
+    "videoSkippedClips": "Clips vidéo non inclus : {{count}}. Les diapositives concernées gardent leur image fixe et leur narration.",
     "videoMp4Success": "Vidéo générée",
     "videoServiceUnavailable": "Service de rendu non configuré. Le ZIP du projet a été téléchargé pour un rendu local.",
     "videoResolution": "Résolution",
@@ -230,7 +252,8 @@
       "parserUnavailable": "L’import PPTX est indisponible : le module d’analyse n’est pas déployé. Relancez l’installation ou la synchronisation.",
       "invalidManifest": "Fichier de classe invalide : manifest.json est absent ou corrompu.",
       "missingData": "Fichier de classe invalide : données de cours requises manquantes.",
-      "storageFull": "Échec de l’import : le stockage du navigateur est saturé. Essayez de supprimer d’anciennes classes."
+      "storageFull": "Échec de l’import : le stockage du navigateur est saturé. Essayez de supprimer d’anciennes classes.",
+      "mediaTooLarge": "Échec de l’import : un fichier multimédia de cette classe est trop volumineux pour le serveur. Utilisez un fichier plus petit dans la classe d’origine, puis exportez-la à nouveau."
     }
   },
   "chat": {
@@ -267,10 +290,6 @@
         "videoMetadata": "Vidéo (métadonnées uniquement)",
         "audioMetadata": "Audio (métadonnées uniquement)"
       }
-    },
-    "interactiveRuntimeError": {
-      "title": "Cette activité interactive n'a pas pu s'exécuter",
-      "dismiss": "Fermer"
     },
     "interactiveMoreBelow": "Suite plus bas",
     "tabs": {
@@ -338,7 +357,17 @@
   },
   "voice": {
     "startListening": "Saisie vocale",
-    "stopListening": "Arrêter l’enregistrement"
+    "stopListening": "Arrêter l’enregistrement",
+    "error": {
+      "failed": "La reconnaissance vocale a échoué. Réessayez.",
+      "notConfigured": "La reconnaissance vocale n’est pas configurée. Ajoutez un service dans les paramètres.",
+      "unsupported": "Ce navigateur ne prend pas en charge la reconnaissance vocale.",
+      "noSpeech": "Aucune parole n’a été détectée. Réessayez.",
+      "noMicrophone": "Impossible d’accéder au microphone. Vérifiez qu’il est branché et qu’il n’est pas déjà utilisé.",
+      "microphoneDenied": "L’accès au microphone est bloqué. Autorisez-le dans les paramètres du navigateur.",
+      "network": "Impossible de se connecter au service de reconnaissance vocale. Vérifiez votre réseau et réessayez.",
+      "tooLarge": "L’enregistrement est trop long. Faites-en un plus court."
+    }
   },
   "stage": {
     "currentScene": "Scène actuelle",
@@ -359,6 +388,8 @@
     "openInWorkspaceHint": "Ouvrir dans l’espace de travail pour continuer ce cours en conversation",
     "makeOwnCourse": "Créer mon cours",
     "makeOwnCourseHint": "Créer votre propre cours dans l’espace de travail",
+    "createNewCourse": "Créer un nouveau cours",
+    "createNewCourseDesc": "Ouvrir l'espace de travail pour créer un cours de zéro",
     "dock": {
       "collapse": "Replier la barre",
       "expand": "Déplier la barre",
@@ -508,8 +539,6 @@
       "deckLabel": "Scènes",
       "moreActions": "Autres actions",
       "rename": "Renommer",
-      "sceneIncomplete": "Le contenu de cette page est incomplet",
-      "sceneHasErrors": "Cette page contient des erreurs",
       "addPage": "Ajouter une page",
       "nextPage": "Page suivante",
       "prevPage": "Page précédente"
@@ -788,6 +817,29 @@
     "dock": {
       "elementRefHint": "Références d’éléments — choisissez les éléments à joindre au prochain message",
       "globalTools": "Outils globaux"
+    },
+    "issues": {
+      "buttonLabel": "Problèmes du cours",
+      "buttonLabelWithCount": "Problèmes du cours ({{count}})",
+      "summary": "{{count}} problèmes",
+      "summary_one": "{{count}} problème",
+      "summary_other": "{{count}} problèmes",
+      "empty": "Aucun problème trouvé dans ce cours.",
+      "goToPage": "Voir {{page}}",
+      "pageLabel": "Page {{index}} · {{title}}",
+      "untitledPage": "Page sans titre",
+      "kind": {
+        "speechWithoutAudio": "La narration n’a pas d’audio",
+        "mediaNotGenerated": "L’image ou la vidéo n’a pas été générée",
+        "danglingCue": "Une action vise un élément qui n’existe plus",
+        "emptyActions": "La page n’a aucune action",
+        "emptySpeech": "Le texte de narration est vide",
+        "unboundCue": "Une action n’est associée à aucun élément",
+        "emptyDiscussion": "La discussion n’a pas de sujet"
+      },
+      "fixWithAgent": "Corriger avec l'IA",
+      "fixPrefill": "Veuillez corriger les problèmes de la liste des problèmes de ce cours. Commencez par la liste, corrigez tout ce qu’elle contient et ne cherchez pas d’autres problèmes.",
+      "loadFailed": "Impossible de vérifier les problèmes de ce cours."
     }
   },
   "whiteboard": {
@@ -798,14 +850,22 @@
     "ready": "Le tableau blanc est prêt",
     "readyHint": "Les éléments ajoutés par l’IA apparaîtront ici",
     "clearSuccess": "Tableau blanc effacé",
-    "clearError": "Échec de l’effacement du tableau blanc : ",
+    "clearError": "Impossible d’effacer le tableau blanc. Réessayez.",
     "resetView": "Réinitialiser la vue",
-    "restoreError": "Échec de la restauration du tableau blanc : ",
+    "restoreError": "Impossible de restaurer le tableau blanc. Réessayez.",
     "history": "Historique",
     "restore": "Restaurer",
     "noHistory": "Aucun historique pour l’instant",
     "restored": "Tableau blanc restauré",
-    "elementCount": "{{count}} éléments"
+    "elementCount": "{{count}} éléments",
+    "mobileEmpty": "Pas encore de notes au tableau",
+    "mobileEmptyHint": "Les démonstrations, formules et schémas ajoutés par l’enseignant apparaîtront ici",
+    "zoomIn": "Zoom avant",
+    "zoomOut": "Zoom arrière",
+    "copyAllText": "Copier tout le texte",
+    "copySuccess": "Tout le texte copié dans le presse-papiers",
+    "copyError": "Échec de la copie du texte",
+    "copyEmpty": "Aucun texte à copier"
   },
   "quiz": {
     "title": "Quiz",
@@ -936,9 +996,10 @@
         "milestoneFeedbackPending": "Le retour de jalon apparaîtra dès qu’il sera prêt.",
         "emptyChat": "Aucun message pour l’instant.",
         "emptyChatHint": "Votre parcours de projet avec {{name}} commencera ici.",
-        "continueError": "Impossible de continuer : {{error}}",
+        "continueError": "Impossible de passer à l’étape suivante. Réessayez plus tard.",
         "stillTyping": "Toujours en train d’écrire",
-        "handoverHint": "Cliquez sur « Passer à l’étape suivante » pour poursuivre."
+        "handoverHint": "Cliquez sur « Passer à l’étape suivante » pour poursuivre.",
+        "emptyOutput": "Aucune nouvelle réponse n'est arrivée cette fois. Veuillez réessayer."
       },
       "scene": {
         "expand": "Déplier",
@@ -977,11 +1038,11 @@
         "textSubmission": "Rendu texte",
         "fileTooLarge": "Le fichier dépasse la limite de 5 Mo. Essayez de le scinder ou de le compresser.",
         "contentRequired": "Le contenu ne peut pas être vide",
-        "readFileFailed": "Échec de la lecture du fichier : {{error}}",
+        "readFileFailed": "Impossible de lire le fichier. Réessayez.",
         "parsingPdf": "Analyse du PDF…",
-        "parsePdfFailed": "Échec de l’analyse du PDF : {{error}}",
+        "parsePdfFailed": "Impossible d’analyser le PDF. Réessayez plus tard ou collez son texte.",
         "pdfNoText": "Aucun texte exploitable trouvé dans ce PDF.",
-        "imageUploadFailed": "Échec de l’envoi de l’image : {{error}}",
+        "imageUploadFailed": "Impossible d’envoyer l’image. Réessayez plus tard.",
         "imageTooLargeNoStorage": "Image trop volumineuse pour être jointe sans stockage configuré (2 Mo maximum en local).",
         "imageNeedsCaptionNoVision": "Le modèle actuel ne peut pas lire les images. Ajoutez une description textuelle de l’image avant de rendre votre travail, ou choisissez un modèle capable d’analyser les images dans les paramètres.",
         "unsupportedFileType": "Type de fichier non pris en charge. Seuls les fichiers texte (.txt, .md, .csv, .json, .py, …) et les PDF sont acceptés.",
@@ -999,7 +1060,7 @@
         "submitOutput": "Rendre",
         "evaluating": "Évaluation du rendu…",
         "lockedWhileStreaming": "L’enseignant est en train de répondre, veuillez patienter avant de rendre votre travail.",
-        "evalFailed": "Échec de l’évaluation : {{error}}",
+        "evalFailed": "L’évaluation a échoué. Soumettez à nouveau votre travail plus tard.",
         "submittedCount": "{{count}} rendus",
         "submissionHistory": "Historique des rendus",
         "fromTask": "Tâche : {{title}}",
@@ -1014,7 +1075,8 @@
         "fileRead": "Lu : {{filename}} · {{size}} Ko",
         "submittedBadge": "Rendu ({{count}})",
         "receiptFile": "Fichier : {{filename}}",
-        "receiptTemplate": "Travail rendu pour cette tâche ({{label}})."
+        "receiptTemplate": "Travail rendu pour cette tâche ({{label}}).",
+        "submitFailed": "Impossible de soumettre votre travail. Réessayez."
       },
       "agentTabs": {
         "noAgent": "Aucun agent IA configuré pour ce projet."
@@ -1090,6 +1152,15 @@
     "notReady": "Disponible une fois la génération terminée"
   },
   "classroom": {
+    "copyToMyCourses": "Copier dans mes cours",
+    "copyToMyCoursesDesc": "Dupliquer ce cours dans votre bibliothèque pour le modifier directement",
+    "copying": "Copie en cours...",
+    "copySuccess": "Cours copié dans vos cours",
+    "copyFailed": "Échec de la copie du cours",
+    "copyQuotaRefused": "Quota de stockage dépassé",
+    "copyPblV3Unsupported": "Les cours contenant des projets PBL ne peuvent pas être copiés",
+    "copyRateLimited": "Trop de demandes de copie. Veuillez patienter un instant puis réessayer.",
+    "copyGenerating": "Ce cours est encore en cours de génération. Réessayez lorsqu'il sera prêt.",
     "recentClassrooms": "Récents",
     "today": "Aujourd’hui",
     "yesterday": "Hier",
@@ -1101,6 +1172,7 @@
     "rename": "Renommer",
     "renamePlaceholder": "Saisissez le nom de la classe",
     "renameFailed": "Échec du renommage de la classe",
+    "deleteFailed": "Échec de la suppression de la classe",
     "saveRefused": "Vos modifications n’ont pas été enregistrées : vous n’avez pas le droit de modifier ce cours.",
     "searchPlaceholder": "Rechercher un cours…",
     "searchAriaLabel": "Rechercher un cours",
@@ -1115,12 +1187,15 @@
     "deleteFolderTitle": "Supprimer le dossier « {{name}} »",
     "emptyFolderHint": "Ce dossier est vide",
     "emptyLibraryHint": "Aucun cours pour le moment — créez-en un ci-dessus, ou importez un cours.",
+    "libraryUnavailable": "Impossible de charger les cours",
+    "libraryRefreshFailed": "Impossible d'actualiser les cours",
     "folderBadge": "Dossier",
     "folderCountLimit": "Limite de dossiers atteinte.",
     "folderCourseCountUnit": "cours",
     "folderCreate": "Créer",
     "folderCreateFailed": "Échec de la création du dossier",
     "folderDeleteFailed": "Échec de la suppression du dossier",
+    "folderCoursesDeleteFailed": "{{deleted}} cours sur {{total}} supprimés, puis un cours n’a pas pu l’être. Le dossier et les cours restants sont toujours là.",
     "folderNameEmpty": "Le nom du dossier ne peut pas être vide",
     "folderNameExists": "Un dossier avec ce nom existe déjà.",
     "folderNameHint": "Caractères larges et étroits acceptés ; les espaces comptent.",
@@ -1147,24 +1222,25 @@
     "runPaused": "En pause"
   },
   "upload": {
-    "pdfSizeLimit": "Accepte les fichiers PDF jusqu’à 50 Mo",
-    "courseMaterialFormats": "Formats pris en charge : {{formats}} — jusqu’à {{size}} Mo par fichier",
+    "courseMaterialFormats": "Formats pris en charge : {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "Échec de la génération de la classe, veuillez réessayer",
     "requirementPlaceholder": "Dites-moi ce que vous voulez apprendre, par exemple :\n« Apprends-moi Python en partant de zéro en 30 minutes »\n« Explique la transformation de Fourier au tableau »\n« Comment jouer au jeu de société Avalon »",
     "requirementRequired": "Veuillez saisir vos attentes pour le cours",
-    "fileTooLarge": "Fichier trop volumineux. Veuillez choisir un fichier de moins de 50 Mo",
+    "fileTooLarge": "Fichier trop volumineux. Compressez-le ou scindez-le, puis réessayez.",
     "courseMaterialCountLimit": "Vous pouvez envoyer jusqu’à 5 supports de cours",
-    "courseMaterialTotalSizeLimit": "La taille totale des supports de cours doit rester sous 150 Mo",
+    "courseMaterialTotalSizeLimit": "Les supports de cours peuvent totaliser jusqu’à {{size}}.",
     "unsupportedCourseMaterial": "{{parser}} ne prend pas en charge ce type de fichier. Formats pris en charge : {{formats}}",
     "unsupportedMaterialFormat": "Ce format n’est pas pris en charge par l’extracteur actuel. Changez d’extracteur ou choisissez un autre fichier.",
     "materialQuotaExceeded": "Votre espace de stockage des supports est plein. Supprimez des supports et réessayez.",
     "materialUploadFailed": "Échec de l'envoi de {{name}}. Veuillez réessayer.",
-    "materialTooLarge": "{{name}} est trop volumineux : un support peut faire au plus {{size}}."
+    "materialTooLarge": "{{name}} est trop volumineux : un support peut faire au plus {{size}}.",
+    "courseMaterialDocumentLimit": "Documents et images : jusqu’à {{size}} par fichier",
+    "courseMaterialBundleLimit": "Jusqu’à {{count}} fichiers par cours, {{size}} au total"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "Cette voix enregistrée doit être clonée à nouveau. Importez un enregistrement de référence adapté dans les paramètres vocaux, sélectionnez la nouvelle voix, puis lancez une nouvelle génération.",
-    "quotaExhausted": "Le quota de génération est épuisé. Vérifiez le quota de votre forfait ou le solde de votre compte, ou contactez l’administrateur avant de réessayer.",
+
     "pdfLoadFailed": "Échec du chargement du fichier PDF, veuillez réessayer",
     "pdfParseFailed": "Échec de l’analyse du PDF",
     "courseMaterialLoadFailed": "Échec du chargement du support de cours, veuillez réessayer",
@@ -1199,9 +1275,6 @@
     "customAgentsUnavailable": "Impossible de charger vos agents personnalisés. Veuillez réessayer.",
     "outlineGenerateFailed": "Échec de la génération du plan, veuillez réessayer plus tard",
     "sceneGenerateFailed": "Échec de la génération de la scène, veuillez réessayer plus tard",
-    "sceneGenerateAuthFailed": "La génération de la scène a échoué : le fournisseur de modèle a rejeté les identifiants. Vérifiez la configuration de votre modèle.",
-    "sceneGenerateRateLimited": "La génération de scène est limitée en débit. Patientez un instant et réessayez.",
-    "sceneGenerateProviderUnavailable": "Le fournisseur de modèle est temporairement indisponible. Veuillez réessayer plus tard.",
     "sceneGenerateInvalidResponse": "Le modèle n’a pas renvoyé de contenu de scène valide. Essayez un autre modèle ou ajustez vos attentes pour le cours.",
     "reviewOutlineTitle": "Vérifiez votre plan",
     "reviewOutlineDesc": "Modifiez, réordonnez, supprimez ou ajoutez des scènes avant que la génération du contenu ne commence.",
@@ -1273,14 +1346,14 @@
     "outlinesReadyCount": "{{ready}} / {{total}} sections prêtes",
     "jumpToBlankTitle": "Aller à une section dont le titre manque encore",
     "modelSettingsUnavailable": "Les réglages des modèles n'ont pas pu être lus : la génération s'est arrêtée. Réessayez.",
-    "activeRunLimit": "Le nombre maximal de cours en cours de génération est atteint. Attendez qu'un cours se termine, puis réessayez.",
     "outlineConfirmedElsewhere": "Ce plan a déjà été confirmé ailleurs ; vos modifications ici n'ont pas été appliquées.",
     "outlineAlreadyContinued": "La génération du cours a déjà repris : le plan ne peut plus être modifié.",
     "runChangedElsewhere": "La génération a déjà avancé ailleurs.",
     "runLoadFailed": "Impossible de charger cette génération",
     "runLoadRetrying": "Nouvelle tentative…",
     "mediaGenerationFailed": "Échec de la génération du média",
-    "mediaGenerationDisabled": "Génération désactivée"
+    "mediaGenerationDisabled": "Génération désactivée",
+    "storageFull": "L'espace de stockage est plein : les médias du cours n'ont pas pu être enregistrés. Libérez de l'espace, puis réessayez."
   },
   "settings": {
     "title": "Paramètres",
@@ -1376,12 +1449,110 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "Bocha",
       "brave": "Brave Search",
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "builtin": "Lecteur intégré"
+      "builtin": "Lecteur intégré",
+      "chatgpt-plan": "Forfait ChatGPT",
+      "olive": "Olive"
+    },
+    "planAccount": {
+      "connected": "{{name}} est connecté",
+      "notConnected": "{{name}} n’est pas connecté",
+      "cancelled": "La connexion a été annulée.",
+      "failed": "La connexion n’a pas pu aboutir. Réessayez dans OpenMAIC.",
+      "hint": "Connectez-vous à {{name}} pour utiliser les modèles avec les crédits de votre abonnement. Aucune clé API requise.",
+      "enterCode": "Saisissez ce code sur la page {{name}}.",
+      "copyAndOpen": "Copier et ouvrir {{name}}",
+      "waitingForCode": "En attente de connexion · Valable {{minutes}} minutes",
+      "expired": "Connexion expirée",
+      "expiredHint": "Votre connexion à {{name}} a expiré. Reconnectez-vous pour continuer à l'utiliser.",
+      "reconnect": "Se reconnecter",
+      "retry": "La connexion n'a pas abouti. Réessayez.",
+      "managed": "Connecté avec votre compte. Gérez la connexion dans Token Plan."
+    },
+    "planPurchase": {
+      "title": "S'abonner à {{name}}",
+      "creditsTitle": "Acheter des crédits supplémentaires",
+      "buy": "Acheter",
+      "monthly": "Mensuel",
+      "yearly": "Annuel",
+      "weekly": "{{credits}} crédits par semaine",
+      "firstMonth": "le premier mois",
+      "laterPrice": "Puis {{price}} par mois",
+      "perMonth": "/ mois",
+      "perYear": "/ an",
+      "credits": "{{credits}} crédits",
+      "method": "Moyen de paiement",
+      "wechat": "WeChat",
+      "alipay": "Alipay",
+      "agree": "J'accepte",
+      "agreementTitle": "{{title}}",
+      "agreeFirst": "Acceptez les conditions pour afficher le code",
+      "due": "Total",
+      "scanWechat": "Scanner avec WeChat",
+      "scanAlipay": "Scanner avec Alipay",
+      "openAlipay": "Payer sur Alipay",
+      "expired": "Ce code a expiré.",
+      "refreshCode": "Obtenir un nouveau code",
+      "confirming": "Payé. Ajout à votre compte…",
+      "paid": "Paiement reçu",
+      "done": "Paiement reçu. Votre abonnement est actif.",
+      "creditsDone": "Paiement reçu. Vos crédits supplémentaires sont disponibles.",
+      "useComputer": "Ouvrez cette page sur un ordinateur, puis scannez le code avec votre téléphone pour payer.",
+      "reconnect": "Reconnectez-vous pour acheter ici.",
+      "phoneRequired": "Ajoutez un numéro de téléphone à votre compte {{name}} avant d'acheter.",
+      "openAccount": "Ouvrir {{name}}",
+      "agreementsChanged": "Les conditions ont changé. Veuillez les relire.",
+      "notOnSale": "Cet article n'est pas en vente pour le moment.",
+      "reload": "Recharger",
+      "unavailable": "La commande n'a pas pu être passée. Réessayez."
+    },
+    "chatgptPlan": {
+      "usageLimit": "OpenMAIC a atteint la limite qui lui est allouée dans votre abonnement ChatGPT. Consultez votre utilisation dans les paramètres de ChatGPT. https://chatgpt.com/settings/usage",
+      "connectInSettings": "Connectez votre compte ChatGPT dans Paramètres → Forfait de jetons, puis réessayez.",
+      "accountIneligible": "Ce compte ne permet pas d’utiliser son abonnement ChatGPT dans OpenMAIC. Choisissez un autre compte ou modèle.",
+      "accountUnconfirmed": "ChatGPT n’a pas pu confirmer votre compte. Réessayez. Si le problème persiste, reconnectez-vous dans les paramètres.",
+      "requestUnsupported": "Votre abonnement ChatGPT ne prend pas en charge cette demande. Modifiez-la ou choisissez un autre modèle.",
+      "requestTooLarge": "La demande est trop volumineuse. Raccourcissez la conversation ou réduisez le nombre de pièces jointes.",
+      "modelUnavailable": "Le modèle sélectionné est indisponible. Actualisez la liste dans les paramètres et choisissez un modèle disponible.",
+      "differentAccount": "Utiliser un autre compte",
+      "forgetConfirm": "Lors de votre prochaine connexion, vous pourrez choisir un autre compte ou espace de travail ChatGPT.",
+      "callbackSharingDisabled": "L’utilisation du forfait ChatGPT est désactivée",
+      "usingPlan": "Forfait ChatGPT utilisé",
+      "callbackConnected": "ChatGPT est connecté",
+      "callbackComplete": "Vous pouvez fermer cet onglet et revenir à OpenMAIC.",
+      "callbackFailed": "La connexion à ChatGPT a échoué",
+      "callbackReturn": "Revenir à OpenMAIC",
+      "signIn": "Continuer avec ChatGPT",
+      "signInAgain": "Se reconnecter",
+      "signInHint": "Utilisez les modèles de votre forfait ChatGPT sans clé API.",
+      "reconnectHint": "Connectez-vous avec le compte ChatGPT et l’espace de travail associés à cet enregistrement.",
+      "noticeBody": "L’utilisation de ces modèles est décomptée de votre forfait ChatGPT. Vous pouvez la consulter dans les paramètres de ChatGPT.",
+      "noticeAccept": "Compris",
+      "waiting": "Terminez la connexion dans le nouvel onglet. Cette page se met à jour une fois terminé.",
+      "openSignIn": "Ouvrir la page de connexion",
+      "pasteToggle": "Coller l’adresse à la place",
+      "pasteHint": "Après votre accord, le navigateur ouvre une page qui ne se charge pas. Copiez l’adresse complète depuis la barre d’adresse de cet onglet et collez-la ici.",
+      "returnAddress": "Adresse de retour",
+      "pasteSubmit": "Connecter",
+      "refreshModels": "Actualiser les modèles",
+      "disconnectConfirm": "OpenMAIC cessera d’utiliser votre forfait ChatGPT jusqu’à votre prochaine connexion.",
+      "notRevoked": "La connexion a été supprimée ici, mais ChatGPT ne l’a pas confirmé. Vous pouvez aussi déconnecter OpenMAIC dans les paramètres de ChatGPT.",
+      "sharingDisabled": "L’utilisation du forfait n’a pas été autorisée pour OpenMAIC lors de la connexion. Reconnectez-vous et autorisez-la.",
+      "reauthRequired": "La connexion à ChatGPT a expiré. Reconnectez-vous pour continuer.",
+      "unavailableDisabled": "La connexion avec ChatGPT est désactivée ici.",
+      "unavailableNotPersonal": "Ce fournisseur est disponible uniquement sur les installations personnelles.",
+      "errorExpired": "Cette connexion a expiré ou a déjà été utilisée. Recommencez.",
+      "errorDenied": "La connexion a été annulée dans ChatGPT.",
+      "errorAccountMismatch": "Cet enregistrement est lié à un autre compte ChatGPT. Connectez-vous avec ce compte ou, après déconnexion, choisissez « Utiliser un autre compte » dans les paramètres d’OpenMAIC.",
+      "errorInvalidCallback": "Cette adresse n’appartient pas à cette connexion. Copiez l’adresse complète de l’onglet ouvert après votre accord.",
+      "errorFailed": "ChatGPT n’a pas pu terminer la requête. Réessayez.",
+      "unavailable": "La connexion avec ChatGPT n’est pas disponible sur cette installation.",
+      "errorDisconnectFirst": "Déconnectez d’abord le compte ChatGPT actuel."
     },
     "modelCount": "modèles",
     "modelSingular": "modèle",
@@ -1405,7 +1576,7 @@
     "resetToDefaultDescription": "Restaurer la liste de modèles par défaut (la clé d’API et l’URL de base seront conservées)",
     "cannotDeleteBuiltInModel": "Impossible de supprimer un modèle intégré",
     "cannotEditBuiltInModel": "Impossible de modifier un modèle intégré",
-    "noModelsAvailable": "Aucun modèle disponible pour le test",
+    "noModelsAvailable": "Aucun modèle disponible",
     "providerMetadata": "Métadonnées du fournisseur",
     "modelsManagementDescription": "Gérez les modèles et les capacités disponibles pour ce fournisseur.",
     "howToUse": "Mode d’emploi",
@@ -1436,7 +1607,7 @@
     "asrProvider": "Fournisseur de reconnaissance vocale",
     "asrLanguage": "Langue de reconnaissance",
     "browserNativeNote": "La reconnaissance vocale native du navigateur ne demande aucune configuration et est entièrement gratuite",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS compatible OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1446,6 +1617,8 @@
     "providerMiniMaxTTS": "MiniMax TTS",
     "providerXiaomiTTS": "Xiaomi MiMo TTS",
     "providerXiaomiASR": "Xiaomi MiMo ASR",
+    "providerDeepSeekTTS": "DeepSeek TTS",
+    "providerDeepSeekASR": "DeepSeek ASR",
     "providerGoogleTTS": "Google Gemini TTS",
     "providerLemonadeTTS": "Lemonade TTS (local)",
     "providerBrowserNativeTTS": "Synthèse vocale native du navigateur",
@@ -1487,10 +1660,22 @@
     "voxcpmStopPreview": "Arrêter l’écoute",
     "voxcpmPreviewVoice": "Écouter la voix",
     "voxcpmDeleteVoice": "Supprimer la voix",
+    "accountVoiceTitle": "Voix {{provider}}",
+    "accountVoiceReferenceHint": "Importez un enregistrement de voix clair de {{minSeconds}} à 60 secondes. Il sera converti en WAV mono à 24 kHz.",
+    "minimaxActivationHint": "La première écoute ou narration active la nouvelle voix clonée. MiniMax peut facturer cette activation.",
+    "accountVoiceRemoveLocal": "Retirer de ce navigateur",
+    "accountVoiceDeleteRemote": "Supprimer de {{provider}}",
+    "accountVoiceDeleteConfirm": "Supprimer définitivement « {{name}} » de votre compte {{provider}} ? Les cours et les autres applications ne pourront plus utiliser cette voix.",
+    "accountVoiceDeleteFailed": "{{provider}} n’a pas confirmé la suppression de la voix.",
+    "elevenLabsVoiceVerification": "La voix « {{name}} » a été créée. Le titulaire du compte ElevenLabs doit la vérifier avant qu’elle puisse être utilisée.",
+    "elevenLabsVoiceCatalogueHint": "Ce service utilise une liste de voix configurée. Pour écouter ou sélectionner une nouvelle voix clonée, demandez à votre administrateur d’ajouter son identifiant à la liste voices du fournisseur.",
+    "elevenLabsVerifiedVoiceCatalogue": "Après vérification, demandez à votre administrateur d’ajouter cet identifiant à la liste voices du fournisseur.",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "Téléverser",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
     "qwenCloneMigrationHint": "Cette voix enregistrée doit être clonée à nouveau. Importez son audio de référence dans les paramètres de voix.",
+    "qwenCloneNeedsReclone": "À cloner à nouveau",
+    "qwenCloneRecloneRequired": "Cette voix enregistrée n’est pas compatible avec le modèle de clonage actuel. Importez à nouveau son audio de référence pour la cloner.",
     "qwenCloneSaved": "Qwen cloned voice registered and saved",
     "qwenCloneSaveFailed": "Failed to register the Qwen cloned voice",
     "qwenCloneUnsupported": "Recording is not supported in this browser; upload an audio file instead.",
@@ -1532,8 +1717,6 @@
     "noTranscriptionResult": "Aucun résultat de transcription",
     "baseUrlOptional": "URL de base (facultative)",
     "defaultValue": "Par défaut",
-    "voiceMarin": "Recommandée - meilleure qualité",
-    "voiceCedar": "Recommandée - meilleure qualité",
     "voiceAlloy": "Neutre, équilibrée",
     "voiceAsh": "Posée, professionnelle",
     "voiceBallad": "Élégante, lyrique",
@@ -1787,12 +1970,6 @@
     "persistChangesLost": "Le stockage fonctionne à nouveau, mais les modifications faites pendant l’indisponibilité n’ont pas pu être enregistrées et ont été remplacées par la dernière version sauvegardée.",
     "webSearchApiKeyPlaceholder": "Saisissez votre clé d’API de recherche",
     "webSearchApiKeyPlaceholderServer": "Clé du serveur configurée, remplacement facultatif",
-    "baiduSubSourceWeb": "Recherche web",
-    "baiduSubSourceWebDescription": "Pages web générales issues de Baidu AI Search.",
-    "baiduSubSourceBaike": "Baidu Baike",
-    "baiduSubSourceBaikeDescription": "Articles encyclopédiques issus de Baidu Baike.",
-    "baiduSubSourceScholar": "Baidu Scholar",
-    "baiduSubSourceScholarDescription": "Articles universitaires issus de Baidu Scholar.",
     "webSearchServerConfigured": "Une clé d’API de recherche est configurée côté serveur",
     "selectProvider": "Choisir un fournisseur",
     "customProvider": "Personnalisé",
@@ -1829,41 +2006,124 @@
     },
     "tokenPlan": {
       "nav": "Forfait de jetons",
-      "title": "Configuration du forfait de jetons",
-      "desc": "Choisissez votre fournisseur de forfait de jetons et saisissez la clé : toutes les modalités prises en charge sont configurées automatiquement (LLM, image, vidéo, parole, recherche web, récupération web).",
       "selectPlan": "Choisir un fournisseur",
+      "region": "Site",
+      "regionHintDomestic": "Forfaits pour les comptes du site de Chine continentale.",
+      "regionHintInternational": "Forfaits pour les comptes du site international.",
       "apiKey": "Clé d’API",
       "updateKey": "Mettre à jour la clé",
       "modelsCount": "{{n}} modèles",
-      "capabilities": "Capacités proposées",
       "offeredNote": "Modèles proposés par ce forfait. Choisissez ceux que vous voulez voir dans la barre de génération : leur disponibilité dépend de votre niveau de forfait, et les modèles non pris en charge produiront une erreur au moment de la génération.",
+      "quotaTitle": "Quota du forfait",
+      "quotaRemaining": "{{percent}} % restant",
+      "quotaCalls": "{{used}} / {{total}} appels utilisés",
+      "quotaUnlimited": "Illimité",
+      "quotaExhausted": "Épuisé",
+      "quotaUnknown": "Reste inconnu",
+      "quotaResetsAt": "Réinitialisation {{time}}",
+      "quotaResetUnknown": "Heure de réinitialisation indisponible",
+      "quotaNoReset": "Paiement à l'usage : pas de période de réinitialisation.",
+      "deploymentUsage": "Utilisation du déploiement",
+      "deploymentUsageNote": "Appels du serveur, tous espaces de travail confondus",
       "statusConnected": "Connecté",
       "applyModelsNote": "La connexion applique aux étapes du cours les modèles recommandés par cette offre ; si cela remplace ce qu’une étape utilise actuellement (un modèle que vous avez choisi ou le défaut du serveur), une confirmation vous est demandée.",
-      "saveKey": "Enregistrer et activer",
+      "saveKey": "Connecter le forfait",
       "cancelKeyUpdate": "Annuler la mise à jour",
-      "manageAccount": "Gérer le compte",
       "disconnect": "Déconnecter",
       "disconnectTitle": "Déconnecter ce plan ?",
       "disconnectBody": "Une fois déconnecté, ce plan ne sera plus utilisé pour les nouvelles requêtes. Votre abonnement chez le fournisseur n'est pas annulé.",
       "statusNotConnected": "Non connecté",
-      "balanceManagement": "Gérer le solde",
-      "modelPlan": "Voir le plan de modèles",
       "planNoteEntitlement": "Les capacités et tarifs du plan sont définis par le fournisseur.",
       "planUnavailable": "Modèle non divulgué",
       "planNoteEditable": "Ceci est la configuration par défaut ; le modèle de chaque nœud peut être modifié dans la configuration des modèles de cours.",
       "capImage": "Génération d'images",
+      "capImageShort": "Image",
       "capLlm": "Génération de texte",
+      "capLlmShort": "Chat LLM",
       "capTts": "Synthèse vocale",
+      "capTtsShort": "Voix",
       "capVideo": "Génération de vidéo",
+      "capVideoShort": "Vidéo",
       "capWebSearch": "Recherche web",
+      "capWebSearchShort": "Recherche web",
       "capWebFetch": "Récupération web",
+      "capWebFetchShort": "Lecture web",
+      "capAsr": "Reconnaissance vocale",
+      "capDocument": "Analyse de documents",
       "saved": "Paramètres de connexion enregistrés",
       "stageInteractive": "Interactif",
       "stageSlide": "Diapositives",
       "applyTitle": "Utiliser la configuration recommandée de cette offre ?",
       "applyBody": "{{name}} recommande ses propres modèles pour ces étapes. Les utiliser remplace ce que chacune utilise actuellement, défauts du serveur compris :",
       "applyKeep": "Garder ma configuration",
-      "applyRecommended": "Utiliser la configuration recommandée"
+      "applyRecommended": "Utiliser la configuration recommandée",
+      "subtitle": "Connectez un abonnement pour utiliser ses modèles et services.",
+      "connectedCount": "Connectés ({{n}})",
+      "availableCount": "Disponibles ({{n}})",
+      "priorityOrder": "Ordre de priorité",
+      "priorityNote": "Les forfaits les mieux classés servent d'abord les capacités communes.",
+      "setUp": "Configurer",
+      "regionGlobal": "Mondial",
+      "payAsYouGo": "Paiement à l'usage",
+      "keyLabel": "Clé",
+      "priority": "Priorité #{{n}}",
+      "connectHint": "Collez la clé {{name}} pour configurer ses capacités.",
+      "consoleLink": "Console {{name}}",
+      "portalLink": "Portail {{name}}",
+      "platformLink": "Plateforme {{name}}",
+      "more": "Plus",
+      "subscribeOn": "S'abonner ({{site}})",
+      "connectTitle": "Connecter {{name}}",
+      "missingCapability": "Hors niveau : {{name}}",
+      "missingCapabilityShort": "Sans {{name}}",
+      "listSeparator": ", ",
+      "deploymentConnection": "connexion du déploiement",
+      "workspaceConnection": "connexion de l'espace de travail",
+      "quotaNa": "Quota indisponible",
+      "quotaLeft": "restant",
+      "quotaUpdatedAt": "Mis à jour {{time}}",
+      "windowHours": "Fenêtre de {{n}} h",
+      "windowWeek": "Fenêtre hebdomadaire",
+      "windowMonth": "Ce mois-ci",
+      "balanceTitle": "Solde du compte",
+      "balanceOf": "Solde en {{currency}}",
+      "openPlatform": "Ouvrir la plateforme",
+      "checkBalance": "Voir le solde",
+      "quotaUnavailableTitle": "Le quota {{name}} n'est pas consultable ici",
+      "quotaUnavailableBody": "Vérifiez ce qui reste sur le site {{name}}.",
+      "capsTitle": "Capacités dans OpenMAIC",
+      "capsTitlePreview": "Ce que permet la connexion de ce forfait",
+      "capsCount": "{{serving}} actives · {{included}} sur {{total}} incluses",
+      "capsCountPreview": "{{included}} sur {{total}} incluses",
+      "capActive": "Active",
+      "capIncluded": "Incluse",
+      "capNotInTier": "Hors niveau",
+      "capUnavailable": "Indisponible",
+      "capNotOffered": "Non proposée",
+      "capViaPlan": "Via {{name}}",
+      "searchBy": "Recherche {{name}}",
+      "notInTierReason": "Non incluse dans votre niveau {{name}} actuel",
+      "unavailableReason": "Indisponible sur cette connexion",
+      "notOfferedBy": "Non proposée par {{name}}",
+      "routeDefault": "Par défaut · {{target}}",
+      "routeOther": "Incluse · Servie par {{target}}",
+      "routeHandledBy": "Non proposée · Prise en charge par {{target}}",
+      "routeOff": "Désactivée",
+      "routeUnset": "Aucun défaut défini",
+      "routeInvalid": "Réglage par défaut invalide",
+      "stageRoutes": "(+{{n}} étapes)",
+      "moreModels": "+{{n}} autres",
+      "alsoProvides": "Ce forfait fournit aussi {{list}}.",
+      "modelsRouting": "Modèles et routage par défaut",
+      "viewStats": "Voir les statistiques",
+      "creditsTitle": "Crédits restants",
+      "creditsWeek": "Cette semaine",
+      "creditsExtra": "Crédits supplémentaires",
+      "creditsExtraNote": "Utilisés une fois les crédits de la semaine épuisés",
+      "creditsUsedUp": "Crédits épuisés",
+      "noSubscription": "Ce compte n'a pas d'abonnement {{name}} actif.",
+      "notSubscribed": "Non abonné",
+      "subscriptionLink": "Abonnement {{name}}"
     },
     "skills": {
       "nav": "Skills",
@@ -1969,6 +2229,12 @@
     "mineruSelfHostFormatsNote": "L’analyse des PDF et des images nécessite les extensions mineru[pipeline] ou mineru[core] sur votre serveur MinerU. Une installation légère de mineru-api peut ne traiter que les documents bureautiques.",
     "modelId": "Identifiant du modèle",
     "modelIdPlaceholder": "par exemple, gpt-4o",
+    "contextWindowTokens": "Fenêtre de contexte (tokens)",
+    "contextWindowTokensPlaceholder": "ex. 1000000",
+    "contextWindowHint": "Facultatif. Ne s'applique qu'aux modèles inconnus du catalogue intégré ; la compaction et la vérification du budget de contexte l'utilisent. Laissez vide pour la valeur par défaut.",
+    "contextWindowInvalid": "Saisissez un nombre entier positif de tokens, ou laissez vide.",
+    "supportsImages": "Prend en charge les images",
+    "supportsImagesHint": "Facultatif. S’applique uniquement aux modèles absents du catalogue intégré ; permet à l’agent de voir des images telles que les aperçus de scène.",
     "modelSelectedViaVoice": "Le modèle est déterminé par la voix choisie",
     "modelServices": {
       "configured": "Configuré",
@@ -1987,7 +2253,9 @@
       "notConfigured": "Non configuré",
       "notConfiguredHint": "Pas encore configuré — saisissez les identifiants pour l'activer",
       "pending": "À configurer",
-      "ready": "Prêt"
+      "ready": "Prêt",
+      "preview": "Aperçu",
+      "manageUsage": "Gérer l’utilisation"
     },
     "models": "Modèles",
     "more": "Plus d'actions",
@@ -2002,14 +2270,14 @@
       "international": "International"
     },
     "providerName": "Nom",
-    "providerNamePlaceholder": "par exemple, Mon proxy OpenAI",
+    "providerNamePlaceholder": "par exemple, my-relay",
     "providers": "LLM",
     "requestUrl": "URL de la requête",
     "reset": "Réinitialiser",
     "resetConfirmDescription": "Tous les modèles personnalisés seront supprimés et la liste de modèles par défaut sera restaurée. La clé d’API et l’URL de base seront conservées.",
     "resetToDefault": "Rétablir les valeurs par défaut",
     "saveModel": "Enregistrer",
-    "searxngServerOnlyNotice": "SearXNG doit être configuré côté serveur. Définissez la variable d’environnement SEARXNG_BASE_URL (ou la section web-search de server-providers.yml). Les URL d’instance fournies par le client ne sont pas acceptées.",
+    "searxngServerOnlyNotice": "Dans openmaic.yml, déclarez un fournisseur avec preset: searxng et son champ baseUrl, puis affectez son identifiant à slots.webSearch.",
     "serverConfigured": "Serveur",
     "serverConfiguredNotice": "Ce fournisseur est géré par le serveur et ne peut pas être modifié ici.",
     "startRecording": "Démarrer l’enregistrement",
@@ -2049,10 +2317,11 @@
       "showKey": "Afficher la clé",
       "hideKey": "Masquer la clé",
       "inUse": "Utilisé",
-      "modelFromCatalogue": "Le nom, les capacités et la fenêtre de contexte du modèle proviennent du catalogue intégré.",
+      "modelFromCatalogue": "Le nom et les capacités du modèle proviennent du catalogue intégré.",
       "modelWhenInUse": "Utilisé une fois ce service sélectionné dans la configuration des modèles du cours.",
       "planServer": "Configuré par le serveur",
       "providerIdHint": "Enregistré sous « {{id}} »",
+      "providerNameNeedsLatin": "Le nom doit contenir au moins une lettre a–z ou un chiffre pour être enregistré comme identifiant.",
       "openaiCompatible": "Compatible OpenAI",
       "notNarration": "Ce service n'est pas la narration de l'espace de travail.",
       "useForNarration": "Utiliser pour la narration",
@@ -2187,6 +2456,10 @@
         "webFetch": {
           "name": "Récupération web",
           "desc": "Permet à l’agent de lire les pages web autorisées dans la session."
+        },
+        "materialChapters": {
+          "name": "Reconnaissance des chapitres",
+          "desc": "Identifie les chapitres et sections des documents longs."
         }
       },
       "source": {
@@ -2202,11 +2475,13 @@
           "search": "Recherche",
           "fetch": "Lecture",
           "image": "Image",
-          "video": "Vidéo"
+          "video": "Vidéo",
+          "parse": "Analyse",
+          "chapters": "Chapitres"
         }
       },
       "empty": {
-        "prompt": "Aucun modèle de langage pour l'instant. Configurez un service dans Services de modèles ou connectez une offre dans Token Plan ; ses modèles remplissent les parties non définies.",
+        "prompt": "Connectez un service ou un abonnement, puis choisissez un modèle de langage ici.",
         "open": "Ouvrir les services de modèles",
         "askAdmin": "Aucun modèle de langage n'est configuré. Demandez à l'administrateur du serveur d'en configurer un."
       },
@@ -2237,7 +2512,9 @@
     "webFetchSettings": "Récupération web",
     "webFetchHint": "Choisissez comment lire les pages web. Les services hébergés reçoivent les URL publiques autorisées dans la session. Les résultats restent non fiables et aucun autre lecteur n’est utilisé en cas d’échec.",
     "webFetchApiKey": "Clé API",
-    "webFetchSharedKeyHint": "Cette clé sert aussi au chat avec ce fournisseur. La modifier ou la supprimer affecte le chat."
+    "webFetchSharedKeyHint": "Cette clé sert aussi au chat avec ce fournisseur. La modifier ou la supprimer affecte le chat.",
+    "autoConfirmRecommended": "Confirmer automatiquement les réponses recommandées",
+    "autoConfirmRecommendedDesc": "Quand l’agent pose une question avec une option recommandée, elle est choisie après un court compte à rebours si vous ne répondez pas. Toute interaction l’arrête."
   },
   "workspace": {
     "knowledgeBase": {
@@ -2268,21 +2545,51 @@
         },
         "no_text_extracted": {
           "label": "Aucun texte extrait",
-          "description": "Aucun texte exploitable n’a été extrait cette fois. Vérifiez le contenu ou essayez un autre fichier."
+          "description": "Aucun texte exploitable. Essayez un autre fichier"
+        },
+        "pptx_no_text": {
+          "label": "Aucun texte trouvé dans le PPTX",
+          "description": "Aucun texte à extraire. Les diapositives en images nécessitent un service avec OCR"
         },
         "processing_interrupted": {
           "label": "Analyse non terminée",
           "description": "L’analyse n’a pas pu être terminée. Vous pouvez réessayer plus tard."
+        },
+        "pages_failed": {
+          "label": "Échec de l’analyse de pages PDF",
+          "description": "L’analyse des pages {{firstPage}}–{{lastPage}} du PDF a échoué. Ce document ne peut pas encore être lu. Réessayez de l’analyser plus tard.",
+          "descriptionWithoutCount": "L’analyse de certaines pages du PDF a échoué. Ce document ne peut pas encore être lu. Réessayez de l’analyser plus tard."
         },
         "too_many_pages": {
           "label": "Trop de pages",
           "description": "Ce PDF compte {{pages}} pages, au-delà de la limite d’analyse de {{maxPages}} pages. Divisez-le avant de l’importer, ou importez uniquement les chapitres nécessaires.",
           "descriptionWithoutCount": "Ce PDF dépasse la limite d’analyse de {{maxPages}} pages. Divisez-le avant de l’importer, ou importez uniquement les chapitres nécessaires.",
           "descriptionWithoutLimit": "Ce PDF compte plus de pages que le service d’analyse n’en accepte. Divisez-le avant de l’importer, ou importez uniquement les chapitres nécessaires."
+        },
+        "too_complex": {
+          "label": "Fichier trop complexe",
+          "description": "Fichier trop complexe. Divisez-le avant de l’importer"
+        },
+        "service_unreachable": {
+          "label": "Service d'analyse injoignable",
+          "description": "Service d’analyse injoignable. Réessayez plus tard"
+        },
+        "service_credentials": {
+          "label": "Problème de clé ou de quota du service d'analyse",
+          "description": "Problème de clé ou de quota du service d’analyse. Contactez votre administrateur"
+        },
+        "file_unreadable": {
+          "label": "Fichier endommagé ou protégé",
+          "description": "Fichier endommagé ou protégé. Importez une autre copie"
+        },
+        "refused": {
+          "label": "Indisponible",
+          "description": "Ce fichier ne peut pas être utilisé"
         }
       },
       "status": {
         "uploading": "Importation",
+        "uploaded": "Importé",
         "stored": "Enregistré · non analysé",
         "parsing": "Analyse en cours",
         "searchable": "Consultable",
@@ -2323,10 +2630,8 @@
         "folderNameEmpty": "Saisissez un nom de dossier",
         "folderNameTooLong": "Ce nom de dossier est trop long",
         "folderLimit": "Vous avez atteint le nombre maximal de dossiers",
-        "notMovable": "Ce document ne peut pas être déplacé",
         "gone": "Il n’existe plus",
         "save": "L’opération a échoué. Réessayez",
-        "notEmpty": "Ce dossier contient encore des documents. Déplacez-les d’abord",
         "materialNotFound": "Document introuvable ou inaccessible.",
         "folderNotFound": "Dossier introuvable ou inaccessible.",
         "textUnavailable": "Le texte du document est indisponible.",
@@ -2369,7 +2674,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "Aucun service d’analyse n’est configuré pour ce type de fichier. Demandez à un administrateur d’en configurer un."
-      }
+      },
+      "parsedLocally": "Analysé localement ; des pages numérisées et des formules peuvent manquer"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2391,7 +2697,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "Le serveur est temporairement indisponible. Veuillez réessayer dans un instant.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "Classes",
@@ -2402,7 +2707,7 @@
       "materialAttached": "Déjà dans cette conversation",
       "materialStaged": "Déjà dans ce message",
       "materialsCapped": "Les {{count}} premiers documents — continuez à taper pour affiner",
-      "materialUnavailableGuidance": "Impossible de joindre {{name}}. {{guidance}} Vous pouvez gérer ce document sur la page de la base de connaissances."
+      "materialUnavailableGuidance": "Impossible de joindre {{name}}. Vous pouvez gérer ce document sur la page de la base de connaissances. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",
@@ -2655,6 +2960,10 @@
         }
       },
       "editDone": "Commencer"
+    },
+    "mobile": {
+      "openMenu": "Ouvrir la navigation",
+      "closeMenu": "Fermer la navigation"
     }
   },
   "profile": {
@@ -2833,7 +3142,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",
@@ -2890,6 +3198,34 @@
     "inputBusy": "The workspace remained busy; this input was not sent. Reconnect the terminal before typing again."
   },
   "pblV3": {
+    "diagramUnavailable": "Le schéma ne peut pas être affiché.",
+    "workspaceStatus": "État de l’espace de travail",
+    "statusDetails": {
+      "decisionIssue": "Problème lors de l’envoi de la décision",
+      "quizIssue": "Problème lors de l’envoi du quiz",
+      "messageIssue": "Problème lors de l’envoi du message",
+      "retrySubmission": "Réessayer l’envoi précédent",
+      "operationFailed": "Action inachevée",
+      "environmentUnavailable": "Environnement indisponible",
+      "environmentFailedDetail": "L’éditeur est en lecture seule. Le brouillon et la progression sont conservés. Si l’environnement a expiré, une restauration du dernier point de sauvegarde sera tentée.",
+      "checkpointFailed": "Modifications non archivées",
+      "checkpointRisk": "Un environnement inactif peut être libéré. Les modifications non archivées risquent alors d’être perdues.",
+      "retryCheckpoint": "Réessayer l’archivage",
+      "archiveSkipped": "Archivage ignoré",
+      "workspaceRecovered": "Espace de travail restauré",
+      "progressRolledBack": "Progression ramenée à une étape antérieure",
+      "liveUpdates": "Mises à jour en direct",
+      "retryOperation": "Réessayer",
+      "resendMessage": "Renvoyer le message"
+    },
+    "attentionNeeded": "Action requise",
+    "exit": {
+      "artifactUnchanged": "Le travail de cette étape n’a pas encore été rédigé. Demandez à l’assistant de le terminer, puis réessayez.",
+      "planChanged": "PLAN.md ne correspond plus au plan que vous avez accepté. Rétablissez le plan accepté avant de passer aux tests.",
+      "buildRequired": "Les fichiers actuels n’ont pas encore été compilés avec succès. Compilez-les avant de passer aux tests.",
+      "planEarlierChanged": "Conservez tel quel le plan déjà accepté dans PLAN.md et ajoutez à la suite la section de ce jalon.",
+      "testsStale": "Les fichiers ont changé depuis le dernier test. Relancez les tests sur les fichiers actuels avant de continuer."
+    },
     "connectingUpdates": "Connecting live updates…",
     "reconnectingUpdates": "Live updates interrupted. Reconnecting automatically; you can also refresh.",
     "updatesUnavailable": "Live updates unavailable. Refresh to reconnect.",
@@ -2909,7 +3245,10 @@
     "thinking": "The teaching assistant is working…",
     "message": "Your message",
     "send": "Send",
-    "submitQuiz": "Submit answers",
+    "submitQuiz": "Envoyer les réponses",
+    "submitting": "Envoi en cours…",
+    "submitted": "Envoyé",
+    "resubmit": "Envoyer les modifications",
     "quizPassed": "Quiz réussi : {{score}}/{{total}} bonnes réponses. Vous pouvez continuer.",
     "quizRetry": "{{score}}/{{total}} bonnes réponses. Vérifiez vos réponses et réessayez.",
     "quizCorrect": "Dernière réponse : correcte",
@@ -2922,12 +3261,22 @@
     "reloadFile": "Reload file",
     "saveFile": "Save file",
     "testResult": {
+      "lastRun": "Dernier test : {{result}}",
+      "changed": "Le code enregistré a changé",
+      "versionUnavailable": "Impossible de vérifier le code enregistré",
+      "saveFirst": "Enregistrez ou annulez d’abord vos modifications.",
+      "sameVersion": "Cette version a déjà un résultat de test officiel. Modifiez le code et enregistrez-le pour relancer les tests.",
+      "retest": "Relancer les tests",
+      "requestRepair": "Demander une correction à l’assistant de programmation",
+      "retryRepair": "Réessayer la correction",
+      "repairStale": "La correction a déjà été traitée ou le code enregistré a changé. Vérifiez l’état du test.",
       "stale": "Files changed during the test run. Run tests again for the current version.",
       "idle": "Ready to run tests",
       "running": "Running tests…",
       "collecting": "Confirming test results…",
       "passed": "Tests passed",
       "failed": "Tests did not pass",
+      "repairing": "L’assistant de programmation corrige le problème",
       "error": "Evaluation could not complete",
       "unavailable": "Test result needs attention",
       "retryCollect": "Retry getting results",
@@ -2941,13 +3290,18 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
-        "idle": "Run tests using the green button on the task bar. Detailed results appear here.",
+        "changed": "Vous pouvez relancer les tests sur cette version enregistrée.",
+        "versionUnavailable": "Cette version pourra être vérifiée dès que l’espace de travail sera disponible.",
+        "repairInterrupted": "L’assistant s’est arrêté avant la fin de la correction. Vous pouvez réessayer ou modifier le code vous-même.",
+        "repairNotQueued": "L’assistant n’a pas encore commencé cette correction. Vous pouvez la lui demander ou modifier le code vous-même.",
+        "idle": "Run the tests to see the results here.",
         "running": "The test runner is working. Results will be saved automatically; you do not need to send a message.",
         "collecting": "Execution finished. The server is checking the file version and saving the result.",
-        "passed": "The result is saved. Choose “{{action}}” on the task bar to enter the next step.",
-        "failed": "Review the failed checks and ask the coding assistant for help, then rerun tests. Hidden tests and expected answers are not shown.",
+        "passed": "The result is saved. Choose “{{action}}” to continue.",
+        "failed": "Consultez les vérifications qui ont échoué. Relancez les tests après la correction.",
         "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
-        "unavailable": "The result is not confirmed. Retry getting results on the task bar; an earlier pass cannot authorize progression."
+        "unavailable": "Choose “{{retry}}” to retrieve the result of this run.",
+        "repairing": "L’assistant de programmation examine l’échec du test. Les fichiers sont temporairement en lecture seule. Après sa réponse, vous pourrez vérifier les modifications et relancer les tests."
       },
       "compile": "Échec de compilation ; les tests n’ont pas commencé.",
       "diagnostics": {
@@ -2969,6 +3323,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "Mettre la réponse en pause",
+    "resumeReply": "Continuer la réponse",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -2977,12 +3333,14 @@
       "contextCapacity": "The current course material or message exceeds the selected model’s context capacity. Your records are saved. Ask the course maintainer to check the model configuration or material before retrying.",
       "contextTurnCapacity": "Le contenu accumulé dans ce tour dépasse ce que le modèle peut traiter en une fois. Envoyez un nouveau message court reformulant votre question actuelle ou l’aide dont vous avez besoin. Réessayer la même réponse ne libérera pas d’espace. Votre progression et vos échanges sont enregistrés.",
       "contextPreparation": "Conversation preparation failed temporarily. Your records are saved; you can retry this reply.",
-      "incomplete": "This reply did not finish recording the current review. Retry this reply to continue; your progress is unchanged.",
+      "incomplete": "Ce tour s’est terminé sans réponse. Veuillez réessayer. Votre message et votre progression sont conservés.",
       "authentication": "The teaching model could not authenticate. Check the model configuration before retrying.",
       "timeout": "The teaching response timed out. You can retry this turn.",
       "unavailable": "The teaching response could not finish. Please retry shortly.",
       "cancelled": "This teaching turn was cancelled. Retry it or send a new message.",
-      "missing": "The teaching session is unavailable. Send a message to restart this review step; your learning progress is preserved."
+      "reconnectOpening": "Se reconnecter au partenaire",
+      "missingOpening": "La présentation de cette étape a été interrompue. Reconnectez-vous pour reprendre à partir de votre travail enregistré.",
+      "missing": "La session d’apprentissage n’est plus disponible. Envoyez un message pour poursuivre cette étape ; votre progression est conservée."
     },
     "learningPath": "Learning path",
     "optional": "Optional",
@@ -2993,7 +3351,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "Pour que cette vue reste fluide, certaines activités sont masquées. L’historique complet reste enregistré.",
     "truncatedEvidence": "Une sélection des traces est affichée ici. Les enregistrements originaux complets sont conservés.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3012,7 +3370,7 @@
       "decision_recorded": "Decision",
       "artifact_recorded": "Artifact",
       "evaluation_recorded": "Test result",
-      "quiz_recorded": "Quiz attempt",
+      "quiz_recorded": "Tentative au quiz",
       "milestone_completed": "Milestone completed",
       "recap_completed": "Reflection completed",
       "teaching_completed": "Teaching completed",
@@ -3022,6 +3380,7 @@
       "workspace-run": "Workspace run"
     },
     "overview": {
+      "startLearning": "Commencer le projet",
       "title": "Aperçu du projet",
       "expand": "Développer",
       "collapse": "Replier",
@@ -3034,13 +3393,31 @@
       "eachStage": "Déroulement de chaque étape",
       "yourRole": "Vous prenez les décisions et vérifiez ; l’IA aide à écrire le plan et le code.",
       "preview": "Essayez votre application dans l’aperçu et vérifiez le résultat.",
-      "advance": "Le bouton violet au-dessus de la saisie apparaît uniquement lorsque vous pouvez avancer. Cliquez dessus pour continuer."
+      "advance": "Lorsque le bouton de l’étape suivante apparaît, vous pouvez avancer à votre rythme.",
+      "startBlocked": {
+        "guide": "Terminez ou fermez le guide de l’espace de travail pour commencer à apprendre.",
+        "connecting": "Connexion aux mises à jour en direct avant de commencer…",
+        "retrying": "Reconnexion aux mises à jour en direct. Attendez le rétablissement de la connexion avant de commencer.",
+        "unavailable": "Les mises à jour en direct sont indisponibles. Actualisez la page pour vous reconnecter avant de commencer.",
+        "pending": "Une action est en cours. Attendez sa fin avant de commencer.",
+        "busy": "L’assistant répond encore. Attendez la fin de sa réponse avant de commencer.",
+        "environment": "Attendez que l’environnement d’apprentissage soit prêt avant de commencer. Si la préparation a échoué, réessayez ci-dessus.",
+        "unsaved": "Les fichiers du projet contiennent des modifications non enregistrées. Enregistrez-les ou annulez-les avant de commencer.",
+        "preparing": "Préparation de l’espace de travail. Patientez avant de commencer."
+      },
+      "readFull": "Lire en entier",
+      "milestoneCount": "Étapes du projet : {{count}}",
+      "firstDecision": "Au début du projet, votre tuteur vous présentera les décisions à prendre. Vous pourrez saisir vos choix ou en discuter d’abord avec lui.",
+      "singleFlow": "Déroulement du projet",
+      "concepts": "Notions d’ingénierie",
+      "deliverables": "Résultats fonctionnels"
     },
     "journey": {
       "currentMilestone": "Étape actuelle",
       "milestoneGoal": "Objectif :",
       "milestoneResult": "Résultat :",
-      "completionHandoff": "This step is complete. See the task bar at the bottom of the Learning Assistant pane for the next action.",
+      "acceptedResponse": "Merci, nous avons clarifié ce qu’il fallait pour cette étape.",
+      "completionHandoff": "This step is complete.",
       "startConversation": "Your assistant will open this step when the learning environment is ready.",
       "latest": "Go to the latest message",
       "expand": "Expand project workspace",
@@ -3048,36 +3425,46 @@
       "fullscreenUnavailable": "Fullscreen is unavailable. You can continue in the classroom layout.",
       "currentTask": "Current learning step",
       "collectResult": "Collect the execution result before continuing.",
-      "ready": "This step is ready. Choose “{{action}}” when you are ready to move on.",
+      "ready": "This step is ready. The “{{action}}” button is now available.",
       "followStep": "Follow the current step below. The assistant may need your answer or confirmation.",
       "steps": {
         "intro": "Project introduction",
         "teaching": "Learn before deciding",
         "dialogue": "Make your decisions",
-        "plan": "Understand and review the plan",
+        "plan": "Comprendre et examiner le plan",
         "code": "Understand and review the implementation",
         "tests": "Test and repair",
-        "quiz": "Check your understanding",
+        "quiz": "Quiz",
         "recap": "Reflect on your work",
         "explore": "Explore your own idea",
-        "course": "Course"
+        "course": "Course",
+        "learnAndDecide": "Apprendre et décider",
+        "planImplementation": "Planifier la réalisation",
+        "implementAndTest": "Réaliser et tester",
+        "recapAndQuiz": "Bilan et quiz"
       },
       "hints": {
         "intro": "Discuss the project goal with your mentor, then confirm when you are ready.",
-        "teaching": "Learn the concepts and ask for help when something is unclear. Your explanation matters more than keywords.",
+        "teaching": "Après l’introduction, vous pouvez choisir « {{action}} » à tout moment ou continuer à poser des questions.",
         "dialogue": "Discuss alternatives if needed, choose your decisions below, then continue.",
-        "plan": "Open PLAN.md, understand the proposed steps, review a meaningful risk and confirm the current version.",
-        "code": "Inspect the implementation, trace a meaningful path, review a risk and confirm the current version.",
+        "plan": "Lisez le plan actuel. S’il vous convient, choisissez « {{action}} » : ce clic accepte cette version. Pour le modifier, dites-le à l’assistant ou modifiez-le vous-même.",
+        "code": "Parcourez le code actuel. S’il vous convient, choisissez « {{action}} » : ce clic accepte cette version. Pour le modifier, dites-le à l’assistant ou modifiez-le vous-même.",
         "tests": "Run and collect the tests. If they fail, discuss the feedback, repair the code and test again.",
-        "quiz": "Answer the questions below. Read the feedback and retry any missed questions before continuing.",
-        "recap": "Explain a choice or correction using your actual implementation, test and quiz results.",
+        "quiz": "Répondez au quiz ci-dessous. Lisez les commentaires et corrigez les réponses incorrectes avant de continuer.",
+        "recap": "Après l’introduction, vous pouvez choisir « {{action}} » à tout moment ou continuer à poser des questions.",
         "explore": "Choose an extension. You can save, leave and return; exploration is optional.",
-        "course": "Return to the classroom for course learning."
+        "course": "Return to the classroom for course learning.",
+        "learnAndDecide": "Pose tes questions ou saisis ta décision. Envoie-la quand tu veux, puis passe au plan.",
+        "planImplementation": "L’assistant prépare un plan à partir de tes choix. Une fois le plan prêt, tu peux passer directement à la réalisation ou d’abord poser des questions et modifier le plan.",
+        "implementAndTest": "Découvre le code et lance les tests. Tu peux poser des questions, modifier le code et tester à nouveau la version actuelle.",
+        "recapAndQuiz": "Reviens sur tes choix et ta réalisation, puis réponds au quiz."
       },
       "outcomes": "Your learning results",
       "noTests": "No retained test result",
-      "noQuiz": "No retained quiz result",
+      "noQuiz": "Aucun résultat enregistré pour le quiz",
       "reflected": "Reflection recorded",
+      "recapDelivered": "Le mentor a envoyé le bilan",
+      "recapDiscussed": "Vous avez participé à la discussion de bilan",
       "notReflected": "Reflection not yet recorded",
       "taskDetails": "Current task details",
       "closeDetails": "Close task details",
@@ -3085,8 +3472,10 @@
       "milestoneSteps": "Milestone learning steps",
       "enterStep": "Continue to {{step}}",
       "enterMilestone": "Étape suivante",
-      "planArtifact": "Open PLAN.md in the IDE to read the current plan. Discuss, review and approve it in the conversation.",
-      "codeArtifact": "Inspect the current project files in the IDE. Review the implementation and save edits before continuing.",
+      "finishProject": "Terminer le projet",
+      "planArtifact": "Le plan est enregistré dans PLAN.md, dans l’IDE. En choisissant « {{action}} », vous acceptez la version qui y est enregistrée à ce moment-là.",
+      "codeArtifact": "Le code correspond aux fichiers du projet dans l’IDE. En choisissant « {{action}} », vous acceptez la version qui y est enregistrée à ce moment-là.",
+      "planReference": "Le plan que vous avez accepté est enregistré dans PLAN.md, dans l’IDE. Il est en lecture seule pendant le codage ; consultez-le à tout moment.",
       "taskTitle": "Current task",
       "confirmedDecisions": "Confirmed decisions",
       "noDecisions": "No decisions required for this step.",
@@ -3094,10 +3483,12 @@
       "planOutput": "Plan output",
       "codeOutput": "Implementation progress",
       "savedVersion": "Version {{version}} · saved",
-      "planReview": "Plan review and approval",
-      "codeReview": "Implementation review and confirmation",
-      "reviewApproved": "Confirmed",
-      "reviewPending": "Awaiting review"
+      "advance": {
+        "plan": "Générer le plan du projet",
+        "implementAndTest": "Mettre en œuvre le plan",
+        "recapAndQuiz": "Passer au bilan et au quiz"
+      },
+      "decisionForm": "Ta décision"
     },
     "activity": {
       "read": "Reading project files",
@@ -3106,7 +3497,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "En cours",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3144,8 +3535,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "Le fichier restauré diffère de la version de base de votre brouillon. Celui-ci est conservé. Copiez-le avant de recharger pour comparer les modifications.",
-      "copyDraft": "Copier le brouillon conservé",
+      "recoveryConflict": "Le fichier a changé. Le brouillon est conservé. Copiez-le, puis rechargez le fichier pour comparer les modifications.",
+      "copyDraft": "Copier le brouillon",
       "workspace": "Code workspace",
       "resize": "Resize workspace and assistant",
       "resizeFiles": "Resize file explorer",
@@ -3168,20 +3559,35 @@
       "toggleAssistant": "Toggle learning assistant",
       "environmentDetails": "Environment details",
       "saving": "Enregistrement…",
+      "fileIssue": "Erreur de fichier",
+      "readFailed": "Lecture du fichier impossible",
+      "draftConflict": "Conflit de brouillon",
       "readOnly": "Read-only",
       "saved": "Enregistré",
       "saveFailed": "Échec · Réessayer",
-      "draftRetained": "Modifications conservées dans ce navigateur"
+      "draftRetained": "Modifications conservées dans ce navigateur",
+      "retryRead": "Réessayer la lecture"
     },
+    "waitForReply": "Réponse en cours",
     "inputBlocked": {
       "pending": "Processing your action. Your draft is kept.",
       "busy": "The assistant is replying. Stop the reply before sending another message.",
       "environment": "The project environment is not ready. If setup failed, retry above; your draft is kept.",
-      "unsaved": "Saving project files. You can send once saving finishes; your message stays here.",
+      "unsaved": "Les fichiers du projet contiennent des modifications non enregistrées. Enregistrez-les ou annulez-les avant d’envoyer ; votre message reste ici.",
       "opening": "The assistant has not opened this step yet. Retry the opening; your draft is kept."
     },
     "recoverEnvironment": "Restore learning environment",
+    "resumeOpening": "Reprendre l’introduction de cette étape",
+    "guideFromBeginning": "Guide-moi depuis le début",
     "retryOpening": "Retry step opening",
+    "completion": {
+      "quizMilestone": "Toutes tes réponses sont justes ({{score}}/{{total}}) ! Tu as terminé le travail de cette étape. Passe à la suivante quand tu veux.",
+      "quizProject": "Toutes tes réponses sont justes ({{score}}/{{total}}) ! Bravo pour ce projet terminé. Ton rapport retrace tes réalisations et tes décisions.",
+      "title": "Bravo, vous avez terminé le projet !",
+      "description": "Retrouvez vos décisions et votre réalisation dans le rapport d’apprentissage.",
+      "openReport": "Voir le rapport d’apprentissage",
+      "stay": "Rester dans l’espace de travail"
+    },
     "reportCopy": {
       "waitFinal": "Wait for the final teaching response to finish before preparing the report.",
       "generating": "Preparing your project report…",
@@ -3202,7 +3608,7 @@
       "decisions": "Decisions made",
       "decisionChanges": "Decisions reconsidered",
       "testRuns": "Test runs",
-      "quizAttempts": "Quiz attempts",
+      "quizAttempts": "Tentatives au quiz",
       "fileEdits": "Recorded file edits",
       "interruptedRuns": "Interrupted or failed assistant runs",
       "completed": "Project completed. You can open your learning report.",
@@ -3236,13 +3642,15 @@
     },
     "draftStorageUnavailable": "Browser draft storage is unavailable. This page keeps your text; save files to the workspace and copy unsent text before leaving the page.",
     "pendingActions": {
+      "repair": "Demande de correction en cours…",
       "open": "Opening project…",
       "prepare": "Preparing environment…",
       "begin": "Opening this step…",
       "chat": "Sending message…",
       "next": "Entering the next step…",
+      "finish": "Finalisation du projet…",
       "decide": "Submitting decision…",
-      "quiz": "Submitting quiz…",
+      "quiz": "Envoi du quiz…",
       "evaluate": "Starting tests…",
       "collect": "Collecting results…",
       "compile": "Starting build…",
@@ -3267,7 +3675,7 @@
       "agent": "The assistant is working. Editing resumes when it finishes to avoid concurrent changes.",
       "teaching": "This is the teaching step. File editing opens during planning and coding.",
       "discussion": "This step is for discussing decisions. File editing opens during planning and coding.",
-      "quiz": "This is the understanding quiz. Project files are read-only.",
+      "quiz": "Les fichiers du projet sont en lecture seule pendant le quiz.",
       "recap": "This is the reflection step. Project files are read-only.",
       "assessment": "This is the test step. Files are read-only until a failure opens repair.",
       "stage": "Project files are read-only in this step.",
@@ -3282,18 +3690,22 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "inspectApplication": "Vérifier l’état de l’application",
+      "setResponseLanguage": "Définir la langue des réponses",
+      "askLearner": "Vous poser une question",
+      "readOpening": "Relire la discussion initiale",
+      "input": "Entrée",
+      "progress": "Progression",
+      "output": "Sortie",
+      "display": "Affichage",
+      "stopped": "Arrêté"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
     "recoverWorkspace": "Restaurer les fichiers du projet",
     "checkpointUnavailable": "Les dernières modifications ne sont pas archivées. Réessayez de les enregistrer. En cas d’inactivité, l’environnement peut être libéré et les modifications non archivées perdues.",
     "checkpointSkipped": "L’archivage échoue de façon persistante. La restauration peut perdre les modifications plus récentes que la sauvegarde.",
-    "lastDurableCheckpoint": "Sauvegarde récupérable pour cette libération : {{time}}.",
+    "lastDurableCheckpoint": "Dernière archive restaurable : {{time}}",
     "noDurableCheckpoint": "Aucune archive disponible ; les fichiers du projet repartent de la version initiale.",
     "checkpointReasons": {
       "source-limit": "Le projet dépasse la limite de fichiers ou de taille.",
@@ -3318,21 +3730,30 @@
     },
     "decisionResponse": "Your decision",
     "decisionRationale": "Why did you choose this?",
+    "decisionRationaleInput": "Why did you choose this?",
     "submitDecision": "Submit decision",
+    "taskStatus": {
+      "decisionsDone": "Décisions envoyées",
+      "decisionProgress": "{{done}}/{{total}} décisions envoyées",
+      "quizDone": "Quiz terminé",
+      "quizRevise": "Corriger les réponses"
+    },
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
     "decisionTooLong": "Responses and reasons can contain up to {max} characters each and must fit the combined encoded size limit. Shorten the text to submit.",
     "decisionInvalidText": "The response or reason contains unsupported characters. Replace them before submitting.",
     "application": {
-      "yourChoice": "Votre choix",
+      "yourChoice": "Votre approche",
       "updating": "Mise à jour de l’aperçu…",
       "open": "Open application",
       "restart": "Restart application",
       "newTab": "Ouvrir l’aperçu temporaire dans un nouvel onglet",
-      "saveFirst": "Wait for your edits to save before opening the application.",
-      "wait": "Wait for the environment, Agent or assessment to finish.",
+      "unsaved": "L’aperçu affiche le dernier code enregistré.",
+      "assessing": "Les tests utilisent l’environnement de l’application. L’aperçu reprendra à la fin des tests.",
+      "workspaceBusy": "L’espace de travail est occupé. L’aperçu reprendra dès qu’il sera libre.",
+      "wait": "En attente de la disponibilité de l’environnement de l’application.",
       "notice": "Exécute le code enregistré. L’aperçu ouvert s’actualise à la fin du travail.",
-      "changed": "Saved sources changed after this application started. Restart to try the current version.",
+      "changed": "L’aperçu affiche une version enregistrée antérieurement.",
       "expired": "Application access expired. Reopen to renew it.",
       "reopen": "Reopen application",
       "starting": "Starting your application…",
@@ -3361,7 +3782,7 @@
       "tagline": "Commencez par un petit projet. Entraînez-vous à coder avec l’IA.",
       "testsPassed": "Tests de comportement réussis",
       "decisionsLabel": "Décisions prises",
-      "quizLabel": "Questionnaire",
+      "quizLabel": "Quiz",
       "conceptsLabel": "Notions débloquées",
       "workshop": "Atelier Vibe Coding",
       "entryLabel": "Cours d’introduction à l’atelier Vibe Coding"
@@ -3375,6 +3796,8 @@
       "waiting": "Le guide sera disponible lorsque l’environnement sera prêt.",
       "loading": "Chargement de l’espace de travail",
       "loadingDetail": "Connexion à l’environnement et préparation des fichiers du projet. Veuillez patienter.",
+      "loadingSlowDetail": "La préparation prend plus de temps. Vous pouvez revenir à la présentation du projet ; la préparation déjà lancée continue en arrière-plan.",
+      "loadingReturn": "Revenir à la présentation du projet",
       "steps": {
         "progress": {
           "title": "Consulter la progression et la tâche actuelle",
@@ -3398,6 +3821,212 @@
         }
       },
       "close": "Fermer le guide"
+    },
+    "resetProgress": "Reset progress",
+    "resetProgressConfirm": "Resetting takes this project back to before you started: the conversation, step progress, whiteboard and your code changes all start over. Reset now?",
+    "personas": {
+      "mentor": "Mo",
+      "discussion": "Quinn",
+      "planner": "Ray",
+      "coder": "Cody"
+    },
+    "compactActivity": {
+      "openingFailed": "L’introduction n’a pas démarré",
+      "retryingSpeech": "Nouvel essai de lecture",
+      "preparing": "Préparation de la réponse",
+      "thinking": "Réflexion",
+      "replying": "Réponse en cours",
+      "processing": "Traitement de la tâche",
+      "speaking": "Lecture à voix haute",
+      "paused": "Leçon en pause",
+      "timeline": "Leçon en cours",
+      "repairing": "Réparation",
+      "failed": "Test échoué",
+      "interrupted": "Réponse interrompue",
+      "planReady": "Plan prêt"
+    },
+    "assistant": {
+      "retryingSpeech": "Nouvel essai de lecture",
+      "openLetter": "Ouvrir la lettre",
+      "avatarHint": "Sélectionnez l’avatar pour ouvrir la discussion. Vous pouvez l’ancrer en haut à droite.",
+      "open": "Ouvrir la discussion avec {{name}}",
+      "dock": "Ancrer dans la barre latérale",
+      "float": "Fenêtre flottante",
+      "pause": "Mettre la leçon en pause",
+      "resume": "Reprendre la leçon",
+      "narrationFailed": "Lecture audio interrompue",
+      "retryNarration": "Réessayer la lecture",
+      "repairing": "L’assistant de programmation corrige le code",
+      "replying": "{{name}} répond",
+      "planReady": "Plan de mise en œuvre enregistré",
+      "overview": "Voir la présentation du projet",
+      "preparing": "{{name}} prépare une réponse",
+      "thinking": "{{name}} réfléchit",
+      "processing": "{{name}} traite la tâche",
+      "speaking": "{{name}} lit à voix haute",
+      "paused": "Explication en pause",
+      "ask": "Demander"
+    },
+    "board": {
+      "previous": "Previous board",
+      "next": "Next board",
+      "current": "Now",
+      "ops": {
+        "text": "Texte",
+        "table": "Tableau",
+        "code": "Code",
+        "shape": "Forme",
+        "line": "Ligne",
+        "latex": "Formule",
+        "chart": "Graphique",
+        "edit": "Modifier le code",
+        "delete": "Effacer",
+        "clear": "Tout effacer",
+        "read": "Consulter",
+        "point": "code pointé",
+        "open": "open",
+        "close": "close"
+      },
+      "speed": "Vitesse {{speed}}x, cliquer pour changer",
+      "collapse": "Minimise",
+      "dock": "Open full conversation",
+      "float": "Shrink to companion"
+    },
+    "tour": {
+      "done": "Let's go",
+      "compactIntro": {
+        "title": "Votre partenaire",
+        "body": "Sélectionnez l’avatar pour ouvrir la conversation. Pour la garder à côté du projet, utilisez le bouton d’ancrage en haut à droite de la fenêtre."
+      },
+      "compactAudio": {
+        "title": "Voix de la narration",
+        "body": "Survolez l’avatar pour régler le volume et la vitesse de lecture. Sur écran tactile, touchez les réglages audio."
+      },
+      "compactCompanion": {
+        "title": "Votre partenaire et votre tâche",
+        "body": "Ouvrez la conversation avec l’avatar et ancrez-la en haut à droite. Son état apparaît à côté de lui. Les décisions apparaissent après l’introduction, puis l’étape suivante quand elle est disponible."
+      },
+      "compactProgress": {
+        "title": "The ring is your progress",
+        "body": "Chaque arc autour de l’avatar représente une étape. Survolez un arc, ou touchez-le sur un écran tactile, pour voir le nom de l’étape."
+      },
+      "compactControls": {
+        "title": "Écouter et poser une question",
+        "body": "Survolez l’avatar ou touchez les réglages audio sur un écran tactile pour régler le volume et la vitesse. Le bouton en bas à droite de l’avatar met la narration en pause ou la reprend. Pour arrêter une réponse en cours, utilisez le bouton carré du champ sous l’avatar. Si seul « Demander » apparaît, ouvrez d’abord le champ."
+      },
+      "assistantPane": {
+        "title": "Conversation flottante ou ancrée",
+        "body": "Relisez la conversation ici. La barre du haut permet d’ancrer la fenêtre, de la détacher ou de la réduire pour revenir à l’avatar. Le bouton pause de cette barre agit uniquement sur la narration. Pour arrêter une réponse en cours de rédaction, utilisez le bouton carré du champ de saisie."
+      },
+      "collapseAssistant": {
+        "title": "Revenir au projet",
+        "body": "Réduisez la discussion. Sélectionnez l’avatar pour y revenir à tout moment."
+      },
+      "overviewAfterGuide": {
+        "title": "Découvrir le projet",
+        "body": "Si vous voyez une enveloppe, ouvrez-la. Si la présentation est déjà ouverte, vous pouvez la lire directement. Une fois l’objectif compris, sélectionnez « Commencer le projet »."
+      },
+      "welcome": {
+        "title": "Welcome to your project workbench",
+        "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
+      },
+      "preview": {
+        "title": "This is your work, and it runs",
+        "body": "Not a screenshot: the program is live. Click around or send it a line whenever you like, to see what it can do now and what is still missing."
+      },
+      "companion": {
+        "title": "The companion who works with you",
+        "body": "A companion is with you at every step. What it says appears here one sentence at a time, and is read aloud. Click the bubble to pause while it speaks; click its avatar to see the whole conversation."
+      },
+      "progress": {
+        "title": "The ring is your progress",
+        "body": "The ring around the face has one segment per stage. Hover a segment to see what that step is; click it to open the current task."
+      },
+      "controls": {
+        "title": "The buttons beside it",
+        "body": "Move the pointer over the avatar and two buttons open beside it: change the reading speed, or turn the voice off. When it is your turn, an input appears under the bubble where you can type, or tap the mic to speak."
+      },
+      "layout": {
+        "title": "The whiteboard and code show up by themselves",
+        "body": "When something needs drawing the whiteboard appears; when it is about your code the file opens. These three buttons open and close them yourself, or dock the conversation on the right."
+      },
+      "start": {
+        "title": "Start when you are ready",
+        "body": "Press Start learning and your companion will first show you what this lesson builds. Ask anything; it is in no hurry."
+      },
+      "conversationPane": {
+        "title": "Votre conversation",
+        "body": "Retrouvez ici les explications, les questions et les remarques de votre partenaire, ainsi que les messages précédents."
+      },
+      "learningPath": {
+        "title": "Votre parcours",
+        "body": "Vous voyez ici le jalon et l’étape en cours. Ouvrez le parcours pour voir les étapes du projet."
+      },
+      "reply": {
+        "title": "Répondre à votre partenaire",
+        "body": "À votre tour, saisissez votre réponse ici puis envoyez-la."
+      },
+      "collapsePane": {
+        "title": "Revenir à l’avatar",
+        "body": "Repliez ce panneau pour retrouver l’avatar et sa bulle. Les commandes à côté de l’avatar permettent de régler la vitesse de lecture ou de couper le son."
+      },
+      "replay": {
+        "title": "Revoir le guide",
+        "body": "Vous pouvez rouvrir le guide ici pour revoir ces étapes."
+      },
+      "greeting": "Hi, I am {{name}}, and I will work through this lesson with you. Press start below when you are ready, and I will first show you what we are building."
+    },
+    "cast": {
+      "title": "The companions on this project",
+      "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "Discussion et bilan",
+        "line": "Nous discuterons d’abord du problème et des pistes possibles. Une fois ton projet prêt, nous reviendrons sur tes choix et leurs résultats.",
+        "hint": "Nous t’attendons tous les trois dans l’espace de travail."
+      },
+      "discussion": {
+        "part": "Explaining and deciding",
+        "line": "I start with you: we look at the problem until it is clear, then decide what to do."
+      },
+      "planner": {
+        "part": "Planification",
+        "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
+      },
+      "coder": {
+        "part": "Réalisation et tests",
+        "line": "Je réaliserai ton plan et t’aiderai à tester et corriger le code."
+      },
+      "mentor": {
+        "part": "Bilan et quiz",
+        "line": "Nous reviendrons sur ton projet, puis quelques questions te permettront de vérifier tes acquis."
+      }
     }
+  },
+  "mobileClassroom": {
+    "soundSettings": "Paramètres audio",
+    "playSound": "Activer le son",
+    "materials": "Supports de cours",
+    "classroom": "Classe",
+    "directory": "Sommaire",
+    "lecture": "Notes",
+    "volume": "Volume",
+    "mute": "Muet",
+    "roundtable": "Participants",
+    "captions": "Sous-titres",
+    "controls": "Commandes de lecture",
+    "send": "Envoyer",
+    "join": "Rejoindre",
+    "skip": "Passer",
+    "play": "Lire",
+    "pause": "Pause",
+    "pblDesktop": "L’aperçu n’est pas disponible sur téléphone. Ouvrez ce projet sur un ordinateur pour l’essayer.",
+    "chat": "Discussion",
+    "askTeacher": "Poser une question…",
+    "viewInNotes": "Voir dans les notes",
+    "viewInChat": "Voir dans le chat",
+    "fullSpeech": "Message complet",
+    "me": "Moi",
+    "listening": "À l’écoute",
+    "whiteboardTitle": "Tableau du cours"
   }
 }

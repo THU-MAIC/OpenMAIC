@@ -45,8 +45,6 @@ const callers = (call: RegExp) => files.filter(({ text }) => call.test(text));
  * fix is almost always to forward.
  */
 const EXEMPT: Record<string, string> = {
-  // Server Action: `requireContextOwner` renews through next/headers itself.
-  [join('lib', 'workbench', 'workspace-actions.ts')]: 'Server Action (renews via next/headers)',
   // Picks the workspace whose model settings a call uses, and returns no
   // response of its own. An owner minted by the request gets no workspace, so
   // nothing depends on it.
@@ -57,12 +55,7 @@ describe('owner resolution cookies are forwarded', () => {
   it('scans a non-trivial tree and finds the known direct callers', () => {
     expect(files.length).toBeGreaterThan(100);
     const direct = callers(/\bresolveRequestOwner\(/).map(({ file }) => file);
-    expect(direct).toEqual(
-      expect.arrayContaining([
-        join('app', 'api', 'chat', 'pi', 'route.ts'),
-        join('app', 'api', 'chat', 'pi', 'whiteboard-visibility', 'route.ts'),
-      ]),
-    );
+    expect(direct).toEqual(expect.arrayContaining([join('app', 'api', 'chat', 'pi', 'route.ts')]));
   });
 
   it('every direct resolveRequestOwner caller forwards setCookies', () => {
@@ -88,7 +81,7 @@ describe('owner resolution cookies are forwarded', () => {
   it('lists no exemption that no longer calls the resolution', () => {
     for (const file of Object.keys(EXEMPT)) {
       const text = readFileSync(join(ROOT, file), 'utf8');
-      expect(text).toMatch(/resolveRequestOwner\(|requireContextOwner\(/);
+      expect(text).toMatch(/resolveRequestOwner\(/);
     }
   });
 });
@@ -112,22 +105,6 @@ describe('the Pi routes renew the anonymous owner', () => {
     const { resetOwnerAuthenticationForTests } = await import('@/lib/server/identity/registry');
     resetOwnerAuthenticationForTests();
     vi.unstubAllEnvs();
-  });
-
-  it('on whiteboard visibility answers, errors included', async () => {
-    const { POST } = await import('@/app/api/chat/pi/whiteboard-visibility/route');
-    const invalid = await POST(post('http://localhost/api/chat/pi/whiteboard-visibility', {}));
-    expect(invalid.status).toBe(400);
-    expect(invalid.headers.getSetCookie()).toEqual([expect.stringMatching(RENEWAL)]);
-    const unknown = await POST(
-      post('http://localhost/api/chat/pi/whiteboard-visibility', {
-        queryId: 'q',
-        stageId: 's',
-        visibility: 'open',
-      }),
-    );
-    expect(unknown.status).toBe(404);
-    expect(unknown.headers.getSetCookie()).toEqual([expect.stringMatching(RENEWAL)]);
   });
 
   it('on Pi chat answers, errors included', async () => {

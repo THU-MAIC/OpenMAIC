@@ -3,24 +3,38 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LoaderCircle, Maximize2, Minimize2 } from 'lucide-react';
+import type { LearningView } from '@/lib/pbl/v3/types';
 import type { ProjectHeroDetails } from '@/lib/pbl/project-hero';
 import { useStageStore } from '@/lib/store/stage';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { ProjectHero } from '../project-hero';
+import { ProjectCast } from './project-cast';
 import { PBLWorkspaceLayer } from '../workspace-layer';
 import { ProjectReport } from './project-report';
 import { PBLV3Workspace, pblRequest } from './workspace';
 
-export function PBLV3Container({ sceneId }: { sceneId: string }) {
+type ProjectEntrance = {
+  hero: ProjectHeroDetails;
+  projectChecksum?: string;
+  previewChecksum?: string;
+  started: boolean;
+  studyId?: string | null;
+  reportAvailable?: boolean;
+  companions?: boolean;
+  journey?: LearningView['state']['journey'];
+};
+
+export function PBLV3Container({
+  sceneId,
+  projectChecksum,
+}: {
+  sceneId: string;
+  projectChecksum?: string;
+}) {
   const stageId = useStageStore((state) => state.stage?.id);
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
-  const [entrance, setEntrance] = useState<{
-    hero: ProjectHeroDetails;
-    started: boolean;
-    studyId?: string | null;
-    reportAvailable?: boolean;
-  } | null>(null);
+  const [entrance, setEntrance] = useState<ProjectEntrance | null>(null);
   const [error, setError] = useState('');
   const [reportOpen, setReportOpen] = useState(false);
   const [entered, setEntered] = useState(false);
@@ -39,24 +53,28 @@ export function PBLV3Container({ sceneId }: { sceneId: string }) {
   useEffect(() => {
     if (!stageId) return;
     const controller = new AbortController();
-    void pblRequest<{
-      hero: ProjectHeroDetails;
-      started: boolean;
-      studyId?: string | null;
-      reportAvailable?: boolean;
-    }>(
+    void pblRequest<ProjectEntrance>(
       `/api/pbl/v3?${new URLSearchParams({ project: '1', stageId, sceneId })}`,
       undefined,
       controller.signal,
     )
       .then((data) => {
-        if (!controller.signal.aborted) setEntrance(data);
+        if (controller.signal.aborted) return;
+        setError('');
+        setEntrance(data);
+        setReportOpen(false);
       })
       .catch((reason) => {
-        if (!controller.signal.aborted) setError(reason.message);
+        if (controller.signal.aborted) return;
+        setError(reason.message);
+        setEntrance(null);
+        setReportOpen(false);
+        setEntered(false);
+        setExpanded(false);
+        setAutoExpand(false);
       });
     return () => controller.abort();
-  }, [stageId, sceneId, reload]);
+  }, [stageId, sceneId, projectChecksum, reload]);
   useEffect(() => {
     const sync = () => setFullscreenRoot(document.fullscreenElement);
     sync();
@@ -94,7 +112,24 @@ export function PBLV3Container({ sceneId }: { sceneId: string }) {
   return (
     <div ref={hostRef} className="h-full w-full" data-testid="pbl-v3-entry">
       {!entered &&
-        (entrance ? (
+        (entrance?.companions ? (
+          <ProjectCast
+            details={entrance.hero}
+            journey={entrance.journey}
+            started={entrance.started}
+            completed={!!entrance.reportAvailable}
+            onReport={
+              entrance.reportAvailable && entrance.studyId
+                ? () => {
+                    setAutoExpand(true);
+                    setReportOpen(true);
+                  }
+                : undefined
+            }
+            onStart={launch}
+            onContinue={launch}
+          />
+        ) : entrance ? (
           <ProjectHero
             details={entrance.hero}
             started={entrance.started}
@@ -157,11 +192,17 @@ export function PBLV3Container({ sceneId }: { sceneId: string }) {
               </div>
             ) : (
               <PBLV3Workspace
+                // Keep the layout, but reopen against the server's resolved package. An
+                // imported course may still be pinned to the same study after a scene edit.
+                key={entrance?.projectChecksum}
+                previewChecksum={entrance?.previewChecksum ?? entrance?.projectChecksum}
                 sceneId={sceneId}
                 projectHero={entrance?.hero}
+                companions={entrance?.companions}
                 onReturnToHero={returnToHero}
                 // Eligibility belongs to this Hero entry, not the current layout.
                 // layoutReady still waits for the initial expansion to settle.
+                tourHost={portalHost}
                 autoOnboarding={entered}
                 initialEntry={initialEntry}
                 layoutReady={!autoExpand}

@@ -58,6 +58,14 @@ export interface ScenePreviewDeps {
   readLibraryFile?: InteractiveLibraryFileReader;
   /** One deadline for preparing and rendering the page; tests shorten it. */
   timeoutMs?: number;
+  /**
+   * Whether the active driver model accepts tool-result images
+   * (`includeToolImages === true` in `stream-fn.ts`). When explicitly false,
+   * `render_scene_preview` is omitted so text-only models never spend turns
+   * rendering PNGs whose image bytes transport omits. Defaults to true for
+   * direct callers.
+   */
+  supportsVision?: boolean;
 }
 
 /** Wall-clock budget for one preview: preparing the page and rendering it. */
@@ -137,7 +145,12 @@ function pageList(scenes: readonly Scene[]): string {
     .join(', ');
 }
 
+export function renderScenePreviewPromptBlock(): string {
+  return 'Use render_scene_preview selectively to inspect a persisted page.';
+}
+
 export function buildScenePreviewTools(deps: ScenePreviewDeps): AgentTool<never, never>[] {
+  if (deps.supportsVision === false) return [];
   const service = deps.renderService ?? resolveRenderServiceUrl();
   if ('error' in service) return [];
   return [

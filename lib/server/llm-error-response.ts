@@ -1,5 +1,6 @@
 import { APICallError, RetryError } from 'ai';
 
+import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
 
 const HTTP_ERROR_MIN = 400;
@@ -50,6 +51,14 @@ function statusFromError(error: unknown, seen = new Set<unknown>()): number | un
   if (status !== undefined) return status;
 
   return statusFromError(error.cause, seen) ?? statusFromError(error.lastError, seen);
+}
+
+/** Whether a model call failed before the provider answered it (no connection, a broken one). */
+export function isUpstreamUnreachable(error: unknown, seen = new Set<unknown>()): boolean {
+  if (!isRecord(error) || seen.has(error)) return false;
+  seen.add(error);
+  if (APICallError.isInstance(error)) return error.statusCode === undefined;
+  return isUpstreamUnreachable(error.lastError, seen) || isUpstreamUnreachable(error.cause, seen);
 }
 
 // Explicit billing/quota codes of the OpenAI-compatible wire format, not a
@@ -106,4 +115,19 @@ export function isUpstreamQuotaExhausted(error: unknown, seen = new Set<unknown>
   return (
     isUpstreamQuotaExhausted(error.cause, seen) || isUpstreamQuotaExhausted(error.lastError, seen)
   );
+}
+
+/**
+ * The adapter's {@link ProviderActionRequiredError} behind an error, through
+ * SDK retries and step wrappers. Its message is fixed text, safe for API and
+ * run responses.
+ */
+export function providerActionRequired(error: unknown): ProviderActionRequiredError | undefined {
+  const seen = new Set<Error>();
+  while (error instanceof Error && !seen.has(error)) {
+    if (error instanceof ProviderActionRequiredError) return error;
+    seen.add(error);
+    error = RetryError.isInstance(error) ? error.lastError : error.cause;
+  }
+  return undefined;
 }

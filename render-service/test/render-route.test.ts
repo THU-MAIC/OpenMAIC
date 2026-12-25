@@ -146,7 +146,7 @@ describe('POST /owner-bound/render buffering/extraction bound', () => {
     const runtimeVersions = {
       service: '0.1.0',
       producer: '0.7.60',
-      node: 'v22.22.2',
+      node: 'v24.24.0',
       chromium: 'Chromium 151.0.7922.71',
       chromiumPath: '/usr/bin/chromium-headless-shell',
       ffmpeg: 'ffmpeg version 5.1.9-0+deb12u1',
@@ -322,6 +322,33 @@ describe('render HTTP contract through a replaceable executor', () => {
     expect(download.headers.get('content-type')).toBe('video/mp4');
     expect(download.headers.get('content-disposition')).toBe(`attachment; filename="${jobId}.mp4"`);
     expect(Buffer.from(await download.arrayBuffer()).toString()).toBe('fake-mp4');
+  });
+
+  it('includes queuePosition for a queued job and omits it once running', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'render-route-queue-pos-'));
+    scratch.push(dir);
+    const { app } = testApp(succeedingExecutor, {
+      coordinator: { maxConcurrency: 0 },
+      makeProjectDir: async () => dir,
+    });
+    const submit = await app.fetch(renderRequest());
+    const { jobId } = (await submit.json()) as { jobId: string };
+    const poll = await app.fetch(jobRequest(`/owner-bound/render/${jobId}`));
+    const body = (await poll.json()) as Record<string, unknown>;
+    expect(body.status).toBe('queued');
+    expect(body.queuePosition).toBe(0);
+  });
+
+  it('omits queuePosition for a succeeded job', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'render-route-queue-pos-run-'));
+    scratch.push(dir);
+    const { app } = testApp(succeedingExecutor, {
+      makeProjectDir: async () => dir,
+    });
+    const submit = await app.fetch(renderRequest());
+    const { jobId } = (await submit.json()) as { jobId: string };
+    const body = await waitForPoll(app, jobId, 'succeeded');
+    expect(body.queuePosition).toBeUndefined();
   });
 
   it('preserves queued cancellation and its polling shape', async () => {
@@ -653,12 +680,16 @@ describe('admission observability (429 reason + /health accepting)', () => {
     // IPs behind a trusted proxy, so they must never reach this response.
     expect(Object.keys(body).sort()).toEqual([
       'accepting',
+      'interactiveRuntimeCheck',
+      'interactiveRuntimeHostedLibraries',
       'ok',
       'previewMaxConcurrency',
       'resourceProfile',
       'versions',
     ]);
     expect(typeof body.accepting).toBe('boolean');
+    expect(typeof body.interactiveRuntimeCheck).toBe('boolean');
+    expect(body.interactiveRuntimeHostedLibraries).toBe(true);
   });
 
   it('labels a queue-full 429 with reason and flips /health accepting', async () => {

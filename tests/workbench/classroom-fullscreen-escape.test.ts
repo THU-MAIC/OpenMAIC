@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+import { createCanvasCommands, handleCanvasShortcut, type Selection } from '@openmaic/editor/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createDefaultSlide, createDefaultTextElement } from '@/lib/edit/slide-edit-elements';
 import { shouldCollapseFullscreenOnEscape } from '@/lib/workbench/classroom-fullscreen';
 
 function key(init: Partial<KeyboardEvent> & { target?: EventTarget | null } = {}) {
@@ -15,6 +17,44 @@ function key(init: Partial<KeyboardEvent> & { target?: EventTarget | null } = {}
 afterEach(() => document.body.replaceChildren());
 
 describe('Escape in the full-screen classroom', () => {
+  it('clears the canvas selection before letting the next Escape collapse fullscreen', () => {
+    const canvas = createDefaultSlide('slide-1');
+    canvas.elements.push(createDefaultTextElement('text-1'));
+    let selection: Selection = { elementIds: ['text-1'] };
+    let fullscreen = true;
+    const onDocumentKey = (event: KeyboardEvent) => {
+      const commands = createCanvasCommands({
+        content: { type: 'slide', canvas },
+        selection,
+        onSelectionChange: (next) => {
+          selection = next;
+        },
+        onTransaction: () => {},
+      });
+      handleCanvasShortcut(event, commands);
+    };
+    const onWindowKey = (event: KeyboardEvent) => {
+      if (shouldCollapseFullscreenOnEscape(event)) fullscreen = false;
+    };
+    const pressEscape = () =>
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+
+    document.addEventListener('keydown', onDocumentKey);
+    window.addEventListener('keydown', onWindowKey);
+    try {
+      expect(pressEscape()).toBe(false);
+      expect(selection.elementIds).toEqual([]);
+      expect(fullscreen).toBe(true);
+      expect(pressEscape()).toBe(true);
+      expect(fullscreen).toBe(false);
+    } finally {
+      document.removeEventListener('keydown', onDocumentKey);
+      window.removeEventListener('keydown', onWindowKey);
+    }
+  });
+
   it('collapses on an Escape nobody handled', () => {
     expect(shouldCollapseFullscreenOnEscape(key())).toBe(true);
   });

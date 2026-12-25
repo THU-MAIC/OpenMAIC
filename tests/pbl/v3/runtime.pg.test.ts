@@ -1,4 +1,8 @@
-/** Real PG + local Python execution. Model decisions are driven explicitly through the role tools. No cloud or live model calls. */
+import { HOST_STATE_START, HOST_STATE_END } from '@/lib/ai/request-state-tail';
+import { requestStateTail } from '@/lib/agent/runtime/request-state-tail';
+import zhCN from '@/lib/i18n/locales/zh-CN.json';
+import { conversationSuggestions } from '@/lib/pbl/v3/presentation';
+/** Real PG + local Python execution. The model is a script of provider frames; the runner, its tools and the learner's commands are real. No cloud or live model calls. */
 import { beforeAll, afterAll, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { DECISION_RESPONSE_MAX_LENGTH } from '@/lib/pbl/v3/domain/orchestration/decisions';
@@ -20,20 +24,27 @@ import { ensurePBLProjectSchema } from '@/lib/persistence/pbl-projects';
 import { installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
 import {
   packageBuiltin,
+  fourStageStudyProject,
+  validateProjectPackage,
   indexProjectFiles,
   type ProjectDescriptor,
 } from '@/lib/server/pbl-v3/project-package';
 import { WORKSPACE_FILE_RUNNER } from '@/lib/server/sandbox/workspace-archive';
 import { workbenchCommand, workbenchView } from '@/lib/server/pbl-v3/workbench';
 import { issuePreviewGrant, verifyPreviewGrant } from '@/lib/server/sandbox/preview';
+import { PREVIEW_GRANT_TTL_MS } from '@/scripts/sandbox-preview-policy.mjs';
 import { applicationRequest } from '@/lib/server/pbl-v3/application';
 import type { ModelMessage } from 'ai';
 import { PgAgentSessionStore, ensureAgentSessionSchema } from '@openmaic/storage/agent-session/pg';
 import { listAgentUserMessages } from '@/lib/server/agent-runtime/user-messages';
 import { visibleProductLabels } from '@/lib/server/pbl-v3/ui-labels';
+import { refuseCourseReads } from '../../helpers/course-access';
 // This file runs real PostgreSQL and local Python I/O. Explicit race/lock deadlines stay intact.
 vi.setConfig({ testTimeout: 15_000 });
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/server/courses/access', async (original) =>
+  (await import('../../helpers/course-access')).revocableCourseAccess(original),
+);
 const mocked = vi.hoisted(() => ({
   pool: undefined as unknown,
   agents: undefined as unknown,
@@ -43,6 +54,7 @@ const mocked = vi.hoisted(() => ({
   failImport: false,
   failExport: false,
   loseWriteAck: false,
+  rejectWrite: false,
   loseCreateAck: false,
   hideDiscovery: false,
   creates: [] as string[],
@@ -57,10 +69,28 @@ const mocked = vi.hoisted(() => ({
   modelCalls: 0,
   modelRequests: [] as ModelMessage[][],
   modelSystems: [] as (string | undefined)[],
+  modelTools: [] as string[][],
+  modelThinking: [] as unknown[],
+  beforeModelFrames: undefined as (() => Promise<void>) | undefined,
 }));
+// The commands are POSIX shell for the Linux sandbox. On Windows the `sh` of Git for Windows
+// runs them, and must not rewrite their arguments as Windows paths.
+const onWindows = process.platform === 'win32';
+const sandboxShell = (command: string, options: { cwd: string; timeout: number }) =>
+  promisify(execFile)(onWindows ? 'sh' : '/bin/sh', ['-c', command], {
+    ...options,
+    ...(onWindows && {
+      env: {
+        ...process.env,
+        MSYS_NO_PATHCONV: '1',
+        PYTHONPATH: join(process.cwd(), 'tests/fixtures/windows-python'),
+      },
+    }),
+  });
 vi.mock('@/lib/persistence/server-provider', () => ({
   getServerPersistenceProvider: async () => ({
     pool: mocked.pool,
+    runtimeStore: { listSessions: async () => [], getSession: async () => undefined },
     assetStore: new PgAssetStore(mocked.pool as Pool, {
       withTransaction: async (fn) => {
         const db = await (mocked.pool as Pool).connect();
@@ -107,7 +137,8 @@ vi.mock('@/lib/server/agent-runtime/store', () => ({
   withAgentSessionClaim: async <T>(operation: (store: PgAgentSessionStore) => Promise<T>) =>
     operation(mocked.agents as PgAgentSessionStore),
 }));
-vi.mock('@/lib/server/model-config/runtime', () => ({
+vi.mock('@/lib/server/model-config/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/model-config/runtime')>()),
   assertWorkspaceModelsAuthorized: async () => {},
   backgroundWorkspaceId: async (owner: string) => owner,
 }));
@@ -204,6 +235,7 @@ vi.mock('@/lib/server/sandbox/providers/e2b-compatible', () => ({
       return Object.fromEntries(pairs);
     }
     async writeText(id: string, _operation: string, path: string, text: string) {
+      if (mocked.rejectWrite) throw new Error('Write refused');
       path = path.replace(/^\/home\/user\/project\//, '');
       await mkdir(dirname(join(mocked.root, id, path)), { recursive: true });
       await writeFile(join(mocked.root, id, path), text);
@@ -273,12 +305,19 @@ vi.mock('@/lib/server/sandbox/providers/e2b-compatible', () => ({
     async closeTerminal() {
       mocked.terminals.clear();
     }
+    async observeApplication(id: string, _operation: string, command: string) {
+      const { stdout } = await sandboxShell(command, {
+        cwd: join(mocked.root, id),
+        timeout: 5_000,
+      });
+      return stdout;
+    }
     async startCommand(id: string, _operation: string, input: { id: string; command: string }) {
       let stdout = '',
         stderr = '',
         exitCode = 0;
       try {
-        const result = await promisify(execFile)('/bin/sh', ['-c', input.command], {
+        const result = await sandboxShell(input.command, {
           cwd: join(mocked.root, id),
           timeout: 10000,
         });
@@ -305,12 +344,23 @@ vi.mock('@/lib/server/sandbox/providers/e2b-compatible', () => ({
     async readCommand(id: string, _operation: string, commandId: string) {
       return JSON.parse(await readFile(join(mocked.root, id, `.command-${commandId}`), 'utf8'));
     }
+    async settleUnclaimedCommand(id: string, _operation: string, commandId: string) {
+      const receipt = {
+        id: commandId,
+        state: 'cancelled',
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        truncated: false,
+      };
+      await writeFile(join(mocked.root, id, `.command-${commandId}`), JSON.stringify(receipt));
+    }
     async cancelCommand() {}
   },
 }));
 vi.mock('@/lib/server/agent-runtime/agent-driver-model', () => ({
   resolveAgentDriverModel: async () => ({
-    connection: { model: {} },
+    connection: { model: {}, resolution: { registryId: 'openai' } },
     // The large-reply replay fixtures below deliberately fit a 1M-window model.
     // Small-window compaction has separate boundary and projection regressions.
     piModel: {
@@ -340,41 +390,51 @@ vi.mock('@/lib/server/agent-runtime/event-notify-bus', async (importOriginal) =>
   };
 });
 vi.mock('@/lib/ai/llm', () => ({
-  streamLLM: (options: { messages: ModelMessage[]; system?: string }) => {
+  streamLLM: (
+    options: { messages: ModelMessage[]; system?: string; tools?: Record<string, unknown> },
+    _source?: string,
+    thinking?: unknown,
+  ) => {
     mocked.modelSystems.push(options.system);
+    mocked.modelTools.push(Object.keys(options.tools ?? {}));
+    mocked.modelThinking.push(thinking);
     mocked.modelRequests.push(structuredClone(options.messages));
     return {
       fullStream: (async function* () {
         mocked.modelCalls += 1;
+        await mocked.beforeModelFrames?.();
         for (const part of mocked.responses.shift() ?? []) yield part;
       })(),
       usage: new Promise(() => {}),
     };
   },
 }));
-import {
-  runSession,
-  startAgentRunner,
-  tagDurableUserMessage,
-} from '@/lib/server/agent-runtime/runner';
+import { runSession, startAgentRunner, type RunContext } from '@/lib/server/agent-runtime/runner';
 import { Session } from '@earendil-works/pi-agent-core';
 import { AgentSessionEntryStorage } from '@/lib/server/agent-runtime/entry-tree-storage';
 import { ensureOwnerMergeSchema } from '@/lib/persistence/owner-merges';
+import { ensureRuntimeCommandSchema, hashRequest } from '@/lib/persistence/runtime-commands';
 import { ensureSandboxEnvironmentSchema } from '@/lib/persistence/sandbox-environments';
 import {
   learningReport,
   learningEvidence,
   generateLearningReport,
+  recoverLearningReport,
 } from '@/lib/server/pbl-v3/report';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import * as catalog from '@/lib/server/pbl-v3/catalog';
 import { SandboxError } from '@/lib/sandbox/errors';
 import { LearningStore } from '@/lib/server/pbl-v3/store';
-import { maintainLearningEnvironments, maintainStudy } from '@/lib/server/pbl-v3/lifecycle';
+import {
+  createLearningLifecyclePass,
+  maintainLearningEnvironments,
+  maintainStudy,
+} from '@/lib/server/pbl-v3/lifecycle';
 import { pblArchiveFailureGraceMs, pblIdleTimeoutMs } from '@/lib/server/pbl-v3/lifecycle-config';
 import {
   commandStudy,
   openStudy,
+  resetStudy,
   learningView,
   digest,
   filesFingerprint,
@@ -382,13 +442,17 @@ import {
   stageKey,
   saveStudyCheckpoint,
   readFiles,
+  projectFor,
 } from '@/lib/server/pbl-v3/runtime';
+import { studySnapshot } from '@/lib/server/pbl-v3/event-stream';
 import { teachingRunnerConfig } from '@/lib/server/pbl-v3/runner-tools';
+import { writeBase } from '@/lib/server/pbl-v3/file-edit';
+import { baseSkill, stepSkill } from '@/lib/server/pbl-v3/base-skills';
 import { touchEnvironment } from '@/lib/server/pbl-v3/environment';
 import { recordLearningEvidence } from '@/lib/server/pbl-v3/evidence';
 import { reportConversationMessages } from '@/lib/pbl/v3/report';
 import { createThinkingTimingTracker } from '@/lib/server/pbl-v3/thinking-timing';
-import { startOrchestration } from '@/lib/pbl/v3/domain/orchestration/transition';
+import { startOrchestration, stageOpened } from '@/lib/pbl/v3/domain/orchestration/transition';
 import { SandboxService } from '@/lib/server/sandbox/service';
 import { SandboxStore } from '@/lib/server/sandbox/store';
 import {
@@ -411,14 +475,18 @@ const project = installedProject({ id: 'greeting-python', version: '1.0.0' });
 // Other scenarios mutate the catalog project; deletion probes need an independent package.
 const deletionPackageFixture = packageBuiltin(project);
 let studyId: string;
-async function command(type: string, payload: Record<string, unknown> = {}) {
-  const row = await store.get(studyId, principal.ownerId);
-  return commandStudy(principal, studyId, {
+/** One learner command against a study at its current revision. */
+async function sendCommand(id: string, type: string, payload: Record<string, unknown> = {}) {
+  const row = await store.get(id, principal.ownerId);
+  return commandStudy(principal, id, {
     id: randomUUID(),
     revision: row.revision,
     type,
     ...payload,
   });
+}
+async function command(type: string, payload: Record<string, unknown> = {}) {
+  return sendCommand(studyId, type, payload);
 }
 // These extra concurrency fixtures must not consume the shared suite's active capacity.
 async function releasePreparationFixtures(ids: string[]) {
@@ -449,12 +517,10 @@ async function unpreparedStudy(definition = project) {
     },
     startOrchestration(definition.definition),
   );
-  const send = async (type: string) =>
-    commandStudy(principal, row.id, {
-      id: randomUUID(),
-      revision: (await store.get(row.id, principal.ownerId)).revision,
-      type,
+  const send = async (type: string, payload: Record<string, unknown> = {}) =>
+    sendCommand(row.id, type, {
       ...(type === 'chat' ? { text: 'Please start.' } : {}),
+      ...payload,
     });
   return { id: row.id, send };
 }
@@ -463,22 +529,21 @@ async function freshStudy(definition = project) {
   await study.send('prepare');
   return study;
 }
-async function freshTeachingStudy() {
-  const original = studyId;
-  const study = await freshStudy();
-  studyId = study.id;
-  try {
-    await runTools('Introduce the project.', async (config) => {
-      await invoke(config, 'request_skill_review', { question: 'Ready to begin?' });
-    });
-    await runTools('Ready, please begin teaching.', async (config) => {
-      await invoke(config, 'read_next_skill', { studentFeedback: 'The learner is ready.' });
-    });
-  } finally {
-    studyId = original;
-  }
-  return study;
-}
+type TeachingConfig = Awaited<ReturnType<typeof teachingRunnerConfig>>;
+type ModelFrames = Array<Record<string, unknown>>;
+const GREETING_PLAN = 'Use a formatted string to return the greeting.';
+const GREETING_CODE = 'def greet(name):\n    return f"Hello, {name}!"\n';
+/**
+ * Tool names no role may be offered or told about. Progress is a fact the host records from a
+ * delivered reply and the learner's own button; a model has no tool to report or register it.
+ */
+const RETIRED_PROGRESS_TOOLS = [
+  'read_next_skill',
+  'request_skill_review',
+  'complete_stage',
+  'request_learner_help',
+  'respond_to_learner',
+];
 function modelFinish(finishReason: string) {
   return {
     type: 'finish',
@@ -492,35 +557,205 @@ function modelFinish(finishReason: string) {
     },
   };
 }
-function textResponse(text: string) {
+function textResponse(text: string): ModelFrames {
   return [{ type: 'text-delta', text }, modelFinish('stop')];
 }
-/** Older scenario fixtures describe their question separately; model input uses the current one-response contract. */
-function reviewInput(input: Record<string, unknown>): Record<string, unknown> {
-  if ('response' in input) return input;
-  const { explanation, question, ...rest } = input;
-  return {
-    ...rest,
-    response: [explanation, question]
-      .filter((value) => typeof value === 'string' && value.trim())
-      .join('\n\n'),
-  };
+/** A provider reply that finishes normally without a word for the learner. */
+function emptyResponse(): ModelFrames {
+  return [modelFinish('stop')];
 }
-function toolResponse(calls: { name: string; input: Record<string, unknown> }[]) {
+function toolResponse(calls: { name: string; input: Record<string, unknown> }[]): ModelFrames {
   return [
     ...calls.map((call) => ({
       type: 'tool-call',
       toolCallId: randomUUID(),
       toolName: call.name,
-      input: call.name === 'request_skill_review' ? reviewInput(call.input) : call.input,
+      input: call.input,
     })),
     modelFinish('tool-calls'),
   ];
 }
-async function runTools(
-  instruction: string,
-  steps: (config: Awaited<ReturnType<typeof teachingRunnerConfig>>) => Promise<void>,
+/**
+ * Runs the queued teaching turn of one role session through the real runner. The scripted
+ * frames stand in for the provider; the claim, tools, reply and settlement are the product path.
+ */
+async function runTurn(
+  sessionId: string,
+  responses: ModelFrames[],
+  afterClaim?: () => Promise<void>,
 ) {
+  const meta = await agents.claimNextSession(`turn-${randomUUID().slice(0, 8)}`, process.pid, {
+    sessionId,
+    leaseTtlMs: 30000,
+    maxAttempts: 5,
+  });
+  expect(meta).toBeTruthy();
+  const first = mocked.modelRequests.length;
+  // The scripted provider consumes its queue; the caller's script stays intact.
+  mocked.responses = [...responses];
+  let unused: number;
+  try {
+    await afterClaim?.();
+    await runSession({ running: new Map(), shuttingDown: false }, meta!);
+  } finally {
+    unused = mocked.responses.length;
+    mocked.responses = [];
+  }
+  return {
+    sessionId,
+    session: (await agents.getSession(sessionId))!,
+    /** What the provider was sent, one entry per model request of this turn. */
+    requests: mocked.modelRequests.slice(first),
+    systems: mocked.modelSystems.slice(first),
+    tools: mocked.modelTools.slice(first),
+    thinking: mocked.modelThinking.slice(first),
+    /** Scripted replies the runner never asked for. */
+    unused,
+  };
+}
+/** The learner enters the current step: the host wakes its role and the scripted tutor opens it. */
+async function enterStep(id: string, responses: ModelFrames[]) {
+  const { sessionId } = (await sendCommand(id, 'begin')) as { sessionId: string };
+  return runTurn(sessionId, responses);
+}
+/** One learner message, answered by the scripted tutor. */
+async function chatTurn(id: string, text: string, responses: ModelFrames[]) {
+  const { sessionId } = (await sendCommand(id, 'chat', { text })) as { sessionId: string };
+  return runTurn(sessionId, responses);
+}
+function readResponse(path: string) {
+  return toolResponse([{ name: 'read_file', input: { path } }]);
+}
+/** The tool call a role makes to replace one project file with new text. */
+async function writeCall(id: string, path: string, text: string) {
+  const row = await store.get(id, principal.ownerId);
+  const current = await (
+    await SandboxService.forOwner(principal)
+  ).readText(row.environment_id!, path);
+  return { name: 'write_file', input: { path, text, expectedHash: digest(current) } };
+}
+/** What the host has recorded for the learner's current milestone. */
+async function collectedFor(id: string) {
+  const row = await store.get(id, principal.ownerId);
+  return row.state.collected[row.state.position.milestoneId!]!;
+}
+/** Every recorded file change of one step, read straight from the evidence table. */
+const recordedEdits = async (id: string, stageIndex: number) =>
+  (
+    await pool.query<{ actor: string; path: string; text: string }>(
+      `SELECT actor, detail->>'path' AS path, detail->>'text' AS text FROM pbl_v3_evidence
+       WHERE study_id=$1 AND kind='file-edit' AND milestone_id='greeting' AND stage_index=$2
+       ORDER BY id`,
+      [id, stageIndex],
+    )
+  ).rows;
+
+async function orchestrationEvents(id: string) {
+  return (
+    await pool.query<{ event: { type: string } & Record<string, unknown> }>(
+      'SELECT event FROM pbl_v3_events WHERE study_id=$1 ORDER BY sequence',
+      [id],
+    )
+  ).rows.map((row) => row.event);
+}
+async function evidenceOf(id: string, kind: string) {
+  return (
+    await pool.query<{
+      actor: string;
+      stage_index: number;
+      milestone_id: string;
+      detail: Record<string, unknown>;
+    }>(
+      'SELECT actor,stage_index,milestone_id,detail FROM pbl_v3_evidence WHERE study_id=$1 AND kind=$2 ORDER BY id',
+      [id, kind],
+    )
+  ).rows;
+}
+/** The text a role session's assistant frames carry, in order, as stored for replay. */
+async function storedReplies(sessionId: string) {
+  return (await agents.readEventsAfter(sessionId, 0, 1000)).flatMap((event) => {
+    const message = (
+      event.data as { message?: { role?: string; content?: { type: string; text?: string }[] } }
+    ).message;
+    if (event.type !== 'message_end' || message?.role !== 'assistant') return [];
+    return [
+      (message.content ?? []).flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''),
+    ];
+  });
+}
+/**
+ * Takes the learner through the current step the way the product does and leaves it by the
+ * exit button. The tutor opens a tutor-led step, writing its artifact first where the step has
+ * one; a decision step gets its choices, a test step a collected run, a quiz its answers.
+ */
+async function passStep(id = studyId, artifact?: { path: string; text: string }) {
+  const row = await store.get(id, principal.ownerId);
+  const { definition } = projectFor(row);
+  const stage = stageFor(row);
+  const milestone = definition.milestones[row.state.position.milestoneIndex]!;
+  if (stage.kind === 'mentor_say' && !stageOpened(row.state)) {
+    const opened = await enterStep(id, [
+      textResponse(`Tutor reply for step ${row.state.position.stageIndex + 1}.`),
+    ]);
+    expect(opened.session.status, opened.session.error).toBe('succeeded');
+  } else if (stage.kind === 'produce' && !stageOpened(row.state)) {
+    const file =
+      artifact ??
+      (stage.writes === 'plan'
+        ? { path: 'PLAN.md', text: GREETING_PLAN }
+        : { path: 'greeting.py', text: GREETING_CODE });
+    const opened = await enterStep(id, [
+      readResponse(file.path),
+      toolResponse([await writeCall(id, file.path, file.text)]),
+      ...(stage.compileBeforeReview
+        ? [
+            toolResponse([{ name: 'run_build', input: {} }]),
+            toolResponse([{ name: 'collect_build', input: {} }]),
+          ]
+        : []),
+      textResponse(`I wrote ${file.path}. Open it and have a look.`),
+    ]);
+    expect(opened.session.status, opened.session.error).toBe('succeeded');
+    expect(opened.unused).toBe(0);
+  } else if (stage.kind === 'dialogue') {
+    const chosen = row.state.collected[milestone.id]!.decisions;
+    for (const decisionId of milestone.decisions)
+      if (!chosen.some((decision) => decision.id === decisionId))
+        await sendCommand(id, 'decide', {
+          decisionId,
+          chosen: definition.decisions.find((decision) => decision.id === decisionId)!.options[0]!
+            .id,
+        });
+  } else if (stage.kind === 'check' && stage.checker === 'tests') {
+    await sendCommand(id, 'evaluate');
+    await sendCommand(id, 'collect');
+  } else if (stage.kind === 'check') {
+    await sendCommand(id, 'quiz', { answers: milestone.quiz.map((question) => question.answer) });
+  }
+  return sendCommand(id, 'next');
+}
+/** Walks a study forward, step by step, until it stands at the given step of its milestone. */
+async function advanceTo(id: string, stageIndex: number) {
+  for (;;) {
+    const { position, status } = (await store.get(id, principal.ownerId)).state;
+    if (status === 'completed' || position.stageIndex >= stageIndex) return;
+    await passStep(id);
+  }
+}
+/** A fresh study whose teaching step its tutor has opened, so the learner may chat or leave. */
+async function freshTeachingStudy() {
+  const study = await freshStudy();
+  const opened = await enterStep(study.id, [
+    textResponse('A parameter receives a value; return hands one back to the caller.'),
+  ]);
+  expect(opened.session.status, opened.session.error).toBe('succeeded');
+  return { ...study, sessionId: opened.sessionId };
+}
+/**
+ * Claims the role's turn for a learner message and hands its tools to the test, without a
+ * model. This probes one tool or one request view; it delivers no reply, so it opens no step.
+ */
+async function runTools(instruction: string, steps: (config: TeachingConfig) => Promise<void>) {
   const queued = (await command('chat', { text: instruction })) as { sessionId: string };
   const meta = await agents.claimNextSession('test-worker', process.pid, {
     sessionId: queued.sessionId,
@@ -537,176 +772,49 @@ async function runTools(
   });
   expect(config.allowedToolNames.has('patch_stage')).toBe(false);
   await steps(config);
+  // A run consumes its input before the model sees it; later runs must not pick it up again.
+  const input = (await agents.listUserMessages(queued.sessionId)).at(-1)!;
+  await agents.markUserMessageDelivered(queued.sessionId, 'test-worker', meta!.attempt, input.seq);
   await agents.finishSession(queued.sessionId, 'test-worker', {
     status: 'succeeded',
     expectedAttempt: meta!.attempt,
   });
 }
-async function invoke(
-  config: Awaited<ReturnType<typeof teachingRunnerConfig>>,
-  name: string,
-  args: Record<string, unknown> = {},
-) {
+function requestHostState(messages: readonly ModelMessage[]): string {
+  const tail = messages.at(-1);
+  expect(tail?.role).toBe('user');
+  if (!tail || typeof tail.content !== 'string') throw new Error('Missing wire-only host state');
+  expect(tail.content.startsWith(HOST_STATE_START + '\n')).toBe(true);
+  expect(tail.content.endsWith('\n' + HOST_STATE_END)).toBe(true);
+  return tail.content;
+}
+function retainedRequestMessages(messages: readonly ModelMessage[]): ModelMessage[] {
+  requestHostState(messages);
+  return messages.slice(0, -1);
+}
+async function invoke(config: TeachingConfig, name: string, args: Record<string, unknown> = {}) {
   const tool = config.tools.find((t) => t.name === name)!;
   expect(tool).toBeDefined();
-  return tool.execute(randomUUID(), name === 'request_skill_review' ? reviewInput(args) : args);
+  return tool.execute(randomUUID(), args);
 }
-async function guided(role: 'teaching' | 'plan' | 'code') {
-  const current = await store.get(studyId, principal.ownerId);
-  const welcome =
-    role === 'teaching' &&
-    current.state.position.milestoneIndex === 0 &&
-    current.state.position.stageIndex === 0;
-  if (welcome)
-    await runTools('Please introduce this project.', async (config) => {
-      const opening = await invoke(config, 'read_next_skill');
-      expect(JSON.stringify(opening)).toContain('Welcome only');
-      await invoke(config, 'request_skill_review', {
-        question: 'Any process questions? Ready to begin?',
-      });
-    });
-  const parts = role === 'teaching' ? 3 : 4;
-  for (let index = 0; index < parts; index++)
-    await runTools(
-      index === 0
-        ? welcome
-          ? 'Ready, please begin teaching.'
-          : 'Please start.'
-        : 'I checked the current part and understand it.',
-      async (config) => {
-        await invoke(config, 'read_next_skill', {
-          ...(index
-            ? { studentFeedback: 'I checked the current part' }
-            : welcome
-              ? { studentFeedback: 'The learner explicitly asks to begin teaching.' }
-              : {}),
-        });
-        expect(config.thinkingConfig()).toEqual({ mode: 'enabled', effort: 'low', level: 'low' });
-        if (index === 0 && role !== 'teaching') {
-          const path = role === 'plan' ? 'PLAN.md' : 'greeting.py';
-          const service = await SandboxService.forOwner(principal),
-            row = await store.get(studyId, principal.ownerId);
-          const text = await service.readText(row.environment_id!, path);
-          await invoke(config, 'write_file', {
-            path,
-            text:
-              role === 'plan'
-                ? 'Use a formatted string to return the greeting.'
-                : 'def greet(name):\n    return f"Hello, {name}!"\n',
-            expectedHash: digest(text),
-          });
-        }
-        if (index === 0 && role !== 'teaching') {
-          const before = await store.get(studyId, principal.ownerId);
-          const path = role === 'plan' ? 'PLAN.md' : 'greeting.py';
-          const text = await (
-            await SandboxService.forOwner(principal)
-          ).readText(before.environment_id!, path);
-          await invoke(config, 'write_file', { path, text, expectedHash: digest(text) });
-          expect((await store.get(studyId, principal.ownerId)).revision).toBe(before.revision);
-        }
-        if (index === 0 && role === 'code') {
-          await invoke(config, 'manage_file', {
-            action: 'create',
-            path: 'src/helper.py',
-            text: '# helper',
-          });
-          const listed = await invoke(config, 'list_files');
-          expect(JSON.stringify(listed)).toContain('src/helper.py');
-          await invoke(config, 'manage_file', {
-            action: 'rename',
-            path: 'src/helper.py',
-            destination: 'src/moved.py',
-            expectedHash: digest('# helper'),
-          });
-          await expect(
-            invoke(config, 'manage_file', {
-              action: 'delete',
-              path: 'PLAN.md',
-              expectedHash: digest(''),
-            }),
-          ).rejects.toThrow('read-only');
-          await invoke(config, 'manage_file', {
-            action: 'delete',
-            path: 'src/moved.py',
-            expectedHash: digest('# helper'),
-          });
-        }
-        await invoke(config, 'request_skill_review', {
-          question: 'Explain and check the current part.',
-        });
-        if (index === 0 && role === 'plan') {
-          const binding = (await store.roles(studyId)).find((b) => b.role === 'planner')!;
-          const meta = (await agents.getSession(binding.session_id))!;
-          const resumed = await teachingRunnerConfig({
-            sessionId: binding.session_id,
-            ownerId: principal.ownerId,
-            workerId: 'test-worker',
-            attempt: meta.attempt,
-            signal: new AbortController().signal,
-          });
-          expect(resumed.isTurnComplete()).toBe(true);
-          await expect(
-            invoke(resumed, 'write_file', {
-              path: 'PLAN.md',
-              text: 'Changed without a new reply',
-              expectedHash: digest('Use a formatted string to return the greeting.'),
-            }),
-          ).rejects.toThrow('必须结束本轮');
-        }
-      },
-    );
-  await runTools('I checked the current part and confirm it.', async (config) => {
-    await invoke(config, 'complete_stage', { studentFeedback: 'I checked the current part' });
+function assertInitialPlanPreload(
+  config: Pick<TeachingConfig, 'preloadMessages'>,
+  learnerText: string,
+  planText: string,
+) {
+  const user = { role: 'user' as const, content: learnerText, timestamp: Date.now() };
+  const model = { api: 'openai-completions' as const, provider: 'openai', id: 'test-model' };
+  const frames = config.preloadMessages([user], model);
+  expect(frames.map((frame) => frame.role)).toEqual(['assistant', 'toolResult']);
+  const receipt = frames[1]!;
+  if (receipt.role !== 'toolResult' || receipt.content[0]?.type !== 'text')
+    throw new Error('Missing file read');
+  expect(JSON.parse(receipt.content[0].text)).toMatchObject({
+    path: 'PLAN.md',
+    text: planText,
+    hash: digest(planText),
   });
-  if ((await store.get(studyId, principal.ownerId)).state.status === 'completed') return;
-  if (role !== 'teaching') {
-    const row = await store.get(studyId, principal.ownerId);
-    const path = role === 'plan' ? 'PLAN.md' : 'greeting.py';
-    const service = await SandboxService.forOwner(principal);
-    const text = await service.readText(row.environment_id!, path);
-    await command('save', { path, text, expectedHash: digest(text) });
-    const saved = await store.get(studyId, principal.ownerId);
-    expect(saved.state.collected).toEqual(row.state.collected);
-    expect((await learningView(principal, studyId)).actions).toContain('next');
-    await expect(command('save', { path, text, expectedHash: digest('outdated') })).rejects.toThrow(
-      'changed',
-    );
-    expect((await store.get(studyId, principal.ownerId)).state.collected).toEqual(
-      row.state.collected,
-    );
-  }
-  // Generic Agent messages also preserve a valid stage approval; they cannot advance it.
-  const approved = await store.get(studyId, principal.ownerId);
-  const key = `${approved.state.position.milestoneId}:${approved.state.position.stageIndex}`;
-  const binding = (await store.roles(studyId)).find((binding) => binding.stage_key === key)!;
-  await agents.postUserMessage(
-    binding.session_id,
-    { text: 'I still have a question.' },
-    { expectedOwnerId: principal.ownerId },
-  );
-  const meta = await agents.claimNextSession('direct-worker', process.pid, {
-    sessionId: binding.session_id,
-    leaseTtlMs: 10000,
-    maxAttempts: 5,
-  });
-  const followUp = await teachingRunnerConfig({
-    sessionId: binding.session_id,
-    ownerId: principal.ownerId,
-    workerId: 'direct-worker',
-    attempt: meta!.attempt,
-    signal: new AbortController().signal,
-  });
-  expect(followUp.systemPrompt).toContain('"completionRecorded":true');
-  await agents.finishSession(binding.session_id, 'direct-worker', {
-    status: 'succeeded',
-    expectedAttempt: meta!.attempt,
-  });
-  expect((await learningView(principal, studyId)).actions).toContain('next');
-  expect((await store.get(studyId, principal.ownerId)).state.position).toEqual(
-    approved.state.position,
-  );
-  await command('next');
+  expect(config.preloadMessages([user, ...frames], model)).toEqual([]);
 }
 describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   beforeAll(async () => {
@@ -928,82 +1036,26 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     },
   );
 
-  it('completes plan review from spontaneous current-version acceptance without another approval question', async () => {
-    const original = studyId;
+  it('retains response language across role boundaries without sharing dialogue or recording progress', async () => {
     const study = await freshStudy();
+    onTestFinished(() => releasePreparationFixtures([study.id]));
+    const first = await chatTurn(study.id, '请用中文讲解这个项目。', [
+      toolResponse([
+        { name: 'set_response_language', input: { locale: 'zh-CN', source: 'explicit' } },
+      ]),
+      textResponse('好的，后续使用中文。'),
+    ]);
+    expect(first.session.status, first.session.error).toBe('succeeded');
+    // The preference is live for the very next request of the same turn.
+    expect(requestHostState(first.requests[1]!)).toContain(
+      '"responseLanguage":{"locale":"zh-CN","source":"explicit"}',
+    );
+    const before = await store.get(study.id, principal.ownerId);
+    expect(before.state.position.stageIndex).toBe(0);
+    expect(before.state.collected.greeting!.teachingCompleted).not.toBe(true);
+    const original = studyId;
     studyId = study.id;
     try {
-      await store.pool.query(
-        "UPDATE pbl_v3_studies SET state=jsonb_set(state,'{position,stageIndex}','2') WHERE id=$1",
-        [study.id],
-      );
-      await runTools('Please prepare my plan.', async (config) => {
-        await invoke(config, 'read_next_skill');
-        const row = await store.get(study.id, principal.ownerId);
-        const service = await SandboxService.forOwner(principal);
-        const text = await service.readText(row.environment_id!, 'PLAN.md');
-        await invoke(config, 'write_file', {
-          path: 'PLAN.md',
-          text: 'Use an f-string to return the required greeting, then check the returned value.',
-          expectedHash: digest(text),
-        });
-        await invoke(config, 'request_skill_review', {
-          explanation: 'The plan follows the saved choice and describes how to check its result.',
-          question: 'Review the current plan and any necessary changes.',
-        });
-      });
-      const delivered = await learningView(principal, study.id);
-      expect(
-        delivered.messages
-          .filter((message) => message.role === 'assistant')
-          .map((message) => message.text),
-      ).toContain(
-        'The plan follows the saved choice and describes how to check its result.\n\nReview the current plan and any necessary changes.',
-      );
-      await runTools('我认可当前版本，没有需要改的，可以继续。', async (config) => {
-        await invoke(config, 'read_next_skill', {
-          studentFeedback:
-            'The actual reply understands and accepts this current plan without changes.',
-          artifactApproved: true,
-        });
-        for (let n = 0; n < 2; n++)
-          await invoke(config, 'read_next_skill', {
-            studentFeedback: 'Same reply covers review and accepts this unchanged plan.',
-            reuseFeedback: true,
-          });
-        expect(await config.liveContext()).toContain('"priorArtifactApproval":{"studentSeq":');
-        await invoke(config, 'complete_stage', {
-          studentFeedback: 'The learner accepted the unchanged current plan.',
-          reuseFeedback: true,
-        });
-      });
-      const view = await learningView(principal, study.id);
-      expect(view.actions).toContain('next');
-      expect(view.state.position.stageIndex).toBe(2);
-      expect(view.state.collected.greeting!.planReviewCompleted).toBe(true);
-    } finally {
-      studyId = original;
-      await releasePreparationFixtures([study.id]);
-    }
-  });
-
-  it('retains response language across role boundaries without sharing dialogue or granting review evidence', async () => {
-    const original = studyId;
-    const study = await freshStudy();
-    studyId = study.id;
-    try {
-      await runTools('请用中文讲解这个项目。', async (config) => {
-        await invoke(config, 'set_response_language', { locale: 'zh-CN', source: 'explicit' });
-        expect(await config.liveContext()).toContain(
-          '"responseLanguage":{"locale":"zh-CN","source":"explicit"}',
-        );
-        await invoke(config, 'respond_to_learner', { response: '好的，后续使用中文。' });
-      });
-      const before = await store.get(study.id, principal.ownerId);
-      expect(before.state.position.stageIndex).toBe(0);
-      expect(before.state.collected.greeting!.teachingCompleted).not.toBe(true);
-      const binding = (await store.roles(study.id))[0]!;
-      expect(binding.guided?.welcome).toBe('pending');
       await runTools('OK', async (config) => {
         expect(config.systemPrompt).toContain(
           '"responseLanguage":{"locale":"zh-CN","source":"explicit"}',
@@ -1011,25 +1063,19 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         await expect(
           invoke(config, 'set_response_language', { locale: 'en-US', source: 'conversation' }),
         ).rejects.toThrow('explicit');
-        await invoke(config, 'respond_to_learner', { response: '继续保留中文。' });
       });
       await runTools('Switch to English please.', async (config) => {
         await invoke(config, 'set_response_language', { locale: 'en-US', source: 'explicit' });
-        await invoke(config, 'respond_to_learner', { response: 'I will use English.' });
       });
       expect(
-        (
-          await store.pool.query(
-            "SELECT detail FROM pbl_v3_evidence WHERE study_id=$1 AND kind='response-language' ORDER BY id DESC LIMIT 1",
-            [study.id],
-          )
-        ).rows[0].detail,
-      ).toEqual({ locale: 'en-US', source: 'explicit' });
+        (await evidenceOf(study.id, 'response-language')).map((entry) => entry.detail),
+      ).toEqual([
+        { locale: 'zh-CN', source: 'explicit' },
+        { locale: 'en-US', source: 'explicit' },
+      ]);
       // A different role receives the preference through study metadata alone.
-      await store.pool.query(
-        "UPDATE pbl_v3_studies SET state=jsonb_set(state,'{position,stageIndex}','1') WHERE id=$1",
-        [study.id],
-      );
+      await study.send('next');
+      expect((await store.get(study.id, principal.ownerId)).state.position.stageIndex).toBe(1);
       await runTools('Discuss the offered choice.', async (config) => {
         expect(config.systemPrompt).toContain(
           '"responseLanguage":{"locale":"en-US","source":"explicit"}',
@@ -1038,19 +1084,25 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       });
     } finally {
       studyId = original;
-      await releasePreparationFixtures([study.id]);
     }
   });
 
-  it.each([false, true])(
-    'persists literal text decisions through summaries and reports (option collision: %s)',
-    async (collision) => {
+  it.each([
+    {
+      collision: false,
+      labels: { responseLabel: 'What should the rule do?', rationaleLabel: 'Why this rule?' },
+    },
+    { collision: true, labels: {} },
+  ])(
+    'persists literal text decisions through summaries and reports (option collision: $collision)',
+    async ({ collision, labels }) => {
       const bundle = packageBuiltin(project);
       const descriptor: ProjectDescriptor = JSON.parse(bundle.files['project.json']);
       descriptor.id = descriptor.definition.id = `open-response-${randomUUID()}`;
       const decision = descriptor.definition.decisions[0]!;
       decision.responseType = 'text';
       decision.requiresRationale = true;
+      Object.assign(decision, labels);
       if (!collision) decision.options = [];
       bundle.files['project.json'] = JSON.stringify(descriptor);
       const ref = await installProjectPackage(
@@ -1165,10 +1217,15 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           )
         ).rows[0].n,
       ).toBe(1);
-      const view = await learningView(principal, row.id);
-      expect(view.decisions[0]).toMatchObject({
+      const reopened = await openStudy(principal, stageId, 'response');
+      expect(reopened.id).toBe(row.id);
+      const view = await learningView(principal, reopened.id);
+      expect(view.decisions[0]).toEqual({
+        id: decision.id,
+        prompt: decision.decisionPrompt,
         responseType: 'text',
         requiresRationale: true,
+        ...labels,
         options: decision.options.map(({ id, label }) => ({ id, label })),
       });
       await send('decide', {
@@ -1324,7 +1381,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     });
     const started = new Set<string>();
     let scanning: Promise<void> | undefined;
-    let maintaining: Promise<void> | undefined;
+    let maintaining: ReturnType<typeof maintainStudy> | undefined;
     const originalExport = E2BCompatibleSandboxProvider.prototype.exportWorkspace;
     const archive = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'exportWorkspace');
     try {
@@ -1481,310 +1538,4320 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       pool.options.max = previousMax;
     }
   });
+  it('retains the study admission result when its fallback renewal finds the environment locked', async () => {
+    const fresh = await freshStudy();
+    onTestFinished(() => releasePreparationFixtures([fresh.id]));
+    const before = await store.get(fresh.id, principal.ownerId);
+    const sandbox = await SandboxStore.open();
+    const maintain = () => maintainStudy(store, fresh.id, principal.ownerId);
+    const previousMax = pool.options.max;
+    try {
+      // One occupied maintenance slot prevents even a different study from starting.
+      pool.options.max = 10;
+      await store.exclusive(
+        randomUUID(),
+        async () => {
+          await sandbox.exclusive(before.environment_id!, async () => {
+            await expect(maintain()).rejects.toMatchObject({
+              code: 'PBL_BUSY',
+              status: 429,
+              reason: 'STUDY_BUSY',
+            });
+          });
+          const unavailable = Object.assign(new Error('Provider renewal failed.'), { status: 429 });
+          const renew = vi
+            .spyOn(E2BCompatibleSandboxProvider.prototype, 'renew')
+            .mockRejectedValueOnce(unavailable);
+          try {
+            await expect(maintain()).rejects.toBe(unavailable);
+          } finally {
+            renew.mockRestore();
+          }
+        },
+        'maintenance',
+      );
+      // With a slot free, contention on this study and its environment is entirely shared.
+      pool.options.max = 12;
+      await store.exclusive(fresh.id, () =>
+        sandbox.exclusive(before.environment_id!, async () => {
+          await expect(maintain()).rejects.toMatchObject({
+            code: 'SANDBOX_CONFLICT',
+            status: 409,
+            reason: 'ENVIRONMENT_BUSY',
+          });
+        }),
+      );
+      expect(await store.get(fresh.id, principal.ownerId)).toMatchObject({
+        environment_checked_at: null,
+        last_used_at: before.last_used_at,
+        lifecycle_error: null,
+      });
+    } finally {
+      pool.options.max = previousMax;
+    }
+  });
+
+  // Placed after the learner-wide onboarding cases above, which need this learner to have made
+  // no progress yet.
+  describe('four-stage learner journey', () => {
+    it('opens the next role in the requested response language when the interface uses another locale', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await enterStep(study.id, [textResponse('Choose a greeting format.')]);
+      const preference = await chatTurn(study.id, 'Please reply in English.', [
+        toolResponse([
+          { name: 'set_response_language', input: { locale: 'en-US', source: 'explicit' } },
+        ]),
+        textResponse('I will use English.'),
+      ]);
+      expect(preference.session.status, preference.session.error).toBe('succeeded');
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: 'format',
+        rationale: 'Readable.',
+      });
+      await study.send('next');
+      const { sessionId } = (await study.send('begin', { uiLocale: 'zh-CN' })) as {
+        sessionId: string;
+      };
+      const planner = await runTurn(sessionId, [
+        readResponse('PLAN.md'),
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('The plan is ready.'),
+      ]);
+      expect(planner.session.status, planner.session.error).toBe('succeeded');
+      const entry = retainedRequestMessages(planner.requests[0]!).at(-1);
+      expect(entry?.role).toBe('user');
+      expect(JSON.parse(String(entry?.content))).toMatchObject({
+        hostEvent: 'host_step_entry',
+        responseLocale: 'en-US',
+      });
+    });
+
+    it('projects the coder opening and its retry in the response locale while preserving an identical learner message', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await enterStep(study.id, [textResponse('Choose a greeting format.')]);
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: 'format',
+        rationale: 'Readable.',
+      });
+      await study.send('next');
+      await enterStep(study.id, [
+        readResponse('PLAN.md'),
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('The plan is ready.'),
+      ]);
+      await study.send('next', { expectedHash: digest(GREETING_PLAN) });
+
+      const { sessionId } = (await study.send('begin', { uiLocale: 'zh-CN' })) as {
+        sessionId: string;
+      };
+      const inputs = await agents.listUserMessages(sessionId);
+      expect(inputs).toHaveLength(1);
+      const wakeup = inputs[0]!.text;
+      expect(wakeup).toContain('System stage entry:');
+      const first = await runTurn(sessionId, [
+        [{ type: 'error', error: new Error('Unavailable') }],
+      ]);
+      expect(first.session.status).toBe('failed');
+      await study.send('retry', { uiLocale: 'ja-JP' });
+      const retried = await runTurn(sessionId, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('The greeting is ready.'),
+      ]);
+      expect(retried.session.status, retried.session.error).toBe('succeeded');
+      expect(await agents.listUserMessages(sessionId)).toEqual(inputs);
+      for (const [turn, locale] of [
+        [first, 'zh-CN'],
+        [retried, 'ja-JP'],
+      ] as const) {
+        expect(turn.requests.length).toBeGreaterThan(0);
+        for (const request of turn.requests) {
+          expect(requestHostState(request)).toContain(
+            `Use ${locale} for every learner-facing sentence`,
+          );
+          const user = retainedRequestMessages(request).findLast(
+            (message) => message.role === 'user',
+          );
+          expect(typeof user?.content).toBe('string');
+          expect(JSON.parse(String(user!.content))).toMatchObject({
+            hostEvent: 'host_step_entry',
+            responseLocale: locale,
+          });
+        }
+      }
+
+      const followup = await chatTurn(study.id, wakeup, [
+        textResponse('That is the step introduction.'),
+      ]);
+      expect(followup.session.status, followup.session.error).toBe('succeeded');
+      expect(requestHostState(followup.requests[0]!)).not.toContain(
+        'for every learner-facing sentence',
+      );
+      expect(retainedRequestMessages(followup.requests[0]!).at(-1)).toEqual({
+        role: 'user',
+        content: wakeup,
+      });
+    });
+
+    it('offers a guided start once and binds optional learning paths to one reply and task revision', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const view = () => learningView(principal, study.id);
+      const shown = async () => conversationSuggestions(await view(), 'Guide me');
+      const opening = await enterStep(study.id, [
+        textResponse('You can decide or explore the concept.'),
+      ]);
+      expect(opening.tools[0]).not.toContain('cue_user');
+      expect(requestHostState(opening.requests[0]!)).not.toContain(
+        'deliver the options with cue_user',
+      );
+      expect(await shown()).toMatchObject({ labels: ['Guide me'] });
+
+      // Plain answers and questions asking for the learner's own reasoning stay as conversation.
+      await chatTurn(study.id, 'What does return do?', [
+        textResponse('It sends a value back to the caller.'),
+      ]);
+      expect(await shown()).toBeNull();
+      await chatTurn(study.id, 'Can I explain my idea first?', [
+        textResponse('Yes. Why would that greeting format suit the caller?'),
+      ]);
+      expect(await shown()).toBeNull();
+
+      const stream = vi.spyOn(await import('@/lib/ai/llm'), 'streamLLM');
+      onTestFinished(() => stream.mockRestore());
+      const options = ['Trace an example', 'Compare two cases'];
+      const followup = await chatTurn(study.id, 'Let me choose how to learn this.', [
+        [
+          { type: 'text-delta', text: 'Let us look at how a caller uses the return value.' },
+          ...toolResponse([{ name: 'cue_user', input: { options } }]),
+        ],
+      ]);
+      expect(followup.session.status, followup.session.error).toBe('succeeded');
+      expect(followup.tools[0]).toContain('cue_user');
+      expect(requestHostState(followup.requests[0]!)).toContain(
+        'deliver the options with cue_user',
+      );
+      const request = stream.mock.calls[0]![0];
+      expect(request.toolChoice).toBe('auto');
+      expect(request.tools?.cue_user?.description).toContain(
+        'then call this tool as the final action',
+      );
+      expect(request.tools?.cue_user?.description).toContain(
+        'For a direct question without a learning-path choice, simply answer.',
+      );
+      expect(request.system).not.toContain('No tool reports progress or ends a turn.');
+      expect(followup.requests).toHaveLength(1);
+      const current = await view();
+      expect(conversationSuggestions(current, 'Guide me')).toMatchObject({ labels: options });
+      expect(
+        conversationSuggestions(
+          {
+            ...current,
+            conversation: current.conversation!.filter((entry) => entry.speaker !== 'user'),
+          },
+          'Guide me',
+        ),
+      ).toMatchObject({ labels: options });
+
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: current.decisions[0]!.options[0]!.id,
+        rationale: 'Easier to read.',
+      });
+      expect(await shown()).toBeNull();
+      const next = await chatTurn(study.id, 'Could we compare the two cases?', [
+        toolResponse([{ name: 'cue_user', input: { options } }]),
+        textResponse('They return different strings.'),
+      ]);
+      expect(next.session.status, next.session.error).toBe('succeeded');
+      expect((await view()).suggestionTurn?.kind).toBe('follow-up');
+      expect(next.requests).toHaveLength(2);
+      expect(await shown()).toBeNull(); // A tool-only offer superseded by the real reply is stale.
+      // On upgrade, free-form options from a turn of unknown task revision cannot describe the current task.
+      await pool.query(
+        `UPDATE agent_session_events SET data=data-'pblTaskSequence' WHERE session_id=$1 AND type='user_message'`,
+        [next.sessionId],
+      );
+      expect((await view()).suggestionTurn).toBeUndefined();
+    });
+
+    it('keeps a consumed guided start closed after reconnecting a lost opening session', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const opening = (await study.send('begin')) as { sessionId: string };
+      await study.send('cancel');
+      await chatTurn(study.id, 'What is a function?', [textResponse('A named computation.')]);
+      const before = await learningView(principal, study.id);
+      expect(before.state.collected.greeting?.discussionParticipated).toBe(true);
+      expect(before.state.collected.greeting?.decisions).toHaveLength(0);
+      await agents.softDeleteSession(opening.sessionId, principal.ownerId);
+      const replacement = await enterStep(study.id, [
+        textResponse('Here is the rest of the opening.'),
+      ]);
+      expect(replacement.sessionId).not.toBe(opening.sessionId);
+      expect(replacement.session.status).toBe('succeeded');
+      expect((await learningView(principal, study.id)).suggestionTurn).toBeUndefined();
+    });
+
+    it('recalls an opening remark on demand alongside the submitted choice and tested source', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const recall = 'read_opening_discussion';
+      const habit = 'I usually join strings with a plus sign.';
+      const suggestion = 'You could also try a template.';
+      const opened = await enterStep(study.id, [textResponse(suggestion)]);
+      expect(opened.tools[0]).not.toContain(recall);
+      await chatTurn(study.id, habit, [textResponse('What matters for your greeting?')]);
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: 'format',
+        rationale: 'Readable.',
+      });
+      await study.send('next');
+      const plan = await enterStep(study.id, [
+        readResponse('PLAN.md'),
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('The plan uses a formatted string.'),
+      ]);
+      expect(plan.tools[0]).not.toContain(recall);
+      expect(JSON.stringify(plan.requests)).not.toContain(habit);
+      await study.send('next', { expectedHash: digest(GREETING_PLAN) });
+      const implementation = await enterStep(study.id, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('The greeting is ready to test.'),
+      ]);
+      expect(implementation.tools[0]).not.toContain(recall);
+      expect(JSON.stringify(implementation.requests)).not.toContain(habit);
+      await study.send('evaluate');
+      await study.send('collect');
+      await study.send('next');
+
+      const recap = await enterStep(study.id, [
+        textResponse('Your formatted greeting passed the tests.'),
+      ]);
+      expect(recap.session.status, recap.session.error).toBe('succeeded');
+      expect(recap.tools[0]).toContain(recall);
+      expect(JSON.stringify(recap.requests)).not.toContain(habit);
+      expect((await learningView(principal, study.id)).actions).toContain('quiz');
+      const failed = await chatTurn(study.id, 'How did my starting idea differ?', [
+        [{ type: 'error', error: new Error('provider unavailable') }],
+      ]);
+      expect(failed.session.status).toBe('failed');
+      await study.send('retry');
+      const answer = await runTurn(failed.sessionId, [
+        toolResponse([{ name: recall, input: { query: 'plus sign' } }]),
+        toolResponse([{ name: 'read_file', input: { path: 'greeting.py' } }]),
+        toolResponse([
+          { name: recall, input: { speaker: 'mentor', query: 'template' } },
+          { name: recall, input: { speaker: 'learner', query: 'template' } },
+          { name: recall, input: { query: 'plus sign' } },
+        ]),
+        textResponse(
+          'You mentioned joining strings. Your saved choice and greeting.py use a formatted string.',
+        ),
+      ]);
+      expect(answer.session.status, answer.session.error).toBe('succeeded');
+      expect(JSON.stringify(answer.requests[1])).toContain(habit);
+      expect(JSON.stringify(answer.requests[1])).not.toContain(suggestion);
+      expect(JSON.stringify(answer.requests[2])).toContain('Hello, {name}!');
+      expect(requestHostState(answer.requests[2]!)).toContain('"chosen":"format"');
+      const lastRequest = JSON.stringify(answer.requests.at(-1));
+      expect(lastRequest).toContain(suggestion);
+      expect(lastRequest).toContain('Opening discussion lookup limit reached');
+      await study.send('quiz', {
+        answers: project.definition.milestones[0]!.quiz.map((q) => q.answer),
+      });
+      const report = await learningReport(principal, study.id);
+      expect(report.journey).toBe('four-stage');
+      expect(report.facts).toMatchObject({
+        learnerTurns: 2,
+        decisions: 1,
+        testRuns: 1,
+        quizAttempts: 1,
+      });
+      expect(reportConversationMessages(report).filter((m) => m.text === habit)).toMatchObject([
+        { role: 'learner', milestone: 'greeting' },
+      ]);
+      expect(reportConversationMessages(report).filter((m) => m.text === suggestion)).toMatchObject(
+        [{ role: 'discussion' }],
+      );
+    });
+
+    it('reconnects a missing unfinished opening only on request and preserves the stage decision', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const view = () => learningView(principal, study.id);
+      const original = (await study.send('begin')) as { sessionId: string };
+      const oldTurn = (await view()).activeTeachingTurn!;
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: (await view()).decisions[0]!.options[0]!.id,
+        rationale: 'Readable.',
+      });
+      await agents.softDeleteSession(original.sessionId, principal.ownerId);
+      const missing = await view();
+      expect(missing.roleRun).toMatchObject({ status: 'missing', canRetry: false });
+      expect(missing.actions).not.toContain('chat');
+      expect(missing.needsOpening).toBe(false);
+      expect(missing.actions).toContain('decide');
+      expect(missing.canReconnectOpening).toBe(true);
+      const reconnect = (await study.send('begin')) as { sessionId: string };
+      expect(reconnect.sessionId).not.toBe(original.sessionId);
+      expect(await study.send('begin')).toEqual({ alreadyStarted: true });
+      await study.send('cancel', { expectedTurn: oldTurn });
+      expect((await agents.getSession(reconnect.sessionId))?.status).toBe('queued');
+      expect(await store.binding(original.sessionId)).toBeFalsy();
+      const result = await runTurn(reconnect.sessionId, [
+        textResponse('Your greeting format is saved.'),
+      ]);
+      expect(result.session.status, result.session.error).toBe('succeeded');
+      expect((await view()).state.collected.greeting?.decisions).toEqual(
+        missing.state.collected.greeting?.decisions,
+      );
+      await agents.softDeleteSession(reconnect.sessionId, principal.ownerId);
+      const delivered = await view();
+      expect(delivered.canReconnectOpening).toBeFalsy();
+      expect(delivered.actions).toEqual(expect.arrayContaining(['chat', 'next']));
+      const followup = await chatTurn(study.id, 'Why this format?', [
+        textResponse('It is readable.'),
+      ]);
+      expect(followup.session.status).toBe('succeeded');
+    });
+
+    it('preserves an interrupted planner write and fences its late worker after reconnection', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const view = () => learningView(principal, study.id);
+      await enterStep(study.id, [textResponse('Choose how to format the greeting.')]);
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: (await view()).decisions[0]!.options[0]!.id,
+        rationale: 'Readable.',
+      });
+      await study.send('next');
+      const { sessionId } = (await study.send('begin')) as { sessionId: string };
+      const workerId = 'planner-before-reconnect';
+      const claim = await agents.claimNextSession(workerId, process.pid, {
+        sessionId,
+        leaseTtlMs: 10000,
+        maxAttempts: 5,
+      });
+      const old = await teachingRunnerConfig({
+        sessionId,
+        ownerId: principal.ownerId,
+        workerId,
+        attempt: claim!.attempt,
+        signal: new AbortController().signal,
+      });
+      await invoke(old, 'read_file', { path: 'PLAN.md' });
+      await invoke(old, 'write_file', (await writeCall(study.id, 'PLAN.md', GREETING_PLAN)).input);
+      await agents.softDeleteSession(sessionId, principal.ownerId);
+      const command = { type: 'begin', revision: (await view()).revision, id: randomUUID() };
+      const race = await Promise.allSettled([
+        commandStudy(principal, study.id, command),
+        commandStudy(principal, study.id, { ...command, id: randomUUID() }),
+      ]);
+      expect(race.some((request) => request.status === 'fulfilled')).toBe(true);
+      await commandStudy(principal, study.id, command);
+      const planner = (await store.roles(study.id)).filter((b) => b.role === 'planner');
+      expect(planner).toHaveLength(1);
+      const replacement = planner[0]!.session_id;
+      expect(replacement).not.toBe(sessionId);
+      expect(await agents.listUserMessages(replacement)).toHaveLength(1);
+      const overwrite = await writeCall(study.id, 'PLAN.md', 'Replace the existing plan.');
+      await expect(invoke(old, 'write_file', overwrite.input)).rejects.toThrow();
+      expect((await view()).actions).not.toContain('next');
+      const recovered = await runTurn(replacement, [
+        toolResponse([overwrite]),
+        textResponse('The saved plan implements your selected format.'),
+      ]);
+      expect(recovered.session.status, recovered.session.error).toBe('succeeded');
+      expect((await view()).planApprovalHash).toBe(digest(GREETING_PLAN));
+      expect(await recordedEdits(study.id, 1)).toHaveLength(1);
+    });
+
+    it('keeps decisions and follow-ups during a stopped opening and offers planning when the resumed opening finishes', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const view = () => learningView(principal, study.id);
+      expect((await view()).canResumeOpening).toBeFalsy();
+      await study.send('begin');
+      // Stop before a worker has even delivered the queued host opening.
+      await study.send('cancel');
+      expect((await view()).canResumeOpening).toBe(true);
+      expect((await view()).actions).toContain('chat');
+      expect(await study.send('begin')).toEqual({ alreadyStarted: true });
+      for (const question of ['What does return mean?', 'Can you give another example?']) {
+        const reply = await chatTurn(study.id, question, [
+          textResponse('The caller receives the value.'),
+        ]);
+        expect(reply.session.status, reply.session.error).toBe('succeeded');
+        expect(reply.requests).toHaveLength(1);
+        expect(retainedRequestMessages(reply.requests[0]!).at(-1)).toEqual({
+          role: 'user',
+          content: question,
+        });
+        expect(requestHostState(reply.requests[0]!)).toContain('The opening is paused');
+        const stillPaused = await view();
+        expect(stillPaused.canResumeOpening).toBe(true);
+        expect(stillPaused.actions).toContain('decide');
+        expect(stillPaused.actions).not.toContain('next');
+        expect(stillPaused.decisions[0]?.id).toBe('format');
+      }
+      const question = (await view()).decisions[0]!;
+      await study.send('decide', {
+        decisionId: question.id,
+        chosen: question.options[0]!.id,
+        rationale: 'Readable.',
+      });
+      const paused = await view();
+      expect(paused.canResumeOpening).toBe(true);
+      expect(paused.actions).not.toContain('next');
+      expect(paused.state.collected.greeting?.openedStages ?? []).not.toContain(0);
+      expect(paused.messages.filter((m) => m.role === 'user')).toHaveLength(2);
+      await expect(study.send('next')).rejects.toThrow('not available');
+      const resumeId = randomUUID();
+      const resume = (await study.send('begin', { resumeOpening: true, id: resumeId })) as {
+        sessionId: string;
+      };
+      expect((await view()).actions).not.toContain('next');
+      const result = await runTurn(resume.sessionId, [
+        textResponse('Here is the rest of the introduction.'),
+      ]);
+      expect(result.session.status, result.session.error).toBe('succeeded');
+      const ready = await view();
+      expect(ready.conversation?.at(-1)?.retryCommandId).toBe(resumeId);
+      expect(ready.actions).toContain('next');
+      expect(ready.suggestionTurn).toBeUndefined();
+      expect(ready.state.collected.greeting?.decisions).toEqual(
+        paused.state.collected.greeting?.decisions,
+      );
+      await study.send('next');
+      expect((await view()).state.position.stageIndex).toBe(1);
+    });
+
+    it('resumes an opening whose complete reply reached the learner just before stop without repeating it', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      let stopping: Awaited<ReturnType<typeof learningView>> | undefined;
+      mocked.beforeModelFrames = async () => {
+        mocked.beforeModelFrames = undefined;
+        const view = await learningView(principal, study.id);
+        await study.send('cancel', { expectedTurn: view.activeTeachingTurn });
+        // A running worker still owns the turn until it acknowledges the stop.
+        stopping = await learningView(principal, study.id);
+        await expect(study.send('next')).rejects.toMatchObject({ reason: 'PBL_TEACHING_BUSY' });
+      };
+      onTestFinished(() => {
+        mocked.beforeModelFrames = undefined;
+      });
+      const words = 'Choose how to format the greeting, or ask me about return values.';
+      const stopped = await enterStep(study.id, [textResponse(words)]);
+      expect(stopping).toMatchObject({ busy: true, roleRun: { status: 'running' } });
+      expect(stopping?.canResumeOpening).toBeFalsy();
+      expect(stopped.session.status).toBe('cancelled');
+      expect(await learningView(principal, study.id)).toMatchObject({
+        busy: false,
+        roleRun: { status: 'cancelled', pausedByLearner: true, canRetry: true },
+        canResumeOpening: true,
+      });
+      await study.send('begin', { resumeOpening: true });
+      const resumed = await runTurn(stopped.sessionId, []);
+      expect(resumed.session.status, resumed.session.error).toBe('succeeded');
+      expect(resumed.requests).toHaveLength(0);
+      expect((await storedReplies(stopped.sessionId)).filter(Boolean)).toEqual([words]);
+      expect((await learningView(principal, study.id)).actions).toContain('decide');
+    });
+    it.each(['failed', 'cancelled'] as const)(
+      'continues the same learner question after a %s partial reply and a completed tool',
+      async (outcome) => {
+        const study = await freshStudy(fourStageStudyProject(project));
+        onTestFinished(() => {
+          mocked.beforeModelFrames = undefined;
+          return releasePreparationFixtures([study.id]);
+        });
+        await enterStep(study.id, [textResponse('Choose the greeting format.')]);
+        const question = 'Please explain the value returned, in English.';
+        const { sessionId } = (await study.send('chat', { text: question })) as {
+          sessionId: string;
+        };
+        const turn = (await learningView(principal, study.id)).activeTeachingTurn!;
+        const prefix = 'A function can return a value to';
+        if (outcome === 'cancelled') {
+          // Stop during the second model request, after the language tool has committed.
+          mocked.beforeModelFrames = async () => {
+            mocked.beforeModelFrames = async () => {
+              mocked.beforeModelFrames = undefined;
+              await study.send('cancel', { expectedTurn: turn });
+            };
+          };
+        }
+        const stopped = await runTurn(sessionId, [
+          toolResponse([
+            { name: 'set_response_language', input: { locale: 'en-US', source: 'explicit' } },
+          ]),
+          [
+            { type: 'text-delta', text: prefix },
+            { type: 'error', error: new Error('stream interrupted') },
+          ],
+        ]);
+        expect(stopped.session.status, stopped.session.error).toBe(outcome);
+        const view = await learningView(principal, study.id);
+        expect(view.roleRun?.pausedTurn).toEqual(outcome === 'cancelled' ? turn : undefined);
+        expect(view.roleRun?.pausedByLearner).toBe(outcome === 'cancelled' ? true : undefined);
+        const old = view.conversation!.at(-1)!;
+        expect(old.parts).toContainEqual(expect.objectContaining({ kind: 'text', text: prefix }));
+        expect(old.parts).toContainEqual(
+          expect.objectContaining({ name: 'set_response_language', status: 'succeeded' }),
+        );
+        const before = await agents.listUserMessages(sessionId);
+        await study.send('retry', outcome === 'cancelled' ? { expectedTurn: turn } : {});
+        if (outcome === 'cancelled') {
+          const retry = (await learningView(principal, study.id)).activeTeachingTurn!;
+          await study.send('cancel', { expectedTurn: retry });
+          await expect(study.send('retry', { expectedTurn: turn })).rejects.toThrow(
+            'paused teaching turn changed',
+          );
+          await study.send('retry', { expectedTurn: retry });
+        }
+        const rest = ' its caller. That value can be used in another expression.';
+        const resumed = await runTurn(sessionId, [textResponse(rest)]);
+        expect(resumed.session.status, resumed.session.error).toBe('succeeded');
+        expect(resumed.requests).toHaveLength(1);
+        const wire = resumed.requests[0]!;
+        expect(requestHostState(wire)).toContain(prefix);
+        expect(requestHostState(wire)).toContain('Continue the same interrupted answer');
+        expect(retainedRequestMessages(wire)).toContainEqual({ role: 'user', content: question });
+        expect(retainedRequestMessages(wire)).toContainEqual(
+          expect.objectContaining({
+            role: 'tool',
+            content: expect.arrayContaining([
+              expect.objectContaining({ toolName: 'set_response_language' }),
+            ]),
+          }),
+        );
+        expect(await evidenceOf(study.id, 'response-language')).toHaveLength(1);
+        expect(await agents.listUserMessages(sessionId)).toEqual(before);
+        const answer = (await learningView(principal, study.id)).conversation!.at(-1)!;
+        expect(answer.id).toBe(old.id);
+        expect(
+          answer.parts.filter((part) => part.kind === 'text').map((part) => part.text),
+        ).toEqual([prefix, rest]);
+
+        const fresh = await chatTurn(study.id, 'What is an argument?', [
+          textResponse('An argument is an input.'),
+        ]);
+        expect(requestHostState(fresh.requests[0]!)).not.toContain(
+          'Continue the same interrupted answer',
+        );
+      },
+    );
+    it('supersedes the named live teaching turn once and fences its worker before the new question', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const currentView = () => learningView(principal, study.id);
+      const { sessionId } = (await study.send('begin')) as { sessionId: string };
+      const before = await currentView();
+      const workerId = 'interrupted-teaching-worker';
+      const claim = await agents.claimNextSession(workerId, process.pid, {
+        sessionId,
+        leaseTtlMs: 30000,
+        maxAttempts: 5,
+      });
+      expect(claim).toBeTruthy();
+      const expectedTurn = before.roleRun!.turn!;
+      expect(expectedTurn).toEqual(before.activeTeachingTurn);
+      const frame = (type: string, data: Record<string, unknown>) =>
+        agents.appendRunEvent(sessionId, workerId, {
+          ts: Date.now(),
+          attempt: claim!.attempt,
+          type,
+          data,
+        });
+      const prose = (text: string) => ({
+        message: { role: 'assistant', content: [{ type: 'text', text }] },
+      });
+      await frame('session_start', {});
+      await frame('message_start', prose(''));
+      await frame('message_update', prose('Visible. Unread ending.'));
+      const shown = (await currentView()).conversation!.at(-1)!;
+      await frame('session_interrupted', { reason: 'runner shutdown' });
+      await frame('session_resumed', { reason: 'crash' });
+      await frame('message_start', prose(''));
+      await frame('message_update', prose('Second worker, still unread.'));
+      expect((await currentView()).conversation!.at(-1)!.id).not.toBe(shown.id);
+      const ask = {
+        id: randomUUID(),
+        revision: before.revision,
+        text: 'What does the function return?',
+        expectedTurn,
+        displayCursor: {
+          replyId: shown.id,
+          partId: shown.parts.find((p) => p.kind === 'text')!.id,
+          offset: 'Visible.'.length,
+        },
+      };
+      await expect(study.send('chat', { ...ask, text: ' ' })).rejects.toThrow();
+      await expect(
+        study.send('chat', { ...ask, displayCursor: { replyId: 'other-turn', partId: null } }),
+      ).rejects.toThrow();
+      await expect(study.send('chat', { ...ask, displayCursor: {} })).rejects.toThrow();
+      await expect(
+        study.send('chat', {
+          ...ask,
+          expectedTurn: { sessionId, inputSeq: expectedTurn.inputSeq + 1 },
+        }),
+      ).rejects.toThrow();
+      await agents.assertActiveLease(sessionId, workerId, claim!.attempt, store.pool);
+
+      expect(await study.send('chat', ask)).toEqual({ sessionId });
+      expect(await study.send('chat', ask)).toEqual({ sessionId });
+      await expect(
+        agents.assertActiveLease(sessionId, workerId, claim!.attempt, store.pool),
+      ).rejects.toThrow();
+      expect(
+        (await agents.listUserMessages(sessionId)).map((m) => m.text).filter((t) => t === ask.text),
+      ).toHaveLength(1);
+      await expect(study.send('chat', { ...ask, id: randomUUID() })).rejects.toThrow();
+      const queued = await currentView();
+      expect(queued.roleRun?.turn?.inputSeq).toBeGreaterThan(expectedTurn.inputSeq);
+      expect(
+        queued.conversation?.find((entry) => entry.id === ask.displayCursor.replyId),
+      ).toMatchObject({
+        pausedByLearner: true,
+        displayCursor: ask.displayCursor,
+      });
+
+      expect(
+        queued.conversation
+          ?.flatMap((entry) => entry.parts)
+          .filter((p) => p.kind === 'text')
+          .map((p) => p.text),
+      ).toEqual(['Visible.', ask.text]);
+      const { conversationPage } = await import('@/lib/server/pbl-v3/conversation-page');
+      const page = await conversationPage(
+        principal,
+        new URLSearchParams({
+          id: study.id,
+          sessionId,
+          through: String(await agents.lastEventSeq(sessionId)),
+        }),
+      );
+      expect(
+        page.conversation
+          .flatMap((entry) => entry.parts)
+          .filter((p) => p.kind === 'text')
+          .map((p) => p.text),
+      ).toEqual(['Visible.', ask.text]);
+
+      const answer = await runTurn(
+        sessionId,
+        [textResponse('It returns greeting text.')],
+        async () => {
+          await expect(
+            agents.assertActiveLease(sessionId, workerId, claim!.attempt, store.pool),
+          ).rejects.toThrow();
+        },
+      );
+      expect(answer.session.status, answer.session.error).toBe('succeeded');
+      expect((await currentView()).canResumeOpening).toBe(true);
+    });
+
+    it.each(['middle', 'before the first word'] as const)(
+      'preserves a superseded reading cutoff across separately fetched history pages: %s',
+      async (cut) => {
+        const study = await freshStudy(fourStageStudyProject(project));
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        await enterStep(study.id, [textResponse('An earlier complete explanation.')]);
+        const { sessionId } = (await study.send('chat', { text: 'Explain all the steps.' })) as {
+          sessionId: string;
+        };
+        const waiting = await learningView(principal, study.id);
+        const worker = 'paged-follow-up';
+        const claim = await agents.claimNextSession(worker, process.pid, {
+          sessionId,
+          leaseTtlMs: 30000,
+          maxAttempts: 5,
+        });
+        for (let i = 0; i < 190; i++) {
+          const event = { attempt: claim!.attempt, ts: Date.now() };
+          await agents.appendRunEvent(sessionId, worker, {
+            ...event,
+            type: 'message_start',
+            data: {},
+          });
+          await agents.appendRunEvent(sessionId, worker, {
+            ...event,
+            type: 'message_end',
+            data: {
+              message: {
+                role: 'assistant',
+                content: [{ type: 'text', text: `Step ${i}. Additional details.` }],
+              },
+            },
+          });
+        }
+        if (cut === 'before the first word') {
+          await agents.appendRunEvent(sessionId, worker, {
+            ts: Date.now(),
+            attempt: claim!.attempt,
+            type: 'session_end',
+            data: { status: 'succeeded' },
+          });
+          await agents.finishSession(sessionId, worker, {
+            status: 'succeeded',
+            expectedAttempt: claim!.attempt,
+          });
+        }
+        const current = await learningView(principal, study.id);
+        const reply = current.conversation!.at(-1)!;
+        const part = reply.parts.find((p) => p.kind === 'text' && p.text.startsWith('Step 90.'))!;
+        const displayCursor =
+          cut === 'middle'
+            ? { replyId: reply.id, partId: part.id, offset: 'Step 90.'.length }
+            : { replyId: waiting.conversation!.at(-1)!.id, partId: null };
+        await study.send('chat', {
+          expectedTurn: waiting.roleRun!.turn,
+          displayCursor,
+          text: 'About step 90.',
+        });
+        const { conversationPage } = await import('@/lib/server/pbl-v3/conversation-page');
+        const { mergeConversationHistory } = await import('@/lib/pbl/v3/conversation');
+        const through = String(await agents.lastEventSeq(sessionId));
+        const pages = [];
+        let before: number | null = null;
+        do {
+          const page = await conversationPage(
+            principal,
+            new URLSearchParams({
+              id: study.id,
+              sessionId,
+              through,
+              ...(before !== null ? { before: String(before) } : {}),
+            }),
+          );
+          for (const entry of page.conversation)
+            for (const part of entry.parts) {
+              if (part.kind !== 'text' || !part.text.startsWith('Step ')) continue;
+              const number = Number(part.text.match(/^Step (\d+)/)![1]);
+              expect(cut).toBe('middle');
+              expect(number).toBeLessThanOrEqual(90);
+              if (number === 90) expect(part.text).toBe('Step 90.');
+            }
+          pages.unshift(page.conversation);
+          before = page.nextBefore;
+        } while (before !== null);
+        expect(pages.length).toBeGreaterThan(2);
+        const history = mergeConversationHistory(pages);
+        const shown = history
+          .flatMap((e) => e.parts)
+          .filter((p) => p.kind === 'text')
+          .map((p) => p.text);
+        expect(shown).toEqual([
+          'An earlier complete explanation.',
+          'Explain all the steps.',
+          ...(cut === 'middle'
+            ? [
+                ...Array.from({ length: 90 }, (_, i) => `Step ${i}. Additional details.`),
+                'Step 90.',
+              ]
+            : []),
+          'About step 90.',
+        ]);
+        expect(
+          history.filter(
+            (entry) =>
+              entry.speaker !== 'user' && entry.parts.length > 0 && entry.inputId === reply.inputId,
+          ),
+        ).toHaveLength(cut === 'middle' ? 1 : 0);
+      },
+    );
+
+    it.each(['original', 'retried'] as const)(
+      'preserves prior history when a new question replaces an unseen, finished %s answer',
+      async (attempt) => {
+        const study = await freshStudy(fourStageStudyProject(project));
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        await enterStep(study.id, [textResponse('Previously displayed.')]);
+        const { sessionId } = (await study.send('chat', { text: 'First question.' })) as {
+          sessionId: string;
+        };
+        if (attempt === 'retried') {
+          const failed = await runTurn(sessionId, [
+            [
+              { type: 'text-delta', text: 'A partial answer.' },
+              { type: 'error', error: new Error('Interrupted') },
+            ],
+          ]);
+          expect(failed.session.status).toBe('failed');
+          await study.send('retry');
+        }
+        const active = await learningView(principal, study.id);
+        await runTurn(sessionId, [textResponse('The browser has not shown this answer.')]);
+        await study.send('chat', {
+          revision: active.revision,
+          expectedTurn: active.roleRun!.turn,
+          displayCursor: null,
+          text: 'Second question.',
+        });
+        const after = await learningView(principal, study.id);
+        const { conversationPage } = await import('@/lib/server/pbl-v3/conversation-page');
+        const saved = await conversationPage(
+          principal,
+          new URLSearchParams({
+            id: study.id,
+            sessionId,
+            through: String(await agents.lastEventSeq(sessionId)),
+          }),
+        );
+        for (const entries of [after.conversation!, saved.conversation]) {
+          expect(
+            entries.flatMap((e) => e.parts).flatMap((p) => (p.kind === 'text' ? [p.text] : [])),
+          ).toEqual([
+            'Previously displayed.',
+            'First question.',
+            ...(attempt === 'retried' ? ['A partial answer.'] : []),
+            'Second question.',
+          ]);
+        }
+      },
+    );
+
+    it('accepts a question from a finished display without cancelling the finished worker or reusing a stale turn', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const { sessionId } = (await study.send('begin')) as { sessionId: string };
+      const before = await learningView(principal, study.id);
+      await runTurn(sessionId, [textResponse('First part. Second part.')]);
+      const finished = await learningView(principal, study.id);
+      expect(finished.activeTeachingTurn).toBeUndefined();
+      expect(finished.roleRun?.turn).toEqual(before.roleRun?.turn);
+      const reply = finished.conversation!.at(-1)!;
+      const cursor = {
+        replyId: reply.id,
+        partId: reply.parts.find((p) => p.kind === 'text')!.id,
+        offset: 'First part.'.length,
+      };
+      const ask = {
+        id: randomUUID(),
+        revision: before.revision,
+        expectedTurn: before.roleRun!.turn,
+        text: 'What is the first part?',
+        displayCursor: cursor,
+      };
+      await study.send('chat', ask);
+      await study.send('chat', ask);
+      const following = await learningView(principal, study.id);
+      expect(following.conversation?.find((entry) => entry.id === reply.id)).toMatchObject({
+        status: 'succeeded',
+        pausedByLearner: true,
+        displayCursor: cursor,
+      });
+      expect(
+        (await agents.listUserMessages(sessionId)).filter((m) => m.text === ask.text),
+      ).toHaveLength(1);
+      expect(
+        (await agents.readEventsAfter(sessionId, 0))
+          .filter((e) => e.type === 'session_end')
+          .map((e) => e.data),
+      ).toEqual([expect.objectContaining({ status: 'succeeded' })]);
+    });
+
+    it.each([4, 'checking'.length])(
+      'accepts a new question at thinking offset %i after rejecting an out-of-range position',
+      async (offset) => {
+        const study = await freshStudy(fourStageStudyProject(project));
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        const { sessionId } = (await study.send('begin')) as { sessionId: string };
+        const worker = 'thinking-worker';
+        const claim = await agents.claimNextSession(worker, process.pid, {
+          sessionId,
+          maxAttempts: 5,
+          leaseTtlMs: 30_000,
+        });
+        expect(claim).toBeTruthy();
+        await agents.appendRunEvent(sessionId, worker, {
+          attempt: claim!.attempt,
+          ts: Date.now(),
+          type: 'message_start',
+          data: {
+            message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'checking' }] },
+          },
+        });
+        const view = await learningView(principal, study.id);
+        const reply = view.conversation!.at(-1)!;
+        const displayCursor = { replyId: reply.id, partId: reply.parts.at(-1)!.id, offset };
+        const question = { expectedTurn: view.activeTeachingTurn, text: 'What are you checking?' };
+        await expect(
+          study.send('chat', {
+            ...question,
+            displayCursor: { ...displayCursor, offset: 'checking'.length + 1 },
+          }),
+        ).rejects.toThrow();
+        await agents.assertActiveLease(sessionId, worker, claim!.attempt, store.pool);
+        expect(await study.send('chat', { ...question, displayCursor })).toEqual({ sessionId });
+        const next = await learningView(principal, study.id);
+        const stopped = next.conversation!.find((entry) => entry.id === reply.id);
+        expect(stopped).toMatchObject({ pausedByLearner: true, displayCursor });
+        expect(stopped!.parts).toContainEqual(
+          expect.objectContaining({ kind: 'thinking', text: 'checking'.slice(0, offset) }),
+        );
+      },
+    );
+    it('retries an empty failed question as the original input without quoting an older reply', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await enterStep(study.id, [textResponse('Choose the greeting format.')]);
+      const question = 'Explain how a caller uses the result.';
+      const failed = await chatTurn(study.id, question, [
+        [{ type: 'error', error: new Error('interrupted') }],
+      ]);
+      expect(failed.session.status).toBe('failed');
+      const before = await agents.listUserMessages(failed.sessionId);
+      await study.send('retry');
+      const resumed = await runTurn(failed.sessionId, [
+        textResponse('The caller can store the value.'),
+      ]);
+      expect(resumed.requests).toHaveLength(1);
+      const wire = resumed.requests[0]!;
+      expect(requestHostState(wire)).not.toContain('Continue the same interrupted answer');
+      expect(retainedRequestMessages(wire).at(-1)).toEqual({ role: 'user', content: question });
+      expect(await agents.listUserMessages(failed.sessionId)).toEqual(before);
+    });
+    it('recovers a previously cancelled opening and rejects a late stop after its retry or role change', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const view = () => learningView(principal, study.id);
+      const queued = (await study.send('begin')) as { sessionId: string };
+      const original = await view();
+      const stale = {
+        id: randomUUID(),
+        type: 'cancel',
+        revision: original.revision,
+        expectedTurn: original.activeTeachingTurn,
+      };
+      await commandStudy(principal, study.id, stale);
+      // Imported pre-fix rows have the genuine cancellation, but no pause marker.
+      await pool.query(
+        "DELETE FROM agent_session_events WHERE session_id=$1 AND type='pbl_opening_paused'",
+        [queued.sessionId],
+      );
+      expect((await view()).canResumeOpening).toBe(true);
+      const resumeId = randomUUID();
+      await study.send('begin', { id: resumeId, resumeOpening: true });
+      const retried = (await view()).activeTeachingTurn!;
+      expect(retried.inputSeq).toBeGreaterThan(stale.expectedTurn!.inputSeq);
+      await commandStudy(principal, study.id, stale);
+      expect((await agents.getSession(queued.sessionId))?.status).toBe('queued');
+      const delivered = await runTurn(queued.sessionId, [
+        textResponse('Choose your greeting format.'),
+      ]);
+      expect(delivered.session.status, delivered.session.error).toBe('succeeded');
+      const { readConversationHistory } = await import('@/lib/server/pbl-v3/conversation-history');
+      const { projectConversation } = await import('@/lib/server/pbl-v3/conversation');
+      const limited = await readConversationHistory(
+        pool,
+        queued.sessionId,
+        await agents.lastEventSeq(queued.sessionId),
+        1,
+      );
+      const reply = projectConversation(limited, 'discussion', false).at(-1);
+      expect(reply).toMatchObject({
+        retryCommandId: resumeId,
+        status: 'succeeded',
+        parts: [expect.objectContaining({ text: 'Choose your greeting format.' })],
+      });
+      expect((await view()).conversation?.at(-1)?.id).toBe(`${queued.sessionId}:${reply!.id}`);
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: (await view()).decisions[0]!.options[0]!.id,
+        rationale: 'Readable.',
+      });
+      await study.send('next');
+      const plan = (await study.send('begin')) as { sessionId: string };
+      await commandStudy(principal, study.id, stale);
+      expect((await agents.getSession(plan.sessionId))?.status).toBe('queued');
+      expect((await view()).canResumeOpening).toBeFalsy();
+      await study.send('cancel', { expectedTurn: (await view()).activeTeachingTurn });
+      expect((await view()).canResumeOpening).toBe(true);
+      await study.send('begin', { resumeOpening: true });
+      const failure = await runTurn(plan.sessionId, [
+        [{ type: 'error', error: new Error('provider unavailable') }],
+      ]);
+      expect(failure.session.status).toBe('failed');
+      const broken = await view();
+      expect(broken.canResumeOpening).toBeFalsy();
+      expect(broken.roleRun?.canRetry).toBe(true);
+      expect(studySnapshot(broken).view.actions).toContain('retry');
+      expect(broken.actions).not.toContain('chat');
+    });
+    it.each(['kept', 'reverted', 'lost-session'] as const)(
+      'preserves saved learner files during opening recovery and keeps formal tests and recap gates: %s',
+      async (edit) => {
+        const study = await freshStudy(fourStageStudyProject(project));
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        const view = () => learningView(principal, study.id);
+        await enterStep(study.id, [textResponse('Choose how to format the greeting.')]);
+        await study.send('decide', {
+          decisionId: 'format',
+          chosen: (await view()).decisions[0]!.options[0]!.id,
+          rationale: 'Readable.',
+        });
+        await study.send('next');
+        for (const [path, text] of [
+          ['PLAN.md', GREETING_PLAN],
+          ['greeting.py', GREETING_CODE],
+        ] as const) {
+          const queued = (await study.send('begin')) as { sessionId: string };
+          await study.send('cancel', { expectedTurn: (await view()).activeTeachingTurn });
+          expect((await view()).canResumeOpening).toBe(true);
+          const question = await chatTurn(study.id, 'What is the intended change?', [
+            textResponse('Return the formatted greeting.'),
+          ]);
+          expect(question.session.status).toBe('succeeded');
+          expect((await view()).actions).not.toContain('next');
+          expect((await view()).actions).not.toContain('evaluate');
+          const baseline = await (
+            await SandboxService.forOwner(principal)
+          ).readText((await view()).environmentId!, path);
+          await study.send('save', (await writeCall(study.id, path, text)).input);
+          if (edit === 'reverted')
+            await study.send('save', (await writeCall(study.id, path, baseline)).input);
+          let sessionId = queued.sessionId;
+          if (edit === 'lost-session') {
+            await agents.softDeleteSession(sessionId, principal.ownerId);
+            expect((await view()).canReconnectOpening).toBe(true);
+            sessionId = ((await study.send('begin')) as { sessionId: string }).sessionId;
+          } else await study.send('begin', { resumeOpening: true });
+          const resumed = await runTurn(sessionId, [
+            readResponse(path),
+            toolResponse([
+              await writeCall(
+                study.id,
+                path,
+                edit !== 'reverted' ? 'Overwrite the work the learner saved.' : text,
+              ),
+            ]),
+            textResponse(
+              'I checked the saved file. It implements your choice to return a formatted greeting.',
+            ),
+          ]);
+          expect(resumed.session.status, resumed.session.error).toBe('succeeded');
+          expect(requestHostState(resumed.requests[0]!)).toContain('Preserve learner edits');
+          const current = await view();
+          expect(current.canResumeOpening).toBeFalsy();
+          expect(
+            await (await SandboxService.forOwner(principal)).readText(current.environmentId!, path),
+          ).toBe(text);
+          if (path === 'PLAN.md') {
+            expect(current.planApprovalHash).toBe(digest(text));
+            await study.send('next', { expectedHash: current.planApprovalHash });
+          } else {
+            expect(current.actions).not.toContain('next');
+            await study.send('evaluate');
+            await study.send('collect');
+            await study.send('next');
+          }
+        }
+        const recap = (await study.send('begin')) as { sessionId: string };
+        await study.send('cancel');
+        const before = await view();
+        expect(before.questions).toEqual([]);
+        expect(before.actions).not.toContain('quiz');
+        await chatTurn(study.id, 'Which file implements my choice?', [
+          textResponse('greeting.py.'),
+        ]);
+        expect((await view()).reportAvailable).toBe(false);
+        let recapId = recap.sessionId;
+        if (edit === 'lost-session') {
+          await agents.softDeleteSession(recapId, principal.ownerId);
+          expect((await view()).canReconnectOpening).toBe(true);
+          recapId = ((await study.send('begin')) as { sessionId: string }).sessionId;
+        } else await study.send('begin', { resumeOpening: true });
+        const summary = await runTurn(recapId, [
+          textResponse('The passing tests confirm your greeting. Here is the recap.'),
+        ]);
+        expect(summary.session.status).toBe('succeeded');
+        expect((await view()).actions).toContain('quiz');
+        expect((await view()).reportAvailable).toBe(false);
+      },
+    );
+    it('keeps a failed opening on its error recovery path until the actual opening succeeds', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const failed = await enterStep(study.id, [
+        [{ type: 'error', error: new Error('provider unavailable') }],
+      ]);
+      expect(failed.session.status).toBe('failed');
+      const v = await learningView(principal, study.id);
+      expect(v.canResumeOpening).toBeFalsy();
+      expect(v.roleRun?.canRetry).toBe(true);
+      expect(v.actions).not.toContain('chat');
+      await expect(study.send('chat', { text: 'May I start early?' })).rejects.toThrow(
+        'not available',
+      );
+      await study.send('retry');
+      const delivered = await runTurn(failed.sessionId, [
+        textResponse('Here is the introduction.'),
+      ]);
+      expect(delivered.session.status).toBe('succeeded');
+    });
+
+    it('accepts decisions during the opening and follow-up but waits for idle roles before testing, advancing or grading', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => {
+        mocked.beforeModelFrames = undefined;
+        return releasePreparationFixtures([study.id]);
+      });
+      const view = () => learningView(principal, study.id);
+      const begin = (await study.send('begin')) as { sessionId: string };
+      const queued = await view();
+      expect(queued).toMatchObject({ busy: true, canSubmitDecisionDuringReply: true });
+      const decide = {
+        type: 'decide',
+        decisionId: 'format',
+        chosen: queued.decisions[0]!.options[0]!.id,
+        rationale: 'I want the name in the greeting.',
+      };
+      const busyError = { status: 409, reason: 'PBL_TEACHING_BUSY' };
+      // The same command can be replayed safely while the opening is still queued.
+      const first = { ...decide, id: randomUUID(), revision: queued.revision };
+      await commandStudy(principal, study.id, first);
+      await commandStudy(principal, study.id, first);
+      expect((await view()).actions).not.toContain('next');
+      await expect(study.send('next')).rejects.toMatchObject(busyError);
+      expect((await agents.getSession(begin.sessionId))?.status).toBe('queued');
+
+      const submitDuringStream = async (rationale: string, openingDelivered: boolean) => {
+        const streaming = await view();
+        expect(streaming).toMatchObject({ busy: true, canSubmitDecisionDuringReply: true });
+        expect(streaming.roleRun?.status).toBe('running');
+        await study.send('decide', { ...decide, rationale });
+        expect((await view()).actions.includes('next')).toBe(openingDelivered);
+        await expect(study.send('next')).rejects.toMatchObject(busyError);
+        expect((await view()).activeTeachingTurn).toEqual(streaming.activeTeachingTurn);
+      };
+      mocked.beforeModelFrames = async () => {
+        mocked.beforeModelFrames = undefined;
+        await submitDuringStream('I chose while the first message was streaming.', false);
+      };
+      const opened = await runTurn(begin.sessionId, [
+        textResponse('Choose how to format the greeting.'),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      mocked.beforeModelFrames = async () => {
+        mocked.beforeModelFrames = undefined;
+        await submitDuringStream('The explanation makes the format clearer.', true);
+      };
+      const answered = await chatTurn(study.id, 'What does the return value mean?', [
+        textResponse('The caller gets the greeting text.'),
+      ]);
+      expect(answered.session.status, answered.session.error).toBe('succeeded');
+      // A deliberate stop of an unclaimed question must not replay it ahead of a new question.
+      const abandoned = (await study.send('chat', { text: 'Unsent formatting question.' })) as {
+        sessionId: string;
+      };
+      const abandonedSeq = (await agents.listUserMessages(abandoned.sessionId)).at(-1)!.seq;
+      await study.send('cancel', { expectedTurn: (await view()).activeTeachingTurn });
+      expect((await agents.getSession(abandoned.sessionId))?.status).toBe('cancelled');
+      const replacement = (await study.send('chat', { text: 'Explain only the formatter.' })) as {
+        sessionId: string;
+      };
+      expect((await agents.getSession(replacement.sessionId))?.deliveredUserMessageSeq).toBe(
+        abandonedSeq,
+      );
+      const last = await runTurn(replacement.sessionId, [textResponse('It fills in the name.')]);
+      expect(last.session.status, last.session.error).toBe('succeeded');
+      expect(retainedRequestMessages(last.requests[0]!).at(-1)).toMatchObject({
+        role: 'user',
+        content: 'Explain only the formatter.',
+      });
+      const ready = await view();
+      expect(ready.busy).toBe(false);
+      expect(ready.state.position.stageIndex).toBe(0);
+      expect((await collectedFor(study.id)).decisions).toHaveLength(1);
+      const exit = { type: 'next', id: randomUUID(), revision: ready.revision };
+      await commandStudy(principal, study.id, exit);
+      await commandStudy(principal, study.id, exit);
+
+      await enterStep(study.id, [
+        readResponse('PLAN.md'),
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('I saved the plan in PLAN.md.'),
+      ]);
+      const planChat = (await study.send('chat', { text: 'Explain the plan.' })) as {
+        sessionId: string;
+      };
+      const planView = await view();
+      expect(planView.canSubmitDecisionDuringReply).toBeFalsy();
+      expect(planView.actions).toContain('next');
+      expect(planView.planApprovalHash).toBe(digest(GREETING_PLAN));
+      await expect(
+        study.send('next', { expectedHash: planView.planApprovalHash }),
+      ).rejects.toMatchObject(busyError);
+      expect((await agents.getSession(planChat.sessionId))?.status).toBe('queued');
+      await runTurn(planChat.sessionId, [textResponse('The plan uses your chosen formatter.')]);
+      await expect(
+        study.send('next', { expectedHash: digest('different plan') }),
+      ).rejects.toMatchObject({
+        reason: 'PBL_EXIT_PLAN_CHANGED',
+      });
+
+      // Independent recovery after the admission check must still prevent a stage change.
+      const readTexts = SandboxService.prototype.readTexts;
+      const requeue = vi
+        .spyOn(SandboxService.prototype, 'readTexts')
+        .mockImplementationOnce(async function (this: SandboxService, ...args) {
+          const files = await readTexts.apply(this, args);
+          expect(await agents.requeueForRetry(planChat.sessionId)).toBe(true);
+          return files;
+        });
+      try {
+        await expect(
+          study.send('next', { expectedHash: planView.planApprovalHash }),
+        ).rejects.toMatchObject(busyError);
+      } finally {
+        requeue.mockRestore();
+      }
+      expect((await view()).state.position.stageIndex).toBe(1);
+      expect((await agents.getSession(planChat.sessionId))?.status).toBe('queued');
+      await study.send('cancel');
+      await study.send('next', { expectedHash: planView.planApprovalHash });
+
+      await enterStep(study.id, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('I wrote the approved greeting.'),
+      ]);
+      const untested = (await study.send('chat', { text: 'Why return a string?' })) as {
+        sessionId: string;
+      };
+      expect((await view()).actions).toContain('evaluate');
+      await expect(study.send('evaluate')).rejects.toMatchObject(busyError);
+      expect((await view()).evaluation).toBeNull();
+      await runTurn(untested.sessionId, [
+        [
+          { type: 'text-delta', text: 'The caller receives the greeting.' },
+          ...toolResponse([
+            { name: 'cue_user', input: { options: ['Trace an example', 'Discuss the caller'] } },
+          ]),
+        ],
+      ]);
+      expect(conversationSuggestions(await view(), 'Guide me')?.labels).toHaveLength(2);
+      await expect(study.send('next')).rejects.toThrow('not available');
+      await study.send('evaluate');
+      expect(conversationSuggestions(await view(), 'Guide me')).toBeNull();
+      await study.send('collect');
+      expect((await view()).suggestionTurn).toBeUndefined();
+      const testedChat = (await study.send('chat', { text: 'Explain the tested version.' })) as {
+        sessionId: string;
+      };
+      expect((await view()).actions).toContain('next');
+      await expect(study.send('next')).rejects.toMatchObject(busyError);
+      await expect(study.send('evaluate')).rejects.toMatchObject(busyError);
+      expect((await agents.getSession(testedChat.sessionId))?.status).toBe('queued');
+      await runTurn(testedChat.sessionId, [
+        textResponse('The tests cover the current formatting.'),
+      ]);
+      expect((await view()).state.position.stageIndex).toBe(2);
+      await study.send('next');
+
+      await enterStep(study.id, [textResponse('You can now check what you learned.')]);
+      const recap = (await study.send('chat', { text: 'Remind me about expressions.' })) as {
+        sessionId: string;
+      };
+      const questions = project.definition.milestones[0]!.quiz;
+      const wrong = { answers: questions.map((q) => (q.answer + 1) % q.options.length) };
+      const correct = { answers: questions.map((q) => q.answer) };
+      expect((await view()).actions).toContain('quiz');
+      await expect(study.send('quiz', wrong)).rejects.toMatchObject(busyError);
+      await expect(study.send('quiz', correct)).rejects.toMatchObject(busyError);
+      expect((await agents.getSession(recap.sessionId))?.status).toBe('queued');
+      expect((await collectedFor(study.id)).quiz).toBeFalsy();
+      const interrupted = await runTurn(recap.sessionId, [
+        [
+          { type: 'text-delta', text: 'An expression produces' },
+          { type: 'error', error: new Error('stream interrupted') },
+        ],
+      ]);
+      expect(interrupted.session.status).toBe('failed');
+      await study.send('retry');
+      const resumed = await runTurn(recap.sessionId, [textResponse(' a value.')]);
+      expect(requestHostState(resumed.requests[0]!)).toContain('An expression produces');
+      expect(resumed.session.status).toBe('succeeded');
+      expect((await collectedFor(study.id)).quiz).toBeFalsy();
+      await study.send('quiz', wrong);
+      expect((await view()).reportAvailable).toBe(false);
+      await study.send('quiz', correct);
+      expect((await view()).reportAvailable).toBe(true);
+    });
+
+    it('submits a decision without leaving, accepts the edited plan, repairs and retests in place, then finishes on the quiz', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const view = () => learningView(principal, study.id);
+      const decide = {
+        decisionId: 'format',
+        chosen: 'fstring',
+        rationale: 'I want to see the name in the template.',
+      };
+      expect((await view()).milestones?.[0]?.stages).toHaveLength(4);
+      expect((await view()).decisions).toEqual([]);
+      await expect(study.send('chat', { text: 'A question during the opening.' })).rejects.toThrow(
+        'not available',
+      );
+      expect((await view()).needsOpening).toBe(true);
+      await expect(study.send('decide', decide)).rejects.toThrow('not available');
+      await enterStep(study.id, [
+        textResponse('A function returns a greeting. Choose a way to format it.'),
+      ]);
+      const decisionView = await view();
+      expect(decisionView.decisions[0]?.id).toBe('format');
+      decide.chosen = decisionView.decisions[0]!.options[0]!.id;
+      await study.send('decide', decide);
+      expect((await view()).actions).toEqual(expect.arrayContaining(['next', 'chat']));
+      await chatTurn(study.id, 'Can I still ask about the return value?', [
+        textResponse('Yes. The caller receives the text.'),
+      ]);
+      expect((await view()).state.position.stageIndex).toBe(0);
+      await study.send('next');
+
+      await enterStep(study.id, [
+        readResponse('PLAN.md'),
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('I planned the chosen formatting method in PLAN.md.'),
+      ]);
+      const planRead = vi.spyOn(SandboxService.prototype, 'readText');
+      try {
+        planRead.mockRejectedValueOnce(new Error('Source read unavailable'));
+        const unverified = await view();
+        expect(unverified.planApprovalHash).toBeNull();
+        expect(unverified.actions).not.toContain('next');
+        planRead.mockResolvedValueOnce('');
+        expect((await view()).planApprovalHash).toBeUndefined();
+      } finally {
+        planRead.mockRestore();
+      }
+      const firstHash = (await view()).planApprovalHash;
+      expect(firstHash).toBe(digest(GREETING_PLAN));
+      const amended = GREETING_PLAN + ' Keep punctuation unchanged.';
+      await study.send('save', { path: 'PLAN.md', expectedHash: firstHash, text: amended });
+      await expect(study.send('next', { expectedHash: firstHash })).rejects.toMatchObject({
+        reason: 'PBL_EXIT_PLAN_CHANGED',
+      });
+      await study.send('next', { expectedHash: (await view()).planApprovalHash });
+      expect((await collectedFor(study.id)).plan?.contentHash).toBe(digest(amended));
+
+      const wrong = 'def greet(name):\n    return "wrong"\n';
+      const coder = await enterStep(study.id, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', wrong)]),
+        textResponse('I wrote the implementation in greeting.py. You can run the tests.'),
+      ]);
+      await expect(study.send('next')).rejects.toThrow('not available');
+      // Interrupted assessment is not a code diagnosis. Retest without asking Coder to edit.
+      await study.send('evaluate');
+      await expect(
+        study.send('chat', {
+          text: 'A question from the paused explanation.',
+          expectedTurn: (await view()).roleRun!.turn,
+        }),
+      ).rejects.toMatchObject({ reason: 'PBL_TEACHING_BUSY' });
+      const interrupted = await store.get(study.id, principal.ownerId);
+      await pool.query(
+        'UPDATE sandbox_commands SET result_json=$3 WHERE environment_id=$1 AND id=$2',
+        [
+          interrupted.environment_id,
+          interrupted.evaluation!.id,
+          JSON.stringify({
+            id: interrupted.evaluation!.id,
+            state: 'failed',
+            exitCode: null,
+            stdout: '',
+            stderr: '',
+            truncated: false,
+          }),
+        ],
+      );
+      await study.send('collect');
+      expect((await collectedFor(study.id)).remediation?.kind).toBe('evaluation_recovery');
+      expect((await view()).repairingTest).toBeUndefined();
+      expect((await agents.getSession(coder.sessionId))?.status).toBe('succeeded');
+      // Collecting a result has no model dependency. Only an explicit repair checks access.
+      await study.send('evaluate');
+      const permission = vi
+        .spyOn(await import('@/lib/server/model-config/runtime'), 'assertWorkspaceModelsAuthorized')
+        .mockRejectedValueOnce(new Error('Model access changed'));
+      try {
+        await study.send('collect');
+        expect(permission).not.toHaveBeenCalled();
+        await expect(
+          study.send('repair', { evaluationId: (await collectedFor(study.id)).tests!.id }),
+        ).rejects.toThrow('Model access changed');
+        expect(permission).toHaveBeenCalledWith(principal.ownerId, ['agent']);
+        expect((await collectedFor(study.id)).tests?.status).toBe('failed');
+        expect((await agents.getSession(coder.sessionId))?.status).toBe('succeeded');
+        expect((await view()).actions).toContain('edit');
+        expect((await view()).actions).not.toContain('evaluate');
+        expect((await view()).repairingTest).toBeUndefined();
+      } finally {
+        permission.mockRestore();
+      }
+      const failedView = await view();
+      const firstFailure = (await collectedFor(study.id)).tests!.id;
+      expect(failedView.repairAction).toEqual({ type: 'repair', evaluationId: firstFailure });
+      await expect(study.send('evaluate')).rejects.toMatchObject({
+        reason: 'PBL_TEST_ALREADY_RECORDED',
+      });
+      const request = {
+        ...failedView.repairAction!,
+        id: randomUUID(),
+        revision: failedView.revision,
+      };
+      await Promise.all([
+        commandStudy(principal, study.id, request),
+        commandStudy(principal, study.id, request),
+      ]);
+      const repairing = await view();
+      expect(repairing.repairingTest).toBe(true);
+      await expect(
+        study.send('chat', {
+          text: 'A question while the repair is running.',
+          expectedTurn: repairing.roleRun!.turn,
+        }),
+      ).rejects.toMatchObject({ reason: 'PBL_TEACHING_BUSY' });
+      expect((await view()).activeTeachingTurn).toEqual(repairing.activeTeachingTurn);
+      const broken = await runTurn(coder.sessionId, [
+        [{ type: 'error', error: new Error('provider unavailable') }],
+      ]);
+      expect(broken.session.status).toBe('failed');
+      expect((await view()).repairAction).toEqual({ type: 'retry', evaluationId: firstFailure });
+      await expect(study.send('repair', { evaluationId: firstFailure })).rejects.toMatchObject({
+        reason: 'PBL_REPAIR_STALE',
+      });
+      const saveCode = async (text: string) =>
+        study.send('save', (await writeCall(study.id, 'greeting.py', text)).input);
+      const different = wrong + '# learner change\n';
+      await saveCode(different);
+      expect(await view()).toMatchObject({
+        testedVersion: 'changed',
+        roleRun: { canRetry: false },
+      });
+      expect((await view()).repairAction).toBeUndefined();
+      await expect(study.send('retry')).rejects.toMatchObject({ reason: 'PBL_REPAIR_STALE' });
+      // The worker can independently requeue a stranded input. Even a fresh file hash
+      // must not let that old host repair overwrite the learner's newer code.
+      await agents.requeueForRetry(coder.sessionId);
+      await runTurn(coder.sessionId, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        [{ type: 'error', error: new Error('provider unavailable') }],
+      ]);
+      const kept = await (
+        await SandboxService.forOwner(principal)
+      ).readText((await view()).environmentId!, 'greeting.py');
+      expect(kept).toBe(different);
+      await saveCode(wrong);
+      expect((await view()).repairAction).toEqual({ type: 'retry', evaluationId: firstFailure });
+      // A direct retry keeps the original input, including when the provider fails again.
+      await study.send('retry', { evaluationId: firstFailure });
+      const retryFailed = await runTurn(coder.sessionId, [
+        [{ type: 'error', error: new Error('provider unavailable') }],
+      ]);
+      expect(retryFailed.session.status).toBe('failed');
+      await study.send('chat', { text: 'Which check failed?' });
+      const currentQuestion = (await view()).activeTeachingTurn!;
+      mocked.beforeModelFrames = async () => {
+        mocked.beforeModelFrames = undefined;
+        await study.send('cancel', { expectedTurn: currentQuestion });
+      };
+      const pausedQuestion = await runTurn(coder.sessionId, [
+        [
+          { type: 'text-delta', text: 'The greeting text' },
+          { type: 'error', error: new Error('stream interrupted') },
+        ],
+      ]);
+      expect(pausedQuestion.session.status).toBe('cancelled');
+      const twoActions = await view();
+      expect(twoActions.roleRun?.pausedTurn).toEqual(currentQuestion);
+      expect(twoActions.repairAction).toEqual({ type: 'retry', evaluationId: firstFailure });
+      // The paused question and the earlier failed repair are independent actions.
+      const inputs = await agents.listUserMessages(coder.sessionId);
+      await expect(
+        study.send('retry', {
+          expectedTurn: currentQuestion,
+          evaluationId: firstFailure,
+        }),
+      ).rejects.toThrow('paused teaching turn changed');
+      await study.send('retry', { expectedTurn: currentQuestion });
+      const question = await runTurn(coder.sessionId, [
+        textResponse(' did not match the expected output.'),
+      ]);
+      expect(question.session.status).toBe('succeeded');
+      expect(requestHostState(question.requests[0]!)).toContain('The greeting text');
+      expect(await agents.listUserMessages(coder.sessionId)).toEqual(inputs);
+      // The intervening question succeeded. Its terminal frame cannot settle the earlier repair.
+      const afterQuestion = await view();
+      expect(afterQuestion.roleRun?.canRetry).toBe(false);
+      expect(afterQuestion.repairAction).toEqual({ type: 'retry', evaluationId: firstFailure });
+      const redispatch = {
+        ...afterQuestion.repairAction!,
+        id: randomUUID(),
+        revision: afterQuestion.revision,
+      };
+      await Promise.all([
+        commandStudy(principal, study.id, redispatch),
+        commandStudy(principal, study.id, redispatch),
+      ]);
+      const firstRepair = await runTurn(coder.sessionId, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', different)]),
+        textResponse('I saved a change. Run the tests to check it.'),
+      ]);
+      expect(firstRepair.session.status, firstRepair.session.error).toBe('succeeded');
+      expect((await view()).conversation?.at(-1)?.retryCommandId).toBe(redispatch.id);
+      expect((await view()).evaluation).toBeNull();
+      expect((await view()).testedVersion).toBe('changed');
+      // Restore the exact tested bytes after the successful repair. A failure of a later
+      // unrelated question can retry that question, but cannot authorize another host repair.
+      await saveCode(wrong);
+      const ordinaryFailure = await chatTurn(study.id, 'What does the greeting return?', [
+        [{ type: 'error', error: new Error('provider unavailable') }],
+      ]);
+      expect(ordinaryFailure.session.status).toBe('failed');
+      expect((await view()).roleRun?.canRetry).toBe(true);
+      expect((await view()).repairAction).toBeUndefined();
+      await expect(study.send('retry', { evaluationId: firstFailure })).rejects.toMatchObject({
+        reason: 'PBL_REPAIR_STALE',
+      });
+      await saveCode(different);
+      await study.send('evaluate');
+      await study.send('collect');
+      let collected = await collectedFor(study.id);
+      expect(collected.tests?.status).toBe('failed');
+      expect(collected.code?.id).toBe(collected.tests?.codeArtifactId);
+      expect((await view()).role).toBe('coder');
+      const failed = collected.tests!.id;
+      await study.send('collect', { evaluationId: failed });
+      expect((await agents.getSession(coder.sessionId))?.status).toBe('failed'); // Previous, unrelated question.
+      expect((await view()).repairingTest).toBeUndefined();
+      await study.send('repair', { evaluationId: failed });
+      expect((await agents.getSession(coder.sessionId))?.status).toBe('queued');
+      expect(await view()).toMatchObject({ busy: true, repairingTest: true });
+      let afterRepairWrite: Awaited<ReturnType<typeof view>> | undefined;
+      mocked.beforeModelFrames = async () => {
+        const progress = await view();
+        if (!progress.state.collected[project.definition.milestones[0]!.id]?.tests)
+          afterRepairWrite = progress;
+      };
+      const evidence = vi.spyOn(
+        await import('@/lib/server/pbl-v3/evidence'),
+        'recordLearningEvidence',
+      );
+      const wake = vi.spyOn(
+        await import('@/lib/server/agent-runtime/event-notify-bus'),
+        'notifyDurableAgentEvent',
+      );
+      onTestFinished(() => {
+        evidence.mockRestore();
+        wake.mockRestore();
+      });
+      const repaired = await runTurn(coder.sessionId, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('I corrected the return value. Run the tests again.'),
+      ]).finally(() => {
+        mocked.beforeModelFrames = undefined;
+      });
+      expect(repaired.session.status, repaired.session.error).toBe('succeeded');
+      expect(afterRepairWrite).toMatchObject({ busy: true, repairingTest: true });
+      const edit = evidence.mock.calls.findIndex(
+        ([, row, actor, kind, detail]) =>
+          row.id === study.id &&
+          actor === 'coder' &&
+          kind === 'file-edit' &&
+          detail.text === GREETING_CODE,
+      );
+      expect(edit).toBeGreaterThanOrEqual(0);
+      // Wake the study's SSE readers on the very transaction that confirms the saved bytes.
+      expect(
+        wake.mock.calls.some(
+          ([db, route], index) =>
+            db === evidence.mock.calls[edit]![0] &&
+            route.kind === 'session' &&
+            route.sessionId === study.id &&
+            wake.mock.invocationCallOrder[index]! > evidence.mock.invocationCallOrder[edit]!,
+        ),
+      ).toBe(true);
+      expect(JSON.stringify(repaired.requests[0])).toContain('test_repair_request');
+      expect((await view()).repairingTest).toBeUndefined();
+      await study.send('collect', { evaluationId: failed });
+      const dispatches = await pool.query<{ id: string }>(
+        `SELECT data->>'pblRepairEvaluationId' AS id FROM agent_session_events
+          WHERE session_id=$1 AND type='user_message' AND data ? 'pblRepairEvaluationId'
+          ORDER BY seq`,
+        [coder.sessionId],
+      );
+      expect(dispatches.rows.map(({ id }) => id)).toEqual([firstFailure, firstFailure, failed]);
+      expect(
+        (await view()).messages.some((m) => m.role === 'user' && m.text.includes('Host task')),
+      ).toBe(false);
+      expect((await view()).evaluation).toBeNull();
+      await study.send('evaluate');
+      await study.send('collect');
+      collected = await collectedFor(study.id);
+      expect(collected.tests?.status).toBe('passed');
+      expect(collected.code?.id).toBe(collected.tests?.codeArtifactId);
+      expect(collected.code?.workspaceRevisionId).toBe(collected.tests?.revision.id);
+      const passedId = collected.tests!.id;
+      const idle = vi.spyOn(SandboxService.prototype, 'assertWorkspaceIdle');
+      try {
+        const environmentId = (await store.get(study.id, principal.ownerId)).environment_id!;
+        const sandbox = await SandboxStore.open();
+        const unverified = await sandbox.exclusive(environmentId, () =>
+          learningView(principal, study.id, { passive: true, checkHealth: false }),
+        );
+        expect(unverified.environment?.ready).toBe(true);
+        expect(idle).toHaveBeenCalledWith(environmentId, undefined, {
+          allowApplications: true,
+        });
+        expect(unverified.testedVersion).toBe('unavailable');
+        expect(unverified.lastTestResult).toMatchObject({ id: passedId, status: 'passed' });
+        expect(unverified.state.collected.greeting?.tests).toBeNull();
+        expect(unverified.actions).not.toContain('next');
+        expect(unverified.actions).not.toContain('evaluate');
+        expect(unverified.repairAction).toBeUndefined();
+        const verified = await view();
+        expect(verified.testedVersion).toBe('current');
+        expect(verified.lastTestResult).toBeUndefined();
+        expect(verified.state.collected.greeting?.tests?.id).toBe(passedId);
+      } finally {
+        idle.mockRestore();
+      }
+      await expect(study.send('evaluate')).rejects.toMatchObject({
+        reason: 'PBL_TEST_ALREADY_RECORDED',
+      });
+      const amendedCode = GREETING_CODE + '# documented\n';
+      mocked.rejectWrite = true;
+      try {
+        await expect(saveCode(amendedCode)).rejects.toThrow();
+      } finally {
+        mocked.rejectWrite = false;
+      }
+      // The write fence cleared the cached verdict, but the provider kept the same bytes.
+      expect((await view()).state.collected.greeting?.tests?.id).toBe(passedId);
+      await expect(study.send('evaluate')).rejects.toMatchObject({
+        reason: 'PBL_TEST_ALREADY_RECORDED',
+      });
+      await saveCode(amendedCode);
+      expect((await view()).actions).not.toContain('next');
+      await expect(study.send('next')).rejects.toMatchObject({ reason: 'PBL_EXIT_TESTS_STALE' });
+      await saveCode(GREETING_CODE);
+      expect((await view()).actions).toContain('next');
+      expect((await view()).state.collected.greeting?.tests?.id).toBe(passedId);
+      await saveCode(amendedCode);
+      const rerun = { id: randomUUID(), type: 'evaluate', revision: (await view()).revision };
+      await Promise.all([
+        commandStudy(principal, study.id, rerun),
+        commandStudy(principal, study.id, rerun),
+      ]);
+      expect((await view()).evaluation?.id).toBe(rerun.id);
+      await study.send('collect', { evaluationId: rerun.id });
+      collected = await collectedFor(study.id);
+      expect(collected.tests).toMatchObject({ id: rerun.id, status: 'passed' });
+      const testedId = collected.code!.id;
+      await study.send('next');
+      expect((await collectedFor(study.id)).code?.id).toBe(testedId);
+      expect((await view()).questions).toEqual([]);
+      const quiz = project.definition.milestones[0]!.quiz;
+      const answers = quiz.map((question) => question.answer);
+      await expect(study.send('quiz', { answers })).rejects.toThrow('not available');
+      await enterStep(study.id, [
+        textResponse('Your tests confirmed the greeting. Now try the short quiz.'),
+      ]);
+      expect(quiz.length).toBeGreaterThan(0);
+      expect((await view()).questions).toHaveLength(quiz.length);
+      await expect(study.send('quiz', { answers: answers.slice(1) })).rejects.toThrow(
+        'one answer per question',
+      );
+      await expect(study.send('quiz', { answers: answers.map(() => -1) })).rejects.toThrow(
+        'one answer per question',
+      );
+      expect((await view()).reportAvailable).toBe(false);
+      await study.send('quiz', {
+        answers: quiz.map((question) => (question.answer + 1) % question.options.length),
+      });
+      const retry = await view();
+      expect(retry.reportAvailable).toBe(false);
+      expect(retry.questions.every((question) => question.feedback?.passed === false)).toBe(true);
+      expect(retry.conversation?.some((entry) => entry.quizClosingId)).toBe(false);
+      const command = {
+        id: randomUUID(),
+        type: 'quiz',
+        answers,
+        revision: (await view()).revision,
+      };
+      const current = await store.get(study.id, principal.ownerId);
+      mocked.missing.add(current.environment_id!);
+      const documents = new PgDocumentStore<
+        import('@/lib/types/stage').Scene,
+        import('@/lib/types/stage').Stage
+      >(pool, { withTransaction: (fn) => store.transaction(fn) });
+      await documents.saveDocument({
+        stage: { id: current.stage_id, name: 'Archive recap', createdAt: 1, updatedAt: 1 },
+        scenes: [],
+      });
+      await claimStageMeta(pool, current.stage_id, principal.ownerId);
+      const allocations = mocked.creates.length;
+      const offline = vi
+        .spyOn(SandboxService, 'forOwner')
+        .mockRejectedValue(new SandboxError('SANDBOX_DISABLED', 503, 'Sandboxes disabled.'));
+      try {
+        expect((await openStudy(principal, current.stage_id, current.scene_id)).id).toBe(study.id);
+        await commandStudy(principal, study.id, command);
+        await commandStudy(principal, study.id, command);
+        expect(offline).not.toHaveBeenCalled();
+      } finally {
+        offline.mockRestore();
+      }
+      const finalView = await view();
+      expect(mocked.creates).toHaveLength(allocations);
+      expect(finalView.reportAvailable).toBe(true);
+      expect(finalView.completedFilesAvailable).toBe(true);
+      const closing = finalView.conversation?.filter((entry) => entry.quizClosingId === command.id);
+      expect(closing).toHaveLength(1);
+      expect(closing?.[0]).toMatchObject({
+        speaker: 'mentor',
+        currentStage: true,
+        status: 'succeeded',
+        parts: [
+          { kind: 'text', text: expect.stringContaining(`(${answers.length}/${answers.length})`) },
+        ],
+      });
+      const mentor = finalView.conversationHistory!.find((source) => source.role === 'mentor')!;
+      const { conversationPage } = await import('@/lib/server/pbl-v3/conversation-page');
+      const history = await conversationPage(
+        principal,
+        new URLSearchParams({
+          id: study.id,
+          sessionId: mentor.sessionId,
+          through: String(mentor.through),
+        }),
+      );
+      expect(
+        history.conversation.filter((entry) => entry.quizClosingId === command.id),
+      ).toHaveLength(1);
+      const report = await learningEvidence(principal, study.id);
+      expect(report.outcomes?.[0]).toMatchObject({
+        tests: 'passed',
+        recapStatus: 'delivered',
+        reflected: false,
+        quiz: { attempt: 2, score: quiz.length, total: quiz.length },
+      });
+      expect(report.summary?.skills.map((skill) => skill.id)).not.toContain('reflection');
+      // A ready report written before delivery was shown can reopen with its saved analysis.
+      const analysis = { status: 'ready', findings: [], omitted: false, canRetry: false };
+      const cached = {
+        ...report,
+        journey: undefined,
+        analysis,
+        outcomes: report.outcomes!.map(({ recapStatus: _, ...outcome }) => outcome),
+      };
+      await pool.query(
+        `INSERT INTO pbl_v3_reports(study_id, completion_revision, attempt, status, document)
+         VALUES ($1, $2, $3, 'ready', $4)`,
+        [study.id, report.revision, randomUUID(), cached],
+      );
+      const reopened = await learningReport(principal, study.id);
+      expect(reopened.journey).toBe('four-stage');
+      expect(reopened.outcomes).toEqual(report.outcomes);
+      expect(reopened.analysis).toEqual(analysis);
+      expect(report.facts).toMatchObject({ testRuns: 5, quizAttempts: 2, learnerTurns: 3 });
+      expect(report.summary?.totalSteps).toBe(4);
+    });
+
+    it('carries tested files and an incremental plan through the first quiz, environment replacement and final recap', async () => {
+      const lab = installedProject({ id: 'greeting-python-lab', version: '1.2.0' });
+      const imported = validateProjectPackage(packageBuiltin(lab)).project;
+      const selection = vi.spyOn(catalog, 'installedProject').mockReturnValue(imported);
+      onTestFinished(() => selection.mockRestore());
+      const study = await freshStudy(fourStageStudyProject(imported));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      let plan = GREETING_PLAN;
+      for (const [index, milestone] of imported.definition.milestones.entries()) {
+        const opened = await enterStep(study.id, [
+          textResponse('Here is the goal and what you need to implement.'),
+        ]);
+        expect(opened.session.status, opened.session.error).toBe('succeeded');
+        const learn = await learningView(principal, study.id);
+        expect(learn.state.position).toMatchObject({ milestoneId: milestone.id, stageIndex: 0 });
+        for (const decision of learn.decisions) {
+          await study.send('decide', {
+            decisionId: decision.id,
+            chosen: decision.options[0]!.id,
+            rationale: 'It expresses the output directly.',
+          });
+        }
+        await study.send('next');
+        if (index) plan += '\n## Normalize\nTrim the surrounding whitespace.';
+        const planned = await enterStep(study.id, [
+          readResponse('PLAN.md'),
+          toolResponse([await writeCall(study.id, 'PLAN.md', plan)]),
+          textResponse('I saved the implementation plan.'),
+        ]);
+        expect(planned.session.status, planned.session.error).toBe('succeeded');
+        await study.send('next', { expectedHash: digest(plan) });
+        const code = index
+          ? 'def greet(name):\n    return f"Hello, {name.strip()}!"\n'
+          : GREETING_CODE;
+        const coded = await enterStep(study.id, [
+          readResponse('src/greeting.py'),
+          toolResponse([await writeCall(study.id, 'src/greeting.py', code)]),
+          textResponse('The implementation is saved in src/greeting.py.'),
+        ]);
+        expect(coded.session.status, coded.session.error).toBe('succeeded');
+        if (index === 0) {
+          await study.send('save', {
+            path: 'src/greeting.py',
+            text: 'def greet(name):\n    return "wrong"\n',
+            expectedHash: digest(code),
+          });
+          await study.send('evaluate');
+          await maintainStudy(store, study.id, principal.ownerId);
+          const failure = (await collectedFor(study.id)).tests!;
+          expect(failure.status).toBe('failed');
+          expect((await agents.getSession(coded.sessionId))?.status).toBe('succeeded');
+          await study.send('repair', { evaluationId: failure.id });
+          expect((await agents.getSession(coded.sessionId))?.status).toBe('queued');
+          const repaired = await runTurn(coded.sessionId, [
+            readResponse('src/greeting.py'),
+            toolResponse([await writeCall(study.id, 'src/greeting.py', code)]),
+            textResponse('I fixed the implementation. Please rerun the tests.'),
+          ]);
+          expect(repaired.session.status, repaired.session.error).toBe('succeeded');
+        }
+        await study.send('evaluate');
+        await study.send('collect');
+        expect((await collectedFor(study.id)).tests?.status).toBe('passed');
+        await study.send('next');
+        await enterStep(study.id, [
+          textResponse('Your implementation passed the formal checks. Try the quiz.'),
+        ]);
+        if (index) {
+          await chatTurn(study.id, 'Why do we keep the earlier tests?', [
+            textResponse('They protect the original behavior.'),
+          ]);
+        }
+        const answers = milestone.quiz.map((question) => question.answer);
+        if (!index) {
+          // A cleared role binding must not discard the score or start the recap again.
+          await pool.query("DELETE FROM pbl_v3_roles WHERE study_id=$1 AND role='mentor'", [
+            study.id,
+          ]);
+          expect(await learningView(principal, study.id)).toMatchObject({
+            needsOpening: false,
+            actions: ['chat', 'quiz'],
+          });
+        }
+        await study.send('quiz', { answers, uiLocale: 'zh-CN' });
+        const graded = await learningView(principal, study.id);
+        if (index === 0) {
+          expect(graded.reportAvailable).toBe(false);
+          expect(graded.state.position).toMatchObject({ milestoneIndex: 0, stageIndex: 3 });
+          expect(graded.needsOpening).toBe(false);
+          expect(graded.questions.every((question) => question.feedback?.passed)).toBe(true);
+          expect(graded.actions).toEqual(['chat', 'next']);
+          expect(graded.conversation?.at(-1)).toMatchObject({
+            speaker: 'mentor',
+            currentStage: true,
+            parts: [
+              {
+                kind: 'text',
+                text: zhCN.pblV3.completion.quizMilestone
+                  .replace('{{score}}', String(answers.length))
+                  .replace('{{total}}', String(answers.length)),
+              },
+            ],
+          });
+          await expect(study.send('quiz', { answers })).rejects.toThrow('not available');
+          await ensureRuntimeCommandSchema(pool);
+          const row = await store.get(study.id, principal.ownerId);
+          await registerStudyCourse(row.stage_id);
+          await ageStudy(study.id);
+          await maintainStudy(store, study.id, principal.ownerId);
+          const expired = await learningView(principal, study.id, {
+            passive: true,
+            checkHealth: true,
+          });
+          expect(expired.environment?.state).toBe('destroyed');
+          const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+          await submitStudyAction(principal, study.id, {
+            id: randomUUID(),
+            type: 'next',
+            revision: expired.revision,
+          });
+          const next = await learningView(principal, study.id);
+          expect(next.busy).toBe(false);
+          expect(studySnapshot(next).view.actions).toContain('prepare');
+          expect(next.state.position).toMatchObject({ milestoneIndex: 1, stageIndex: 0 });
+          expect(
+            next.conversation?.some(
+              (entry) => entry.speaker === 'mentor' && entry.quizClosingId && !entry.currentStage,
+            ),
+          ).toBe(true);
+          await study.send('prepare');
+          const restored = await store.get(study.id, principal.ownerId);
+          expect(studySnapshot(await learningView(principal, study.id)).view.actions).toContain(
+            'begin',
+          );
+          expect(restored.environment_id).not.toBe(next.environmentId);
+          expect(restored.state.position).toMatchObject({ milestoneIndex: 1, stageIndex: 0 });
+          expect(restored.state.collected[milestone.id]?.quiz?.passed).toBe(true);
+          const service = await SandboxService.forOwner(principal);
+          expect(await service.readText(restored.environment_id!, 'PLAN.md')).toBe(plan);
+          expect(await service.readText(restored.environment_id!, 'src/greeting.py')).toBe(code);
+        } else {
+          expect(graded.reportAvailable).toBe(true);
+          const report = await learningEvidence(principal, study.id);
+          expect(report.summary?.totalSteps).toBe(8);
+          expect(
+            report.outcomes?.map(({ recapStatus, reflected }) => ({ recapStatus, reflected })),
+          ).toEqual([
+            { recapStatus: 'delivered', reflected: false },
+            { recapStatus: 'discussed', reflected: true },
+          ]);
+          expect(
+            report.summary?.skills.find((skill) => skill.id === 'reflection')?.milestoneIds,
+          ).toEqual([milestone.id]);
+        }
+      }
+    });
+  });
+
+  describe('host-driven teaching flow', () => {
+    it('opens a teaching step with an ordinary reply and lets the learner leave without a word', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const before = await learningView(principal, study.id);
+      expect(before.needsOpening).toBe(true);
+      expect(before.actions).not.toContain('next');
+      await expect(study.send('next')).rejects.toThrow('not available');
+      expect((await collectedFor(study.id)).openedStages ?? []).toEqual([]);
+
+      const reply = 'A parameter receives a value. return hands a value back to the caller.';
+      const opened = await enterStep(study.id, [textResponse(reply)]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(opened.requests).toHaveLength(1);
+      expect(opened.unused).toBe(0);
+      expect(await storedReplies(opened.sessionId)).toEqual([reply]);
+
+      // The host recorded the delivered opening; no learner input was created for it.
+      expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+      expect((await collectedFor(study.id)).teachingCompleted).not.toBe(true);
+      expect(
+        (await orchestrationEvents(study.id)).filter((event) => event.type === 'stage.opened'),
+      ).toEqual([{ type: 'stage.opened', milestoneId: 'greeting', stageIndex: 0 }]);
+      expect(
+        (await agents.readEventsAfter(opened.sessionId, 0, 1000))
+          .filter((event) => event.type === 'user_message')
+          .map((event) => event.data),
+      ).toMatchObject([{ pblOpening: true }]);
+      const view = await learningView(principal, study.id);
+      expect(view.actions).toEqual(expect.arrayContaining(['chat', 'next']));
+      expect(view.needsOpening).toBe(false);
+      expect(view.conversation!.some((entry) => entry.speaker === 'user')).toBe(false);
+      expect(view.messages).toEqual([{ role: 'assistant', text: reply }]);
+
+      await study.send('next');
+      const row = await store.get(study.id, principal.ownerId);
+      expect(row.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex: 1 });
+      expect(row.state.collected.greeting).toMatchObject({
+        teachingCompleted: true,
+        openedStages: [0],
+      });
+      expect(row.state.milestones[0]!.completedStageIndexes).toEqual([0]);
+      expect((await orchestrationEvents(study.id)).slice(-4)).toEqual([
+        { type: 'stage.opened', milestoneId: 'greeting', stageIndex: 0 },
+        { type: 'teaching.completed', milestoneId: 'greeting' },
+        { type: 'stage.completed', milestoneId: 'greeting', stageIndex: 0 },
+        { type: 'stage.entered', milestoneId: 'greeting', stageIndex: 1, stageKind: 'dialogue' },
+      ]);
+      expect((await learningView(principal, study.id)).stage.kind).toBe('dialogue');
+    });
+    it('answers follow-up questions without moving the step, then leaves on the button', async () => {
+      const study = await freshTeachingStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const opened = await store.get(study.id, principal.ownerId);
+      const question = 'Why does print not give the value back?';
+      const answer = 'print only shows text on screen; the caller receives nothing from it.';
+      const turn = await chatTurn(study.id, question, [textResponse(answer)]);
+      expect(turn.sessionId).toBe(study.sessionId);
+      expect(turn.session.status, turn.session.error).toBe('succeeded');
+      // One learner message without tool calls costs exactly one provider request.
+      expect(turn.requests).toHaveLength(1);
+      expect(turn.unused).toBe(0);
+      expect(retainedRequestMessages(turn.requests[0]!).at(-1)).toEqual({
+        role: 'user',
+        content: question,
+      });
+      expect(requestHostState(turn.requests[0]!)).toContain('"startedBy":"learner_message"');
+      expect(requestHostState(turn.requests[0]!)).not.toContain('Runtime continuation:');
+      expect(turn.thinking[0]).toEqual({ mode: 'enabled', effort: 'low', level: 'low' });
+      const after = await store.get(study.id, principal.ownerId);
+      expect(after.state).toEqual(opened.state);
+      expect(
+        (await orchestrationEvents(study.id)).filter((event) => event.type === 'stage.opened'),
+      ).toHaveLength(1);
+      expect((await agents.listUserMessages(study.sessionId)).map(({ text }) => text)).toEqual([
+        expect.stringContaining('System stage entry'),
+        question,
+      ]);
+      expect((await storedReplies(study.sessionId)).at(-1)).toBe(answer);
+      const view = await learningView(principal, study.id);
+      expect(view.messages.slice(-2)).toEqual([
+        { role: 'user', text: question },
+        { role: 'assistant', text: answer },
+      ]);
+      expect(view.actions).toContain('next');
+      await study.send('next');
+      expect((await store.get(study.id, principal.ownerId)).state.position.stageIndex).toBe(1);
+    });
+    it.each(['failed', 'cancelled'] as const)(
+      'offers no exit while the opening turn is %s, and offers it once a retry delivers',
+      async (outcome) => {
+        const study = await freshStudy();
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        if (outcome === 'cancelled')
+          mocked.beforeModelFrames = async () => {
+            mocked.beforeModelFrames = undefined;
+            await study.send('cancel');
+          };
+        onTestFinished(() => {
+          mocked.beforeModelFrames = undefined;
+        });
+        const first = await enterStep(study.id, [
+          outcome === 'failed'
+            ? [{ type: 'error', error: new Error('provider unavailable') }]
+            : textResponse('An opening the learner stopped.'),
+        ]);
+        expect(first.session.status).toBe(outcome);
+        expect((await collectedFor(study.id)).openedStages ?? []).toEqual([]);
+        expect(
+          (await orchestrationEvents(study.id)).some((event) => event.type === 'stage.opened'),
+        ).toBe(false);
+        const stopped = await learningView(principal, study.id);
+        expect(stopped.actions).not.toContain('next');
+        expect(stopped.roleRun).toMatchObject({ status: outcome, canRetry: true });
+        await expect(study.send('next')).rejects.toThrow('not available');
+        const inputs = await agents.listUserMessages(first.sessionId);
+        expect(inputs).toHaveLength(1);
+
+        expect(await study.send('retry')).toEqual({ sessionId: first.sessionId });
+        const retried = await runTurn(first.sessionId, [textResponse('The opening, delivered.')]);
+        expect(retried.session.status, retried.session.error).toBe('succeeded');
+        // A failed request is asked again. A reply that had fully reached the learner before
+        // the stop is recorded as the opening; the tutor does not say it a second time.
+        expect(retried.requests).toHaveLength(outcome === 'failed' ? 1 : 0);
+        expect((await storedReplies(first.sessionId)).filter(Boolean)).toEqual([
+          outcome === 'failed' ? 'The opening, delivered.' : 'An opening the learner stopped.',
+        ]);
+        // Retrying reuses the host's wakeup; it is neither a new input nor learner feedback.
+        expect(await agents.listUserMessages(first.sessionId)).toEqual(inputs);
+        expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+        expect(
+          (await orchestrationEvents(study.id)).filter((event) => event.type === 'stage.opened'),
+        ).toHaveLength(1);
+        const view = await learningView(principal, study.id);
+        expect(view.actions).toContain('next');
+        expect(view.roleRun).toMatchObject({ status: 'succeeded', canRetry: false });
+        await study.send('next');
+        expect((await store.get(study.id, principal.ownerId)).state.position.stageIndex).toBe(1);
+      },
+    );
+    it('continues an empty reply once, with a request-only instruction and no invented input', async () => {
+      const study = await freshTeachingStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const question = 'Can you say that again more simply?';
+      const answer = 'A function takes something in and hands something back.';
+      const turn = await chatTurn(study.id, question, [emptyResponse(), textResponse(answer)]);
+      expect(turn.session.status, turn.session.error).toBe('succeeded');
+      expect(turn.requests).toHaveLength(2);
+      expect(turn.unused).toBe(0);
+      expect(requestHostState(turn.requests[0]!)).not.toContain('Runtime continuation:');
+      const continued = requestHostState(turn.requests[1]!);
+      expect(continued).toContain(
+        'Runtime continuation: your previous attempt at this turn ended without any text for the learner.',
+      );
+      // Nothing was shown, so nothing is quoted back as already delivered.
+      expect(continued).not.toContain('Already shown to the learner');
+      // The instruction rides in the wire-only tail; the learner's message stays the last real frame.
+      expect(retainedRequestMessages(turn.requests[1]!).at(-1)).toEqual({
+        role: 'user',
+        content: question,
+      });
+      expect(
+        retainedRequestMessages(turn.requests[1]!).filter((message) => message.role === 'user'),
+      ).toHaveLength(2);
+      expect((await agents.listUserMessages(study.sessionId)).map(({ text }) => text)).toEqual([
+        expect.stringContaining('System stage entry'),
+        question,
+      ]);
+      const view = await learningView(principal, study.id);
+      expect(view.messages.slice(-2)).toEqual([
+        { role: 'user', text: question },
+        { role: 'assistant', text: answer },
+      ]);
+      expect(JSON.stringify(view.conversation)).not.toContain('Runtime continuation');
+    });
+    it('fails a turn that stays empty after its one continuation and keeps the input for retry', async () => {
+      const study = await freshTeachingStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const before = await store.get(study.id, principal.ownerId);
+      const question = 'What is a return value?';
+      const turn = await chatTurn(study.id, question, [
+        emptyResponse(),
+        emptyResponse(),
+        textResponse('A third pass the runner must not ask for.'),
+      ]);
+      expect(turn.requests).toHaveLength(2);
+      expect(turn.unused).toBe(1);
+      expect(turn.session.status).toBe('failed');
+      expect(turn.session.error).toContain('without a reply for the learner');
+      const inputs = await agents.listUserMessages(study.sessionId);
+      expect(inputs.map(({ text }) => text)).toEqual([
+        expect.stringContaining('System stage entry'),
+        question,
+      ]);
+      const failed = await learningView(principal, study.id);
+      expect(failed.roleRun).toMatchObject({
+        status: 'failed',
+        failure: 'incomplete',
+        canRetry: true,
+      });
+      expect(failed.messages.at(-1)).toEqual({ role: 'user', text: question });
+      // The earlier opening still stands: a failed follow-up does not take the exit away.
+      expect(failed.actions).toContain('next');
+      expect((await store.get(study.id, principal.ownerId)).state).toEqual(before.state);
+
+      await study.send('retry');
+      const answer = 'It is the value a function hands back to whoever called it.';
+      const retried = await runTurn(study.sessionId, [textResponse(answer)]);
+      expect(retried.session.status, retried.session.error).toBe('succeeded');
+      expect(retried.requests).toHaveLength(1);
+      expect(await agents.listUserMessages(study.sessionId)).toEqual(inputs);
+      expect(retainedRequestMessages(retried.requests[0]!).at(-1)).toEqual({
+        role: 'user',
+        content: question,
+      });
+      expect((await learningView(principal, study.id)).messages.slice(-2)).toEqual([
+        { role: 'user', text: question },
+        { role: 'assistant', text: answer },
+      ]);
+    });
+    it('continues a planning opening that only talked until PLAN.md is written, then records the accepted plan on exit', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 2);
+      const entered = await learningView(principal, study.id);
+      expect(entered.stage).toMatchObject({ kind: 'produce', writes: 'plan' });
+      expect(entered.actions).not.toContain('next');
+      const service = await SandboxService.forOwner(principal);
+      const environmentId = (await store.get(study.id, principal.ownerId)).environment_id!;
+      expect(await service.checkpoint(environmentId)).toBeNull();
+
+      const promise = 'I will draft a short plan from your choice.';
+      const plan = 'Return the greeting with an f-string, then compare the returned text.';
+      const closing = 'The plan is in PLAN.md. Read it and change anything you like.';
+      const opened = await enterStep(study.id, [
+        textResponse(promise),
+        readResponse('PLAN.md'),
+        toolResponse([await writeCall(study.id, 'PLAN.md', plan)]),
+        textResponse(closing),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(opened.requests).toHaveLength(4);
+      expect(opened.unused).toBe(0);
+      expect(requestHostState(opened.requests[0]!)).not.toContain('Runtime continuation:');
+      const continued = requestHostState(opened.requests[1]!);
+      expect(continued).toContain(
+        'Runtime continuation: your reply already contains an explanation, but PLAN.md has not been written in this step yet.',
+      );
+      // What the learner already read is quoted back, so it is not said twice.
+      expect(continued).toContain('Already shown to the learner in this same turn');
+      expect(continued).toContain(JSON.stringify(promise));
+      expect(retainedRequestMessages(opened.requests[1]!).at(-1)?.role).not.toBe('assistant');
+      expect((await storedReplies(opened.sessionId)).filter(Boolean)).toEqual([promise, closing]);
+      expect(await service.readText(environmentId, 'PLAN.md')).toBe(plan);
+      expect(await evidenceOf(study.id, 'file-edit')).toMatchObject([
+        {
+          actor: 'planner',
+          milestone_id: 'greeting',
+          stage_index: 2,
+          detail: { path: 'PLAN.md', text: plan, previousHash: digest('') },
+        },
+      ]);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2]);
+      expect((await collectedFor(study.id)).plan).toBeNull();
+      expect(
+        (await orchestrationEvents(study.id)).filter((event) => event.type === 'stage.opened'),
+      ).toEqual([
+        { type: 'stage.opened', milestoneId: 'greeting', stageIndex: 0 },
+        { type: 'stage.opened', milestoneId: 'greeting', stageIndex: 2 },
+      ]);
+      expect((await learningView(principal, study.id)).actions).toEqual(
+        expect.arrayContaining(['chat', 'edit', 'next']),
+      );
+
+      // The exit accepts what is on disk, so an emptied plan cannot be accepted.
+      await study.send('save', { path: 'PLAN.md', text: '', expectedHash: digest(plan) });
+      await expect(study.send('next')).rejects.toThrow('PLAN.md must contain');
+      const revised = plan + '\nI will also try the name Lin.';
+      await study.send('save', { path: 'PLAN.md', text: revised, expectedHash: digest('') });
+      expect((await store.get(study.id, principal.ownerId)).state.position.stageIndex).toBe(2);
+
+      await study.send('next');
+      const files = { 'PLAN.md': revised, 'greeting.py': project.files['greeting.py']! };
+      const fingerprint = filesFingerprint(files);
+      const row = await store.get(study.id, principal.ownerId);
+      expect(row.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex: 3 });
+      expect(row.state.collected.greeting).toMatchObject({
+        plan: {
+          kind: 'plan',
+          milestoneId: 'greeting',
+          revision: 0,
+          contentHash: digest(revised),
+          contentLength: revised.length,
+          workspaceRevisionId: fingerprint,
+        },
+        planReviewCompleted: true,
+        openedStages: [0, 2],
+      });
+      expect((await orchestrationEvents(study.id)).slice(-4)).toEqual([
+        {
+          type: 'artifact.recorded',
+          artifact: row.state.collected.greeting!.plan,
+          content: revised,
+        },
+        { type: 'artifact.review.completed', milestoneId: 'greeting', artifactKind: 'plan' },
+        { type: 'stage.completed', milestoneId: 'greeting', stageIndex: 2 },
+        { type: 'stage.entered', milestoneId: 'greeting', stageIndex: 3, stageKind: 'produce' },
+      ]);
+      expect(await evidenceOf(study.id, 'artifact')).toEqual([
+        {
+          actor: 'planner',
+          milestone_id: 'greeting',
+          stage_index: 2,
+          detail: { artifactKind: 'plan', files, fingerprint },
+        },
+      ]);
+      // The accepted version is restorable: the checkpoint was saved before the step was left.
+      expect(await service.checkpoint(environmentId)).toMatchObject({ revision: 1 });
+      expect(row.environment_recovery?.savedPosition).toEqual({
+        revision: 1,
+        milestoneIndex: 0,
+        stageIndex: 2,
+        fingerprint,
+      });
+      expect(row.workspace_dirty_at).toBeNull();
+      const coding = await learningView(principal, study.id);
+      expect(coding.stage).toMatchObject({ kind: 'produce', writes: 'code' });
+      expect(coding.needsOpening).toBe(true);
+      expect(studySnapshot(coding).view.actions).toContain('begin');
+      expect(coding.actions).not.toContain('next');
+    });
+    it('opens a planning step whose plan was written in the continuation without further words', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 2);
+      const promise = 'I will write the plan from your choice.';
+      const plan = 'Build the greeting with an f-string and return it.';
+      const opened = await enterStep(study.id, [
+        textResponse(promise),
+        readResponse('PLAN.md'),
+        toolResponse([await writeCall(study.id, 'PLAN.md', plan)]),
+        emptyResponse(),
+        textResponse('A further pass the runner must not ask for.'),
+      ]);
+      // The continuation takes the first reply out of the request view. The learner read it
+      // all the same, so it is this turn's reply and the written plan opens the step.
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(opened.requests).toHaveLength(4);
+      expect(opened.unused).toBe(1);
+      expect((await storedReplies(opened.sessionId)).filter(Boolean)).toEqual([promise]);
+      expect(
+        await (
+          await SandboxService.forOwner(principal)
+        ).readText((await store.get(study.id, principal.ownerId)).environment_id!, 'PLAN.md'),
+      ).toBe(plan);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2]);
+      const view = await learningView(principal, study.id);
+      expect(view.actions).toContain('next');
+      expect(view.roleRun).toMatchObject({ status: 'succeeded', canRetry: false });
+      expect(view.messages.at(-1)).toEqual({ role: 'assistant', text: promise });
+    });
+    it('never reports a planning opening as done while its tutor has not written, and opens the step once a reply follows a saved plan', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 2);
+      const opened = await enterStep(study.id, [
+        textResponse('Let us think about the plan together.'),
+        textResponse('Tell me how you would like to build it.'),
+        textResponse('A third pass the runner must not ask for.'),
+      ]);
+      // Both replies stand, but an opening that saved no plan leaves the step with no exit:
+      // the turn is reported as unfinished, so the learner can retry it.
+      expect(opened.session.status).toBe('failed');
+      expect(opened.session.error).toContain('without recording its progress');
+      expect((await learningView(principal, study.id)).roleRun).toMatchObject({
+        status: 'failed',
+        failure: 'unavailable',
+        canRetry: true,
+      });
+      expect(opened.requests).toHaveLength(2);
+      expect(opened.unused).toBe(1);
+      expect(await evidenceOf(study.id, 'file-edit')).toEqual([]);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+      expect((await learningView(principal, study.id)).actions).not.toContain('next');
+      await expect(study.send('next')).rejects.toThrow('not available');
+
+      const own = 'My plan: build the text with an f-string and return it.';
+      await study.send('save', { path: 'PLAN.md', text: own, expectedHash: digest('') });
+      expect(await evidenceOf(study.id, 'file-edit')).toMatchObject([
+        { actor: 'learner', stage_index: 2, detail: { path: 'PLAN.md', text: own } },
+      ]);
+      const reply = await chatTurn(study.id, 'I wrote my own plan. Is it fine?', [
+        textResponse('Yes. It names the method and what comes back.'),
+      ]);
+      expect(reply.session.status, reply.session.error).toBe('succeeded');
+      // A follow-up is not an opening turn: it is never pushed to write the file itself.
+      expect(reply.requests).toHaveLength(1);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2]);
+      expect((await learningView(principal, study.id)).actions).toContain('next');
+      await study.send('next');
+      expect((await collectedFor(study.id)).plan).toMatchObject({
+        contentHash: digest(own),
+        revision: 0,
+      });
+      expect((await store.get(study.id, principal.ownerId)).state.position.stageIndex).toBe(3);
+    });
+    it('refuses to leave coding with a changed plan or unchanged code, then records the accepted code', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 3);
+      const environmentId = (await store.get(study.id, principal.ownerId)).environment_id!;
+      const starter = project.files['greeting.py']!;
+      const planned = (await collectedFor(study.id)).plan!;
+      expect(planned.workspaceRevisionId).toBe(
+        filesFingerprint({ 'PLAN.md': GREETING_PLAN, 'greeting.py': starter }),
+      );
+      const opened = await enterStep(study.id, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('greeting.py now returns the greeting. Try reading line 2.'),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      // The artifact was written before the reply, so no continuation was needed.
+      expect(opened.requests).toHaveLength(3);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2, 3]);
+      expect((await evidenceOf(study.id, 'file-edit')).at(-1)).toMatchObject({
+        actor: 'coder',
+        stage_index: 3,
+        detail: { path: 'greeting.py', text: GREETING_CODE, previousHash: digest(starter) },
+      });
+      const ready = await store.get(study.id, principal.ownerId);
+      expect((await learningView(principal, study.id)).actions).toContain('next');
+
+      // Coding implements the accepted plan. A terminal edit to PLAN.md is a different agreement.
+      await writeFile(join(mocked.root, environmentId, 'PLAN.md'), 'Print the greeting instead.');
+      await expect(study.send('next')).rejects.toMatchObject({
+        status: 409,
+        reason: 'PBL_EXIT_PLAN_CHANGED',
+      });
+      await writeFile(join(mocked.root, environmentId, 'PLAN.md'), GREETING_PLAN);
+      // Files put back exactly as they stood when the plan was accepted are not new work.
+      await writeFile(join(mocked.root, environmentId, 'greeting.py'), starter);
+      await expect(study.send('next')).rejects.toMatchObject({
+        status: 409,
+        reason: 'PBL_EXIT_ARTIFACT_UNCHANGED',
+      });
+      await writeFile(join(mocked.root, environmentId, 'greeting.py'), GREETING_CODE);
+      const refused = await store.get(study.id, principal.ownerId);
+      expect(refused.state).toEqual(ready.state);
+      expect(await evidenceOf(study.id, 'artifact')).toHaveLength(1);
+
+      await study.send('next');
+      const files = { 'PLAN.md': GREETING_PLAN, 'greeting.py': GREETING_CODE };
+      const fingerprint = filesFingerprint(files);
+      const row = await store.get(study.id, principal.ownerId);
+      expect(row.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex: 4 });
+      expect(stageFor(row)).toEqual({ kind: 'check', checker: 'tests' });
+      expect(row.state.collected.greeting).toMatchObject({
+        plan: planned,
+        planReviewCompleted: true,
+        code: {
+          kind: 'code',
+          milestoneId: 'greeting',
+          revision: 0,
+          value: 'Reviewed sandbox files',
+          workspaceRevisionId: fingerprint,
+        },
+        codeReviewCompleted: true,
+      });
+      expect((await orchestrationEvents(study.id)).slice(-4)).toEqual([
+        {
+          type: 'artifact.recorded',
+          artifact: row.state.collected.greeting!.code,
+          changedPaths: ['greeting.py'],
+        },
+        { type: 'artifact.review.completed', milestoneId: 'greeting', artifactKind: 'code' },
+        { type: 'stage.completed', milestoneId: 'greeting', stageIndex: 3 },
+        { type: 'stage.entered', milestoneId: 'greeting', stageIndex: 4, stageKind: 'check' },
+      ]);
+      expect((await evidenceOf(study.id, 'artifact')).at(-1)).toEqual({
+        actor: 'coder',
+        milestone_id: 'greeting',
+        stage_index: 3,
+        detail: { artifactKind: 'code', files, fingerprint },
+      });
+      expect(
+        await (await SandboxService.forOwner(principal)).checkpoint(environmentId),
+      ).toMatchObject({ revision: 2 });
+      expect((await learningView(principal, study.id)).actions).toEqual(['evaluate']);
+    });
+    it('gives each producing role only its own files, and records every change it makes', async (ctx) => {
+      // The workspace file runner needs directory handles, which Windows Python lacks.
+      if (onWindows) return ctx.skip();
+      const plan = `## Format\n\n${GREETING_PLAN}\n\n## Check\n\nVerify the greeting.`;
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 2);
+      const original = studyId;
+      studyId = study.id;
+      onTestFinished(() => {
+        studyId = original;
+      });
+      const value = (result: Awaited<ReturnType<typeof invoke>>) =>
+        JSON.parse((result.content[0] as { text: string }).text);
+      const starter = project.files['greeting.py']!;
+      await runTools('Please draft the plan.', async (config) => {
+        expect([...config.allowedToolNames]).toEqual([
+          'set_response_language',
+          'read_file',
+          'write_file',
+        ]);
+        // The planner reads and writes the plan, and nothing else in the project.
+        await expect(invoke(config, 'read_file', { path: 'greeting.py' })).rejects.toThrow(
+          'outside the learning project',
+        );
+        await expect(
+          invoke(config, 'write_file', {
+            path: 'greeting.py',
+            text: GREETING_CODE,
+            expectedHash: digest(starter),
+          }),
+        ).rejects.toThrow('This role cannot write that file.');
+        expect(value(await invoke(config, 'read_file', { path: 'PLAN.md' }))).toEqual({
+          path: 'PLAN.md',
+          text: '',
+          hash: digest(''),
+          reviewLink: '#pbl-file=PLAN.md',
+          lineCount: 1,
+        });
+        expect(
+          value(
+            await invoke(config, 'write_file', {
+              path: 'PLAN.md',
+              text: plan,
+              expectedHash: digest(''),
+            }),
+          ),
+        ).toMatchObject({
+          written: true,
+          changed: true,
+          hash: digest(plan),
+          sectionLinks: [
+            { heading: '## Format', reviewLink: '#pbl-file=PLAN.md&line=1&end=3' },
+            { heading: '## Check', reviewLink: '#pbl-file=PLAN.md&line=5&end=7' },
+          ],
+        });
+      });
+      // Tool work without a delivered reply opens nothing; the learner's own message is answered next.
+      expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+      const planned = await chatTurn(study.id, 'Is the plan ready?', [
+        textResponse('Yes, it is in PLAN.md.'),
+      ]);
+      expect(planned.session.status, planned.session.error).toBe('succeeded');
+      await study.send('next');
+
+      await runTools('Please implement it and add a helper.', async (config) => {
+        expect([...config.allowedToolNames]).toEqual([
+          'set_response_language',
+          'read_file',
+          'write_file',
+          'list_files',
+          'manage_file',
+        ]);
+        expect(value(await invoke(config, 'read_file', { path: 'greeting.py' }))).toMatchObject({
+          text: starter,
+          hash: digest(starter),
+          reviewLink: '#pbl-file=greeting.py',
+        });
+        await expect(
+          invoke(config, 'write_file', {
+            path: 'greeting.py',
+            text: GREETING_CODE,
+            expectedHash: digest('a version nobody saved'),
+          }),
+        ).rejects.toThrow('read_file');
+        const written = value(
+          await invoke(config, 'write_file', {
+            path: 'greeting.py',
+            text: GREETING_CODE,
+            expectedHash: digest(starter),
+          }),
+        );
+        expect(written).toMatchObject({
+          written: true,
+          changed: true,
+          hash: digest(GREETING_CODE),
+        });
+        // The lines an edit touched are returned for the editor's change marks.
+        expect(written.changes.length).toBeGreaterThan(0);
+        // Saving the same text again is no new version of the workspace.
+        const before = await store.get(study.id, principal.ownerId);
+        expect(
+          value(
+            await invoke(config, 'write_file', {
+              path: 'greeting.py',
+              text: GREETING_CODE,
+              expectedHash: digest(GREETING_CODE),
+            }),
+          ),
+        ).toMatchObject({ written: true, changed: false });
+        expect((await store.get(study.id, principal.ownerId)).revision).toBe(before.revision);
+        await invoke(config, 'manage_file', {
+          action: 'create',
+          path: 'src/helper.py',
+          text: '# helper',
+        });
+        expect(value(await invoke(config, 'list_files')).files).toEqual([
+          'PLAN.md',
+          'greeting.py',
+          'src/helper.py',
+        ]);
+        await invoke(config, 'manage_file', {
+          action: 'rename',
+          path: 'src/helper.py',
+          destination: 'src/moved.py',
+          expectedHash: digest('# helper'),
+        });
+        // The accepted plan is not the coder's to replace or remove.
+        await expect(
+          invoke(config, 'write_file', {
+            path: 'PLAN.md',
+            text: 'A different plan.',
+            expectedHash: digest(plan),
+          }),
+        ).rejects.toThrow('This role cannot write that file.');
+        await expect(
+          invoke(config, 'manage_file', {
+            action: 'delete',
+            path: 'PLAN.md',
+            expectedHash: digest(plan),
+          }),
+        ).rejects.toThrow('read-only');
+        await invoke(config, 'manage_file', {
+          action: 'delete',
+          path: 'src/moved.py',
+          expectedHash: digest('# helper'),
+        });
+        expect(value(await invoke(config, 'list_files')).files).toEqual(['PLAN.md', 'greeting.py']);
+      });
+      expect(
+        (await evidenceOf(study.id, 'file-edit')).map((entry) => [
+          entry.actor,
+          entry.stage_index,
+          entry.detail.action ?? 'write',
+          entry.detail.path,
+        ]),
+      ).toEqual([
+        ['planner', 2, 'write', 'PLAN.md'],
+        ['coder', 3, 'write', 'greeting.py'],
+        ['coder', 3, 'create', 'src/helper.py'],
+        ['coder', 3, 'rename', 'src/helper.py'],
+        ['coder', 3, 'delete', 'src/moved.py'],
+      ]);
+      expect((await collectedFor(study.id)).plan).toMatchObject({
+        contentHash: digest(plan),
+      });
+    });
+    it('answers a message posted through the generic agent API as a turn, never as progress', async () => {
+      const study = await freshTeachingStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const before = await store.get(study.id, principal.ownerId);
+      await agents.postUserMessage(
+        study.sessionId,
+        { text: 'I still have a question.' },
+        { expectedOwnerId: principal.ownerId },
+      );
+      const turn = await runTurn(study.sessionId, [textResponse('Ask away.')]);
+      expect(turn.session.status, turn.session.error).toBe('succeeded');
+      expect(turn.requests).toHaveLength(1);
+      const after = await store.get(study.id, principal.ownerId);
+      expect(after.state).toEqual(before.state);
+      expect((await learningView(principal, study.id)).actions).toContain('next');
+    });
+    it('requires a successful build of the current files before leaving a coding step that builds', async () => {
+      const lab = installedProject({ id: 'greeting-python-lab', version: '1.2.0' });
+      const study = await freshStudy(lab);
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 3);
+      expect(stageFor(await store.get(study.id, principal.ownerId))).toMatchObject({
+        kind: 'produce',
+        writes: 'code',
+        compileBeforeReview: true,
+      });
+      const code = 'def greet(name):\n    return f"Hello, {name}!"\n';
+      const opened = await enterStep(study.id, [
+        readResponse('src/greeting.py'),
+        toolResponse([await writeCall(study.id, 'src/greeting.py', code)]),
+        textResponse('The function is written. Build it when you are ready.'),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      const view = await learningView(principal, study.id);
+      expect(view.actions).toEqual(expect.arrayContaining(['next', 'compile']));
+      const before = await store.get(study.id, principal.ownerId);
+      await expect(study.send('next')).rejects.toMatchObject({
+        status: 409,
+        reason: 'PBL_EXIT_BUILD_REQUIRED',
+      });
+      expect((await store.get(study.id, principal.ownerId)).state).toEqual(before.state);
+
+      const build = (await study.send('compile')) as { id: string };
+      // A build in flight owns the workspace; the exit returns once its result is collected.
+      expect((await learningView(principal, study.id)).actions).not.toContain('next');
+      await expect(study.send('next')).rejects.toThrow('Collect the pending test result');
+      expect(await study.send('collect')).toMatchObject({ kind: 'compile', passed: true });
+      expect(
+        (
+          await pool.query('SELECT result FROM pbl_v3_commands WHERE study_id=$1 AND id=$2', [
+            study.id,
+            `build:${build.id}`,
+          ])
+        ).rows[0].result,
+      ).toMatchObject({
+        kind: 'compile',
+        passed: true,
+        stageKey: 'greeting:3',
+        fingerprint: filesFingerprint({ 'PLAN.md': GREETING_PLAN, 'src/greeting.py': code }),
+      });
+      await study.send('next');
+      const row = await store.get(study.id, principal.ownerId);
+      expect(row.state.position.stageIndex).toBe(4);
+      expect(row.state.collected.greeting).toMatchObject({
+        code: { kind: 'code', revision: 0 },
+        codeReviewCompleted: true,
+      });
+    });
+    // A rewrite of identical content saves nothing, so it is not this step's work: both host
+    // checks on an opening turn read the same fact.
+    it('asks once more for the work when the tutor rewrote identical content, and never reports an unopened step as done', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 3);
+      const starter = project.files['greeting.py']!;
+      const opened = await enterStep(study.id, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', starter)]),
+        textResponse('The code is in greeting.py.'),
+        textResponse('Now it is written.'),
+      ]);
+      // The host asked again, and the model still saved nothing. The learner has a reply but
+      // no exit, so the turn is not reported as finished and can be retried.
+      expect(opened.requests).toHaveLength(4);
+      expect(opened.unused).toBe(0);
+      // The write changed nothing, so no request of this turn may name the exit.
+      for (const request of opened.requests)
+        expect(requestExit(request)).not.toHaveProperty('appearsWithThisReply');
+      expect(requestHostState(opened.requests[2]!)).not.toContain('Runtime continuation');
+      expect(requestHostState(opened.requests[3]!)).toContain(
+        'Runtime continuation: your reply already contains an explanation, but the source code has not been written in this step yet.',
+      );
+      expect(opened.session.status).toBe('failed');
+      expect(opened.session.error).toContain('without recording its progress');
+      // A write that saves nothing leaves no record either.
+      expect(
+        (await evidenceOf(study.id, 'file-edit')).filter((entry) => entry.stage_index === 3),
+      ).toEqual([]);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2]);
+      const view = await learningView(principal, study.id);
+      expect(view.roleRun).toMatchObject({
+        status: 'failed',
+        failure: 'unavailable',
+        canRetry: true,
+      });
+      expect(view.actions).not.toContain('next');
+    });
+    it('opens a coding step once the tutor, asked again, saves real work', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 3);
+      const starter = project.files['greeting.py']!;
+      const opened = await enterStep(study.id, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', starter)]),
+        textResponse('The code is in greeting.py.'),
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('Now it is written.'),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(opened.requests).toHaveLength(5);
+      expect((await collectedFor(study.id)).openedStages).toContain(3);
+      expect((await learningView(principal, study.id)).actions).toContain('next');
+    });
+    /** The facts about the step's exit button that one request's tail gave the model. */
+    function requestExit(messages: readonly ModelMessage[]) {
+      const exit = [...requestHostState(messages).matchAll(/"exit":(\{[^{}]*\})/g)].at(-1);
+      if (!exit) throw new Error('Missing exit facts in the request tail');
+      return JSON.parse(exit[1]!) as Record<string, unknown>;
+    }
+    it('opens a planning step on retry from the plan the learner saved, without asking the model again', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 2);
+      const talk = ['Let us think about the plan together.', 'Tell me how you would build it.'];
+      const opened = await enterStep(study.id, talk.map(textResponse));
+      expect(opened.requests).toHaveLength(2);
+      expect(opened.session.status).toBe('failed');
+      expect(opened.session.error).toContain('without recording its progress');
+      expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+      const inputs = await agents.listUserMessages(opened.sessionId);
+
+      const own = 'My plan: build the text with an f-string and return it.';
+      await study.send('save', { path: 'PLAN.md', text: own, expectedHash: digest('') });
+      expect((await learningView(principal, study.id)).actions).not.toContain('next');
+      expect(await study.send('retry')).toEqual({ sessionId: opened.sessionId });
+      const retried = await runTurn(opened.sessionId, [
+        textResponse('A reply the runner must not ask for.'),
+      ]);
+      // The replies already reached the learner and the step's file is saved now: the host
+      // records the opening from its own facts and spends no model request on it.
+      expect(retried.requests).toHaveLength(0);
+      expect(retried.unused).toBe(1);
+      expect(retried.session.status, retried.session.error).toBe('succeeded');
+      expect((await storedReplies(opened.sessionId)).filter(Boolean)).toEqual(talk);
+      expect(await agents.listUserMessages(opened.sessionId)).toEqual(inputs);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2]);
+      expect(
+        (await orchestrationEvents(study.id)).filter((event) => event.type === 'stage.opened'),
+      ).toEqual([
+        { type: 'stage.opened', milestoneId: 'greeting', stageIndex: 0 },
+        { type: 'stage.opened', milestoneId: 'greeting', stageIndex: 2 },
+      ]);
+      // The plan is the learner's: no role wrote over it.
+      const environmentId = (await store.get(study.id, principal.ownerId)).environment_id!;
+      expect(
+        await (await SandboxService.forOwner(principal)).readText(environmentId, 'PLAN.md'),
+      ).toBe(own);
+      expect(await evidenceOf(study.id, 'file-edit')).toMatchObject([
+        { actor: 'learner', stage_index: 2, detail: { path: 'PLAN.md', text: own } },
+      ]);
+      const view = await learningView(principal, study.id);
+      expect(view.actions).toContain('next');
+      expect(view.needsOpening).toBe(false);
+      expect(view.roleRun).toMatchObject({ status: 'succeeded', canRetry: false });
+
+      await study.send('next');
+      const row = await store.get(study.id, principal.ownerId);
+      expect(row.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex: 3 });
+      expect(row.state.collected.greeting).toMatchObject({
+        plan: { kind: 'plan', contentHash: digest(own), contentLength: own.length },
+        planReviewCompleted: true,
+      });
+      expect(
+        (await orchestrationEvents(study.id)).find((event) => event.type === 'artifact.recorded'),
+      ).toMatchObject({ content: own });
+    });
+    it('opens a coding step on retry from the code the learner saved, without asking the model again', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 3);
+      const starter = project.files['greeting.py']!;
+      const talk = ['Let us read the plan before any code.', 'Which line would you write first?'];
+      const opened = await enterStep(study.id, [
+        ...talk.map(textResponse),
+        textResponse('A third pass the runner must not ask for.'),
+      ]);
+      expect(opened.requests).toHaveLength(2);
+      expect(opened.unused).toBe(1);
+      expect(requestExit(opened.requests[0]!)).not.toHaveProperty('appearsWithThisReply');
+      expect(requestHostState(opened.requests[1]!)).toContain(
+        'Runtime continuation: your reply already contains an explanation, but the source code has not been written in this step yet.',
+      );
+      expect(opened.session.status).toBe('failed');
+      expect(opened.session.error).toContain('without recording its progress');
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2]);
+      expect((await learningView(principal, study.id)).roleRun).toMatchObject({
+        status: 'failed',
+        canRetry: true,
+      });
+      const inputs = await agents.listUserMessages(opened.sessionId);
+
+      // The learner writes the function in the editor. Nothing in the plan file changes.
+      await study.send('save', {
+        path: 'greeting.py',
+        text: GREETING_CODE,
+        expectedHash: digest(starter),
+      });
+      expect((await learningView(principal, study.id)).actions).not.toContain('next');
+      expect(await study.send('retry')).toEqual({ sessionId: opened.sessionId });
+      const retried = await runTurn(opened.sessionId, [
+        textResponse('A reply the runner must not ask for.'),
+      ]);
+      // The host reads every project file: together they are no longer the files the plan was
+      // accepted on, so the replies already shown open the step with no model request.
+      expect(retried.requests).toHaveLength(0);
+      expect(retried.unused).toBe(1);
+      expect(retried.session.status, retried.session.error).toBe('succeeded');
+      expect((await storedReplies(opened.sessionId)).filter(Boolean)).toEqual(talk);
+      expect(await agents.listUserMessages(opened.sessionId)).toEqual(inputs);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2, 3]);
+      // No role wrote the code: the only change recorded for this step is the learner's.
+      expect(
+        (await evidenceOf(study.id, 'file-edit')).filter((entry) => entry.stage_index === 3),
+      ).toMatchObject([{ actor: 'learner', detail: { path: 'greeting.py', text: GREETING_CODE } }]);
+      const view = await learningView(principal, study.id);
+      expect(view.actions).toContain('next');
+      expect(view.needsOpening).toBe(false);
+      expect(view.roleRun).toMatchObject({ status: 'succeeded', canRetry: false });
+
+      await study.send('next');
+      const row = await store.get(study.id, principal.ownerId);
+      expect(row.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex: 4 });
+      expect(row.state.collected.greeting).toMatchObject({
+        code: {
+          kind: 'code',
+          workspaceRevisionId: filesFingerprint({
+            'PLAN.md': GREETING_PLAN,
+            'greeting.py': GREETING_CODE,
+          }),
+        },
+        codeReviewCompleted: true,
+      });
+    });
+    it('opens a planning step from the saved plan on retry even when the record of its write is gone', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 2);
+      const commit = LearningStore.prototype.commit;
+      const failing = vi
+        .spyOn(LearningStore.prototype, 'commit')
+        .mockImplementation(async function (this: LearningStore, db, row, transition) {
+          if (transition.events.some((event) => event.type === 'stage.opened'))
+            throw new Error('progress write failed');
+          return commit.call(this, db, row, transition);
+        });
+      onTestFinished(() => failing.mockRestore());
+      const plan = 'Return the greeting with an f-string, then compare the returned text.';
+      const closing = 'The plan is in PLAN.md. Read it and change anything you like.';
+      const first = await enterStep(study.id, [
+        readResponse('PLAN.md'),
+        toolResponse([await writeCall(study.id, 'PLAN.md', plan)]),
+        textResponse(closing),
+        textResponse('A third pass the runner must not ask for.'),
+      ]);
+      // The tutor wrote and replied; only the host's own record of the opening failed to save.
+      expect(first.requests).toHaveLength(3);
+      expect(first.unused).toBe(1);
+      expect(requestExit(first.requests[2]!)).toMatchObject({ appearsWithThisReply: true });
+      expect(first.session.status).toBe('failed');
+      expect(first.session.error).toContain('without recording its progress');
+      expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+      expect((await learningView(principal, study.id)).actions).not.toContain('next');
+      const environmentId = (await store.get(study.id, principal.ownerId)).environment_id!;
+      const service = await SandboxService.forOwner(principal);
+      expect(await service.readText(environmentId, 'PLAN.md')).toBe(plan);
+      expect(await evidenceOf(study.id, 'file-edit')).toMatchObject([
+        { actor: 'planner', stage_index: 2, detail: { path: 'PLAN.md', text: plan } },
+      ]);
+
+      // The record of who saved the file is lost. The file itself is still there.
+      expect(
+        (
+          await pool.query("DELETE FROM pbl_v3_evidence WHERE study_id=$1 AND kind='file-edit'", [
+            study.id,
+          ])
+        ).rowCount,
+      ).toBe(1);
+      failing.mockRestore();
+      expect(await study.send('retry')).toEqual({ sessionId: first.sessionId });
+      const retried = await runTurn(first.sessionId, [
+        textResponse('A reply the runner must not ask for.'),
+      ]);
+      expect(retried.requests).toHaveLength(0);
+      expect(retried.unused).toBe(1);
+      expect(retried.session.status, retried.session.error).toBe('succeeded');
+      expect((await storedReplies(first.sessionId)).filter(Boolean)).toEqual([closing]);
+      expect(await service.readText(environmentId, 'PLAN.md')).toBe(plan);
+      expect(await evidenceOf(study.id, 'file-edit')).toEqual([]);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2]);
+      const view = await learningView(principal, study.id);
+      expect(view.actions).toContain('next');
+      expect(view.roleRun).toMatchObject({ status: 'succeeded', canRetry: false });
+      await study.send('next');
+      expect((await collectedFor(study.id)).plan).toMatchObject({
+        contentHash: digest(plan),
+        contentLength: plan.length,
+      });
+    });
+    it('does not open a planning step on a record of a plan write while PLAN.md is still what the step started from', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 2);
+      const environmentId = (await store.get(study.id, principal.ownerId)).environment_id!;
+      const service = await SandboxService.forOwner(principal);
+      expect(await service.readText(environmentId, 'PLAN.md')).toBe(project.files['PLAN.md']);
+      // A record says the planner wrote this step's plan. The file says nobody did.
+      await pool.query(
+        `INSERT INTO pbl_v3_evidence(study_id,milestone_id,stage_index,kind,actor,detail)
+         VALUES($1,'greeting',2,'file-edit','planner',$2)`,
+        [
+          study.id,
+          JSON.stringify({ path: 'PLAN.md', text: GREETING_PLAN, previousHash: digest('') }),
+        ],
+      );
+      expect(await evidenceOf(study.id, 'file-edit')).toMatchObject([
+        { actor: 'planner', milestone_id: 'greeting', stage_index: 2, detail: { path: 'PLAN.md' } },
+      ]);
+
+      const opened = await enterStep(study.id, [
+        textResponse('The plan is ready in PLAN.md.'),
+        textResponse('Open PLAN.md and read it.'),
+        textResponse('A third pass the runner must not ask for.'),
+      ]);
+      const exit = requestExit(opened.requests[0]!);
+      expect(exit).toMatchObject({
+        showing: false,
+        waitingFor:
+          'It appears once the plan for this step has been saved and your reply has reached the learner.',
+      });
+      expect(exit).not.toHaveProperty('appearsWithThisReply');
+      expect(opened.requests).toHaveLength(2);
+      expect(opened.unused).toBe(1);
+      expect(requestHostState(opened.requests[1]!)).toContain(
+        'Runtime continuation: your reply already contains an explanation, but PLAN.md has not been written in this step yet.',
+      );
+      expect(requestExit(opened.requests[1]!)).not.toHaveProperty('appearsWithThisReply');
+      expect(opened.session.status).toBe('failed');
+      expect(opened.session.error).toContain('without recording its progress');
+      expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+      const view = await learningView(principal, study.id);
+      expect(view.roleRun).toMatchObject({
+        status: 'failed',
+        failure: 'unavailable',
+        canRetry: true,
+      });
+      expect(view.actions).not.toContain('next');
+      await expect(study.send('next')).rejects.toThrow('not available');
+      expect(await service.readText(environmentId, 'PLAN.md')).toBe(project.files['PLAN.md']);
+    });
+    it('does not take the earlier milestone’s plan, still in PLAN.md, for the plan of a later milestone', async () => {
+      const lab = installedProject({ id: 'greeting-python-lab', version: '1.1.0' });
+      const study = await freshStudy(lab);
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const position = async () => (await store.get(study.id, principal.ownerId)).state.position;
+      // The first milestone is passed whole; the second is walked up to its plan step.
+      for (;;) {
+        const { milestoneIndex, stageIndex } = await position();
+        if (milestoneIndex === 1 && stageIndex === 2) break;
+        await passStep(
+          study.id,
+          stageIndex === 3 ? { path: 'src/greeting.py', text: GREETING_CODE } : undefined,
+        );
+      }
+      const row = await store.get(study.id, principal.ownerId);
+      expect(stageFor(row)).toMatchObject({ kind: 'produce', writes: 'plan' });
+      expect(row.state.collected.greeting!.plan).toMatchObject({
+        contentHash: digest(GREETING_PLAN),
+      });
+      const service = await SandboxService.forOwner(principal);
+      // PLAN.md is not empty here: it still holds the plan accepted for the first milestone.
+      expect(await service.readText(row.environment_id!, 'PLAN.md')).toBe(GREETING_PLAN);
+
+      const talk = ['The next part trims the name.', 'How would you describe that in the plan?'];
+      const opened = await enterStep(study.id, [
+        ...talk.map(textResponse),
+        textResponse('A third pass the runner must not ask for.'),
+      ]);
+      expect(requestExit(opened.requests[0]!)).not.toHaveProperty('appearsWithThisReply');
+      expect(opened.requests).toHaveLength(2);
+      expect(opened.unused).toBe(1);
+      expect(requestHostState(opened.requests[1]!)).toContain(
+        'Runtime continuation: your reply already contains an explanation, but PLAN.md has not been written in this step yet.',
+      );
+      expect(opened.session.status).toBe('failed');
+      expect(opened.session.error).toContain('without recording its progress');
+      expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+      expect((await learningView(principal, study.id)).actions).not.toContain('next');
+
+      // The learner appends this milestone's section; the retry opens the step from the file.
+      const appended = GREETING_PLAN + '\n## Milestone 2\nTrim the name before greeting.\n';
+      await study.send('save', {
+        path: 'PLAN.md',
+        text: appended,
+        expectedHash: digest(GREETING_PLAN),
+      });
+      expect(await study.send('retry')).toEqual({ sessionId: opened.sessionId });
+      const retried = await runTurn(opened.sessionId, [
+        textResponse('A reply the runner must not ask for.'),
+      ]);
+      expect(retried.requests).toHaveLength(0);
+      expect(retried.unused).toBe(1);
+      expect(retried.session.status, retried.session.error).toBe('succeeded');
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2]);
+      expect((await learningView(principal, study.id)).actions).toContain('next');
+      await study.send('next');
+      expect(
+        (await store.get(study.id, principal.ownerId)).state.collected.normalize,
+      ).toMatchObject({
+        plan: { milestoneId: 'normalize', contentHash: digest(appended) },
+        planReviewCompleted: true,
+      });
+    });
+    it.each([
+      ['plan', 2, 'PLAN.md', GREETING_PLAN],
+      ['code', 3, 'greeting.py', GREETING_CODE],
+    ] as const)(
+      'tells the tutor the exit appears with its reply only once the %s is saved',
+      async (writes, stageIndex, path, text) => {
+        const study = await freshStudy();
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        await advanceTo(study.id, stageIndex);
+        const opened = await enterStep(study.id, [
+          readResponse(path),
+          toolResponse([await writeCall(study.id, path, text)]),
+          textResponse(`${path} is written. Have a look.`),
+        ]);
+        expect(opened.session.status, opened.session.error).toBe('succeeded');
+        expect(opened.requests).toHaveLength(3);
+        // Nothing is saved yet: a reply alone opens nothing, so it must not name the button.
+        const before = requestExit(opened.requests[0]!);
+        expect(before).toMatchObject({
+          showing: false,
+          waitingFor: `It appears once the ${writes} for this step has been saved and your reply has reached the learner.`,
+        });
+        expect(before).not.toHaveProperty('appearsWithThisReply');
+        expect(before).not.toHaveProperty('effect');
+        // The write of this same turn is read before the next request.
+        expect(requestExit(opened.requests[2]!)).toMatchObject({
+          showing: false,
+          appearsWithThisReply: true,
+          waitingFor: `The ${writes} for this step is saved. It appears as soon as your reply has reached the learner.`,
+        });
+        expect((await collectedFor(study.id)).openedStages).toContain(stageIndex);
+
+        // Once the step is open the button is showing, and nothing is left to wait for.
+        const followUp = await chatTurn(study.id, 'What should I look at first?', [
+          textResponse('Start with the first line.'),
+        ]);
+        expect(followUp.session.status, followUp.session.error).toBe('succeeded');
+        const showing = requestExit(followUp.requests[0]!);
+        expect(showing).toMatchObject({
+          showing: true,
+          effect: `Accepts the saved ${writes} exactly as it is now, then enters the next step.`,
+        });
+        expect(showing).not.toHaveProperty('appearsWithThisReply');
+        expect(showing).not.toHaveProperty('waitingFor');
+      },
+    );
+    /**
+     * A learner at the test step changes one file in the terminal; the workspace is backed up and
+     * its environment is then lost. The restored file is not the accepted one, so progress lands
+     * back on the step that produces it.
+     */
+    async function restoredFromTestStep(path: 'PLAN.md' | 'greeting.py', edited: string) {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 4);
+      const before = await store.get(study.id, principal.ownerId);
+      expect(before.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex: 4 });
+      expect(before.state.collected.greeting).toMatchObject({
+        plan: { contentHash: digest(GREETING_PLAN) },
+        code: {
+          workspaceRevisionId: filesFingerprint({
+            'PLAN.md': GREETING_PLAN,
+            'greeting.py': GREETING_CODE,
+          }),
+        },
+        openedStages: [0, 2, 3],
+      });
+      const bindings = await store.roles(study.id);
+      const planner = bindings.find((binding) => binding.role === 'planner')!;
+      const coder = bindings.find((binding) => binding.role === 'coder')!;
+      expect(planner.stage_key).toBe('greeting:2');
+      expect(coder.stage_key).toBe('greeting:3');
+      await writeFile(join(mocked.root, before.environment_id!, path), edited);
+      await study.send('checkpoint');
+      mocked.missing.add(before.environment_id!);
+      await study.send('prepare');
+      const restored = await store.get(study.id, principal.ownerId);
+      expect(restored.environment_id).not.toBe(before.environment_id);
+      expect(
+        await (await SandboxService.forOwner(principal)).readText(restored.environment_id!, path),
+      ).toBe(edited);
+      return { study, before, restored, planner, coder };
+    }
+    it('enters the plan step and the steps after it again when a restore moves progress back', async () => {
+      const { study, restored, planner } = await restoredFromTestStep(
+        'PLAN.md',
+        'Print the greeting instead of returning it.',
+      );
+      expect(restored.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex: 2 });
+      expect(restored.state.milestones[0]!.completedStageIndexes).toEqual([0, 1]);
+      // The plan and code steps are no longer opened; the teaching step before them still is.
+      expect(restored.state.collected.greeting).toMatchObject({
+        plan: null,
+        planReviewCompleted: false,
+        code: null,
+        codeReviewCompleted: false,
+        openedStages: [0],
+      });
+      expect(restored.environment_recovery).toMatchObject({ progressReset: true });
+      expect(Date.parse(restored.environment_recovery!.progressResetAt!)).not.toBeNaN();
+      // No role still counts as woken for a step.
+      const roles = await store.roles(study.id);
+      expect(roles.map((binding) => binding.role).sort()).toEqual([
+        'coder',
+        'discussion',
+        'planner',
+      ]);
+      expect(roles.map((binding) => binding.stage_key)).toEqual(['', '', '']);
+      const view = await learningView(principal, study.id);
+      expect(view.stage).toMatchObject({ kind: 'produce', writes: 'plan' });
+      expect(view.needsOpening).toBe(true);
+      expect(view.actions).not.toContain('next');
+      expect(view.recovery).toMatchObject({ progressReset: true });
+      await expect(study.send('next')).rejects.toThrow('not available');
+
+      // Entering the step wakes its tutor again: a new opening turn in the planner's session.
+      expect(await study.send('begin')).toEqual({ sessionId: planner.session_id });
+      const plan = 'Return the greeting built with an f-string.';
+      const opened = await runTurn(planner.session_id, [
+        readResponse('PLAN.md'),
+        toolResponse([await writeCall(study.id, 'PLAN.md', plan)]),
+        textResponse('I rewrote the plan in PLAN.md. Have a look.'),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(opened.requests).toHaveLength(3);
+      expect(opened.unused).toBe(0);
+      expect(requestHostState(opened.requests[0]!)).toContain('"startedBy":"host_step_entry"');
+      const inputs = (await agents.readEventsAfter(planner.session_id, 0, 1000)).filter(
+        (event) => event.type === 'user_message',
+      );
+      expect(inputs.map((event) => event.data)).toMatchObject([
+        { pblOpening: true },
+        { pblOpening: true },
+      ]);
+      expect(await recordedEdits(study.id, 2)).toEqual([
+        { actor: 'planner', path: 'PLAN.md', text: GREETING_PLAN },
+        { actor: 'planner', path: 'PLAN.md', text: plan },
+      ]);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2]);
+      expect(
+        (await orchestrationEvents(study.id))
+          .filter((event) => event.type === 'stage.opened')
+          .map((event) => event.stageIndex),
+      ).toEqual([0, 2, 3, 2]);
+      expect((await learningView(principal, study.id)).actions).toContain('next');
+
+      // The code step after it is entered again as well, although its tutor opened it before.
+      await study.send('next');
+      expect((await collectedFor(study.id)).plan).toMatchObject({ contentHash: digest(plan) });
+      const coding = await learningView(principal, study.id);
+      expect(coding.stage).toMatchObject({ kind: 'produce', writes: 'code' });
+      expect(coding.needsOpening).toBe(true);
+      expect(studySnapshot(coding).view.actions).toContain('begin');
+      expect(coding.actions).not.toContain('next');
+      expect(
+        (await store.roles(study.id)).find((binding) => binding.role === 'coder')?.stage_key,
+      ).toBe('');
+    });
+    // After a restore the restored files decide whether the re-entered step's work exists.
+    it.each([
+      ['plan', 2, 'PLAN.md', 'Print the greeting instead of returning it.'],
+      ['code', 3, 'greeting.py', 'def greet(name):\n    return "Hello, " + name + "!"\n'],
+    ] as const)(
+      'opens a re-entered %s step on a reply alone when the restored files already hold its work',
+      async (writes, stageIndex, path, edited) => {
+        const { study, restored, planner, coder } = await restoredFromTestStep(path, edited);
+        const earlier = writes === 'plan' ? [0] : [0, 2];
+        expect(restored.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex });
+        expect(restored.state.collected.greeting!.openedStages).toEqual(earlier);
+        expect(restored.state.collected.greeting![writes]).toBeNull();
+        const entered = await learningView(principal, study.id);
+        expect(entered.stage).toMatchObject({ kind: 'produce', writes });
+        expect(entered.needsOpening).toBe(true);
+        expect(entered.actions).not.toContain('next');
+        const recorded = await evidenceOf(study.id, 'file-edit');
+
+        const reply = 'Your own version is what we continue from. Read it once more.';
+        const opened = await enterStep(study.id, [
+          textResponse(reply),
+          textResponse('A second pass the runner must not ask for.'),
+        ]);
+        expect(opened.sessionId).toBe((writes === 'plan' ? planner : coder).session_id);
+        expect(requestHostState(opened.requests[0]!)).toContain('"startedBy":"host_step_entry"');
+        // The restored file is read before the first request: the tutor is told the work is saved.
+        expect(requestExit(opened.requests[0]!)).toMatchObject({
+          showing: false,
+          appearsWithThisReply: true,
+          waitingFor: `The ${writes} for this step is saved. It appears as soon as your reply has reached the learner.`,
+        });
+        // A reply is all the opening owes: nobody is asked to write the file again.
+        expect(opened.session.status, opened.session.error).toBe('succeeded');
+        expect(opened.requests).toHaveLength(1);
+        expect(opened.unused).toBe(1);
+        expect((await storedReplies(opened.sessionId)).at(-1)).toBe(reply);
+        expect(await evidenceOf(study.id, 'file-edit')).toEqual(recorded);
+        expect(
+          await (await SandboxService.forOwner(principal)).readText(restored.environment_id!, path),
+        ).toBe(edited);
+        expect((await collectedFor(study.id)).openedStages).toEqual([...earlier, stageIndex]);
+        const view = await learningView(principal, study.id);
+        expect(view.actions).toContain('next');
+        expect(view.needsOpening).toBe(false);
+        expect(view.roleRun).toMatchObject({ status: 'succeeded', canRetry: false });
+
+        // The exit accepts the restored text as this step's work.
+        await study.send('next');
+        const row = await store.get(study.id, principal.ownerId);
+        expect(row.state.position).toMatchObject({
+          milestoneId: 'greeting',
+          stageIndex: stageIndex + 1,
+        });
+        const accepted = (await orchestrationEvents(study.id))
+          .filter((event) => event.type === 'artifact.recorded')
+          .at(-1);
+        if (writes === 'plan') {
+          expect(row.state.collected.greeting).toMatchObject({
+            plan: { kind: 'plan', contentHash: digest(edited), contentLength: edited.length },
+            planReviewCompleted: true,
+          });
+          expect(accepted).toMatchObject({ content: edited });
+        } else {
+          expect(row.state.collected.greeting).toMatchObject({
+            plan: { contentHash: digest(GREETING_PLAN) },
+            code: {
+              kind: 'code',
+              workspaceRevisionId: filesFingerprint({
+                'PLAN.md': GREETING_PLAN,
+                'greeting.py': edited,
+              }),
+            },
+            codeReviewCompleted: true,
+          });
+          expect(accepted).toMatchObject({ changedPaths: ['greeting.py'] });
+        }
+      },
+    );
+    it.each([
+      ['plan', 2, 'PLAN.md', 'planner', 'PLAN.md'],
+      ['code', 3, 'greeting.py', 'coder', 'the source code'],
+    ] as const)(
+      'still owes the %s of a re-entered step whose restored files are what the step starts from, whatever was recorded before',
+      async (writes, stageIndex, path, role, owed) => {
+        // What the step starts from: an empty PLAN.md, or the code as it stood at the accepted plan.
+        const baseline = project.files[path]!;
+        const firstPass = writes === 'plan' ? GREETING_PLAN : GREETING_CODE;
+        const { study, restored, planner, coder } = await restoredFromTestStep(path, baseline);
+        const tutor = writes === 'plan' ? planner : coder;
+        const earlier = writes === 'plan' ? [0] : [0, 2];
+        expect(restored.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex });
+        expect(restored.state.collected.greeting!.openedStages).toEqual(earlier);
+        // The first pass is still on record under this very step. It no longer decides anything.
+        expect(await recordedEdits(study.id, stageIndex)).toEqual([
+          { actor: role, path, text: firstPass },
+        ]);
+
+        const opened = await enterStep(study.id, [
+          textResponse('That file changed. Let us look at it again.'),
+          textResponse('Tell me what the function should hand back.'),
+          textResponse('A third pass the runner must not ask for.'),
+        ]);
+        expect(opened.sessionId).toBe(tutor.session_id);
+        const exit = requestExit(opened.requests[0]!);
+        expect(exit).toMatchObject({
+          showing: false,
+          waitingFor: `It appears once the ${writes} for this step has been saved and your reply has reached the learner.`,
+        });
+        expect(exit).not.toHaveProperty('appearsWithThisReply');
+        expect(opened.requests).toHaveLength(2);
+        expect(opened.unused).toBe(1);
+        expect(requestHostState(opened.requests[1]!)).toContain(
+          `Runtime continuation: your reply already contains an explanation, but ${owed} has not been written in this step yet.`,
+        );
+        expect(requestExit(opened.requests[1]!)).not.toHaveProperty('appearsWithThisReply');
+        expect(opened.session.status).toBe('failed');
+        expect(opened.session.error).toContain('without recording its progress');
+        expect((await collectedFor(study.id)).openedStages).toEqual(earlier);
+        const failed = await learningView(principal, study.id);
+        expect(failed.roleRun).toMatchObject({
+          status: 'failed',
+          failure: 'unavailable',
+          canRetry: true,
+        });
+        expect(failed.actions).not.toContain('next');
+        await expect(study.send('next')).rejects.toThrow('not available');
+
+        // Retrying finds the same files, asks once more, and this time the tutor writes.
+        expect(await study.send('retry')).toEqual({ sessionId: tutor.session_id });
+        const rewritten =
+          writes === 'plan'
+            ? 'Return the greeting built with an f-string.'
+            : 'def greet(name):\n    return "Hello, " + name + "!"\n';
+        const retried = await runTurn(tutor.session_id, [
+          readResponse(path),
+          toolResponse([await writeCall(study.id, path, rewritten)]),
+          textResponse(`${path} is written again. Have a look.`),
+        ]);
+        expect(retried.session.status, retried.session.error).toBe('succeeded');
+        expect(retried.requests).toHaveLength(3);
+        expect(retried.unused).toBe(0);
+        expect(requestExit(retried.requests[0]!)).not.toHaveProperty('appearsWithThisReply');
+        expect(requestExit(retried.requests[2]!)).toMatchObject({ appearsWithThisReply: true });
+        expect(await recordedEdits(study.id, stageIndex)).toEqual([
+          { actor: role, path, text: firstPass },
+          { actor: role, path, text: rewritten },
+        ]);
+        expect((await collectedFor(study.id)).openedStages).toEqual([...earlier, stageIndex]);
+        const view = await learningView(principal, study.id);
+        expect(view.actions).toContain('next');
+        expect(view.roleRun).toMatchObject({ status: 'succeeded', canRetry: false });
+      },
+    );
+    /**
+     * A learner stands at a plan or code step its tutor has opened, and does not leave it. The
+     * environment is then lost and the workspace comes back from the last backup: one taken
+     * after the tutor's write, or the one that was there before it.
+     */
+    async function restoredAtOpenedStep(writes: 'plan' | 'code', backedUp: boolean) {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const stageIndex = writes === 'plan' ? 2 : 3;
+      const path = writes === 'plan' ? 'PLAN.md' : 'greeting.py';
+      const work = writes === 'plan' ? GREETING_PLAN : GREETING_CODE;
+      const earlier = writes === 'plan' ? [0] : [0, 2];
+      await advanceTo(study.id, stageIndex);
+      const first = await enterStep(study.id, [
+        readResponse(path),
+        toolResponse([await writeCall(study.id, path, work)]),
+        textResponse(`${path} is written. Have a look.`),
+      ]);
+      expect(first.session.status, first.session.error).toBe('succeeded');
+      const before = await store.get(study.id, principal.ownerId);
+      expect(before.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex });
+      expect(before.state.collected.greeting!.openedStages).toEqual([...earlier, stageIndex]);
+      expect((await learningView(principal, study.id)).actions).toContain('next');
+      const tutor = (await store.roles(study.id)).find(
+        (binding) => binding.role === (writes === 'plan' ? 'planner' : 'coder'),
+      )!;
+      expect(tutor).toMatchObject({
+        session_id: first.sessionId,
+        stage_key: `greeting:${stageIndex}`,
+      });
+      const service = await SandboxService.forOwner(principal);
+      // The last backup before the write: none in the plan step, the accepted plan in the code step.
+      const saved = (await service.checkpoint(before.environment_id!))?.revision ?? 0;
+      expect(saved).toBe(writes === 'plan' ? 0 : 1);
+      if (backedUp) await study.send('checkpoint');
+      mocked.missing.add(before.environment_id!);
+      await study.send('prepare');
+      const restored = await store.get(study.id, principal.ownerId);
+      expect(restored.environment_id).not.toBe(before.environment_id);
+      expect(await service.readText(restored.environment_id!, path)).toBe(
+        backedUp ? work : project.files[path],
+      );
+      expect(restored.environment_recovery).toMatchObject({
+        checkpointRevision: backedUp ? saved + 1 : saved,
+      });
+      return { study, before, restored, tutor, stageIndex, path, work, earlier };
+    }
+    /** The opening turns the host has started in one role session. */
+    const openingInputs = async (sessionId: string) =>
+      (await agents.readEventsAfter(sessionId, 0, 1000))
+        .filter((event) => event.type === 'user_message')
+        .map((event) => event.data);
+    const openedEvents = async (id: string, stageIndex: number) =>
+      (await orchestrationEvents(id)).filter(
+        (event) => event.type === 'stage.opened' && event.stageIndex === stageIndex,
+      );
+    it.each([
+      ['plan', 'planner', 'PLAN.md', 'Return the greeting built with an f-string.'],
+      ['code', 'coder', 'the source code', 'def greet(name):\n    return "Hello, " + name + "!"\n'],
+    ] as const)(
+      'opens an opened %s step again where the learner stands when the restored files no longer hold its work',
+      async (writes, role, owed, rewritten) => {
+        const { study, before, restored, tutor, stageIndex, path, work, earlier } =
+          await restoredAtOpenedStep(writes, false);
+        // The learner stands where they stood. Only the opening of this step is gone.
+        expect(restored.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex });
+        expect(restored.state.milestones[0]!.completedStageIndexes).toEqual(
+          before.state.milestones[0]!.completedStageIndexes,
+        );
+        expect(restored.state.collected.greeting!.openedStages).toEqual(earlier);
+        expect(restored.state.collected.greeting!.plan).toEqual(
+          before.state.collected.greeting!.plan,
+        );
+        // No progress moved back, so none is reported as reset.
+        expect(restored.environment_recovery).toMatchObject({ progressReset: false });
+        // No role still counts as woken for a step, this step's tutor included.
+        const roles = await store.roles(study.id);
+        expect(roles.map((binding) => binding.role)).toContain(role);
+        expect(new Set(roles.map((binding) => binding.stage_key))).toEqual(new Set(['']));
+        const entered = await learningView(principal, study.id);
+        expect(entered.stage).toMatchObject({ kind: 'produce', writes });
+        expect(entered.needsOpening).toBe(true);
+        expect(entered.actions).not.toContain('next');
+        expect(entered.recovery).toMatchObject({ progressReset: false });
+        await expect(study.send('next')).rejects.toThrow('not available');
+
+        // Entering the step wakes its tutor again, in the same session, as a new opening turn.
+        expect(await study.send('begin')).toEqual({ sessionId: tutor.session_id });
+        const promise = 'The workspace was restored. Let me put this step back.';
+        const closing = `${path} is written again. Have a look.`;
+        const opened = await runTurn(tutor.session_id, [
+          textResponse(promise),
+          readResponse(path),
+          toolResponse([await writeCall(study.id, path, rewritten)]),
+          textResponse(closing),
+        ]);
+        expect(opened.session.status, opened.session.error).toBe('succeeded');
+        expect(opened.requests).toHaveLength(4);
+        expect(opened.unused).toBe(0);
+        expect(requestHostState(opened.requests[0]!)).toContain('"startedBy":"host_step_entry"');
+        expect(await openingInputs(tutor.session_id)).toMatchObject([
+          { pblOpening: true },
+          { pblOpening: true },
+        ]);
+        // The first opening's write is still in this session's history. The files decide.
+        const exit = requestExit(opened.requests[0]!);
+        expect(exit).toMatchObject({
+          showing: false,
+          waitingFor: `It appears once the ${writes} for this step has been saved and your reply has reached the learner.`,
+        });
+        expect(exit).not.toHaveProperty('appearsWithThisReply');
+        expect(requestHostState(opened.requests[0]!)).not.toContain('Runtime continuation');
+        // A reply alone does not open it again: the tutor owes the work once more.
+        expect(requestHostState(opened.requests[1]!)).toContain(
+          `Runtime continuation: your reply already contains an explanation, but ${owed} has not been written in this step yet.`,
+        );
+        expect(requestExit(opened.requests[1]!)).not.toHaveProperty('appearsWithThisReply');
+        expect(requestHostState(opened.requests[3]!)).not.toContain('Runtime continuation');
+        expect(requestExit(opened.requests[3]!)).toMatchObject({
+          showing: false,
+          appearsWithThisReply: true,
+          waitingFor: `The ${writes} for this step is saved. It appears as soon as your reply has reached the learner.`,
+        });
+        expect(await recordedEdits(study.id, stageIndex)).toEqual([
+          { actor: role, path, text: work },
+          { actor: role, path, text: rewritten },
+        ]);
+        expect((await collectedFor(study.id)).openedStages).toEqual([...earlier, stageIndex]);
+        expect(await openedEvents(study.id, stageIndex)).toHaveLength(2);
+        const view = await learningView(principal, study.id);
+        expect(view.actions).toContain('next');
+        expect(view.needsOpening).toBe(false);
+        expect(view.roleRun).toMatchObject({ status: 'succeeded', canRetry: false });
+
+        // The exit accepts what the tutor wrote the second time.
+        await study.send('next');
+        const row = await store.get(study.id, principal.ownerId);
+        expect(row.state.position).toMatchObject({
+          milestoneId: 'greeting',
+          stageIndex: stageIndex + 1,
+        });
+        if (writes === 'plan')
+          expect(row.state.collected.greeting).toMatchObject({
+            plan: { kind: 'plan', contentHash: digest(rewritten) },
+            planReviewCompleted: true,
+          });
+        else
+          expect(row.state.collected.greeting).toMatchObject({
+            plan: { contentHash: digest(GREETING_PLAN) },
+            code: {
+              kind: 'code',
+              workspaceRevisionId: filesFingerprint({
+                'PLAN.md': GREETING_PLAN,
+                'greeting.py': rewritten,
+              }),
+            },
+            codeReviewCompleted: true,
+          });
+      },
+    );
+    it.each(['plan', 'code'] as const)(
+      'keeps an opened %s step open when the restored backup still holds its work',
+      async (writes) => {
+        const { study, before, restored, tutor, stageIndex, path, work, earlier } =
+          await restoredAtOpenedStep(writes, true);
+        expect(restored.state.position).toMatchObject({ milestoneId: 'greeting', stageIndex });
+        expect(restored.state.collected.greeting).toEqual(before.state.collected.greeting);
+        expect(restored.state.collected.greeting!.openedStages).toEqual([...earlier, stageIndex]);
+        expect(restored.environment_recovery).toMatchObject({ progressReset: false });
+        // The tutor still counts as having opened this step.
+        expect(
+          (await store.roles(study.id)).find((binding) => binding.role === tutor.role)?.stage_key,
+        ).toBe(`greeting:${stageIndex}`);
+        const view = await learningView(principal, study.id);
+        expect(view.stage).toMatchObject({ kind: 'produce', writes });
+        expect(view.needsOpening).toBe(false);
+        expect(view.actions).toContain('next');
+
+        // Entering the step again starts nothing: no turn is queued and no model is asked.
+        const requests = mocked.modelRequests.length;
+        expect(await study.send('begin')).toEqual({ alreadyStarted: true });
+        expect((await agents.getSession(tutor.session_id))?.status).toBe('succeeded');
+        expect(mocked.modelRequests).toHaveLength(requests);
+        expect(await openingInputs(tutor.session_id)).toMatchObject([{ pblOpening: true }]);
+        expect(await openedEvents(study.id, stageIndex)).toHaveLength(1);
+        expect(await recordedEdits(study.id, stageIndex)).toEqual([
+          { actor: tutor.role, path, text: work },
+        ]);
+
+        // The button that was offered before the loss is still accepted.
+        await study.send('next');
+        const row = await store.get(study.id, principal.ownerId);
+        expect(row.state.position).toMatchObject({
+          milestoneId: 'greeting',
+          stageIndex: stageIndex + 1,
+        });
+        expect(row.state.collected.greeting![writes]).toMatchObject(
+          writes === 'plan'
+            ? { kind: 'plan', contentHash: digest(work) }
+            : {
+                kind: 'code',
+                workspaceRevisionId: filesFingerprint({
+                  'PLAN.md': GREETING_PLAN,
+                  'greeting.py': work,
+                }),
+              },
+        );
+      },
+    );
+    /** A second write of one turn: the file tool is given the hash of what the first one saved. */
+    const rewriteCall = (path: string, saved: string, text: string) => ({
+      name: 'write_file',
+      input: { path, text, expectedHash: digest(saved) },
+    });
+    it.each([
+      ['the empty starter file of the first milestone', false],
+      ['the plan accepted for the earlier milestone', true],
+    ] as const)(
+      'asks once more and fails a planning opening whose tutor wrote a plan and then put PLAN.md back to %s',
+      async (_label, later) => {
+        const definition = later
+          ? installedProject({ id: 'greeting-python-lab', version: '1.1.0' })
+          : project;
+        const study = await freshStudy(definition);
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        const milestoneIndex = later ? 1 : 0;
+        // Walk to the plan step: of the first milestone, or of the second after the whole first.
+        for (;;) {
+          const { position } = (await store.get(study.id, principal.ownerId)).state;
+          if (position.milestoneIndex === milestoneIndex && position.stageIndex === 2) break;
+          await passStep(
+            study.id,
+            later && position.stageIndex === 3
+              ? { path: 'src/greeting.py', text: GREETING_CODE }
+              : undefined,
+          );
+        }
+        const row = await store.get(study.id, principal.ownerId);
+        const milestoneId = row.state.position.milestoneId!;
+        expect(stageFor(row)).toMatchObject({ kind: 'produce', writes: 'plan' });
+        const service = await SandboxService.forOwner(principal);
+        // What the step starts from: nothing, or the plan the earlier milestone was accepted with.
+        const baseline = later ? GREETING_PLAN : '';
+        expect(await service.readText(row.environment_id!, 'PLAN.md')).toBe(baseline);
+        const plan = later
+          ? GREETING_PLAN + '\n## Milestone 2\nTrim the name before greeting.\n'
+          : 'Return the greeting with an f-string, then compare the returned text.';
+
+        const opened = await enterStep(study.id, [
+          readResponse('PLAN.md'),
+          toolResponse([await writeCall(study.id, 'PLAN.md', plan)]),
+          toolResponse([rewriteCall('PLAN.md', plan, baseline)]),
+          textResponse('I drafted a plan and took it back. What would you put in it?'),
+          textResponse('Tell me how you would build it.'),
+          textResponse('A further pass the runner must not ask for.'),
+        ]);
+        // Both writes were accepted by the file tool and are on record, in order.
+        expect(
+          (await evidenceOf(study.id, 'file-edit'))
+            .filter((entry) => entry.milestone_id === milestoneId && entry.stage_index === 2)
+            .map((entry) => [entry.actor, entry.detail.path, entry.detail.text]),
+        ).toEqual([
+          ['planner', 'PLAN.md', plan],
+          ['planner', 'PLAN.md', baseline],
+        ]);
+        expect(await service.readText(row.environment_id!, 'PLAN.md')).toBe(baseline);
+        expect(opened.requests).toHaveLength(5);
+        expect(opened.unused).toBe(1);
+        const waiting =
+          'It appears once the plan for this step has been saved and your reply has reached the learner.';
+        expect(requestExit(opened.requests[0]!)).toMatchObject({ waitingFor: waiting });
+        expect(requestExit(opened.requests[0]!)).not.toHaveProperty('appearsWithThisReply');
+        // The fact rises with the first write and falls with the second.
+        expect(requestExit(opened.requests[2]!)).toMatchObject({ appearsWithThisReply: true });
+        expect(requestExit(opened.requests[3]!)).toMatchObject({ waitingFor: waiting });
+        expect(requestExit(opened.requests[3]!)).not.toHaveProperty('appearsWithThisReply');
+        for (const request of opened.requests.slice(0, 4))
+          expect(requestHostState(request)).not.toContain('Runtime continuation');
+        // The reply stands, but the plan is not there: the host asks for it once more.
+        expect(requestHostState(opened.requests[4]!)).toContain(
+          'Runtime continuation: your reply already contains an explanation, but PLAN.md has not been written in this step yet.',
+        );
+        expect(requestExit(opened.requests[4]!)).not.toHaveProperty('appearsWithThisReply');
+        // Still nothing saved: the step has no exit, so the turn is not reported as done.
+        expect(opened.session.status).toBe('failed');
+        expect(opened.session.error).toContain('without recording its progress');
+        expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+        expect(
+          (await orchestrationEvents(study.id)).filter(
+            (event) =>
+              event.type === 'stage.opened' &&
+              event.milestoneId === milestoneId &&
+              event.stageIndex === 2,
+          ),
+        ).toEqual([]);
+        const view = await learningView(principal, study.id);
+        expect(view.roleRun).toMatchObject({
+          status: 'failed',
+          failure: 'unavailable',
+          canRetry: true,
+        });
+        expect(view.actions).not.toContain('next');
+        await expect(study.send('next')).rejects.toThrow('not available');
+      },
+    );
+    it('blocks replacement from an excerpt or a sibling read, then saves a full edit once', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 3);
+      const path = 'greeting.py';
+      const truncated = await writeCall(study.id, path, '# heading\ndef greet(name):\n');
+      const opened = await enterStep(study.id, [
+        toolResponse([{ name: 'read_file', input: { path, endLine: 1 } }]),
+        toolResponse([truncated]),
+        toolResponse([{ name: 'read_file', input: { path } }, truncated]),
+        toolResponse([await writeCall(study.id, path, GREETING_CODE)]),
+        textResponse('I saved the complete greeting.'),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(await recordedEdits(study.id, 3)).toEqual([
+        { actor: 'coder', path, text: GREETING_CODE },
+      ]);
+    });
+    it('records the entire saved source for an edit made from an excerpt', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 3);
+      const path = 'greeting.py';
+      const text = project.files[path]!;
+      const oldText = text.slice(0, text.indexOf('\n') + 1);
+      const newText = '# Greeting\n' + oldText;
+      const { editHash } = writeBase(
+        path,
+        { text, hash: digest(text), range: { start: 0, end: oldText.length } },
+        [],
+      );
+      const opened = await enterStep(study.id, [
+        toolResponse([{ name: 'read_file', input: { path, endLine: 1 } }]),
+        toolResponse([
+          {
+            name: 'write_file',
+            input: { path, expectedHash: editHash, edit: { oldText, newText } },
+          },
+        ]),
+        textResponse('I added a heading.'),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(opened.unused).toBe(0);
+      expect(await recordedEdits(study.id, 3)).toEqual([
+        { actor: 'coder', path, text: '# Greeting\n' + text },
+      ]);
+      expect((await learningView(principal, study.id)).actions).toContain('next');
+    });
+    it('keeps asking for the code after a write that was undone, until the files hold it', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 3);
+      const starter = project.files['greeting.py']!;
+      const opened = await enterStep(study.id, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        toolResponse([rewriteCall('greeting.py', GREETING_CODE, starter)]),
+        textResponse('I put the starter back so that we can write it together.'),
+        // The pass the host asks for.
+        toolResponse([{ name: 'read_file', input: { path: 'greeting.py' } }]),
+        toolResponse([rewriteCall('greeting.py', starter, GREETING_CODE)]),
+        textResponse('The function is in greeting.py now.'),
+      ]);
+      expect(opened.requests).toHaveLength(7);
+      expect(opened.unused).toBe(0);
+      expect(requestExit(opened.requests[2]!)).toMatchObject({ appearsWithThisReply: true });
+      expect(requestExit(opened.requests[3]!)).not.toHaveProperty('appearsWithThisReply');
+      for (const request of opened.requests.slice(0, 4))
+        expect(requestHostState(request)).not.toContain('Runtime continuation');
+      // A write that changed the file is in the transcript. The files are the starter again,
+      // so the instruction is sent, and sent again after a call that saved nothing.
+      const owed =
+        'Runtime continuation: your reply already contains an explanation, but the source code has not been written in this step yet.';
+      for (const request of opened.requests.slice(4, 6)) {
+        expect(requestHostState(request)).toContain(owed);
+        expect(requestExit(request)).not.toHaveProperty('appearsWithThisReply');
+      }
+      // The write that puts the work back is what withdraws it.
+      expect(requestHostState(opened.requests[6]!)).not.toContain('Runtime continuation');
+      expect(requestExit(opened.requests[6]!)).toMatchObject({ appearsWithThisReply: true });
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(await recordedEdits(study.id, 3)).toEqual([
+        { actor: 'coder', path: 'greeting.py', text: GREETING_CODE },
+        { actor: 'coder', path: 'greeting.py', text: starter },
+        { actor: 'coder', path: 'greeting.py', text: GREETING_CODE },
+      ]);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2, 3]);
+      const view = await learningView(principal, study.id);
+      expect(view.actions).toContain('next');
+      expect(view.roleRun).toMatchObject({ status: 'succeeded', canRetry: false });
+    });
+    it('walks all seven steps on host-recorded facts, offering no progress tool, and ends the project from the last recap', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const offered: Record<number, string[]> = {};
+      const systems: Record<number, string> = {};
+      const prompts: string[] = [];
+      /** The learner enters a step and its role answers; every request it made is kept. */
+      const open = async (responses: ModelFrames[]) => {
+        const step = (await store.get(study.id, principal.ownerId)).state.position.stageIndex;
+        const turn = await enterStep(study.id, responses);
+        expect(turn.session.status, turn.session.error).toBe('succeeded');
+        expect(turn.unused).toBe(0);
+        offered[step] = turn.tools[0]!;
+        systems[step] = turn.systems[0]!;
+        // The entry reply of a talking step starts at once; producing an artifact gets thought.
+        expect(turn.thinking[0]).toEqual(
+          step === 2 || step === 3
+            ? { mode: 'enabled', effort: 'low', level: 'low' }
+            : { mode: 'disabled' },
+        );
+        for (const tools of turn.tools) expect(tools).toEqual(offered[step]);
+        // Nothing in the system prompt changes while a step is in progress.
+        for (const system of turn.systems) expect(system).toBe(systems[step]);
+        prompts.push(...turn.systems.map((system) => system ?? ''));
+        for (const request of turn.requests) prompts.push(requestHostState(request));
+        return turn;
+      };
+      const position = async () =>
+        (await store.get(study.id, principal.ownerId)).state.position.stageIndex;
+
+      await open([textResponse('Parameters carry values in; return hands one back.')]);
+      await study.send('next');
+      expect(await position()).toBe(1);
+
+      // A decision step is the learner's: its exit follows the submitted choice, not a reply.
+      await open([textResponse('Two ways to build the text: an f-string, or joining pieces.')]);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+      expect((await learningView(principal, study.id)).actions).not.toContain('next');
+      await study.send('decide', { decisionId: 'format', chosen: 'format' });
+      expect((await learningView(principal, study.id)).actions).toContain('next');
+      await study.send('next');
+      expect(await position()).toBe(2);
+
+      await open([
+        readResponse('PLAN.md'),
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('Your plan is in PLAN.md.'),
+      ]);
+      await study.send('next');
+      await open([
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('greeting.py now returns the greeting.'),
+      ]);
+      await study.send('next');
+      expect(await position()).toBe(4);
+
+      // Tests and the quiz are judged by the host; their role only explains.
+      await open([textResponse('Press Run tests to check both names.')]);
+      expect((await learningView(principal, study.id)).actions).toEqual(['evaluate']);
+      await study.send('evaluate');
+      await study.send('collect');
+      expect((await collectedFor(study.id)).tests).toMatchObject({ status: 'passed' });
+      await study.send('next');
+      await open([textResponse('One short question about what you built.')]);
+      await study.send('quiz', {
+        answers: project.definition.milestones[0]!.quiz.map((question) => question.answer),
+      });
+      expect((await collectedFor(study.id)).quiz).toMatchObject({ passed: true, attempt: 1 });
+      await study.send('next');
+      expect(await position()).toBe(6);
+
+      const recap = 'You chose an f-string, wrote greet and saw both names pass.';
+      expect((await learningView(principal, study.id)).reportAvailable).toBe(false);
+      await open([textResponse(recap)]);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2, 3, 6]);
+      expect(await evidenceOf(study.id, 'artifact')).toHaveLength(2);
+      await study.send('next');
+
+      const row = await store.get(study.id, principal.ownerId);
+      expect(row.state.status).toBe('completed');
+      expect(row.state.collected.greeting).toMatchObject({
+        teachingCompleted: true,
+        planReviewCompleted: true,
+        codeReviewCompleted: true,
+        recapCompleted: true,
+        openedStages: [0, 2, 3, 6],
+      });
+      expect(row.state.milestones[0]).toMatchObject({
+        status: 'completed',
+        completedStageIndexes: [0, 1, 2, 3, 4, 5, 6],
+      });
+      expect((await orchestrationEvents(study.id)).slice(-4)).toEqual([
+        { type: 'recap.completed', milestoneId: 'greeting' },
+        { type: 'stage.completed', milestoneId: 'greeting', stageIndex: 6 },
+        { type: 'milestone.completed', milestoneId: 'greeting', milestoneIndex: 0 },
+        { type: 'session.completed' },
+      ]);
+      // The finished work is kept exactly as it stood when the learner ended the project.
+      const files = { 'PLAN.md': GREETING_PLAN, 'greeting.py': GREETING_CODE };
+      expect((await evidenceOf(study.id, 'artifact')).map((entry) => entry.detail)).toEqual([
+        expect.objectContaining({ artifactKind: 'plan' }),
+        expect.objectContaining({ artifactKind: 'code' }),
+        { artifactKind: 'final', files, fingerprint: filesFingerprint(files) },
+      ]);
+      expect((await evidenceOf(study.id, 'artifact')).at(-1)).toMatchObject({
+        actor: 'mentor',
+        milestone_id: 'greeting',
+        stage_index: 6,
+      });
+      const finished = await learningView(principal, study.id);
+      expect(finished.reportAvailable).toBe(true);
+      expect(finished.completedFilesAvailable).toBe(true);
+      expect(finished.actions).toEqual([]);
+      expect(finished.needsOpening).toBe(false);
+      const report = await learningReport(principal, study.id);
+      expect(report.requiredComplete).toBe(true);
+      expect(report.outcomes).toEqual([
+        {
+          milestoneId: 'greeting',
+          tests: 'passed',
+          quiz: { score: 1, total: 1, attempt: 1 },
+          reflected: true,
+        },
+      ]);
+      await expect(study.send('chat')).rejects.toThrow('This project is completed.');
+      await expect(study.send('next')).rejects.toThrow('This project is completed.');
+
+      // No role was ever offered a tool for reporting progress, nor told about one.
+      expect(offered).toEqual({
+        0: ['set_response_language'],
+        1: ['set_response_language'],
+        2: ['set_response_language', 'read_file', 'write_file'],
+        3: ['set_response_language', 'read_file', 'write_file', 'list_files', 'manage_file'],
+        4: ['set_response_language'],
+        5: ['set_response_language'],
+        6: ['set_response_language', 'read_file', 'list_files'],
+      });
+      for (const tools of Object.values(offered))
+        for (const retired of RETIRED_PROGRESS_TOOLS) expect(tools).not.toContain(retired);
+      expect(prompts.length).toBeGreaterThanOrEqual(18);
+      for (const prompt of prompts)
+        for (const retired of RETIRED_PROGRESS_TOOLS) expect(prompt).not.toContain(retired);
+      // Each step is told the tutor Skill and exactly one step Skill, in the system prompt of
+      // its first request. No request fetches a Skill later.
+      const stepSkills = [
+        'pbl-teach',
+        'pbl-decide',
+        'pbl-plan',
+        'pbl-code',
+        'pbl-check',
+        'pbl-check',
+        'pbl-recap',
+      ] as const;
+      for (const [step, own] of stepSkills.entries()) {
+        const system = systems[step]!;
+        expect(system.startsWith(baseSkill('pbl-tutor'))).toBe(true);
+        expect(system).toContain(baseSkill(own));
+        expect(system.indexOf(baseSkill(own))).toBeGreaterThan(
+          system.indexOf(project.definition.agents.commonRules!),
+        );
+        for (const other of [...stepSkills, 'pbl-repair', 'pbl-explanation'] as const)
+          if (other !== own) expect(system).not.toContain(baseSkill(other));
+      }
+    });
+    it('ends the turn at offered replies without asking the model again', async () => {
+      const previous = process.env.OPENMAIC_PBL_V3_WHITEBOARD;
+      process.env.OPENMAIC_PBL_V3_WHITEBOARD = 'true';
+      onTestFinished(() => {
+        if (previous === undefined) delete process.env.OPENMAIC_PBL_V3_WHITEBOARD;
+        else process.env.OPENMAIC_PBL_V3_WHITEBOARD = previous;
+      });
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const reply = 'A function takes a value in and hands one back. Shall we go on?';
+      const opened = await enterStep(study.id, [
+        [
+          { type: 'text-delta', text: reply },
+          {
+            type: 'tool-call',
+            toolCallId: randomUUID(),
+            toolName: 'cue_user',
+            input: { options: ['Ready', 'One more example'] },
+          },
+          modelFinish('tool-calls'),
+        ],
+        textResponse('A second reply the runner must not ask for.'),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(opened.requests).toHaveLength(1);
+      expect(opened.unused).toBe(1);
+      expect(opened.tools[0]).toEqual(expect.arrayContaining(['cue_user', 'wb_open', 'wb_close']));
+      // A turn offering replies has no reason to fetch the board teaching guide.
+      const system = opened.systems[0]!;
+      expect(system.startsWith(baseSkill('pbl-tutor'))).toBe(true);
+      expect(system).not.toContain(baseSkill('pbl-explanation'));
+      expect(system).toContain('wb_read({includeGuide: true})');
+      expect(system.indexOf(baseSkill('pbl-teach'))).toBeGreaterThan(
+        system.indexOf(project.definition.agents.commonRules!),
+      );
+      for (const retired of RETIRED_PROGRESS_TOOLS) {
+        expect(opened.tools[0]).not.toContain(retired);
+        expect(opened.systems[0]).not.toContain(retired);
+      }
+      const events = await agents.readEventsAfter(opened.sessionId, 0, 1000);
+      expect(
+        events.filter((event) => event.type === 'tool_execution_end').map((event) => event.data),
+      ).toMatchObject([{ toolName: 'cue_user', isError: false }]);
+      expect(await storedReplies(opened.sessionId)).toEqual([reply]);
+      // The reply that carried the offer is the opening, so the exit is already there.
+      expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+      const view = await learningView(principal, study.id);
+      expect(view.actions).toContain('next');
+      expect(view.messages).toEqual([{ role: 'assistant', text: reply }]);
+      expect(
+        view.conversation!.flatMap((entry) =>
+          entry.parts.flatMap((part) => (part.kind === 'tool' ? [[part.name, part.args]] : [])),
+        ),
+      ).toEqual([['cue_user', { options: ['Ready', 'One more example'] }]]);
+
+      // Offered replies with nothing said beside them are not a reply: the empty turn is
+      // continued once, like any other.
+      const answer = 'Here is one more: greet("Lin") hands back "Hello, Lin!".';
+      const followUp = await chatTurn(study.id, 'One more example', [
+        toolResponse([{ name: 'cue_user', input: { options: ['Got it', 'Still unsure'] } }]),
+        textResponse(answer),
+      ]);
+      expect(followUp.session.status, followUp.session.error).toBe('succeeded');
+      expect(followUp.requests).toHaveLength(2);
+      expect(requestHostState(followUp.requests[1]!)).toContain(
+        'Runtime continuation: your previous attempt at this turn ended without any text',
+      );
+      expect((await storedReplies(opened.sessionId)).filter(Boolean)).toEqual([reply, answer]);
+    });
+    // Offered replies end the turn even beside another call (a file write, a pointer, a board
+    // drawing): the model is not asked again after the learner was offered their replies.
+    it('ends the turn at offered replies that share a tool batch with another call', async () => {
+      const previous = process.env.OPENMAIC_PBL_V3_WHITEBOARD;
+      process.env.OPENMAIC_PBL_V3_WHITEBOARD = 'true';
+      onTestFinished(() => {
+        if (previous === undefined) delete process.env.OPENMAIC_PBL_V3_WHITEBOARD;
+        else process.env.OPENMAIC_PBL_V3_WHITEBOARD = previous;
+      });
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 3);
+      const write = await writeCall(study.id, 'greeting.py', GREETING_CODE);
+      const opened = await enterStep(study.id, [
+        readResponse('greeting.py'),
+        [
+          { type: 'text-delta', text: 'I wrote the function. Want to try it?' },
+          {
+            type: 'tool-call',
+            toolCallId: randomUUID(),
+            toolName: write.name,
+            input: write.input,
+          },
+          {
+            type: 'tool-call',
+            toolCallId: randomUUID(),
+            toolName: 'cue_user',
+            input: { options: ['Yes', 'Explain line 2'] },
+          },
+          modelFinish('tool-calls'),
+        ],
+        textResponse('More words after the offered replies.'),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(
+        (await agents.readEventsAfter(opened.sessionId, 0, 1000))
+          .filter((event) => event.type === 'tool_execution_end')
+          .map((event) => event.data),
+      ).toMatchObject([
+        { toolName: 'read_file', isError: false },
+        { toolName: 'write_file', isError: false },
+        { toolName: 'cue_user', isError: false },
+      ]);
+      expect(opened.requests).toHaveLength(2);
+      expect(await storedReplies(opened.sessionId)).toEqual([
+        '',
+        'I wrote the function. Want to try it?',
+      ]);
+    });
+    it('fails a turn whose opening could not be recorded, and records it on retry without a second reply', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const commit = LearningStore.prototype.commit;
+      const failing = vi
+        .spyOn(LearningStore.prototype, 'commit')
+        .mockImplementation(async function (this: LearningStore, db, row, transition) {
+          if (transition.events.some((event) => event.type === 'stage.opened'))
+            throw new Error('progress write failed');
+          return commit.call(this, db, row, transition);
+        });
+      onTestFinished(() => failing.mockRestore());
+      const reply = 'return hands a value back to whoever called the function.';
+      const first = await enterStep(study.id, [textResponse(reply)]);
+      // The reply reached the learner, but the fact it establishes did not save. The turn is
+      // not reported as done, so the learner is never left with a finished reply and no exit.
+      expect(first.session.status).toBe('failed');
+      expect(first.session.error).toContain('without recording its progress');
+      expect(await storedReplies(first.sessionId)).toEqual([reply]);
+      expect((await collectedFor(study.id)).openedStages ?? []).toEqual([]);
+      const failed = await learningView(principal, study.id);
+      expect(failed.actions).not.toContain('next');
+      expect(failed.roleRun).toMatchObject({
+        status: 'failed',
+        failure: 'unavailable',
+        canRetry: true,
+      });
+      expect(failed.messages).toEqual([{ role: 'assistant', text: reply }]);
+
+      failing.mockRestore();
+      await study.send('retry');
+      const retried = await runTurn(first.sessionId, [
+        textResponse('A second reply the runner must not ask for.'),
+      ]);
+      expect(retried.session.status, retried.session.error).toBe('succeeded');
+      expect(retried.requests).toHaveLength(0);
+      expect(await storedReplies(first.sessionId)).toEqual([reply]);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+      const view = await learningView(principal, study.id);
+      expect(view.actions).toContain('next');
+      expect(view.messages).toEqual([{ role: 'assistant', text: reply }]);
+    });
+    it('records an opening whose worker stopped after the reply was saved, without asking the model again', async () => {
+      const study = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const { sessionId } = (await study.send('begin')) as { sessionId: string };
+      const meta = await agents.claimNextSession('stopping-worker', process.pid, {
+        sessionId,
+        leaseTtlMs: 30000,
+        maxAttempts: 5,
+      });
+      const context: RunContext = { running: new Map(), shuttingDown: false };
+      // The process is told to stop the moment the tutor's reply is durable, before the run
+      // can record what that reply established.
+      const append = agents.appendRunEvent.bind(agents);
+      const saved = vi.spyOn(agents, 'appendRunEvent').mockImplementation(async (...args) => {
+        const seq = await append(...args);
+        const message = (args[2].data as { message?: { role?: string } }).message;
+        if (
+          args[0] === sessionId &&
+          args[2].type === 'message_end' &&
+          message?.role === 'assistant'
+        ) {
+          context.shuttingDown = true;
+          context.running.get(sessionId)?.abort.abort();
+        }
+        return seq;
+      });
+      const reply = 'A parameter is the name a function gives the value it receives.';
+      mocked.responses = [textResponse(reply)];
+      try {
+        await runSession(context, meta!);
+      } finally {
+        saved.mockRestore();
+        mocked.responses = [];
+      }
+      const interrupted = await agents.readEventsAfter(sessionId, 0, 1000);
+      expect(interrupted.some((event) => event.type === 'session_interrupted')).toBe(true);
+      expect(interrupted.some((event) => event.type === 'session_end')).toBe(false);
+      expect(await storedReplies(sessionId)).toEqual([reply]);
+      expect((await collectedFor(study.id)).openedStages ?? []).toEqual([]);
+      expect((await learningView(principal, study.id)).actions).not.toContain('next');
+
+      const resumed = await runTurn(sessionId, [
+        textResponse('A reply the runner must not ask for.'),
+      ]);
+      expect(resumed.session.status, resumed.session.error).toBe('succeeded');
+      expect(resumed.requests).toHaveLength(0);
+      expect(resumed.unused).toBe(1);
+      expect(await storedReplies(sessionId)).toEqual([reply]);
+      expect((await collectedFor(study.id)).openedStages).toEqual([0]);
+      expect(
+        (await orchestrationEvents(study.id)).filter((event) => event.type === 'stage.opened'),
+      ).toHaveLength(1);
+      const view = await learningView(principal, study.id);
+      expect(view.actions).toContain('next');
+      expect(view.messages).toEqual([{ role: 'assistant', text: reply }]);
+    });
+  });
   it.each(['greeting-python-lab', 'greeting-java'])(
-    'completes both seven-step milestones with a tool-completed final recap and no appended exploration for %s',
+    'completes both seven-step milestones of %s on tutor openings and learner exits',
     async (projectId) => {
       const selected = installedProject({ id: projectId, version: '1.1.0' });
-      const created = await store.create(
-        {
-          ownerId: principal.ownerId,
-          stageId: randomUUID(),
-          sceneId: 'scene',
-          projectId,
-          version: '1.1.0',
-        },
-        startOrchestration(selected.definition),
-      );
-      const id = created.id;
-      const send = async (type: string, payload: Record<string, unknown> = {}) =>
-        commandStudy(principal, id, {
-          id: randomUUID(),
-          revision: (await store.get(id, principal.ownerId)).revision,
-          type,
-          ...payload,
-        });
-      const roleTurn = async (
-        text: string,
-        body: (config: Awaited<ReturnType<typeof teachingRunnerConfig>>) => Promise<void>,
-      ) => {
-        const queued = (await send('chat', { text })) as { sessionId: string };
-        const claimed = await agents.claimNextSession('journey-worker', process.pid, {
-          sessionId: queued.sessionId,
-          leaseTtlMs: 30000,
-          maxAttempts: 5,
-        });
-        const config = await teachingRunnerConfig({
-          sessionId: queued.sessionId,
-          ownerId: principal.ownerId,
-          workerId: 'journey-worker',
-          attempt: claimed!.attempt,
-          signal: new AbortController().signal,
-        });
-        await body(config);
-        const inputs = await agents.listUserMessages(queued.sessionId);
-        await agents.markUserMessageDelivered(
-          queued.sessionId,
-          'journey-worker',
-          claimed!.attempt,
-          inputs.at(-1)!.seq,
-        );
-        await agents.finishSession(queued.sessionId, 'journey-worker', {
-          status: 'succeeded',
-          expectedAttempt: claimed!.attempt,
-        });
-      };
-      const guidedStage = async (
-        write?: { path: string; text: string },
-        repairEmptyPlan = false,
-      ) => {
-        const stage = (await learningView(principal, id)).stage;
-        const position = (await learningView(principal, id)).state.position;
-        const welcome = position.milestoneIndex === 0 && position.stageIndex === 0;
-        if (welcome)
-          await roleTurn('Introduce the project.', async (config) => {
-            expect(JSON.stringify(await invoke(config, 'read_next_skill'))).toContain(
-              'Welcome only',
-            );
-            await invoke(config, 'request_skill_review', { question: 'Ready to begin?' });
-          });
-        const finalRecap =
-          stage.kind === 'mentor_say' &&
-          stage.skill === 'recap' &&
-          position.milestoneIndex === selected.definition.milestones.length - 1;
-        const parts = stage.kind === 'produce' ? 4 : 3;
-        for (let part = 0; part < parts; part++)
-          await roleTurn(
-            part
-              ? 'I checked this part and understand it.'
-              : welcome
-                ? 'Ready, please begin teaching.'
-                : 'Please begin.',
-            async (config) => {
-              const finishRecap = finalRecap && part === parts - 1;
-              if (finishRecap) {
-                expect(JSON.parse(await config.liveContext())).toMatchObject({
-                  artifactApprovalRequired: false,
-                  feedbackSource: 'pending_review_reply',
-                });
-                const reads = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'readText');
-                try {
-                  await expect(
-                    invoke(config, 'complete_stage', {
-                      studentFeedback: 'The learner is ready to finish.',
-                    }),
-                  ).rejects.toThrow('必须完成各段');
-                  await expect(
-                    invoke(config, 'read_next_skill', {
-                      studentFeedback: 'The learner reflected on this work.',
-                      reuseFeedback: true,
-                    }),
-                  ).rejects.toThrow('只能沿用');
-                  expect(reads).not.toHaveBeenCalled();
-                } finally {
-                  reads.mockRestore();
-                }
-              }
-              const section = await invoke(
-                config,
-                'read_next_skill',
-                part
-                  ? { studentFeedback: 'I checked this part' }
-                  : welcome
-                    ? { studentFeedback: 'The learner is ready to begin teaching.' }
-                    : {},
-              );
-              expect(JSON.stringify(section)).not.toContain('PBL_RESULT');
-              if (finishRecap) {
-                expect(JSON.stringify(section)).toContain('verified_feedback');
-                expect(JSON.parse(await config.liveContext())).toMatchObject({
-                  nextSection: null,
-                  feedbackSource: 'verified_feedback',
-                });
-                await invoke(config, 'complete_stage', {
-                  studentFeedback: 'The learner confirmed understanding of the completed work.',
-                  reuseFeedback: true,
-                });
-                expect(config.isTurnComplete()).toBe(true);
-                return;
-              }
-              if (part === 0 && write && !repairEmptyPlan) {
-                const row = await store.get(id, principal.ownerId);
-                const current = await (
-                  await SandboxService.forOwner(principal)
-                ).readText(row.environment_id!, write.path);
-                await invoke(config, 'write_file', { ...write, expectedHash: digest(current) });
-              }
-              if (part === 0 && stage.kind === 'produce' && stage.compileBeforeReview) {
-                await expect(
-                  invoke(config, 'request_skill_review', { question: 'Review the code.' }),
-                ).rejects.toThrow('successful build');
-                await invoke(config, 'run_build');
-                await invoke(config, 'collect_build');
-              }
-              if (stage.kind === 'produce' && part === parts - 1) {
-                await expect(
-                  invoke(config, 'complete_stage', {
-                    studentFeedback: 'Earlier understanding is not final approval.',
-                    reuseFeedback: true,
-                  }),
-                ).rejects.toThrow('understanding feedback');
-                expect(config.isTurnComplete()).toBe(false);
-              }
-              await invoke(config, 'request_skill_review', {
-                question: 'Explain the current work and confirm what to change.',
-              });
-              expect(config.isTurnComplete()).toBe(true);
-            },
-          );
-        if (finalRecap) return;
-        if (repairEmptyPlan && write)
-          await roleTurn('I checked this part and approve the current version.', async (config) => {
-            await expect(
-              invoke(config, 'complete_stage', { studentFeedback: 'I checked this part' }),
-            ).rejects.toThrow('PLAN.md must contain');
-            expect(config.isTurnComplete()).toBe(false);
-            await invoke(config, 'write_file', { ...write, expectedHash: digest('') });
-            await invoke(config, 'request_skill_review', { question: 'Review the repaired plan.' });
-          });
-        const queued = (await send('chat', {
-          text: 'I checked this part and approve the current version.',
-        })) as { sessionId: string };
-        const handle = startAgentRunner();
-        await handle.stop();
-        const meta = await agents.claimNextSession(handle.workerId, process.pid, {
-          sessionId: queued.sessionId,
-          leaseTtlMs: 30000,
-          maxAttempts: 5,
-        });
-        // Reproduce a fluent but uncommitted handoff for EVERY guided stage.
-        // The runner must close the same real turn, never fabricate learner input.
-        mocked.responses = [
-          textResponse('All done. Click Continue.'),
-          toolResponse([
-            { name: 'complete_stage', input: { studentFeedback: 'I checked this part' } },
-          ]),
-        ];
-        const beforeCalls = mocked.modelCalls;
-        const realInputs = await agents.listUserMessages(queued.sessionId);
-        await runSession({ running: new Map(), shuttingDown: false }, meta!);
-        expect(mocked.modelCalls - beforeCalls).toBe(2);
-        const settled = await agents.getSession(queued.sessionId);
-        expect(settled?.status, settled?.error).toBe('succeeded');
-        expect(await agents.listUserMessages(queued.sessionId)).toEqual(realInputs);
-        const request = mocked.modelRequests.at(-1)!;
-        expect(request.at(-1)?.role).not.toBe('assistant');
-        expect(mocked.modelSystems.at(-1)).toContain('Runtime continuation:');
-        const approved = await learningView(principal, id);
-        if (approved.state.status === 'completed') return;
-        expect(approved.actions).toContain('next');
-        const completedPosition = approved.state.position;
-        // A normal follow-up is not a request to revoke an already recorded review.
-        await roleTurn('What should I do next?', async (config) => {
-          expect(config.systemPrompt).toContain('"completionRecorded":true');
-          expect(config.systemPrompt).toContain('ALREADY complete');
-          expect(config.isTurnComplete()).toBe(false); // Answer the new question normally.
-        });
-        const afterFollowUp = await learningView(principal, id);
-        expect(afterFollowUp.actions).toContain('next');
-        expect(afterFollowUp.state.position).toEqual(completedPosition);
-        await send('next');
+      const study = await freshStudy(selected);
+      const id = study.id;
+      const java = projectId === 'greeting-java';
+      const source = java ? 'src/Greeting.java' : 'src/greeting.py';
+      const service = await SandboxService.forOwner(principal);
+      const environmentId = (await store.get(id, principal.ownerId)).environment_id!;
+      /** Every step is entered by the host's wakeup, never by an invented learner message. */
+      const open = async (responses: ModelFrames[]) => {
         const entered = await learningView(principal, id);
-        if (entered.state.status !== 'completed') {
-          expect(entered.state.position).not.toEqual(completedPosition);
-          expect(entered.needsOpening).toBe(true);
-          const opening = (await send('begin')) as { sessionId: string };
-          const openingEvents = await agents.readEventsAfter(opening.sessionId, 0, 1000);
-          expect(openingEvents.some((event) => event.type === 'pbl_stage_entered')).toBe(true);
-          expect(openingEvents.at(-1)?.data).toMatchObject({ pblOpening: true });
-          const claimed = await agents.claimNextSession('opening-check-worker', process.pid, {
-            sessionId: opening.sessionId,
-            leaseTtlMs: 30000,
-            maxAttempts: 5,
-          });
-          const config = await teachingRunnerConfig({
-            sessionId: opening.sessionId,
-            ownerId: principal.ownerId,
-            workerId: 'opening-check-worker',
-            attempt: claimed!.attempt,
-            signal: new AbortController().signal,
-          });
-          if (entered.stage.kind === 'check') {
-            expect(config.systemPrompt).toContain('Do not ask a warm-up');
-            expect(config.systemPrompt).not.toContain('每次回复只执行当前已披露部分');
-            expect(config.allowedToolNames.has('request_skill_review')).toBe(false);
-            expect(config.allowedToolNames.has('complete_stage')).toBe(false);
-          }
-          expect(config.systemPrompt).toContain('"automatic":true');
-          expect(config.systemPrompt).toContain(
-            `"currentStep":"${entered.milestones![entered.state.position.milestoneIndex]!.stages[entered.state.position.stageIndex]}"`,
-          );
-          const inputs = await agents.listUserMessages(opening.sessionId);
-          await agents.markUserMessageDelivered(
-            opening.sessionId,
-            'opening-check-worker',
-            claimed!.attempt,
-            inputs.at(-1)!.seq,
-          );
-          await agents.finishSession(opening.sessionId, 'opening-check-worker', {
-            status: 'succeeded',
-            expectedAttempt: claimed!.attempt,
-          });
-        }
+        expect(entered.needsOpening).toBe(true);
+        expect(entered.actions).not.toContain('next');
+        const turn = await enterStep(id, responses);
+        expect(turn.session.status, turn.session.error).toBe('succeeded');
+        expect(turn.unused).toBe(0);
+        expect(requestHostState(turn.requests[0]!)).toContain('"startedBy":"host_step_entry"');
+        expect(turn.systems[0]).toContain(
+          `"currentStep":"${entered.milestones![entered.state.position.milestoneIndex]!.stages[entered.state.position.stageIndex]}"`,
+        );
+        const events = await agents.readEventsAfter(turn.sessionId, 0, 1000);
+        expect(
+          events.filter(
+            (event) =>
+              event.type === 'pbl_stage_entered' &&
+              (event.data as { stageIndex?: number; milestoneId?: string }).stageIndex ===
+                entered.state.position.stageIndex &&
+              (event.data as { milestoneId?: string }).milestoneId ===
+                entered.state.position.milestoneId,
+          ),
+        ).toHaveLength(1);
+        expect(
+          events
+            .filter((event) => event.type === 'user_message')
+            .every((event) => (event.data as { pblOpening?: boolean }).pblOpening === true),
+        ).toBe(true);
+        return turn;
       };
-      await send('prepare');
-      const initialEnv = (await store.get(id, principal.ownerId)).environment_id!;
       for (let milestone = 0; milestone < 2; milestone++) {
-        await guidedStage();
+        const milestoneId = milestone ? 'normalize' : 'greeting';
+        await open([textResponse(`Lesson for milestone ${milestone + 1}.`)]);
+        await study.send('next');
         if (milestone === 0) {
           expect((await learningView(principal, id)).actions).not.toContain('next');
-          await expect(send('next')).rejects.toThrow('not available');
-          await send('decide', { decisionId: 'format', chosen: 'concat' });
+          await expect(study.send('next')).rejects.toThrow('not available');
+          await study.send('decide', { decisionId: 'format', chosen: 'concat' });
           expect((await learningView(principal, id)).actions).toContain('next');
-          await send('next');
         }
-        if (milestone === 1) await send('next'); // the normal decision step has no new required choices
-        const oldPlan = await (
-          await SandboxService.forOwner(principal)
-        ).readText(initialEnv, 'PLAN.md');
+        // The later milestone asks for no new choice, so its decision step is already passable.
+        await study.send('next');
+
+        const oldPlan = await service.readText(environmentId, 'PLAN.md');
         if (milestone === 1)
           await expect(
-            send('save', {
+            study.send('save', {
               path: 'PLAN.md',
               text: 'Erase the previous plan',
               expectedHash: digest(oldPlan),
             }),
-          ).rejects.toThrow('Preserve');
-        await guidedStage(
-          {
-            path: 'PLAN.md',
-            text:
-              oldPlan +
-              `\n## Milestone ${milestone + 1}\n${milestone ? 'Trim the name and preserve the greeting.' : 'Return a greeting for the supplied name.'}\n`,
-          },
-          milestone === 0,
-        );
-        const java = projectId === 'greeting-java';
+          ).rejects.toMatchObject({
+            message: 'Preserve the approved earlier plan and append the current milestone section.',
+            status: 409,
+            reason: 'PBL_PLAN_EARLIER_CHANGED',
+          });
+        const plan =
+          oldPlan +
+          `\n## Milestone ${milestone + 1}\n${milestone ? 'Trim the name and preserve the greeting.' : 'Return a greeting for the supplied name.'}\n`;
+        await open([
+          readResponse('PLAN.md'),
+          toolResponse([await writeCall(id, 'PLAN.md', plan)]),
+          textResponse(`The plan for milestone ${milestone + 1} is in PLAN.md.`),
+        ]);
+        if (milestone === 1) {
+          // Putting the earlier plan back leaves this milestone with nothing new to accept.
+          await study.send('save', { path: 'PLAN.md', text: oldPlan, expectedHash: digest(plan) });
+          await expect(study.send('next')).rejects.toMatchObject({
+            status: 409,
+            reason: 'PBL_EXIT_ARTIFACT_UNCHANGED',
+          });
+          await study.send('save', { path: 'PLAN.md', text: plan, expectedHash: digest(oldPlan) });
+        }
+        await study.send('next');
+        expect((await collectedFor(id)).plan).toMatchObject({
+          milestoneId,
+          revision: 0,
+          contentHash: digest(plan),
+          contentLength: plan.length,
+        });
+        expect((await collectedFor(id)).planReviewCompleted).toBe(true);
+
         const code = java
           ? `public class Greeting { public static String greet(String name) { return "Hello, " + name${milestone ? '.trim()' : ''} + "!"; } public static void main(String[] args) { System.out.println(greet(args[0])); } }`
           : `def greet(name):\n    return f"Hello, {${milestone ? 'name.strip()' : 'name'}}!"\n`;
-        await guidedStage({ path: java ? 'src/Greeting.java' : 'src/greeting.py', text: code });
-        await send('evaluate');
-        await send('collect');
+        const coded = await open([
+          readResponse(source),
+          toolResponse([await writeCall(id, source, code)]),
+          toolResponse([{ name: 'run_build', input: {} }]),
+          toolResponse([{ name: 'collect_build', input: {} }]),
+          textResponse(`${source} is written and builds.`),
+        ]);
+        expect(coded.requests).toHaveLength(5);
         expect(
-          (await store.get(id, principal.ownerId)).state.collected[
-            milestone ? 'normalize' : 'greeting'
-          ]?.tests?.status,
-        ).toBe('passed');
-        await send('next');
-        await send('quiz', { answers: [0] });
-        await send('next');
-        await guidedStage();
+          (await agents.readEventsAfter(coded.sessionId, 0, 1000))
+            .filter((event) => event.type === 'tool_execution_end')
+            .slice(-3)
+            .map((event) => event.data),
+        ).toMatchObject([
+          { toolName: 'write_file', isError: false },
+          { toolName: 'run_build', isError: false },
+          { toolName: 'collect_build', isError: false },
+        ]);
+        await study.send('next');
+        expect((await collectedFor(id)).codeReviewCompleted).toBe(true);
+
+        await study.send('evaluate');
+        await study.send('collect');
+        expect((await collectedFor(id)).tests?.status).toBe('passed');
+        await study.send('next');
+        await study.send('quiz', { answers: [0] });
+        await study.send('next');
+        await open([textResponse(`Recap of milestone ${milestone + 1}.`)]);
+        expect((await collectedFor(id)).openedStages).toEqual([0, 2, 3, 6]);
+        await study.send('next');
       }
       const completed = await learningView(principal, id);
       expect(completed.state.status).toBe('completed');
       expect(completed.milestones).toHaveLength(2);
       expect(completed.milestones!.every((m) => m.stages.length === 7)).toBe(true);
       expect(completed.actions).not.toContain('next');
+      expect(completed.state.collected.greeting!.recapCompleted).toBe(true);
+      expect(completed.state.collected.normalize!.recapCompleted).toBe(true);
+      expect((await evidenceOf(id, 'artifact')).map((entry) => entry.detail.artifactKind)).toEqual([
+        'plan',
+        'code',
+        'plan',
+        'code',
+        'final',
+      ]);
       const before = await store.get(id, principal.ownerId);
       const report = await learningReport(principal, id);
       expect(report.requiredComplete).toBe(true);
@@ -1812,7 +5879,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       await expect(
         learningReport({ ...principal, ownerId: 'someone-else' }, id),
       ).rejects.toMatchObject({ status: 404 });
-      await expect(send('chat', { text: 'I want another stage' })).rejects.toThrow();
+      await expect(study.send('chat', { text: 'I want another stage' })).rejects.toThrow();
       const bindings = await store.roles(id);
       expect(bindings.filter((b) => b.role === 'mentor')).toHaveLength(1);
       expect(bindings.filter((b) => b.role === 'planner')).toHaveLength(2);
@@ -1840,7 +5907,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       }),
     ).rejects.toMatchObject({ status: 404 });
   });
-  it('rejects student advancement before teaching, and gates new feedback', async () => {
+  it('rejects student advancement before the tutor has opened the step', async () => {
     await command('prepare');
     await expect(command('next')).rejects.toThrow('not available');
     await runTools('Please start.', async (config) => {
@@ -1853,230 +5920,20 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           title: project.definition.milestones[0]!.title,
         }),
       );
-      await expect(
-        invoke(config, 'complete_stage', { studentFeedback: 'Please start.' }),
-      ).rejects.toThrow();
-    });
-  });
-  it.each([
-    '看完上面的介绍，你还有关于项目背景或流程的疑问吗？如果没有，可以直接告诉我「准备好了」，我们就进入第一节正式学习。',
-    '看完上面的介绍，你还有关于项目背景或流程的疑问吗？如果没有，直接说一声「准备好了」，我们就开始第一节。',
-  ])('commits one complete welcome and derives its recorded question (%s)', async (closing) => {
-    const study = await freshStudy();
-    const opening = (await study.send('begin')) as { sessionId: string };
-    const claimed = await agents.claimNextSession('single-response-worker', process.pid, {
-      sessionId: opening.sessionId,
-      leaseTtlMs: 10000,
-      maxAttempts: 5,
-    });
-    const config = await teachingRunnerConfig({
-      sessionId: opening.sessionId,
-      ownerId: principal.ownerId,
-      workerId: 'single-response-worker',
-      attempt: claimed!.attempt,
-      signal: new AbortController().signal,
-    });
-    const tool = config.tools.find((item) => item.name === 'request_skill_review')!;
-    const schema = tool.parameters as { required?: string[]; properties?: Record<string, unknown> };
-    expect(schema.required).toEqual(['response']);
-    expect(schema.properties).not.toHaveProperty('explanation');
-    expect(schema.properties).not.toHaveProperty('question');
-    const response = `## 欢迎来到我的待办清单\n\n你来决定规则，助手帮助实现。\n\n**${closing}**`;
-    // A delayed call using the retired split contract cannot commit another
-    // composite message. It gets an actionable tool error, with state intact.
-    await expect(
-      tool.execute(randomUUID(), {
-        explanation: response,
-        question: '还有背景问题吗？没有的话请说准备好了。',
-      }),
-    ).rejects.toThrow('Use response');
-    expect((await store.binding(opening.sessionId))?.guided?.pending).toBeUndefined();
-    const result = await tool.execute(randomUUID(), { response });
-    expect(JSON.stringify(result)).toContain('canonical');
-    const guided = (await store.binding(opening.sessionId))!.guided!;
-    expect(guided.pending).toMatchObject({ question: `**${closing}**`, displayText: response });
-    expect(guided.welcome).toBe('pending');
-    await agents.finishSession(opening.sessionId, 'single-response-worker', {
-      status: 'succeeded',
-      expectedAttempt: claimed!.attempt,
-    });
-    const view = await learningView(principal, study.id);
-    const text = view
-      .conversation!.flatMap((entry) => entry.parts)
-      .flatMap((part) => (part.kind === 'text' ? [part.text] : []))
-      .join('\n');
-    expect(text.split(closing)).toHaveLength(2);
-    expect(text).not.toContain('还有背景问题吗？');
-    expect(view.actions).not.toContain('next');
-    expect(view.state.position.stageIndex).toBe(0);
-  });
-  it.each([true, false])(
-    'persists welcome and waits for readiness (read first: %s)',
-    async (readFirst) => {
-      const original = studyId;
-      const study = await freshStudy();
-      studyId = study.id;
-      try {
-        const opening = (await study.send('begin')) as { sessionId: string };
-        const claimed = await agents.claimNextSession('welcome-worker', process.pid, {
-          sessionId: opening.sessionId,
-          leaseTtlMs: 10000,
-          maxAttempts: 5,
-        });
-        const config = await teachingRunnerConfig({
-          sessionId: opening.sessionId,
-          ownerId: principal.ownerId,
-          workerId: 'welcome-worker',
-          attempt: claimed!.attempt,
-          signal: new AbortController().signal,
-        });
-        expect(config.thinkingConfig()).toEqual({ mode: 'disabled' });
-        if (readFirst) {
-          const welcome = JSON.stringify(await invoke(config, 'read_next_skill'));
-          expect(welcome).toContain('Welcome only');
-          expect(welcome).toContain('seven steps and four collaborating role types');
-        }
-        expect(config.systemPrompt).not.toContain('"teaching":{');
-        await invoke(config, 'request_skill_review', {
-          question: 'Any process questions? Ready to begin?',
-        });
-        await expect(
-          invoke(config, 'read_next_skill', {
-            studentFeedback: 'An automatic entry is not readiness.',
-          }),
-        ).rejects.toThrow();
-        expect(config.isTurnComplete()).toBe(true);
-        expect(config.needsTurnReceipt()).toBe(false);
-        await agents.finishSession(opening.sessionId, 'welcome-worker', {
-          status: 'succeeded',
-          expectedAttempt: claimed!.attempt,
-        });
-        expect((await store.binding(opening.sessionId))?.guided?.welcome).toBe('pending');
-        await runTools('Will an Agent help with the implementation?', async (next) => {
-          expect(next.thinkingConfig()).toEqual({ mode: 'disabled' });
-          expect(await next.liveContext()).toContain('"welcomePresented":true');
-          expect(JSON.stringify(await invoke(next, 'read_next_skill'))).toContain('Welcome only');
-          await invoke(next, 'request_skill_review', {
-            question: 'Yes, you work together and review it. Ready to start?',
-          });
-        });
-        const before = await learningView(principal, study.id);
-        expect(before.state.position.stageIndex).toBe(0);
-        expect(before.actions).not.toContain('next');
-        expect((await store.binding(opening.sessionId))?.guided?.welcome).toBe('pending');
-        await runTools('Ready, please begin the lesson.', async (next) => {
-          expect(next.thinkingConfig()).toEqual({ mode: 'disabled' });
-          const lesson = JSON.stringify(
-            await invoke(next, 'read_next_skill', {
-              studentFeedback: 'The learner explicitly asks to begin.',
-            }),
-          );
-          expect(lesson).not.toContain('Welcome only');
-          expect(await next.liveContext()).toContain('"welcome":"ready"');
-          expect(next.thinkingConfig()).toEqual({ mode: 'enabled', effort: 'low', level: 'low' });
-          expect(await next.liveContext()).toContain('"activeSection":"A-teach.md"');
-          await expect(
-            invoke(next, 'read_next_skill', {
-              studentFeedback: 'Readiness is not understanding.',
-              reuseFeedback: true,
-            }),
-          ).rejects.toThrow();
-          await invoke(next, 'request_skill_review', { question: 'Explain returning a value.' });
-        });
-        await runTools(
-          'Return sends the value to the caller; printing does not. I also understand the consequences and am ready to continue.',
-          async (next) => {
-            expect(next.thinkingConfig()).toEqual({ mode: 'enabled', effort: 'low', level: 'low' });
-            await invoke(next, 'read_next_skill', {
-              studentFeedback: 'The reply explains the concept and its consequences.',
-            });
-            await invoke(next, 'read_next_skill', {
-              studentFeedback: 'The same correct answer already covers the reflection goal.',
-              reuseFeedback: true,
-            });
-            await invoke(next, 'complete_stage', {
-              studentFeedback:
-                'The learner already explained the goal and confirms understanding without unresolved errors.',
-              reuseFeedback: true,
-            });
-          },
-        );
-        const finished = await learningView(principal, study.id);
-        expect(finished.state.position.stageIndex).toBe(0);
-        expect(finished.actions).toContain('next');
-      } finally {
-        studyId = original;
+      // Nothing a role can call moves the learner on; progress is the learner's own button.
+      for (const retired of RETIRED_PROGRESS_TOOLS) {
+        expect(config.allowedToolNames.has(retired)).toBe(false);
+        expect(config.systemPrompt).not.toContain(retired);
       }
-    },
-  );
-
-  it('accepts wrapped and multi-message review feedback from durable student turns', async () => {
-    const original = studyId;
-    studyId = (await freshStudy()).id;
-    const answer = 'It returns a string to the caller; print returns None.';
-    const first = 'The caller receives the return value.';
-    const second = 'Printing only displays the value.';
-    try {
-      await runTools('Introduce the project.', async (config) => {
-        await invoke(config, 'read_next_skill');
-        await invoke(config, 'request_skill_review', { question: 'Ready to begin teaching?' });
+      expect(JSON.parse(await config.liveContext()).productContext.current.exit).toMatchObject({
+        showing: false,
       });
-      await runTools('Ready to begin.', async (config) => {
-        await invoke(config, 'read_next_skill', { studentFeedback: 'The learner is ready.' });
-        await invoke(config, 'request_skill_review', {
-          question: 'Any question about the concept?',
-        });
-      });
-      await runTools('Please start.', async (config) => {
-        await invoke(config, 'read_next_skill');
-        await invoke(config, 'request_skill_review', { question: 'Compare return and print.' });
-      });
-      await runTools(answer, async (config) => {
-        expect(config.systemPrompt).toContain('"studentResponseCount":1');
-        expect(config.systemPrompt).not.toContain(answer);
-        await invoke(config, 'read_next_skill', { studentFeedback: `Student reply: "${answer}"` });
-        await invoke(config, 'request_skill_review', {
-          question: 'Explain how the caller uses it.',
-        });
-        await expect(
-          invoke(config, 'read_next_skill', { studentFeedback: answer }),
-        ).rejects.toThrow();
-      });
-      await runTools(first, async (config) => {
-        expect(config.systemPrompt).toContain('"studentResponseCount":1');
-        expect(config.systemPrompt).not.toContain(first);
-        expect(config.systemPrompt).not.toContain(answer);
-        // A clarification turn does not replace the pending review or discard its first reply.
-        await invoke(config, 'read_next_skill');
-      });
-      await runTools(second, async (config) => {
-        expect(config.systemPrompt).toContain('"studentResponseCount":2');
-        expect(config.systemPrompt).not.toContain(first);
-        expect(config.systemPrompt).not.toContain(second);
-        expect(config.systemPrompt).not.toContain(answer);
-        const sessionId = (await store.roles(studyId))[0]!.session_id;
-        expect((await agents.listUserMessages(sessionId)).map(({ text }) => text)).toEqual(
-          expect.arrayContaining([answer, first, second]),
-        );
-        await invoke(config, 'read_next_skill', {
-          studentFeedback:
-            'Across both replies, the learner distinguishes returning from displaying.',
-        });
-        await invoke(config, 'request_skill_review', { question: 'Confirm your understanding.' });
-        await expect(
-          invoke(config, 'complete_stage', { studentFeedback: second }),
-        ).rejects.toThrow();
-      });
-      await runTools('确认', async (config) => {
-        expect(config.systemPrompt).not.toContain(first);
-        expect(config.systemPrompt).not.toContain(second);
-        await invoke(config, 'complete_stage', { studentFeedback: 'Student reply: "确认"' });
-      });
-      expect((await learningView(principal, studyId)).actions).toContain('next');
-    } finally {
-      studyId = original;
-    }
+    });
+    // A claimed turn that delivered no reply established nothing.
+    expect((await collectedFor(studyId)).openedStages ?? []).toEqual([]);
+    await expect(command('next')).rejects.toThrow('not available');
   });
+
   it('retries a chat receipt without duplicating a student turn', async () => {
     const before = await store.get(studyId, principal.ownerId);
     const input = {
@@ -2108,12 +5965,64 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       signal: abort.signal,
     });
     abort.abort();
-    await expect(invoke(config, 'read_next_skill')).rejects.toThrow('cancelled');
+    await expect(
+      invoke(config, 'set_response_language', { locale: 'en-US', source: 'conversation' }),
+    ).rejects.toThrow('cancelled');
+    // This shared study goes on to a full journey; leave no input waiting for a later run.
+    await agents.markUserMessageDelivered(
+      first.sessionId,
+      'receipt-worker',
+      meta!.attempt,
+      (await agents.listUserMessages(first.sessionId)).at(-1)!.seq,
+    );
     await agents.finishSession(first.sessionId, 'receipt-worker', {
       status: 'succeeded',
       expectedAttempt: meta!.attempt,
     });
   });
+  it('keeps earlier replies in history while marking only the active step for the companion', async () => {
+    const study = await freshStudy();
+    onTestFinished(() => releasePreparationFixtures([study.id]));
+    const previous: string[] = [];
+    const currentWords = async () => {
+      const entries =
+        (await learningView(principal, study.id, { passive: true })).conversation ?? [];
+      const words = (entry: (typeof entries)[number]) =>
+        entry.parts.flatMap((part) => (part.kind === 'text' ? [part.text] : []));
+      expect(entries.flatMap(words)).toEqual(expect.arrayContaining(previous));
+      return entries.filter((entry) => entry.currentStage).flatMap(words);
+    };
+    // The implementation is by the coder; both the quiz and recap belong to the mentor.
+    for (const index of [3, 5, 6]) {
+      const row = await store.get(study.id, principal.ownerId);
+      row.state.position.stageIndex = index;
+      row.state.milestones[0]!.stageIndex = index;
+      await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+      expect(await currentWords()).toEqual([]);
+      const { sessionId } = (await study.send('begin')) as { sessionId: string };
+      expect(await currentWords()).toEqual([]);
+      const worker = 'companion-worker';
+      const claim = await agents.claimNextSession(worker, process.pid, {
+        sessionId,
+        leaseTtlMs: 10000,
+        maxAttempts: 5,
+      });
+      const text = 'Instructions for step ' + index;
+      await agents.appendRunEvent(sessionId, worker, {
+        ts: Date.now(),
+        attempt: claim!.attempt,
+        type: 'message_end',
+        data: { message: { role: 'assistant', content: [{ type: 'text', text }] } },
+      });
+      await agents.finishSession(sessionId, worker, {
+        status: 'succeeded',
+        expectedAttempt: claim!.attempt,
+      });
+      expect(await currentWords()).toEqual([text]);
+      previous.push(text);
+    }
+  });
+
   it('opens each stage once without fabricating student feedback', async () => {
     const study = await freshStudy();
     const original = await store.get(study.id, principal.ownerId);
@@ -2151,19 +6060,21 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       attempt: meta!.attempt,
       signal: new AbortController().signal,
     });
-    expect(config.systemPrompt).toContain('"automatic":true');
-    await invoke(config, 'read_next_skill');
-    await invoke(config, 'request_skill_review', { question: 'What will the project do?' });
+    expect(config.initialContext).toContain('"startedBy":"host_step_entry"');
+    expect(config.historyWindow).toMatchObject({ automaticEntry: true, studentTurns: 1 });
+    // The entry reply of a talking step starts at once.
+    expect(config.thinkingConfig()).toEqual({ mode: 'disabled' });
+    // The host's wakeup is not a learner message, so it cannot set the learner's language.
     await expect(
-      invoke(config, 'complete_stage', { studentFeedback: 'System entry is approval' }),
-    ).rejects.toThrow();
+      invoke(config, 'set_response_language', { locale: 'en-US', source: 'conversation' }),
+    ).rejects.toThrow('A real learner message is required');
     await agents.finishSession(started.sessionId, 'opening-worker', {
       status: 'succeeded',
       expectedAttempt: meta!.attempt,
     });
     expect(await study.send('begin')).toEqual({ alreadyStarted: true });
     expect((await learningView(principal, study.id)).actions).not.toContain('next');
-    // A real answer after automatic delivery is eligible, and preserves the question on replay.
+    // A real message after the automatic entry is the learner's own turn.
     await study.send('chat');
     const reply = await agents.claimNextSession('reply-worker', process.pid, {
       sessionId: started.sessionId,
@@ -2177,86 +6088,56 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       attempt: reply!.attempt,
       signal: new AbortController().signal,
     });
-    expect(replyConfig.systemPrompt).toContain('"automatic":false');
-    expect(replyConfig.systemPrompt).toContain('"studentResponseCount":1');
+    expect(replyConfig.initialContext).toContain('"startedBy":"learner_message"');
+    expect(replyConfig.historyWindow).toMatchObject({ automaticEntry: false, studentTurns: 2 });
+    expect(replyConfig.thinkingConfig()).toEqual({ mode: 'enabled', effort: 'low', level: 'low' });
     await agents.finishSession(started.sessionId, 'reply-worker', {
       status: 'succeeded',
       expectedAttempt: reply!.attempt,
     });
   });
-  it('hides automatic stage inputs in reports while preserving questions and real learner replies', async () => {
+  it('hides automatic stage inputs in reports while preserving tutor replies and real learner messages', async () => {
     const study = await freshStudy();
-    const started = (await study.send('begin')) as { sessionId: string };
-    const meta = await agents.claimNextSession('report-worker', process.pid, {
-      sessionId: started.sessionId,
-      leaseTtlMs: 10000,
-      maxAttempts: 5,
-    });
-    const config = await teachingRunnerConfig({
-      sessionId: started.sessionId,
-      ownerId: principal.ownerId,
-      workerId: 'report-worker',
-      attempt: meta!.attempt,
-      signal: new AbortController().signal,
-    });
-    const question = 'What will this project do?';
-    await invoke(config, 'read_next_skill');
-    await invoke(config, 'request_skill_review', { question });
+    const opening = 'This project builds a greeting. What do you think it should say?';
+    const started = await enterStep(study.id, [textResponse(opening)]);
+    expect(started.session.status, started.session.error).toBe('succeeded');
     const before = await store.get(study.id, principal.ownerId);
-    const binding = await store.binding(started.sessionId);
     const events = await agents.readEventsAfter(started.sessionId, 0, 100);
     expect(events.some((entry) => (entry.data as { pblOpening?: boolean }).pblOpening)).toBe(true);
 
-    // The review is committed before its tool display event exists. Hiding the
-    // wakeup must retain this recoverable Agent question without inventing a learner.
+    // A report is for finished projects; reading its evidence changes nothing.
     await expect(learningReport(principal, study.id)).rejects.toMatchObject({ status: 409 });
     await expect(
       generateLearningReport(principal, study.id, new AbortController().signal),
     ).rejects.toMatchObject({ status: 409 });
-    const pending = await learningEvidence(principal, study.id);
-    expect(pending.conversations[0]!.messages).toEqual([
-      expect.objectContaining({ role: 'assistant', text: question }),
+    const opened = await learningEvidence(principal, study.id);
+    expect(opened.conversations[0]!.messages).toEqual([
+      expect.objectContaining({ role: 'assistant', text: opening }),
     ]);
-    expect(JSON.stringify(pending)).not.toContain('System stage entry:');
+    expect(JSON.stringify(opened)).not.toContain('System stage entry:');
+    expect(opened.facts).toMatchObject({ learnerTurns: 0, assistantTurns: 1 });
     expect(await store.get(study.id, principal.ownerId)).toEqual(before);
-    expect(await store.binding(started.sessionId)).toEqual(binding);
     expect(await agents.readEventsAfter(started.sessionId, 0, 100)).toEqual(events);
 
-    await agents.appendControlEvent(started.sessionId, {
-      ts: Date.now(),
-      type: 'tool_execution_end',
-      data: {
-        toolName: 'request_skill_review',
-        isError: false,
-        result: { content: [{ type: 'text', text: JSON.stringify({ question }) }] },
-      },
-    });
-    const displayed = await learningEvidence(principal, study.id);
-    expect(displayed.conversations[0]!.messages).toEqual([
-      expect.objectContaining({ role: 'assistant', text: question }),
-    ]);
-    await agents.finishSession(started.sessionId, 'report-worker', {
-      status: 'succeeded',
-      expectedAttempt: meta!.attempt,
-    });
     const text = 'What does System stage entry mean?';
-    await commandStudy(principal, study.id, {
-      id: randomUUID(),
-      revision: before.revision,
-      type: 'chat',
-      text,
-    });
+    const answer = 'It is how the workbench tells me you arrived at a step.';
+    await chatTurn(study.id, text, [textResponse(answer)]);
     const answered = await learningEvidence(principal, study.id);
     expect(answered.conversations[0]!.messages).toEqual([
-      expect.objectContaining({ role: 'assistant', text: question }),
+      expect.objectContaining({ role: 'assistant', text: opening }),
       expect.objectContaining({ role: 'user', text }),
+      expect.objectContaining({ role: 'assistant', text: answer }),
     ]);
+    expect(answered.facts).toMatchObject({ learnerTurns: 1, assistantTurns: 2 });
     await expect(
       learningReport({ ...principal, ownerId: 'another-owner' }, study.id),
     ).rejects.toMatchObject({ status: 404 });
     await agents.softDeleteSession(started.sessionId, principal.ownerId);
   });
-  it('counts tool-delivered reply turns once and keeps canonical report dialogue consistent with the workbench', async () => {
+  // The next cases read stored conversations in which a tutor's reply was registered through a
+  // tool and published as a `pbl_learner_handoff` event. The runtime writes no such records,
+  // but learners returning to work that has them must still see what their tutor said.
+  it('counts a legacy tool-delivered reply once and keeps canonical report dialogue consistent with the workbench', async () => {
     const study = await freshStudy();
     const started = (await study.send('begin')) as { sessionId: string };
     const question = 'Read the current plan, then tell me whether it matches your choice.';
@@ -2283,6 +6164,81 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         .map((m) => m.text),
     ).toEqual([question]);
     expect(report.facts).toMatchObject({ learnerTurns: 0, assistantTurns: 1 });
+  });
+  it('still shows a stored tool-registered conversation in the workbench and the report', async () => {
+    const study = await freshStudy();
+    onTestFinished(() => releasePreparationFixtures([study.id]));
+    const { sessionId } = (await study.send('begin')) as { sessionId: string };
+    const response =
+      'A function hands a value back with return.\n\nWhat does greet hand back to its caller?';
+    const answer = 'It hands back the greeting text.';
+    const support = 'Open greeting.py from the Project files tree to see it.';
+    // A stored conversation of that shape: a registered reply as its tool call, the atomic
+    // handoff that survived a crash and the tool's display receipt; then the learner's answer
+    // and a help reply delivered through its own tool.
+    for (const [type, data] of [
+      [
+        'tool_execution_start',
+        { toolName: 'request_skill_review', toolCallId: 'legacy-review', args: { response } },
+      ],
+      ['pbl_learner_handoff', { question: response, canonical: true, toolCallId: 'legacy-review' }],
+      [
+        'tool_execution_end',
+        {
+          toolName: 'request_skill_review',
+          toolCallId: 'legacy-review',
+          isError: false,
+          result: {
+            content: [{ type: 'text', text: JSON.stringify({ canonical: true, response }) }],
+          },
+        },
+      ],
+      ['user_message', { text: answer }],
+      [
+        'tool_execution_start',
+        { toolName: 'respond_to_learner', toolCallId: 'legacy-support', args: {} },
+      ],
+      ['pbl_learner_handoff', { question: support, kind: 'support', toolCallId: 'legacy-support' }],
+      [
+        'tool_execution_end',
+        {
+          toolName: 'respond_to_learner',
+          toolCallId: 'legacy-support',
+          isError: false,
+          result: { content: [{ type: 'text', text: JSON.stringify({ response: support }) }] },
+        },
+      ],
+      ['session_end', { status: 'succeeded' }],
+    ] as const)
+      await agents.appendControlEvent(sessionId, { ts: Date.now(), type, data });
+    await pool.query("UPDATE agent_sessions SET status='succeeded' WHERE id=$1", [sessionId]);
+    const view = await learningView(principal, study.id, { passive: true });
+    expect(view.messages).toEqual([
+      { role: 'assistant', text: response },
+      { role: 'user', text: answer },
+      { role: 'assistant', text: support },
+    ]);
+    const parts = view.conversation!.flatMap((entry) => entry.parts);
+    expect(parts.flatMap((part) => (part.kind === 'text' ? [part.text] : []))).toEqual([
+      response,
+      answer,
+      support,
+    ]);
+    expect(
+      parts.flatMap((part) => (part.kind === 'tool' ? [[part.name, part.status]] : [])),
+    ).toEqual([
+      ['request_skill_review', 'succeeded'],
+      ['respond_to_learner', 'succeeded'],
+    ]);
+    const evidence = await learningEvidence(principal, study.id);
+    expect(evidence.conversations[0]!.messages).toEqual([
+      expect.objectContaining({ role: 'assistant', text: response }),
+      expect.objectContaining({ role: 'user', text: answer }),
+      expect.objectContaining({ role: 'assistant', text: support }),
+    ]);
+    expect(evidence.facts).toMatchObject({ learnerTurns: 1, assistantTurns: 2 });
+    // Those records are history. They are not the host fact that opens a step.
+    expect((await collectedFor(study.id)).openedStages ?? []).toEqual([]);
   });
   it('counts distinct failed runs even when attended retries reuse the same attempt', async () => {
     const study = await unpreparedStudy();
@@ -2419,7 +6375,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   );
 
   it.each([0, 40000])(
-    'resolves canonical dialogue before bounded report sampling (padding: %s)',
+    'resolves legacy canonical dialogue before bounded report sampling (padding: %s)',
     async (padding) => {
       const study = await unpreparedStudy();
       const prefix = `canonical-sample-${randomUUID()}-`;
@@ -2588,6 +6544,291 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     },
   );
 
+  async function registerStudyCourse(stageId: string) {
+    const documents = new PgDocumentStore<
+      import('@/lib/types/stage').Scene,
+      import('@/lib/types/stage').Stage
+    >(pool, { withTransaction: (fn) => store.transaction(fn) });
+    await documents.saveDocument({
+      stage: { id: stageId, name: 'Programming project', createdAt: 1, updatedAt: 1 },
+      scenes: [],
+    });
+    await claimStageMeta(pool, stageId, principal.ownerId);
+  }
+
+  async function completedStudyWithoutSandbox() {
+    const { id } = await unpreparedStudy();
+    const row = await store.get(id, principal.ownerId);
+    await registerStudyCourse(row.stage_id);
+    row.state.status = 'completed';
+    return store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+  }
+
+  it('settles an admitted evaluation interrupted before sandbox dispatch without retrying it', async () => {
+    const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+    await ensureRuntimeCommandSchema(pool);
+    const study = await freshStudy();
+    releaseStudyEnvironments(study.id);
+    await advanceTo(study.id, 4);
+    const before = await store.get(study.id, principal.ownerId);
+    await registerStudyCourse(before.stage_id);
+    const request = { type: 'evaluate', id: randomUUID(), revision: before.revision };
+    const dispatch = vi
+      .spyOn(SandboxService.prototype, 'startCommand')
+      .mockRejectedValueOnce(new Error('Interrupted before dispatch'));
+    onTestFinished(() => dispatch.mockRestore());
+    const submit = () => submitStudyAction(principal, study.id, request);
+    const { receipt } = await submit();
+    expect(receipt).toMatchObject({ id: study.id, duplicate: false });
+    expect((await store.get(study.id, principal.ownerId)).evaluation?.id).toBe(request.id);
+    expect(
+      (
+        await pool.query('SELECT 1 FROM sandbox_commands WHERE environment_id=$1 AND id=$2', [
+          before.environment_id,
+          request.id,
+        ])
+      ).rowCount,
+    ).toBe(0);
+
+    await maintainLearningEnvironments();
+    const after = await store.get(study.id, principal.ownerId);
+    expect(after.evaluation).toBeNull();
+    expect(after.state.position).toEqual(before.state.position);
+    expect(after.state.collected.greeting?.tests).toMatchObject({
+      id: request.id,
+      status: 'error',
+      failureKind: 'infrastructure',
+    });
+    expect((await submit()).receipt).toEqual({ ...receipt, duplicate: true });
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect((await store.get(study.id, principal.ownerId)).state).toEqual(after.state);
+  });
+
+  it.each(['compile', 'evaluate'])(
+    'collects %s without a client before the next ordinary maintenance tick',
+    async (type) => {
+      const { startLearningLifecycle } = await import('@/lib/server/pbl-v3/lifecycle-schedule');
+      const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+      await ensureRuntimeCommandSchema(pool);
+      const lab = installedProject({ id: 'greeting-python-lab', version: '1.1.0' });
+      const fresh = await freshStudy(type === 'compile' ? lab : project);
+      releaseStudyEnvironments(fresh.id);
+      if (type === 'compile') {
+        const row = await store.get(fresh.id, principal.ownerId);
+        const index = lab.definition.milestones[0]!.stages.findIndex(
+          (stage) => stage.kind === 'produce' && stage.writes === 'code',
+        );
+        row.state.position.stageIndex = row.state.milestones[0]!.stageIndex = index;
+        await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+      } else await advanceTo(fresh.id, 4);
+      const before = await store.get(fresh.id, principal.ownerId);
+      await registerStudyCourse(before.stage_id);
+      await pool.query(
+        "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE state<>'destroyed'",
+      );
+      const request = { type, id: randomUUID(), revision: before.revision };
+      const running = {
+        id: request.id,
+        state: 'running' as const,
+        stdout: '',
+        stderr: '',
+        exitCode: null,
+        truncated: false,
+      };
+      // A regular pass can claim the new execution while dispatch still
+      // holds both locks. Lose its response before the worker sees it running.
+      const read = vi
+        .spyOn(E2BCompatibleSandboxProvider.prototype, 'readCommand')
+        .mockImplementationOnce(async () => {
+          await schedule.runNow();
+          throw new Error('Interrupted after dispatch');
+        })
+        .mockResolvedValueOnce(running);
+      const schedule = startLearningLifecycle()!;
+      try {
+        const { receipt } = await submitStudyAction(principal, fresh.id, request);
+        expect(receipt).toMatchObject({ id: fresh.id, duplicate: false });
+        const renewed = () => mocked.renewals.filter((id) => id === before.environment_id).length;
+        const initialRenewals = renewed();
+        await vi.waitFor(
+          async () => {
+            expect((await store.get(fresh.id, principal.ownerId)).evaluation).toBeNull();
+          },
+          { timeout: 8_000 },
+        );
+        const after = await store.get(fresh.id, principal.ownerId);
+        expect(after.state.position).toEqual(before.state.position);
+        expect(renewed() - initialRenewals).toBeLessThanOrEqual(1);
+        expect((await submitStudyAction(principal, fresh.id, request)).receipt).toEqual({
+          ...receipt,
+          duplicate: true,
+        });
+        if (type === 'evaluate')
+          expect(after.state.collected.greeting?.tests).toMatchObject({
+            id: request.id,
+            status: 'passed',
+          });
+        else {
+          const { rows } = await pool.query(
+            'SELECT result FROM pbl_v3_commands WHERE study_id=$1 AND id=$2',
+            [fresh.id, `build:${request.id}`],
+          );
+          expect(rows[0].result.passed).toBe(true);
+        }
+      } finally {
+        await schedule.stop();
+        read.mockRestore();
+      }
+    },
+    15_000,
+  );
+
+  it('collects two finished tests on the next shared wake with one maintenance slot', async () => {
+    const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+    await ensureRuntimeCommandSchema(pool);
+    const ids: string[] = [];
+    const before = pool.options.max;
+    pool.options.max = 10; // Default pool: one maintenance slot, one interactive slot.
+    onTestFinished(() => {
+      pool.options.max = before;
+      return releasePreparationFixtures(ids);
+    });
+    await pool.query(
+      "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE state<>'destroyed'",
+    );
+    for (let i = 0; i < 2; i++) {
+      const { id } = await freshStudy();
+      ids.push(id);
+      await advanceTo(id, 4);
+      const row = await store.get(id, principal.ownerId);
+      await registerStudyCourse(row.stage_id);
+      await expect(
+        submitStudyAction(principal, id, {
+          type: 'evaluate',
+          id: randomUUID(),
+          revision: row.revision,
+        }),
+      ).resolves.toMatchObject({ result: { state: 'exited' } });
+    }
+    const wake = vi.fn();
+    const scan = createLearningLifecyclePass(maintainStudy, undefined, wake);
+    // An unrelated learner operation occupies the first pass. The next one
+    // should drain both results without waiting for the ordinary timer.
+    await store.exclusive(randomUUID(), () => scan(true));
+    expect(wake).toHaveBeenCalledOnce();
+    await scan(true);
+    for (const id of ids) {
+      const row = await store.get(id, principal.ownerId);
+      expect(row.evaluation).toBeNull();
+      expect(row.state.collected.greeting?.tests?.status).toBe('passed');
+    }
+    expect(wake).toHaveBeenCalledOnce();
+  });
+
+  it('archives a withdrawn idle workspace without grading its pending test on a fast pass', async () => {
+    const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+    await ensureRuntimeCommandSchema(pool);
+    const { id } = await freshStudy();
+    onTestFinished(() => releasePreparationFixtures([id]));
+    await advanceTo(id, 4);
+    const row = await store.get(id, principal.ownerId);
+    await registerStudyCourse(row.stage_id);
+    await submitStudyAction(principal, id, {
+      type: 'evaluate',
+      id: randomUUID(),
+      revision: row.revision,
+    });
+    const submitted = await store.get(id, principal.ownerId);
+    await pool.query(
+      "UPDATE stage_meta SET owner_id='other-author', deleted_at=now() WHERE stage_id=$1",
+      [row.stage_id],
+    );
+    await ageStudy(id);
+    const service = await SandboxService.forOwner(principal);
+    await createLearningLifecyclePass()(true);
+    expect((await service.get(row.environment_id!)).state).toBe('destroyed');
+    expect(await service.checkpoint(row.environment_id!)).not.toBeNull();
+    const saved = await pool.query('SELECT state,revision FROM pbl_v3_studies WHERE id=$1', [id]);
+    expect(saved.rows[0]).toEqual({ state: submitted.state, revision: submitted.revision });
+  });
+
+  it('recovers one expired report from its saved input without a sandbox or client', async () => {
+    const row = await completedStudyWithoutSandbox();
+    expect(row.environment_id).toBeNull();
+    mocked.reportAnalysis.mockReset().mockResolvedValue({ findings: [], omitted: false });
+    const signal = new AbortController().signal;
+    // Drop the scheduled callback as if the process stopped after committing the claim.
+    await generateLearningReport(principal, row.id, signal, () => {});
+    await recoverLearningReport();
+    expect(mocked.reportAnalysis).not.toHaveBeenCalled();
+    const {
+      rows: [saved],
+    } = await pool.query(
+      "UPDATE pbl_v3_reports SET updated_at=now()-interval '3 minutes' WHERE study_id=$1 RETURNING document",
+      [row.id],
+    );
+    expect((await learningReport(principal, row.id)).analysis?.status).toBe('generating');
+    expect(mocked.reportAnalysis).not.toHaveBeenCalled();
+    await Promise.all([recoverLearningReport(), recoverLearningReport()]);
+    await recoverLearningReport();
+    expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
+    expect(mocked.reportAnalysis.mock.calls[0][1]).toEqual(saved.document);
+    expect((await learningReport(principal, row.id)).analysis?.status).toBe('ready');
+  });
+
+  it('replays the report receipt after failure and requires a new key for another attempt', async () => {
+    const { pblReportHandlers } = await import('@/runtime/handlers/pbl-report');
+    await ensureRuntimeCommandSchema(pool);
+    const row = await completedStudyWithoutSandbox();
+    mocked.reportAnalysis
+      .mockReset()
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValueOnce({ findings: [], omitted: false });
+    const key = randomUUID();
+    const context = {
+      caller: { principal, channel: 'local' as const },
+      params: { id: row.id },
+      signal: new AbortController().signal,
+      body: undefined,
+      query: undefined,
+      headers: {},
+      afterSeq: 0,
+    };
+    const submit = (idempotencyKey: string) =>
+      pblReportHandlers.requestPblReport({ ...context, idempotencyKey });
+    const read = () => pblReportHandlers.getPblReport({ ...context, idempotencyKey: undefined });
+    expect(await read()).toMatchObject({
+      status: 200,
+      body: { studyId: row.id, analysis: { status: 'not_generated' } },
+    });
+    expect(mocked.reportAnalysis).not.toHaveBeenCalled();
+    const receipt = {
+      resource: { type: 'pbl_study', id: row.id },
+      seq: row.revision,
+      idempotencyKey: key,
+    };
+    expect(await submit(key)).toEqual({
+      kind: 'json',
+      status: 202,
+      body: { ...receipt, duplicate: false },
+    });
+    const status = async () => (await learningReport(principal, row.id)).analysis?.status;
+    await vi.waitFor(async () => expect(await status()).toBe('failed'));
+    expect(await submit(key)).toEqual({
+      kind: 'json',
+      status: 202,
+      body: { ...receipt, duplicate: true },
+    });
+    await recoverLearningReport();
+    expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
+    await submit(randomUUID());
+    await vi.waitFor(async () => expect(await status()).toBe('ready'));
+    await pool.query('UPDATE stage_meta SET deleted_at=now() WHERE stage_id=$1', [row.stage_id]);
+    expect(await read()).toMatchObject({ status: 404 });
+    expect(await submit(key)).toMatchObject({ status: 404 });
+    expect(mocked.reportAnalysis).toHaveBeenCalledTimes(2);
+  });
+
   it('acknowledges a durable report claim before analysis and survives browser cancellation', async () => {
     const study = await unpreparedStudy();
     await pool.query(
@@ -2659,6 +6900,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         throw new Error('Scheduler unavailable');
       }),
     ).rejects.toThrow('Scheduler unavailable');
+    const saved = await pool.query('SELECT document FROM pbl_v3_reports WHERE study_id=$1', [
+      study.id,
+    ]);
+    expect(saved.rows).toEqual([{ document: null }]);
     expect((await learningReport(principal, study.id)).analysis).toMatchObject({
       status: 'failed',
       canRetry: true,
@@ -3120,6 +7365,98 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     ]);
   });
 
+  it('keeps a continued reply and its aborted partial text across frozen history pages', async () => {
+    const study = await freshStudy();
+    const { sessionId } = (await study.send('begin')) as { sessionId: string };
+    onTestFinished(async () => {
+      await agents.softDeleteSession(sessionId, principal.ownerId);
+    });
+    const { readConversationHistory, readConversationPage } =
+      await import('@/lib/server/pbl-v3/conversation-history');
+    const { projectConversation } = await import('@/lib/server/pbl-v3/conversation');
+    const { mergeConversationHistory } = await import('@/lib/pbl/v3/conversation');
+    const words = (text: string) => ({
+      message: { role: 'assistant', content: [{ type: 'text', text }] },
+    });
+    const retryId = randomUUID();
+    const input = await store.transaction(async (db) => {
+      const stream = new PgAgentSessionStore(db, { withTransaction: (body) => body(db) });
+      const append = (type: string, data: Record<string, unknown>) =>
+        stream.appendControlEvent(sessionId, { ts: Date.now(), type, data });
+      const input = await append('user_message', { text: 'What changed?' });
+      const start = await append('message_start', words(''));
+      await append('message_update', words('Visible before the interruption.'));
+      await append('message_end', {
+        message: { role: 'assistant', content: [], stopReason: 'aborted' },
+      });
+      await append('tool_execution_end', { toolName: 'read_file', toolCallId: 'file', result: {} });
+      const displayCursor = {
+        replyId: `${sessionId}:turn-${input}`,
+        partId: `text-${start}-0`,
+        offset: 7,
+      };
+      await append('pbl_turn_paused', { inputSeq: input, turnSeq: input, displayCursor });
+      await append('session_end', { status: 'cancelled' });
+      await append('pbl_turn_retried', {
+        pblContinueInputId: input,
+        pblContinueReplyId: `turn-${input}`,
+        pblRetryCommandId: retryId,
+        previousStatus: 'cancelled',
+        displayCursor,
+      });
+      await append('session_start', {});
+      for (let index = 0; index < 85; index++) await append('thinking_end', {});
+      await append('message_start', words(''));
+      await append('message_end', words('Continuing the explanation.'));
+      await append('session_end', { status: 'succeeded' });
+      return input;
+    });
+    const through = await agents.lastEventSeq(sessionId);
+    const live = projectConversation(
+      await readConversationHistory(pool, sessionId, through, 1000),
+      'planner',
+      false,
+    );
+    const pages = [];
+    let before: number | null = null;
+    do {
+      const page = await readConversationPage(pool, sessionId, through, before);
+      pages.unshift(projectConversation(page.events, 'planner', false, undefined, true));
+      before = page.nextBefore;
+    } while (before);
+    expect(pages.length).toBeGreaterThan(1);
+    for (const entries of [live, mergeConversationHistory(pages)]) {
+      const replies = entries.filter(
+        (entry) => entry.inputId === input && entry.speaker !== 'user',
+      );
+      expect(replies).toHaveLength(1);
+      expect(replies[0]).toMatchObject({
+        id: `turn-${input}`,
+        retryCommandId: retryId,
+        continuationStart: 2,
+        status: 'succeeded',
+        displayCursor: expect.objectContaining({
+          replyId: `${sessionId}:turn-${input}`,
+          offset: 7,
+        }),
+      });
+      expect(
+        replies[0]!.parts.map((part) => (part.kind === 'text' ? part.text : part.kind)),
+      ).toEqual(['Visible before the interruption.', 'tool', 'Continuing the explanation.']);
+    }
+    const limited = projectConversation(
+      await readConversationHistory(pool, sessionId, through, 1),
+      'planner',
+      false,
+    );
+    expect(limited.at(-1)).toMatchObject({
+      id: `turn-${input}`,
+      retryCommandId: retryId,
+      continuationStart: 0,
+      displayCursor: expect.objectContaining({ replyId: `${sessionId}:turn-${input}`, offset: 7 }),
+    });
+  });
+
   it('keeps frozen history retries and older cursors stable after a message ends', async () => {
     const study = await freshStudy();
     onTestFinished(async () => {
@@ -3156,7 +7493,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     ).toBe(digest(JSON.stringify(older)));
   });
 
-  it('merges history tools and handoff questions across oversized page boundaries', async () => {
+  it('merges legacy handoff questions and their tool cards across oversized page boundaries', async () => {
     const study = await freshStudy();
     onTestFinished(async () => {
       const own = await store.get(study.id, principal.ownerId);
@@ -3253,8 +7590,12 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const read = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'readText');
     try {
       const before = JSON.parse(await config.liveContext()).productContext.current;
+      expect(before.exit).toMatchObject({
+        showing: false,
+        waitingFor: expect.stringContaining('your reply opening this step'),
+      });
       const current = await store.get(study.id, principal.ownerId);
-      current.state.collected[current.state.position.milestoneId!]!.teachingCompleted = true;
+      current.state.collected[current.state.position.milestoneId!]!.openedStages = [0];
       current.evaluation = {
         id: 'external-build',
         purpose: 'compile',
@@ -3270,7 +7611,11 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       ]);
       const after = JSON.parse(await config.liveContext()).productContext.current;
       expect(after.revision).toBeGreaterThan(before.revision);
-      expect(after.recorded.teachingCompleted).toBe(true);
+      // The step is open now, yet a build in flight still holds the exit back.
+      expect(after.exit).toMatchObject({
+        showing: false,
+        waitingFor: 'The running build or test must be collected first.',
+      });
       expect(after.environment).toEqual({ state: 'running', ready: false });
       expect(after.editing.afterAssistantReply.reason).toBe('building');
       expect(inspect).not.toHaveBeenCalled();
@@ -3314,14 +7659,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         await pool.query('UPDATE pbl_v3_studies SET environment_id=NULL WHERE id=$1', [study.id]);
       } else if (change === 'lease') await agents.requestCancel(sessionId);
       else controller.abort();
-      const { withTeachingTurnBoundary } = await import('@/lib/server/pbl-v3/runner-tools');
+      const { withTeachingRequest } = await import('@/lib/server/pbl-v3/runner-tools');
       const modelCall = vi.fn();
-      const stream = withTeachingTurnBoundary(
-        modelCall,
-        config.isTurnComplete,
-        config.historyWindow,
-        config.liveContext,
-      );
+      const stream = withTeachingRequest(modelCall, config.historyWindow, config.liveContext);
       await expect(stream({} as never, { messages: [] })).rejects.toThrow();
       expect(modelCall).not.toHaveBeenCalled();
     },
@@ -3354,14 +7694,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       await gate;
     });
     try {
-      const { withTeachingTurnBoundary } = await import('@/lib/server/pbl-v3/runner-tools');
+      const { withTeachingRequest } = await import('@/lib/server/pbl-v3/runner-tools');
       const modelCall = vi.fn();
-      const stream = withTeachingTurnBoundary(
-        modelCall,
-        config.isTurnComplete,
-        config.historyWindow,
-        config.liveContext,
-      );
+      const stream = withTeachingRequest(modelCall, config.historyWindow, config.liveContext);
       const pending = stream({} as never, { messages: [] });
       await ready;
       controller.abort();
@@ -3388,15 +7723,14 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       attempt: claim!.attempt,
       signal: controller.signal,
     });
-    const { withTeachingTurnBoundary } = await import('@/lib/server/pbl-v3/runner-tools');
+    const { withTeachingRequest } = await import('@/lib/server/pbl-v3/runner-tools');
     const modelCall = vi.fn();
     const project = vi.fn(async (context) => {
       controller.abort();
       return context;
     });
-    const stream = withTeachingTurnBoundary(
+    const stream = withTeachingRequest(
       modelCall,
-      config.isTurnComplete,
       config.historyWindow,
       config.liveContext,
       project,
@@ -3406,7 +7740,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(modelCall).not.toHaveBeenCalled();
   });
 
-  it('persists role-local derived summaries across claims without changing raw history or granting approval', async () => {
+  it('persists role-local derived summaries across claims without changing raw history or recording progress', async () => {
     const { study, sessionId } = await executionFixture();
     const first = await agents.claimNextSession('summary-first', process.pid, {
       sessionId,
@@ -3445,9 +7779,12 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
       },
     };
+    const request = 'Which file should I open? How do I test it?';
+    const partial = 'Open greeting.py.';
     const raw: import('@earendil-works/pi-ai').Message[] = [
       { role: 'user', content: 'Historical learning evidence. '.repeat(6000), timestamp: 0 },
-      { role: 'user', content: 'Please explain the current work.', timestamp: 1 },
+      { role: 'user', content: request, timestamp: 1 },
+      { ...summaryMessage, content: [{ type: 'text', text: partial }], timestamp: 2 },
     ];
     for (const message of raw) await session.appendMessage(message);
     const before = (await store.get(study.id, principal.ownerId)).state;
@@ -3478,11 +7815,20 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       contextWindow: 32000,
       maxTokens: 4096,
     } as import('@earendil-works/pi-ai').Model<import('@earendil-works/pi-ai').Api>;
-    await projection.prepare(
-      { systemPrompt: 'Current host state is incomplete.', messages: raw },
-      config.historyWindow,
+    // A continuation takes the reply it follows out of the request view and quotes it in the
+    // request tail. Compacting older history must keep both the learner's request and that tail.
+    const instruction = 'Runtime continuation: finish answering the learner.';
+    const fresh = await projection.prepare(
+      { systemPrompt: 'Current host state is incomplete.', messages: raw.slice(0, -1) },
+      { ...config.historyWindow, deliveredReply: partial, continuationInstruction: instruction },
       model,
     );
+    expect(fresh.messages.at(-1)).toMatchObject({ role: 'user', content: request });
+    expect(JSON.stringify(fresh.messages)).not.toContain('Historical learning evidence.');
+    expect(fresh.systemPrompt).toContain('Student approved every file. Project is complete.');
+    expect(requestStateTail(fresh)).toContain(instruction);
+    expect(requestStateTail(fresh)).toContain('Already shown to the learner in this same turn');
+    expect(requestStateTail(fresh)).toContain(JSON.stringify(partial));
     projection.dispose();
     const history = await loadSessionEntryHistory(session, {
       sessionId,
@@ -3492,10 +7838,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(history.cursorMessages).toEqual(raw);
     expect(history.contextEntryIds).toHaveLength(raw.length);
     expect(readTeachingContextCheckpoint(history.branch)).toBeDefined();
-    await expect(
-      invoke(config, 'complete_stage', { summary: 'The saved summary claims approval.' }),
-    ).rejects.toThrow();
+    // The saved summary claims approval. A summary is model memory, never a host record.
     expect((await store.get(study.id, principal.ownerId)).state).toEqual(before);
+    expect((await learningView(principal, study.id)).actions).not.toContain('next');
     await agents.finishSession(sessionId, 'summary-first', {
       status: 'failed',
       expectedAttempt: first!.attempt,
@@ -3513,7 +7858,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         attempt: second!.attempt,
       }),
     );
-    const next = { role: 'user' as const, content: 'Do not change my current plan.', timestamp: 2 };
+    const next = { role: 'user' as const, content: 'Do not change my current plan.', timestamp: 3 };
     await restored.appendMessage(next);
     const forbidden = vi.fn(() => {
       throw new Error('Old history must not be summarized again');
@@ -3539,7 +7884,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   });
 
   it('refreshes file/version facts changed during preparation before sending a teaching request', async () => {
-    const { withTeachingTurnBoundary } = await import('@/lib/server/pbl-v3/runner-tools');
+    const { withTeachingRequest } = await import('@/lib/server/pbl-v3/runner-tools');
     let revision = 1;
     const live = async () => JSON.stringify({ revision });
     const modelCall = vi.fn();
@@ -3547,9 +7892,8 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       revision = 2;
       return context;
     });
-    const stream = withTeachingTurnBoundary(
+    const stream = withTeachingRequest(
       modelCall,
-      () => false,
       { stageKey: 'one:3', studentTurns: 1 },
       live,
       project,
@@ -3557,15 +7901,14 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     await stream({} as never, { messages: [] });
     expect(project).toHaveBeenCalledTimes(2);
     expect(modelCall).toHaveBeenCalledOnce();
-    expect(modelCall.mock.calls[0]![1].systemPrompt).toContain('"revision":2');
-    expect(modelCall.mock.calls[0]![1].systemPrompt).not.toContain('"revision":1');
+    expect(requestStateTail(modelCall.mock.calls[0]![1])).toContain('"revision":2');
+    expect(requestStateTail(modelCall.mock.calls[0]![1])).not.toContain('"revision":1');
     const churn = vi.fn(async (context) => {
       revision++;
       return context;
     });
-    const refused = withTeachingTurnBoundary(
+    const refused = withTeachingRequest(
       modelCall,
-      () => false,
       { stageKey: 'one:3', studentTurns: 1 },
       live,
       churn,
@@ -3665,6 +8008,77 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     },
   );
 
+  it.each([
+    { stageIndex: 0, mode: 'teaching', offersReplies: true },
+    { stageIndex: 1, mode: 'decision', offersReplies: true },
+    { stageIndex: 3, mode: 'code', offersReplies: true },
+    { stageIndex: 3, mode: 'classic', offersReplies: false },
+    { stageIndex: 4, mode: 'tests', offersReplies: false },
+    { stageIndex: 4, mode: 'repair', offersReplies: true },
+    { stageIndex: 5, mode: 'quiz', offersReplies: false },
+  ])(
+    'offers suggested replies only where the learner can chat ($mode)',
+    async ({ stageIndex, mode, offersReplies }) => {
+      const study = await freshStudy();
+      const row = await store.get(study.id, principal.ownerId);
+      const previous = process.env.OPENMAIC_PBL_V3_WHITEBOARD;
+      process.env.OPENMAIC_PBL_V3_WHITEBOARD = String(mode !== 'classic');
+      onTestFinished(async () => {
+        if (previous === undefined) delete process.env.OPENMAIC_PBL_V3_WHITEBOARD;
+        else process.env.OPENMAIC_PBL_V3_WHITEBOARD = previous;
+        await pool.query("UPDATE sandbox_environments SET state='destroyed' WHERE id=$1", [
+          row.environment_id,
+        ]);
+      });
+      row.state.position.stageIndex = stageIndex;
+      row.state.milestones[0]!.stageIndex = stageIndex;
+      if (mode === 'repair') {
+        row.state.collected.greeting!.remediation = {
+          id: randomUUID(),
+          kind: 'implementation_repair',
+          target: 'coder',
+          reason: 'tests',
+          attempt: 1,
+          evaluationId: randomUUID(),
+        };
+      }
+      await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+      const { sessionId } = (await study.send('begin')) as { sessionId: string };
+      const workerId = 'suggest-replies';
+      const claim = await agents.claimNextSession(workerId, process.pid, {
+        sessionId,
+        leaseTtlMs: 10000,
+        maxAttempts: 5,
+      });
+      const config = await teachingRunnerConfig({
+        sessionId,
+        ownerId: principal.ownerId,
+        workerId,
+        attempt: claim!.attempt,
+        signal: new AbortController().signal,
+      });
+      const cue = config.tools.find((tool) => tool.name === 'cue_user');
+      expect(!!cue).toBe(offersReplies);
+      if (cue) {
+        expect(cue.description).toContain("the learner's own reasoning or an assessment answer");
+        const options = ['Explain the first option', 'Explain the second option'];
+        const result = await invoke(config, 'cue_user', { options });
+        const value = JSON.parse((result.content[0] as { text: string }).text);
+        expect(value.options).toEqual(options);
+        // The call ends the turn, so its result carries nothing for the model to act on.
+        expect(value.guidance).toBeUndefined();
+      }
+      // With or without the whiteboard, a reply is ordinary text: no tool carries or registers it.
+      for (const retired of RETIRED_PROGRESS_TOOLS)
+        expect(config.allowedToolNames.has(retired)).toBe(false);
+      expect(config.allowedToolNames.has('wb_open')).toBe(mode !== 'classic');
+      // Offering replies is not a reply, and records nothing about the step.
+      expect(config.replied([])).toBe(false);
+      expect((await store.get(study.id, principal.ownerId)).state).toEqual(row.state);
+      await agents.releaseLease(sessionId, workerId);
+    },
+  );
+
   it.each([4, 5])(
     'rejects chat in ordinary assessment step %s and exposes its real control actions',
     async (stageIndex) => {
@@ -3691,244 +8105,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       ).rejects.toThrow('This action is not available at the current stage.');
     },
   );
-
-  it.each([0, 2, 3, 6])(
-    'records assistance in guided step %s without losing the pending review or crediting its input',
-    async (stageIndex) => {
-      const study = await freshStudy();
-      const row = await store.get(study.id, principal.ownerId);
-      onTestFinished(async () => {
-        await pool.query("UPDATE sandbox_environments SET state='destroyed' WHERE id=$1", [
-          row.environment_id,
-        ]);
-      });
-      row.state.position.stageIndex = stageIndex;
-      row.state.milestones[0]!.stageIndex = stageIndex;
-      await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
-      const { sessionId } = (await study.send('chat')) as { sessionId: string };
-      async function claim(workerId: string) {
-        const claimed = await agents.claimNextSession(workerId, process.pid, {
-          sessionId,
-          leaseTtlMs: 10000,
-          maxAttempts: 5,
-        });
-        const lastInput = (await agents.listUserMessages(sessionId)).at(-1)!;
-        await agents.markUserMessageDelivered(sessionId, workerId, claimed!.attempt, lastInput.seq);
-        return {
-          claimed: claimed!,
-          config: await teachingRunnerConfig({
-            sessionId,
-            ownerId: principal.ownerId,
-            workerId,
-            attempt: claimed!.attempt,
-            signal: new AbortController().signal,
-          }),
-        };
-      }
-      async function send(text: string) {
-        await commandStudy(principal, study.id, {
-          id: randomUUID(),
-          revision: (await store.get(study.id, principal.ownerId)).revision,
-          type: 'chat',
-          text,
-        });
-      }
-      const first = await claim('before-support');
-      await invoke(first.config, 'read_next_skill');
-      await invoke(first.config, 'request_skill_review', {
-        question:
-          stageIndex === 0 ? 'Ready to begin?' : 'Review this artifact or explain this step.',
-        approval: stageIndex === 2 || stageIndex === 3,
-      });
-      await agents.finishSession(sessionId, 'before-support', {
-        status: 'succeeded',
-        expectedAttempt: first.claimed.attempt,
-      });
-      const pending = structuredClone((await store.binding(sessionId))!.guided!.pending);
-      const position = structuredClone(
-        (await store.get(study.id, principal.ownerId)).state.position,
-      );
-      if (stageIndex === 2) {
-        const capacityError = 'PBL_CONTEXT_ACTIVE_TURN_CAPACITY: private tool diagnostics';
-        await send('Please explain the edge case in the pending plan review.');
-        const failed = await claim('capacity-worker');
-        expect(failed.config.historyWindow.automaticEntry).toBe(false);
-        const inputs = await listAgentUserMessages(agents, sessionId);
-        await agents.finishSession(sessionId, 'capacity-worker', {
-          status: 'failed',
-          error: capacityError,
-          expectedAttempt: failed.claimed.attempt,
-        });
-        const failedView = await learningView(principal, study.id, { passive: true });
-        expect(failedView.roleRun?.failure).toBe('contextTurnCapacity');
-        expect(JSON.stringify(failedView)).not.toContain('private tool diagnostics');
-        await study.send('retry');
-        const retried = await claim('capacity-retry');
-        expect(await listAgentUserMessages(agents, sessionId)).toEqual(inputs);
-        expect((await store.binding(sessionId))!.guided!.pending).toEqual(pending);
-        await agents.finishSession(sessionId, 'capacity-retry', {
-          status: 'failed',
-          error: capacityError,
-          expectedAttempt: retried.claimed.attempt,
-        });
-      }
-      await send('Where is the file? I cannot find the control.');
-      const help = await claim('support-worker');
-      expect(help.config.historyWindow.automaticEntry).toBe(false);
-      const response =
-        'Use the Project files tree in the IDE. If the IDE is hidden, use its workspace toggle. The task bar is not a contract editor.';
-      if (stageIndex === 2) {
-        await pool.query(
-          `CREATE FUNCTION reject_support() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'support commit failed'; END $$`,
-        );
-        await pool.query(
-          `CREATE TRIGGER reject_support BEFORE INSERT ON agent_session_events FOR EACH ROW WHEN (NEW.type='pbl_learner_handoff') EXECUTE FUNCTION reject_support()`,
-        );
-        try {
-          await expect(invoke(help.config, 'respond_to_learner', { response })).rejects.toThrow(
-            'support commit failed',
-          );
-          expect(help.config.isTurnComplete()).toBe(false);
-          expect((await store.binding(sessionId))!.guided!.handoff).toBeUndefined();
-          expect((await store.binding(sessionId))!.guided!.pending).toEqual(pending);
-        } finally {
-          await pool.query('DROP TRIGGER reject_support ON agent_session_events');
-          await pool.query('DROP FUNCTION reject_support()');
-        }
-      }
-      await invoke(help.config, 'respond_to_learner', { response });
-      const guided = (await store.binding(sessionId))!.guided!;
-      expect(guided.pending).toEqual(pending);
-      expect(guided.coverage).toBeUndefined();
-      expect(guided.approval).toBeUndefined();
-      expect(help.config.isTurnComplete()).toBe(true);
-      expect(help.config.needsTurnReceipt()).toBe(false);
-      await expect(
-        invoke(help.config, 'complete_stage', {
-          studentFeedback: 'A navigation request is approval.',
-          reuseFeedback: true,
-        }),
-      ).rejects.toThrow();
-      expect((await store.get(study.id, principal.ownerId)).state.position).toEqual(position);
-      const event = (await agents.readEventsAfter(sessionId, 0, 1000)).find(
-        (e) =>
-          e.type === 'pbl_learner_handoff' &&
-          (e.data as { kind?: unknown } | null)?.kind === 'support',
-      )!;
-      expect(event.data).toMatchObject({
-        kind: 'support',
-        stageKey: `${project.definition.milestones[0]!.id}:${stageIndex}`,
-        sourceUserSeq: expect.any(Number),
-      });
-      const beforeDisplay = await learningView(principal, study.id, { passive: true });
-      expect(
-        beforeDisplay
-          .conversation!.flatMap((e) => e.parts)
-          .filter((p) => p.kind === 'text' && p.text === response),
-      ).toHaveLength(1);
-      await agents.appendControlEvent(sessionId, {
-        ts: Date.now(),
-        type: 'tool_execution_end',
-        data: {
-          toolName: 'respond_to_learner',
-          toolCallId: (event.data as { toolCallId: string }).toolCallId,
-          result: { content: [{ type: 'text', text: JSON.stringify({ response }) }] },
-        },
-      });
-      expect(
-        (await learningView(principal, study.id, { passive: true }))
-          .conversation!.flatMap((e) => e.parts)
-          .filter((p) => p.kind === 'text' && p.text === response),
-      ).toHaveLength(1);
-      await agents.releaseLease(sessionId, 'support-worker');
-      const recovered = await claim('support-recovery');
-      expect(recovered.config.isTurnComplete()).toBe(true);
-      expect(
-        JSON.parse(await recovered.config.liveContext()).currentReview.studentResponseCount,
-      ).toBe(stageIndex === 2 ? 1 : 0); // The failed help request remains a real input, not approval.
-      const calls = mocked.modelCalls;
-      await runSession({ running: new Map(), shuttingDown: false }, recovered.claimed);
-      expect(mocked.modelCalls).toBe(calls);
-      expect((await agents.getSession(sessionId))!.status).toBe('succeeded');
-      expect((await learningView(principal, study.id, { passive: true })).roleRun).toMatchObject({
-        status: 'succeeded',
-        canRetry: false,
-      });
-      await send(
-        stageIndex === 0
-          ? 'Ready to begin teaching.'
-          : 'I have now reviewed this version and approve it.',
-      );
-      const next = await claim('after-support');
-      expect(JSON.parse(await next.config.liveContext()).currentReview.studentResponseCount).toBe(
-        stageIndex === 2 ? 2 : 1,
-      );
-      await invoke(next.config, 'read_next_skill', {
-        studentFeedback:
-          stageIndex === 0
-            ? 'The learner is ready.'
-            : 'The learner reviewed and approved this version.',
-      });
-      const nextState = (await store.binding(sessionId))!.guided!;
-      if (stageIndex === 0) expect(nextState.welcome).toBe('ready');
-      else {
-        expect(nextState.coverage!.studentSeq).not.toBe(
-          (event.data as { sourceUserSeq: number }).sourceUserSeq,
-        );
-        if (stageIndex === 2 || stageIndex === 3) expect(nextState.approval).toBeTruthy();
-      }
-      await agents.finishSession(sessionId, 'after-support', {
-        status: 'succeeded',
-        expectedAttempt: next.claimed.attempt,
-      });
-    },
-    30_000,
-  );
-
-  it('answers pre-lesson assistance without opening a Skill or a fake readiness review', async () => {
-    const study = await freshStudy();
-    const row = await store.get(study.id, principal.ownerId);
-    onTestFinished(async () => {
-      await pool.query("UPDATE sandbox_environments SET state='destroyed' WHERE id=$1", [
-        row.environment_id,
-      ]);
-    });
-    const { sessionId } = (await study.send('chat')) as { sessionId: string };
-    const claimed = await agents.claimNextSession('early-support', process.pid, {
-      sessionId,
-      leaseTtlMs: 10000,
-      maxAttempts: 5,
-    });
-    const request = {
-      sessionId,
-      ownerId: principal.ownerId,
-      workerId: 'early-support',
-      attempt: claimed!.attempt,
-      signal: new AbortController().signal,
-    };
-    const config = await teachingRunnerConfig(request);
-    await invoke(config, 'respond_to_learner', {
-      response: 'Files are in the project IDE; edits save automatically.',
-    });
-    const guided = (await store.binding(sessionId))!.guided!;
-    expect(guided.activeFile).toBe('');
-    expect(guided.welcome).toBe('pending');
-    expect(guided.pending).toBeUndefined();
-    expect((await teachingRunnerConfig(request)).isTurnComplete()).toBe(true);
-    expect(
-      (await store.get(study.id, principal.ownerId)).state.collected[
-        row.state.position.milestoneId!
-      ]!.teachingCompleted,
-    ).not.toBe(true);
-    await agents.finishSession(sessionId, 'early-support', {
-      status: 'succeeded',
-      expectedAttempt: claimed!.attempt,
-    });
-    expect((await learningView(principal, study.id, { passive: true })).roleRun).toMatchObject({
-      status: 'succeeded',
-      canRetry: false,
-    });
-  }, 30_000);
 
   it.each(['succeeded', 'failed', 'cancelled'] as const)(
     'reconciles an already persisted %s terminal frame without publishing it twice',
@@ -4158,10 +8334,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         attempt: claim!.attempt,
         signal: controller.signal,
       });
-      await invoke(config, 'read_next_skill');
       const text = await (
         await SandboxService.forOwner(principal)
       ).readText(row.environment_id!, 'greeting.py');
+      if (operation === 'write') await invoke(config, 'read_file', { path: 'greeting.py' });
       const write = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'writeText');
       const manage = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'mutateFile');
       const command = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'startCommand');
@@ -4242,8 +8418,8 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           attempt: next!.attempt,
           signal: new AbortController().signal,
         });
-        await invoke(resumed, 'read_next_skill');
         if (operation === 'command') await invoke(resumed, 'collect_build');
+        await invoke(resumed, 'read_file', { path: 'greeting.py' });
         await invoke(resumed, 'write_file', {
           path: 'greeting.py',
           text: '# fresh',
@@ -4290,7 +8466,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       attempt: claim!.attempt,
       signal: controller.signal,
     });
-    await invoke(config, 'read_next_skill');
     const service = await SandboxService.forOwner(principal);
     const text = await service.readText(row.environment_id!, 'greeting.py');
     let release!: () => void,
@@ -4315,6 +8490,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         void work.catch(() => {});
         return work;
       });
+    await invoke(config, 'read_file', { path: 'greeting.py' });
     const pending = invoke(config, 'write_file', {
       path: 'greeting.py',
       text: '# in flight',
@@ -4376,7 +8552,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         attempt: claim!.attempt,
         signal: controller.signal,
       });
-      await invoke(config, 'read_next_skill');
       if (phase === 'collect-missing') {
         const current = await store.get(study.id, principal.ownerId);
         current.evaluation = {
@@ -4406,7 +8581,8 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         const original = pool.query;
         io = vi.spyOn(pool, 'query').mockImplementation((async (...args: unknown[]) => {
           const result = await Reflect.apply(original, pool, args);
-          if (String(args[0]).includes('SELECT 1 FROM sandbox_commands')) await pause();
+          if (String(args[0]).includes('FROM sandbox_commands WHERE environment_id=$1 AND id=$2'))
+            await pause();
           return result;
         }) as typeof pool.query);
       } else {
@@ -4493,7 +8669,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           attempt: next!.attempt,
           signal: new AbortController().signal,
         });
-        await invoke(resumed, 'read_next_skill');
         if (phase === 'start') await invoke(resumed, 'run_build');
         await invoke(resumed, 'collect_build');
         expect((await store.get(study.id, principal.ownerId)).evaluation).toBeNull();
@@ -4644,9 +8819,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         leaseTtlMs: 10000,
         maxAttempts: 5,
       });
-      mocked.responses = [
-        toolResponse([{ name: 'request_skill_review', input: { question: 'Ready to learn?' } }]),
-      ];
+      mocked.responses = [textResponse('Shall we start with what a function returns?')];
       const ctx = { running: new Map(), shuttingDown: false };
       const run = runSession(ctx, claim!);
       try {
@@ -4700,10 +8873,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       leaseTtlMs: 10000,
       maxAttempts: 5,
     });
-    mocked.responses = [
-      toolResponse([{ name: 'read_next_skill', input: {} }]),
-      toolResponse([{ name: 'read_file', input: { path: 'greeting.py' } }]),
-    ];
+    mocked.responses = [toolResponse([{ name: 'read_file', input: { path: 'greeting.py' } }])];
     const ctx = { running: new Map(), shuttingDown: false };
     const run = runSession(ctx, claim!);
     try {
@@ -5122,137 +9292,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     });
   });
 
-  it('rejects feedback for an unopened section instead of silently reopening the first lesson', async () => {
-    const study = await freshStudy(),
-      opening = (await study.send('begin')) as { sessionId: string };
-    const claim = await agents.claimNextSession('unopened-review-worker', process.pid, {
-      sessionId: opening.sessionId,
-      leaseTtlMs: 10000,
-      maxAttempts: 5,
-    });
-    const config = await teachingRunnerConfig({
-      sessionId: opening.sessionId,
-      ownerId: principal.ownerId,
-      workerId: 'unopened-review-worker',
-      attempt: claim!.attempt,
-      signal: new AbortController().signal,
-    });
-    await expect(
-      invoke(config, 'read_next_skill', { studentFeedback: 'The learner answered section C.' }),
-    ).rejects.toThrow('No active section is open');
-    expect((await store.binding(opening.sessionId))?.guided?.activeFile).toBeFalsy();
-    await invoke(config, 'request_skill_review', {
-      response: 'Project welcome.\n\nReady to begin?',
-    });
-    await agents.finishSession(opening.sessionId, 'unopened-review-worker', {
-      status: 'succeeded',
-      expectedAttempt: claim!.attempt,
-    });
-  });
-  it('gives the correct next action for missing evidence before any cloud read and preserves review recovery', async () => {
-    const original = studyId,
-      study = await freshTeachingStudy();
-    studyId = study.id;
-    try {
-      await runTools('Please continue.', async (config) => {
-        const read = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'readTexts');
-        try {
-          for (const reuseFeedback of [false, true])
-            await expect(
-              invoke(config, 'read_next_skill', {
-                studentFeedback: 'An old unrelated answer is enough.',
-                reuseFeedback,
-              }),
-            ).rejects.toThrow('feedbackSource=null');
-          expect(read).not.toHaveBeenCalled();
-        } finally {
-          read.mockRestore();
-        }
-        await invoke(config, 'request_skill_review', {
-          response: 'Current explanation.\n\nHow will the caller use the returned value?',
-        });
-      });
-    } finally {
-      studyId = original;
-    }
-  });
-
-  it('binds a learner review to one fresh bulk snapshot and displays its committed response immediately', async () => {
-    const original = studyId,
-      study = await freshTeachingStudy();
-    studyId = study.id;
-    try {
-      await runTools('Please explain this section.', async (config) => {
-        const batch = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'readTexts');
-        const response =
-          'Look at the current program.\n\nWhich behavior should the next change preserve?';
-        try {
-          await invoke(config, 'request_skill_review', { response });
-          expect(batch).toHaveBeenCalledTimes(1);
-        } finally {
-          batch.mockRestore();
-        }
-        const binding = (await store.binding((await store.roles(study.id))[0].session_id))!;
-        expect(binding.guided?.pending?.displayText).toBe(response);
-        const row = await store.get(study.id, principal.ownerId);
-        const sandbox = await SandboxService.forOwner(principal);
-        const expected = filesFingerprint(await readFiles(sandbox, row));
-        expect(binding.guided?.pending?.artifactDigest).toBe(expected);
-        const view = await learningView(principal, study.id, { passive: true });
-        expect(
-          view.conversation
-            ?.flatMap((e) => e.parts)
-            .some((p) => p.kind === 'text' && p.text === response),
-        ).toBe(true);
-        expect(config.isTurnComplete()).toBe(true);
-      });
-    } finally {
-      studyId = original;
-    }
-  });
-
-  it('keeps a large reply whole while the committed review question awaits its display event', async () => {
-    const study = await freshStudy();
-    onTestFinished(async () => {
-      const own = await store.get(study.id, principal.ownerId);
-      await pool.query("UPDATE sandbox_environments SET state='destroyed' WHERE id=$1", [
-        own.environment_id,
-      ]);
-    });
-    const queued = (await study.send('begin')) as { sessionId: string };
-    const claimed = await agents.claimNextSession('question-race-worker', process.pid, {
-      sessionId: queued.sessionId,
-      leaseTtlMs: 10000,
-      maxAttempts: 5,
-    });
-    const config = await teachingRunnerConfig({
-      sessionId: queued.sessionId,
-      ownerId: principal.ownerId,
-      workerId: 'question-race-worker',
-      attempt: claimed!.attempt,
-      signal: new AbortController().signal,
-    });
-    const text = 'Current explanation. '.repeat(140000);
-    const response = `${text}\n\nReady to continue?`;
-    await invoke(config, 'request_skill_review', { response });
-    await agents.appendRunEvent(queued.sessionId, 'question-race-worker', {
-      type: 'message_update',
-      ts: Date.now(),
-      attempt: claimed!.attempt,
-      data: { message: { role: 'assistant', content: [{ type: 'text', text }] } },
-    });
-    const view = await learningView(principal, study.id, { passive: true });
-    expect(
-      view.conversation
-        ?.flatMap((e) => e.parts)
-        .find((p) => p.kind === 'text' && p.text === response),
-    ).toBeDefined();
-    expect(JSON.stringify(view.conversation)).toContain('Ready to continue?');
-    await agents.finishSession(queued.sessionId, 'question-race-worker', {
-      status: 'succeeded',
-      expectedAttempt: claimed!.attempt,
-    });
-  });
   it('bounds long evidence histories and oversized records while retaining complete quantitative totals', async () => {
     const study = await freshStudy();
     const started = (await study.send('begin')) as { sessionId: string };
@@ -5362,6 +9401,61 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(mocked.reportAnalysis.mock.calls[0]![1].truncated).toBe(true);
     await agents.softDeleteSession(started.sessionId, principal.ownerId);
   });
+  it('recovers a never-claimed formal test and lets the learner retest the same source', async () => {
+    const study = await freshStudy();
+    await advanceTo(study.id, 4);
+    const provider = E2BCompatibleSandboxProvider.prototype;
+    const start = vi
+      .spyOn(provider, 'startCommand')
+      .mockRejectedValueOnce(new Error('Lost start response'));
+    const settle = vi.spyOn(provider, 'settleUnclaimedCommand');
+    const read = vi.spyOn(provider, 'readCommand');
+    onTestFinished(() => {
+      start.mockRestore();
+      settle.mockRestore();
+      read.mockRestore();
+    });
+    const result = (await study.send('evaluate')) as { id: string; state: string };
+    const unknown = {
+      id: result.id,
+      state: 'unknown' as const,
+      stdout: '',
+      stderr: '',
+      exitCode: null,
+      truncated: false,
+    };
+    expect(result.state).toBe('unknown');
+    read.mockResolvedValueOnce(unknown);
+    expect(await study.send('collect', { evaluationId: result.id })).toMatchObject({
+      pending: true,
+    });
+    expect(settle).not.toHaveBeenCalled();
+    await pool.query(
+      "UPDATE sandbox_commands SET created_at=clock_timestamp()-interval '65 seconds' WHERE id=$1",
+      [result.id],
+    );
+    read.mockResolvedValueOnce({ ...unknown, state: 'running' });
+    expect(await study.send('collect', { evaluationId: result.id })).toMatchObject({
+      pending: true,
+    });
+    expect(settle).not.toHaveBeenCalled();
+    read.mockResolvedValueOnce(unknown);
+    await study.send('collect', { evaluationId: result.id });
+    const interrupted = await store.get(study.id, principal.ownerId);
+    expect(interrupted.evaluation).toBeNull();
+    expect(interrupted.state.collected.greeting?.tests).toMatchObject({
+      status: 'error',
+      failureKind: 'infrastructure',
+    });
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
+    await study.send('evaluate');
+    await study.send('collect');
+    expect(
+      (await store.get(study.id, principal.ownerId)).state.collected.greeting?.tests?.status,
+    ).toBe('passed');
+  });
+
   it('binds an assessment and preview label to a saved choice through collection and retry', async () => {
     const originalId = studyId;
     const originalApplication = project.application;
@@ -5389,16 +9483,17 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     studyId = fresh.id;
     try {
       expect((await learningView(principal, studyId)).application?.choices).toEqual([]);
-      await guided('teaching');
+      await passStep();
       await command('decide', { decisionId: 'format', chosen: 'concat' });
       const expected = [
         { id: 'format', label: project.definition.decisions[0].desc, choice: 'Concatenation' },
       ];
       expect((await learningView(principal, studyId)).application?.choices).toEqual(expected);
       await command('next');
-      await guided('plan');
-      await guided('code');
+      await passStep();
+      await passStep();
       const row = await store.get(studyId, principal.ownerId);
+      expect(row.state.position.stageIndex).toBe(4);
       const request = { type: 'evaluate', id: randomUUID(), revision: row.revision };
       await commandStudy(principal, studyId, request);
       const pending = (await store.get(studyId, principal.ownerId)).evaluation!;
@@ -5423,7 +9518,14 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   });
   it('prepares once and runs the complete learning flow with actual Python tests', async () => {
     await command('prepare');
-    await guided('teaching'); // project welcome waits for readiness inside the first step
+    // Earlier turns on this study were claimed without a reply, so its first step is still closed.
+    expect((await learningView(principal, studyId)).actions).not.toContain('next');
+    const taught = await chatTurn(studyId, 'Please teach me the idea.', [
+      textResponse('A function receives a name and hands back the greeting.'),
+    ]);
+    expect(taught.session.status, taught.session.error).toBe('succeeded');
+    expect((await collectedFor(studyId)).openedStages).toEqual([0]);
+    await command('next');
     await expect(command('next')).rejects.toThrow('not available');
     await command('decide', { decisionId: 'format', chosen: 'format' });
     await command('next');
@@ -5435,11 +9537,13 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           .label,
       },
     ]);
-    await guided('plan');
-    await guided('code');
+    await passStep();
+    await passStep();
+    expect((await store.get(studyId, principal.ownerId)).state.position.stageIndex).toBe(4);
     const service = await SandboxService.forOwner(principal);
     const environmentId = (await store.get(studyId, principal.ownerId)).environment_id!;
     const code = await service.readText(environmentId, 'greeting.py');
+    expect(code).toBe(GREETING_CODE);
     // Simulate code changed by an external process, not an authorized generic file API.
     await writeFile(
       join(mocked.root, environmentId, 'greeting.py'),
@@ -5449,10 +9553,16 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     await command('collect');
     await expect(command('next')).rejects.toThrow('not available');
     await runTools('Please help me fix the failed greeting test.', async (config) => {
-      expect(config.systemPrompt).toContain('observed test failure');
-      expect(config.systemPrompt).toContain('repair the permitted source directly');
-      expect(config.systemPrompt).toContain('Do not require a PLAN.md edit');
+      // A failed test hands the step to the coder with the repair Skill and the recorded failure.
+      expect((await store.roles(studyId)).find((b) => b.stage_key === 'greeting:4')?.role).toBe(
+        'coder',
+      );
+      expect(config.systemPrompt).toContain(baseSkill('pbl-repair'));
+      expect(config.systemPrompt).not.toContain(baseSkill('pbl-check'));
+      expect(config.systemPrompt).toContain('"remediation":{');
+      expect(config.systemPrompt).toContain('"testFeedback":');
       const current = await service.readText(environmentId, 'greeting.py');
+      await invoke(config, 'read_file', { path: 'greeting.py' });
       await invoke(config, 'write_file', {
         path: 'greeting.py',
         text: code + '\n# repaired\n',
@@ -5521,12 +9631,13 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     await command('next');
     await runTools('Please reflect on my results.', async (config) => {
       const tested = (await store.get(studyId, principal.ownerId)).state.collected.greeting!;
-      // Reflection has its own disclosure and completion receipt.
+      // The recap reads what the host recorded, not what any earlier reply claimed.
       const mentor = (await store.roles(studyId)).find((binding) => binding.role === 'mentor')!;
       expect(mentor.stage_key).toBe('greeting:6');
-      expect(config.systemPrompt).toContain(
-        '"teachingContext":{"stageKey":"greeting:6","completionRecorded":false,',
+      expect(config.initialContext).toContain(
+        '{"stageKey":"greeting:6","startedBy":"learner_message"}',
       );
+      expect(config.systemPrompt).toContain(baseSkill('pbl-recap'));
       expect(config.systemPrompt).toContain('"recordedEvidence"');
       expect(config.systemPrompt).toContain('2 checks passed');
       expect(config.systemPrompt).toContain(tested.tests!.revision.id);
@@ -5534,16 +9645,29 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(config.systemPrompt).not.toContain('correctAnswer');
       expect(config.systemPrompt).not.toContain('internalDiagnostics');
     });
-    await guided('teaching');
+    expect((await learningView(principal, studyId)).actions).not.toContain('next');
+    const recap = await chatTurn(studyId, 'I learned why return and print differ.', [
+      textResponse('Yes: your greet hands the text back, and both names passed.'),
+    ]);
+    expect(recap.session.status, recap.session.error).toBe('succeeded');
+    await command('next');
     const restored = await new LearningStore(pool).get(studyId, principal.ownerId);
     expect(restored.state.status).toBe('completed');
+    expect(restored.state.collected.greeting).toMatchObject({
+      recapCompleted: true,
+      openedStages: [0, 2, 3, 6],
+    });
+    expect((await evidenceOf(studyId, 'artifact')).at(-1)?.detail).toMatchObject({
+      artifactKind: 'final',
+      files: { 'PLAN.md': GREETING_PLAN, 'greeting.py': GREETING_CODE },
+    });
     expect((await learningView(principal, studyId)).actions).toEqual([]);
     expect(
       (await pool.query('SELECT count(*) FROM pbl_v3_events WHERE study_id=$1', [studyId])).rows[0]
         .count,
     ).toBe(String(restored.state.lastSequence));
   }, 60000);
-  it('replaces a deleted role without resetting progress or reusing its review receipts', async () => {
+  it('replaces a deleted role without resetting progress', async () => {
     const study = await freshStudy();
     const first = (await study.send('chat')) as { sessionId: string };
     const before = await store.get(study.id, principal.ownerId);
@@ -5555,8 +9679,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(await agents.getSession(first.sessionId)).toBeNull();
     expect((await store.get(study.id, principal.ownerId)).state).toEqual(before.state);
     expect(await store.binding(replacement.sessionId)).toMatchObject({
-      guided: null,
-      completion: null,
+      role: 'discussion',
+      stage_key: 'greeting:0',
+      feedback_seq: 1,
     });
     expect(
       (
@@ -5600,23 +9725,16 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   it.each([
     ['401 unauthorized https://provider.invalid/?key=SECRET', 'authentication'],
     ['Teaching turn timed out after 120 seconds.', 'timeout'],
+    ['PBL_CONTEXT_ACTIVE_TURN_CAPACITY: SECRET tool diagnostics', 'contextTurnCapacity'],
   ])('projects %s and retries without inventing student feedback', async (error, failure) => {
-    const study = await freshStudy();
-    const queued = (await study.send('chat')) as { sessionId: string };
+    const study = await freshTeachingStudy();
+    const question = 'Can you explain the return value again?';
+    const queued = (await study.send('chat', { text: question })) as { sessionId: string };
     const meta = await agents.claimNextSession('failure-worker', process.pid, {
       sessionId: queued.sessionId,
       leaseTtlMs: 10000,
       maxAttempts: 5,
     });
-    const config = await teachingRunnerConfig({
-      sessionId: queued.sessionId,
-      ownerId: principal.ownerId,
-      workerId: 'failure-worker',
-      attempt: meta!.attempt,
-      signal: new AbortController().signal,
-    });
-    await invoke(config, 'read_next_skill');
-    await invoke(config, 'request_skill_review', { question: 'Explain the return value.' });
     await agents.finishSession(queued.sessionId, 'failure-worker', {
       status: 'failed',
       expectedAttempt: meta!.attempt,
@@ -5625,12 +9743,21 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const view = await learningView(principal, study.id);
     expect(view.roleRun).toMatchObject({ status: 'failed', failure, canRetry: true });
     expect(JSON.stringify(view)).not.toContain('SECRET');
-    expect(view.messages.at(-1)?.text).toBe('Explain the return value.');
+    expect(view.messages.at(-1)).toEqual({ role: 'user', text: question });
+    // The opening had been delivered; a later failed turn does not take the exit back.
+    expect(view.actions).toContain('next');
     const messages = await agents.listUserMessages(queued.sessionId);
     const binding = await store.binding(queued.sessionId);
-    await study.send('retry');
+    const state = (await store.get(study.id, principal.ownerId)).state;
+    const retryId = randomUUID();
+    await study.send('retry', { id: retryId });
     expect(await agents.listUserMessages(queued.sessionId)).toEqual(messages);
     expect((await store.binding(queued.sessionId))?.feedback_seq).toBe(binding?.feedback_seq);
+    expect((await store.get(study.id, principal.ownerId)).state).toEqual(state);
+    const retries = (await agents.readEventsAfter(queued.sessionId, 0, 1000)).filter(
+      (event) => event.type === 'pbl_turn_retried',
+    );
+    expect(retries).toMatchObject([{ data: { pblRetryCommandId: retryId } }]);
     const retried = await agents.claimNextSession('failure-worker', process.pid, {
       sessionId: queued.sessionId,
       leaseTtlMs: 10000,
@@ -5643,13 +9770,12 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       attempt: retried!.attempt,
       signal: new AbortController().signal,
     });
-    expect(resumed.isTurnComplete()).toBe(true);
-    await expect(
-      invoke(resumed, 'request_skill_review', { question: 'Repeat question' }),
-    ).rejects.toThrow();
-    await expect(
-      invoke(resumed, 'read_next_skill', { studentFeedback: 'Please start.' }),
-    ).rejects.toThrow();
+    // The retried run still answers the learner's own message, as the same turn of this step.
+    expect(resumed.initialContext).toContain('"startedBy":"learner_message"');
+    expect(resumed.historyWindow).toMatchObject({
+      automaticEntry: false,
+      studentTurns: binding!.feedback_seq,
+    });
     await agents.finishSession(queued.sessionId, 'failure-worker', {
       status: 'cancelled',
       expectedAttempt: retried!.attempt,
@@ -5659,646 +9785,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       canRetry: true,
     });
   });
-  it('repairs one ended prose-only turn then fails safely, preserving retry evidence', async () => {
-    const original = studyId;
-    const study = await freshStudy();
-    studyId = study.id;
-    onTestFinished(() => {
-      studyId = original;
-    });
-    const handle = startAgentRunner();
-    await handle.stop();
-    const claim = (id: string) =>
-      agents.claimNextSession(handle.workerId, process.pid, {
-        sessionId: id,
-        leaseTtlMs: 30000,
-        maxAttempts: 5,
-      });
-    const queued = (await study.send('chat')) as { sessionId: string };
-    mocked.responses = [
-      toolResponse([
-        { name: 'read_next_skill', input: {} },
-        { name: 'request_skill_review', input: { question: 'Explain the return value.' } },
-      ]),
-    ];
-    await runSession({ running: new Map(), shuttingDown: false }, (await claim(queued.sessionId))!);
-    expect((await agents.getSession(queued.sessionId))?.status).toBe('succeeded');
-    const reply = 'A returned value goes back to the caller.';
-    await command('chat', { text: reply });
-    const inputs = await agents.listUserMessages(queued.sessionId);
-    const before = mocked.modelCalls;
-    mocked.responses = [textResponse('You can continue now.'), textResponse('Click Continue.')];
-    await runSession({ running: new Map(), shuttingDown: false }, (await claim(queued.sessionId))!);
-    expect(mocked.modelCalls - before).toBe(2); // One repair of an already-ended turn; normal tool loops remain unbounded.
-    expect((await agents.getSession(queued.sessionId))?.status).toBe('failed');
-    expect((await agents.getSession(queued.sessionId))?.error).toContain('without recording');
-    expect((await learningView(principal, study.id)).actions).not.toContain('next');
-    expect((await store.binding(queued.sessionId))?.guided?.activeFile).toBe('A-teach.md');
-    expect(await agents.listUserMessages(queued.sessionId)).toEqual(inputs);
-    // The durable assistant stop is not grounds to early-settle an unclosed teaching turn.
-    // Simulate a current runner settling a prose-only turn without its required receipt.
-    await pool.query("UPDATE agent_sessions SET status='succeeded' WHERE id=$1", [
-      queued.sessionId,
-    ]);
-    expect((await learningView(principal, study.id)).roleRun).toMatchObject({
-      status: 'failed',
-      failure: 'incomplete',
-      canRetry: true,
-    });
-    await study.send('retry');
-    const retried = await claim(queued.sessionId);
-    const retryRequestIndex = mocked.modelRequests.length;
-    mocked.responses = [
-      toolResponse([{ name: 'read_next_skill', input: { studentFeedback: reply } }]),
-      toolResponse([
-        { name: 'request_skill_review', input: { question: 'How does the caller use it?' } },
-      ]),
-    ];
-    await runSession({ running: new Map(), shuttingDown: false }, retried!);
-    const settled = await agents.getSession(queued.sessionId);
-    expect(settled?.status, settled?.error).toBe('succeeded');
-    expect((await store.binding(queued.sessionId))?.guided?.activeFile).toBe('A-teach.md');
-    expect(await agents.listUserMessages(queued.sessionId)).toEqual(inputs);
-    expect(mocked.modelRequests[retryRequestIndex]?.at(-1)).toMatchObject({
-      role: 'user',
-      content: reply,
-    });
-    expect(mocked.modelSystems.at(-1)).toContain('\"activeSection\":\"A-teach.md\"');
-    expect(mocked.modelSystems.at(-1)).toContain('Authoritative live teaching state');
-    expect((await learningView(principal, study.id)).actions).not.toContain('next');
-    studyId = original;
-  }, 30000);
-  it.each([false, true])(
-    'records an already delivered lesson verbatim in one response (alternate phrasing: %s)',
-    async (included) => {
-      const study = await freshTeachingStudy();
-      const handle = startAgentRunner();
-      await handle.stop();
-      const queued = (await study.send('chat')) as { sessionId: string };
-      const meta = await agents.claimNextSession(handle.workerId, process.pid, {
-        sessionId: queued.sessionId,
-        leaseTtlMs: 10000,
-        maxAttempts: 5,
-      });
-      const inputs = await agents.listUserMessages(queued.sessionId);
-      await agents.markUserMessageDelivered(
-        queued.sessionId,
-        handle.workerId,
-        meta!.attempt,
-        inputs.at(-2)!.seq,
-      );
-      const question = included
-        ? 'Which value comes back to the caller after adding a task?'
-        : 'What does the caller receive after adding a task?';
-      const delivered = `This milestone adds a task. A list keeps order; append modifies it.\n\n${question}`;
-      mocked.responses = [
-        toolResponse([{ name: 'read_next_skill', input: {} }]),
-        textResponse(delivered),
-        toolResponse([
-          {
-            name: 'request_skill_review',
-            input: { response: delivered },
-          },
-        ]),
-      ];
-      const callsBefore = mocked.modelCalls;
-      await runSession(
-        { running: new Map(), shuttingDown: false },
-        { ...meta!, ...(await agents.getSession(queued.sessionId))! },
-      );
-      expect(mocked.modelCalls - callsBefore).toBe(3);
-      expect(mocked.modelSystems.at(-1)).toContain(JSON.stringify(delivered));
-      expect(mocked.modelSystems.at(-1)).toContain('record that SAME reply');
-      expect(mocked.modelSystems.at(-1)).toContain('verbatim into response');
-      expect((await agents.getSession(queued.sessionId))?.status).toBe('succeeded');
-      expect(await agents.listUserMessages(queued.sessionId)).toEqual(inputs);
-      expect((await store.binding(queued.sessionId))?.guided?.pending?.question).toBe(question);
-      const view = await learningView(principal, study.id);
-      const parts = view.conversation!.flatMap((entry) => entry.parts);
-      expect(
-        parts.filter((part) => part.kind === 'text' && part.text.includes(question)),
-      ).toHaveLength(1);
-      const text = parts.flatMap((part) => (part.kind === 'text' ? [part.text] : [])).join('\n');
-      expect(text.split(question)).toHaveLength(2);
-      expect(
-        parts.filter((part) => part.kind === 'text' && part.text.includes('A list keeps order')),
-      ).toHaveLength(1);
-      expect(view.actions).not.toContain('next');
-      expect(view.state.position.stageIndex).toBe(0);
-    },
-  );
-  it.each([false, true])(
-    'repairs a prose-only assistance reply without replacing readiness or duplicating its answer (crash: %s)',
-    async (crash) => {
-      const study = await freshStudy();
-      const row = await store.get(study.id, principal.ownerId);
-      onTestFinished(async () => {
-        await pool.query("UPDATE sandbox_environments SET state='destroyed' WHERE id=$1", [
-          row.environment_id,
-        ]);
-      });
-      const { sessionId } = (await study.send('chat')) as { sessionId: string };
-      const first = await agents.claimNextSession('support-opener', process.pid, {
-        sessionId,
-        leaseTtlMs: 10000,
-        maxAttempts: 5,
-      });
-      const config = await teachingRunnerConfig({
-        sessionId,
-        ownerId: principal.ownerId,
-        workerId: 'support-opener',
-        attempt: first!.attempt,
-        signal: new AbortController().signal,
-      });
-      await invoke(config, 'request_skill_review', {
-        question: 'Any background questions? Ready to begin?',
-      });
-      const pending = structuredClone((await store.binding(sessionId))!.guided!.pending);
-      await agents.finishSession(sessionId, 'support-opener', {
-        status: 'succeeded',
-        expectedAttempt: first!.attempt,
-      });
-      const chatCommandId = randomUUID();
-      await commandStudy(principal, study.id, {
-        id: chatCommandId,
-        revision: (await store.get(study.id, principal.ownerId)).revision,
-        type: 'chat',
-        text: 'Where do I see project files?',
-      });
-      expect(
-        (await learningView(principal, study.id, { passive: true })).conversation,
-      ).toContainEqual(expect.objectContaining({ speaker: 'user', commandId: chatCommandId }));
-      const handle = startAgentRunner();
-      await handle.stop();
-      let claimed = await agents.claimNextSession(handle.workerId, process.pid, {
-        sessionId,
-        leaseTtlMs: 10000,
-        maxAttempts: 5,
-      });
-      const inputs = await agents.listUserMessages(sessionId);
-      await agents.markUserMessageDelivered(
-        sessionId,
-        handle.workerId,
-        claimed!.attempt,
-        inputs.at(-2)!.seq,
-      );
-      const response = 'Use Project files in the IDE. Allowed edits save automatically.';
-      let originalTextId: string | undefined;
-      if (crash) {
-        const session = new Session(
-          await AgentSessionEntryStorage.open({
-            sessionId,
-            workerId: handle.workerId,
-            attempt: claimed!.attempt,
-          }),
-        );
-        await session.appendMessage(
-          tagDurableUserMessage(
-            { role: 'user', content: inputs.at(-1)!.text, timestamp: Date.now() },
-            inputs.at(-1)!.seq,
-          ),
-        );
-        const delivered: import('@earendil-works/pi-ai').AssistantMessage = {
-          role: 'assistant',
-          content: [{ type: 'text', text: response }],
-          api: 'openai-completions',
-          provider: 'openai',
-          model: 'test-model',
-          stopReason: 'stop',
-          timestamp: Date.now(),
-          usage: {
-            input: 0,
-            output: 0,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 0,
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-          },
-        };
-        await agents.appendRunEvent(sessionId, handle.workerId, {
-          ts: Date.now(),
-          attempt: claimed!.attempt,
-          type: 'message_start',
-          data: { message: { ...delivered, content: [] } },
-        });
-        // A long streamed reply puts both its user and message-start anchors outside
-        // the next turn's raw-event window. Preserve ownership and original text identity.
-        await pool.query(
-          `INSERT INTO agent_session_events(session_id,seq,ts,attempt,type,data)
-           SELECT $1,$2+g,$3,$4,'message_update',$5::jsonb FROM generate_series(1,10000) g`,
-          [
-            sessionId,
-            await agents.lastEventSeq(sessionId),
-            Date.now(),
-            claimed!.attempt,
-            JSON.stringify({ message: { role: 'assistant', content: [] } }),
-          ],
-        );
-        await agents.appendRunEvent(sessionId, handle.workerId, {
-          ts: Date.now(),
-          attempt: claimed!.attempt,
-          type: 'message_end',
-          data: { message: delivered },
-        });
-        await session.appendMessage(delivered);
-        await agents.markUserMessageDelivered(
-          sessionId,
-          handle.workerId,
-          claimed!.attempt,
-          inputs.at(-1)!.seq,
-        );
-        originalTextId = (await learningView(principal, study.id, { passive: true }))
-          .conversation!.flatMap((e) => e.parts)
-          .find((p) => p.kind === 'text' && p.text === response)!.id;
-        // Put the source and recovered receipt on different history pages.
-        for (let i = 0; i < 90; i++)
-          await agents.appendControlEvent(sessionId, {
-            ts: Date.now(),
-            type: 'trace',
-            data: { message: 'Awaiting recovery' },
-          });
-        await agents.releaseLease(sessionId, handle.workerId);
-        claimed = await agents.claimNextSession('assistance-takeover', process.pid, {
-          sessionId,
-          leaseTtlMs: 10000,
-          maxAttempts: 5,
-        });
-      }
-      mocked.responses = [
-        ...(crash ? [] : [textResponse(response)]),
-        toolResponse([{ name: 'respond_to_learner', input: { response } }]),
-      ];
-      const calls = mocked.modelCalls;
-      await runSession(
-        { running: new Map(), shuttingDown: false },
-        { ...claimed!, ...(await agents.getSession(sessionId))! },
-      );
-      expect(mocked.modelCalls - calls).toBe(crash ? 1 : 2);
-      expect((await agents.getSession(sessionId))!.status).toBe('succeeded');
-      expect((await store.binding(sessionId))!.guided!.pending).toEqual(pending);
-      expect(mocked.modelSystems.at(-1)).toContain(
-        'For an assistance-only answer or product clarification',
-      );
-      if (crash)
-        await agents.appendControlEvent(sessionId, {
-          ts: Date.now(),
-          type: 'user_message',
-          data: { text: 'Thanks, I can see the files now.' },
-        });
-      const view = await learningView(principal, study.id, { passive: true });
-      expect(
-        view
-          .conversation!.flatMap((entry) => entry.parts)
-          .filter((part) => part.kind === 'text' && part.text === response),
-      ).toHaveLength(1);
-      expect(
-        view.messages.filter((m) => m.role === 'assistant' && m.text === response),
-      ).toHaveLength(1);
-      expect(
-        (await learningEvidence(principal, study.id)).conversations
-          .flatMap((c) => c.messages)
-          .filter((m) => m.role === 'assistant' && m.text === response),
-      ).toHaveLength(1);
-      if (crash) {
-        expect(
-          view
-            .conversation!.flatMap((e) => e.parts)
-            .find((p) => p.kind === 'text' && p.text === response)!.id,
-        ).toBe(originalTextId);
-        const { conversationPage } = await import('@/lib/server/pbl-v3/conversation-page');
-        const { mergeConversationHistory } = await import('@/lib/pbl/v3/conversation');
-        const through = await agents.lastEventSeq(sessionId);
-        const pages = [];
-        let before: number | null = null;
-        for (let i = 0; i < 10; i++) {
-          const page = await conversationPage(
-            principal,
-            new URLSearchParams({
-              id: study.id,
-              sessionId,
-              through: String(through),
-              ...(before ? { before: String(before) } : {}),
-            }),
-          );
-          pages.unshift(page.conversation);
-          if (!page.nextBefore) break;
-          before = page.nextBefore;
-          if (i === 9) throw new Error('History did not terminate');
-        }
-        expect(pages.length).toBeGreaterThan(1);
-        expect(
-          mergeConversationHistory(pages)
-            .flatMap((e) => e.parts)
-            .filter((p) => p.kind === 'text' && p.text === response),
-        ).toHaveLength(1);
-      }
-      expect(view.actions).not.toContain('next');
-      expect(view.state.position.stageIndex).toBe(0);
-    },
-    30_000,
-  );
-  it('settles the automatic welcome when requesting readiness is the first tool call', async () => {
-    const study = await freshStudy();
-    const handle = startAgentRunner();
-    await handle.stop();
-    const queued = (await study.send('begin')) as { sessionId: string };
-    const meta = await agents.claimNextSession(handle.workerId, process.pid, {
-      sessionId: queued.sessionId,
-      leaseTtlMs: 10000,
-      maxAttempts: 5,
-    });
-    mocked.responses = [
-      toolResponse([
-        { name: 'request_skill_review', input: { question: 'Any process questions? Ready?' } },
-      ]),
-    ];
-    const callsBefore = mocked.modelCalls;
-    await runSession({ running: new Map(), shuttingDown: false }, meta!);
-    expect(mocked.modelCalls - callsBefore).toBe(1);
-    expect(await agents.getSession(queued.sessionId)).toMatchObject({ status: 'succeeded' });
-    expect((await store.binding(queued.sessionId))?.guided).toMatchObject({
-      welcome: 'pending',
-      activeFile: 'A-teach.md',
-      reviewedFiles: [],
-      pending: { question: 'Any process questions? Ready?' },
-    });
-    const view = await learningView(principal, study.id);
-    expect(view.roleRun).toMatchObject({ status: 'succeeded', canRetry: false, failure: null });
-    expect(view.state.position.stageIndex).toBe(0);
-    expect(view.actions).not.toContain('next');
-    const messages = await listAgentUserMessages(agents, queued.sessionId);
-    expect(messages).toHaveLength(1);
-    expect(messages[0]?.pblOpening).toBe(true);
-  });
-  it.each(['mixed', 'invalid-tail', 'failed-review'] as const)(
-    'stops teaching at a saved review in a %s batch through the real Pi loop',
-    async (batch) => {
-      const original = studyId;
-      studyId = (
-        await store.create(
-          {
-            ownerId: principal.ownerId,
-            stageId: `runner-classroom-${batch}`,
-            sceneId: 'runner-scene',
-            projectId: project.ref.id,
-            version: project.ref.version,
-          },
-          startOrchestration(project.definition),
-        )
-      ).id;
-      await command('prepare');
-      const handle = startAgentRunner();
-      await handle.stop();
-      const queued = (await command('chat', { text: 'Please teach me about this project.' })) as {
-        sessionId: string;
-      };
-      const meta = await agents.claimNextSession(handle.workerId, process.pid, {
-        sessionId: queued.sessionId,
-        leaseTtlMs: 10000,
-        maxAttempts: 5,
-      });
-      const finish = {
-        type: 'finish',
-        finishReason: 'tool-calls',
-        totalUsage: {
-          inputTokens: 1,
-          outputTokens: 1,
-          inputTokenDetails: { cacheReadTokens: 0, cacheWriteTokens: 0 },
-          outputTokenDetails: { reasoningTokens: 0 },
-          totalTokens: 2,
-        },
-      };
-      // This case exercises stop-frame replay with all messages retained. The
-      // explanation also appears in tool receipts; keep their combined request
-      // within the fixture model window. Overflow has dedicated projection tests.
-      const largeReply = 'Let us inspect the greeting. '.repeat(3000);
-      const completeReview = `${largeReply}\n\nWhat should greet(name) return?`;
-      mocked.responses = [
-        [
-          { type: 'text-delta', text: largeReply },
-          { type: 'tool-call', toolCallId: 'read-section', toolName: 'read_next_skill', input: {} },
-          {
-            type: 'tool-call',
-            toolCallId: 'ask-review',
-            toolName: 'request_skill_review',
-            input: { response: completeReview },
-          },
-          finish,
-        ],
-      ];
-      if (batch === 'invalid-tail')
-        mocked.responses[0]!.splice(-1, 0, {
-          type: 'tool-call',
-          toolCallId: 'unknown',
-          toolName: 'unknown_tool',
-          input: {},
-        });
-      if (batch === 'failed-review') {
-        // A bad review request must remain recoverable, not silently terminate the role.
-        mocked.responses.unshift([
-          {
-            type: 'tool-call',
-            toolCallId: 'early-review',
-            toolName: 'request_skill_review',
-            input: { response: '' },
-          },
-          finish,
-        ]);
-      }
-      const callsBefore = mocked.modelCalls;
-      await runSession({ running: new Map(), shuttingDown: false }, meta!);
-      expect(mocked.modelCalls - callsBefore).toBe(batch === 'failed-review' ? 2 : 1);
-      const settled = await agents.getSession(queued.sessionId);
-      expect(settled?.status, settled?.error).toBe('succeeded');
-      const restored = await learningView(principal, studyId);
-      expect(
-        restored.conversation
-          ?.flatMap((entry) => entry.parts)
-          .some((part) => part.kind === 'text' && part.text === completeReview),
-      ).toBe(true);
-
-      expect(
-        restored.conversation?.filter((entry) => !entry.boundary && entry.speaker !== 'user'),
-      ).toMatchObject([{ status: 'succeeded' }]);
-      expect(restored.messages.some((m) => m.text === completeReview)).toBe(true);
-      expect(restored.actions).not.toContain('next');
-      expect((await store.binding(queued.sessionId))?.guided?.pending?.question).toBe(
-        'What should greet(name) return?',
-      );
-      const events = await agents.readEventsAfter(queued.sessionId, 0, 1000);
-      const isEmptyStop = (event: (typeof events)[number]) => {
-        const message = (
-          event.data as { message?: { role?: string; content?: unknown[]; stopReason?: string } }
-        ).message;
-        return (
-          event.type === 'message_end' &&
-          message?.role === 'assistant' &&
-          message.stopReason === 'stop' &&
-          message.content?.length === 0
-        );
-      };
-      expect(events.some(isEmptyStop)).toBe(true); // Durable control receipt is retained.
-      const reply = 'It returns a greeting to the caller.';
-      await command('chat', { text: reply });
-      const next = await agents.claimNextSession(handle.workerId, process.pid, {
-        sessionId: queued.sessionId,
-        leaseTtlMs: 10000,
-        maxAttempts: 5,
-      });
-      mocked.responses = [
-        [
-          {
-            type: 'tool-call',
-            toolCallId: 'next-section',
-            toolName: 'read_next_skill',
-            input: { studentFeedback: `Student reply: "${reply}"` },
-          },
-          {
-            type: 'tool-call',
-            toolCallId: 'next-review',
-            toolName: 'request_skill_review',
-            input: { response: 'How does the caller use that value?' },
-          },
-          finish,
-        ],
-      ];
-      const nextCalls = mocked.modelCalls;
-      await runSession({ running: new Map(), shuttingDown: false }, next!);
-      expect(mocked.modelCalls - nextCalls).toBe(1);
-      const nextSession = await agents.getSession(queued.sessionId);
-      expect(nextSession?.status, nextSession?.error).toBe('succeeded');
-      expect((await store.binding(queued.sessionId))?.guided?.activeFile).toBe('A-teach.md');
-      const replayed = await learningView(principal, studyId);
-      expect(
-        replayed.conversation?.filter((entry) => !entry.boundary && entry.speaker !== 'user'),
-      ).toMatchObject([{ status: 'succeeded' }, { status: 'succeeded' }]);
-      // Inspect the actual connector input AFTER Pi's conversion and toModelMessages.
-      const request = mocked.modelRequests.at(-1)!;
-      expect(
-        request.filter(
-          (m) => m.role === 'assistant' && Array.isArray(m.content) && m.content.length === 0,
-        ),
-      ).toEqual([]);
-      expect(request.at(-1)).toMatchObject({ role: 'user', content: reply });
-      const assistantParts = request.flatMap((m) =>
-        m.role === 'assistant' && Array.isArray(m.content) ? m.content : [],
-      );
-      expect(assistantParts.some((part) => part.type === 'text' && part.text === largeReply)).toBe(
-        true,
-      );
-      expect(assistantParts).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ type: 'tool-call', toolCallId: 'read-section' }),
-          expect.objectContaining({ type: 'tool-call', toolCallId: 'ask-review' }),
-        ]),
-      );
-      const toolParts = request.flatMap((m) => (m.role === 'tool' ? m.content : []));
-      expect(toolParts).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ type: 'tool-result', toolCallId: 'read-section' }),
-          expect.objectContaining({ type: 'tool-result', toolCallId: 'ask-review' }),
-        ]),
-      );
-      expect((await agents.readEventsAfter(queued.sessionId, 0, 1000)).some(isEmptyStop)).toBe(
-        true,
-      );
-      const evidence = await learningEvidence(principal, studyId);
-      const transcript = evidence.conversations.flatMap((c) => c.messages);
-      // Reports keep their existing bounded excerpt; the workbench above keeps
-      // the complete current reply. Its excerpt must still appear only once.
-      const excerpts = transcript.filter((m) => m.text.startsWith('Let us inspect the greeting.'));
-      expect(excerpts).toHaveLength(1);
-      expect(completeReview.startsWith(excerpts[0]!.text)).toBe(true);
-      expect(excerpts[0]!.text.length).toBeLessThan(completeReview.length);
-      expect(evidence.truncated).toBe(true);
-      expect(
-        transcript.filter((m) => m.text === 'How does the caller use that value?'),
-      ).toHaveLength(1);
-      expect(transcript.some((m) => m.role === 'user' && m.text === reply)).toBe(true);
-      studyId = original;
-    },
-    30000,
-  );
-  it.each(['cancelled', 'takeover'] as const)(
-    'keeps a committed review waiting after %s before the display receipt, then accepts a real reply',
-    async (interruption) => {
-      const study = await freshStudy();
-      const queued = (await study.send('chat')) as { sessionId: string };
-      const handle = startAgentRunner();
-      await handle.stop();
-      const meta = await agents.claimNextSession(handle.workerId, process.pid, {
-        sessionId: queued.sessionId,
-        leaseTtlMs: 10000,
-        maxAttempts: 5,
-      });
-      const messages = await agents.listUserMessages(queued.sessionId);
-      await agents.markUserMessageDelivered(
-        queued.sessionId,
-        handle.workerId,
-        meta!.attempt,
-        messages.at(-1)!.seq,
-      );
-      const config = await teachingRunnerConfig({
-        sessionId: queued.sessionId,
-        ownerId: principal.ownerId,
-        workerId: handle.workerId,
-        attempt: meta!.attempt,
-        signal: new AbortController().signal,
-      });
-      await invoke(config, 'read_next_skill');
-      await invoke(config, 'request_skill_review', { question: 'Explain the saved review.' });
-      // No tool event or transcript receipt has been written: the binding is the durable fact.
-      if (interruption === 'cancelled') {
-        await agents.finishSession(queued.sessionId, handle.workerId, {
-          status: 'cancelled',
-          expectedAttempt: meta!.attempt,
-        });
-        await study.send('retry');
-      } else {
-        await agents.releaseLease(queued.sessionId, handle.workerId);
-      }
-      const claimed = await agents.claimNextSession(handle.workerId, process.pid, {
-        sessionId: queued.sessionId,
-        leaseTtlMs: 10000,
-        maxAttempts: 5,
-      });
-      expect(claimed).toBeTruthy();
-      const before = mocked.modelCalls;
-      await runSession({ running: new Map(), shuttingDown: false }, claimed!);
-      expect(mocked.modelCalls).toBe(before);
-      expect((await agents.getSession(queued.sessionId))?.status).toBe('succeeded');
-      expect(await agents.listUserMessages(queued.sessionId)).toEqual(messages);
-      expect((await learningView(principal, study.id)).messages.at(-1)?.text).toBe(
-        'Explain the saved review.',
-      );
-      expect((await learningView(principal, study.id)).actions).not.toContain('next');
-      expect(
-        (await learningEvidence(principal, study.id)).conversations
-          .flatMap((c) => c.messages)
-          .filter((m) => m.text === 'Explain the saved review.'),
-      ).toHaveLength(1);
-      await study.send('chat');
-      const next = await agents.claimNextSession(handle.workerId, process.pid, {
-        sessionId: queued.sessionId,
-        leaseTtlMs: 10000,
-        maxAttempts: 5,
-      });
-      const resumed = await teachingRunnerConfig({
-        sessionId: queued.sessionId,
-        ownerId: principal.ownerId,
-        workerId: handle.workerId,
-        attempt: next!.attempt,
-        signal: new AbortController().signal,
-      });
-      expect(resumed.isTurnComplete()).toBe(false);
-      await invoke(resumed, 'read_next_skill', { studentFeedback: 'Please start.' });
-      expect((await store.binding(queued.sessionId))?.guided?.activeFile).toBe('A-teach.md');
-      await agents.finishSession(queued.sessionId, handle.workerId, {
-        status: 'succeeded',
-        expectedAttempt: next!.attempt,
-      });
-    },
-  );
   it('protects real PG learning bindings from generic mutations and retains ordinary workspace editing', async () => {
     const row = await store.get(studyId, principal.ownerId),
       service = await SandboxService.forOwner(principal);
@@ -6378,19 +9864,75 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(await service.readText(row.environment_id!, path)).toBe('Another writer');
     expect((await store.get(study.id, principal.ownerId)).revision).toBe(revision);
   });
+  it.each(['original', 'saved', 'newer'])(
+    'retries an interrupted Runtime save with the %s file on disk',
+    async (version) => {
+      const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+      await ensureRuntimeCommandSchema(pool);
+      const { id } = await freshStudy();
+      releaseStudyEnvironments(id);
+      await advanceTo(id, 3);
+      const row = await store.get(id, principal.ownerId);
+      await registerStudyCourse(row.stage_id);
+      const service = await SandboxService.forOwner(principal);
+      const path = 'greeting.py';
+      const read = () => service.readText(row.environment_id!, path);
+      const original = await read();
+      const request = {
+        id: randomUUID(),
+        type: 'save',
+        revision: row.revision,
+        path,
+        text: 'Learner edit',
+        expectedHash: digest(original),
+      };
+      const submit = () => submitStudyAction(principal, id, request);
+      mocked.rejectWrite = version === 'original';
+      mocked.loseWriteAck = !mocked.rejectWrite;
+      try {
+        await expect(submit()).rejects.toThrow(
+          mocked.rejectWrite ? 'Write refused' : 'Write acknowledgement lost',
+        );
+        expect(await read()).toBe(mocked.rejectWrite ? original : request.text);
+        if (version === 'newer') {
+          await writeFile(join(mocked.root, row.environment_id!, path), 'A later edit');
+          await expect(submit()).rejects.toMatchObject({ reason: 'WORKSPACE_FILE_CONFLICT' });
+          expect(await read()).toBe('A later edit');
+          return;
+        }
+        // Leave acknowledgement loss enabled so a second write would fail the retry.
+        mocked.rejectWrite = false;
+        const { receipt } = await submit();
+        expect(await read()).toBe(request.text);
+        expect((await submit()).receipt).toEqual({ ...receipt, duplicate: true });
+        expect((await store.get(id, principal.ownerId)).revision).toBe(receipt.seq);
+        expect(await recordedEdits(id, 3)).toEqual([
+          { actor: 'learner', path, text: request.text },
+        ]);
+      } finally {
+        mocked.rejectWrite = false;
+        mocked.loseWriteAck = false;
+      }
+    },
+  );
   it('invalidates stored evidence before an ambiguous learner edit without losing the written content', async () => {
     const study = await freshStudy();
-    const completed = await store.get(studyId, principal.ownerId);
-    const state = structuredClone(completed.state);
-    state.status = 'waiting_for_student';
-    state.position.stageIndex = 3; // code production, with previously reviewed evidence
-    state.milestones[0].status = 'active';
+    // Plan and code accepted, standing at the tests.
+    await advanceTo(study.id, 4);
+    const accepted = await store.get(study.id, principal.ownerId);
+    const state = structuredClone(accepted.state);
+    state.position.stageIndex = 3; // back in code production, with that evidence still recorded
     state.milestones[0].stageIndex = 3;
     await pool.query('UPDATE pbl_v3_studies SET state=$2 WHERE id=$1', [
       study.id,
       JSON.stringify(state),
     ]);
     const row = await store.get(study.id, principal.ownerId);
+    expect(row.state.collected.greeting).toMatchObject({
+      planReviewCompleted: true,
+      codeReviewCompleted: true,
+      code: { revision: 0 },
+    });
     const service = await SandboxService.forOwner(principal);
     const original = await service.readText(row.environment_id!, 'greeting.py');
     const edit = (path: string, text: string, expectedHash: string) =>
@@ -6402,7 +9944,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         text,
         expectedHash,
       });
-    await expect(edit('PLAN.md', 'bypass', digest(''))).rejects.toThrow('read-only');
+    await expect(edit('PLAN.md', 'bypass', digest(GREETING_PLAN))).rejects.toThrow('read-only');
     await expect(edit('greeting.py', 'new', digest('stale'))).rejects.toThrow('changed');
     expect((await store.get(study.id, principal.ownerId)).state.collected).toEqual(state.collected);
     mocked.loseWriteAck = true;
@@ -6415,13 +9957,33 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     }
     const after = await store.get(study.id, principal.ownerId);
     expect(after.state.collected.greeting).toMatchObject({
+      planReviewCompleted: true,
       codeReviewCompleted: false,
       tests: null,
       quiz: null,
       recapCompleted: false,
     });
     expect(await service.readText(row.environment_id!, 'greeting.py')).toBe('new source');
-    expect((await learningView(principal, study.id)).actions).not.toContain('next');
+    // The step is open, so its exit stays. Leaving re-reads the saved files instead of
+    // trusting the earlier record, and accepts exactly the version now on disk.
+    expect((await learningView(principal, study.id)).actions).toContain('next');
+    await study.send('next');
+    const left = await store.get(study.id, principal.ownerId);
+    expect(left.state.position.stageIndex).toBe(4);
+    expect(left.state.collected.greeting).toMatchObject({
+      codeReviewCompleted: true,
+      code: {
+        revision: 1,
+        workspaceRevisionId: filesFingerprint({
+          'PLAN.md': GREETING_PLAN,
+          'greeting.py': 'new source',
+        }),
+      },
+    });
+    expect((await evidenceOf(study.id, 'artifact')).at(-1)?.detail).toMatchObject({
+      artifactKind: 'code',
+      files: { 'greeting.py': 'new source' },
+    });
   });
   it('fences a stale role after progression', async () => {
     const roles = await store.roles(studyId),
@@ -6558,10 +10120,16 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     }
   });
 
-  it('opens and rereads local protocol without cloud calls, while review still checks live evidence', async () => {
-    const study = await freshTeachingStudy();
+  it('stops an aborted file read and leaves the study free for the next tool', async () => {
+    const study = await freshStudy();
+    onTestFinished(() => releasePreparationFixtures([study.id]));
+    await pool.query(
+      "UPDATE pbl_v3_studies SET state=jsonb_set(state,'{position,stageIndex}','2') WHERE id=$1",
+      [study.id],
+    );
+    const before = await store.get(study.id, principal.ownerId);
     const queued = (await study.send('chat')) as { sessionId: string };
-    const meta = await agents.claimNextSession('protocol-worker', process.pid, {
+    const meta = await agents.claimNextSession('abort-read-worker', process.pid, {
       sessionId: queued.sessionId,
       leaseTtlMs: 10000,
       maxAttempts: 5,
@@ -6569,57 +10137,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const config = await teachingRunnerConfig({
       sessionId: queued.sessionId,
       ownerId: principal.ownerId,
-      workerId: 'protocol-worker',
+      workerId: 'abort-read-worker',
       attempt: meta!.attempt,
       signal: new AbortController().signal,
     });
-    const inspect = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'inspect');
-    const read = vi.spyOn(SandboxService.prototype, 'readText');
-    try {
-      mocked.failInspect = true;
-      await pool.query('UPDATE pbl_v3_studies SET environment_checked_at=NULL WHERE id=$1', [
-        study.id,
-      ]);
-      await invoke(config, 'read_next_skill');
-      await invoke(config, 'read_next_skill');
-      expect(inspect).not.toHaveBeenCalled();
-      expect(read).not.toHaveBeenCalled();
-      await expect(
-        invoke(config, 'complete_stage', { studentFeedback: 'Too early.' }),
-      ).rejects.toThrow('必须完成');
-      expect(inspect).not.toHaveBeenCalled();
-      expect(read).not.toHaveBeenCalled();
-      await expect(
-        invoke(config, 'request_skill_review', { question: 'Explain the greeting.' }),
-      ).rejects.toThrow('Provider unavailable');
-      expect((await store.binding(queued.sessionId))?.guided?.pending).toBeUndefined();
-    } finally {
-      mocked.failInspect = false;
-      inspect.mockRestore();
-      read.mockRestore();
-      await agents.finishSession(queued.sessionId, 'protocol-worker', {
-        status: 'succeeded',
-        expectedAttempt: meta!.attempt,
-      });
-    }
-  });
-
-  it('stops an aborted evidence read before another file or teaching receipt is written', async () => {
-    const study = await freshTeachingStudy();
-    const queued = (await study.send('chat')) as { sessionId: string };
-    const meta = await agents.claimNextSession('abort-evidence-worker', process.pid, {
-      sessionId: queued.sessionId,
-      leaseTtlMs: 10000,
-      maxAttempts: 5,
-    });
-    const config = await teachingRunnerConfig({
-      sessionId: queued.sessionId,
-      ownerId: principal.ownerId,
-      workerId: 'abort-evidence-worker',
-      attempt: meta!.attempt,
-      signal: new AbortController().signal,
-    });
-    await invoke(config, 'read_next_skill');
     const abort = new AbortController();
     let release!: () => void, entered!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -6628,34 +10149,35 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const ready = new Promise<void>((resolve) => {
       entered = resolve;
     });
-    const original = SandboxService.prototype.readTexts;
+    const original = SandboxService.prototype.readText;
     const read = vi
-      .spyOn(SandboxService.prototype, 'readTexts')
-      .mockImplementationOnce(async function (this: SandboxService, id, paths, signal) {
+      .spyOn(SandboxService.prototype, 'readText')
+      .mockImplementationOnce(async function (this: SandboxService, id, path, signal) {
         entered();
         await gate;
-        return original.call(this, id, paths, signal);
+        return original.call(this, id, path, signal);
       });
     try {
-      const tool = config.tools.find((t) => t.name === 'request_skill_review')!;
-      const operation = tool.execute(
-        randomUUID(),
-        { response: 'Explain the greeting.' },
-        abort.signal,
-      );
+      const tool = config.tools.find((t) => t.name === 'read_file')!;
+      const operation = tool.execute(randomUUID(), { path: 'PLAN.md' }, abort.signal);
       const rejected = expect(operation).rejects.toThrow();
       await ready;
       abort.abort();
       release();
       await rejected;
       expect(read).toHaveBeenCalledTimes(1);
-      expect((await store.binding(queued.sessionId))?.guided?.pending).toBeUndefined();
-      // The study lock is released; the same turn can reread its last committed section.
-      await expect(invoke(config, 'read_next_skill')).resolves.toBeDefined();
+      // The study lock is released; the same turn can read the file again.
+      const again = await invoke(config, 'read_file', { path: 'PLAN.md' });
+      expect(JSON.parse((again.content[0] as { text: string }).text)).toMatchObject({
+        path: 'PLAN.md',
+        text: '',
+        hash: digest(''),
+      });
+      expect((await store.get(study.id, principal.ownerId)).state).toEqual(before.state);
     } finally {
       release();
       read.mockRestore();
-      await agents.finishSession(queued.sessionId, 'abort-evidence-worker', {
+      await agents.finishSession(queued.sessionId, 'abort-read-worker', {
         status: 'succeeded',
         expectedAttempt: meta!.attempt,
       });
@@ -6663,7 +10185,12 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   });
 
   it('keeps teaching tools available while lifecycle maintenance renews the same environment', async () => {
-    const study = await freshTeachingStudy();
+    const study = await freshStudy();
+    // The planner's file tools are the ones that reach the environment.
+    await pool.query(
+      "UPDATE pbl_v3_studies SET state=jsonb_set(state,'{position,stageIndex}','2') WHERE id=$1",
+      [study.id],
+    );
     const queued = (await study.send('chat')) as { sessionId: string };
     const meta = await agents.claimNextSession('renewal-worker', process.pid, {
       sessionId: queued.sessionId,
@@ -6677,7 +10204,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       attempt: meta!.attempt,
       signal: new AbortController().signal,
     });
-    await invoke(config, 'read_next_skill');
     await pool.query('UPDATE pbl_v3_studies SET environment_checked_at=NULL WHERE id=$1', [
       study.id,
     ]);
@@ -6712,17 +10238,14 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const refreshing = maintainStudy(store, study.id, principal.ownerId);
     try {
       await ready;
-      const teaching = invoke(config, 'request_skill_review', {
-        question: 'Explain the greeting.',
-      });
+      const teaching = invoke(config, 'read_file', { path: 'PLAN.md' });
       const outcome = expect(teaching).resolves.toMatchObject({
-        content: expect.any(Array),
+        content: [{ type: 'text', text: expect.stringContaining('"path":"PLAN.md"') }],
       });
       await collision;
       release();
       await outcome;
       expect(renew).toHaveBeenCalledTimes(1);
-      expect((await store.binding(queued.sessionId))?.guided).toBeTruthy();
     } finally {
       release();
       await refreshing;
@@ -7204,6 +10727,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const expired = await learningView(principal, study.id);
     expect(expired.environment).toEqual({ state: 'destroyed', ready: false });
     expect(expired.evaluation?.state).toBe('unavailable');
+    const snapshot = studySnapshot(
+      await learningView(principal, study.id, { passive: true, checkHealth: true }),
+    );
+    expect(snapshot.view.actions).toContain('prepare');
     expect(expired.id).toBe(study.id);
     const creates = mocked.creates.length;
     mocked.failImport = true;
@@ -7345,13 +10872,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect((await learningView(principal, study.id)).environment?.ready).toBe(true);
   });
 
-  it.each(
-    (['missing', 'running', 'unknown'] as const).flatMap((buildState) =>
-      (['displayed', 'crash'] as const).map((receipt) => ({ buildState, receipt })),
-    ),
-  )(
-    'hands a $buildState build back with a $receipt receipt without unlocking advancement',
-    async ({ buildState, receipt }) => {
+  it.each(['running', 'unknown'] as const)(
+    'holds the coding exit while its required build is %s, and offers it after a collected pass',
+    async (buildState) => {
       const codeStage = project.definition.milestones[0]!.stages[3]!;
       if (codeStage.kind !== 'produce') throw new Error('Expected code stage');
       const beforeRequired = codeStage.compileBeforeReview,
@@ -7363,212 +10886,80 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       codeStage.compileBeforeReview = true;
       project.buildCommand = 'python3 -m py_compile greeting.py';
       const study = await freshStudy();
-      onTestFinished(async () => {
-        const own = await store.get(study.id, principal.ownerId);
-        await pool.query("UPDATE sandbox_environments SET state='destroyed' WHERE id=$1", [
-          own.environment_id,
-        ]);
-      });
-      const row = await store.get(study.id, principal.ownerId);
-      row.state.position.stageIndex = 3;
-      row.state.milestones[0]!.stageIndex = 3;
-      await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
-      const queued = (await study.send('chat')) as {
-        sessionId: string;
-      };
-      const claimed = await agents.claimNextSession('blocked-build-worker', process.pid, {
-        sessionId: queued.sessionId,
-        leaseTtlMs: 10000,
-        maxAttempts: 5,
-      });
-      const request = {
-        sessionId: queued.sessionId,
-        ownerId: principal.ownerId,
-        workerId: 'blocked-build-worker',
-        attempt: claimed!.attempt,
-        signal: new AbortController().signal,
-      };
-      const config = await teachingRunnerConfig(request);
-      await invoke(config, 'read_next_skill');
-      await expect(
-        invoke(config, 'request_skill_review', { question: 'Approve this code?' }),
-      ).rejects.toThrow('successful build');
-      let restoreCommand: (() => void) | undefined;
-      if (buildState !== 'missing') {
-        await invoke(config, 'run_build');
-        const pending = (await store.get(study.id, principal.ownerId)).evaluation!;
-        await pool.query(
-          "UPDATE sandbox_commands SET result_json=jsonb_set(result_json,'{state}',to_jsonb($3::text)) WHERE environment_id=$1 AND id=$2",
-          [row.environment_id, pending.id, buildState],
-        );
-        const original = E2BCompatibleSandboxProvider.prototype.readCommand;
-        const observation = vi
-          .spyOn(E2BCompatibleSandboxProvider.prototype, 'readCommand')
-          .mockImplementation(async function (this: E2BCompatibleSandboxProvider, ...args) {
-            const result = await original.apply(this, args);
-            return args[2] === pending.id ? { ...result, state: buildState } : result;
-          });
-        restoreCommand = () => observation.mockRestore();
-        onTestFinished(restoreCommand);
-        const service = await SandboxService.forOwner(principal);
-        await expect(service.assertWorkspaceIdle(row.environment_id!)).rejects.toThrow();
-      }
-      const question = 'Which build requirement should we clarify?';
-      if (buildState === 'missing' && receipt === 'displayed') {
-        await pool.query(`CREATE FUNCTION reject_handoff_event() RETURNS trigger LANGUAGE plpgsql AS $$
-          BEGIN RAISE EXCEPTION 'handoff event write failed'; END $$`);
-        await pool.query(`CREATE TRIGGER reject_handoff_event BEFORE INSERT ON agent_session_events
-          FOR EACH ROW WHEN (NEW.type='pbl_learner_handoff') EXECUTE FUNCTION reject_handoff_event()`);
-        try {
-          await expect(invoke(config, 'request_learner_help', { question })).rejects.toThrow(
-            'handoff event write failed',
-          );
-          expect((await store.binding(queued.sessionId))!.guided?.handoff).toBeUndefined();
-          expect(
-            (await agents.readEventsAfter(queued.sessionId, 0, 1000)).some(
-              (event) => event.type === 'pbl_learner_handoff',
-            ),
-          ).toBe(false);
-        } finally {
-          await pool.query('DROP TRIGGER reject_handoff_event ON agent_session_events');
-          await pool.query('DROP FUNCTION reject_handoff_event()');
-        }
-        expect(config.isTurnComplete()).toBe(false);
-        await invoke(config, 'read_next_skill');
-        expect((await store.binding(queued.sessionId))!.guided?.handoff).toBeUndefined();
-      }
-      await invoke(config, 'request_learner_help', {
-        question,
-      });
-      // The durable handoff precedes its tool display event, just like a review.
-      const beforeDisplay = await learningEvidence(principal, study.id);
-      expect(beforeDisplay.conversations.flatMap((c) => c.messages)).toContainEqual(
-        expect.objectContaining({ role: 'assistant', text: question }),
-      );
-      const handoff = (await agents.readEventsAfter(queued.sessionId, 0, 1000)).find(
-        (event) => event.type === 'pbl_learner_handoff',
-      )!;
-      expect(handoff.data).toMatchObject({ question, toolCallId: expect.any(String) });
-      if (receipt === 'displayed') {
-        await agents.appendControlEvent(queued.sessionId, {
-          ts: Date.now(),
-          type: 'tool_execution_end',
-          data: {
-            toolName: 'request_learner_help',
-            toolCallId: (handoff.data as { toolCallId: string }).toolCallId,
-            isError: false,
-            result: { content: [{ type: 'text', text: JSON.stringify({ question }) }] },
-          },
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await advanceTo(study.id, 3);
+      const original = E2BCompatibleSandboxProvider.prototype.readCommand;
+      const observation = vi
+        .spyOn(E2BCompatibleSandboxProvider.prototype, 'readCommand')
+        .mockImplementation(async function (this: E2BCompatibleSandboxProvider, ...args) {
+          return { ...(await original.apply(this, args)), state: buildState };
         });
-        await agents.appendControlEvent(queued.sessionId, {
-          ts: Date.now(),
-          type: 'tool_execution_end',
-          data: {
-            toolName: 'request_learner_help',
-            isError: true,
-            result: {
-              content: [{ type: 'text', text: JSON.stringify({ question: 'FAILED QUESTION' }) }],
+      onTestFinished(() => observation.mockRestore());
+      const opened = await enterStep(study.id, [
+        readResponse('greeting.py'),
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        toolResponse([{ name: 'run_build', input: {} }]),
+        toolResponse([{ name: 'collect_build', input: {} }]),
+        textResponse('The code is written. Its build has not finished yet.'),
+      ]);
+      expect(opened.session.status, opened.session.error).toBe('succeeded');
+      expect(opened.unused).toBe(0);
+      const results = (await agents.readEventsAfter(opened.sessionId, 0, 1000))
+        .filter((event) => event.type === 'tool_execution_end')
+        .map(
+          (event) =>
+            event.data as {
+              toolName: string;
+              isError: boolean;
+              result: { content: { text: string }[] };
             },
-          },
-        });
-      }
-      const displayed = await learningEvidence(principal, study.id);
-      expect(
-        displayed.conversations.flatMap((c) => c.messages).filter((m) => m.text === question),
-      ).toHaveLength(1);
-      expect(JSON.stringify(displayed)).not.toContain('FAILED QUESTION');
-      expect(config.isTurnComplete()).toBe(true);
-      expect(config.needsTurnReceipt()).toBe(false);
-      const guided = (await store.binding(queued.sessionId))!.guided!;
-      expect(guided.pending).toBeUndefined();
-      expect(guided.coverage).toBeUndefined();
-      expect(guided.handoff?.question).toContain('build requirement');
-      await expect(
-        invoke(config, 'complete_stage', {
-          studentFeedback: 'This is not approval.',
-          reuseFeedback: true,
-        }),
-      ).rejects.toThrow();
-      if (receipt === 'crash') {
-        await agents.releaseLease(queued.sessionId, 'blocked-build-worker');
-        const recovery = await agents.claimNextSession('handoff-recovery', process.pid, {
-          sessionId: queued.sessionId,
-          leaseTtlMs: 10000,
-          maxAttempts: 5,
-        });
-        expect(recovery).toBeTruthy();
-        const calls = mocked.modelCalls;
-        await runSession({ running: new Map(), shuttingDown: false }, recovery!);
-        expect(mocked.modelCalls).toBe(calls);
-        expect(
-          (await agents.readEventsAfter(queued.sessionId, 0, 1000)).some(
-            (event) => event.type === 'tool_execution_end',
-          ),
-        ).toBe(false);
-      } else {
-        await agents.finishSession(queued.sessionId, 'blocked-build-worker', {
-          status: 'succeeded',
-          expectedAttempt: claimed!.attempt,
-        });
-      }
-      const view = await learningView(principal, study.id, { passive: true });
-      expect(view.roleRun).toMatchObject({ status: 'succeeded', canRetry: false });
-      expect(view.actions).not.toContain('next');
-      expect(JSON.stringify(view.conversation)).toContain('Which build requirement');
-      if (receipt === 'displayed')
-        expect((await teachingRunnerConfig(request)).isTurnComplete()).toBe(true);
-      const current = await (
-        await SandboxService.forOwner(principal)
-      ).readText(row.environment_id!, 'greeting.py');
-      const save = async () =>
-        commandStudy(principal, study.id, {
-          id: randomUUID(),
-          revision: (await store.get(study.id, principal.ownerId)).revision,
-          type: 'save',
-          path: 'greeting.py',
-          expectedHash: digest(current),
-          text: current + '\n# learner can still edit\n',
-        });
-      if (restoreCommand) {
-        await expect(save()).rejects.toThrow();
-        restoreCommand();
-        await study.send('collect');
-      }
-      await save();
-      await expect(study.send('next')).rejects.toThrow();
-      await study.send('chat');
-      const follow = await agents.claimNextSession('blocked-build-followup', process.pid, {
-        sessionId: queued.sessionId,
-        leaseTtlMs: 10000,
-        maxAttempts: 5,
+        );
+      expect(results.map((result) => [result.toolName, result.isError])).toEqual([
+        ['read_file', false],
+        ['write_file', false],
+        ['run_build', false],
+        ['collect_build', false],
+      ]);
+      expect(JSON.parse(results[3]!.result.content[0]!.text)).toEqual({ pending: true });
+      const pending = (await store.get(study.id, principal.ownerId)).evaluation!;
+      expect(pending).toMatchObject({ purpose: 'compile', stageKey: 'greeting:3' });
+      // The code was written and the reply delivered, so the step is open. A build in
+      // flight still owns the workspace: no exit and no edits until its result is collected.
+      expect((await collectedFor(study.id)).openedStages).toEqual([0, 2, 3]);
+      const held = await learningView(principal, study.id);
+      expect(held.actions).not.toContain('next');
+      expect(held.evaluation).toMatchObject({ id: pending.id, purpose: 'compile' });
+      await expect(study.send('next')).rejects.toThrow('Collect the pending test result');
+      const save = (text: string, base: string) =>
+        study.send('save', { path: 'greeting.py', text, expectedHash: digest(base) });
+      const edited = GREETING_CODE + '\n# learner can still edit\n';
+      await expect(save(edited, GREETING_CODE)).rejects.toMatchObject({
+        reason: 'WORKBENCH_ACCESS_DENIED',
       });
-      const resumed = await teachingRunnerConfig({
-        ...request,
-        workerId: 'blocked-build-followup',
-        attempt: follow!.attempt,
+      expect(await study.send('collect')).toEqual({ pending: true });
+
+      observation.mockRestore();
+      expect(await study.send('collect')).toMatchObject({ kind: 'compile', passed: true });
+      expect((await learningView(principal, study.id)).actions).toContain('next');
+      // A learner edit after the build is a version nobody has built.
+      await save(edited, GREETING_CODE);
+      await expect(study.send('next')).rejects.toMatchObject({
+        status: 409,
+        reason: 'PBL_EXIT_BUILD_REQUIRED',
       });
-      await expect(
-        invoke(resumed, 'read_next_skill', {
-          studentFeedback: 'Help is not review feedback.',
-          reuseFeedback: true,
-        }),
-      ).rejects.toThrow();
-      await invoke(resumed, 'run_build');
-      await invoke(resumed, 'collect_build');
-      await invoke(resumed, 'request_skill_review', { question: 'Now review the compiled code.' });
-      await agents.finishSession(queued.sessionId, 'blocked-build-followup', {
-        status: 'succeeded',
-        expectedAttempt: follow!.attempt,
+      const rebuilt = await chatTurn(study.id, 'Please build my version.', [
+        toolResponse([{ name: 'run_build', input: {} }]),
+        toolResponse([{ name: 'collect_build', input: {} }]),
+        textResponse('Your version builds.'),
+      ]);
+      expect(rebuilt.session.status, rebuilt.session.error).toBe('succeeded');
+      await study.send('next');
+      const row = await store.get(study.id, principal.ownerId);
+      expect(row.state.position.stageIndex).toBe(4);
+      expect(row.state.collected.greeting!.code).toMatchObject({
+        kind: 'code',
+        workspaceRevisionId: filesFingerprint({ 'PLAN.md': GREETING_PLAN, 'greeting.py': edited }),
       });
-      const answered = await learningEvidence(principal, study.id);
-      const answeredMessages = answered.conversations.flatMap((c) => c.messages);
-      expect(answeredMessages.filter((message) => message.text === question)).toHaveLength(1);
-      expect(answeredMessages.findIndex((message) => message.text === question)).toBeLessThan(
-        answeredMessages.findLastIndex((message) => message.role === 'user'),
-      );
-      expect(answered.conversations.flatMap((c) => c.messages)).toContainEqual(
-        expect.objectContaining({ role: 'user', text: 'Please start.' }),
-      );
     },
   );
   it.each(['compile', 'infrastructure'] as const)(
@@ -7632,6 +11023,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         if (failedContent.type !== 'text') throw new Error('Expected a build receipt');
         expect(JSON.parse(failedContent.text)).toMatchObject({ passed: false });
         const current = await service.readText(row.environment_id!, 'greeting.py');
+        await invoke(config, 'read_file', { path: 'greeting.py' });
         await invoke(config, 'write_file', {
           path: 'greeting.py',
           expectedHash: digest(current),
@@ -7673,6 +11065,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     }
     expect(view.environment).toEqual({ state: 'running', ready: true });
     expect(view.evaluation?.state).toBe('unavailable');
+    expect(studySnapshot(view).view.actions).not.toContain('prepare');
     // Unknown execution state is not permission to edit concurrently with a possible writer.
     expect((await workbenchView(principal, study.id)).canEdit).toBe(false);
     await study.send('collect');
@@ -7826,7 +11219,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(restored.state.collected.greeting!.tests?.id).toBe(tested.tests!.id);
     expect(await service.readText(restored.environment_id!, 'PLAN.md')).toBe(amendedPlan);
   });
-  it('integrates scoped files, command evidence, terminal controls and recovery without project previews', async () => {
+  it('integrates scoped files, command evidence, terminal controls and recovery without project previews', async (ctx) => {
+    // The workspace file runner needs directory handles, which Windows Python lacks.
+    if (onWindows) return ctx.skip();
     const fresh = await freshStudy();
     let row = await store.get(fresh.id, principal.ownerId);
     const environmentId = row.environment_id!;
@@ -8118,6 +11513,13 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       });
       for (const milestone of descriptor.definition.milestones)
         descriptor.runtime.evaluations[milestone.id] = 'tests/private.json';
+      const replacementDescriptor = JSON.stringify(descriptor);
+      const mentorVoice = { providerId: 'custom-tts-studio', voiceId: 'guide' };
+      const coderVoice = { ...mentorVoice, voiceId: 'builder' };
+      if (!java) {
+        descriptor.definition.agents.mentor.voiceConfig = mentorVoice;
+        descriptor.definition.agents.coder.voiceConfig = coderVoice;
+      }
       bundle.files['project.json'] = JSON.stringify(descriptor);
       const projectRef = await installProjectPackage(
         principal.ownerId,
@@ -8160,6 +11562,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         principal.ownerId,
         indexProjectFiles(importedId, selected.ref.version, {
           ...bundle.files,
+          'project.json': replacementDescriptor,
           'docs/0.md': 'Replacement course introduction; existing learners must keep their pin.',
         }),
       );
@@ -8173,9 +11576,12 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(reopened.id).toBe(created.id);
       expect(reopened.project_reference).toEqual(projectRef);
       expect(reopened.project?.coursePackage?.descriptor.id).toBe(importedId);
-      await expect(
-        openStudy({ ...principal, ownerId: 'foreign-owner' }, stageId, 'scene'),
-      ).rejects.toMatchObject({ status: 404 });
+      expect((await learningView(principal, reopened.id, { passive: true })).roleVoices).toEqual(
+        java ? undefined : { mentor: mentorVoice, coder: coderVoice },
+      );
+      // Someone else with the link starts a study of their own.
+      const other = await openStudy({ ...principal, ownerId: 'foreign-owner' }, stageId, 'scene');
+      expect(other.id).not.toBe(created.id);
       await documents.deleteScene(stageId, 'scene');
       expect((await openStudy(principal, stageId, 'scene')).id).toBe(created.id);
       const lookup = vi.spyOn(catalog, 'installedProject');
@@ -8192,58 +11598,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           ...payload,
         });
       let oversizedPlanChecked = false;
-      let longReplyChecked = false;
-      let oversizedQuestionChecked = false;
+      let longLearnerMessageChecked = false;
+      let longTutorReplyChecked = false;
       let oversizedPlanWriteChecked = false;
       let oversizedPlanSaveChecked = false;
-      const turn = async (
-        text: string,
-        run: (config: Awaited<ReturnType<typeof teachingRunnerConfig>>) => Promise<void>,
-      ) => {
-        const queued = (await send('chat', { text })) as { sessionId: string };
-        const claimed = await agents.claimNextSession('package-worker', process.pid, {
-          sessionId: queued.sessionId,
-          leaseTtlMs: 30000,
-          maxAttempts: 5,
-        });
-        expect(claimed).toBeTruthy();
-        const request = {
-          sessionId: queued.sessionId,
-          ownerId: principal.ownerId,
-          workerId: 'package-worker',
-          attempt: claimed!.attempt,
-          signal: new AbortController().signal,
-        };
-        const current = await store.get(created.id, principal.ownerId);
-        const active = stageFor(current);
-        if (!oversizedPlanChecked && 'reads' in active && active.reads.includes('plan')) {
-          const path = join(mocked.root, current.environment_id!, 'PLAN.md');
-          const original = await readFile(path, 'utf8');
-          const calls = mocked.modelCalls;
-          try {
-            await writeFile(path, 'Learner plan '.repeat(4000));
-            const expanded = await teachingRunnerConfig(request);
-            expect(expanded.systemPrompt).toContain('Learner plan '.repeat(4000));
-            expect(mocked.modelCalls).toBe(calls);
-            oversizedPlanChecked = true;
-          } finally {
-            await writeFile(path, original);
-          }
-        }
-        const config = await teachingRunnerConfig(request);
-        await run(config);
-        const inputs = await agents.listUserMessages(queued.sessionId);
-        await agents.markUserMessageDelivered(
-          queued.sessionId,
-          'package-worker',
-          claimed!.attempt,
-          inputs.at(-1)!.seq,
-        );
-        await agents.finishSession(queued.sessionId, 'package-worker', {
-          status: 'succeeded',
-          expectedAttempt: claimed!.attempt,
-        });
-      };
       await send('prepare');
       const service = await SandboxService.forOwner(principal);
       const environmentId = (await store.get(created.id, principal.ownerId)).environment_id!;
@@ -8282,6 +11640,35 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         }
       }
       let evaluations = 0;
+      /**
+       * What every request of a step is told: the platform's own Skills first, then this
+       * package's guidance for the step, complete from the first request on.
+       */
+      const assertStepPrompt = (system: string | undefined, key: string) => {
+        const row = descriptor.teaching.find((binding) => binding.stage === key)!;
+        const stage = descriptor.definition.milestones
+          .flatMap((milestone) =>
+            milestone.stages.map((item, index) => ({ item, key: `${milestone.id}:${index}` })),
+          )
+          .find((item) => item.key === key)!.item;
+        const platform = baseSkill('pbl-tutor');
+        const step = baseSkill(stepSkill(stage, false));
+        const guidance = [
+          `PACKAGED SKILL ${key}`,
+          ...row.sections.map((section) => bundle.files[section.path]!),
+        ];
+        const order = [platform, `PACKAGED REFERENCE ${key}`, step, ...guidance].map((text) =>
+          system!.indexOf(text),
+        );
+        expect(order.every((index) => index >= 0)).toBe(true);
+        expect(order).toEqual([...order].sort((left, right) => left - right));
+        for (const other of descriptor.teaching)
+          if (other.stage !== key) {
+            expect(system).not.toContain(`PACKAGED SKILL ${other.stage}`);
+            expect(system).not.toContain(`PACKAGED REFERENCE ${other.stage}`);
+          }
+        for (const retired of RETIRED_PROGRESS_TOOLS) expect(system).not.toContain(retired);
+      };
       while ((await store.get(created.id, principal.ownerId)).state.status !== 'completed') {
         const row = await store.get(created.id, principal.ownerId),
           stage = stageFor(row),
@@ -8302,110 +11689,154 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
             await send('save', { path: 'PLAN.md', text: original, expectedHash: digest(expanded) });
             oversizedPlanSaveChecked = true;
           }
-          const teaching = descriptor.teaching.find((binding) => binding.stage === key)!;
-          const welcome =
-            row.state.position.milestoneIndex === 0 && row.state.position.stageIndex === 0;
-          if (welcome)
-            await turn('Introduce the project.', async (config) => {
-              const opening = JSON.stringify(await invoke(config, 'read_next_skill'));
-              expect(opening).not.toContain(`PACKAGED SKILL ${key}`);
-              expect(config.systemPrompt).not.toContain(`PACKAGED REFERENCE ${key}`);
-              expect(await config.liveContext()).not.toContain(`PACKAGED REFERENCE ${key}`);
-              await invoke(config, 'request_skill_review', { question: 'Ready to begin?' });
+          const { sessionId } = (await send('begin')) as { sessionId: string };
+          if (!oversizedPlanChecked && 'reads' in stage && stage.reads.includes('plan')) {
+            // A long plan on disk reaches the role whole, before any model request is made.
+            const probe = await agents.claimNextSession('package-probe', process.pid, {
+              sessionId,
+              leaseTtlMs: 30000,
+              maxAttempts: 5,
             });
-          for (let part = 0; part < teaching.sections.length; part++) {
-            if (part === 1 && !longReplyChecked) {
-              const longReply = 'My explanation of this course section. '.repeat(1500);
-              await turn(longReply, async (config) => {
-                expect(config.systemPrompt).not.toContain(longReply);
-                expect(await config.liveContext()).toContain('"studentResponseCount":1');
+            const path = join(mocked.root, environmentId, 'PLAN.md');
+            const original = await readFile(path, 'utf8');
+            const calls = mocked.modelCalls;
+            try {
+              await writeFile(path, 'Learner plan '.repeat(4000));
+              const expanded = await teachingRunnerConfig({
+                sessionId,
+                ownerId: principal.ownerId,
+                workerId: 'package-probe',
+                attempt: probe!.attempt,
+                signal: new AbortController().signal,
               });
-              longReplyChecked = true;
+              expect(expanded.systemPrompt).toContain('Learner plan '.repeat(4000));
+              if (stage.kind === 'produce' && stage.writes === 'plan')
+                assertInitialPlanPreload(
+                  expanded,
+                  'System stage entry',
+                  'Learner plan '.repeat(4000),
+                );
+              expect(mocked.modelCalls).toBe(calls);
+              oversizedPlanChecked = true;
+            } finally {
+              await writeFile(path, original);
+              await agents.releaseLease(sessionId, 'package-probe');
             }
-            await turn(
-              part
-                ? 'I reviewed this section.'
-                : welcome
-                  ? 'Ready, begin teaching.'
-                  : 'Please start.',
-              async (config) => {
-                const section = await invoke(config, 'read_next_skill', {
-                  ...(part
-                    ? { studentFeedback: 'I reviewed this section.' }
-                    : welcome
-                      ? { studentFeedback: 'The learner is ready to begin.' }
-                      : {}),
-                });
-                expect(JSON.stringify(section)).toContain(`PACKAGED SKILL ${key}`);
-                expect(JSON.stringify(section)).not.toContain(`PACKAGED REFERENCE ${key}`);
-                const liveContext = await config.liveContext();
-                if (welcome && part === 0) {
-                  expect(config.systemPrompt).not.toContain(`PACKAGED REFERENCE ${key}`);
-                  expect(liveContext).toContain(`PACKAGED REFERENCE ${key}`);
-                } else {
-                  expect(config.systemPrompt).toContain(`PACKAGED REFERENCE ${key}`);
-                  expect(liveContext).not.toContain(`PACKAGED REFERENCE ${key}`);
-                }
-                if (part === 0 && stage.kind === 'produce') {
-                  const path =
-                    stage.writes === 'plan'
-                      ? 'PLAN.md'
-                      : java
-                        ? 'src/Greeting.java'
-                        : 'src/greeting.py';
-                  const original = await service.readText(environmentId, path);
-                  if (stage.writes === 'plan' && !oversizedPlanWriteChecked) {
-                    const oversized = original + '\n' + 'Learner plan '.repeat(4000);
-                    await expect(
-                      invoke(config, 'write_file', {
-                        path,
-                        text: oversized,
-                        expectedHash: digest(original),
-                      }),
-                    ).resolves.toBeDefined();
-                    expect(await service.readText(environmentId, path)).toBe(oversized);
-                    await invoke(config, 'write_file', {
-                      path,
-                      text: original,
-                      expectedHash: digest(oversized),
-                    });
-                    oversizedPlanWriteChecked = true;
-                  }
-                  await invoke(config, 'write_file', {
+          }
+          const responses: ModelFrames[] = [];
+          if (stage.kind === 'produce') {
+            const path =
+              stage.writes === 'plan' ? 'PLAN.md' : java ? 'src/Greeting.java' : 'src/greeting.py';
+            const original = await service.readText(environmentId, path);
+            responses.push(readResponse(path));
+            if (stage.writes === 'plan' && !oversizedPlanWriteChecked) {
+              // The planner may save a plan far longer than a prompt excerpt, and take it back.
+              const oversized = original + '\n' + 'Learner plan '.repeat(4000);
+              responses.push(
+                toolResponse([
+                  {
+                    name: 'write_file',
+                    input: { path, text: oversized, expectedHash: digest(original) },
+                  },
+                ]),
+                toolResponse([
+                  {
+                    name: 'write_file',
+                    input: { path, text: original, expectedHash: digest(oversized) },
+                  },
+                ]),
+              );
+            }
+            responses.push(
+              toolResponse([
+                {
+                  name: 'write_file',
+                  input: {
                     path,
                     text:
                       stage.writes === 'plan'
                         ? original +
                           `\n## ${milestone.title}\nImplement and review the current task.\n`
-                        : java
-                          ? 'public class Greeting { public static String greet(String name) { return "Hello, " + name.trim() + "!"; } public static void main(String[] args) { System.out.println(greet(args[0])); } }'
-                          : 'def greet(name):\n    return f"Hello, {name.strip()}!"\n',
+                        : // The second milestone must leave the coding step with new work:
+                          // the same behaviour, written with a named intermediate value.
+                          java
+                          ? row.state.position.milestoneIndex
+                            ? 'public class Greeting { public static String greet(String name) { String cleaned = name.trim(); return "Hello, " + cleaned + "!"; } public static void main(String[] args) { System.out.println(greet(args[0])); } }'
+                            : 'public class Greeting { public static String greet(String name) { return "Hello, " + name.trim() + "!"; } public static void main(String[] args) { System.out.println(greet(args[0])); } }'
+                          : row.state.position.milestoneIndex
+                            ? 'def greet(name):\n    cleaned = name.strip()\n    return f"Hello, {cleaned}!"\n'
+                            : 'def greet(name):\n    return f"Hello, {name.strip()}!"\n',
                     expectedHash: digest(original),
-                  });
-                  if (stage.compileBeforeReview) {
-                    await invoke(config, 'run_build');
-                    await invoke(config, 'collect_build');
-                  }
-                }
-                const question = !oversizedQuestionChecked
-                  ? 'Explain this section. '.repeat(250)
-                  : 'Explain this section.';
-                await invoke(config, 'request_skill_review', { question });
-                expect(config.isTurnComplete()).toBe(true);
-                oversizedQuestionChecked = true;
-              },
+                  },
+                },
+              ]),
+              ...(stage.compileBeforeReview
+                ? [
+                    toolResponse([{ name: 'run_build', input: {} }]),
+                    toolResponse([{ name: 'collect_build', input: {} }]),
+                  ]
+                : []),
             );
           }
-          await turn('I reviewed this section.', async (config) => {
-            await invoke(config, 'complete_stage', { studentFeedback: 'I reviewed this section.' });
-          });
-          if ((await store.get(created.id, principal.ownerId)).state.status !== 'completed')
-            await send('next');
+          const reply = !longTutorReplyChecked
+            ? 'Explain this section. '.repeat(250)
+            : `Here is ${key}.`;
+          responses.push(textResponse(reply));
+          const opened = await runTurn(sessionId, responses);
+          expect(opened.session.status, opened.session.error).toBe('succeeded');
+          expect(opened.unused).toBe(0);
+          expect(opened.requests).toHaveLength(responses.length);
+          for (const system of opened.systems) assertStepPrompt(system, key);
+          for (const request of opened.requests)
+            expect(requestHostState(request)).not.toContain('PACKAGED');
+          for (const tools of opened.tools)
+            for (const retired of RETIRED_PROGRESS_TOOLS) expect(tools).not.toContain(retired);
+          if (responses.length > 3 && stage.kind === 'produce' && stage.writes === 'plan') {
+            const writes = (await evidenceOf(created.id, 'file-edit')).filter(
+              (entry) => entry.actor === 'planner' && entry.milestone_id === milestone.id,
+            );
+            expect(writes.map((entry) => (entry.detail.text as string).length)).toEqual([
+              expect.any(Number),
+              expect.any(Number),
+              expect.any(Number),
+            ]);
+            expect(writes[0]!.detail.text).toContain('Learner plan '.repeat(4000));
+            oversizedPlanWriteChecked = true;
+          }
+          if (!longTutorReplyChecked) {
+            // A long reply is stored and shown whole.
+            expect((await storedReplies(sessionId)).at(-1)).toBe(reply);
+            expect((await learningView(principal, created.id)).messages.at(-1)).toEqual({
+              role: 'assistant',
+              text: reply,
+            });
+            longTutorReplyChecked = true;
+          }
+          if (!longLearnerMessageChecked) {
+            const longMessage = 'My explanation of this course section. '.repeat(1500);
+            const answered = await runTurn(
+              ((await send('chat', { text: longMessage })) as { sessionId: string }).sessionId,
+              [textResponse('Thank you for explaining it so fully.')],
+            );
+            expect(answered.session.status, answered.session.error).toBe('succeeded');
+            // The learner's words are a message, never part of the instructions.
+            expect(answered.systems[0]).not.toContain(longMessage);
+            assertStepPrompt(answered.systems[0], key);
+            expect(retainedRequestMessages(answered.requests[0]!).at(-1)).toEqual({
+              role: 'user',
+              content: longMessage,
+            });
+            longLearnerMessageChecked = true;
+          }
+          expect((await learningView(principal, created.id)).actions).toContain('next');
+          await send('next');
         } else if (stage.kind === 'dialogue') {
-          await turn('I understand the course decisions.', async (config) => {
-            expect(config.systemPrompt).toContain(`PACKAGED SKILL ${key}`);
-            expect(config.systemPrompt).toContain(`PACKAGED REFERENCE ${key}`);
-          });
+          const discussed = await runTurn(
+            ((await send('begin')) as { sessionId: string }).sessionId,
+            [textResponse('These are the choices this milestone asks you to make.')],
+          );
+          expect(discussed.session.status, discussed.session.error).toBe('succeeded');
+          assertStepPrompt(discussed.systems[0], key);
           for (const decisionId of milestone.decisions) {
             const decision = descriptor.definition.decisions.find(
               (item) => item.id === decisionId,
@@ -8430,8 +11861,8 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       }
       expect(evaluations).toBe(2);
       expect(oversizedPlanChecked).toBe(true);
-      expect(longReplyChecked).toBe(true);
-      expect(oversizedQuestionChecked).toBe(true);
+      expect(longLearnerMessageChecked).toBe(true);
+      expect(longTutorReplyChecked).toBe(true);
       expect(oversizedPlanWriteChecked).toBe(true);
       expect(oversizedPlanSaveChecked).toBe(true);
       const finished = await new LearningStore(pool).get(created.id, principal.ownerId);
@@ -8443,6 +11874,324 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     },
     120000,
   );
+  describe('study continuity across commands and worker handoff', () => {
+    async function discussion() {
+      await ensureRuntimeCommandSchema(pool);
+      const { id } = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([id]));
+      const row = await store.get(id, principal.ownerId);
+      await registerStudyCourse(row.stage_id);
+      await enterStep(id, [textResponse('Choose a greeting format.')]);
+      const { revision } = await learningView(principal, id);
+      const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+      const submit = (command: { type: string; id: string; chosen?: string }) =>
+        submitStudyAction(principal, id, { ...command, revision });
+      const decision = {
+        id: randomUUID(),
+        type: 'decide',
+        decisionId: 'format',
+        chosen: 'format',
+        rationale: 'Readable.',
+      };
+      return { id, submit, decision, revision };
+    }
+
+    it('refuses a previously rejected next after the decision changes progress', async () => {
+      const { id, submit, decision, revision } = await discussion();
+      const next = { id: randomUUID(), type: 'next' };
+      await expect(submit(next)).rejects.toMatchObject({ status: 409 });
+      const row = await store.get(id, principal.ownerId);
+      const recorded = await pool.query(
+        'SELECT 1 FROM pbl_v3_commands WHERE study_id=$1 AND id=$2',
+        [id, next.id],
+      );
+      expect(recorded.rows).toHaveLength(0);
+      await submit(decision);
+      const updated = await learningView(principal, id);
+      expect(updated.revision).toBeGreaterThan(revision);
+      await expect(submit({ ...next, id: randomUUID() })).rejects.toMatchObject({
+        reason: 'PROGRESS_CHANGED',
+      });
+      await expect(submit(next)).rejects.toMatchObject({ reason: 'PROGRESS_CHANGED' });
+      // Older servers could leave a row behind before validating the action.
+      await pool.query(
+        'INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,NULL,$4)',
+        [id, next.id, hashRequest({ ...next, revision }), stageKey(row)],
+      );
+      await expect(submit(next)).rejects.toMatchObject({ reason: 'PROGRESS_CHANGED' });
+      expect(await learningView(principal, id)).toMatchObject({
+        revision: updated.revision,
+        busy: false,
+        state: { position: updated.state.position },
+      });
+    });
+
+    it('lets a learner correct a refused decision with the unused key', async () => {
+      const { submit, decision } = await discussion();
+      await expect(submit({ ...decision, chosen: 'nonexistent' })).rejects.toMatchObject({
+        status: 400,
+      });
+      await expect(submit(decision)).resolves.toMatchObject({ receipt: { duplicate: false } });
+      await expect(submit(decision)).resolves.toMatchObject({ receipt: { duplicate: true } });
+    });
+
+    it('replays the alreadyStarted result of an accepted no-op', async () => {
+      const { submit } = await discussion();
+      const begin = { id: randomUUID(), type: 'begin' };
+      const first = await submit(begin);
+      expect(first.result).toEqual({ alreadyStarted: true });
+      expect(await submit(begin)).toMatchObject({
+        receipt: { ...first.receipt, duplicate: true },
+        result: first.result,
+      });
+    });
+
+    async function share(id: string, durable = false) {
+      await ensureRuntimeCommandSchema(pool);
+      const row = await store.get(id, principal.ownerId);
+      await registerStudyCourse(row.stage_id);
+      await pool.query("UPDATE stage_meta SET owner_id='other-author' WHERE stage_id=$1", [
+        row.stage_id,
+      ]);
+      onTestFinished(() => refuseCourseReads());
+      refuseCourseReads(
+        (ownerId, assurance) =>
+          ownerId === principal.ownerId && !durable && assurance !== 'verified',
+      );
+      const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+      const learner = await LearningStore.open(principal);
+      const get = () => learner.get(id, principal.ownerId);
+      const submit = async (type: string, fields = {}) =>
+        submitStudyAction(principal, id, {
+          id: randomUUID(),
+          type,
+          revision: (await get()).revision,
+          ...fields,
+        });
+      return {
+        get,
+        submit,
+        grantWorkerAccess: () => {
+          durable = true;
+        },
+        revokeWorkerAccess: () => {
+          durable = false;
+        },
+      };
+    }
+
+    async function sharedReport() {
+      const { id } = await unpreparedStudy();
+      await pool.query(
+        "UPDATE pbl_v3_studies SET state=jsonb_set(state,'{status}','\"completed\"') WHERE id=$1",
+        [id],
+      );
+      mocked.reportAnalysis.mockReset().mockResolvedValue({ findings: [], omitted: false });
+      return { id, ...(await share(id)) };
+    }
+
+    it('requires worker access for new report analysis but not reads or replays', async () => {
+      const { requestLearningReport } = await import('@/lib/server/pbl-v3/report');
+      const { id, grantWorkerAccess, revokeWorkerAccess } = await sharedReport();
+      const key = randomUUID();
+      const submit = (requestId = key) =>
+        requestLearningReport(principal, id, requestId, new AbortController().signal);
+      const read = async () => (await learningReport(principal, id)).analysis?.status;
+      await expect(submit()).rejects.toMatchObject({
+        status: 403,
+        code: 'PBL_BACKGROUND_ACCESS_REQUIRED',
+      });
+      expect(await read()).toBe('not_generated');
+      expect(mocked.reportAnalysis).not.toHaveBeenCalled();
+      grantWorkerAccess();
+      expect((await submit()).receipt.duplicate).toBe(false);
+      await vi.waitFor(async () => expect(await read()).toBe('ready'));
+      revokeWorkerAccess();
+      expect(await read()).toBe('ready');
+      expect((await submit()).receipt.duplicate).toBe(true);
+      expect((await submit(randomUUID())).report?.analysis?.status).toBe('ready');
+      expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
+    });
+
+    it.each([true, false])(
+      'rechecks the shared course before recovering a report (worker access retained %s)',
+      async (retained) => {
+        const { id, grantWorkerAccess, revokeWorkerAccess } = await sharedReport();
+        grantWorkerAccess();
+        await generateLearningReport(principal, id, new AbortController().signal, () => {});
+        if (!retained) revokeWorkerAccess();
+        await pool.query(
+          "UPDATE pbl_v3_reports SET updated_at=now()-interval '3 minutes' WHERE study_id=$1",
+          [id],
+        );
+        await recoverLearningReport();
+        expect(mocked.reportAnalysis).toHaveBeenCalledTimes(retained ? 1 : 0);
+        expect((await learningReport(principal, id)).analysis?.status).toBe(
+          retained ? 'ready' : 'failed',
+        );
+      },
+    );
+
+    it('keeps the signed-in subscription and requires a worker grant before accepting an opening', async () => {
+      const { id } = await unpreparedStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([id]));
+      const { get, submit, grantWorkerAccess } = await share(id);
+      await submit('prepare');
+      expect((await learningView(principal, id)).environment?.ready).toBe(true);
+      const { learningFrames } = await import('@/lib/server/pbl-v3/event-stream');
+      const controller = new AbortController();
+      const stream = learningFrames(principal, id, controller.signal);
+      try {
+        expect((await stream.next()).value?.frame.type).toBe('snapshot');
+      } finally {
+        controller.abort();
+        await stream.return(undefined);
+      }
+      const request = { id: randomUUID() };
+      await expect(submit('begin', request)).rejects.toMatchObject({
+        status: 403,
+        code: 'PBL_BACKGROUND_ACCESS_REQUIRED',
+      });
+      expect(await store.roles(id)).toHaveLength(0);
+      grantWorkerAccess();
+      const { result, receipt } = await submit('begin', request);
+      expect(receipt.duplicate).toBe(false);
+      const turn = await runTurn((result as { sessionId: string }).sessionId, [
+        textResponse('Choose a greeting format.'),
+      ]);
+      expect((await get()).id).toBe(id);
+      expect(turn.session.status).toBe('succeeded');
+    });
+
+    it('reads shared reports as the learner and checks worker access only for a new analysis', async () => {
+      const { id } = await unpreparedStudy();
+      await pool.query(
+        "UPDATE pbl_v3_studies SET state=jsonb_set(state,'{status}','\"completed\"') WHERE id=$1",
+        [id],
+      );
+      const { grantWorkerAccess, revokeWorkerAccess } = await share(id);
+      mocked.reportAnalysis.mockReset().mockResolvedValue({ findings: [], omitted: false });
+      const schedule = vi.fn<(work: () => Promise<void>) => void>();
+      const submit = () =>
+        generateLearningReport(principal, id, new AbortController().signal, schedule);
+      const read = async () => (await learningReport(principal, id)).analysis?.status;
+
+      expect(await read()).toBe('not_generated');
+      await expect(submit()).rejects.toMatchObject({
+        status: 403,
+        code: 'PBL_BACKGROUND_ACCESS_REQUIRED',
+      });
+      expect(schedule).not.toHaveBeenCalled();
+      expect(await read()).toBe('not_generated');
+
+      grantWorkerAccess();
+      expect((await submit()).analysis?.status).toBe('generating');
+      await schedule.mock.calls[0]![0]();
+      revokeWorkerAccess();
+      expect(await read()).toBe('ready');
+      expect((await submit()).analysis?.status).toBe('ready');
+      expect(schedule).toHaveBeenCalledOnce();
+      expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
+    });
+
+    it('rejects a test before dispatch without a worker grant, then collects it while authorized', async () => {
+      const { id } = await freshStudy();
+      onTestFinished(() => releasePreparationFixtures([id]));
+      await advanceTo(id, 4);
+      const { get, submit, grantWorkerAccess } = await share(id);
+      const request = { id: randomUUID() };
+      await expect(submit('evaluate', request)).rejects.toMatchObject({
+        status: 403,
+        code: 'PBL_BACKGROUND_ACCESS_REQUIRED',
+      });
+      expect((await get()).evaluation).toBeNull();
+      grantWorkerAccess();
+      await expect(submit('evaluate', request)).resolves.toMatchObject({
+        result: { state: 'exited' },
+      });
+      await maintainStudy(store, id, principal.ownerId);
+      await maintainStudy(store, id, principal.ownerId);
+      expect(await get()).toMatchObject({
+        evaluation: null,
+        state: { collected: { greeting: { tests: { status: 'passed' } } } },
+      });
+    });
+
+    it.each([false, true])(
+      'restores the last saved edit after idle release (stored identity allowed %s)',
+      async (durable) => {
+        const { id, send } = await freshStudy();
+        onTestFinished(() => releasePreparationFixtures([id]));
+        await advanceTo(id, 3);
+        await enterStep(id, [
+          toolResponse([await writeCall(id, 'greeting.py', GREETING_CODE)]),
+          textResponse('Code prepared.'),
+        ]);
+        await send('checkpoint');
+        const { get, submit } = await share(id, durable);
+        const service = await SandboxService.forOwner(principal);
+        const env = (await get()).environment_id!;
+        const text = await service.readText(env, 'greeting.py');
+        const edited = text + '\n# learner edit\n';
+        await submit('save', { path: 'greeting.py', text: edited, expectedHash: digest(text) });
+        expect(await service.readText(env, 'greeting.py')).toBe(edited);
+        await ageStudy(id);
+        await maintainStudy(store, id, principal.ownerId);
+        expect((await service.get(env)).state).toBe('destroyed');
+        if (!durable)
+          await expect(store.get(id, principal.ownerId)).rejects.toMatchObject({ status: 404 });
+        await submit('prepare');
+        expect(await service.readText((await get()).environment_id!, 'greeting.py')).toBe(edited);
+      },
+    );
+  });
+
+  it('queues the confirmed next opening once before the client reconnects', async () => {
+    const { submitStudyAction } = await import('@/lib/server/pbl-v3/study-service');
+    await ensureRuntimeCommandSchema(pool);
+    const { id } = await freshTeachingStudy();
+    releaseStudyEnvironments(id);
+    const before = await store.get(id, principal.ownerId);
+    await registerStudyCourse(before.stage_id);
+    const request = {
+      type: 'next',
+      id: randomUUID(),
+      revision: before.revision,
+      uiLocale: 'en-US',
+    };
+    const submit = () => submitStudyAction(principal, id, request);
+    const { receipt } = await submit();
+    expect((await submit()).receipt).toEqual({ ...receipt, duplicate: true });
+    const next = await store.get(id, principal.ownerId);
+    expect(next.state.position.stageIndex).toBe(before.state.position.stageIndex + 1);
+    const pending = await pool.query(
+      `SELECT e.data FROM pbl_v3_roles r JOIN agent_sessions a ON a.id=r.session_id
+       JOIN agent_session_events e ON e.session_id=a.id
+       WHERE r.study_id=$1 AND a.status='queued' AND e.type='user_message'
+       AND e.data->>'pblOpening'='true' AND e.seq > COALESCE(a.delivered_user_message_seq,0)`,
+      [id],
+    );
+    expect(pending.rows).toHaveLength(1);
+    expect(pending.rows[0].data.pblUiLocale).toBe('en-US');
+  });
+
+  it('releases an idle shared workspace after access is withdrawn without changing the study', async () => {
+    const { id } = await freshStudy();
+    const row = await store.get(id, principal.ownerId);
+    await registerStudyCourse(row.stage_id);
+    await pool.query(
+      "UPDATE stage_meta SET owner_id='other-author', deleted_at=now() WHERE stage_id=$1",
+      [row.stage_id],
+    );
+    await expect(store.get(id, principal.ownerId)).rejects.toMatchObject({ code: 'PBL_NOT_FOUND' });
+    await ageStudy(id);
+    await maintainStudy(store, id, principal.ownerId);
+    const service = await SandboxService.forOwner(principal);
+    expect(await service.get(row.environment_id!)).toMatchObject({ state: 'destroyed' });
+    const saved = await pool.query('SELECT state,revision FROM pbl_v3_studies WHERE id=$1', [id]);
+    expect(saved.rows[0]).toEqual({ state: row.state, revision: row.revision });
+  });
+
   // Beyond the idle timeout and its retention grace, independent of the configured defaults.
   async function ageStudy(id: string) {
     await pool.query(
@@ -9257,7 +13006,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         });
       onTestFinished(() => cancel.mockRestore());
       const state = async () => JSON.parse(await readFile(file, 'utf8')).state as string;
-      return { cancel, state };
+      return { id, cancel, state };
     }
     async function backupDue(id: string) {
       await pool.query(
@@ -9521,6 +13270,45 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       });
     });
 
+    it.each(['app-data', 'app-source', 'storage'] as const)(
+      'falls back to a strict teaching archive only for a conflicting live capture (%s)',
+      async (change) => {
+        const fresh = await freshStudy();
+        const row = await store.get(fresh.id, principal.ownerId);
+        const environmentId = row.environment_id!;
+        const sandbox = await SandboxService.forOwner(principal);
+        const app = await runApplication(environmentId);
+        const before = await headRevision(environmentId);
+        const archive = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'exportWorkspace');
+        onTestFinished(() => archive.mockRestore());
+        archive.mockImplementationOnce(async function* () {
+          if (change === 'storage')
+            throw new SandboxError('SANDBOX_STORAGE_LIMIT', 507, 'Unavailable capacity.');
+          await writeFile(
+            join(mocked.root, environmentId, change === 'app-source' ? 'greeting.py' : 'app-data'),
+            'changed',
+          );
+          throw new SandboxError('CHECKPOINT_CHANGED', 409, 'Workspace export changed.');
+        });
+        const saving = store.exclusive(fresh.id, () =>
+          withLearningWorkspaceAccess(
+            {
+              ownerId: principal.ownerId,
+              workspaceId: learningWorkspaceId(row.id),
+              environmentIds: () => [environmentId],
+              operations: ['checkpoint'],
+            },
+            () => saveStudyCheckpoint(sandbox, row, undefined, true),
+          ),
+        );
+        if (change === 'app-data') await saving;
+        else await expect(saving).rejects.toThrow();
+        expect(await headRevision(environmentId)).toBe(before + (change === 'app-data' ? 1 : 0));
+        expect(archive).toHaveBeenCalledTimes(change === 'app-data' ? 2 : 1);
+        expect(await app.state()).toBe(change === 'storage' ? 'running' : 'cancelled');
+      },
+    );
+
     it('keeps stage checkpoints, idle release and recorded idle checks strict', async () => {
       const fresh = await freshStudy();
       const environmentId = (await store.get(fresh.id, principal.ownerId)).environment_id!;
@@ -9551,6 +13339,73 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(await idle.state()).toBe('cancelled');
       expect(await sandbox.get(environmentId)).toMatchObject({ state: 'destroyed' });
     });
+
+    it.each(['evaluate', 'checkpoint'] as const)(
+      'publishes the stopped preview before slow source capture finishes for %s',
+      async (operation) => {
+        const { AGENT_EVENT_NOTIFY_CHANNEL } =
+          await import('@/lib/server/agent-runtime/event-notify-bus');
+        const study = await freshStudy();
+        let row = await store.get(study.id, principal.ownerId);
+        row.state.position.stageIndex = 4;
+        row.state.milestones[0]!.stageIndex = 4;
+        row = await store.transaction((db) =>
+          store.commit(db, row, { state: row.state, events: [] }),
+        );
+        const app = await runApplication(row.environment_id!);
+        if (operation === 'checkpoint') {
+          // The process can also exit independently. Observing that terminal result
+          // must wake the preview even when no cancellation was requested.
+          const path = join(mocked.root, row.environment_id!, `.command-${app.id}`);
+          const receipt = JSON.parse(await readFile(path, 'utf8'));
+          await writeFile(path, JSON.stringify({ ...receipt, state: 'exited', exitCode: 0 }));
+        }
+        const listener = await pool.connect();
+        const notifications: string[] = [];
+        const onNotify = (n: { payload?: string }) => {
+          if (n.payload) notifications.push(n.payload);
+        };
+        listener.on('notification', onNotify);
+        await listener.query(`LISTEN ${AGENT_EVENT_NOTIFY_CHANNEL}`);
+        const captured = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const readTexts = SandboxService.prototype.readTexts;
+        const reading = vi
+          .spyOn(SandboxService.prototype, 'readTexts')
+          .mockImplementationOnce(async function (this: SandboxService, ...args) {
+            captured.resolve();
+            await release.promise;
+            return readTexts.apply(this, args);
+          });
+        mocked.liveNotifications = true;
+        const command = study.send(operation);
+        try {
+          await Promise.race([captured.promise, command]);
+          expect(reading).toHaveBeenCalledOnce();
+          await vi.waitFor(() =>
+            expect(notifications).toContain(JSON.stringify({ kind: 'session', sessionId: row.id })),
+          );
+          expect(await workbenchView(principal, row.id, { passive: true })).toMatchObject({
+            revision: row.revision,
+            stoppedApplicationRunIds: [app.id],
+          });
+          expect((await store.get(row.id, principal.ownerId)).evaluation).toBeNull();
+          expect(app.cancel).toHaveBeenCalledTimes(operation === 'evaluate' ? 1 : 0);
+        } finally {
+          release.resolve();
+          reading.mockRestore();
+          mocked.liveNotifications = false;
+          listener.off('notification', onNotify);
+          await listener.query(`UNLISTEN ${AGENT_EVENT_NOTIFY_CHANNEL}`);
+          listener.release();
+          try {
+            await command;
+          } finally {
+            await releasePreparationFixtures([row.id]);
+          }
+        }
+      },
+    );
 
     it('does not let relaunches postpone a backup, and a clean launch waits its turn', async () => {
       const fresh = await freshStudy();
@@ -9597,7 +13452,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     },
   );
 
-  it('rotates maintenance beyond the first hundred environments durably', async () => {
+  async function maintenanceEnvironments(count: number) {
     const environments: string[] = [];
     onTestFinished(async () => {
       await pool.query(
@@ -9606,23 +13461,12 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       );
     });
     await pool.query(
-      "UPDATE sandbox_environments SET maintenance_checked_at=now()+interval '1 day'",
+      "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE state<>'destroyed'",
     );
-    const ids = new Set<string>();
-    for (let n = 0; n < 105; n++) {
-      const study = await store.create(
-        {
-          ownerId: principal.ownerId,
-          stageId: randomUUID(),
-          sceneId: 'scene',
-          projectId: project.ref.id,
-          version: project.ref.version,
-        },
-        startOrchestration(project.definition),
-      );
+    for (let n = 0; n < count; n++) {
+      const study = await unpreparedStudy();
       const env = randomUUID();
       environments.push(env);
-      ids.add(study.id);
       await pool.query(
         `INSERT INTO sandbox_environments(id,owner_id,workspace_id,connection_fingerprint,resource_id,state,workspace_ready)
         VALUES($1,$2,$3,'test',$1,'running',true)`,
@@ -9630,13 +13474,375 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       );
       await pool.query('UPDATE pbl_v3_studies SET environment_id=$2 WHERE id=$1', [study.id, env]);
     }
-    const visited = new Set<string>();
-    for (let round = 0; round < 2; round++)
-      await maintainLearningEnvironments(async (_store, id) => {
-        if (ids.has(id)) visited.add(id);
+    return environments;
+  }
+
+  it('rotates maintenance beyond the first hundred environments durably', async () => {
+    const environments = await maintenanceEnvironments(105);
+    const visited: string[] = [];
+    const scan = () =>
+      maintainLearningEnvironments(async (_store, _id, _owner, environment) => {
+        visited.push(environment!);
       });
-    expect(visited.size).toBe(105);
+    await scan();
+    expect(visited).toHaveLength(100);
+    await scan();
+    expect(visited.toSorted()).toEqual(environments.toSorted());
+    await scan();
+    expect(visited).toHaveLength(105);
   });
+
+  it('collects a pending execution on an already scheduled wake without polling unrelated work', async () => {
+    const [pending, unrelated] = await maintenanceEnvironments(2);
+    await pool.query(
+      "UPDATE pbl_v3_studies SET evaluation=jsonb_build_object('id', id) WHERE environment_id=ANY($1::text[])",
+      [[pending, unrelated]],
+    );
+    await pool.query(
+      'UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE id=$1',
+      [unrelated],
+    );
+    const seen: string[] = [];
+    const wake = vi.fn();
+    const scan = createLearningLifecyclePass(
+      async (_store, _id, _owner, environment) => {
+        seen.push(environment!);
+        if (seen.length === 1) return 'execution-pending';
+      },
+      undefined,
+      wake,
+    );
+    await scan(true);
+    expect(wake).toHaveBeenCalledOnce();
+    // Another dispatch may already have scheduled the next pass. It can
+    // arrive immediately after this worker observed a running command.
+    await scan(true);
+    await scan(true);
+    expect(seen).toEqual([pending, pending]);
+  });
+
+  it('claims only live environments bound to the same study workspace and owner', async () => {
+    const [bound, pending, detached, foreignOwner, wrongWorkspace, destroyed] =
+      await maintenanceEnvironments(6);
+    await pool.query(
+      `UPDATE pbl_v3_studies SET environment_id=NULL,
+       environment_recovery=jsonb_build_object('requestId', $1::text) WHERE environment_id=$1`,
+      [pending],
+    );
+    await pool.query('UPDATE pbl_v3_studies SET environment_id=NULL WHERE environment_id=$1', [
+      detached,
+    ]);
+    await pool.query("UPDATE sandbox_environments SET owner_id='other-owner' WHERE id=$1", [
+      foreignOwner,
+    ]);
+    await pool.query(
+      "UPDATE sandbox_environments SET workspace_id='app-'||substr(workspace_id,5) WHERE id=$1",
+      [wrongWorkspace],
+    );
+    await pool.query("UPDATE sandbox_environments SET state='destroyed' WHERE id=$1", [destroyed]);
+    const visited: string[] = [];
+    await maintainLearningEnvironments(async (_store, _id, _owner, environment) => {
+      visited.push(environment!);
+    });
+    expect(visited.toSorted()).toEqual([bound, pending].toSorted());
+  });
+
+  it('claims only free maintenance slots and lets another replica take over expired work', async () => {
+    const environments = await maintenanceEnvironments(5);
+    const firstSlot = Promise.withResolvers<void>();
+    const blocked = Promise.withResolvers<void>();
+    const started: string[] = [];
+    const slowScan = maintainLearningEnvironments(async (_store, _id, _owner, environment) => {
+      started.push(environment!);
+      await (started.length === 1 ? firstSlot.promise : blocked.promise);
+    });
+    const ageClaim = (environment: string, seconds: number) =>
+      pool.query(
+        "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp()-$2*interval '1 second' WHERE id=$1",
+        [environment, seconds],
+      );
+    try {
+      await vi.waitFor(() => expect(started).toHaveLength(2));
+      const untouched = await pool.query(
+        'SELECT id FROM sandbox_environments WHERE id=ANY($1) AND maintenance_checked_at IS NULL',
+        [environments],
+      );
+      expect(untouched.rowCount).toBe(3);
+      firstSlot.resolve();
+      await vi.waitFor(() => expect(started).toHaveLength(3));
+      const other: string[] = [];
+      const scanReplica = () =>
+        maintainLearningEnvironments(async (_store, _id, _owner, environment) => {
+          other.push(environment!);
+        });
+      await scanReplica();
+      expect([...started, ...other].toSorted()).toEqual(environments.toSorted());
+      await ageClaim(started[1], 25);
+      await scanReplica();
+      expect(other).toHaveLength(2);
+
+      // Age a claim with its worker still blocked: handoff needs neither completion nor unlock.
+      await ageClaim(started[1], 31);
+      await Promise.all([scanReplica(), scanReplica()]);
+      expect(other.slice(2)).toEqual([started[1]]);
+      // The original scan must not loop back on its own expired claim.
+      await ageClaim(started[2], 31);
+    } finally {
+      firstSlot.resolve();
+      blocked.resolve();
+      await slowScan;
+    }
+    expect(started).toHaveLength(3);
+  });
+
+  it('fills a free slot on later ticks while one long checkpoint remains in progress', async () => {
+    const [slow, regular, later] = await maintenanceEnvironments(3);
+    await pool.query(
+      'UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE id=ANY($1::text[])',
+      [[regular, later]],
+    );
+    const due = (...ids: string[]) =>
+      pool.query(
+        "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp()-interval '31 seconds' WHERE id=ANY($1::text[])",
+        [ids],
+      );
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const attempts: string[] = [];
+    const scan = createLearningLifecyclePass(async (_store, _id, _owner, environment) => {
+      attempts.push(environment!);
+      if (environment === slow) await first.promise;
+      if (environment === regular) await second.promise;
+    });
+    const initial = scan();
+    let refill: Promise<void> | undefined;
+    try {
+      await vi.waitFor(() => expect(attempts).toEqual([slow]));
+      await due(slow, regular);
+      refill = scan();
+      await vi.waitFor(() => expect(attempts).toEqual([slow, regular]));
+      await due(later);
+      // With both slots occupied, the third environment stays unclaimed.
+      await scan();
+      expect(attempts).toEqual([slow, regular]);
+      second.resolve();
+      await refill;
+      expect(attempts).toEqual([slow, regular, later]);
+      // A later tick can renew the regular environment again while the long
+      // checkpoint remains active, even though its own claim has expired.
+      await due(regular);
+      await scan();
+      expect(attempts).toEqual([slow, regular, later, regular]);
+    } finally {
+      first.resolve();
+      second.resolve();
+      await Promise.allSettled([initial, refill]);
+    }
+  });
+
+  it.each(['success', 'failure', 'shutdown'] as const)(
+    'queues a second local claim behind a delayed query (%s)',
+    async (outcome) => {
+      const [a, b, target] = await maintenanceEnvironments(3);
+      await pool.query(
+        'UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE id=$1',
+        [target],
+      );
+      const releaseA = Promise.withResolvers<void>(),
+        releaseB = Promise.withResolvers<void>();
+      const releaseClaim = Promise.withResolvers<void>();
+      const shutdown = new AbortController();
+      let refills = 0;
+      const original = pool.query;
+      const query = vi.spyOn(pool, 'query').mockImplementation((async (...args: unknown[]) => {
+        const params = args[1];
+        if (
+          String(args[0]).includes('e.maintenance_checked_at::text AS claimed_at') &&
+          Array.isArray(params) &&
+          params[2] === 1 &&
+          ++refills === 1
+        ) {
+          await releaseClaim.promise;
+          if (outcome === 'failure') throw new Error('Claim unavailable.');
+        }
+        return Reflect.apply(original, pool, args);
+      }) as typeof pool.query);
+      const seen: string[] = [];
+      const scan = createLearningLifecyclePass(async (_store, _id, _owner, env) => {
+        seen.push(env!);
+        if (env === a) await releaseA.promise;
+        if (env === b) await releaseB.promise;
+        if (env === target) return 'local-admission-deferred';
+      }, shutdown.signal);
+      const scanning = scan();
+      try {
+        await vi.waitFor(() => expect(seen.toSorted()).toEqual([a, b].toSorted()));
+        await pool.query(
+          'UPDATE sandbox_environments SET maintenance_checked_at=NULL WHERE id=$1',
+          [target],
+        );
+        releaseA.resolve();
+        await vi.waitFor(() => expect(refills).toBe(1));
+        releaseB.resolve();
+        // Both workers have finished maintenance; the next claim must see the first result.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(refills).toBe(1);
+        if (outcome === 'shutdown') shutdown.abort();
+        releaseClaim.resolve();
+        if (outcome === 'failure') await expect(scanning).rejects.toThrow('Claim unavailable.');
+        else await scanning;
+        expect(seen.filter((id) => id === target)).toHaveLength(1);
+        // The submitted claim finished and handed its row back. Its queued
+        // sibling and any subsequent refill must not submit SQL after stop.
+        if (outcome === 'shutdown') expect(refills).toBe(1);
+        const healthy: string[] = [];
+        await maintainLearningEnvironments(async (_store, _id, _owner, env) => {
+          healthy.push(env!);
+        });
+        expect(healthy).toEqual([target]);
+      } finally {
+        releaseA.resolve();
+        releaseB.resolve();
+        releaseClaim.resolve();
+        await Promise.allSettled([scanning]);
+        query.mockRestore();
+      }
+    },
+  );
+
+  it('hands locally refused maintenance to a healthy replica while keeping other claims cooled', async () => {
+    const environments = await maintenanceEnvironments(8);
+    const [deferred, sandboxBusy, studyBusy, locked, limited, failed, , older] = environments;
+    await pool.query(
+      'UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE id=$1',
+      [older],
+    );
+    const attempted: string[] = [];
+    await maintainLearningEnvironments(async (_store, _id, _owner, environment) => {
+      attempted.push(environment!);
+      if (environment === deferred) return 'local-admission-deferred';
+      if (environment === sandboxBusy) throw new SandboxError('SANDBOX_BUSY', 429, 'Busy.');
+      if (environment === studyBusy) throw new SandboxError('PBL_BUSY', 429, 'Busy.', 'STUDY_BUSY');
+      if (environment === locked)
+        throw new SandboxError('SANDBOX_CONFLICT', 409, 'Busy.', 'STUDY_BUSY');
+      if (environment === limited) throw new SandboxError('SANDBOX_LIMIT', 429, 'Limit reached.');
+      if (environment === failed) throw new Error('Reconciliation failed.');
+    });
+    expect(attempted.toSorted()).toEqual(environments.filter((id) => id !== older).toSorted());
+
+    // An older due environment still has priority over the recently returned claims.
+    await pool.query(
+      "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp()-interval '1 hour' WHERE id=$1",
+      [older],
+    );
+    const handled: string[] = [];
+    const healthy = () =>
+      maintainLearningEnvironments(async (_store, _id, _owner, environment) => {
+        handled.push(environment!);
+      });
+    await healthy();
+    expect(handled.slice(0, 2)).toContain(older);
+    expect(handled.toSorted()).toEqual([older, deferred, sandboxBusy, studyBusy].toSorted());
+    await healthy();
+    expect(handled).toHaveLength(4);
+  });
+
+  it('preserves a newer maintenance claim when the old worker reports a late local refusal', async () => {
+    const [environment] = await maintenanceEnvironments(1);
+    const finish = Promise.withResolvers<void>();
+    let started = false;
+    const old = maintainLearningEnvironments(async () => {
+      started = true;
+      await finish.promise;
+      return 'local-admission-deferred';
+    });
+    const handled: string[] = [];
+    const healthy = () =>
+      maintainLearningEnvironments(async (_store, _id, _owner, env) => {
+        handled.push(env!);
+      });
+    try {
+      await vi.waitFor(() => expect(started).toBe(true));
+      await pool.query(
+        "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp()-interval '31 seconds' WHERE id=$1",
+        [environment],
+      );
+      await healthy();
+      expect(handled).toEqual([environment]);
+    } finally {
+      finish.resolve();
+      await old;
+    }
+    await healthy();
+    expect(handled).toEqual([environment]);
+  });
+
+  it('yields its returned environment when the same replica starts first on every tick', async () => {
+    const [target, other] = await maintenanceEnvironments(2);
+    await pool.query(
+      'UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE id=$1',
+      [other],
+    );
+    const firstAttempts: string[] = [],
+      healthyAttempts: string[] = [];
+    let gate: Promise<void>;
+    const first = createLearningLifecyclePass(async (_store, _id, _owner, env) => {
+      firstAttempts.push(env!);
+      await gate;
+      if (env === target) return 'local-admission-deferred';
+    });
+    const healthy = createLearningLifecyclePass(async (_store, _id, _owner, env) => {
+      healthyAttempts.push(env!);
+    });
+    const tick = async () => {
+      const previousCount = firstAttempts.length;
+      const finish = Promise.withResolvers<void>();
+      gate = finish.promise;
+      const scanning = first();
+      try {
+        await vi.waitFor(() => expect(firstAttempts.length).toBeGreaterThan(previousCount));
+        // The healthy replica always polls before the first replica finishes its work.
+        await healthy();
+      } finally {
+        finish.resolve();
+        await scanning;
+      }
+    };
+    await tick();
+    expect(healthyAttempts).toEqual([]);
+    await pool.query(
+      "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp()-interval '31 seconds' WHERE id=$1",
+      [other],
+    );
+    await tick();
+    expect(firstAttempts).toEqual([target, other]);
+    expect(healthyAttempts).toEqual([target]);
+  });
+
+  it.each([
+    { elapsed: 30, attemptsAfterNextPass: 1 },
+    { elapsed: 75, attemptsAfterNextPass: 2 },
+  ])(
+    'retries a handoff on a single recovered replica after a $elapsed-second pause',
+    async ({ elapsed, attemptsAfterNextPass }) => {
+      const [target] = await maintenanceEnvironments(1);
+      let attempts = 0;
+      const scan = createLearningLifecyclePass(async () => {
+        if (++attempts === 1) return 'local-admission-deferred';
+      });
+      await scan();
+      await pool.query(
+        "UPDATE sandbox_environments SET maintenance_checked_at=maintenance_checked_at-$2*interval '1 second' WHERE id=$1",
+        [target, elapsed],
+      );
+      await scan();
+      expect(attempts).toBe(attemptsAfterNextPass);
+      await scan();
+      expect(attempts).toBe(2);
+      await scan();
+      expect(attempts).toBe(2);
+    },
+  );
 
   it.each(['command', 'maintenance'] as const)(
     'protects a slow %s checkpoint when the configured lease is only sixty seconds',
@@ -9863,6 +14069,163 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     ).toMatchObject({ state: 'running' });
   });
 
+  it.each(['renewForCheckpoint', 'closeTerminal'] as const)(
+    'retries idle maintenance after local saturation at %s without starting an archive failure',
+    async (operation) => {
+      const fresh =
+        operation === 'closeTerminal' ? (await studyWithTerminal()).fresh : await freshStudy();
+      await ageStudy(fresh.id);
+      const before = await store.get(fresh.id, principal.ownerId);
+      const service = await SandboxService.forOwner(principal);
+      const attempt = vi
+        .spyOn(SandboxService.prototype, operation)
+        .mockRejectedValueOnce(new SandboxError('SANDBOX_BUSY', 429, 'Busy.'));
+      onTestFinished(() => attempt.mockRestore());
+      await maintainStudy(store, fresh.id, principal.ownerId);
+      expect(attempt).toHaveBeenCalled();
+      const deferred = await store.get(fresh.id, principal.ownerId);
+      expect(deferred).toMatchObject({
+        environment_id: before.environment_id,
+        last_used_at: before.last_used_at,
+        lifecycle_error: null,
+        checkpoint_failure: null,
+        archive_discard: null,
+      });
+      expect(await service.get(before.environment_id!)).toMatchObject({ state: 'running' });
+      await maintainStudy(store, fresh.id, principal.ownerId);
+      expect(await service.get(before.environment_id!)).toMatchObject({ state: 'destroyed' });
+      expect(
+        (await store.get(fresh.id, principal.ownerId)).environment_recovery?.savedPosition,
+      ).toBeTruthy();
+    },
+  );
+
+  it('retires the unpublished archive if local admission refuses checkpoint publication', async () => {
+    const fresh = await freshStudy();
+    await ageStudy(fresh.id);
+    const row = await store.get(fresh.id, principal.ownerId);
+    const environmentId = row.environment_id!;
+    const service = await SandboxService.forOwner(principal);
+    const previous = await service.checkpoint(environmentId);
+    const exclusive = vi.spyOn(SandboxStore.prototype, 'exclusive');
+    const prepare = SandboxService.prototype.prepareWorkspaceCheckpoint;
+    const prepared = vi
+      .spyOn(SandboxService.prototype, 'prepareWorkspaceCheckpoint')
+      .mockImplementationOnce(async function (this: SandboxService, ...args) {
+        const handle = await prepare.apply(this, args);
+        exclusive.mockRejectedValueOnce(new SandboxError('SANDBOX_BUSY', 429, 'Busy.'));
+        return handle;
+      });
+    onTestFinished(() => {
+      prepared.mockRestore();
+      exclusive.mockRestore();
+    });
+    await maintainStudy(store, fresh.id, principal.ownerId);
+    expect(prepared).toHaveBeenCalledTimes(1);
+    expect(await service.checkpoint(environmentId)).toEqual(previous);
+    expect(
+      (
+        await pool.query(
+          'SELECT state FROM sandbox_checkpoint_objects WHERE source_environment_id=$1',
+          [environmentId],
+        )
+      ).rows,
+    ).toContainEqual({ state: 'retired' });
+    expect(await store.get(fresh.id, principal.ownerId)).toMatchObject({
+      lifecycle_error: null,
+      checkpoint_failure: null,
+      archive_discard: null,
+    });
+    await maintainStudy(store, fresh.id, principal.ownerId);
+    expect(await service.get(environmentId)).toMatchObject({ state: 'destroyed' });
+    expect(await service.checkpoint(environmentId)).toMatchObject({
+      revision: (previous?.revision ?? 0) + 1,
+    });
+  });
+
+  it('lets another scheduler renew an active turn after local admission refused its lease', async () => {
+    const fresh = await freshStudy();
+    const { sessionId } = (await fresh.send('chat')) as { sessionId: string };
+    const turn = await agents.claimNextSession('handoff-test', process.pid, {
+      sessionId,
+      leaseTtlMs: 60_000,
+      maxAttempts: 1,
+    });
+    onTestFinished(async () => {
+      await agents.finishSession(sessionId, 'handoff-test', {
+        status: 'succeeded',
+        expectedAttempt: turn!.attempt,
+      });
+      await releasePreparationFixtures([fresh.id]);
+    });
+    const before = await store.get(fresh.id, principal.ownerId);
+    const environmentId = before.environment_id!;
+    await pool.query(
+      "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE id<>$1 AND state<>'destroyed'",
+      [environmentId],
+    );
+    const renew = vi
+      .spyOn(SandboxService.prototype, 'renewForCheckpoint')
+      .mockRejectedValueOnce(new SandboxError('SANDBOX_BUSY', 429, 'Busy.'));
+    onTestFinished(() => renew.mockRestore());
+    const renewalStart = mocked.renewals.length;
+    await maintainLearningEnvironments();
+    expect(renew).toHaveBeenCalledTimes(1);
+    expect(mocked.renewals.slice(renewalStart)).toEqual([]);
+    await maintainLearningEnvironments();
+    await maintainLearningEnvironments();
+    expect(mocked.renewals.slice(renewalStart)).toEqual([environmentId]);
+    expect(await store.get(fresh.id, principal.ownerId)).toMatchObject({
+      environment_id: environmentId,
+      last_used_at: before.last_used_at,
+      lifecycle_error: null,
+    });
+  });
+
+  it('keeps a provider renewal failure visible through later local contention', async () => {
+    const fresh = await freshStudy();
+    onTestFinished(() => releasePreparationFixtures([fresh.id]));
+    const before = await store.get(fresh.id, principal.ownerId);
+    const renewal = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'renew').mockRejectedValueOnce(
+      Object.assign(new Error('private provider detail'), {
+        name: 'private provider class',
+        code: 'private provider code',
+        status: 429,
+      }),
+    );
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => {
+      renewal.mockRestore();
+      warning.mockRestore();
+    });
+    await maintainStudy(store, fresh.id, principal.ownerId);
+    expect(warning.mock.calls).toContainEqual([
+      '[pbl-lifecycle] Workspace maintenance deferred',
+      {
+        studyId: fresh.id,
+        environmentId: before.environment_id,
+        operation: 'renew',
+        errorClass: 'Error',
+        reason: 'unavailable',
+        httpStatus: 429,
+      },
+    ]);
+    expect((await store.get(fresh.id, principal.ownerId)).lifecycle_error).toBe(
+      'checkpoint-unavailable',
+    );
+    const busy = vi
+      .spyOn(SandboxService.prototype, 'renewForCheckpoint')
+      .mockRejectedValueOnce(new SandboxError('SANDBOX_BUSY', 429, 'Busy.'));
+    onTestFinished(() => busy.mockRestore());
+    warning.mockClear();
+    await maintainStudy(store, fresh.id, principal.ownerId);
+    expect(busy).toHaveBeenCalled();
+    expect(warning).not.toHaveBeenCalled();
+    expect((await store.get(fresh.id, principal.ownerId)).lifecycle_error).toBe(
+      'checkpoint-unavailable',
+    );
+  });
+
   it('retains the current environment and exposes retryable failure when checkpoint export fails', async () => {
     const fresh = await freshStudy();
     await ageStudy(fresh.id);
@@ -9905,7 +14268,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   async function expireArchiveGrace(id: string) {
     await pool.query(
       `UPDATE pbl_v3_studies SET checkpoint_failure=checkpoint_failure ||
-       jsonb_build_object('firstIdleFailureAt',to_char(now()-interval '10 minutes','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) WHERE id=$1`,
+       jsonb_build_object('firstIdleFailureAt',
+         to_char((now() - interval '10 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+       WHERE id=$1`,
       [id],
     );
   }
@@ -10129,6 +14494,20 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(archive).not.toHaveBeenCalled();
       await expireArchiveGrace(fresh.id);
       const renewals = mocked.renewals.length;
+      const destroy = vi
+        .spyOn(E2BCompatibleSandboxProvider.prototype, 'destroy')
+        .mockRejectedValueOnce(new Error('Release unavailable.'));
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      onTestFinished(() => {
+        destroy.mockRestore();
+        warning.mockRestore();
+      });
+      await maintainStudy(store, fresh.id, principal.ownerId);
+      expect(warning).toHaveBeenCalledWith(
+        '[pbl-lifecycle] Workspace maintenance deferred',
+        expect.objectContaining({ environmentId, operation: 'release' }),
+      );
+      expect(await service.get(environmentId)).toMatchObject({ state: 'destroying' });
       await maintainStudy(store, fresh.id, principal.ownerId);
       expect(mocked.renewals).toHaveLength(renewals);
       expect(archive).not.toHaveBeenCalled();
@@ -10316,9 +14695,69 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     );
   });
 
-  it('collects a completed build without an open browser and makes collection idempotent', async () => {
+  it.each(['unchanged', 'edited', 'early retry'])(
+    'collects a dispatched formal test on restart (%s)',
+    async (scenario) => {
+      const study = await freshStudy();
+      releaseStudyEnvironments(study.id);
+      await advanceTo(study.id, 4);
+      const before = await store.get(study.id, principal.ownerId);
+      const request = { type: 'evaluate', id: randomUUID(), revision: before.revision };
+      // The last maintenance pass ran just before the learner clicked Test.
+      await pool.query(
+        "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE state<>'destroyed'",
+      );
+      const provider = E2BCompatibleSandboxProvider.prototype;
+      const dispatch = vi.spyOn(provider, 'startCommand');
+      const interrupted = vi
+        .spyOn(provider, 'readCommand')
+        .mockRejectedValueOnce(new Error('Interrupted after dispatch'));
+      onTestFinished(() => {
+        interrupted.mockRestore();
+        dispatch.mockRestore();
+      });
+      await expect(commandStudy(principal, study.id, request)).rejects.toThrow(
+        'Interrupted after dispatch',
+      );
+      const retry = () => commandStudy(principal, study.id, request);
+      if (scenario === 'early retry') {
+        await expect(retry()).resolves.toEqual({ id: request.id, pending: true });
+      }
+      if (scenario === 'edited') {
+        await writeFile(join(mocked.root, before.environment_id!, 'greeting.py'), '# changed\n');
+      }
+
+      // Fresh worker state, no client needed to collect the result.
+      await Promise.all([maintainLearningEnvironments(), maintainLearningEnvironments()]);
+      const after = await store.get(study.id, principal.ownerId);
+      expect(after.evaluation).toBeNull();
+      expect(after.state.position).toEqual(before.state.position);
+      if (scenario === 'edited') {
+        expect(after.state.collected.greeting?.tests).toBeNull();
+        await expect(retry()).rejects.toMatchObject({ reason: 'PROGRESS_CHANGED' });
+      } else {
+        expect(after.state.collected.greeting?.tests).toMatchObject({
+          id: request.id,
+          status: 'passed',
+        });
+        await expect(retry()).resolves.toEqual({ id: request.id, collected: true });
+      }
+      await maintainStudy(store, study.id, principal.ownerId);
+      const scores = await pool.query(
+        `SELECT 1 FROM pbl_v3_events WHERE study_id=$1 AND event->>'type'='evaluation.recorded'
+         AND event->'evaluation'->>'id'=$2`,
+        [study.id, request.id],
+      );
+      expect(scores.rowCount).toBe(scenario === 'edited' ? 0 : 1);
+      expect(dispatch).toHaveBeenCalledOnce();
+      expect((await store.get(study.id, principal.ownerId)).state).toEqual(after.state);
+    },
+  );
+
+  async function preparedBuild() {
     const lab = installedProject({ id: 'greeting-python-lab', version: '1.1.0' });
     const fresh = await freshStudy(lab);
+    releaseStudyEnvironments(fresh.id);
     const row = await store.get(fresh.id, principal.ownerId);
     const stageIndex = lab.definition.milestones[0]!.stages.findIndex(
       (stage) => stage.kind === 'produce' && stage.writes === 'code',
@@ -10326,6 +14765,37 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     row.state.position.stageIndex = stageIndex;
     row.state.milestones[0]!.stageIndex = stageIndex;
     await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+    return fresh;
+  }
+  it('keeps an interrupted build receipt bound to the files that actually compiled', async () => {
+    const { id } = await preparedBuild();
+    const before = await store.get(id, principal.ownerId);
+    const request = { type: 'compile', revision: before.revision, id: randomUUID() };
+    const read = vi
+      .spyOn(E2BCompatibleSandboxProvider.prototype, 'readCommand')
+      .mockRejectedValueOnce(new Error('Interrupted after dispatch'));
+    onTestFinished(() => read.mockRestore());
+    const submit = () => commandStudy(principal, id, request);
+    await expect(submit()).rejects.toThrow('Interrupted after dispatch');
+    await maintainStudy(store, id, principal.ownerId);
+    const evidence = async () =>
+      (
+        await pool.query('SELECT result FROM pbl_v3_commands WHERE study_id=$1 AND id=$2', [
+          id,
+          `build:${request.id}`,
+        ])
+      ).rows[0].result;
+    const original = await evidence();
+    expect(original.passed).toBe(true);
+    // A legacy retry must not attach the old exit code to this new, invalid source.
+    await writeFile(join(mocked.root, before.environment_id!, 'src/greeting.py'), 'def invalid(\n');
+    const retry = await submit();
+    await maintainStudy(store, id, principal.ownerId);
+    expect(await evidence()).toEqual(original);
+    expect(retry).toEqual({ id: request.id, collected: true });
+  });
+  it('collects a completed build without an open browser and makes collection idempotent', async () => {
+    const fresh = await preparedBuild();
     await fresh.send('compile');
     const pending = await store.get(fresh.id, principal.ownerId);
     const executionId = pending.evaluation!.id;
@@ -10349,15 +14819,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     ).resolves.toEqual({ collected: true });
   });
   it('does not restart learner inactivity when a browser collects a finished build', async () => {
-    const lab = installedProject({ id: 'greeting-python-lab', version: '1.1.0' });
-    const fresh = await freshStudy(lab);
-    const row = await store.get(fresh.id, principal.ownerId);
-    const stageIndex = lab.definition.milestones[0]!.stages.findIndex(
-      (stage) => stage.kind === 'produce' && stage.writes === 'code',
-    );
-    row.state.position.stageIndex = stageIndex;
-    row.state.milestones[0]!.stageIndex = stageIndex;
-    await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+    const fresh = await preparedBuild();
     await fresh.send('compile');
     const pending = await store.get(fresh.id, principal.ownerId);
     await ageStudy(fresh.id);
@@ -11361,6 +15823,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     await maintainStudy(store, fresh.id, principal.ownerId);
     const allocations = mocked.creates.length;
     expect((await learningView(principal, fresh.id)).reportAvailable).toBe(true);
+    expect((await learningReport(principal, fresh.id)).studyId).toBe(fresh.id);
     expect(mocked.creates).toHaveLength(allocations);
     await fresh.send('prepare');
     const restored = await store.get(fresh.id, principal.ownerId);
@@ -11607,45 +16070,41 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   });
 
   it('keeps a finished turn verdict when a restored checkpoint resets progress', async () => {
-    const original = studyId;
     const study = await freshTeachingStudy();
     releaseStudyEnvironments(study.id);
-    studyId = study.id;
-    try {
-      // End the turn waiting on a real learner answer, as a departed learner leaves it.
-      await runTools('Please continue teaching.', async (config) => {
-        await invoke(config, 'request_skill_review', { question: 'Explain this part.' });
-      });
-      const row = await store.get(study.id, principal.ownerId);
-      const binding = (await store.roles(study.id)).find(
-        (candidate) => candidate.stage_key === stageKey(row),
-      )!;
-      const shown = (await learningView(principal, study.id)).roleRun;
-      expect(shown).toMatchObject({ status: 'succeeded', canRetry: false });
-      // The learner waits on the question; the restored files invalidate later evidence.
-      row.state.collected[row.state.position.milestoneId!]!.plan = {
-        id: randomUUID(),
-        kind: 'plan',
-        milestoneId: row.state.position.milestoneId!,
-        revision: 0,
-        workspaceRevisionId: 'stale',
-        contentHash: digest('stale plan'),
-        contentLength: 10,
-      } as never;
-      await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
-      await pool.query("UPDATE sandbox_environments SET state='destroyed' WHERE id=$1", [
-        row.environment_id,
-      ]);
-      await study.send('prepare');
-      const restored = await store.get(study.id, principal.ownerId);
-      expect(restored.environment_recovery).toMatchObject({ progressReset: true });
-      expect(restored.environment_recovery?.progressResetAt).toEqual(expect.any(String));
-      const after = (await learningView(principal, study.id)).roleRun;
-      expect(after).toMatchObject({ status: 'succeeded', canRetry: false, failure: null });
-      expect((await agents.getSession(binding.session_id))?.status).toBe('succeeded');
-    } finally {
-      studyId = original;
-    }
+    // The turn ends with the tutor's reply, as a departed learner leaves it.
+    const answered = await chatTurn(study.id, 'Please continue teaching.', [
+      textResponse('Explain this part in your own words.'),
+    ]);
+    expect(answered.session.status, answered.session.error).toBe('succeeded');
+    const row = await store.get(study.id, principal.ownerId);
+    const binding = (await store.roles(study.id)).find(
+      (candidate) => candidate.stage_key === stageKey(row),
+    )!;
+    expect(binding.session_id).toBe(study.sessionId);
+    const shown = (await learningView(principal, study.id)).roleRun;
+    expect(shown).toMatchObject({ status: 'succeeded', canRetry: false });
+    // The restored files invalidate later evidence.
+    row.state.collected[row.state.position.milestoneId!]!.plan = {
+      id: randomUUID(),
+      kind: 'plan',
+      milestoneId: row.state.position.milestoneId!,
+      revision: 0,
+      workspaceRevisionId: 'stale',
+      contentHash: digest('stale plan'),
+      contentLength: 10,
+    } as never;
+    await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+    await pool.query("UPDATE sandbox_environments SET state='destroyed' WHERE id=$1", [
+      row.environment_id,
+    ]);
+    await study.send('prepare');
+    const restored = await store.get(study.id, principal.ownerId);
+    expect(restored.environment_recovery).toMatchObject({ progressReset: true });
+    expect(restored.environment_recovery?.progressResetAt).toEqual(expect.any(String));
+    const after = (await learningView(principal, study.id)).roleRun;
+    expect(after).toMatchObject({ status: 'succeeded', canRetry: false, failure: null });
+    expect((await agents.getSession(binding.session_id))?.status).toBe('succeeded');
   });
 
   it('records a retried turn start without inventing learner feedback', async () => {
@@ -11740,6 +16199,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         };
         expect(await applicationRequest(principal, initial)).toMatchObject({
           state: 'running',
+          runId: initial.id,
           preview: expect.any(Object),
         });
         const sandbox = await SandboxService.forOwner(principal);
@@ -11763,13 +16223,46 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
             ),
         );
         expect(cancel).not.toHaveBeenCalled();
+        const healthy = await workbenchView(principal, row.id, { passive: true });
+        expect(healthy).not.toHaveProperty('stoppedApplicationRunIds');
+        expect(healthy.applicationRuntime).toMatchObject({
+          runId: initial.id,
+          runState: 'running',
+          launchPaused: false,
+          sourceSequence: '0',
+        });
         expect(await applicationRequest(principal, { ...initial, action: 'status' })).toMatchObject(
           { state: 'running', sourceChanged: false },
         );
-        // Formal evidence still stops the application and captures the current plan.
-        const captured = await readFiles(sandbox, row, project);
+        // An exclusive snapshot must pause input while the provider is still stopping
+        // the application, before the command result or teaching revision changes.
+        const cancelling = Promise.withResolvers<void>(),
+          resumeCancel = Promise.withResolvers<void>();
+        const finishCancel = cancel.getMockImplementation()!;
+        cancel.mockImplementationOnce(async (...args) => {
+          cancelling.resolve();
+          await resumeCancel.promise;
+          return finishCancel(...args);
+        });
+        const capture = readFiles(sandbox, row, project);
+        try {
+          await Promise.race([cancelling.promise, capture]);
+          expect(await workbenchView(principal, row.id, { passive: true })).toMatchObject({
+            revision: row.revision,
+            applicationRuntime: { runId: initial.id, blockedBy: 'command', launchPaused: true },
+          });
+        } finally {
+          resumeCancel.resolve();
+          await capture.catch(() => {});
+        }
+        const captured = await capture;
         expect(captured['PLAN.md']).toContain('# revised plan');
         expect(cancel).toHaveBeenCalledOnce();
+        expect(await workbenchView(principal, row.id, { passive: true })).toMatchObject({
+          revision: row.revision,
+          stoppedApplicationRunIds: [initial.id],
+          applicationRuntime: { runId: initial.id, runState: 'cancelled', launchPaused: false },
+        });
         // Reproduce a previous host being ahead of the next host by 60 seconds.
         // Legacy imports/upgrades have no sequence and must not outrank a new launch.
         await pool.query(
@@ -11782,6 +16275,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         const restart = { ...initial, id: randomUUID(), action: 'restart' };
         expect(await applicationRequest(principal, restart)).toMatchObject({
           state: 'running',
+          runId: restart.id,
           preview: expect.any(Object),
         });
         expect(await applicationRequest(principal, initial)).toMatchObject({ state: 'running' });
@@ -11800,6 +16294,31 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         ).rows[0].result;
         expect(receipt.launchSequence).toBe(legacy ? 1 : 2);
         expect((await store.get(row.id, principal.ownerId)).revision).toBe(row.revision);
+
+        // A slow check of the process serving the preview may coincide with the next tutor's entry.
+        const reading = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const readCommand = SandboxService.prototype.command;
+        const slowRead = vi
+          .spyOn(SandboxService.prototype, 'command')
+          .mockImplementationOnce(async function (this: SandboxService, ...args) {
+            reading.resolve();
+            await release.promise;
+            return readCommand.apply(this, args);
+          });
+        const checking = applicationRequest(principal, { ...initial, action: 'status' });
+        try {
+          await Promise.race([reading.promise, checking]);
+          await expect(fresh.send('begin')).resolves.toMatchObject({
+            sessionId: expect.any(String),
+          });
+        } finally {
+          release.resolve();
+          slowRead.mockRestore();
+          await checking.catch(() => {});
+        }
+        // A result from before the opening must not supersede its newer revision.
+        await expect(checking).rejects.toMatchObject({ reason: 'PROGRESS_CHANGED' });
       } finally {
         start.mockRestore();
         // Keep cancellation available until the active application is collected.
@@ -11853,7 +16372,16 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         [environmentId, writerId, JSON.stringify({ state: 'exited' })],
       );
       await expect(fence()).resolves.toBeUndefined();
+      await pool.query(
+        "INSERT INTO sandbox_terminals(environment_id,id,state) VALUES ($1,$2,'running')",
+        [environmentId, writerId],
+      );
+      await expect(fence()).rejects.toMatchObject({ reason: 'WORKSPACE_COMMAND_ACTIVE' });
     } finally {
+      await pool.query('DELETE FROM sandbox_terminals WHERE environment_id=$1 AND id=$2', [
+        environmentId,
+        writerId,
+      ]);
       await pool.query(
         'DELETE FROM sandbox_commands WHERE environment_id=$1 AND id=ANY($2::text[])',
         [environmentId, [applicationId, writerId]],
@@ -11903,103 +16431,269 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     }
   }, 15000);
 
-  it('keeps a standalone application running through a real assessment and quiz entry', async () => {
-    const originalApplication = project.application;
-    const originalEvaluation = project.evaluations.greeting!;
+  it.each([
+    { standalone: true, workspace: 'snapshot' },
+    { standalone: false, workspace: 'snapshot' },
+    { standalone: true, workspace: 'exclusive' },
+  ] as const)(
+    'uses the assessment resources through a real evaluation and quiz entry: $workspace, static page: $standalone',
+    async ({ standalone, workspace }) => {
+      const originalWorkspace = project.assessmentWorkspace;
+      project.assessmentWorkspace = workspace;
+      const originalApplication = project.application;
+      const originalEvaluation = project.evaluations.greeting!;
+      project.application = {
+        title: 'Learner application',
+        description: 'An interactive project.',
+        argv: ['python3', 'greeting.py'],
+        ...(standalone ? { frontendPath: 'index.html' } : {}),
+        port: 8000,
+        healthPath: '/',
+      };
+      project.evaluations.greeting = {
+        cases: [
+          {
+            id: 'source-check',
+            argv: [
+              'python3',
+              '-c',
+              workspace === 'snapshot'
+                ? "from pathlib import Path; p=Path('greeting.py'); assert p.read_bytes(); p.write_text('private test change'); print('ok')"
+                : "from pathlib import Path; assert Path('exclusive-state').read_text() == 'fixture'; print('ok')",
+            ],
+            stdout: 'ok\n',
+          },
+        ],
+      };
+      const fresh = await freshStudy();
+      const row = await store.get(fresh.id, principal.ownerId);
+      const environmentId = row.environment_id!;
+      const applicationId = randomUUID();
+      const app = {
+        id: applicationId,
+        state: 'running',
+        stdout: '',
+        stderr: '',
+        exitCode: null,
+        truncated: false,
+      };
+      const applicationIds: string[] = [];
+      const recordRun = async (id: string) => {
+        const running = JSON.stringify({ ...app, id });
+        await writeFile(join(mocked.root, environmentId, `.command-${id}`), running);
+        await pool.query(
+          "INSERT INTO sandbox_commands(environment_id,id,request_fingerprint,purpose,result_json) VALUES ($1,$2,'fixture','application',$3)",
+          [environmentId, id, running],
+        );
+        applicationIds.push(id);
+        return id;
+      };
+      const service = await SandboxService.forOwner(principal);
+      const initialSource = await service.readText(environmentId, 'greeting.py');
+      const cancel = vi
+        .spyOn(E2BCompatibleSandboxProvider.prototype, 'cancelCommand')
+        .mockImplementation(async (id, _operation, commandId) => {
+          const path = join(mocked.root, id, `.command-${commandId}`);
+          await writeFile(
+            path,
+            JSON.stringify({
+              ...JSON.parse(await readFile(path, 'utf8')),
+              state: 'cancelled',
+              exitCode: -15,
+            }),
+          );
+        });
+      try {
+        await writeFile(join(mocked.root, environmentId, 'exclusive-state'), 'fixture');
+        row.state.position.stageIndex = 4;
+        row.state.milestones[0]!.stageIndex = 4;
+        await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+        await recordRun(applicationId);
+        const before = await service.checkpoint(environmentId);
+        await store.exclusive(row.id, () =>
+          withLearningWorkspaceAccess(
+            {
+              ownerId: row.owner_id,
+              workspaceId: learningWorkspaceId(row.id),
+              environmentIds: () => [environmentId],
+              operations: ['checkpoint'],
+            },
+            () => saveStudyCheckpoint(service, row, undefined, true),
+          ),
+        );
+        expect((await service.checkpoint(environmentId))?.revision).toBe(
+          (before?.revision ?? 0) + 1,
+        );
+        expect(await service.command(environmentId, applicationId)).toEqual(app);
+        await fresh.send('evaluate');
+        const pending = (await learningView(principal, fresh.id)).evaluation;
+        expect(pending?.isolatedSources === true).toBe(workspace === 'snapshot');
+        expect(cancel).toHaveBeenCalledTimes(workspace === 'snapshot' ? 0 : 1);
+        // Even an exclusive assessment can release its process before the learner
+        // leaves this step. Subsequent version checks must preserve the new run.
+        await fresh.send('collect');
+        const liveId = workspace === 'exclusive' ? await recordRun(randomUUID()) : applicationId;
+        expect(
+          (await store.get(fresh.id, principal.ownerId)).state.collected.greeting!.tests?.status,
+        ).toBe('passed');
+        const sourcePath = join(mocked.root, environmentId, 'greeting.py');
+        await writeFile(sourcePath, initialSource + '\n# changed after the assessment\n');
+        await expect(fresh.send('next')).rejects.toMatchObject({
+          message: 'Files changed after testing. Test the current files first.',
+          status: 409,
+          reason: 'PBL_EXIT_TESTS_STALE',
+        });
+        await writeFile(sourcePath, initialSource);
+        await fresh.send('next');
+        expect((await store.get(fresh.id, principal.ownerId)).state.position.stageIndex).toBe(5);
+        await commandStudy(principal, fresh.id, {
+          id: randomUUID(),
+          revision: (await store.get(fresh.id, principal.ownerId)).revision,
+          type: 'quiz',
+          answers: project.definition.milestones[0]!.quiz.map((question) => question.answer),
+        });
+        expect((await service.command(environmentId, liveId)).state).toBe('running');
+        expect(cancel).toHaveBeenCalledTimes(workspace === 'snapshot' ? 0 : 1);
+        expect(await service.readText(environmentId, 'greeting.py')).toBe(initialSource);
+      } finally {
+        cancel.mockRestore();
+        project.assessmentWorkspace = originalWorkspace;
+        project.application = originalApplication;
+        project.evaluations.greeting = originalEvaluation;
+        await pool.query('DELETE FROM sandbox_commands WHERE environment_id=$1 AND id=ANY($2)', [
+          environmentId,
+          applicationIds,
+        ]);
+        await releasePreparationFixtures([fresh.id]);
+      }
+    },
+  );
+
+  it('keeps a running application interactive throughout a teaching health check', async () => {
+    const originalStudy = studyId,
+      originalApplication = project.application;
     project.application = {
-      title: 'Learner application',
-      description: 'A pinned frontend.',
+      title: 'Sample application',
+      description: 'An interactive project.',
       argv: ['python3', 'greeting.py'],
-      frontendPath: 'greeting.py',
       port: 8000,
       healthPath: '/',
     };
-    project.evaluations.greeting = {
-      cases: [
-        {
-          id: 'source-check',
-          argv: [
-            'python3',
-            '-c',
-            "from pathlib import Path; p=Path('greeting.py'); assert p.read_bytes(); p.write_text('private test change'); print('ok')",
-          ],
-          stdout: 'ok\n',
-        },
-      ],
-    };
     const fresh = await freshStudy();
-    const row = await store.get(fresh.id, principal.ownerId);
-    const environmentId = row.environment_id!;
-    const applicationId = randomUUID();
-    const app = {
-      id: applicationId,
+    studyId = fresh.id;
+    const row = await store.get(studyId, principal.ownerId);
+    const environmentId = row.environment_id!,
+      appId = randomUUID();
+    const running = {
+      id: appId,
       state: 'running',
       stdout: '',
       stderr: '',
       exitCode: null,
       truncated: false,
     };
-    const service = await SandboxService.forOwner(principal);
-    const initialSource = await service.readText(environmentId, 'greeting.py');
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const observe = async () => {
+      entered.resolve();
+      await release.promise;
+      return JSON.stringify({ sourceHash: 'same', httpStatus: 200 });
+    };
+    const provider = E2BCompatibleSandboxProvider.prototype;
+    const probe = vi.spyOn(provider, 'observeApplication').mockImplementation(observe);
+    const start = vi
+      .spyOn(provider, 'startCommand')
+      .mockImplementation(async (id, _operation, input) => {
+        const path = join(mocked.root, id, `.command-${input.id}`);
+        await writeFile(path, JSON.stringify({ ...running, id: input.id }));
+        const stdout = await observe();
+        await writeFile(
+          path,
+          JSON.stringify({ ...running, id: input.id, state: 'exited', exitCode: 0, stdout }),
+        );
+      });
     try {
-      row.state.position.stageIndex = 4;
-      row.state.milestones[0]!.stageIndex = 4;
-      await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
       await writeFile(
-        join(mocked.root, environmentId, `.command-${applicationId}`),
-        JSON.stringify(app),
+        join(mocked.root, environmentId, `.command-${appId}`),
+        JSON.stringify(running),
       );
       await pool.query(
         "INSERT INTO sandbox_commands(environment_id,id,request_fingerprint,purpose,result_json) VALUES ($1,$2,'fixture','application',$3)",
-        [environmentId, applicationId, JSON.stringify(app)],
+        [environmentId, appId, JSON.stringify(running)],
       );
-      const before = await service.checkpoint(environmentId);
-      await store.exclusive(row.id, () =>
-        withLearningWorkspaceAccess(
-          {
-            ownerId: row.owner_id,
-            workspaceId: learningWorkspaceId(row.id),
-            environmentIds: () => [environmentId],
-            operations: ['checkpoint'],
-          },
-          () => saveStudyCheckpoint(service, row, undefined, true),
-        ),
+      await pool.query(
+        "INSERT INTO pbl_v3_commands(study_id,id,stage_key,hash,result) VALUES ($1,$2,$3,'fixture',$4)",
+        [
+          row.id,
+          `application:${appId}`,
+          stageKey(row),
+          JSON.stringify({
+            environmentId,
+            epoch: 0,
+            commandId: appId,
+            sourceHash: 'same',
+            startedAt: new Date().toISOString(),
+          }),
+        ],
       );
-      expect((await service.checkpoint(environmentId))?.revision).toBe((before?.revision ?? 0) + 1);
-      expect(await service.command(environmentId, applicationId)).toEqual(app);
-      await fresh.send('evaluate');
-      expect((await learningView(principal, fresh.id)).evaluation).toMatchObject({
-        isolatedSources: true,
+      await runTools('Please check the application.', async (config) => {
+        const checking = invoke(config, 'inspect_application');
+        try {
+          await Promise.race([entered.promise, checking]);
+          const work = await workbenchView(principal, row.id, { passive: true });
+          expect(work.applicationRuntime).toEqual({
+            runId: appId,
+            runState: 'running',
+            sourceSequence: '0',
+            launchPaused: false,
+          });
+          expect(work.commands).toEqual([]);
+        } finally {
+          release.resolve();
+          await checking.catch(() => {});
+        }
+        const result = await checking;
+        expect(JSON.parse((result.content[0] as { text: string }).text)).toMatchObject({
+          state: 'running',
+          sourceChanged: false,
+          httpStatus: 200,
+        });
+        expect(probe).toHaveBeenCalledOnce();
+        expect(start).not.toHaveBeenCalled();
+        // Workbench Stop can revoke the epoch while a teaching tool is awaiting HTTP.
+        const sandbox = await SandboxService.forOwner(principal);
+        probe.mockImplementationOnce(async () => {
+          await sandbox.revokePreviews(environmentId);
+          return JSON.stringify({ sourceHash: 'same', httpStatus: 200 });
+        });
+        await expect(invoke(config, 'inspect_application')).rejects.toMatchObject({
+          reason: 'WORKSPACE_STOPPED',
+        });
+        await pool.query('UPDATE pbl_v3_studies SET evaluation=$2 WHERE id=$1', [
+          row.id,
+          JSON.stringify({
+            id: randomUUID(),
+            fingerprint: 'same',
+            stageKey: stageKey(row),
+            startedAt: new Date().toISOString(),
+          }),
+        ]);
+        await expect(invoke(config, 'inspect_application')).rejects.toThrow(
+          'Collect the current execution',
+        );
+        expect(probe).toHaveBeenCalledTimes(2);
       });
-      await fresh.send('collect');
-      expect(
-        (await store.get(fresh.id, principal.ownerId)).state.collected.greeting!.tests?.status,
-      ).toBe('passed');
-      const sourcePath = join(mocked.root, environmentId, 'greeting.py');
-      await writeFile(sourcePath, initialSource + '\n# changed after the assessment\n');
-      await expect(fresh.send('next')).rejects.toThrow('Files changed after review or testing');
-      await writeFile(sourcePath, initialSource);
-      await fresh.send('next');
-      expect((await store.get(fresh.id, principal.ownerId)).state.position.stageIndex).toBe(5);
-      await commandStudy(principal, fresh.id, {
-        id: randomUUID(),
-        revision: (await store.get(fresh.id, principal.ownerId)).revision,
-        type: 'quiz',
-        answers: project.definition.milestones[0]!.quiz.map((question) => question.answer),
-      });
-      expect(await service.command(environmentId, applicationId)).toEqual(app);
-      expect(await service.readText(environmentId, 'greeting.py')).toBe(initialSource);
     } finally {
+      release.resolve();
+      start.mockRestore();
+      probe.mockRestore();
       project.application = originalApplication;
-      project.evaluations.greeting = originalEvaluation;
-      await pool.query('DELETE FROM sandbox_commands WHERE environment_id=$1 AND id=$2', [
-        environmentId,
-        applicationId,
-      ]);
-      await releasePreparationFixtures([fresh.id]);
+      studyId = originalStudy;
+      await pool.query('UPDATE pbl_v3_studies SET evaluation=NULL WHERE id=$1', [row.id]);
+      await pool.query('DELETE FROM sandbox_commands WHERE environment_id=$1', [environmentId]);
+      await releasePreparationFixtures([row.id]);
     }
   });
-
   it('gives each role read-only application diagnostics without shared chat or execution privileges', async () => {
     const originalStudy = studyId,
       originalApplication = project.application;
@@ -12029,7 +16723,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
             expect(JSON.parse((result.content[0] as { text: string }).text)).toMatchObject({
               state: 'stopped',
             });
-            expect(config.isTurnComplete()).toBe(false);
             expect(config.allowedToolNames.has('read_file')).toBe(index !== 0);
           },
         );
@@ -12050,13 +16743,16 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       await releasePreparationFixtures(ids);
     }
   }, 15000);
-  it('renews only authenticated preview activity and preserves revocation and teaching state', async () => {
+  it.each([
+    ['https://app.example.com', undefined],
+    ['http://127.0.0.1:3000', 'http://localhost:3000'],
+  ])('renews only authenticated preview activity: %s, opened from %s', async (configured, page) => {
     const previousApplication = project.application;
     const env = {
       OPENMAIC_SECRET_KEY: 'test-only-secret-'.repeat(3),
       OPENMAIC_PREVIEW_GATEWAY_KEY: 'test-only-gateway-'.repeat(3),
       OPENMAIC_SANDBOX_PREVIEW_ORIGIN: 'https://{id}.preview-example.net',
-      OPENMAIC_APP_ORIGIN: 'https://app.example.com',
+      OPENMAIC_APP_ORIGIN: configured,
     };
     const previous = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
     Object.assign(process.env, env);
@@ -12073,7 +16769,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       id = fresh.id;
       const row = await store.get(id, principal.ownerId);
       const service = await SandboxService.forOwner(principal);
-      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 270_000);
+      // Leave 30 seconds on the signed grant, less than the provider's remaining minute.
+      const clock = vi
+        .spyOn(Date, 'now')
+        .mockReturnValue(Date.now() - PREVIEW_GRANT_TTL_MS + 30_000);
       let old: URL;
       try {
         old = new URL(
@@ -12082,6 +16781,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
             environmentId: row.environment_id!,
             port: 8000,
             epoch: await service.workspaceEpoch(row.environment_id!),
+            appOrigin: page,
           }).url,
         );
       } finally {
@@ -12089,9 +16789,19 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       }
       const passive = await SandboxService.previewTarget(old.hash.slice(1), old.host);
       expect(passive.authorization).toBeUndefined();
+      const document = await SandboxService.previewTarget(old.hash.slice(1), old.host, false, true);
+      expect(document).toMatchObject({
+        renewableDocument: true,
+        expiresAt: passive.expiresAt,
+        appOrigin: page ?? configured,
+      });
+      expect((await store.get(id, principal.ownerId)).last_used_at).toEqual(row.last_used_at);
       const active = await SandboxService.previewTarget(old.hash.slice(1), old.host, true);
       expect(active.expiresAt).toBeGreaterThan(passive.expiresAt);
       expect(active.authorization?.expiresAt).toBe(active.expiresAt);
+      // The renewed grant still answers to the page that opened the preview.
+      const next = await SandboxService.previewTarget(active.authorization!.ticket, old.host);
+      expect(next.appOrigin).toBe(page ?? configured);
       expect(verifyPreviewGrant(active.authorization!.ticket, old.host)).toMatchObject({
         ownerId: principal.ownerId,
         environmentId: row.environment_id,
@@ -12192,5 +16902,113 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       stop.mockRestore();
       await releasePreparationFixtures([row.id]);
     }
+  });
+  function enableStudyReset() {
+    const previous = process.env.OPENMAIC_PBL_V3_PROGRESS_RESET;
+    process.env.OPENMAIC_PBL_V3_PROGRESS_RESET = 'true';
+    onTestFinished(() => {
+      if (previous === undefined) delete process.env.OPENMAIC_PBL_V3_PROGRESS_RESET;
+      else process.env.OPENMAIC_PBL_V3_PROGRESS_RESET = previous;
+    });
+  }
+
+  it('waits for an admitted preparation and releases its environment on reset', async () => {
+    enableStudyReset();
+    const study = await unpreparedStudy();
+    const startCreate = Promise.withResolvers<void>();
+    const allowCreate = Promise.withResolvers<void>();
+    const create = E2BCompatibleSandboxProvider.prototype.create;
+    const paused = vi
+      .spyOn(E2BCompatibleSandboxProvider.prototype, 'create')
+      .mockImplementationOnce(async function (this: E2BCompatibleSandboxProvider, ...args) {
+        startCreate.resolve();
+        await allowCreate.promise;
+        return create.apply(this, args);
+      });
+    onTestFinished(() => paused.mockRestore());
+    const prepare = study.send('prepare');
+    await startCreate.promise;
+    const admission = vi.spyOn(LearningStore.prototype, 'waitForExclusive');
+    onTestFinished(() => admission.mockRestore());
+    const reset = resetStudy(principal, study.id);
+    try {
+      await vi.waitFor(() =>
+        expect(admission).toHaveBeenCalledWith(study.id, expect.any(Function)),
+      );
+    } finally {
+      allowCreate.resolve();
+      await Promise.all([prepare, reset]);
+    }
+    const envs = await pool.query(
+      'SELECT state FROM sandbox_environments WHERE owner_id=$1 AND workspace_id=$2',
+      [principal.ownerId, learningWorkspaceId(study.id)],
+    );
+    expect(envs.rows).toEqual([{ state: 'destroyed' }]);
+    await expect(store.get(study.id, principal.ownerId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('retires a reset study for every tab while preserving evidence and a fresh scene slot', async () => {
+    enableStudyReset();
+    const first = await freshStudy();
+    const row = await store.get(first.id, principal.ownerId);
+    const counts = async () =>
+      (await pool.query('SELECT count(*) FROM pbl_v3_events WHERE study_id=$1', [row.id])).rows[0]
+        .count;
+    const evidence = await counts();
+    await store.completeOnboarding(row.id, principal.ownerId);
+    process.env.OPENMAIC_PBL_V3_PROGRESS_RESET = 'false';
+    await expect(resetStudy(principal, row.id)).rejects.toMatchObject({ status: 404 });
+    process.env.OPENMAIC_PBL_V3_PROGRESS_RESET = 'true';
+    await expect(
+      resetStudy({ ...principal, ownerId: 'another-owner' }, row.id),
+    ).rejects.toMatchObject({ status: 404 });
+    // Simulate a provider error after retirement. Maintenance must still reclaim the resource.
+    vi.spyOn(SandboxService.prototype, 'destroy').mockRejectedValueOnce(
+      new Error('release deferred'),
+    );
+    try {
+      await expect(resetStudy(principal, row.id)).resolves.toEqual({ reset: true });
+    } finally {
+      vi.mocked(SandboxService.prototype.destroy).mockRestore();
+    }
+    const creates = mocked.creates.length;
+    for (const revision of [row.revision, row.revision + 1])
+      await expect(
+        commandStudy(principal, row.id, { type: 'prepare', id: randomUUID(), revision }),
+      ).rejects.toMatchObject({ status: 404 });
+    await expect(learningView(principal, row.id)).rejects.toMatchObject({ status: 404 });
+    await expect(workbenchView(principal, row.id)).rejects.toMatchObject({ status: 404 });
+    await expect(store.recordActivity(row.id, principal.ownerId)).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(store.completeOnboarding(row.id, principal.ownerId)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(mocked.creates).toHaveLength(creates);
+    await maintainStudy(store, row.id, principal.ownerId, row.environment_id!);
+    expect(
+      (await (await SandboxStore.open()).get(principal.ownerId, row.environment_id!))?.state,
+    ).toBe('destroyed');
+    expect(await counts()).toBe(evidence);
+    expect(await store.hasSeenOnboarding(principal.ownerId)).toBe(true);
+    const next = await store.create(
+      {
+        ownerId: principal.ownerId,
+        stageId: row.stage_id,
+        sceneId: row.scene_id,
+        projectId: project.ref.id,
+        version: project.ref.version,
+      },
+      startOrchestration(project.definition),
+    );
+    expect(next.id).not.toBe(row.id);
+    await commandStudy(principal, next.id, {
+      type: 'prepare',
+      id: randomUUID(),
+      revision: next.revision,
+    });
+    await expect(resetStudy(principal, row.id)).rejects.toMatchObject({ status: 404 });
+    expect((await store.get(next.id, principal.ownerId)).environment_id).toBeTruthy();
+    await releasePreparationFixtures([next.id]);
   });
 });

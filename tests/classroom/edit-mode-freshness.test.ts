@@ -23,6 +23,7 @@ vi.mock('@/lib/live-mode', () => ({ isLiveMode: true }));
 vi.mock('@/lib/workbench/session-store', () => ({
   appendCompactedReplayEvent: vi.fn(),
   compactReplayEvents: vi.fn(),
+  sessionBuildsCourse: () => false,
   useWorkbenchStore: { getState: () => ({ panelOpen: true, playbackOn: false }) },
 }));
 vi.mock('@/lib/document-store/store', () => ({
@@ -48,6 +49,14 @@ vi.mock('@/lib/store/settings', () => ({
 import { useEditModeFreshness } from '@/lib/classroom/use-edit-mode-freshness';
 import { useStageStore } from '@/lib/store/stage';
 import type { Scene, Stage } from '@/lib/types/stage';
+import {
+  announceCourse,
+  catchUp,
+  isScenesRead,
+  isSnapshotRead,
+  scenesBody,
+  snapshotBody,
+} from '../helpers/course-notifications';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -56,11 +65,11 @@ class MockEventSource {
   closed = false;
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
-  readonly listeners = new Map<string, (() => void)[]>();
+  readonly listeners = new Map<string, ((event: { data?: string }) => void)[]>();
   constructor(_url: string) {
     MockEventSource.instances.push(this);
   }
-  addEventListener(type: string, fn: () => void) {
+  addEventListener(type: string, fn: (event: { data?: string }) => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
   }
   removeEventListener() {}
@@ -68,7 +77,7 @@ class MockEventSource {
     this.closed = true;
   }
   emitFreshness() {
-    for (const fn of this.listeners.get('stage_freshness') ?? []) fn();
+    announceCourse(this);
   }
 }
 
@@ -122,7 +131,7 @@ beforeEach(() => {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       mocks.fetches.push(url);
-      if (url.includes('/manifest')) {
+      if (isSnapshotRead(url)) {
         if (mocks.manifestStatus !== 200) {
           return { ok: false, status: mocks.manifestStatus, json: async () => ({}) };
         }
@@ -130,10 +139,10 @@ beforeEach(() => {
           rev: mocks.stageRev,
           scenes: [{ id: 'scene-1', order: 0, rev: mocks.sceneRev }],
         };
-        return { ok: true, status: 200, json: async () => body };
+        return { ok: true, status: 200, json: async () => snapshotBody(body) };
       }
-      if (url.includes('/scenes?')) {
-        return { ok: true, status: 200, json: async () => ({ scenes: [scene(mocks.title)] }) };
+      if (isScenesRead(url)) {
+        return { ok: true, status: 200, json: async () => scenesBody([scene(mocks.title)]) };
       }
       return { ok: false, status: 404, json: async () => ({}) };
     }),
@@ -171,7 +180,7 @@ describe('the freshness sync on the standalone classroom page', () => {
   it('in Edit, brings in what changed while the tab was playing', async () => {
     await open();
     await setMode('edit');
-    await act(async () => MockEventSource.instances[0]!.onopen?.());
+    await act(async () => catchUp(MockEventSource.instances[0]!));
     await settle();
 
     expect(useStageStore.getState().scenes[0]!.title).toBe('on the server');
@@ -212,17 +221,17 @@ describe('the freshness sync on the standalone classroom page', () => {
   it('re-entering Edit reads nothing that has not changed, and keeps the objects', async () => {
     await open();
     await setMode('edit');
-    await act(async () => MockEventSource.instances[0]!.onopen?.());
+    await act(async () => catchUp(MockEventSource.instances[0]!));
     await settle();
     await setMode('playback');
     const held = useStageStore.getState().scenes[0];
     mocks.fetches = [];
 
     await setMode('edit');
-    await act(async () => MockEventSource.instances[1]!.onopen?.());
+    await act(async () => catchUp(MockEventSource.instances[1]!));
     await settle();
 
-    expect(mocks.fetches.filter((url) => url.includes('/scenes?'))).toEqual([]);
+    expect(mocks.fetches.filter((url) => isScenesRead(url))).toEqual([]);
     expect(mocks.fetches.filter((url) => url.includes('/roster'))).toEqual([]);
     expect(useStageStore.getState().scenes[0]).toBe(held);
   });
@@ -230,7 +239,7 @@ describe('the freshness sync on the standalone classroom page', () => {
   it('re-entering Edit reads what changed in between', async () => {
     await open();
     await setMode('edit');
-    await act(async () => MockEventSource.instances[0]!.onopen?.());
+    await act(async () => catchUp(MockEventSource.instances[0]!));
     await settle();
     await setMode('playback');
 
@@ -238,7 +247,7 @@ describe('the freshness sync on the standalone classroom page', () => {
     mocks.sceneRev += 1;
     mocks.stageRev += 1;
     await setMode('edit');
-    await act(async () => MockEventSource.instances[1]!.onopen?.());
+    await act(async () => catchUp(MockEventSource.instances[1]!));
     await settle();
 
     expect(useStageStore.getState().scenes[0]!.title).toBe('changed while playing');
@@ -248,7 +257,7 @@ describe('the freshness sync on the standalone classroom page', () => {
     useStageStore.setState({ scenes: [] });
     await open();
     await setMode('edit');
-    await act(async () => MockEventSource.instances[0]!.onopen?.());
+    await act(async () => catchUp(MockEventSource.instances[0]!));
     await settle();
     expect(useStageStore.getState().scenes).toEqual([]);
 
@@ -256,7 +265,7 @@ describe('the freshness sync on the standalone classroom page', () => {
     useStageStore.setState({ scenes: [{ ...scene('local'), id: 'local' }] });
     await setMode('playback');
     await setMode('edit');
-    await act(async () => MockEventSource.instances[1]!.onopen?.());
+    await act(async () => catchUp(MockEventSource.instances[1]!));
     await settle();
 
     expect(useStageStore.getState().scenes.map((held) => held.id)).toContain('scene-1');
@@ -299,7 +308,7 @@ describe('the freshness sync on the standalone classroom page', () => {
     await settle(60_000);
 
     // The bounded retry budget, then the slow fallback clock.
-    const manifestReads = mocks.fetches.filter((url) => url.includes('/manifest')).length;
+    const manifestReads = mocks.fetches.filter((url) => isSnapshotRead(url)).length;
     expect(manifestReads).toBeLessThanOrEqual(9);
     expect(manifestReads).toBeGreaterThan(0);
   });

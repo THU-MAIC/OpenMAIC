@@ -1,0 +1,238 @@
+import { randomUUID } from 'node:crypto';
+import { abortable } from '@/lib/server/agent-runtime/abortable';
+import { runPiDirectorLoop } from '@/lib/chat/pi/director-loop';
+import { WHITEBOARD_ACTIONS } from '@/lib/orchestration/registry/types';
+import type { StatelessChatRequest } from '@/lib/types/chat';
+import { attemptEvent, type TurnEvent } from './events';
+
+type DirectorOptions = Parameters<typeof runPiDirectorLoop>[0];
+
+// Prepared by the server for one already accepted turn. No request or reader lifetime.
+export type PreparedTurn = Pick<
+  DirectorOptions,
+  | 'nativeWebSearchConfig'
+  | 'nativeWebFetch'
+  | 'enableNativeChildSpotlight'
+  | 'currentQuestionId'
+  | 'languageModel'
+  | 'thinkingConfig'
+  | 'confirmedSummary'
+  | 'contextWindow'
+  | 'maxOutputTokens'
+> &
+  Pick<StatelessChatRequest, 'storeState' | 'messages'> & {
+    agents: DirectorOptions['agentConfigs'];
+    session: Pick<
+      StatelessChatRequest['config'],
+      'sessionType' | 'discussionTopic' | 'discussionPrompt' | 'triggerAgentId'
+    >;
+  };
+
+function directorInput(turn: PreparedTurn): StatelessChatRequest {
+  if (
+    turn.agents.some((agent) =>
+      agent.allowedActions.some((name) => WHITEBOARD_ACTIONS.includes(name)),
+    )
+  ) {
+    throw new Error('Whiteboard execution requires staged publication');
+  }
+  return {
+    messages: turn.messages.map((m) =>
+      m.role === 'assistant' && m.metadata?.agentId
+        ? {
+            ...m,
+            parts: [
+              { type: 'text', text: 'Speaker ' + JSON.stringify(m.metadata.agentId) + ':' },
+              ...m.parts,
+            ],
+          }
+        : m,
+    ),
+    storeState: turn.storeState,
+    config: {
+      ...turn.session,
+      agentIds: turn.agents.map((agent) => agent.id),
+    },
+  };
+}
+
+// One group is one record. The writer owns the conditional append and reconciliation
+// at the attempted position. It must check instance, turn and executor even on late writes.
+export interface OutputGroup {
+  id: string;
+  events: readonly TurnEvent[];
+}
+
+type WriteResult =
+  | { status: 'committed'; seq: number }
+  | { status: 'conflict' | 'revoked' | 'busy' | 'unknown' };
+
+export interface TurnExecution {
+  acceptedSeq: number;
+  /** Explicit stop, revocation or process shutdown. Never a subscriber signal. */
+  stop: AbortSignal;
+  timeoutMs: number;
+  append: (group: OutputGroup, signal: AbortSignal) => Promise<WriteResult>;
+}
+
+const GROUP_BYTES = 32 * 1024;
+const FLUSH_MS = 150;
+
+/** Resolves only after the generation marker commits. Playback may still be pending. */
+export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecution) {
+  const body = directorInput(turn);
+  const { acceptedSeq, stop, timeoutMs, append } = execution;
+  if (
+    !Number.isSafeInteger(acceptedSeq) ||
+    acceptedSeq < 0 ||
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 2147483647
+  ) {
+    throw new RangeError('Invalid execution bounds');
+  }
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, stop]);
+  signal.throwIfAborted();
+  const deadline = setTimeout(
+    () => controller.abort(new Error('Native turn timed out')),
+    timeoutMs,
+  );
+
+  let tail = acceptedSeq;
+  let generatedSeq: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let pending: TurnEvent[] = [];
+  let bytes = 2;
+  let writing = Promise.resolve();
+  let queuedBytes = 0;
+
+  function flush() {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!pending.length || signal.aborted) return writing;
+    const events = pending;
+    const size = bytes;
+    pending = [];
+    bytes = 2;
+    queuedBytes += size;
+    // Synchronous lifecycle callbacks cannot await backpressure.
+    if (queuedBytes > GROUP_BYTES * 2) {
+      controller.abort(new Error('Native output queue full'));
+      return writing;
+    }
+    writing = writing
+      .then(async () => {
+        signal.throwIfAborted();
+        const group = { id: randomUUID(), events };
+        const result = await append(group, signal);
+        // Reconciliation belongs to the writer. Never retry a possibly committed group here.
+        if (result.status !== 'committed') throw new Error('Native append: ' + result.status);
+        // A playback checkpoint can advance the storage tail without revoking this turn.
+        if (!Number.isSafeInteger(result.seq) || result.seq <= tail)
+          throw new Error('Unexpected Native output sequence');
+        tail = result.seq;
+        if (events.at(-1)?.type === 'generated') generatedSeq = tail;
+        queuedBytes -= size;
+      })
+      .catch((error) => controller.abort(error));
+    return writing;
+  }
+
+  function collect(event: TurnEvent) {
+    signal.throwIfAborted();
+    const json = JSON.stringify(event);
+    const size = Buffer.byteLength(json) + 1;
+    if (size + 2 > GROUP_BYTES) throw new Error('Native event too large');
+    if (bytes + size > GROUP_BYTES) flush();
+    // Snapshot now, including omission of optional undefined fields.
+    pending.push(JSON.parse(json));
+    bytes += size;
+    timer ??= setTimeout(flush, FLUSH_MS);
+  }
+
+  function observe(event: Parameters<typeof attemptEvent>[0]) {
+    if (signal.aborted) return;
+    try {
+      collect(attemptEvent(event));
+    } catch (error) {
+      controller.abort(error);
+    }
+  }
+
+  const offsets = new Map<string, number>();
+  const send: DirectorOptions['send'] = async (event) => {
+    try {
+      signal.throwIfAborted();
+      switch (event.type) {
+        case 'thinking':
+          return;
+        case 'whiteboard':
+        case 'error':
+          throw new Error('Unsupported Native output: ' + event.type);
+        case 'text_delta': {
+          const { messageId, content } = event.data;
+          if (!messageId) throw new Error('Missing Native message ID');
+          const offset = offsets.get(messageId) ?? 0;
+          // UTF-16 offsets are relative to the source message, independent of batching.
+          collect({ type: 'text', messageId, offset, text: content });
+          offsets.set(messageId, offset + content.length);
+          if (offset === 0) await flush();
+          else await writing;
+          break;
+        }
+        case 'done':
+          collect({
+            type: 'generated',
+            sessionClosed: !!event.data.sessionClosed,
+            teachingAgentFailedOrEmpty: !!event.data.teachingAgentFailedOrEmpty,
+          });
+          await flush();
+          break;
+        default:
+          collect(event);
+          await flush();
+      }
+      signal.throwIfAborted();
+    } catch (error) {
+      controller.abort(error);
+      throw error;
+    }
+  };
+
+  try {
+    await abortable(
+      runPiDirectorLoop({
+        body,
+        confirmedSummary: turn.confirmedSummary,
+        enableNativeChildSpotlight: turn.enableNativeChildSpotlight,
+        currentQuestionId: turn.currentQuestionId,
+        nativeWebFetch: turn.nativeWebFetch,
+        nativeWebSearchConfig: turn.nativeWebSearchConfig,
+        agentConfigs: turn.agents,
+        languageModel: turn.languageModel,
+        thinkingConfig: turn.thinkingConfig,
+        maxOutputTokens: turn.maxOutputTokens,
+        contextWindow: turn.contextWindow,
+        signal,
+        abortSignal: signal,
+        childRuntimeMode: 'native',
+        enableWhiteboardTools: false,
+        onToolEvent: observe,
+        onLifecycleEvent: observe,
+        send,
+      }),
+      signal,
+    );
+    if (generatedSeq === undefined) throw new Error('Native turn ended without completion');
+    return generatedSeq;
+  } catch (error) {
+    // Stop can race with Director teardown after the terminal group was acknowledged.
+    if (generatedSeq !== undefined) return generatedSeq;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    clearTimeout(deadline);
+    controller.abort();
+  }
+}

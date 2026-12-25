@@ -7,11 +7,10 @@ export const reportShareLayout = {
   campaign: { x: 64, y: 1240, width: 1072, height: 196 },
 } as const;
 
-/** Campaign content supplied by the course team; never inferred from IDs or the current URL. */
+/** Only explicitly enrolled projects share a campaign. All others show their own results. */
 export const reportShareCampaign = {
+  projectIds: new Set<string>(),
   url: '',
-  // Set the fixed public introductory-course URL before enabling the promotion block.
-  // No destination is inferred from the current page, course ID or learner record.
   backgrounds: { light: '', dark: '' },
 };
 
@@ -55,7 +54,11 @@ export function reportShareContent(report: LearningReport) {
   if (summary?.concepts?.length) metrics.push(['concepts', String(summary.concepts.length)]);
   const passed = report.outcomes?.filter((outcome) => outcome.tests === 'passed').length ?? 0;
   const tested = report.outcomes?.filter((outcome) => outcome.tests !== null).length ?? 0;
+  const destination = reportShareCampaign.projectIds.has(report.project.id)
+    ? reportShareDestination()
+    : null;
   return {
+    campaign: destination ? { destination, backgrounds: reportShareCampaign.backgrounds } : null,
     title: report.project.title,
     completed: report.requiredComplete,
     metrics,

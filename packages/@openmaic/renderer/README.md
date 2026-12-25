@@ -5,6 +5,14 @@ React component for rendering PPTist-style `Slide` JSON. Extracted from [OpenMAI
 > `@openmaic/renderer` is the read-only canvas package. Editing lives in the
 > separate `@openmaic/editor` package, which depends on this renderer.
 
+## Malformed persisted tables
+
+Read-only table rendering uses the DSL normalizer to check row, cell and column-width
+structure. A table that cannot be safely rendered is omitted, so an invalid table
+in a lazily loaded thumbnail does not crash the classroom. Other elements remain
+visible; the renderer does not rewrite stored data or infer missing table layout.
+Producers should normalize their input before saving it.
+
 ## Migrating from 0.0.x
 
 Version `0.1.0` removes the experimental `@openmaic/renderer/editing` subpath.
@@ -81,6 +89,24 @@ export default function Demo() {
 The canvas auto-fits its parent container. The parent must have a defined `width × height`.
 
 ## API
+
+### Read-only classroom text measurement
+
+Call `await measureClassroomText(slide, new Set(ids), signal)` in the browser with
+a sanitized slide and an optional `AbortSignal`. Load the same styles, fonts and
+KaTeX assets used for playback. The function renders a temporary 1× copy and
+does not edit the slide or decide which dimensions may change.
+
+The returned map contains stable results for horizontal text and shape labels.
+`naturalHeight` rounds up to whole logical pixels and includes the classroom
+padding for text boxes. For shapes it measures the label alone. `left`, `top`,
+`right` and `bottom` are nonnegative distances beyond the original frame in
+local coordinates before outer rotation. A missing entry means unknown. This
+includes unsupported elements, missing browser APIs, font load failure,
+cancellation and the 500 ms timeout. An element with outside list markers
+also returns no entry because the browser does not expose the marker bounds.
+Other elements in the batch can still be measured. A fallback font can produce a valid
+measurement for the current environment.
 
 ### `<SlideCanvas slide effects? renderImage? renderVideo? onElementClick? scale? background? />`
 

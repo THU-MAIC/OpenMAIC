@@ -8,11 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import {
   BINDING_ENDPOINT,
+  connectImportServer,
   FENCED_ENDPOINTS,
   LEGACY_IMPORT_HEADER as CLIENT_HEADER,
 } from '@/lib/legacy-browser-import/server';
 import { LEGACY_IMPORT_HEADER } from '@/lib/persistence/legacy-import-bindings';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
+
+import { PGlitePool } from '../../persistence/_pglite-pool';
 import type { OwnerAuthMethod } from '@/lib/server/identity/types';
 
 /**
@@ -23,22 +26,6 @@ import type { OwnerAuthMethod } from '@/lib/server/identity/types';
  * (`X-OpenMAIC-Legacy-Import`) of an owner that does not hold the binding --
  * on every route the importer's clients reach.
  */
-
-class PGlitePool {
-  constructor(readonly db: PGlite) {}
-  query(text: string, params?: unknown[]) {
-    return this.db.query(text, params);
-  }
-  async connect() {
-    return {
-      query: (text: string, params?: unknown[]) => this.db.query(text, params),
-      release() {},
-    };
-  }
-  async end() {
-    await this.db.close();
-  }
-}
 
 const ANON_UUID = '9b1c9a8e-2b3f-4c4d-9e5f-6a7b8c9d0e1f';
 const ANON = `anon:${ANON_UUID}`;
@@ -92,7 +79,7 @@ describe('the legacy import binding and its fence', () => {
   afterEach(async () => {
     const { resetOwnerAuthenticationForTests } = await import('@/lib/server/identity/registry');
     resetOwnerAuthenticationForTests();
-    await pool.end();
+    await pool.db.close();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
@@ -337,10 +324,10 @@ describe('the legacy import binding and its fence', () => {
     const url = `http://localhost${concrete(endpoint.path)}`;
     const hasBody = !['GET', 'HEAD'].includes(endpoint.method);
     // Bodies a route accepts, so every request gets as far as resolving its
-    // owner (the folder routes validate the body first).
+    // owner.
     const bodies: Record<string, unknown> = {
-      'POST /api/folders': { name: 'Fence' },
-      'POST /api/folders/members': { stageId: 'fence-course', folderId: null },
+      'POST /api/v1/folders': { name: 'Fence' },
+      'POST /api/v1/courses/:id/move': { folderId: null },
     };
     const body = bodies[`${endpoint.method} ${endpoint.path}`] ?? {};
     const request = new Request(url, {
@@ -353,9 +340,7 @@ describe('the legacy import binding and its fence', () => {
       return handlePersistenceRequest(request);
     }
     const modules: Record<string, () => Promise<Record<string, unknown>>> = {
-      'app/api/stages/route.ts': () => import('@/app/api/stages/route'),
-      'app/api/folders/route.ts': () => import('@/app/api/folders/route'),
-      'app/api/folders/members/route.ts': () => import('@/app/api/folders/members/route'),
+      'app/api/v1/[...path]/route.ts': () => import('@/app/api/v1/[...path]/route'),
       'app/api/model-config/import/route.ts': () => import('@/app/api/model-config/import/route'),
       'app/api/agents/import/route.ts': () => import('@/app/api/agents/import/route'),
     };
@@ -435,5 +420,24 @@ describe('the legacy import binding and its fence', () => {
     for (const endpoint of FENCED_ENDPOINTS) {
       expect(() => readFileSync(join(process.cwd(), endpoint.route))).not.toThrow();
     }
+  });
+
+  it('fences the course library requests, which the generated SDK builds', async () => {
+    const sent: string[] = [];
+    const clients = connectImportServer(BROWSER, async (url, init) => {
+      expect(new Headers(init?.headers).get(LEGACY_IMPORT_HEADER)).toBe(BROWSER);
+      sent.push(`${init?.method} ${new URL(String(url), 'http://localhost').pathname}`);
+      return Response.json({ courses: [], folders: [], resource: { type: 'folder', id: 'f' } });
+    });
+
+    await clients.listOwnedStages();
+    await clients.folders.list();
+    await clients.folders.create('Folder');
+    await clients.folders.setMembership('fence-course', 'f');
+
+    const fenced = FENCED_ENDPOINTS.filter(({ path }) => path.startsWith('/api/v1/'));
+    expect(sent.sort()).toEqual(
+      fenced.map(({ method, path }) => `${method} ${concrete(path)}`).sort(),
+    );
   });
 });

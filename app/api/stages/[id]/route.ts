@@ -8,11 +8,12 @@
  * inside the store's transaction (`persistStage` re-checks the owner scope).
  *
  * - GET    returns the whole document (stage + scenes + outline).
- * - PATCH  renames the course ({ name }), the reference's update path.
+ * - PATCH  renames the course ({ name }): the name alone, so a page another
+ *          writer adds meanwhile is kept.
  * - PUT    saves a whole document ({ stage, scenes, outline? }) — the coarse
  *          "update stage document" write the UI saves through; the server
  *          bumps `stage.updatedAt` so the freshness signal sees the change.
- * - DELETE removes the course and its cascading child rows.
+ * - DELETE removes the course; a foreign or missing id answers the same 404.
  *
  * Server persistence gates the family (see `app/api/stages/route.ts`): without
  * a DATABASE_URL it answers a plain 404; the agent runtime is not required.
@@ -25,6 +26,7 @@ import { isServerPersistenceConfigured } from '@/lib/config/feature-flags';
 import { apiError } from '@/lib/server/api-response';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { ownerApiError, ownerJson, ownerNotFound } from '@/lib/server/agent-runtime/route-response';
+import { deleteCourse, renameCourse } from '@/lib/server/courses/commands';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import { STAGE_NAME_MAX_LENGTH } from '@/lib/server/agent-runtime/stage-limits';
@@ -100,16 +102,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     );
   }
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     const { id } = await params;
-    const store = await getOwnerScopedDocumentStore(ownerId);
-    const document = await store.loadDocument(id);
-    if (!document) return ownerNotFound(responseHeaders);
     try {
-      await store.saveDocument({
-        ...document,
-        stage: { ...document.stage, name, updatedAt: Date.now() },
-      });
+      await renameCourse(principal, id, name);
     } catch (error) {
       return mapSaveError(error, responseHeaders);
     }
@@ -146,7 +142,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
     );
   }
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     const { id } = await params;
     if (candidate.stage!.id !== id) {
       return ownerApiError(
@@ -156,7 +152,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
         responseHeaders,
       );
     }
-    const store = await getOwnerScopedDocumentStore(ownerId);
+    const store = await getOwnerScopedDocumentStore(principal);
     // Save is existence-gated (the reference's update path is too): PUT
     // updates a course that exists; it must not resurrect a deleted one or
     // mint a course under a client-chosen id. The owner scope is re-checked
@@ -183,14 +179,14 @@ export async function PUT(req: NextRequest, { params }: Params) {
 export async function DELETE(req: NextRequest, { params }: Params) {
   if (!isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     const { id } = await params;
-    const store = await getOwnerScopedDocumentStore(ownerId);
     try {
-      await store.deleteDocument(id);
+      await deleteCourse(principal, id);
     } catch (error) {
       const claimed = ownerWriteErrorResponse(error, responseHeaders);
       if (claimed) return claimed;
+      if (error instanceof DocumentNotFoundError) return ownerNotFound(responseHeaders);
       throw error;
     }
     return ownerJson({ ok: true }, 200, responseHeaders);

@@ -1,0 +1,418 @@
+# Runtime
+
+The OpenMAIC Runtime kernel: one Node process that serves every client (the
+web app, the `openmaic` CLI, later desktop and embedded clients) through one
+public contract. See [#2605](https://github.com/THU-MAIC/OpenMAIC/issues/2605)
+for the plan.
+
+```
+runtime/
+├── main.ts          The process entry
+├── run.mjs          `pnpm runtime`: starts the build of it
+├── bundle.mjs       Which build that is; builds again when the sources changed
+├── start.ts         startRuntime({ identity, admission, models, events }): workers + HTTP + connection file
+├── extensions.ts    The extension point types and their open-source defaults
+├── server/          Transport and authentication
+│   ├── http.ts      Node HTTP listener: authenticate, route, call the handler
+│   ├── request.ts   Reads and checks the body, the query, the Idempotency-Key and the cursor
+│   ├── sse.ts       Writes a handler's frames as server-sent events
+│   ├── router.ts    Method + path → operation, from the contract's table
+│   ├── handler.ts   The transport-independent handler interface
+│   ├── auth.ts      Local token first, then the registered identity
+│   ├── service-key.ts  The default identity: the service key plus a forwarded principal
+│   ├── local-owner.ts  Who the local token acts as
+│   ├── config.ts    Listen address, port, connection file
+│   └── connection-file.ts
+├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, notifications)
+└── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
+    ├── schema/      One module per area
+    ├── routes.ts    Every operation: method, path, parameters, body, answer
+    ├── codegen.ts   Builds the OpenAPI document and the SDK from routes.ts
+    ├── build.ts     `pnpm gen:runtime-contract` / `pnpm check:runtime-contract`
+    └── generated/   openapi.json and sdk.ts; committed, never edited by hand
+```
+
+Business logic stays in `lib/server/**` for now; handlers call it directly and
+only convert between it and the contract's shapes.
+
+The `openmaic` command line lives in [`cli/`](../cli/README.md). It is a client:
+it imports the generated SDK and nothing else from here.
+
+## The web app
+
+The web app is a client too. Its pages use the generated SDK against
+`/api/v1/*`, and the web server forwards those requests to a Runtime over HTTP
+(`lib/server/runtime-forward/`, `app/api/v1/[...path]/route.ts`). The web server
+does not start without `OPENMAIC_RUNTIME_URL` and `OPENMAIC_RUNTIME_SERVICE_KEY`:
+
+- **By default the launcher sets them.** `pnpm dev`, `pnpm start` and the Docker
+  image start the Runtime, then the web server with its address and a key that
+  exists in memory only ([`launcher/`](../launcher/README.md)).
+- **With `OPENMAIC_RUNTIME_URL` in the configuration** they start the web server
+  alone, and the operator runs `pnpm runtime`.
+
+Hot reloads of `next dev` do not reach the Runtime: restart it after a change to
+what it runs.
+
+What the forwarder does:
+
+- It resolves the owner with the web app's own identity methods, as every other
+  route does, and sends that owner as principal with the service key. A session
+  cookie the resolution mints or renews is on every answer.
+- It passes the contract's operations only, with their own parameters and
+  headers (`accept`, `idempotency-key`, `last-event-id`), and the body up to the
+  operation's limit. A command from another site's page is refused (`403`).
+- For a start it also passes the browser's other headers, which a host's
+  `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
+  `x-openmaic-principal`, `x-openmaic-key-scope`, hop-by-hop headers and what
+  describes the browser's own connection (`host`, `content-length`,
+  `content-encoding`, `accept-encoding`, `expect`). For a message to the agent
+  and the registration of an upload it passes the same without `cookie`, for
+  `authorizeSessionTurn` and `authorizeUpload`.
+- It answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the Runtime
+  cannot be reached or refuses the key, and works again as soon as it is back.
+- Streams are passed on as they arrive, and closing the page closes the stream
+  at the Runtime.
+
+`/api/generation-runs/*` is **transitional** too: the same routes as before for
+clients written against them, on top of the contract
+(`lib/server/runtime-forward/legacy-runs.ts`, which lists what differs).
+
+The course list, and renaming, moving and deleting courses and folders, go
+through one client, `lib/course-library-client.ts`. It reads every page of the
+list before it answers, and sends a command whose answer was lost once more with
+the same `Idempotency-Key`. Opening and saving a course still use
+`/api/persistence/**` and `/api/stages/{id}/**`. The pages no longer call the
+list, rename, move and delete routes under `/api/stages` and `/api/folders`:
+they stay for pages that were open during an upgrade and for other clients.
+
+A page holds one notification stream (`lib/owner-notifications-client.ts`), and
+the course lists, the open course and the generation that produces it share it.
+An open course that is named reads its snapshot and then only the scenes whose
+`seq` moved; its generation, when named, reads its events up to `caught_up` and
+closes them again. Only the generation preview holds the event stream of its
+generation instead. Whatever the stream says, each of them also reads at least
+every 30 seconds, which is all that is left while the stream is refused or the
+Runtime is away. The pages no longer call `/api/stages/{id}/manifest`,
+`/freshness` and `/scenes`, which stay for the same reason as above.
+
+## The build
+
+`pnpm runtime` and `pnpm openmaic serve` run a bundle, `dist/runtime/`, not the
+sources: loading some 3000 modules one by one took 5 to 45 seconds.
+`scripts/build-runtime.mjs` (`pnpm build:runtime`, also part of `pnpm build`)
+writes it with esbuild.
+
+- **After a change** the next start builds again first, so there is no command to
+  remember: restart it. It compares the time and size of every file of this
+  repository the build read, and the content where those differ, together with
+  `package.json`, the lock file and the installed packages. As before, a change in
+  `packages/*/src` counts once that package is built.
+- **Without esbuild or the sources** (an image, an installation of the production
+  dependencies) it runs the build there is, and names the command when there is
+  none.
+- **Each build is a directory of its own**, named in `current.json` once it is
+  whole. A later build removes the ones no process uses.
+- **Not in the bundle**: the packages in `EXTERNAL_PACKAGES`, loaded from
+  `node_modules`, and what is read from the project directory (`skills/`,
+  `lib/prompts/`, the document parser, `openmaic.yml`).
+- **Worker threads** are built beside it. Start one as
+  `new Worker(join(process.cwd(), 'lib/….mjs'), …)`, which this build and Next's
+  both recognize; any other form fails the build.
+- **A host's hooks** are in it: `host/server.ts` is part of the start
+  ([Hosting](../packages/docs/content/docs/hosting.mdx#the-host-directory)). A host
+  that passes options to `startRuntime()` starts it from an entry of its own:
+  `node scripts/build-runtime.mjs host/main.ts`. `pnpm runtime` then starts it, and
+  builds it again when it changed.
+
+## Running and connecting
+
+`pnpm runtime` starts the background workers and the HTTP listener in one
+process; `pnpm openmaic serve` does the same unless one is already running. It needs the same configuration as the web server (database, data
+directory, instance secret, model configuration).
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `OPENMAIC_RUNTIME_HOST` | `127.0.0.1` | Listen address. A non-loopback address needs a credential for remote callers (the service key, or a host identity that checks one); otherwise the runtime refuses to start |
+| `OPENMAIC_RUNTIME_PORT` | `0` | Listen port; `0` picks a free one |
+| `OPENMAIC_RUNTIME_CONNECTION_FILE` | `data/runtime/connection.json` | Where the connection file is written |
+| `OPENMAIC_RUNTIME_SERVICE_KEY` | unset | The service key (at least 32 characters) |
+
+Every request is authenticated before it is routed. A missing or wrong
+credential answers `401 UNAUTHENTICATED` with no details.
+
+**Local token.** At startup the runtime generates a fresh token and writes it,
+with its address, to the connection file (mode 0600, replaced atomically,
+removed on exit). `Authorization: Bearer <token>` acts as the owner of this
+installation. That owner is the one `lib/server/identity` already uses for a
+personal installation: the single-user owner with `OWNER_SINGLE_USER=true`
+(`OWNER_SINGLE_USER_ID`, default `local`), or the shared owner with
+`PERSISTENCE_SHARED_OWNER_ID`. Otherwise it is `local`, the single-user default
+id, so turning single-user mode on later shows the same library on the web. The
+local token is accepted on every listener; treat the connection file as a
+secret. A local-token request that also names a principal is refused.
+
+**Service key.** A trusted service (the web app) sends
+`Authorization: Bearer <OPENMAIC_RUNTIME_SERVICE_KEY>` and names the owner it
+resolved with its own identity methods in `x-openmaic-principal` (base64url
+JSON of a contract `Principal`). The runtime trusts that header only together
+with the correct key, and refuses a malformed one.
+
+**One file, several runtimes.** Several runtimes on one data directory, each next
+to a web server for example, use the same connection file. They serve the
+same database, so any of them will do for a client, and the file always names
+one that runs: a runtime that starts leaves the file of one that answers alone;
+one that stops removes only its own; and every running one checks the file every
+5 seconds and writes its own when the file is missing, or when the runtime it
+names neither answers nor touched it for 30 seconds (it was killed). A file that
+cannot be written is logged and tried again; it does not stop the runtime.
+
+**Extension points.** `startRuntime({ identity, admission, models, events })`
+takes a host's implementations; each defaults to the open-source one in
+`extensions.ts`. `identity` decides every request that does not carry the
+local token. `admission`, `models` and `events` are typed placeholders that no
+handler consults yet.
+
+The generation run hooks (`lib/server/generation-run-hooks`) keep working:
+`authorizeStart` is asked for a start through the kernel too, with the origin
+`generation-runs`. Its `request` carries the caller's headers without
+`authorization` and `x-openmaic-principal`: the transport removes the
+runtime's own credentials before any handler sees the headers.
+`authorizeSessionTurn` is asked before each message to the agent,
+`authorizeUpload` before an upload is registered. Hooks are
+registered where both processes run them; [Hosting](../packages/docs/content/docs/hosting.mdx#registering-hooks-in-both-processes)
+says which process asks which hook.
+
+Handlers only see a transport-independent context (`server/handler.ts`), so
+another transport can be added without touching them. A stream operation
+answers an ordered sequence of frames, and the context carries an abort signal;
+only `server/sse.ts` knows how a frame is written. Operations the contract
+defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
+`GET /v1/capabilities` lists only the features that are served.
+
+## The contract
+
+Each business area is a resource: `generations`, `courses`, `folders`,
+`sessions`, `materials` with `material-folders`. They follow the same pattern:
+
+| Operation | Shape |
+| --- | --- |
+| `GET /v1/capabilities` | Contract and runtime versions, enabled features, the caller's principal |
+| Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`, `state`) |
+| `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses, the conversations and the materials in pages, all folders |
+| `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder has none: the list holds all there is |
+| `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`, `sessions`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
+| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials and material folders. With `tail=true` instead of a cursor it skips the backlog |
+
+Errors are `{ "error": { "code", "message" } }` with a stable `code`. The
+Runtime's own codes are listed in `contract/schema/error-codes.ts`, the ones a
+failed generation or a failed run of the agent reports as `errorCode` included; a
+host may add its own.
+`message` is English and for diagnosis: a client chooses what to tell its user
+by the code, and has a general sentence for a code it does not know.
+
+**Keys.** An `Idempotency-Key` names one command among all of the owner's
+commands on one kind of resource, creates and starts included. Repeated with the
+same content it answers the original receipt, whatever the limits, the host, the
+models or the materials would say by then, and also after the owner was claimed
+into an account. Used for another resource, action or content it answers
+`409 IDEMPOTENCY_KEY_REUSED`. A refused command does not use its key up. The key
+is recorded in the transaction that applies the command: in `runtime_commands`,
+which every resource shares, or for generations in `generation_run_commands`.
+
+**Bodies.** At most 1 MiB for a command on a generation and for a message, 64 KiB
+for every other one; the limit applies while the body is read (`413`). A `PUT`
+carries raw bytes instead of JSON, at most 8 MiB. Any other body that is not JSON or does
+not match the schema answers `400` and says where, not what it held.
+
+**Streams.** `Last-Event-ID` (a reconnecting `EventSource`) wins over
+`afterSeq`. The SDK's `readFrames(response)` reads the frames of a stream. A
+frame is read from the database only when the client took the ones before. An
+owner may hold as many streams as `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER`
+allows per process; one more answers `429 TOO_MANY_STREAMS` with
+`Retry-After`. A comment every 25 seconds keeps an idle stream open, and one follows a
+backlog, whose end WebKit would otherwise hold back until then. When the
+runtime stops, it ends the open streams at once, and a client goes on from its
+last `seq` when the runtime is back. Other open requests get up to 10 seconds.
+
+**Notifications.** A resource's own `seq`, committed with the change, is the
+record that it changed. The `owner_notifications` table keeps the latest
+announced `seq` of each resource and the number of that announcement in the
+owner's stream. A stream that reads first numbers the owner's resources that
+moved past their announced `seq`, in one short transaction at a time per owner,
+then sends what is after its cursor. Only committed changes are numbered, so one
+that commits late gets a later number and is never skipped. Transactions that
+change a resource write nothing here and wait for nothing here, and an outline
+that arrives item by item is announced once per read, not once per item. The
+numbers are stored, so a cursor is good after a restart and on another process.
+A cursor belongs to one owner: after an anonymous owner is claimed into an
+account, the account's stream announces what was claimed as new, and a client
+that now acts as the account starts from 0. A cursor past the owner's newest
+number starts from the beginning.
+
+What an owner had before its first stream is recorded then and not announced,
+except its generations: the courses of years are no news, deleted ones least of
+all. So a client reads its lists after `caught_up`, and again after every later
+`caught_up` unless it connected with a cursor. A deletion is a change like any
+other: the resource is named, and is gone when the client reads it. Courses the
+host adds to a library are not the owner's and are never named.
+
+Every write of an owner (`OwnerTransaction`) and every claim wakes the owner's
+streams when it commits, and so does a run that changes a conversation's summary
+and the processing of a material when it begins and ends;
+a poll every 5 seconds covers what wakes none. A stream
+reads at most four times a second, so an agent that writes page after page
+costs no more than that.
+
+**Query parameters** are checked against the operation's schema like a body
+(`400`), and a repeated one is refused. One the operation does not have is
+ignored.
+
+**Refusals of an owner.** Every course, folder, conversation and material command answers
+`403 OWNER_RETIRED` for an anonymous owner that was claimed into an account, with
+the `Set-Cookie` that drops that identity, and `503 OWNER_BUSY` with
+`Retry-After` while a claim, or another change of the same rows, runs.
+
+The schemas are TypeBox. The contract imports nothing but TypeBox, Node
+built-ins and its own files, and nothing under `runtime/` imports zod
+(`tests/server/runtime/import-boundary.test.ts`). The generated SDK has no
+dependencies, so a client can use it without TypeBox.
+
+### Changing the contract
+
+1. Edit the schemas or `routes.ts`. Add a new named type to `namedSchemas`
+   and to the `SdkTypes` list in `tests/kernel/contract/sdk-types.test.ts`.
+2. Run `pnpm gen:runtime-contract` and commit `generated/`. CI runs
+   `pnpm check:runtime-contract` and fails if the committed files differ.
+3. Raise `CONTRACT_VERSION` in `contract/version.ts`.
+
+### Adding a resource's commands
+
+1. Contract: the schemas, the operations (`command: true`, a `202` receipt) and
+   the kind in `ResourceType`, as above; its name in `RUNTIME_FEATURES`.
+2. The command, in `lib/server/<area>`: open one transaction of the owner
+   (`withOwnerTransaction`), and in it call `acceptCommandIn(tx, { type, action,
+   target, key, request }, apply)`
+   (`lib/persistence/runtime-commands.ts`). `apply` checks that the resource is
+   the owner's, makes the change on `tx.db` and answers `{ id, seq }`. It must
+   throw to refuse: that rolls the change and the key back. `request` is what the
+   command does after normalizing its input. No table, and nothing for claims:
+   a key follows its owner.
+3. A `seq`: the resource's own revision column if every write raises it, else
+   `bumpResourceRevision` (`lib/persistence/resource-revisions.ts`) in every
+   transaction that writes the resource, and in the claim participant that moves
+   it.
+4. The handler: `ownerCommand(type, key, apply, refusalOf)`
+   (`handlers/owner-command.ts`) answers the receipt and the refusals every owner
+   write has; `refusalOf` maps the resource's own errors.
+5. Register the handler in `start.ts` and the feature in
+   `handlers/capabilities.ts`.
+6. Its notifications: an entry in `lib/server/notifications/sources.ts` that
+   selects the owner's resources with their `seq`, deleted ones included. One
+   counted in `resource_revisions` needs only `counted('<type>')`.
+
+The contract lives here rather than in `packages/@openmaic/` because it
+changes with every step of v1.8.0 and nothing outside this repository
+consumes it yet. Every directory under `packages/@openmaic/` is published to
+npm. Whether to publish the SDK will be decided once the contract settles; the
+generated SDK already has no dependencies, so it can move into a package
+unchanged.
+
+### Courses and folders in the contract
+
+`lib/server/courses/access.ts` is the one rule: an owner lists, reads and changes
+its own courses, and lists those the host's `library.list` adds. Whoever knows
+the id of a course may read it (`owned: false`) and learn in it, listed or not:
+reading goes by the same function as the document route the classroom opens a
+course through (`decideDocumentAccess`). Changing another owner's course, and a
+missing or deleted course, answer `404 NOT_FOUND` without saying why. The web
+routes (`/api/stages/**`,
+`/api/folders/**`) keep their own rules for now and write through the same
+commands.
+
+- **`seq`.** A course's is its document revision, raised by every write of the
+  course or a page of it, whoever writes. The snapshot has one per page as well,
+  so a client reads again only the pages that changed. A folder from before
+  folders were counted starts at 0.
+- **Pages of the list** are ordered by `updatedAt`, newest first, then `id`; a
+  host's own order is not kept.
+- **`GET /v1/courses/{id}/scenes?ids=`** answers scenes sanitized and in the
+  current format, as every document read does. One answer holds about 8 MiB:
+  `remaining` names the pages to ask for next, and a single larger page comes
+  alone. Loading more than 64 MiB at once is refused (`413 COURSE_TOO_LARGE`):
+  one page of that size, or a course in an older format, which is migrated whole.
+- **Ids** have no length limit: an imported or browser-created course may have
+  any.
+
+### Conversations in the contract
+
+The `sessions` resource is the workbench's conversations with the agent
+(`lib/server/sessions/**`). It is served, and listed among the features, only
+where `OPENMAIC_AGENT_RUNTIME_ENABLED` is on; elsewhere its operations answer
+`501`. The conversations of project-based learning share the tables but are not
+part of it: they answer `404`, like a missing one, and are never listed or named.
+
+- **The log is the conversation.** Messages, tool calls and questions are events.
+  The list and the snapshot hold only the state. The first message is an event
+  too, except in a conversation older than this contract that was started with
+  text alone: it has it in the `prompt` of its `session_start`.
+- **`seq`.** All of them are positions in the log. The snapshot's is its end. A
+  list entry's and a notification's is the last `session_updated` event, written
+  in the transaction that changed the status, the title, the open question, a
+  requested stop or the deletion. So a long reply is announced when it starts and
+  when it ends. A conversation that has not changed since those events are
+  written has 0. The receipt of a message or an answer has the `seq`
+  of its `user_message`; every other receipt has the end of the log.
+- **Events** are those of the stored log, which only the types named in
+  `SessionEvent` promise to keep. `workerId` and `pid` are left out. A backlog
+  holds only some of the `message_update` events, each of which repeats the
+  message so far.
+- **A stream ends** when the owner no longer has the conversation: a deletion
+  ends it after the event that says so, a claim of the owner without one. The
+  client's next request answers `404`.
+- **The workbench** reads the snapshot for the state, and the log from the start
+  for the transcript (`lib/workbench/session-events.ts`). When its stream drops
+  it goes on from the last event it had.
+- **Checks before the transaction.** The models, the skill and the course are
+  looked up before it, and their refusal is thrown in it, after the key: a
+  repeated key answers its receipt whatever they say by then. Courses follow
+  `lib/server/courses/access.ts`. The host is asked last
+  (`authorizeSessionTurn`), and not at all for a key that was accepted.
+
+### Materials in the contract
+
+The `materials` resource is the owner's library (`lib/server/materials/**`).
+Material folders are not the course folders.
+
+- **An upload** is a command that registers the file, a `PUT` for each part and a
+  command that completes it. Parts are 8 MiB, except the last, come in any order,
+  and one sent again takes the place of the one before. The snapshot lists the
+  parts received with their SHA-256, so a client goes on after a lost connection,
+  or after a restart of either side, with the parts that are missing. It also
+  says when an upload that is never completed is given up.
+- **What was read** is told once processing is `done`: `textChars`, `pageCount` for
+  a file with pages, and `parsedLocally` when the configured service failed and the
+  built-in parser stood in for it. An older material may lack them.
+- **`seq`** is raised by the database with every change a reader sees, whoever
+  makes it. A folder from before they were counted starts at 0.
+- **Content** is sent by the Runtime itself, whole and without ranges: images,
+  audio and video can be shown in place, anything else is a download. An image
+  found in a material has an id of its own and is read as the content of that id.
+
+### Generation runs in the contract
+
+The `generations` resource is the existing generation run
+(`lib/server/generation/run/**`, `app/api/generation-runs/**`):
+
+| Existing | Contract |
+| --- | --- |
+| `POST /api/generation-runs` | `POST /v1/generations` (`StartGenerationBody`, same fields and limits) |
+| `POST …/:id/confirm-outline` `{ commandId, outlineRevision, outlines? }` | `POST /v1/generations/{id}/confirm-outline`, `Idempotency-Key: <commandId>`, `{ outlineRevision, outlines? }` |
+| `POST …/:id/hold-outline` `{ commandId }` | `POST /v1/generations/{id}/hold-outline`, `Idempotency-Key` |
+| `POST …/:id/retry` `{ commandId, media? }` | `POST /v1/generations/{id}/retry`, `Idempotency-Key`, `{ media? }` |
+| `DELETE …/:id` (discard) | `POST /v1/generations/{id}/cancel`, `Idempotency-Key` |
+| `GET /api/generation-runs?active=1` | `GET /v1/generations` (`GenerationList`: the same active generations and `limits`) |
+| `GET …/:id` | `GET /v1/generations/{id}/snapshot` (`GenerationSnapshot`, same fields) |
+| `GET …/:id/events?after=N` | `GET /v1/generations/{id}/events?afterSeq=N`; frames keep their names and fields, with `runId` renamed `generationId` |
+| `GET /api/generation-runs/events` (owner run frames) | `GET /v1/notifications` (references and sequence numbers only) |
+| `CommandResult { state, seq, outlineRevision? }` | `CommandReceipt { idempotencyKey, duplicate, resource, seq, state }`; the outline revision is read from the snapshot |

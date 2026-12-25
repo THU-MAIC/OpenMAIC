@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en" data-theme="cream">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Page title</title>
+    <style>
+      /* ===== 1. Theme, change only <html data-theme="cream|blush|sky"> ===== */
+      :root,
+      [data-theme='cream'] {
+        --bg: #fff6df;
+        --stripe: #efead3;
+        --vl: rgba(31, 78, 121, 0.09);
+        --acc: #e8672c;
+        --acct: #c9501a;
+        --accl: #ffe3d2;
+        --sticky: #ffe27a;
+        --card: #fffdf6;
+        --bar: #ece6d3;
+      }
+      [data-theme='blush'] {
+        --bg: #fff5f8;
+        --stripe: #f7e1e8;
+        --vl: rgba(0, 161, 214, 0.13);
+        --acc: #fb7299;
+        --acct: #d6336c;
+        --accl: #ffd9e4;
+        --sticky: #ffb8cb;
+        --card: #fffcfd;
+        --bar: #f6dce4;
+      }
+      [data-theme='sky'] {
+        --bg: #f2f8ff;
+        --stripe: #dceaf8;
+        --vl: rgba(0, 161, 214, 0.13);
+        --acc: #2f86e8;
+        --acct: #1660c2;
+        --accl: #d4e8ff;
+        --sticky: #ffd966;
+        --card: #fcfdff;
+        --bar: #d6e5f5;
+      }
+      :root {
+        --ink: #1d1d1f;
+        --deep: #1f4e79;
+        --sub: #655f66;
+        --grey: #8e949c;
+        --greyl: #e4e6e9;
+        --red: #b3261e;
+        --green: #1e7b45;
+        --greenl: #e1f0d5;
+        --hand: 'ZCOOL KuaiLe', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+        --sans: 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+      }
+
+      /* ===== 2. Frame (keep intact) ===== */
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden !important;
+      }
+      #frame {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        background:
+          repeating-linear-gradient(90deg, var(--vl) 0 1px, transparent 1px 43px),
+          repeating-linear-gradient(0deg, var(--stripe) 0 1px, var(--bg) 1px 43px);
+      }
+      #stage {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 1280px;
+        height: 720px;
+        transform-origin: 0 0;
+        overflow: hidden;
+        box-sizing: border-box;
+        font-family: var(--sans);
+        color: var(--ink);
+        font-synthesis: none;
+      }
+      #stage * {
+        box-sizing: border-box;
+      }
+      #stage p,
+      #stage h1,
+      #stage h2,
+      #stage h3 {
+        margin: 0;
+      }
+      .abs {
+        position: absolute;
+      }
+      [data-step],
+      [data-only] {
+        opacity: 0;
+        translate: 0 12px;
+        transition:
+          opacity 0.45s ease,
+          translate 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
+      }
+      [data-step].on,
+      [data-only].on {
+        opacity: 1;
+        translate: 0 0;
+      }
+      [data-step]:not(.on),
+      [data-only]:not(.on) {
+        pointer-events: none;
+      }
+      .pulse {
+        animation: pulse 1.1s ease 2;
+      }
+      @keyframes pulse {
+        50% {
+          outline: 4px solid var(--acc);
+          outline-offset: 6px;
+        }
+      }
+      #dots {
+        position: absolute;
+        right: 64px;
+        bottom: 30px;
+        display: flex;
+        gap: 8px;
+      }
+      #dots button {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 2px solid var(--ink);
+        background: #fff;
+        padding: 0;
+        cursor: pointer;
+      }
+      #dots button.cur {
+        background: var(--acc);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        [data-step],
+        [data-only] {
+          transition: none;
+        }
+      }
+
+      /* ===== 3. Header, title, pixel mark and footer ===== */
+      .eyebrow {
+        position: absolute;
+        left: 64px;
+        top: 30px;
+        font-size: 17px;
+        font-weight: 700;
+        color: var(--deep);
+        letter-spacing: 1px;
+      }
+      .title {
+        position: absolute;
+        left: 64px;
+        top: 58px;
+        width: 900px;
+        font-family: var(--hand);
+        font-size: 40px;
+        font-weight: 700;
+        line-height: 1.25;
+      }
+      #logo {
+        position: absolute;
+        right: 64px;
+        top: 32px;
+        width: 220px;
+        height: 40px;
+      }
+      .foot {
+        position: absolute;
+        left: 64px;
+        bottom: 30px;
+        font-size: 15px;
+        color: var(--sub);
+      }
+
+      /* ===== 4. Components ===== */
+      .hand {
+        font-family: var(--hand);
+        font-weight: 700;
+      }
+      .acc {
+        color: var(--acc);
+      }
+      .acct {
+        color: var(--acct);
+      }
+      .deep {
+        color: var(--deep);
+      }
+      .sub {
+        color: var(--sub);
+      }
+      .red {
+        color: var(--red);
+      }
+      .green {
+        color: var(--green);
+      }
+      .card {
+        background: var(--card);
+        border: 3px solid var(--ink);
+        border-radius: 15px;
+        box-shadow: 4px 4px 0 var(--ink);
+        padding: 18px 22px;
+      }
+      .card.a {
+        background: var(--accl);
+      }
+      .card.g {
+        background: var(--greyl);
+      }
+      .card.y {
+        background: var(--sticky);
+      }
+      .card.ok {
+        background: var(--greenl);
+      }
+      .kicker {
+        display: inline-block;
+        background: var(--sticky);
+        border: 3px solid var(--ink);
+        border-radius: 9px;
+        box-shadow: 4px 4px 0 var(--ink);
+        padding: 7px 16px;
+        font-size: 19px;
+        font-weight: 700;
+        rotate: -2deg;
+      }
+      .sticky {
+        background: var(--sticky);
+        border: 3px solid var(--ink);
+        border-radius: 9px;
+        box-shadow: 4px 4px 0 var(--ink);
+        padding: 14px 24px;
+        font-family: var(--hand);
+        font-weight: 700;
+        font-size: 28px;
+        rotate: -1.5deg;
+        text-align: center;
+      }
+      .pill {
+        display: inline-block;
+        border: 2px solid var(--ink);
+        border-radius: 999px;
+        padding: 5px 16px;
+        font-size: 17px;
+        font-weight: 700;
+        background: var(--card);
+        white-space: nowrap;
+      }
+      .pill.a {
+        background: var(--accl);
+      }
+      .pill.y {
+        background: var(--sticky);
+      }
+      .pill.ink {
+        background: var(--ink);
+        color: var(--bg);
+      }
+      .dash {
+        border: 2px dashed var(--grey);
+        border-radius: 11px;
+        padding: 12px 14px;
+      }
+      .paper {
+        background: var(--card);
+        border: 2px solid var(--ink);
+        border-radius: 4px;
+        box-shadow: 4px 4px 0 #b4b9c0;
+        padding: 16px 18px;
+      }
+      .stamp {
+        display: inline-block;
+        font-family: var(--hand);
+        font-weight: 700;
+        font-size: 26px;
+        border: 3px solid currentColor;
+        border-radius: 7px;
+        padding: 3px 14px;
+        rotate: -6deg;
+      }
+      .band {
+        background: var(--ink);
+        color: var(--bg);
+        border-radius: 6px;
+        padding: 12px 26px;
+      }
+      .band b {
+        display: block;
+        font-family: var(--hand);
+        font-size: 28px;
+      }
+      .band span {
+        color: var(--sticky);
+        font-size: 18px;
+      }
+      [data-theme='blush'] .band {
+        background: var(--sticky);
+        color: var(--ink);
+      }
+      [data-theme='blush'] .band span {
+        color: var(--acct);
+      }
+      .quote {
+        border-left: 8px solid var(--acc);
+        padding: 2px 0 2px 20px;
+      }
+      .num {
+        display: inline-grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background: var(--acc);
+        color: #fff;
+        border: 2px solid var(--ink);
+        font-weight: 700;
+      }
+      .pola {
+        background: var(--card);
+        border: 3px solid var(--ink);
+        border-radius: 4px;
+        box-shadow: 5px 5px 0 var(--ink);
+        padding: 10px 10px 0;
+      }
+      .pola img,
+      .pola svg,
+      .pola canvas {
+        display: block;
+        width: 100%;
+        border: 2px solid var(--ink);
+        background: #fff;
+      }
+      .pola p {
+        font-family: var(--hand);
+        font-weight: 700;
+        font-size: 19px;
+        text-align: center;
+        padding: 8px 0 9px;
+      }
+      .tape {
+        position: absolute;
+        top: -14px;
+        left: calc(50% - 44px);
+        width: 88px;
+        height: 26px;
+        background: var(--accl);
+        opacity: 0.9;
+        border: 1px solid rgba(29, 29, 31, 0.25);
+        rotate: -4deg;
+      }
+      .mac {
+        background: #fff;
+        border: 3px solid var(--ink);
+        border-radius: 12px;
+        box-shadow: 5px 5px 0 var(--ink);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .mac > header {
+        height: 34px;
+        background: var(--bar);
+        border-bottom: 3px solid var(--ink);
+        position: relative;
+        font-size: 15px;
+        font-weight: 700;
+        text-align: center;
+        line-height: 30px;
+        color: #3a363b;
+      }
+      .mac > header::before {
+        content: '';
+        position: absolute;
+        left: 12px;
+        top: 9px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: #ff5f57;
+        border: 1.5px solid var(--ink);
+        box-shadow:
+          18px 0 0 -1.5px #febc2e,
+          18px 0 0 0 var(--ink),
+          36px 0 0 -1.5px #28c840,
+          36px 0 0 0 var(--ink);
+      }
+      .mac > main {
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .bub {
+        max-width: 80%;
+        border: 2px solid var(--ink);
+        border-radius: 15px;
+        padding: 9px 16px;
+        font-size: 20px;
+        line-height: 1.5;
+      }
+      .bub.me {
+        align-self: flex-end;
+        background: #dce8f3;
+      }
+      .bub.ai {
+        align-self: flex-start;
+        background: #f5f5f2;
+      }
+      .btn {
+        font: inherit;
+        font-weight: 700;
+        font-size: 18px;
+        border: 3px solid var(--ink);
+        border-radius: 12px;
+        background: var(--card);
+        box-shadow: 3px 3px 0 var(--ink);
+        padding: 8px 18px;
+        cursor: pointer;
+        transition:
+          translate 0.1s,
+          box-shadow 0.1s;
+      }
+      .btn:hover {
+        background: var(--accl);
+      }
+      .btn:active {
+        translate: 3px 3px;
+        box-shadow: 0 0 0 var(--ink);
+      }
+
+      /* ===== 5. Add page styles below ===== */
+    </style>
+  </head>
+  <body>
+    <div id="frame">
+      <div id="stage">
+        <p class="eyebrow">Section · Task</p>
+        <h1 class="title">State the key idea in one line</h1>
+        <svg id="logo" viewBox="0 0 337 60" aria-label="OpenMAIC"></svg>
+
+        <!-- ===== Page content at 1280×720 with bounds of x 64–1216, y 130–650 ===== -->
+        <div
+          class="abs card"
+          data-step="0"
+          style="
+            left: 64px;
+            top: 150px;
+            width: 540px;
+            height: 200px;
+            font-size: 24px;
+            line-height: 1.5;
+          "
+        >
+          Reveal with the first line
+        </div>
+        <div
+          class="abs card a"
+          data-step="1"
+          style="
+            left: 660px;
+            top: 150px;
+            width: 556px;
+            height: 200px;
+            font-size: 24px;
+            line-height: 1.5;
+          "
+        >
+          Reveal with the second line
+        </div>
+        <div class="abs sticky" data-only="2" style="left: 340px; top: 420px; width: 600px">
+          Highlight only on the third step
+        </div>
+
+        <p class="foot">Course · Section</p>
+        <div id="dots"></div>
+      </div>
+    </div>
+
+    <script>
+      /* ===== Pixel OpenMAIC mark (keep intact) ===== */
+      (function () {
+        const G = {
+          O: '01110 10001 10001 10001 10001 10001 01110',
+          p: '00000 00000 11110 10001 10001 11110 10000 10000',
+          e: '00000 00000 01110 10001 11111 10000 01111',
+          n: '00000 00000 11110 10001 10001 10001 10001',
+          M: '10001 11011 10101 10101 10001 10001 10001',
+          A: '01110 10001 10001 11111 10001 10001 10001',
+          I: '11111 00100 00100 00100 00100 00100 11111',
+          C: '01111 10000 10000 10000 10000 10000 01111',
+        };
+        let d = '';
+        [...'OpenMAIC'].forEach((ch, k) =>
+          G[ch].split(' ').forEach((row, r) =>
+            [...row].forEach((b, x) => {
+              if (b === '1') d += `M${(k * 6 + x) * 7},${r * 7}h7v7h-7z`;
+            }),
+          ),
+        );
+        document.getElementById('logo').innerHTML =
+          `<path d="${d}" transform="translate(3,3)" fill="var(--acc)"/><path d="${d}" fill="var(--ink)"/>`;
+      })();
+
+      /* ===== Number of steps and animations ===== */
+      const TOTAL = 3; // Steps = narration lines
+      function onStep(i, animate) {} // Add canvas/SVG/number animations here
+
+      /* ===== Controller (keep intact) ===== */
+      let cur = TOTAL - 1;
+      function apply(i, animate) {
+        i = Math.max(0, Math.min(TOTAL - 1, i | 0));
+        cur = i;
+        document
+          .querySelectorAll('[data-step]')
+          .forEach((el) => el.classList.toggle('on', +el.dataset.step <= i));
+        document
+          .querySelectorAll('[data-only]')
+          .forEach((el) =>
+            el.classList.toggle('on', el.dataset.only.split(',').map(Number).includes(i)),
+          );
+        document
+          .querySelectorAll('#dots button')
+          .forEach((b, k) => b.classList.toggle('cur', k === i));
+        try {
+          onStep(i, animate);
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      function fit() {
+        const W = innerWidth,
+          H = innerHeight;
+        if (!W || !H) return;
+        const s = Math.min(W / 1280, H / 720),
+          st = document.getElementById('stage');
+        st.style.transform = 'scale(' + s + ')';
+        st.style.left = (W - 1280 * s) / 2 + 'px';
+        st.style.top = (H - 720 * s) / 2 + 'px';
+      }
+      document.getElementById('dots').innerHTML = Array.from(
+        { length: TOTAL },
+        (_, k) => '<button aria-label="Step ' + (k + 1) + '"></button>',
+      ).join('');
+      document
+        .querySelectorAll('#dots button')
+        .forEach((b, k) => (b.onclick = () => apply(k, true)));
+      addEventListener('message', (e) => {
+        if (e.source !== window.parent) return;
+        const m = e.data || {};
+        if (m.type === 'SET_WIDGET_STATE' && m.state && typeof m.state.step === 'number')
+          apply(m.state.step, true);
+        if (m.type === 'HIGHLIGHT_ELEMENT' && m.target) {
+          const el = document.querySelector(m.target);
+          if (el) {
+            el.classList.remove('pulse');
+            void el.offsetWidth;
+            el.classList.add('pulse');
+          }
+        }
+      });
+      addEventListener('resize', fit);
+      try {
+        new ResizeObserver(fit).observe(document.documentElement);
+      } catch (e) {}
+      fit();
+      apply(TOTAL - 1, false);
+    </script>
+  </body>
+</html>

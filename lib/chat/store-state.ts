@@ -24,3 +24,9 @@ export interface AgentLoopStoreState {
     }>;
   };
 }
+
+/** The panel is sampled once per classroom request, even across agent handoffs. */
+export function requestStartVisibility(open: unknown): 'open' | 'closed' | 'unknown' {
+  if (typeof open !== 'boolean') return 'unknown';
+  return open ? 'open' : 'closed';
+}

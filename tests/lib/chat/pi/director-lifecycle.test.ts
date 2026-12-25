@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APICallError } from 'ai';
 import type { NextRequest } from 'next/server';
 import type { StatelessChatRequest, StatelessEvent } from '@/lib/types/chat';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
@@ -11,6 +12,13 @@ vi.mock('@/lib/web-search', async (original) => ({
 }));
 import { runChildFailureEval } from '@/eval/orchestration/child-failure';
 import { runPiDirectorLoop } from '@/lib/chat/pi/director-loop';
+import {
+  getAgentStepKey,
+  type AgentLifecycleObserver,
+  type AgentStepKey,
+  type ToolEventObserver,
+} from '@/lib/agent/runtime/tool-observer';
+import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 import {
   buildChildActionTools,
   createPiWhiteboardRuntimeState,
@@ -89,6 +97,8 @@ async function run(
   events: StatelessEvent[],
   controller = new AbortController(),
   mode: 'native' | 'legacy' = 'legacy',
+  onToolEvent?: ToolEventObserver,
+  lifecycle?: Pick<Parameters<typeof runPiDirectorLoop>[0], 'onLifecycleEvent' | 'createRunId'>,
 ) {
   const b = body();
   await runPiDirectorLoop({
@@ -103,6 +113,8 @@ async function run(
     signal: controller.signal,
     enableWhiteboardTools: true,
     childRuntimeMode: mode,
+    onToolEvent,
+    ...lifecycle,
     nativeWebSearchConfig: {
       providerId: 'tavily',
       apiKey: 'offline',
@@ -110,11 +122,22 @@ async function run(
     },
   });
 }
-async function runRoute(events: StatelessEvent[], mode: 'native' | 'legacy' = 'legacy') {
+async function runRoute(
+  events: StatelessEvent[],
+  mode: 'native' | 'legacy' = 'legacy',
+  agents = [teacher],
+) {
   vi.stubEnv('OPENMAIC_ENABLE_PI_NATIVE_CHILD_RUNTIME', String(mode === 'native'));
-  mocks.resolveModel.mockResolvedValue({ model, apiKey: 'offline', providerId: 'openai' });
+  mocks.resolveModel.mockResolvedValue({
+    model,
+    apiKey: 'offline',
+    providerId: 'openai',
+    resolution: { registryId: 'openai' },
+  });
   const { POST } = await import('@/app/api/chat/pi/route');
   const request = body();
+  request.config.agentIds = agents.map((agent) => agent.id);
+  request.config.agentConfigs = agents;
   request.config.piEnableWhiteboardTools = true;
   const response = await POST(
     new Request('http://localhost/api/chat/pi', {
@@ -133,6 +156,44 @@ function done(events: StatelessEvent[]) {
   if (e?.type !== 'done') throw Error('missing done');
   return e.data;
 }
+
+it('streams the public recovery reason when the first director request is refused', async () => {
+  const error = new Error('Reconnect in settings', {
+    cause: new ProviderActionRequiredError('Reconnect in settings', {
+      statusCode: 401,
+      reason: 'reauth-required',
+      messageKey: 'settings.chatgptPlan.reauthRequired',
+    }),
+  });
+  mocks.streamLLM.mockImplementation(() => result([{ type: 'error', error }]));
+  const events: StatelessEvent[] = [];
+  await runRoute(events);
+  expect(events).toContainEqual({
+    type: 'error',
+    data: {
+      errorCode: 'PROVIDER_ACTION_REQUIRED',
+      reason: 'reauth-required',
+      messageKey: 'settings.chatgptPlan.reauthRequired',
+      message: 'Reconnect in settings',
+    },
+  });
+  expect(events.some((event) => event.type === 'done')).toBe(false);
+});
+it('streams the code of a director request the model service refused', async () => {
+  const error = new APICallError({
+    message: 'Incorrect API key provided',
+    url: 'https://models.invalid/v1',
+    requestBodyValues: {},
+    statusCode: 401,
+  });
+  mocks.streamLLM.mockImplementation(() => result([{ type: 'error', error }]));
+  const events: StatelessEvent[] = [];
+  await runRoute(events);
+  expect(events).toContainEqual({
+    type: 'error',
+    data: { errorCode: 'PROVIDER_AUTH_FAILED', message: 'Incorrect API key provided' },
+  });
+});
 describe('Pi Director completion and request cancellation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -164,6 +225,150 @@ describe('Pi Director completion and request cancellation', () => {
       expect(done(events).cueUserReceived).toBe(true);
     },
   );
+  it('hands back after eight successful Native delegations even when the Director keeps calling', async () => {
+    let children = 0;
+    let directors = 0;
+    mocks.streamLLM.mockImplementation((_p, source) => {
+      if (source !== 'pi-chat-director') {
+        children++;
+        return speech();
+      }
+      directors++;
+      return result([invoke('repeat-' + directors), finish('tool-calls')]);
+    });
+    const events: StatelessEvent[] = [];
+    await run(events, new AbortController(), 'native');
+    expect(children).toBe(8);
+    expect(directors).toBe(8);
+    expect(done(events)).toMatchObject({
+      totalAgents: 8,
+      cueUserReceived: true,
+      endReason: 'delegation_limit',
+    });
+  });
+
+  it('refuses additional Native delegations in the same tool batch after the budget', async () => {
+    let children = 0;
+    mocks.streamLLM.mockImplementation((_p, source) => {
+      if (source !== 'pi-chat-director') {
+        children++;
+        return speech();
+      }
+      return result([
+        ...Array.from({ length: 12 }, (_, i) => invoke('batch-' + i)),
+        finish('tool-calls'),
+      ]);
+    });
+    const events: StatelessEvent[] = [];
+    await run(events, new AbortController(), 'native');
+    expect(children).toBe(8);
+    expect(done(events).endReason).toBe('delegation_limit');
+    expect(events.filter((e) => e.type === 'cue_user')).toHaveLength(1);
+  });
+
+  it.each(['cue_user', 'close_session'])(
+    'stops after three rejected %s calls without an agent result',
+    async (toolName) => {
+      let calls = 0;
+      mocks.streamLLM.mockImplementation(() =>
+        ++calls <= 8
+          ? result([call(toolName, 'terminal-' + calls, {}), finish('tool-calls')])
+          : speech('Safety stop'),
+      );
+      const events: StatelessEvent[] = [];
+      await runRoute(events);
+      expect(calls).toBe(3);
+      expect(done(events).directorToolTrace).toHaveLength(3);
+      expect(done(events).agentHadContent).toBe(false);
+      expect(done(events).cueUserReceived).toBe(false);
+      expect(done(events).sessionClosed).toBe(false);
+    },
+  );
+
+  it('counts alternating terminal rejections across scene reads and fresh call IDs', async () => {
+    const names = ['cue_user', 'read_scene', 'close_session', 'read_scene', 'cue_user'];
+    let calls = 0;
+    mocks.streamLLM.mockImplementation(() => {
+      const name = names[calls++];
+      return name
+        ? result([
+            call(name, 'call-' + calls, name === 'read_scene' ? { sceneId: 'missing' } : {}),
+            finish('tool-calls'),
+          ])
+        : speech('Safety stop');
+    });
+    const events: StatelessEvent[] = [];
+    await runRoute(events);
+    expect(calls).toBe(5);
+    expect(done(events).directorToolTrace).toHaveLength(5);
+    expect(done(events).agentHadContent).toBe(false);
+  });
+
+  it('keeps termination set across mixed tool batches after the rejection limit', async () => {
+    let calls = 0;
+    mocks.streamLLM.mockImplementation(() => {
+      calls++;
+      if (calls > 5) return speech('Safety stop');
+      return result([
+        call('read_scene', 'read-' + calls, { sceneId: 'missing' }),
+        call('cue_user', 'cue-' + calls, {}),
+        call('read_scene', 'tail-read-' + calls, { sceneId: 'missing' }),
+        finish('tool-calls'),
+      ]);
+    });
+    const events: StatelessEvent[] = [];
+    await runRoute(events);
+    // The third batch's first read predates the sticky flag. Pi requires every
+    // result to terminate, so the next batch settles without a fifth request.
+    expect(calls).toBe(4);
+    expect(done(events).directorToolTrace).toHaveLength(12);
+    expect(done(events).agentHadContent).toBe(false);
+  });
+
+  it.each(['cue_user', 'close_session'])(
+    'recovers from a rejected %s with a teacher response',
+    async (toolName) => {
+      let calls = 0;
+      mocks.streamLLM.mockImplementation((_p, source) => {
+        if (source !== 'pi-chat-director') return speech();
+        calls++;
+        if (calls > 3) return speech('Safety stop');
+        return result([
+          calls === 2 ? invoke('teacher') : call(toolName, 'terminal-' + calls, {}),
+          finish('tool-calls'),
+        ]);
+      });
+      const events: StatelessEvent[] = [];
+      await runRoute(events);
+      expect(calls).toBe(3);
+      expect(done(events).totalAgents).toBe(1);
+      expect(done(events).agentHadContent).toBe(true);
+      expect(done(events).cueUserReceived).toBe(toolName === 'cue_user');
+      expect(done(events).sessionClosed).toBe(toolName === 'close_session');
+    },
+  );
+
+  it('resets terminal rejection counting after a new empty agent result', async () => {
+    let directorCalls = 0;
+    let childCalls = 0;
+    mocks.streamLLM.mockImplementation((_p, source) => {
+      if (source !== 'pi-chat-director') return speech(++childCalls === 1 ? '' : 'Useful answer');
+      directorCalls++;
+      if (directorCalls > 7) return speech('Safety stop');
+      return result([
+        directorCalls === 3 || directorCalls === 6
+          ? invoke('teacher-' + directorCalls)
+          : call('close_session', 'close-' + directorCalls, {}),
+        finish('tool-calls'),
+      ]);
+    });
+    const events: StatelessEvent[] = [];
+    await runRoute(events);
+    expect(directorCalls).toBe(7);
+    expect(childCalls).toBe(2);
+    expect(done(events).sessionClosed).toBe(true);
+  });
+
   it('allows twenty Director tools through the route under default settings', async () => {
     let n = 0;
     mocks.streamLLM.mockImplementation(() =>
@@ -204,6 +409,91 @@ describe('Pi Director completion and request cancellation', () => {
         .join(''),
     ).toContain('All steps explained');
   });
+  it.each([
+    ['legacy', false],
+    ['native', false],
+    ['legacy', true],
+    ['native', true],
+  ] as const)(
+    'surfaces a %s teaching provider refusal and stops the turn (partial answer: %s)',
+    async (mode, partial) => {
+      let turn = 0;
+      const error = new Error('Reconnect in settings', {
+        cause: new ProviderActionRequiredError('Reconnect in settings', {
+          statusCode: 401,
+          reason: 'reauth-required',
+          messageKey: 'settings.chatgptPlan.reauthRequired',
+        }),
+      });
+      mocks.streamLLM.mockImplementation((_options, source) => {
+        if (source !== 'pi-chat-director')
+          return result([
+            ...(partial ? [{ type: 'text-delta', text: 'One example is' }] : []),
+            { type: 'error', error },
+          ]);
+        return ++turn === 1 ? result([invoke('d1'), finish('tool-calls')]) : speech('done');
+      });
+      const events: StatelessEvent[] = [];
+      await runRoute(events, mode);
+      expect(
+        events.some((e) => e.type === 'text_delta' && e.data.content === 'One example is'),
+      ).toBe(partial);
+      expect(events).toContainEqual({
+        type: 'error',
+        data: expect.objectContaining({
+          errorCode: 'PROVIDER_ACTION_REQUIRED',
+          messageKey: 'settings.chatgptPlan.reauthRequired',
+        }),
+      });
+      expect(events.some((event) => event.type === 'done')).toBe(false);
+      expect(turn).toBe(1);
+    },
+  );
+  it.each(['legacy', 'native'] as const)(
+    'surfaces a %s student refusal after the teacher has spoken',
+    async (mode) => {
+      const student: AgentConfig = {
+        ...teacher,
+        role: 'student',
+        id: 'student-1',
+        name: 'Student',
+      };
+      const failure = new Error('Shorten the request.', {
+        cause: new ProviderActionRequiredError('Shorten the request.', {
+          statusCode: 413,
+          reason: 'request-too-large',
+          messageKey: 'settings.chatgptPlan.requestTooLarge',
+        }),
+      });
+      let directors = 0;
+      let children = 0;
+      mocks.streamLLM.mockImplementation((_p, source) => {
+        if (source !== 'pi-chat-director')
+          return ++children === 1
+            ? speech('Teacher example')
+            : result([{ type: 'error', error: failure }]);
+        directors++;
+        if (directors === 1) return result([invoke('t'), finish('tool-calls')]);
+        if (directors === 2)
+          return result([
+            call('call_agent', 's', { agentId: student.id, instruction: 'Give it a try.' }),
+            finish('tool-calls'),
+          ]);
+        return speech('Done');
+      });
+      const events: StatelessEvent[] = [];
+      await runRoute(events, mode, [teacher, student]);
+      expect(
+        events.some((e) => e.type === 'text_delta' && e.data.content === 'Teacher example'),
+      ).toBe(true);
+      expect(events).toContainEqual({
+        type: 'error',
+        data: expect.objectContaining({ messageKey: 'settings.chatgptPlan.requestTooLarge' }),
+      });
+      expect(events.some((e) => e.type === 'done')).toBe(false);
+      expect(directors).toBe(2);
+    },
+  );
   it.each(['legacy', 'native'] as const)(
     'reports %s provider errors without exposing diagnostics and still emits done',
     async (mode) => {
@@ -423,29 +713,88 @@ describe('Pi Director completion and request cancellation', () => {
       expect(events.some((e) => e.type === 'done' || e.type === 'cue_user')).toBe(false);
     },
   );
+  it('links the Native child run to the Director attempt with lifecycle observation alone', async () => {
+    mocks.streamLLM
+      .mockReturnValueOnce(result([invoke('delegate'), finish('tool-calls')]))
+      .mockReturnValueOnce(speech())
+      .mockReturnValueOnce(speech('Director complete'));
+    const onLifecycleEvent = vi.fn<AgentLifecycleObserver>();
+    const createRunId = vi
+      .fn()
+      .mockReturnValueOnce('director-run')
+      .mockReturnValueOnce('child-run');
+
+    await run([], new AbortController(), 'native', undefined, { onLifecycleEvent, createRunId });
+
+    const parentAttempt = {
+      runId: 'director-run',
+      stepSeq: 1,
+      toolCallId: 'delegate',
+      attemptSeq: 1,
+      toolName: 'call_agent',
+    };
+    expect(createRunId).toHaveBeenCalledTimes(2);
+    expect(onLifecycleEvent.mock.calls.map(([event]) => event)).toMatchObject([
+      { type: 'run_start', actor: 'director', runId: 'director-run' },
+      { type: 'step_end', stepKey: { runId: 'director-run', stepSeq: 1 }, toolCallCount: 1 },
+      {
+        type: 'run_start',
+        actor: 'child',
+        agentId: teacher.id,
+        messageId: expect.any(String),
+        runId: 'child-run',
+        parentAttempt,
+      },
+      { type: 'step_end', stepKey: { runId: 'child-run', stepSeq: 1 }, localOnly: false },
+      { type: 'run_end', actor: 'child', runId: 'child-run', parentAttempt, outcome: 'completed' },
+      { type: 'step_end', stepKey: { runId: 'director-run', stepSeq: 2 }, localOnly: false },
+      { type: 'run_end', actor: 'director', runId: 'director-run', outcome: 'completed' },
+    ]);
+  });
+
   it('cancels a Native child during pending web_search with no continuation', async () => {
     const controller = new AbortController();
     const started = deferred();
     let searchSignal: AbortSignal | undefined;
-    mocks.streamLLM.mockImplementation((_p, source) =>
-      result([
+    const steps = new Map<string, AgentStepKey | undefined>();
+    mocks.streamLLM.mockImplementation((_p, source) => {
+      steps.set(source, getAgentStepKey());
+      return result([
         source === 'pi-chat-director' ? invoke('d1') : call('web_search', 's1', { query: 'test' }),
         finish('tool-calls'),
-      ]),
-    );
+      ]);
+    });
     mocks.searchWeb.mockImplementation((p) => {
       searchSignal = p.signal;
       started.resolve();
       return new Promise(() => {});
     });
     const events: StatelessEvent[] = [];
-    const running = run(events, controller, 'native');
+    const observe = vi.fn<ToolEventObserver>();
+    const running = run(events, controller, 'native', observe);
     await started.promise;
     controller.abort();
     await running;
     expect(searchSignal?.aborted).toBe(true);
     expect(mocks.streamLLM).toHaveBeenCalledTimes(2);
     expect(events.some((e) => e.type === 'done')).toBe(false);
+    const directorStep = steps.get('pi-chat-director');
+    const childStep = steps.get('pi-chat-native-child');
+    expect(directorStep).toMatchObject({ runId: expect.any(String), stepSeq: 1 });
+    expect(childStep).toMatchObject({ runId: expect.any(String), stepSeq: 1 });
+    expect(directorStep?.runId).not.toBe(childStep?.runId);
+    expect(observe.mock.calls.map(([event]) => event)).toMatchObject([
+      { type: 'tool_start', actor: 'director', toolName: 'call_agent', stepKey: directorStep },
+      {
+        type: 'tool_start',
+        actor: 'child',
+        agentId: teacher.id,
+        messageId: expect.any(String),
+        toolCallId: 's1',
+        toolName: 'web_search',
+        stepKey: childStep,
+      },
+    ]);
   });
   it('finalizes a timed-out Legacy child without counting a completed agent turn', async () => {
     vi.stubEnv('OPENMAIC_AGENT_TOOL_TIMEOUT_MS', '25');
@@ -512,7 +861,12 @@ describe('Pi Director completion and request cancellation', () => {
     const controller = new AbortController();
     mocks.resolveModel.mockImplementation(async () => {
       controller.abort();
-      return { model, apiKey: 'offline', providerId: 'openai' };
+      return {
+        model,
+        apiKey: 'offline',
+        providerId: 'openai',
+        resolution: { registryId: 'openai' },
+      };
     });
     mocks.streamLLM.mockImplementation(() => speech('Provider still called after early abort'));
     const { POST } = await import('@/app/api/chat/pi/route');

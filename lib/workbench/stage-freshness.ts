@@ -10,9 +10,9 @@
  * free of React so the acceptance suite can drive them (and the sync hook in
  * `use-workbench-session.ts`) against mocked fetches.
  *
- * The contract with the server:
- *   GET /api/stages/:id/manifest              → {rev, scenes:[{id,order,rev}]}
- *   GET /api/stages/:id/scenes?ids=a,b,c      → {scenes:[Scene]}
+ * The contract with the server is the Runtime's, under `/api/v1`:
+ *   GET /v1/courses/:id/snapshot              → the course and its scenes' revs
+ *   GET /v1/courses/:id/scenes?ids=a,b,c      → those scenes, some at a time
  *
  * Revision comparison is `!==`, not `>`: revs never roll back today (Part 1
  * guarantees it), but inequality is more robust and costs nothing.
@@ -26,6 +26,13 @@
  *     a real course of a few hundred scenes never trips the endpoint's 400.
  */
 import type { GeneratedAgentConfig, Scene } from '@/lib/types/stage';
+import { createRuntimeClient, RuntimeApiError } from '@/runtime/contract/generated/sdk';
+
+/** No token: the web server resolves the owner from the page's own identity. */
+const runtime = createRuntimeClient({
+  baseUrl: '/api',
+  fetch: (url, init) => fetch(url, { ...init, credentials: 'include', cache: 'no-store' }),
+});
 
 export interface StageManifestScene {
   id: string;
@@ -75,10 +82,12 @@ export function diffStageManifest(
 /**
  * The manifest fetch answer, classified by what a caller may conclude.
  *
- * - `ok` — a real manifest; compare against the store's baseline.
+ * - `ok` — a real manifest; compare against the store's baseline. `name` is
+ *   the course's name at that rev.
  * - `missing` — STRUCTURAL absence: self-hosted builds (no PG — the endpoint
  *   cannot exist) and 404 (no such course / tombstoned). There is no older
- *   server state to protect, so save paths may proceed (fail open).
+ *   server state to protect, so save paths may proceed (fail open). A course
+ *   the owner may read but not write is not followed, and counts as missing.
  * - `transient` — a retryable failure (-live 5xx / network error / malformed
  *   body): the server MAY hold newer content this browser has not seen, so
  *   save paths must NOT proceed; the freshness sync retries on its clock.
@@ -89,42 +98,88 @@ export function diffStageManifest(
  * transient 5xx could delete agent-committed pages (cr D1-F2).
  */
 export type ManifestFetchResult =
-  | { status: 'ok'; manifest: StageManifest }
+  | { status: 'ok'; manifest: StageManifest; name: string }
   | { status: 'missing' }
   | { status: 'transient' };
 
 /**
- * Fetch the freshness manifest. Never throws: network errors and bad answers
- * come back as `{status:'transient'}` so the caller can tell them apart from
- * a structural `{status:'missing'}` (404 — no server state to protect).
- *
- * Upstream adaptation: the reference short-circuited on `!isLiveMode` (a
- * live-demo-only flag, dropped per the porting rules); the upstream host has
- * no such flag, so every request is attempted and a 404 (the current state
- * while the stage manifest/scenes routes do not exist yet) classifies as
- * `missing`, which fail-opens exactly like the reference's non-live branch.
+ * Read the course's snapshot as the freshness manifest. Never throws: network
+ * errors (a read hung past the timeout included — see `withReadTimeout`) and bad
+ * answers come back as `{status:'transient'}` so the caller can tell them apart
+ * from a structural `{status:'missing'}` (404 — no server state to protect).
  */
 export async function fetchStageManifest(stageId: string): Promise<ManifestFetchResult> {
   try {
-    const response = await fetch(`/api/stages/${encodeURIComponent(stageId)}/manifest`, {
-      credentials: 'include',
-    });
-    if (response.status === 404) return { status: 'missing' };
-    if (!response.ok) return { status: 'transient' };
-    const body = (await response.json()) as StageManifest;
-    return Array.isArray(body.scenes) ? { status: 'ok', manifest: body } : { status: 'transient' };
-  } catch {
+    const snapshot = await withReadTimeout((signal) =>
+      runtime.getCourseSnapshot({ id: stageId }, { signal }),
+    );
+    if (!Array.isArray(snapshot.scenes)) return { status: 'transient' };
+    if (!snapshot.owned) return { status: 'missing' };
+    return {
+      status: 'ok',
+      manifest: {
+        rev: snapshot.seq,
+        scenes: snapshot.scenes.map(({ id, order, seq }) => ({ id, order, rev: seq })),
+      },
+      name: snapshot.name,
+    };
+  } catch (error) {
+    if (error instanceof RuntimeApiError && error.status === 404) return { status: 'missing' };
     return { status: 'transient' };
   }
 }
 
 /**
  * Upper bound for ONE batch request — the server's own cap on `?ids=` (the
- * `MAX_BATCH_SCENE_IDS` of the scenes route). The client chunks below it so a
+ * contract's limit on the scenes operation). The client chunks below it so a
  * real course of a few hundred scenes never trips the endpoint's 400 (cr
  * D3-F1); the server cap itself stays as the anti-abuse bound.
  */
 const SCENE_BATCH_CHUNK_IDS = 200;
+
+/**
+ * Upper bound for one freshness read (manifest, batch scenes, roster).
+ *
+ * These reads share the page's origin with the app's held SSE streams (the
+ * chat session, the notifications) and, on an HTTP/1.1 origin such as the
+ * dev server, its HMR socket. Browsers allow six
+ * connections per HTTP/1.1 origin; when never-ending streams hold all of
+ * them, a queued fetch hangs FOREVER — Chromium has no fetch timeout, so one
+ * such read would hold a sync pass open indefinitely: the pass's in-flight
+ * gate swallows every later trigger (notifications, tab focus, save
+ * settlements) and the fallback clock is never re-armed, both because the
+ * pass's `finally` never runs. The course's canvas would then never converge
+ * until a reload.
+ *
+ * So every read is aborted into the pass's EXISTING failure paths — manifest
+ * `transient` (throw → retry budget), batch scenes `[]` (the pass-abort
+ * guard) or roster `null` (retry on the next pass) — none of which advances
+ * a baseline. The pass ends, the gate reopens, the clocks keep ticking, and
+ * the next pass re-issues the read on a fresh connection. 15 s is far above
+ * any real transfer for these tiny JSON reads and far below "stuck".
+ *
+ * The deadline covers the WHOLE read, not just the headers: `fetch()` already
+ * resolves when the response head arrives, so a transfer whose JSON body then
+ * stalls would outlive a deadline cleared at header time and wedge the pass
+ * all the same. Callers therefore hand in the body read, and the timer stays
+ * armed until it settles.
+ */
+const STAGE_SYNC_READ_TIMEOUT_MS = 15_000;
+
+/**
+ * One read, its response body included, aborted after
+ * {@link STAGE_SYNC_READ_TIMEOUT_MS} so a queued-forever request (or a stalled
+ * body) cannot wedge a pass.
+ */
+async function withReadTimeout<T>(read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), STAGE_SYNC_READ_TIMEOUT_MS);
+  try {
+    return await read(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Fetch exactly the requested scenes. The ids are split into ≤200-id chunks
@@ -144,15 +199,29 @@ export async function fetchScenesByIds(stageId: string, ids: readonly string[]):
   return perChunk.flat();
 }
 
+/** One chunk, which the server may answer in several parts: large scenes do not fit in one. */
 async function fetchSceneChunk(stageId: string, ids: readonly string[]): Promise<Scene[]> {
-  const params = new URLSearchParams({ ids: ids.join(',') });
-  const response = await fetch(
-    `/api/stages/${encodeURIComponent(stageId)}/scenes?${params.toString()}`,
-    { credentials: 'include' },
-  );
-  if (!response.ok) return [];
-  const body = (await response.json()) as { scenes?: unknown };
-  return Array.isArray(body.scenes) ? (body.scenes as Scene[]) : [];
+  const scenes: Scene[] = [];
+  let wanted = ids;
+  while (wanted.length > 0) {
+    const encoded = wanted.map(encodeURIComponent).join(',');
+    let batch;
+    try {
+      batch = await withReadTimeout((signal) =>
+        runtime.getCourseScenes({ id: stageId, ids: encoded }, { signal }),
+      );
+    } catch (error) {
+      if (error instanceof RuntimeApiError) return scenes;
+      throw error;
+    }
+    if (!Array.isArray(batch.scenes)) return scenes;
+    scenes.push(...batch.scenes.map((scene) => scene.content as unknown as Scene));
+    const remaining = batch.remaining ?? [];
+    // Each part has to bring the end closer.
+    if (remaining.length >= wanted.length) return scenes;
+    wanted = remaining;
+  }
+  return scenes;
 }
 
 /**
@@ -227,25 +296,29 @@ export interface StageRoster {
 
 /**
  * Fetch the course's roster. `null` when it could not be read (a 5xx, a
- * network error, a malformed body): the caller must not advance its baseline
+ * network error, a hung read aborted at the timeout, a malformed body): the
+ * caller must not advance its baseline
  * past a roster it has not seen. A 404 -- a host without the route, or no
  * such course -- is an empty answer, which changes nothing.
  */
 export async function fetchStageRoster(stageId: string): Promise<StageRoster | null> {
   try {
-    const response = await fetch(`/api/stages/${encodeURIComponent(stageId)}/roster`, {
-      credentials: 'include',
+    return await withReadTimeout(async (signal) => {
+      const response = await fetch(`/api/stages/${encodeURIComponent(stageId)}/roster`, {
+        credentials: 'include',
+        signal,
+      });
+      if (response.status === 404) return {};
+      if (!response.ok) return null;
+      const body = (await response.json()) as Record<string, unknown> | null;
+      if (!body || typeof body !== 'object') return null;
+      return {
+        ...(Array.isArray(body.agentIds) ? { agentIds: body.agentIds as string[] } : {}),
+        ...(Array.isArray(body.generatedAgentConfigs)
+          ? { generatedAgentConfigs: body.generatedAgentConfigs as GeneratedAgentConfig[] }
+          : {}),
+      };
     });
-    if (response.status === 404) return {};
-    if (!response.ok) return null;
-    const body = (await response.json()) as Record<string, unknown> | null;
-    if (!body || typeof body !== 'object') return null;
-    return {
-      ...(Array.isArray(body.agentIds) ? { agentIds: body.agentIds as string[] } : {}),
-      ...(Array.isArray(body.generatedAgentConfigs)
-        ? { generatedAgentConfigs: body.generatedAgentConfigs as GeneratedAgentConfig[] }
-        : {}),
-    };
   } catch {
     return null;
   }

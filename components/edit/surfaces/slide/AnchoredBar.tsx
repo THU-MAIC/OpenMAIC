@@ -16,8 +16,7 @@ interface AnchoredBarProps {
  * a virtual anchor: an invisible fixed-positioned box at the element's live
  * screen rect (from useTrackedRect). PopoverContent is portaled, so the canvas's
  * overflow-hidden never clips it, and Radix flips it below / clamps it
- * horizontally on its own. AnchoredTextBar and AnchoredElementBar supply the
- * contents.
+ * horizontally on its own. AnchoredTextBar supplies the contents.
  */
 export function AnchoredBar({ elementId, children }: AnchoredBarProps) {
   const rect = useTrackedRect(elementId);
@@ -26,13 +25,10 @@ export function AnchoredBar({ elementId, children }: AnchoredBarProps) {
   return (
     <Popover
       open={open}
-      // Selection-driven close path: when Radix wants to close (Esc, or any
-      // dismiss our hardening doesn't intercept) we clear the canvas selection
-      // — which then closes us via the controlled `open` prop. Also silences
-      // Radix's controlled-without-onOpenChange dev warning and keeps Esc /
-      // SR dismissal working.
-      onOpenChange={(o) => {
-        if (!o) useCanvasStore.getState().setActiveElementIdList([]);
+      // Radix can dismiss the text toolbar before the editor receives Escape.
+      // End editing but keep the element selected for the next keypress.
+      onOpenChange={(open) => {
+        if (!open) useCanvasStore.getState().setEditingElementId('');
       }}
     >
       {rect && (
@@ -52,6 +48,7 @@ export function AnchoredBar({ elementId, children }: AnchoredBarProps) {
       )}
       {open && (
         <PopoverContent
+          data-toolbar-overlay=""
           side="top"
           align="center"
           sideOffset={8}
@@ -64,7 +61,7 @@ export function AnchoredBar({ elementId, children }: AnchoredBarProps) {
           // *not* via Radix's pointer/focus-outside dismiss. preventDefault on
           // pointer-down-outside too is essential — otherwise mousedown on the
           // selected element (to drag-to-move or to resize-handle) triggers
-          // Radix's dismiss → `onOpenChange(false)` → we'd clear the selection
+          // Radix's dismiss → `onOpenChange(false)` → we'd exit text editing
           // before the drag could start. Esc still routes through onOpenChange.
           onOpenAutoFocus={(e) => e.preventDefault()}
           onPointerDownOutside={(e) => e.preventDefault()}

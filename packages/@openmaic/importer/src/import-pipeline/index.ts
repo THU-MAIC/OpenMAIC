@@ -1,14 +1,8 @@
 /**
  * High-level entry: parsed pptxtojson(-pro) JSON → OpenMAIC canvas `Slide[]`.
  *
- * `parsedToSlides` is the transform-only path: it never touches the parser
- * source under `../src`, which keeps `pdfjs-dist`'s dynamic `require()` out
- * of the consumer's bundle. Callers running in bundlers that can't tolerate
- * those patterns (Turbopack, today) load `parse` via a runtime URL and pass
- * the JSON in.
- *
- * `importPptx` bundles parse + transform for environments without that
- * bundler constraint (Node scripts, plain Vite, etc.).
+ * `parsedToSlides` accepts JSON produced by another parser. The package's
+ * built `importPptx` entry handles parsing and conversion together.
  *
  * Failure policy: every upload site inside `transformParsedToSlides` already
  * swallows individual errors and leaves the original base64 in place; we use
@@ -23,6 +17,7 @@ import { toPptxtojsonFormat } from '../adapter/toPptxtojson';
 import type { ImportContext, ImportWarning } from './types';
 import { transformParsedToSlides } from './transformParsedToSlides';
 import { createMockImportContext } from './mockContext';
+import { createMediaUploader } from '../utils/mediaWebConvert';
 
 /**
  * Fallback viewport width in CSS pixels — used only when the parsed deck
@@ -38,8 +33,10 @@ export type OssUpload = (blob: Blob, filename: string, dir?: string) => Promise<
 export interface ImportPptxOptions {
   /**
    * Upload media (images, audio, video) to remote storage and return the
-   * public URL. If omitted, images keep their base64 data URLs and media
-   * keeps an in-memory `blob:` URL (valid only for the current tab).
+   * public URL. `importPptx` uploads each picture file once, with its own
+   * bytes, as it reads the slides. If omitted, images keep their base64 data
+   * URLs and media keeps an in-memory `blob:` URL (valid only for the current
+   * tab).
    */
   upload?: OssUpload;
   /**
@@ -149,9 +146,7 @@ export function normalizeImportedSlides(
 /**
  * Parse a .pptx file and convert it into OpenMAIC canvas slides.
  *
- * Convenience wrapper for environments that can bundle `pptxtojson-pro/src`
- * (Node, Vite, etc.). Inside Next/Turbopack, prefer URL-loading `parse`
- * yourself and calling {@link parsedToSlides} with the result.
+ * The compiled package entry also supports Next.js and other browser bundlers.
  */
 export async function importPptx(
   input: File | Blob | ArrayBuffer,
@@ -160,7 +155,12 @@ export async function importPptx(
   const buffer = await toArrayBuffer(input);
   const files = await parseZip(buffer);
   const presentation = buildPresentation(files);
-  const json = await toPptxtojsonFormat(presentation, files, 'base64');
+  const json = await toPptxtojsonFormat(
+    presentation,
+    files,
+    'base64',
+    options.upload && createMediaUploader(options.upload),
+  );
   return parsedToSlides(json, options);
 }
 

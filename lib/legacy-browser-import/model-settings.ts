@@ -76,7 +76,7 @@ interface LegacyServiceProvider {
   baseUrl?: string;
   enabled?: boolean;
   isServerConfigured?: boolean;
-  /** The operator switched it off (server-providers.yml / env). */
+  /** The operator switched it off (`<CAP>_<VENDOR>_ENABLED=false`). */
   serverDisabled?: boolean;
   modelId?: string;
   accessKeyId?: string;
@@ -138,6 +138,8 @@ const TOKEN_PLAN_CAPABILITY: Record<TokenPlanModality, SlotCapability> = {
   image: 'image',
   video: 'video',
   tts: 'tts',
+  asr: 'asr',
+  document: 'document',
   webSearch: 'webSearch',
   webFetch: 'webFetch',
 };

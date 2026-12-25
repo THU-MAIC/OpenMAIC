@@ -1,3 +1,26 @@
+import { AssetQuotaExceededError } from '@openmaic/storage';
+
+/** The code `AssetQuotaExceededError` declares, in every copy of the storage package. */
+const ASSET_QUOTA_EXCEEDED_CODE = 'ASSET_QUOTA_EXCEEDED';
+
+/**
+ * Whether an error is the asset pool's refusal for want of room.
+ *
+ * Both the class and the declared code are checked. Under the server the asset
+ * store can come from a second copy of the storage package, and an error of
+ * that copy's class fails `instanceof` here while its code is still exactly
+ * right. The material upload answered 500 "material upload failed" on a full
+ * pool for that reason (#2634), where it was written to answer 507.
+ */
+export function isAssetQuotaExceededError(error: unknown): boolean {
+  if (error instanceof AssetQuotaExceededError) return true;
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === ASSET_QUOTA_EXCEEDED_CODE
+  );
+}
+
 /**
  * How many bytes one asset principal may hold.
  *

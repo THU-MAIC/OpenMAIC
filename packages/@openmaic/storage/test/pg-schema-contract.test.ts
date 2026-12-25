@@ -491,6 +491,32 @@ FROM (
   GROUP BY question.session_id
 ) pending
 WHERE s.id = pending.session_id AND s.open_question_seq IS NULL;
+
+CREATE TABLE IF NOT EXISTS agent_runner_workers (
+  worker_id      TEXT PRIMARY KEY,
+  max_concurrent INTEGER NOT NULL,
+  active_count   INTEGER NOT NULL DEFAULT 0,
+  draining       BOOLEAN NOT NULL DEFAULT FALSE,
+  heartbeat_at   BIGINT NOT NULL,
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT agent_runner_workers_counts_nonnegative
+    CHECK (max_concurrent >= 0 AND active_count >= 0)
+);
+
+CREATE INDEX IF NOT EXISTS agent_runner_workers_live_idx
+  ON agent_runner_workers (heartbeat_at) WHERE NOT draining;
+
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS summary_seq INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS activity_at TIMESTAMPTZ;
+
+UPDATE agent_sessions SET activity_at = updated_at WHERE activity_at IS NULL;
+
+ALTER TABLE agent_sessions
+  ALTER COLUMN activity_at SET DEFAULT now(),
+  ALTER COLUMN activity_at SET NOT NULL;
 `;
 
 const EXPECTED_USER_SKILL_PG_SCHEMA = `
@@ -738,6 +764,20 @@ const EXPECTED_ASSET_PG_SCHEMA: readonly string[] = [
      ON asset_blob_stages (expires_at)`,
 ];
 
+const EXPECTED_PREFIXED_BYTES = [
+  `CREATE TABLE IF NOT EXISTS asset_prefixed_bytes (
+     prefix TEXT NOT NULL,
+     key TEXT NOT NULL,
+     bytes BYTEA NOT NULL,
+     PRIMARY KEY (prefix, key)
+   )`,
+];
+
+const EXPECTED_ASSET_PG_SCHEMA_WITH_PREFIXED: readonly string[] = [
+  ...EXPECTED_ASSET_PG_SCHEMA,
+  ...EXPECTED_PREFIXED_BYTES,
+];
+
 const EXPECTED_RETAINED_ASSETS_UPGRADE = [
   'ALTER TABLE document_asset_refs DROP CONSTRAINT document_asset_refs_scope_check',
   `ALTER TABLE document_asset_refs ADD CONSTRAINT document_asset_refs_scope_check
@@ -752,6 +792,7 @@ describe('ASSET_PG_SCHEMA is a pinned contract', () => {
     expect(schemaStatements(statements)).toEqual([
       ...EXPECTED_ASSET_PG_SCHEMA,
       ...EXPECTED_RETAINED_ASSETS_UPGRADE,
+      ...EXPECTED_PREFIXED_BYTES,
     ]);
   });
 
@@ -763,8 +804,10 @@ describe('ASSET_PG_SCHEMA is a pinned contract', () => {
     expect(schemaStatements(statements)).toEqual([
       ...EXPECTED_ASSET_PG_SCHEMA,
       ...EXPECTED_RETAINED_ASSETS_UPGRADE,
+      ...EXPECTED_PREFIXED_BYTES,
       ...EXPECTED_ASSET_PG_SCHEMA,
       ...EXPECTED_RETAINED_ASSETS_UPGRADE,
+      ...EXPECTED_PREFIXED_BYTES,
     ]);
   });
 
@@ -772,7 +815,7 @@ describe('ASSET_PG_SCHEMA is a pinned contract', () => {
     // A failure here is not a broken test: it means the schema changed. Update
     // this pin in the same change, and treat it as a breaking change for any
     // deployment that provisions these tables through its own migrations.
-    expect(ASSET_PG_SCHEMA).toEqual(EXPECTED_ASSET_PG_SCHEMA);
+    expect(ASSET_PG_SCHEMA).toEqual(EXPECTED_ASSET_PG_SCHEMA_WITH_PREFIXED);
   });
 
   it('keeps every statement guarded, single, and PGlite-compatible', () => {
@@ -930,9 +973,17 @@ describe.each(schemas)('$name is a pinned contract', ({ name, actual, expected, 
       const openQuestionBackfill =
         /^UPDATE agent_sessions s\s+SET open_question_seq = pending\.seq\s/.test(sql) &&
         /AND s\.open_question_seq IS NULL$/.test(sql);
+      // Likewise the activity backfill, and the default and NOT NULL it allows,
+      // which PostgreSQL accepts again unchanged.
+      const activityBackfill =
+        sql === 'UPDATE agent_sessions SET activity_at = updated_at WHERE activity_at IS NULL' ||
+        /^ALTER TABLE agent_sessions\s+ALTER COLUMN activity_at SET DEFAULT now\(\),\s+ALTER COLUMN activity_at SET NOT NULL$/.test(
+          sql,
+        );
       expect(
         /^CREATE (TABLE|INDEX|UNIQUE INDEX) IF NOT EXISTS /.test(sql) ||
           openQuestionBackfill ||
+          activityBackfill ||
           /^ALTER TABLE [a-z_]+\s+ADD COLUMN IF NOT EXISTS /.test(sql) ||
           localConstraintMigration ||
           constraintValidation ||

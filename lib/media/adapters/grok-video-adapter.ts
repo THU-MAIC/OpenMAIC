@@ -12,7 +12,11 @@
  *
  * Authentication: Bearer token via Authorization header
  *
- * API docs: https://docs.x.ai/developers/rest-api-reference/inference/videos
+ * API docs (docs.x.ai redirects here):
+ * https://docs.grok.com/developers/rest-api-reference/inference/videos
+ * The option values each model accepts are declared in video-providers.ts and
+ * checked before any call; this adapter sends the fields that are set and
+ * leaves the others to Grok's defaults.
  */
 
 import type {
@@ -22,6 +26,7 @@ import type {
   VideoGenerationResult,
 } from '../types';
 import { mediaFetchFor } from '../media-fetch';
+import { estimateVideoDimensions } from '../video-dimensions';
 import { probeAuth } from '../probe-auth';
 import { runPolledTask, type PolledTaskControl } from '../polled-task';
 import { assertNotRedirected } from '../redirect-guard';
@@ -31,22 +36,19 @@ const DEFAULT_MODEL = 'grok-imagine-video';
 const DEFAULT_BASE_URL = 'https://api.x.ai/v1';
 const POLL_INTERVAL_MS = 10_000; // 10 seconds
 const MAX_POLL_ATTEMPTS = 60; // 10 minutes max
+/**
+ * The length a request without one was submitted with (the catalog default),
+ * used when neither the result nor the request names one.
+ */
+const DEFAULT_DURATION = 6;
 
-/** Dimension defaults per aspect ratio */
-function getDimensions(aspectRatio?: string): {
-  width: number;
-  height: number;
-} {
-  switch (aspectRatio) {
-    case '9:16':
-      return { width: 720, height: 1280 };
-    case '1:1':
-      return { width: 1080, height: 1080 };
-    case '4:3':
-      return { width: 1024, height: 768 };
-    default:
-      return { width: 1280, height: 720 }; // 16:9
-  }
+/**
+ * The output size, estimated: Grok's result names no width or height. The
+ * short side is 720 for 720p and 480 otherwise (Grok's default), so a resumed
+ * task that stored another value, which was never sent, still reports one.
+ */
+function estimateDimensions(options: VideoGenerationOptions): { width: number; height: number } {
+  return estimateVideoDimensions(options.resolution === '720p' ? 720 : 480, options.aspectRatio);
 }
 
 /** Common headers for all Grok Video API calls */
@@ -120,6 +122,8 @@ async function submitVideoGeneration(
   };
 
   if (options.duration) body.duration = options.duration;
+  if (options.aspectRatio) body.aspect_ratio = options.aspectRatio;
+  if (options.resolution) body.resolution = options.resolution;
 
   const response = await fetchImpl(`${baseUrl}/videos/generations`, {
     method: 'POST',
@@ -204,12 +208,12 @@ export async function generateWithGrokVideo(
         if (!result.video?.url) {
           throw new Error('Grok video task completed but no video URL returned');
         }
-        const { width, height } = getDimensions(options.aspectRatio);
+        const { width, height } = estimateDimensions(options);
         return {
           status: 'done',
           result: {
             url: result.video.url,
-            duration: result.video.duration || options.duration || 6,
+            duration: result.video.duration || options.duration || DEFAULT_DURATION,
             width,
             height,
           },

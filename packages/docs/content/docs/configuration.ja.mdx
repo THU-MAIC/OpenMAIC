@@ -11,9 +11,9 @@ OpenMAIC には 3 つの設定ソースがあり、それぞれが 1 つの役�
 | Web アプリのモデル設定 | ワークスペースのユーザー | ユーザー自身のプロバイダーと、`openmaic.yml` がロックしていないスロットの割り当て。データベースに保存 | 即時 |
 | 環境変数（`.env.local`、コンテナの Secret） | 運用者 | `openmaic.yml` が参照するシークレットと、その他すべてのサーバーオプション | 起動時 |
 
-`DATABASE_URL` is required; other environment variables are optional (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
+Environment variables are optional on your own computer; a deployment needs `DATABASE_URL` (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
 
-以前のリリースでは、モデルはプロバイダー環境変数、`server-providers.yml`、`DEFAULT_MODEL`、`MODEL_ROUTES` でしか設定できませんでした。`MODEL_ROUTES` を除き、これらは現在も動作しますが非推奨です。[旧設定からの移行](#旧設定からの移行)を参照してください。
+1.6.0 以降はモデル設定または `openmaic.yml` でプロバイダーとスロットを設定してください。 [旧設定からの移行](#旧設定からの移行)
 
 ## モデルとプロバイダー
 
@@ -27,7 +27,7 @@ OpenMAIC には 3 つの設定ソースがあり、それぞれが 1 つの役�
 
 ### openmaic.yml
 
-サーバーは起動ディレクトリ（リポジトリのルート。Docker イメージでは `/app`）から `openmaic.yml` を読み込みます。別のパスを使うには `OPENMAIC_CONFIG` を設定します。相対パスは同じディレクトリを基準に解決され、この場合ファイルは必ず存在しなければなりません。ファイルがない場合、サーバーは Web アプリの設定と、まだ設定されている[旧来の変数](#旧設定からの移行)を使います。
+サーバーは起動ディレクトリ（リポジトリのルート。Docker イメージでは `/app`）から `openmaic.yml` を読み込みます。別のパスを使うには `OPENMAIC_CONFIG` を設定します。相対パスは同じディレクトリを基準に解決され、この場合ファイルは必ず存在しなければなりません。ファイルがない場合は Web アプリのモデル設定を使います。
 
 ファイルは起動時に一度だけ読み込まれるため、変更後はサーバーを再起動してください。サーバーは起動前にファイル全体を検証します。未設定の `${VAR}`、不明なプリセットやスロット、宣言されていないプロバイダーへの参照、スロットの機能を提供しないプロバイダーがあるとサーバーは起動せず、問題ごとにその場所が表示されます。
 
@@ -106,7 +106,7 @@ allowUserKeys: false               # ユーザーはこれらのプロバイダ�
 
 ほとんどのプリセットは組み込みレジストリに対応し、1 つの機能だけをカバーします。`openai` プリセットはチャットのみで、OpenAI の画像・音声合成・文字起こしはそれぞれ `openai-image`、`openai-tts`、`openai-whisper` プリセットです。機能ごとにプロバイダーを 1 つ宣言し、1 つのキーで複数の機能を使う場合は同じ `${VAR}` を参照してください。**Token Plan プリセット**（`minimax`、`tokendance`、`volcengine-ark`、`kimi-coding-plan`）は 1 つのキーで複数の機能をカバーし、各機能はプラン独自のエンドポイントを使います。プロバイダーに設定した `baseUrl` は、そのプロバイダーがカバーするすべての機能のエンドポイントを置き換えるため、Token Plan に `baseUrl` を設定するのは全機能が一緒に移る場合だけにしてください。
 
-Amazon Bedrock（`preset: bedrock`）はサーバーの AWS 認証情報チェーン（環境変数、プロファイル、ロール）でリクエストに署名し、リージョンは `BEDROCK_REGION`、`AWS_REGION`、`AWS_DEFAULT_REGION` から読み取ります。`apiKey` は任意のベアラートークンです。
+Amazon Bedrock（`preset: bedrock`）はサーバーの AWS 認証情報チェーン（環境変数、プロファイル、ロール）でリクエストに署名し、リージョンは `BEDROCK_REGION`、`AWS_REGION`、`AWS_DEFAULT_REGION` から読み取ります。宣言済みの Bedrock プロバイダーでは `AWS_BEARER_TOKEN_BEDROCK` を使うか、`apiKey` を明示的に設定します。 リクエストで `bedrock:<model>` は指定できません。Bedrock はスロットに割り当ててください。
 
 ### スロット
 
@@ -125,13 +125,14 @@ Amazon Bedrock（`preset: bedrock`）はサーバーの AWS 認証情報チェ�
 | `classroom` | chat | `llm` | 授業中のチャット、クイズの採点、PBL ランタイム |
 | `agent` | chat | `llm` | ワークベンチのエージェント。**ツール呼び出しが必要。** `api` と `contextWindow` も指定可能 |
 | `agent.title` | chat | `agent` | ワークベンチのセッションのタイトル。`openmaic.yml` でのみ設定でき、モデル設定には表示されません |
+| `material.chapters` | chat | `llm` | セルフホストの MinerU で長い資料を解析した後の任意の章認識 |
 | `tts` | tts | — | 音声合成 |
 | `asr` | asr | — | 音声認識（音声入力、音声・動画の文字起こし） |
 | `image` | image | — | 画像生成 |
 | `video` | video | — | 動画生成 |
 | `webFetch` | webFetch | — | Webページ抽出（既定：`builtin`） |
 | `webSearch` | webSearch | — | Web 検索 |
-| `document` | document | — | ドキュメント解析サービス（MinerU、MinerU Cloud、AliDocMind）。組み込みの PDF テキスト抽出にはサービスは不要です |
+| `document` | document | — | ドキュメント解析サービス（MinerU、MinerU Cloud、AliDocMind、DeepSeek OCR）。組み込みの PDF テキスト抽出にはサービスは不要です |
 
 スロットの解決方法：
 
@@ -186,6 +187,25 @@ slots:
 
 そのスロットに `null` を書きます。`video: null` は既定で動画生成を無効にしますが、ユーザーはモデル設定で有効にできます。全員に対して無効のままにするには `lock: [video]` を加えます。`course.content.pbl: null` は PBL シーンの生成だけを無効にし、`course.content` の残りは通常どおり動きます。無効なスロットへの呼び出しは即座に失敗し、メディア系の API は別のベンダーを選ぶ代わりに `403` を返します。
 
+### プロバイダーを無効にする
+
+`openmaic.yml` で無効にできるのは機能であり、個々のベンダーではありません。デプロイ全体で特定の組み込みプロバイダーだけを使えなくし、その機能はほかのプロバイダーで使い続けるには、そのプロバイダーの変数を `false` にします（Docker Compose では `.env.local` に書きます）：
+
+```bash
+TTS_AZURE_ENABLED=false
+IMAGE_COMFYUI_ENABLED=false
+```
+
+そのプロバイダーは、誰が割り当てても無効のままです。モデル設定には表示されなくなり、`openmaic.yml` やワークスペースでそのプロバイダーを割り当てたスロットは、無効なスロットと同じく失敗します（メディア系の API は `403` を返します）。変数が未設定または空の場合、それだけでは何も無効になりません。廃止された `server-providers.yml` に残っている `enabled: false` のエントリは引き続き有効です。このファイルから移行するときは、まずすべてのエントリを対応する変数に移し、その後でファイルを削除してください。変数は起動時に読み込まれます。チャットとドキュメントのプロバイダーにはこのスイッチはありません。
+
+| 機能 | 変数（`server-providers.yml` の ID） |
+| --- | --- |
+| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
+| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
+| 画像 | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| 動画 | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| Web 検索 | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` （ID は同じ名前の小文字）, `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+
 ### 既定値・ロックとモデル設定
 
 `openmaic.yml` が `slots` に書いたものはサーバーの**既定値**です。ユーザーはモデル設定で変更でき、カードには **サーバー既定** と表示され、**サーバー既定に戻す** で変更を取り消せます。`lock` に挙げたものは**管理者が固定**し、サブツリー全体とともに全員に対して固定されます。
@@ -212,7 +232,7 @@ lock: [llm, video]   # これらのスロットとその下のすべてのスロ
 
 Web アプリのモデル設定は、現在のワークスペースについて同じ木を読み書きします。
 
-- **Token Plan**：プランを接続すると、そのキーでプランのプロバイダーを追加し、プランが推奨するスロットのうちまだ割り当てのないものにモデルを設定します。接続を解除するとプロバイダーが削除され、それを使っていたスロットは親に従います。
+- **Token Plan**：プランを接続すると、そのキーでプランのプロバイダーを追加し、プランが推奨するスロットのうちまだ割り当てのないものにモデルを設定します。Olive のようにアカウントを使うプランは、キーではなくログインで接続します。接続を解除するとプロバイダーが削除され、それを使っていたスロットは親に従います。
 - **モデルサービス**：機能ごとのタブ（言語モデル、画像、動画、音声合成、音声認識、ドキュメント解析、Web 検索）にそれぞれのサービスが並びます。`openmaic.yml` のプロバイダーは読み取り専用で表示され、キーに関する情報は一切表示されません。ワークスペースが設定したサービスはワークスペースのプロバイダーになり、キーは書き込み専用で `…abcd` のようなマスクだけが表示されます。独自のエンドポイントは言語モデルのみ（Azure Speech はリージョンの公式エンドポイント、例えば `https://<region>.tts.speech.microsoft.com` を使います）、セルフホストのサービスとキーペアは `openmaic.yml` で設定します。テストボタンは保存済みのプロバイダーをサーバー側で確認します。
 - **コースモデル設定**：メインモデルは `llm` スロット、パイプラインの各工程はそれぞれのスロットです（メインモデルに従う＝その工程に独自の割り当てがない）。画像・動画・音声・検索・文字起こしのスイッチはスロットを `null` にします。ロックされたスロットは読み取り専用の 1 行になり、サーバー既定のスロットはユーザーが変更すると **サーバー既定に戻す** を表示します。
 
@@ -226,7 +246,7 @@ Web アプリのモデル設定は、現在のワークスペースについて�
 allowUserKeys: false
 ```
 
-`allowUserKeys`（既定値 `true`）は、ユーザーが独自のプロバイダー、キー、Token Plan を追加できるかどうかを決めます。`false` の場合、ユーザーは `openmaic.yml` が宣言したプロバイダーの中から、ロックされていないスロットについてのみ選択できます。Token Plan とサービスの追加は表示されず、ワークスペースが以前に追加したプロバイダーも使われなくなります。リクエストが独自のモデル、キー、エンドポイントを指定しても（非推奨の `x-model`、`x-api-key`、`x-base-url` ヘッダーや、メディア系 API のプロバイダーフィールド）無視され、プロバイダーのテストボタンのヘッダー形式は拒否されます。すべての利用料を負担するマルチユーザー環境では、通常これを設定し、固定したいスロットをロックします。
+`allowUserKeys`（既定値 `true`）は、ユーザーが独自のプロバイダー、キー、Token Plan を追加できるかどうかを決めます。`false` の場合、ユーザーは `openmaic.yml` が宣言したプロバイダーの中から、ロックされていないスロットについてのみ選択できます。Token Plan とサービスの追加は表示されず、ワークスペースが以前に追加したプロバイダーも使われなくなります。この設定にかかわらず、廃止されたヘッダーと接続フィールドは HTTP 400 を返します。すべての利用料を負担するマルチユーザー環境では、通常これを設定し、固定したいスロットをロックします。
 
 ### シークレットと OPENMAIC_SECRET_KEY
 
@@ -252,32 +272,47 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # 任意：openmaic.yml の別の�
 - 独自の `baseUrl` はチャットを提供するプリセットでのみ使え、それを持つプロバイダーはチャットスロット専用になります。URL には認証情報、クエリ文字列、フラグメントを含められず、サーバーが `ALLOW_LOCAL_NETWORKS=true` を設定していない限り公開アドレスに解決される必要があります。このエンドポイントへのリクエストはリダイレクトに従いません。
 - ローカルのモデルサーバー（Ollama、Lemonade）は、プリセット既定の `localhost` ではなく自分のエンドポイントを指定する必要があります。
 - セルフホストのメディア・検索・ドキュメントサービス（VoxCPM2、FunASR、Lemonade の音声と画像、ComfyUI、SearXNG、セルフホストの MinerU）はサーバー自身のネットワーク上で動くため、デプロイ専用です。
-- 運用者が旧来の `<CAP>_<VENDOR>_ENABLED=false` 変数で無効にしたプロバイダーは提供されません。
+- 運用者が `<CAP>_<VENDOR>_ENABLED=false` で無効にしたプロバイダー（[プロバイダーを無効にする](#プロバイダーを無効にする)）は提供されません。
 - ワークスペースは `openmaic.yml` が既に宣言しているプロバイダー ID を宣言できません。
 
 ユーザーに内部サービスを使わせたい場合は、そのプロバイダーを `openmaic.yml` で宣言してください。
 
 ### API クライアントと非推奨のリクエストフィールド
 
+1.7.0 以降、以下の接続フィールドは `allowUserKeys` の設定にかかわらず、移行方法を示す HTTP 400 を返します。通常の呼び出しにはスロットを、保存済みプロバイダーのテストには `provider` を、プレビューには `previewProvider` / `previewModel` を使用してください。PDF では `unpdf` などのローカルパーサーを引き続き指定できます。リクエストごとの思考設定と Baidu のサブソース指定は無視されます。
+
+| ルート | 廃止フィールド |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (保存済みプロバイダーの指定がない場合) |
+| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (リモートのみ) |
+| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
+| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
+| `POST /api/azure-voices` | POST エンドポイント全体 |
+
 生成リクエストでキーやモデルの選択を送る必要はなくなりました。`/api/generate-classroom` のようなブラウザーを使わない API 呼び出しも、呼び出し元のワークスペースについて Web アプリと同じスロットで解決されます。
 
-旧来のリクエストヘッダー `x-model`、`x-api-key`、`x-base-url`、`x-provider-type`、`x-model-routes`、`x-image-provider`、`x-image-model`、`x-video-provider`、`x-video-model`、および音声・検索・ドキュメント API の対応するボディフィールドは非推奨です。これらは、影響するスロットに何も割り当てられていない間、またはレガシー変数で構成されたままのサーバーで、それらから変換された既定値しかない間だけ有効です（`DEFAULT_MODEL` は以前からリクエストが指定したモデルより優先度が低いため）。`openmaic.yml` の既定値、ワークスペース自身の選択、ロックされたスロットが優先され、`null` のスロットはリクエストの内容にかかわらず拒否されます。`allowUserKeys: false` の場合は常に無視されます。リクエストが初めてこれらを使ったとき、サーバーは警告をログに記録します。上記のモデル設定のリリースから 2 マイナーバージョン後に削除される予定です。
+非推奨のヘッダー（`x-model` や `x-api-key` など）を含むリクエストには、HTTP 400 と移行手順が返ります。これらのヘッダーを削除してください。ヘルスチェックが続行できるよう、`/api/health` は非推奨のプロバイダーヘッダーを無視します。
 
 ### 旧設定からの移行
 
-`openmaic.yml` がない場合、サーバーは起動時に旧設定を変換し、非推奨の通知と、変換できなかった項目ごとの通知をログに出します。
+起動時に検出した旧設定名と移行手順へのリンクをログに記録し、起動を続行します。モデルが未設定のワークスペースでは初期設定を利用できます。
 
-| 旧設定 | 変換後 |
+| 旧設定 | `openmaic.yml` |
 | --- | --- |
 | プロバイダー変数（`OPENAI_API_KEY`、`TTS_MINIMAX_API_KEY` など）と `server-providers.yml` | デプロイのプロバイダー（モデル設定では読み取り専用）。プロバイダー ID はプリセット ID で、Web 検索の MiniMax（`minimax-search`）、Web 検索の Doubao（`doubao-search`）、Lemonade の画像（`lemonade-image`）を除き旧来のプロバイダー ID と同じです |
 | `<PREFIX>_MODELS` | プロバイダーの `models` |
-| `DEFAULT_MODEL` | `llm` の割り当て。ワークスペースが上書きできる既定値として扱われます（ロックされません）。`agent` スロットはこれまでどおり無効のままです |
-| `MODEL_FALLBACK` | `DEFAULT_MODEL` のフォールバック。`DEFAULT_MODEL` がない場合は通知付きで破棄されます |
-| 最初に設定された TTS、ASR、画像、動画、ドキュメントのプロバイダーと、旧来の優先順で選ばれた Web 検索 | その機能の既定の割り当て（画像プロバイダーは `DEFAULT_IMAGE_PROVIDER` で指定） |
-| `MODEL_ROUTES` | **変換されません。** サーバーは起動を拒否します（後述） |
-| `<CAP>_<VENDOR>_ENABLED=false` | 引き続き有効。誰が割り当てても、そのプロバイダーは無効のままです |
+| `DEFAULT_MODEL` | `slots.llm` にワークスペースが上書きできる既定のモデルを指定します。エージェントを無効のままにするには `slots.agent: null` を指定します。 |
+| `MODEL_FALLBACK` | `slots.llm.model` でメインモデルを指定し、`slots.llm.fallback` でフォールバックモデルを指定します。 |
+| 最初に設定された TTS、ASR、画像、動画、ドキュメントのプロバイダーと、旧来の優先順で選ばれた Web 検索 | 各プロバイダーを `slots` に明示的に割り当てます。`DEFAULT_IMAGE_PROVIDER` で選んでいたプロバイダーは `slots.image` に指定します。 |
+| `MODEL_ROUTES` | 各ステージのモデルを対応するスロットに割り当てます。 |
+| `<CAP>_<VENDOR>_ENABLED=false` | 変更なし。サポートされているスイッチです。[プロバイダーを無効にする](#プロバイダーを無効にする)を参照 |
+| `server-providers.yml` の `<section>.<id>.enabled: false` | 1.7.0 で廃止。[プロバイダーを無効にする](#プロバイダーを無効にする)の表から各プロバイダーの変数を設定します（例：`tts.azure-tts.enabled: false` → `TTS_AZURE_ENABLED=false`）。まずファイル内のすべてのエントリを移行し、その後でファイルを削除します。残っているエントリは引き続き有効で、起動時に error レベルで記録されます。ファイルが残っている間は、それによって無効になったプロバイダーは `…_ENABLED=true` を明示しない限り有効に戻りません |
 
-`openmaic.yml` がある場合、プロバイダー変数、`server-providers.yml`、`DEFAULT_MODEL`、`MODEL_FALLBACK`、`MODEL_ROUTES` はモデルの解決に使われず、その旨が通知されます。`<CAP>_<VENDOR>_ENABLED=false` は引き続き適用されます。機能を無効にするには、代わりにスロットを `null` にしてください。
+1.6.0 以降はモデル設定または `openmaic.yml` でプロバイダーとスロットを設定してください。
 
 **環境変数。** 移行前：
 
@@ -286,7 +321,13 @@ OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=sk-ant-...
 DEFAULT_MODEL=openai:gpt-5.5
 MODEL_FALLBACK=anthropic:claude-sonnet-4-6
+IMAGE_OPENAI_MODELS=gpt-image-2
 TTS_MINIMAX_API_KEY=...
+TTS_MINIMAX_MODELS=speech-2.8-turbo
+ASR_OPENAI_API_KEY=sk-...
+ASR_OPENAI_MODELS=whisper-1
+VIDEO_SEEDANCE_API_KEY=...
+VIDEO_SEEDANCE_MODELS=doubao-seedance-2-0-mini-260615
 TAVILY_API_KEY=tvly-...
 ```
 
@@ -300,9 +341,22 @@ providers:
   anthropic:
     preset: anthropic
     apiKey: ${ANTHROPIC_API_KEY}
+  openai-image:
+    preset: openai-image
+    apiKey: ${OPENAI_API_KEY}
+    models: [gpt-image-2]
   minimax-tts:
     preset: minimax-tts
     apiKey: ${TTS_MINIMAX_API_KEY}
+    models: [speech-2.8-turbo]
+  openai-whisper:
+    preset: openai-whisper
+    apiKey: ${ASR_OPENAI_API_KEY}
+    models: [whisper-1]
+  seedance:
+    preset: seedance
+    apiKey: ${VIDEO_SEEDANCE_API_KEY}
+    models: [doubao-seedance-2-0-mini-260615]
   tavily:
     preset: tavily
     apiKey: ${TAVILY_API_KEY}
@@ -311,11 +365,17 @@ slots:
   llm:
     model: openai:gpt-5.5
     fallback: anthropic:claude-sonnet-4-6
-  tts: minimax-tts
+  agent: null
+  image: openai-image:gpt-image-2
+  tts: minimax-tts:speech-2.8-turbo
+  asr: openai-whisper:whisper-1
+  video: seedance:doubao-seedance-2-0-mini-260615
   webSearch: tavily
 ```
 
-その後 `DEFAULT_MODEL` と `MODEL_FALLBACK` を削除します。プロバイダー変数は `${VAR}` 参照の元として残して構いません。`<PREFIX>_BASE_URL` はプロバイダーの `baseUrl` になり（`OPENAI_BASE_URL` → `openai` の `baseUrl`。URL を直接書くか、変数を設定したままなら `${OPENAI_BASE_URL}` と書きます）、`<PREFIX>_MODELS` はその `models` リストになります。変換された `DEFAULT_MODEL` と同じく、ここに書いた `llm` はワークスペースが変更できるサーバーの既定値です。全員に対して固定するには `lock: [llm]` を加えてください。変換結果と異なり、`agent` は `llm` に従うようになります。ワークベンチのエージェントを無効のままにするには `agent: null` と書いてください。
+この例では、従来の OpenAI 画像のフォールバックと同様に、チャットと画像生成で `OPENAI_API_KEY` を共有します。画像専用のキーやエンドポイントを使っていた場合は、`openai-image` に `IMAGE_OPENAI_API_KEY` や `IMAGE_OPENAI_BASE_URL` を設定します。モデルを選ぶメディアスロットには、旧デプロイで実際に使っていたモデルを指定します。
+
+モデル一覧を YAML に転記したら、古い `*_MODELS` 環境変数と `DEFAULT_MODEL`、`MODEL_FALLBACK` の設定を解除します。プロバイダー変数は `${VAR}` 参照の元として残して構いません。`<PREFIX>_BASE_URL` はプロバイダーの `baseUrl` になり（`OPENAI_BASE_URL` → `openai` の `baseUrl`。URL を直接書くか、変数を設定したままなら `${OPENAI_BASE_URL}` と書きます）、`<PREFIX>_MODELS` はその `models` リストになります。変換された `DEFAULT_MODEL` と同じく、ここに書いた `llm` はワークスペースが変更できるサーバーの既定値です。全員に対して固定するには `lock: [llm]` を加えてください。変換結果と異なり、`agent` は `llm` に従うようになります。ワークベンチのエージェントを無効のままにするには `agent: null` と書いてください。
 
 **server-providers.yml。** 移行前：
 
@@ -360,12 +420,6 @@ slots:
 
 `server-providers.yml` の各セクションは、対応するプリセットのプロバイダーになります（`providers` → チャットのプリセット、`tts`、`asr`、`pdf` → ドキュメント、`image`、`video`、`web-search`）。`accessKeyId`／`accessKeySecret` は `credentials` の下に移します。
 
-**MODEL_ROUTES。** `openmaic.yml` なしで `MODEL_ROUTES` を設定したサーバーは起動しません。
-
-```text
-MODEL_ROUTES does not carry over to the model configuration: write the per-stage models as slots in openmaic.yml (or the file named by OPENMAIC_CONFIG) and remove MODEL_ROUTES
-```
-
 ステージ別のルートはスロットと 1 対 1 に対応しないため、変換されません。各ルートを、そのステージが属するスロットとして書き直してください。
 
 | `MODEL_ROUTES` のステージ | スロット |
@@ -380,6 +434,7 @@ MODEL_ROUTES does not carry over to the model configuration: write the per-stage
 | `generate-classroom` | `llm` |
 | `maic-agent-driver` | `agent` |
 | `conversation-title` | `agent.title` |
+| `material-chapters` | `material.chapters` |
 | `pbl-chat`、`maic-agent` | なし：これらのステージは削除されました。削除してください |
 
 複数のステージが 1 つのスロットを共有する場合は、それらが使うべき 1 つのモデルをスロットに指定します。ルートの `thinking` はスロットの `thinking` に、`maic-agent-driver` ルートの `api` と `contextWindow` は `agent` スロットに移します。移行前：
@@ -489,7 +544,7 @@ LLM_THINKING_DISABLED=false
 
 ## 旧来のプロバイダー環境変数
 
-これらの変数と `server-providers.yml` は以前のリリースの設定方法です。`openmaic.yml` がない場合は引き続き動作しますが（[旧設定からの移行](#旧設定からの移行)を参照）、非推奨であり、モデル設定のリリースから 2 マイナーバージョン後に削除されます。`openmaic.yml` を使う場合は `${VAR}` 参照の元としてのみ使ってください。`DEFAULT_MODEL` と `MODEL_FALLBACK` は移行のセクションで説明しています。`MODEL_ROUTES` はもう読み込まれません。
+以下は移行の参考にするための旧形式の例です。 1.6.0 以降はモデル設定または `openmaic.yml` でプロバイダーとスロットを設定してください。
 
 ### LLM プロバイダー
 
@@ -565,6 +620,10 @@ TTS_QWEN_BASE_URL=         # 任意の上書き
 TTS_XIAOMI_API_KEY=
 TTS_XIAOMI_BASE_URL=https://api.xiaomimimo.com/v1
 
+# DeepSeek TTS
+TTS_DEEPSEEK_API_KEY=
+TTS_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+
 # 任意の OpenAI 互換 TTS エンドポイント
 TTS_OPENAI_API_KEY=
 TTS_OPENAI_BASE_URL=
@@ -573,7 +632,7 @@ TTS_OPENAI_BASE_URL=
 TTS_VOXCPM_BASE_URL=http://localhost:8000
 ```
 
-対応している TTS prefix は `TTS_OPENAI_`、`TTS_AZURE_`、`TTS_GLM_`、`TTS_QWEN_`、`TTS_MINIMAX_`、`TTS_DOUBAO_`、`TTS_ELEVENLABS_`、`TTS_GOOGLE_`、`TTS_VOXCPM_`、`TTS_XIAOMI_`、`TTS_LEMONADE_` です。ローカル Lemonade TTS と VoxCPM2 は API key 不要です。ブラウザのネイティブ TTS はサーバー設定不要です。
+対応している TTS prefix は `TTS_OPENAI_`、`TTS_AZURE_`、`TTS_GLM_`、`TTS_QWEN_`、`TTS_MINIMAX_`、`TTS_DOUBAO_`、`TTS_ELEVENLABS_`、`TTS_GOOGLE_`、`TTS_VOXCPM_`、`TTS_XIAOMI_`、`TTS_DEEPSEEK_`、`TTS_LEMONADE_` です。ローカル Lemonade TTS と VoxCPM2 は API key 不要です。ブラウザのネイティブ TTS はサーバー設定不要です。
 
 管理者は `TTS_<PROVIDER>_ENABLED=false` で特定の TTS プロバイダーをサーバー側で強制無効化できます。VoxCPM2（セルフホスト TTS＋音声クローン）については専用の [VoxCPM2](./voxcpm.mdx) ページを参照してください。
 
@@ -593,6 +652,10 @@ ASR_QWEN_BASE_URL=         # 任意の上書き
 # Xiaomi MiMo ASR
 ASR_XIAOMI_API_KEY=
 ASR_XIAOMI_BASE_URL=https://api.xiaomimimo.com/v1
+
+# DeepSeek ASR
+ASR_DEEPSEEK_API_KEY=
+ASR_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
 
 # Azure ASR
 ASR_AZURE_API_KEY=
@@ -668,7 +731,7 @@ slots:
   image: comfyui
 ```
 
-API 形式でエクスポートしたワークフロー JSON を OpenMAIC の `public/` ディレクトリに置きます。ファイル名は `comfyui-*.json` に一致するか `workflow` を含む必要があり、OpenMAIC はこれらを自動的に検出してワークフローとして提供します。Docker では、イメージをビルドする前にワークフローを追加するか、個々のワークフローファイルをコンテナ内の `/app/public/` にマウントしてください。プロバイダーはデプロイで宣言されているため、ホストやプライベートネットワーク上の ComfyUI に `ALLOW_LOCAL_NETWORKS` は不要です。
+API 形式でエクスポートしたワークフロー JSON を OpenMAIC の `public/` ディレクトリに置きます。ファイル名は `comfyui-*.json` に一致するか `workflow` を含む必要があり、OpenMAIC はこれらを自動的に検出してワークフローとして提供します。Docker では、イメージをビルドする前にワークフローを追加するか、個々のワークフローファイルをコンテナ内の `/app/public/` にマウントしてください。プロバイダーはデプロイで宣言されているため、ホストやプライベートネットワーク上の ComfyUI に `ALLOW_LOCAL_NETWORKS` は不要です。必要なノードタイトルと API 形式のエクスポート手順は [ComfyUI Image](./comfyui.mdx) を参照してください。
 
 ### 動画生成プロバイダー
 
@@ -687,6 +750,13 @@ PDF_MINERU_BASE_URL=http://localhost:8888
 # MinerU 自ホストのオプションバックエンド
 PDF_MINERU_BACKEND=pipeline
 
+# 任意、実行時に読み取り：PDF の総ページ数上限 / 分割ごとのページ数 / 同時リクエスト数。
+# 既定値は 1000 / 50 / 4。正の整数のみ。セルフホストの PDF 解析に適用。
+# CHUNK_PAGES は PDF・Word・PPT の章認識を行う長さのしきい値にも使用。
+PDF_MINERU_MAX_PAGES=1000
+PDF_MINERU_CHUNK_PAGES=50
+PDF_MINERU_CHUNK_CONCURRENCY=4
+
 # MinerU Cloud
 PDF_MINERU_CLOUD_API_KEY=
 PDF_MINERU_CLOUD_BASE_URL=https://mineru.net/api/v4
@@ -695,15 +765,21 @@ PDF_MINERU_CLOUD_BASE_URL=https://mineru.net/api/v4
 ALIDOCMIND_ACCESS_KEY_ID=
 ALIDOCMIND_ACCESS_KEY_SECRET=
 ALIDOCMIND_BASE_URL=       # 任意の上書き
+
+# DeepSeek OCR（DeepSeek API key を使用）
+PDF_DEEPSEEK_OCR_API_KEY=
+PDF_DEEPSEEK_OCR_BASE_URL=https://api.deepseek.com/v1
 ```
 
-`unpdf` は OpenMAIC に組み込み済みで、基本的な PDF 解析に使えます。Office 文書、画像、OCR、表、数式、レイアウト解析が必要な教材は MinerU または AliDocMind の互換 provider を選択してください。
+`unpdf` は OpenMAIC に組み込み済みで、基本的な PDF 解析に使えます。Office 文書、画像、OCR、表、数式、レイアウト解析が必要な教材は MinerU、AliDocMind または DeepSeek OCR の互換 provider を選択してください。
+
+DeepSeek OCR（`deepseek-ocr`）は PDF、DOC、DOCX、PPT、PPTX、PNG、JPEG、WebP、GIF、BMP に対応し、1 ファイルあたり最大 100 MiB・1,000 ページです。サービス側で 1 リクエストは 180 秒に制限されます。出力は見出し、HTML の表、LaTeX の数式を含む Markdown です。図は PDF と画像から切り出され、Word と PowerPoint ファイルはテキストのみを抽出します。
 
 AliDocMind のドキュメント解析は PDF、DOCX、PPTX、XLSX、PNG、JPG/JPEG、BMP、GIF に対応します。現在の音声・動画素材は AliDocMind でのみ解析可能で、動画は MP4、MOV、AVI、MKV、WMV、音声は MP3、WAV、AAC に対応し、M4A は非対応です。
 
 ### Web 検索
 
-Tavily、Exa、Firecrawl、Bocha、Brave、Baidu、SearXNG、MiniMax を設定可能です。
+Tavily、Exa、Firecrawl、Jina AI、Bocha、Brave、Baidu、SearXNG、MiniMax を設定可能です。
 
 ```bash
 TAVILY_API_KEY=
@@ -714,6 +790,9 @@ EXA_BASE_URL=https://api.exa.ai  # 任意の上書き
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # 任意の上書き
+
+JINA_API_KEY=
+JINA_BASE_URL=https://s.jina.ai  # 任意の上書き
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # 任意の上書き
@@ -732,9 +811,8 @@ Brave と SearXNG は API key 不要です。Web 検索には生成ごとのス�
 
 ### server-providers.yml
 
-`openmaic.yml` に置き換えられ、非推奨です。両方がある場合、モデルの設定には `openmaic.yml` だけが使われます。
+廃止されました。プロバイダーは 1.6.0 で `openmaic.yml` に移り、1.7.0 では `enabled: false` のエントリも廃止されました。すべてのエントリを[プロバイダーを無効にする](#プロバイダーを無効にする)の変数に置き換えてから、ファイルを削除してください。それまではエントリは引き続き有効で、起動時に 1 件ずつ error レベルで記録されます。以下は移行用の旧形式の例です。
 
-環境変数のほかに、コード内で登録済みの provider 設定をプロジェクトルートの `server-providers.yml` に書くこともできます。サーバー起動時に読み込まれ、環境変数のカテゴリに対応した構造です。
 
 ```yaml title="server-providers.yml"
 providers:
@@ -776,17 +854,18 @@ web-search:
     apiKey: ...
   firecrawl:
     apiKey: fc-...
+  jina:
+    apiKey: jina_...
   searxng:
     baseUrl: http://localhost:8080
 ```
 
-環境変数は YAML の同名フィールドを逐次上書きします。キーはコード内登録済みの provider ID（例：`openai`、`doubao-tts`、`openai-whisper`、`mineru`、`alidocmind`、`seedream`、`seedance`、`exa`、`tavily`、`searxng`）でなければなりません。未知の ID でカスタム LLM provider を登録することはできません。
 
 ## サーバー管理プロバイダーのモデル認可
 
-デプロイの認証情報を使って選択されたモデルを上流へ送るプロバイダーには、`openmaic.yml` で明示的な `models` リスト（`providers.<id>.models`）を設定するか、対応する `*_MODELS` 環境変数 / `server-providers.yml` の該当セクションの `models` リストを設定してください。対象はチャット、画像、動画、音声合成、音声認識、モデルベースの Web 検索です。モデル ID は設定読み込み時に前後の空白を除いたうえで、大文字小文字も含め完全一致で照合されます。決定的なアダプターエイリアスは、宣言されたモデル ID で認可されます。リストにないモデルへのリクエストは HTTP 403、`PROVIDER_DISABLED`、メッセージ「This model is not authorized for server-managed credentials」を返します。
+デプロイの認証情報を使って選択されたモデルを上流へ送るプロバイダーには、`openmaic.yml` で明示的な `models` リスト（`providers.<id>.models`） を設定してください。対象はチャット、画像、動画、音声合成、音声認識、モデルベースの Web 検索です。モデル ID は設定読み込み時に前後の空白を除いたうえで、大文字小文字も含め完全一致で照合されます。決定的なアダプターエイリアスは、宣言されたモデル ID で認可されます。リストにないモデルへのリクエストは HTTP 403、`PROVIDER_DISABLED`、メッセージ「This model is not authorized for server-managed credentials」を返します。
 
-**破壊的変更：** 明示的なリストがない場合に使えるのは、デプロイの既定/フォールバックモデルと、その機能のスロットが参照するプライマリ/フォールバックモデルだけです。旧設定では `DEFAULT_MODEL` と `MODEL_FALLBACK` がチャットモデルを認可します。プロバイダーのみを指定したメディアスロットは、そのアダプターの既定モデル 1 つだけを認可し、プリセットのカタログ全体は認可しません。ワークスペースの割り当てでデプロイの認可範囲を広げることはできません。音声登録と合成でも、音声互換性のために選ばれたモデルを認可する必要があります。
+**破壊的変更：** 明示的なリストがない場合に使えるのは、デプロイの既定/フォールバックモデルと、その機能のスロットが参照するプライマリ/フォールバックモデルだけです。プロバイダーのみを指定したメディアスロットは、そのアダプターの既定モデル 1 つだけを認可し、プリセットのカタログ全体は認可しません。ワークスペースの割り当てでデプロイの認可範囲を広げることはできません。音声登録と合成でも、音声互換性のために選ばれたモデルを認可する必要があります。
 
 移行するには、ユーザーが選べるべきモデルをすべて列挙し、サーバーを再起動し、認可されなくなったワークスペースの選択を更新してください。認証情報があってリストのないプロバイダーについては、追加すべき設定が起動ログに表示されます。ユーザー自身のプロバイダー認証情報と、Ollama や Lemonade のような key 不要のローカルプロバイダーは影響を受けません。認証情報なしで設定されたプロバイダーは制限されないため、独自に上流の認証情報を付加するゲートウェイ（社内の OpenAI 互換プロキシなど）に向けないでください。そのゲートウェイに key を与えて `models` リスト付きの認証情報ありプロバイダーとして設定するか、ゲートウェイ側でモデルを制限してください。モデル選択のないドキュメントパーサーや検索サービス（Tavily など）にはモデルリストは不要です。
 
@@ -800,13 +879,11 @@ slots:
   llm: openai:gpt-5.4-mini
 ```
 
-旧設定での同等の書き方：`OPENAI_API_KEY=...` と `OPENAI_MODELS=gpt-5.4-mini`。メディアでは機能プレフィックスを使います。例：`IMAGE_SEEDREAM_MODELS`、`VIDEO_SEEDANCE_MODELS`、`TTS_OPENAI_MODELS`、`ASR_OPENAI_MODELS`、`WEB_SEARCH_CLAUDE_MODELS`。
-
 ### DeepSeek の Web 検索と取得
 
 `deepseek` プリセットはチャット、Web 検索、ホスト型 Markdown 抽出で `DEEPSEEK_API_KEY` と API ベース URL を共有します。検索は `POST /v1/tools/search` を使い、最大 50 件を返します。クエリは Unicode コードポイント単位で 128 文字に切り詰め、結果には `summary`、空の場合は `snippet` を使います。取得は `POST /v1/tools/fetch` を使い、`content` と空でない任意の `title` を読み取ります。
 
-旧設定では `WEB_SEARCH_DEEPSEEK_ENABLED=true`、または `server-providers.yml` の明示的な `web-search.deepseek` エントリーで有効にします。チャットの認証情報だけでは検索を有効にせず、既存の検索の既定値も変更しません。`WEB_SEARCH_DEEPSEEK_ENABLED=false` は検索を強制無効化します。`openmaic.yml` がある場合、旧変数はスロットを割り当てられません。プロバイダーを宣言し、`webSearch` と／または `webFetch` を明示的に割り当ててください。
+`openmaic.yml` でプロバイダーを宣言し、次のスロットに割り当ててください： `webSearch` / `webFetch`。 `WEB_SEARCH_DEEPSEEK_ENABLED=false` を指定すると検索は引き続き無効になります。
 
 The default API base is `https://api.deepseek.com/v1`. On `api.deepseek.com`, every base path (including `/beta`) is normalized to `/v1` before appending `/tools/search` or `/tools/fetch`. Custom gateway bases preserve their configured path prefix; a bare root gets `/v1` first. Custom endpoints belong in deployment configuration, while client and workspace overrides remain restricted to official endpoints. The default fetch reader remains `builtin`. See [DeepSeek official pricing](https://api-docs.deepseek.com/quick_start/pricing) for current request charges. Failed requests and searches with no results are not billed.
 
@@ -837,12 +914,12 @@ slots:
   webSearch: kimi
 ```
 
-Coding Plan のキーには `preset: kimi-coding-plan` と `llm: kimi:kimi-for-coding` を指定します。既定のベース URL は `https://api.kimi.com/coding/v1` です。Open Platform と Coding Plan のキーは、それぞれに対応するベース URL と組み合わせる必要があります。 旧設定では、明示的に有効化した場合にのみ `KIMI_API_KEY` と任意の `KIMI_BASE_URL` が検索の認証情報を提供します。`WEB_SEARCH_KIMI_ENABLED=true` を設定するか、`server-providers.yml` に `web-search.kimi` を追加します（例：`enabled: true`）。チャットの認証情報だけでは検索は有効にならず、既定の検索プロバイダーも変わりません。スロットに割り当てられていても、`WEB_SEARCH_KIMI_ENABLED=false` は Kimi 検索を無効にします。`WEB_SEARCH_KIMI_ENABLED` が Kimi 検索の唯一のスイッチです。 `KIMI_MODELS` はチャットにのみ適用されます。旧設定のチャットと検索でアカウントが競合すると警告が出て、検索エントリーはスキップされます。別々のアカウントを使う場合は、`openmaic.yml` で別々のプロバイダー ID を宣言してください。 `openmaic.yml` が存在する場合は、プロバイダーを宣言してスロットを明示的に割り当ててください。設定と初回起動ウィザードでは、同じアカウントから両方の機能を利用できます。
+Coding Plan のキーには `preset: kimi-coding-plan` と `llm: kimi:kimi-for-coding` を指定します。既定のベース URL は `https://api.kimi.com/coding/v1`。 `openmaic.yml` でプロバイダーを宣言し、次のスロットに割り当ててください： `llm` / `webSearch`。 `WEB_SEARCH_KIMI_ENABLED=false` を指定すると検索は引き続き無効になります。
 
 
 エンドポイントはベースパスに応じて選択されます。末尾のスラッシュを除いたパスが `/coding/v1` で終わる場合は `/search`、それ以外は `/tools/search_pro` を使用します。デプロイで設定するカスタムプロキシも、このパス構成を維持する必要があります。ウィザードが検索を推奨するのは公式アカウントのベース URL のみなので、ワークスペースのカスタムチャットプロキシに検索が自動で割り当てられることはありません。
 
-`openmaic.yml` が存在する場合は、`providers.<id>: { preset: kimi }` を宣言して `slots.webSearch: <id>` を割り当ててください。旧環境変数 `WEB_SEARCH_KIMI_ENABLED` ではこのスロットを割り当てられません。
+デプロイで Kimi 検索を設定するには、`openmaic.yml` で `providers.<id>: { preset: kimi }` を宣言し、`slots.webSearch: <id>` を設定します。
 
 ## Webページ取得のプロバイダースロット
 
@@ -854,6 +931,7 @@ Coding Plan のキーには `preset: kimi-coding-plan` と `llm: kimi:kimi-for-c
 | `kimi` | 既存の Kimi プロバイダーのキーとベース URL | ホスト型の Markdown 抽出。PDF の URL にも対応 |
 | `deepseek` | 既存の DeepSeek チャットキーと API ベース | ホスト型 Markdown 抽出 |
 | `firecrawl` | Firecrawl の API キー（`preset: firecrawl`） | ホスト型の Markdown 抽出（ページの本文）。PDF の URL にも対応 |
+| `jina` | Jina AI の API キー（`preset: jina`） | Jina Reader（`https://r.jina.ai`）によるホスト型の Markdown 抽出。PDF の URL にも対応 |
 
 ```yaml
 providers:
@@ -874,6 +952,8 @@ DeepSeek は `deepseek` プリセットでホスト型 Markdown 抽出も提供�
 `kimi` と異なり、`firecrawl` は専用のキーを使います。`openmaic.yml` で `preset: firecrawl` のプロバイダーと `apiKey`（例: `${FIRECRAWL_API_KEY}`）を宣言するか、**設定 → モデルサービス → Webページ取得** でキーを入力します。Bearer 認証で `POST /v2/scrape` を送り、ページの本文を Markdown で取得します。既定のベース URL は `https://api.firecrawl.dev` です。セルフホストの Firecrawl のベース URL は、管理者が `openmaic.yml` で宣言する必要があります。
 
 同じ `firecrawl` プロバイダーは Web 検索（`POST /v2/search`）にも使えます。1 つのキーとベース URL で両方をまかなうため、1 つのプロバイダーを `slots.webSearch` と `slots.webFetch` の両方に割り当てられます。従来の `FIRECRAWL_API_KEY` と `FIRECRAWL_BASE_URL` 変数はこのプロバイダーを設定します。`webFetch` をこのプロバイダーに割り当てるまで、Webページ取得は `builtin` のままです。
+
+同様に、`jina` は 1 つの Jina AI API キーを Web 検索（`POST https://s.jina.ai/`、`X-Respond-With: no-content`）と Webページ取得（`POST https://r.jina.ai/`、Bearer 認証）で共有します。1.6.0 以降は `openmaic.yml` で `preset: jina` と `apiKey: ${JINA_API_KEY}` を明示的に宣言することを推奨します（または **設定 → モデルサービス → Webページ取得** でキーを入力）。1 つのプロバイダーを `slots.webSearch` と `slots.webFetch` の両方に割り当てられ、`webFetch` を割り当てるまで既定の `builtin` のままです。自動のホスト間マッピングは公式の `https://s.jina.ai` と `https://r.jina.ai` ルートにのみ適用されます。管理者が `openmaic.yml` で宣言するカスタムゲートウェイの `baseUrl` はホストとパスをそのまま保持し、別ホストへ自動書き換えしません（検索と取得で異なるカスタムゲートウェイを使う場合は別々のプロバイダーとして宣言してください）。
 
 ホスト型サービスに URL を送る前に、セッションの URL 許可、厳密な URL 正規化、ローカル DNS の全アドレス検査を行います。返された最終 URL も、内容を受け入れる前に同じ検査を受けます。ホスト型サービス自身の DNS と中間リダイレクトはサービス側が制御するため、ローカルの検査ではそのネットワーク接続を固定できません。返されたテキストは信頼できないデータのままであり、認証チャレンジページの検出、バイト数制限、切り詰め表示、既存の Web 素材保存と `{trusted, untrusted}` の結果形式を適用します。
 

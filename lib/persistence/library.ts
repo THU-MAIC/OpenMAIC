@@ -87,19 +87,15 @@ export async function summarizeLibraryStages(
   return summaries;
 }
 
-/** Ask the provider, check its answer, and summarize what may be listed. */
-export async function listLibraryStages(options: {
+/** The ids a provider lists for `principal`, checked but not yet filtered to what may be read. */
+export async function libraryStageIds(options: {
   provider: LibraryProvider;
   principal: OwnerPrincipal;
   queryable: Queryable;
   ownedStageIds: () => Promise<string[]>;
-}): Promise<DocumentSummary[]> {
-  const { provider, principal, queryable } = options;
-  const ids: unknown = await provider.list({
-    principal,
-    queryable,
-    ownedStageIds: options.ownedStageIds,
-  });
+}): Promise<string[]> {
+  const { provider, principal, queryable, ownedStageIds } = options;
+  const ids: unknown = await provider.list({ principal, queryable, ownedStageIds });
   if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
     // A host bug: surfaces as a 500 rather than a silently partial library.
     throw new Error(`Library provider ${provider.name} must resolve an array of stage ids`);
@@ -109,5 +105,13 @@ export async function listLibraryStages(options: {
       `Library provider ${provider.name} returned ${ids.length} stage ids; the limit is ${MAX_LIBRARY_STAGE_IDS}`,
     );
   }
-  return summarizeLibraryStages(queryable, principal.ownerId, ids as string[]);
+  return ids as string[];
+}
+
+/** Ask the provider, check its answer, and summarize what may be listed. */
+export async function listLibraryStages(
+  options: Parameters<typeof libraryStageIds>[0],
+): Promise<DocumentSummary[]> {
+  const ids = await libraryStageIds(options);
+  return summarizeLibraryStages(options.queryable, options.principal.ownerId, ids);
 }

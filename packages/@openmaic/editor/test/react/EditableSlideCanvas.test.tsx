@@ -136,6 +136,21 @@ describe('EditableSlideCanvas', () => {
     });
   });
 
+  it('creates text only inside the fitted slide on a blank-area double click', () => {
+    vi.mocked(useViewportSize).mockReturnValue({
+      viewportStyles: { left: 40, top: 20, width: 1000, height: 562 },
+      fitScale: 0.5,
+    });
+    const onTextCreate = vi.fn();
+    const { container } = render(
+      <EditableSlideCanvas slide={slide} onTextCreate={onTextCreate} onSelectionChange={vi.fn()} />,
+    );
+    const surface = container.querySelector('[data-marquee-surface]')!;
+    fireEvent.doubleClick(surface, { clientX: 0, clientY: 0 });
+    fireEvent.doubleClick(surface, { clientX: 90, clientY: 45 });
+    expect(onTextCreate.mock.calls).toEqual([[{ left: 100, top: 50, width: 300, height: 60 }]]);
+  });
+
   it('forwards a custom element id prefix to the rendered slide elements', () => {
     const { container } = render(
       <EditableSlideCanvas
@@ -644,6 +659,31 @@ describe('EditableSlideCanvas', () => {
     fireEvent.pointerUp(window, { pointerId: 1, clientX: 140, clientY: 90, button: 0 });
 
     expect(onLineCreate).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-line-create-preview]')).toBeNull();
+  });
+
+  it('creates no line when the mode ends during the drag, as Escape ends it', () => {
+    const onLineCreate = vi.fn();
+    const canvas = (creatingLine: boolean) => (
+      <EditableSlideCanvas
+        slide={slide}
+        scale={1}
+        selection={{ elementIds: [] }}
+        onSelectionChange={vi.fn()}
+        creatingLine={creatingLine}
+        onLineCreate={onLineCreate}
+      />
+    );
+    const { container, rerender } = render(canvas(true));
+    const surface = container.querySelector('[data-line-create-surface]') as HTMLElement;
+    fireEvent.pointerDown(surface, { button: 0, clientX: 120, clientY: 80, pointerId: 41 });
+    fireEvent.pointerMove(window, { clientX: 280, clientY: 160, pointerId: 41 });
+
+    rerender(canvas(false));
+    fireEvent.pointerUp(window, { clientX: 280, clientY: 160, pointerId: 41 });
+    expect(onLineCreate).not.toHaveBeenCalled();
+
+    rerender(canvas(true));
     expect(container.querySelector('[data-line-create-preview]')).toBeNull();
   });
 

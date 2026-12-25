@@ -11,24 +11,27 @@
  * from extracted text.
  */
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { Worker } from 'node:worker_threads';
 
 import { Type, type Static } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import type { Slide } from '@openmaic/dsl';
+import { stripImportedSizing, type Slide } from '@openmaic/dsl';
 import type { AgentSessionMaterial } from '@openmaic/storage';
-import type { OssUpload } from '@openmaic/importer';
 
 import { buildVideoManifestFromOutlines } from '@/lib/media/video-manifest';
+import { importPptxLocally, type SlideMedia } from '@/lib/document/local-parser/run';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
+import { MATERIAL_DOCUMENT_UPLOAD_LIMIT } from '@/lib/server/materials/upload-limits';
+import {
+  AssetStorageFullError,
+  storeGeneratedAssetOrThrow,
+} from '@/lib/server/store-generated-asset';
 import type { Action, SpeechAction } from '@/lib/types/action';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene, SlideContent, Stage } from '@/lib/types/stage';
 import { stripTags } from './course-edit/apply';
 import { shiftCourseOrders } from './course-edit/tools';
 import type { CourseDocument, CourseToolDeps } from './course-tools';
+import { MEDIA_TOOL_ERROR_REASONS } from './media-tool-result';
 import { runStageMutation } from './mutation-fence';
 import { isPptxMaterial } from './pptx-mime';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
@@ -44,8 +47,6 @@ export { isPptxMaterial, PPTX_MIME } from './pptx-mime';
 export const IMPORT_PPTX_TOOL_NAME = 'import_pptx';
 export const IMPORT_PPTX_REQUIREMENT_PREFIX = 'import_pptx:';
 export const MAX_IMPORT_SLIDES = 80;
-export const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
-export const PARSE_PPTX_TIMEOUT_MS = 90_000;
 
 /** Next-step hint after import. Inspection and repair come before TTS. */
 export const AFTER_IMPORT_NEXT_STEP =
@@ -72,19 +73,6 @@ const ImportParams = Type.Object({
   ),
 });
 
-export interface ParsePptxWorker {
-  once(event: string, listener: (...args: unknown[]) => void): unknown;
-  terminate(): unknown;
-}
-
-export interface ParsePptxOptions {
-  upload?: OssUpload;
-  signal?: AbortSignal;
-  /** Parse deadline; tests may inject a shorter value. */
-  timeoutMs?: number;
-  Worker?: new (filename: string | URL, options?: { workerData?: unknown }) => ParsePptxWorker;
-}
-
 export interface ImportPptxToolDeps extends CourseToolDeps {
   /** Resolve a material id of the session; defaults to the shared resolver. */
   resolveMaterial?: (sessionId: string, materialId: string) => Promise<RawMaterialHandle | null>;
@@ -93,8 +81,7 @@ export interface ImportPptxToolDeps extends CourseToolDeps {
   readMaterialBytes?: (
     record: AgentSessionMaterial,
   ) => Promise<{ bytes: Buffer; mime: string } | null>;
-  parsePptx?: (buffer: ArrayBuffer, options?: ParsePptxOptions) => Promise<Slide[]>;
-  uploadImportedMedia?: OssUpload;
+  parsePptx?: typeof importPptxLocally;
 }
 
 /**
@@ -179,6 +166,7 @@ export function slidesToScenes(
     const title = titleFromSlide(slide, index);
     const canvas: Slide = {
       ...slide,
+      elements: slide.elements.map(stripImportedSizing),
       id: slide.id || `slide-${outlineId}`,
     };
     const content: SlideContent = { type: 'slide', canvas };
@@ -204,145 +192,6 @@ export function slidesToScenes(
   return { scenes, outlines };
 }
 
-function mimeFromName(filename: string): string {
-  const lower = filename.toLowerCase();
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  if (lower.endsWith('.gif')) return 'image/gif';
-  if (lower.endsWith('.mp4')) return 'video/mp4';
-  if (lower.endsWith('.mp3')) return 'audio/mpeg';
-  if (lower.endsWith('.wav')) return 'audio/wav';
-  return 'application/octet-stream';
-}
-
-/**
- * Keep extracted deck media self-contained as data URLs. This is the neutral
- * fallback from the reference; vendor object-storage upload is intentionally
- * absent from the public repository.
- */
-export async function defaultUploadImportedMedia(blob: Blob, filename: string): Promise<string> {
-  const buffer = Buffer.from(await blob.arrayBuffer());
-  const mime = blob.type || mimeFromName(filename);
-  return `data:${mime};base64,${buffer.toString('base64')}`;
-}
-
-export function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return copy.buffer;
-}
-
-function importerWorkerPath(): string | null {
-  const path = join(process.cwd(), 'lib/server/agent-runtime/import-pptx-worker.mjs');
-  return existsSync(path) ? path : null;
-}
-
-async function rewriteDataUrls(value: unknown, upload: OssUpload): Promise<unknown> {
-  if (typeof value === 'string' && value.startsWith('data:')) {
-    const response = await fetch(value);
-    const blob = await response.blob();
-    const ext = blob.type.split('/')[1]?.split(';')[0] || 'bin';
-    return upload(blob, `import.${ext}`);
-  }
-  if (Array.isArray(value)) {
-    return Promise.all(value.map((item) => rewriteDataUrls(item, upload)));
-  }
-  if (value && typeof value === 'object') {
-    const entries = await Promise.all(
-      Object.entries(value as Record<string, unknown>).map(async ([key, item]) => [
-        key,
-        await rewriteDataUrls(item, upload),
-      ]),
-    );
-    return Object.fromEntries(entries);
-  }
-  return value;
-}
-
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
-}
-
-function parseTimeoutMessage(timeoutMs: number): string {
-  const label = timeoutMs % 1000 === 0 ? `${timeoutMs / 1000}s` : `${timeoutMs}ms`;
-  return `PowerPoint parse exceeded ${label}`;
-}
-
-/** Parse in a worker thread so DOM shims never land on the request process. */
-export async function parsePptxIsolated(
-  buffer: ArrayBuffer,
-  options: ParsePptxOptions = {},
-): Promise<Slide[]> {
-  const signal = options.signal;
-  if (signal?.aborted) {
-    throw new Error('aborted');
-  }
-  const workerFile = importerWorkerPath();
-  if (!workerFile) {
-    throw new Error('PPTX import worker is missing from the deployment.');
-  }
-  const copy = toArrayBuffer(new Uint8Array(buffer));
-  const WorkerImpl = options.Worker ?? Worker;
-  const timeoutMs = options.timeoutMs ?? PARSE_PPTX_TIMEOUT_MS;
-  const slides = await new Promise<Slide[]>((resolve, reject) => {
-    let worker: ParsePptxWorker;
-    try {
-      worker = new WorkerImpl(workerFile, { workerData: { buffer: copy } });
-    } catch (error) {
-      reject(asError(error));
-      return;
-    }
-
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const cleanup = () => {
-      if (timer !== undefined) clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-      void worker.terminate();
-    };
-
-    const finish = (apply: () => void) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      apply();
-    };
-
-    const fail = (error: unknown) => {
-      finish(() => reject(asError(error)));
-    };
-
-    const onAbort = () => fail(new Error('aborted'));
-
-    if (signal?.aborted) {
-      onAbort();
-      return;
-    }
-    signal?.addEventListener('abort', onAbort, { once: true });
-    if (timeoutMs > 0) {
-      timer = setTimeout(() => fail(new Error(parseTimeoutMessage(timeoutMs))), timeoutMs);
-    }
-
-    worker.once('message', (message: unknown) => {
-      const payload = message as { slides?: Slide[]; error?: string };
-      if (payload?.error) fail(new Error(payload.error));
-      else finish(() => resolve(payload?.slides ?? []));
-    });
-    worker.once('error', fail);
-  });
-  if (!options.upload) return slides;
-  return (await rewriteDataUrls(slides, options.upload)) as Slide[];
-}
-
-export async function parsePptxBuffer(
-  buffer: ArrayBuffer,
-  options: ParsePptxOptions = {},
-): Promise<Slide[]> {
-  return parsePptxIsolated(buffer, options);
-}
-
 /** A .pptx is an OOXML package: a ZIP archive, whose local file header starts `PK\x03\x04`. */
 function isZipArchive(bytes: Uint8Array): boolean {
   return (
@@ -352,6 +201,11 @@ function isZipArchive(bytes: Uint8Array): boolean {
     bytes[2] === 0x03 &&
     bytes[3] === 0x04
   );
+}
+
+/** Rounded so that a file just over the limit does not read as at it. */
+function megabytes(bytes: number): string {
+  return String(Math.ceil((bytes / 1024 / 1024) * 10) / 10);
 }
 
 function toolResult(text: string, details: Record<string, unknown>, isError = false) {
@@ -382,8 +236,12 @@ export function buildImportPptxTool(
             }),
         )
       : resolveRawMaterial);
-  const parsePptx = deps.parsePptx ?? parsePptxIsolated;
-  const upload = deps.uploadImportedMedia ?? defaultUploadImportedMedia;
+  const parsePptx = deps.parsePptx ?? importPptxLocally;
+  // Pending until the document below names it, like every asset a tool stores.
+  const storeMedia = async (stageId: string, media: SlideMedia) => {
+    if (!deps.ownerId) throw new Error('No owner is bound to this run');
+    return storeGeneratedAssetOrThrow({ ownerId: deps.ownerId, stageId, ...media });
+  };
   const hasTts = deps.capabilities ? deps.capabilities.isAvailable('tts') : true;
   const nextStepText = afterImportNextStep(hasTts);
 
@@ -391,7 +249,7 @@ export function buildImportPptxTool(
     name: IMPORT_PPTX_TOOL_NAME,
     label: 'Import PowerPoint',
     description:
-      'Import slides from an uploaded .pptx INTO the given stage as appended pages, keeping layout. The stage keeps its own title and existing pages. Call once with the source mat_ id from list_materials, after create_stage. Do NOT extract_material or generate_scene for a layout-preserving import. Safe to retry for the same material: a retry reports the pages it already imported instead of appending again.',
+      'Import slides from an uploaded .pptx INTO the given stage as appended pages, keeping layout. The stage keeps its own title and existing pages. Call once with the source mat_ id from list_materials, after create_stage. Do NOT extract_material and rebuild the pages for a layout-preserving import. Safe to retry for the same material: a retry reports the pages it already imported instead of appending again.',
     parameters: ImportParams,
     async execute(_id, params: Static<typeof ImportParams>, signal) {
       throwIfAborted(signal ?? deps.abortSignal);
@@ -446,14 +304,14 @@ export function buildImportPptxTool(
       }
 
       const byteLength = raw.bytes.byteLength;
-      if (byteLength > MAX_IMPORT_BYTES) {
+      if (byteLength > MATERIAL_DOCUMENT_UPLOAD_LIMIT) {
         return toolResult(
-          `This PowerPoint (${record.title ?? record.id}) is too large to import (${byteLength} bytes; maximum is ${MAX_IMPORT_BYTES}). Ask the user to compress or split the file and upload again.`,
+          `This PowerPoint (${record.title ?? record.id}) is too large to import (${megabytes(byteLength)} MB; the maximum is ${megabytes(MATERIAL_DOCUMENT_UPLOAD_LIMIT)} MB). Ask the user to compress or split the file and upload again.`,
           {
             status: 'too_large',
             materialId: record.id,
             bytes: byteLength,
-            maxBytes: MAX_IMPORT_BYTES,
+            maxBytes: MATERIAL_DOCUMENT_UPLOAD_LIMIT,
           },
           true,
         );
@@ -524,17 +382,28 @@ export function buildImportPptxTool(
       }
 
       throwIfAborted(signal ?? deps.abortSignal);
-      const arrayBuffer = toArrayBuffer(raw.bytes);
-
-      let slides: Slide[];
+      let imported: Slide[];
+      let sourceSlideCount: number;
       try {
-        slides = await parsePptx(arrayBuffer, {
-          upload,
+        ({ slides: imported, pageCount: sourceSlideCount } = await parsePptx(raw.bytes, {
+          maxSlides: MAX_IMPORT_SLIDES,
+          storeMedia: (media) => storeMedia(stageId, media),
           signal: signal ?? deps.abortSignal,
-        });
+        }));
       } catch (error) {
+        throwIfAborted(signal ?? deps.abortSignal);
+        if (error instanceof AssetStorageFullError) {
+          return toolResult(
+            'The PowerPoint was not imported: asset storage is full, so its pictures and videos could not be stored. No page was added. Ask the operator to raise the asset storage limit or free space, then try again.',
+            {
+              status: 'storage_full',
+              reason: MEDIA_TOOL_ERROR_REASONS.storageFull,
+              materialId: record.id,
+            },
+            true,
+          );
+        }
         const message = error instanceof Error ? error.message : String(error);
-        if (message === 'aborted') throw error;
         // A parser fault on a file that is not even a ZIP archive says nothing
         // useful by itself; the likely cause is a legacy binary .ppt under a
         // .pptx name, which only the user can convert.
@@ -553,7 +422,7 @@ export function buildImportPptxTool(
       }
       throwIfAborted(signal ?? deps.abortSignal);
 
-      if (!slides.length) {
+      if (!imported.length) {
         return toolResult(
           'The PowerPoint parsed but contained no slides.',
           { status: 'empty', materialId: record.id },
@@ -561,8 +430,7 @@ export function buildImportPptxTool(
         );
       }
 
-      const truncated = slides.length > MAX_IMPORT_SLIDES;
-      const imported = truncated ? slides.slice(0, MAX_IMPORT_SLIDES) : slides;
+      const truncated = sourceSlideCount > imported.length;
       // Append numbering starts at the current MAX order + 1 (never at the
       // scene count: orders may be gapped), and atOrder is clamped into
       // [1, maxOrder + 1] — the same shift semantics as edit_deck insert /
@@ -667,7 +535,7 @@ export function buildImportPptxTool(
         [
           `Imported ${scenes.length} page(s) from "${record.title ?? record.id}" into stage "${stage.name}" at orders ${at}${scenes.length > 1 ? `–${at + scenes.length - 1}` : ''}: ${pageList}.`,
           truncated
-            ? `Only the first ${MAX_IMPORT_SLIDES} slides were imported; the file had ${slides.length}.`
+            ? `Only the first ${MAX_IMPORT_SLIDES} slides were imported; the file had ${sourceSlideCount}.`
             : '',
           notesPages
             ? `${notesPages} page(s) received narration from speaker notes.`
@@ -685,7 +553,7 @@ export function buildImportPptxTool(
           ...(digest ? { materialSha256: digest } : {}),
           pages: scenes.length,
           truncated,
-          sourceSlideCount: slides.length,
+          sourceSlideCount,
           notesPages,
           firstOrder: at,
           pageOrders: scenes.map((scene) => scene.order),

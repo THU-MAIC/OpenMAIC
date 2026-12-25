@@ -152,7 +152,9 @@ vi.mock('@/lib/server/agent-runtime/user-skills', async (importActual) => {
   return { ...actual, listUserSkills: vi.fn(async () => []) };
 });
 
-import { runSession } from '@/lib/server/agent-runtime/runner';
+import * as renderServiceModule from '@/lib/server/render-service';
+import { renderScenePreviewPromptBlock } from '@/lib/server/agent-runtime/scene-preview';
+import { handOffRunningSessions, runSession } from '@/lib/server/agent-runtime/runner';
 
 const SESSION_ID = 'session-1';
 /** Mirrors the runner's `WORKER_ID` derivation with the fixed mock uuid. */
@@ -255,7 +257,11 @@ beforeEach(() => {
   mocks.listSessionMaterials.mockResolvedValue([]);
   mocks.resolvedMaterials.mockResolvedValue(null);
   mocks.resolveAgentDriverModel.mockResolvedValue({
-    connection: { model: undefined, thinkingConfig: undefined },
+    connection: {
+      model: undefined,
+      thinkingConfig: undefined,
+      resolution: { registryId: 'openai' },
+    },
     piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
     wireMaxOutputTokens: undefined,
     reservedOutputTokens: 8192,
@@ -301,6 +307,7 @@ describe('web_search runner registration', () => {
       mocks.resolveAgentDriverModel.mockResolvedValue({
         connection: {
           model: {},
+          resolution: { registryId: 'openai' },
           modelInfo: vision === undefined ? null : { capabilities: { vision } },
         },
         piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
@@ -311,6 +318,48 @@ describe('web_search runner registration', () => {
       expect(mocks.createCallLlmStreamFn).toHaveBeenCalledWith(
         expect.objectContaining({ supportsToolImages: vision }),
       );
+    },
+  );
+
+  it.each([
+    { vision: true, expectedRegistered: true },
+    { vision: false, expectedRegistered: false },
+    { vision: undefined, expectedRegistered: false },
+  ])(
+    'gates render_scene_preview and its prompt sentence on vision=$vision when render service is healthy',
+    async ({ vision, expectedRegistered }) => {
+      vi.stubEnv('RENDER_SERVICE_URL', 'http://render-service:9000');
+      const healthSpy = vi
+        .spyOn(renderServiceModule, 'getRenderServiceCapability')
+        .mockResolvedValue({ enabled: true, accepting: true });
+      try {
+        mocks.resolveWebSearchCapability.mockReturnValue(null);
+        mocks.resolveAgentDriverModel.mockResolvedValue({
+          connection: {
+            model: {},
+            resolution: { registryId: 'openai' },
+            modelInfo: vision === undefined ? null : { capabilities: { vision } },
+          },
+          piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
+          wireMaxOutputTokens: undefined,
+          reservedOutputTokens: 8192,
+        });
+
+        const options = await runToBuildAgent();
+        const names = options.tools.map((tool) => tool.name);
+        if (expectedRegistered) {
+          expect(names).toContain('render_scene_preview');
+          expect(options.allowedToolNames?.has('render_scene_preview')).toBe(true);
+          expect(options.systemPrompt).toContain(renderScenePreviewPromptBlock());
+        } else {
+          expect(names).not.toContain('render_scene_preview');
+          expect(options.allowedToolNames?.has('render_scene_preview')).toBe(false);
+          expect(options.systemPrompt).not.toContain('render_scene_preview');
+        }
+      } finally {
+        healthSpy.mockRestore();
+        vi.unstubAllEnvs();
+      }
     },
   );
 
@@ -340,6 +389,7 @@ describe('web_search runner registration', () => {
       'read_stage',
       'patch_stage',
       'grep_stage',
+      'list_course_issues',
       'create_stage',
       'create_folder',
       'move_to_folder',
@@ -379,6 +429,7 @@ describe('web_search runner registration', () => {
       'generate_scene',
       'grep_stage',
       'import_pptx',
+      'list_course_issues',
       'list_folder_stages',
       'list_material_folders',
       'list_materials',
@@ -437,6 +488,7 @@ describe('web_search runner registration', () => {
       'read_stage',
       'patch_stage',
       'grep_stage',
+      'list_course_issues',
       'create_stage',
       'create_folder',
       'move_to_folder',
@@ -476,6 +528,7 @@ describe('web_search runner registration', () => {
       'generate_scene',
       'grep_stage',
       'import_pptx',
+      'list_course_issues',
       'list_folder_stages',
       'list_material_folders',
       'list_materials',
@@ -618,6 +671,7 @@ describe('web_search runner registration', () => {
         extractionError: null,
         extractionResult: null,
         lineage: null,
+        rev: 1,
       },
     });
     mocks.resolvedMaterials.mockResolvedValue([owner('idle')]);
@@ -676,10 +730,7 @@ describe('extraction watcher at run termination', () => {
           mocks.extractionWatcher!.watch(['pending-source']);
           await polling;
           if (exit === 'failed') throw new Error('agent failed after starting extraction');
-          if (exit === 'interrupted') {
-            ctx.shuttingDown = true;
-            ctx.running.get(meta.id)!.abort.abort();
-          }
+          if (exit === 'interrupted') handOffRunningSessions(ctx);
         };
         return agent;
       });

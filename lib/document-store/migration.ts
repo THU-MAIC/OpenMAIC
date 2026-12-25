@@ -1,3 +1,4 @@
+import { withoutImportedSizing } from '@/lib/edit/imported-slide';
 import { DSL_VERSION, migrate } from '@openmaic/dsl';
 import { BrowserKVStore, type DocumentStore, type KVStore } from '@openmaic/storage';
 import isEqual from 'lodash/isEqual';
@@ -269,7 +270,10 @@ export function getLegacyDocumentStore(
  */
 export function canonicalizeLegacySnapshot(snapshot: LegacyDocumentSnapshot): AppDocument {
   const { stage } = canonicalizeLegacyStage(snapshot.stage);
-  const scenes = snapshot.scenes.map(canonicalizeLegacyScene).sort((a, b) => a.order - b.order);
+  const scenes = snapshot.scenes
+    .map(canonicalizeLegacyScene)
+    .map(withoutImportedSizing)
+    .sort((a, b) => a.order - b.order);
   const document: AppDocument = { stage, scenes };
   if (snapshot.outline) document.outline = canonicalizeLegacyOutline(snapshot.outline);
   return document;

@@ -1,7 +1,9 @@
 import type { MilestoneDefinition } from './domain/project/project-schema';
+import type { PblSessionState } from './domain/orchestration/types';
 
 /** Owner-scoped, saved project report. Public evidence never contains course protocols or answer keys. */
 export interface LearningReport {
+  journey?: PblSessionState['journey'];
   formatVersion?: number;
   responseLocale?: string;
   studyId: string;
@@ -22,6 +24,8 @@ export interface LearningReport {
     milestoneId: string;
     tests: string | null;
     quiz: { score: number; total: number; attempt: number } | null;
+    /** Strongest retained four-stage recap receipt, independent of the quiz score. */
+    recapStatus?: 'delivered' | 'discussed' | 'completed';
     reflected: boolean;
   }[];
   counts: Record<string, number>;
@@ -34,7 +38,7 @@ export interface LearningReport {
     /** Retained literal learner input only; excludes course prompts and option labels. */
     learnerText?: { answer: string; rationale?: string };
     /** Separately bounded authored context; never learner quote evidence. */
-    decisionContext?: { question: string; answerLabel: string };
+    decisionContext?: { question: string; answerLabel: string; responseType?: 'choice' | 'text' };
     version?: string;
     truncated?: boolean;
   }[];

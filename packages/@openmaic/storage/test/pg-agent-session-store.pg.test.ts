@@ -16,6 +16,7 @@ import {
 import { runAgentSessionAutomaticTitleContract } from './agent-session-automatic-title-contract.js';
 import { runAgentSessionConcurrencyContract } from './agent-session-concurrency-contract.js';
 import { makeAgentSessionInput, runAgentSessionStoreContract } from './agent-session-contract.js';
+import { runAgentSessionSummaryContract } from './agent-session-summary-contract.js';
 import { runAgentSessionUrlContract } from './agent-session-url-contract.js';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
@@ -113,6 +114,15 @@ describe.skipIf(!contractUrl)('PgAgentSessionStore with PostgreSQL 16', () => {
       ),
   });
   runAgentSessionUrlContract('PostgreSQL 16 (node-postgres)', () => store);
+  runAgentSessionSummaryContract(
+    'PostgreSQL 16 (node-postgres)',
+    (options) =>
+      new PgAgentSessionStore(pool as Queryable, {
+        withTransaction: transactionFor(pool),
+        ...options,
+      }),
+    () => pool as Queryable,
+  );
 
   test('concurrent recovery detaches a Skill and records its notice exactly once', async () => {
     await store.createSession(makeAgentSessionInput({ skillId: 'usk_deleted' }));
@@ -149,7 +159,7 @@ describe.skipIf(!contractUrl)('PgAgentSessionStore with PostgreSQL 16', () => {
     ).toHaveLength(1);
   });
 
-  test('orders title projection timestamps by the actual locked update', async () => {
+  test('orders title timestamps by the actual locked update', async () => {
     await store.createSession(makeAgentSessionInput());
     const transactionStarted = deferred<number>();
     const releaseTransaction = deferred<void>();
@@ -178,18 +188,15 @@ describe.skipIf(!contractUrl)('PgAgentSessionStore with PostgreSQL 16', () => {
     const laterCommit = delayedStore.setManualSessionTitle('session-1', 'owner-a', 'Second commit');
     const delayedTransactionStartedAt = await transactionStarted.promise;
     await waitForDatabaseMillisecondAfter(pool, delayedTransactionStartedAt);
+    let first;
     try {
-      await store.setManualSessionTitle('session-1', 'owner-a', 'First commit');
+      first = await store.setManualSessionTitle('session-1', 'owner-a', 'First commit');
     } finally {
       releaseTransaction.resolve(undefined);
     }
-    await laterCommit;
+    const second = await laterCommit;
 
-    const titleEvents = (await store.readAfter('owner-a', BigInt(0))).filter(
-      (event) => event.type === 'session_title',
-    );
-    expect(titleEvents.map((event) => event.title)).toEqual(['First commit', 'Second commit']);
-    expect(titleEvents[1]!.ts).toBeGreaterThanOrEqual(titleEvents[0]!.ts);
+    expect(second!.updatedAt).toBeGreaterThanOrEqual(first!.updatedAt);
     await expect(store.getSession('session-1')).resolves.toMatchObject({ title: 'Second commit' });
   });
 

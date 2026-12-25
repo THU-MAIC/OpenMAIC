@@ -97,7 +97,16 @@ const MEDIA_DEFAULTS: ReadonlyArray<[Section, SlotId]> = [
 ];
 
 /** The order the server preferred web search providers in (with a key). */
-const WEB_SEARCH_PRIORITY = ['tavily', 'exa', 'bocha', 'baidu', 'minimax', 'claude', 'firecrawl'];
+const WEB_SEARCH_PRIORITY = [
+  'tavily',
+  'exa',
+  'bocha',
+  'baidu',
+  'minimax',
+  'claude',
+  'firecrawl',
+  'jina',
+];
 
 /**
  * The document services the browser switched to when the server configured

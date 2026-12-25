@@ -86,7 +86,6 @@ beforeEach(() => {
         return Response.json({ id: 'ses-new', stageId: 'stage-1', status: 'succeeded' });
       }
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
-      if (url.startsWith('/api/materials/library')) return Response.json({ materials: [] });
       throw new Error(`unexpected fetch ${url}`);
     }),
   );
@@ -145,7 +144,7 @@ describe('handing a material to the home composer', () => {
     await act(async () =>
       view.container.querySelector<HTMLButtonElement>('[data-testid="pro-launch-start"]')!.click(),
     );
-    expect(posts.find((post) => post.url === '/api/agent/sessions')?.body.materialIds).toEqual([
+    expect(posts.find((post) => post.url === '/api/v1/sessions')?.body.materialIds).toEqual([
       'src-lesson',
     ]);
   });
@@ -200,7 +199,9 @@ describe('handing a material to the home composer', () => {
     expect(toastError).not.toHaveBeenCalled();
 
     await view.render(panel(home(99, 'src-overflow')));
-    expect(toastError).toHaveBeenCalledWith('workbench.material.maxSelected');
+    // Said in the attachment area, not in a toast.
+    expect(toastError).not.toHaveBeenCalled();
+    expect(view.container.querySelector('[data-testid="workbench-attachment-cap"]')).not.toBeNull();
     expect(consumed).toHaveBeenLastCalledWith(99);
     expect(view.container.textContent).not.toContain('src-overflow.pdf');
   });

@@ -43,12 +43,14 @@ import {
 import { Type, type Static } from 'typebox';
 
 import type { RegisteredVoiceInfo } from '@/lib/audio/voice-catalog';
+import { VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
 import {
   getVoiceRegistrationAdapter,
   type VoiceRegistrationConfig,
 } from '@/lib/audio/voice-registration';
 import { TTS_PROVIDERS } from '@/lib/audio/constants';
 import { MIN_REFERENCE_DURATION_SECONDS, validateReferenceAudio } from '@/lib/audio/wav-validate';
+import { hidingConnections } from '@/lib/server/connection-text';
 import { adapterOptions } from '@/lib/server/model-config/adapter-options';
 import { authorizeMediaModel, type MediaConnection } from '@/lib/server/model-config/media';
 import {
@@ -371,7 +373,7 @@ export function buildVoiceCloneTools(deps: VoiceCloneToolDependencies): AgentToo
     label: 'Register cloned voice',
     description:
       'Register a reference audio clip as a named cloned voice on this deployment. Returns the ' +
-      'provider and voice id that can be bound to a teacher with set_roster.',
+      'provider and voice id. Check list_voices before binding the clone with set_roster.',
     parameters: REGISTER_VOICE_SCHEMA,
     execute: async (
       _callId: string,
@@ -433,15 +435,17 @@ export function buildVoiceCloneTools(deps: VoiceCloneToolDependencies): AgentToo
       );
       let pending = registrationCache.get(registrationKey);
       if (!pending) {
-        pending = adapter.registerVoice(
-          cfg,
-          {
-            voiceId: params.name.trim(),
-            referenceAudioBase64: raw.bytes.toString('base64'),
-            mimeType: CLIP_MIME,
-            refText: params.refText,
-          },
-          signal,
+        pending = hidingConnections([cfg], () =>
+          adapter.registerVoice(
+            cfg,
+            {
+              voiceId: params.name.trim(),
+              referenceAudioBase64: raw.bytes.toString('base64'),
+              mimeType: CLIP_MIME,
+              refText: params.refText,
+            },
+            signal,
+          ),
         );
         registrationCache.set(registrationKey, pending);
       }
@@ -449,6 +453,21 @@ export function buildVoiceCloneTools(deps: VoiceCloneToolDependencies): AgentToo
       try {
         voiceId = await pending;
       } catch (error) {
+        // A verification request has already created the voice. Replaying this
+        // tool call must not buy another clone or add the pending one to the roster.
+        if (error instanceof VoiceVerificationRequiredError) {
+          const result = {
+            providerId,
+            voiceId: error.voiceId,
+            registered: false,
+            requiresVerification: true,
+            message: error.message,
+          };
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+            details: result,
+          };
+        }
         registrationCache.delete(registrationKey);
         throw error;
       }
@@ -492,7 +511,7 @@ export function buildVoiceCloneTools(deps: VoiceCloneToolDependencies): AgentToo
 export const VOICE_CLONE_TOOL_NAMES = ['clip_audio', 'register_voice'] as const;
 
 export function voiceRegistrationPromptBlock(): string {
-  return 'After clipping, register_voice the returned clipId with a display name. A transcript is optional metadata and is not needed for registration. The returned `providerId::voiceId` pair can be bound with set_roster.';
+  return 'After clipping, register_voice the returned clipId with a display name. A transcript is optional metadata and is not needed for registration. Bind the returned `providerId::voiceId` pair with set_roster only if list_voices includes it.';
 }
 
 /** Voice-cloning guidance layered into every runner prompt. */

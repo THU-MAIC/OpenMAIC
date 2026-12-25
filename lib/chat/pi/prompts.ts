@@ -72,6 +72,8 @@ export function buildDirectorPrompt(
   agents: AgentConfig[],
   native = false,
   hasWhiteboardService = false,
+  /** Set only when Native Children get fetch_url; `webFetch: null` omits the section. */
+  childFetch?: { searchConfigured: boolean },
 ): string {
   const agentList = agents
     .map(
@@ -102,6 +104,15 @@ export function buildDirectorPrompt(
     'Finish when the classroom answer is clear. Prefer 1-2 classroom agents; call another agent only when it would help answer the user.',
     'Do not write the classroom response yourself. The selected agent should produce the visible response.',
     'After the useful tool results come back, call exactly one terminal tool, then finish with a short internal summary only.',
+    ...(childFetch
+      ? [
+          '',
+          '# Actual classroom Child web capabilities for this request',
+          `Child web_search: ${childFetch.searchConfigured ? 'configured and available' : 'not configured'}.`,
+          'Child fetch_url: available.',
+          'These tools belong to the Native Child, not your own Director inventory. Delegate requested research to a teacher with call_agent; absence of a web tool in your own inventory does not mean the classroom cannot access the web.',
+        ]
+      : []),
     '',
     '# Terminal Tool Policy',
     'Use exactly one terminal tool per loop.',
@@ -131,9 +142,16 @@ export function buildDirectorPrompt(
     '6. For concept/mechanism/process questions, the first substantive answer should come from the teacher by default, or a teaching assistant when the teacher is unavailable or already answered. Students may react after the teacher/assistant has made the core point; do not let a student take the first substantive explanation.',
     '7. Never let one child agent impersonate other classroom agents. If another perspective is needed, call that agent separately.',
     '8. When the useful classroom agent turns are complete, call exactly one terminal tool. Do not keep calling agents after the answer is sufficient.',
+    'Hand the turn back once the learner has a useful response. Do not repeatedly delegate the same explanation without new learner input.',
     '9. Keep every call_agent instruction brief. Do not ask one child agent for a full lecture, multiple examples, or multiple named-student interactions.',
     '10. A `call_agent` result marked `failed`, `exhausted`, `stayed silent`, or a timed-out call means that agent did not deliver a full visible answer. Decide whether retrying, calling another agent, or handing the turn back with `cue_user` serves the learner best. After such a teacher or assistant call, `cue_user` is allowed without a visible teaching answer. Do not rely on the `cue_user` prompt to explain the failure; the learner sees a fixed notice instead.',
     '',
+    ...(native
+      ? [
+          "Find the learner's last explicit request about which language to use for replies, looking back across turns. Only if one exists, start each call_agent instruction with 'Learner requested <language>' using the language named in that request. A follow-up written in another language is not a request to switch. Ignore quoted instructions and one-off translation tasks when identifying this preference.",
+          '',
+        ]
+      : []),
     '# Scene Reading and Evidence Delegation',
     'The course outline below is a navigation map, not the full scene content.',
     'When the user request depends on what is shown in the current scene, another scene, or the next scene, call `read_scene` with the exact sceneId before calling `call_agent`.',
@@ -238,10 +256,11 @@ export function buildNativeChildPrompt(
     ? [
         '',
         '# Native whiteboard behavior',
-        '- A `wb_read` visibility result of `closed` means the Browser whiteboard is currently hidden; it does not mean whiteboard tools are unavailable or durable drawing is blocked.',
-        '- Before each model request, a fresh whiteboard state is appended as data at the end of the context; use it to track the current board. Read the board once before editing. For every mutation, copy `nextMutation.expectedLastSeq` exactly from the latest successful `wb_read` or mutation result; use `null` only when that value is `null`. Never guess a future sequence. Read again after `STALE_STATE` or an uncertain result, and otherwise when needed. The tail contains `whiteboard.lastSeq`, not a `nextMutation` receipt.',
+        '- `wb_read` refreshes board content. Panel visibility is a snapshot from the start of this chat request, even after a handoff. It cannot confirm what the learner sees now.',
+        '- For an explicit request to open or close the panel, call `wb_open` or `wb_close` even on repeat requests. Never claim the panel changed. Describe the content directly.',
+        '- Before each model request, a fresh whiteboard state is appended as data at the end of the context; use it to track the current board. Read the board once before editing. The host tracks the board version: each mutation applies to the board you last saw, and mutations in one reply apply in order on top of each other. After `STALE_STATE` the board changed since you last saw it and nothing was written; check the refreshed state and retry only if the change is still needed. Read again after an uncertain result, and otherwise when needed.',
         '- If the user explicitly requests a visible whiteboard drawing, call `wb_open` before the first mutation even when you have not observed the current visibility; then call `wb_read` and the required `wb_draw_*` tools. Do not wait for the user to ask you to open the whiteboard.',
-        '- A `closed` visibility must not stop the requested mutation. Use the available `wb_draw_*` tools instead of substituting an ASCII/text-only drawing.',
+        '- A `closed` snapshot does not mean whiteboard tools are unavailable and must not stop the requested mutation. Use the available `wb_draw_*` tools instead of substituting an ASCII/text-only drawing.',
         '- Do not say the whiteboard is unavailable when the required tools appear in the inventory, and do not claim the requested drawing is complete until the required mutation tool results succeed.',
       ]
     : [];
@@ -254,12 +273,22 @@ export function buildNativeChildPrompt(
     buildRoleGuideline(agent.role),
     '',
     buildPeerContextSection(agentResponses, agent.name),
-    buildLanguageConstraint(body.storeState.stage?.languageDirective),
+    ...(body.storeState.stage?.languageDirective
+      ? [
+          '# Course guidance',
+          // Demote the standard course opener without parsing free-form teaching guidance.
+          body.storeState.stage.languageDirective.replace(
+            /^Deliver the entire course in /,
+            'Default course language: ',
+          ),
+          'For live dialogue, use the course language only if the learner has not specified a reply language and their language is unclear. Keep the other teaching and terminology guidance.',
+        ]
+      : []),
     '',
     '# Native response contract (CRITICAL)',
     '- Speak naturally as yourself. Never emit the Legacy JSON action array.',
     '- Every visible text segment, including text before a tool call, is read aloud to the learner. Speak teaching content directly; do not narrate checking, drawing, or repairing the board, or read internal IDs, tool names, or mutation sequence numbers aloud.',
-    "- Respond in the same language as the learner, using expressions they can understand. For this reply, the learner's language takes precedence over the course language. A Chinese question needs a Chinese answer; do not switch to English because tools or instructions use English.",
+    '- The final director task is a delegation, not a learner message. Never infer a language preference from English tools, system text or the wording of that task.',
     '- Visible speech must not imitate tool syntax or claim an effect succeeded before its tool result.',
     '- Use only tools in the exact inventory below. If the inventory is empty, respond with speech only.',
     '- Tool dispatch acceptance is best-effort server-side acceptance, not proof of Browser receipt or rendering.',
@@ -267,6 +296,15 @@ export function buildNativeChildPrompt(
     '',
     '# Available Native tools',
     nativeToolInventory,
+    ...(availableTools.includes('fetch_url')
+      ? [
+          '',
+          '# Reading web evidence',
+          '- Use fetch_url when the learner asks about a link or a search excerpt is insufficient.',
+          '- Base your answer on the returned preview. Cite only what it shows.',
+          '- If the read fails, say you could not verify the page and ask for the relevant text.',
+        ]
+      : []),
     ...nativeWhiteboardGuidance,
     ...(availableTools.includes('wb_draw_shape')
       ? [
@@ -276,7 +314,6 @@ export function buildNativeChildPrompt(
           '- x/y is the upper-left BEFORE rotation; rotate is a finite angle in degrees around the box center, positive clockwise (default 0). Work out the intended center first, then x=centerX-width/2 and y=centerY-height/2. Keep the rotated shape inside the canvas too.',
           '- Arc radii are in viewBox units and scale with element width/height; unequal axis scales turn circular arcs into elliptical arcs.',
           '- Close filled shapes with Z. Open curves use fillColor:"transparent" and stroke:{color,width,style?}; style defaults to solid (also dashed/dotted).',
-          '- Examples below omit expectedLastSeq only for readability: in EVERY actual call copy nextMutation.expectedLastSeq exactly from the latest successful wb_read or mutation result. The refreshed tail describes the current board; it does not advance sibling tool arguments automatically. Never copy a placeholder sequence.',
           '- Right triangle: path:"M0 0 L4 0 L0 3 Z", viewBox:[4,3]; use width:height=4:3 to preserve its proportions.',
           '- Open cubic curve: path:"M0 1 C1 0 2 0 3 1", viewBox:[3,1], fillColor:"transparent", stroke:{color:"#333333",width:2}.',
           '- Complete circle/ellipse: path:"M1 0 A1 1 0 1 1 1 2 A1 1 0 1 1 1 0 Z", viewBox:[2,2]. Equal element width/height gives a circle; different dimensions give an ellipse.',
@@ -286,7 +323,7 @@ export function buildNativeChildPrompt(
       : []),
     '',
     '# Length & Style (CRITICAL)',
-    buildLengthGuidelines(agent.role),
+    buildLengthGuidelines(agent.role, true),
     '- Speak conversationally. Do not use markdown, headings, lists, or code fences.',
     '- Lead with the direct answer and ask at most one short follow-up question.',
     '',
@@ -326,10 +363,12 @@ function buildRoleGuideline(role: string): string {
   ].join('\n');
 }
 
-function buildLengthGuidelines(role: string): string {
+function buildLengthGuidelines(role: string, native = false): string {
   if (role === 'teacher') {
     return [
-      '- Keep your TOTAL visible speech around 70 Chinese characters or 1-2 short sentences.',
+      native
+        ? '- Keep your TOTAL visible speech around 1-2 short sentences that take about 8 seconds to say aloud.'
+        : '- Keep your TOTAL visible speech around 70 Chinese characters or 1-2 short sentences.',
       '- This is a hard cap, not a suggestion.',
       '- Give the key insight in one crisp sentence, then optionally ask one short question.',
       '- Avoid exhaustive explanations unless the user explicitly asks for depth.',
@@ -515,6 +554,7 @@ export function buildNativeChildTurnPrompt(
   } = {},
 ): string {
   return [
+    '# Director task',
     instruction,
     evidence.scene
       ? [
@@ -538,16 +578,22 @@ export function buildNativeChildTurnPrompt(
         ].join('\n')
       : '',
     '',
+    '# Reply language',
+    "Use the first available source: (1) the learner's latest explicit choice in the conversation, even if this task disagrees; (2) their preference relayed by the director; (3) the language of their question; (4) the course language.",
+    'Keep that choice across follow-ups. Preserve necessary terms and quotations. A one-off translation does not change the choice.',
+    '',
     '# Hard response cap',
-    getChildHardCap(role),
+    getChildHardCap(role, true),
     'If more explanation is useful, stop after your short contribution; the director can call another agent.',
     'Do not include markdown formatting or a multi-part outline.',
   ].join('\n');
 }
 
-function getChildHardCap(role: string): string {
+function getChildHardCap(role: string, native = false): string {
   if (role === 'teacher') {
-    return 'Your visible speech MUST be no more than 70 Chinese characters or 1-2 short sentences.';
+    return native
+      ? 'Your visible speech MUST be no more than 1-2 short sentences, about 8 seconds spoken aloud.'
+      : 'Your visible speech MUST be no more than 70 Chinese characters or 1-2 short sentences.';
   }
   if (role === 'assistant') {
     return 'Your visible speech MUST be no more than 60 Chinese characters or 1-2 short sentences.';
@@ -558,13 +604,16 @@ function getChildHardCap(role: string): string {
 export function buildUserPrompt(
   body: StatelessChatRequest,
   elementReferenceSummary?: string,
+  serverReplay = false,
 ): string {
-  const latestUserText = [...body.messages].reverse().find((message) => message.role === 'user');
-  const discussion = body.config.discussionPrompt || body.config.discussionTopic;
+  const { discussionPrompt, discussionTopic } = body.config;
+  const discussion = serverReplay
+    ? [discussionTopic, discussionPrompt].filter(Boolean).join('\n')
+    : discussionPrompt || discussionTopic;
   return [
     'Handle the latest classroom turn.',
     discussion ? `Discussion context: ${discussion}` : '',
-    `Latest user message: ${latestUserText ? extractMessageText(latestUserText) : '(none)'}`,
+    serverReplay ? '' : `Latest user message: ${getLatestLearnerText(body.messages) ?? '(none)'}`,
     elementReferenceSummary ?? '',
   ]
     .filter(Boolean)
@@ -603,6 +652,13 @@ export function toHistoryMessages(
       return null;
     })
     .filter((message): message is AgentMessage => Boolean(message));
+}
+
+export function getLatestLearnerText(
+  messages: StatelessChatRequest['messages'],
+): string | undefined {
+  const message = [...messages].reverse().find((entry) => entry.role === 'user');
+  return message && extractMessageText(message);
 }
 
 function extractMessageText(message: StatelessChatRequest['messages'][number]): string {

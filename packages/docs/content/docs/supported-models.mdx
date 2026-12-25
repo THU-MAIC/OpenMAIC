@@ -18,12 +18,17 @@ A preset is a built-in provider template: which vendor, which endpoint, and whic
 | `minimax` | MiniMax | Chat, image, video, TTS, web search |
 | `tokendance` | TokenDance | Chat, image, video, TTS, web search |
 | `volcengine-ark` | Volcengine Ark Agent Plan | Chat, image, video, TTS, web search |
+| `xiaomi-token-plan` | Xiaomi MiMo Token Plan (mainland China) | Chat, TTS, ASR |
+| `xiaomi-intl` | Xiaomi MiMo Token Plan (international) | Chat, TTS, ASR |
 | `kimi-coding-plan` | Kimi Coding Plan | Chat, web search, web fetch |
-| `deepseek-token-plan` | DeepSeek | Chat, web search, web fetch |
+| `deepseek-token-plan` | DeepSeek | Chat, TTS, ASR, document parsing, web search, web fetch |
+| `olive` | Olive | Chat, image, video, TTS, ASR, document parsing, web search, web fetch |
 
 Connecting Kimi Coding Plan in **Settings → Token Plan** recommends chat, web search and web fetch together, using the Coding Plan key and `https://api.kimi.com/coding/v1`. If web fetch only uses the implicit builtin default, connecting assigns Kimi directly without a conflict, even when keeping the current setup. Explicit workspace choices (including `null`) and deployment-configured non-builtin readers or `null` use the existing conflict choices. Disconnecting removes the plan's assignments and restores the server default (the builtin reader when no reader is configured); it does not restore a prior explicit workspace choice. Locked slots stay unchanged. Plans that do not declare web fetch leave it untouched.
 
-Connecting DeepSeek in **Settings → Token Plan** recommends chat (`deepseek-flash` by default), web search and web fetch together, using one DeepSeek API key and `https://api.deepseek.com/v1`. This is the same pay-as-you-go account and endpoint as the `deepseek` preset; the plan uses its own `deepseek-token-plan` preset so that disconnecting it removes only the plan's provider and assignments and leaves a separate `deepseek` provider unchanged.
+Connecting DeepSeek in **Settings → Token Plan** recommends chat (`deepseek-flash` by default), TTS (`deepseek-tts`), ASR (`deepseek-asr`), document parsing (`deepseek-ocr`), web search and web fetch together, using one DeepSeek API key and `https://api.deepseek.com/v1`. Image and video are not covered. This is the same pay-as-you-go account and endpoint as the `deepseek` preset; the plan uses its own `deepseek-token-plan` preset so that disconnecting it removes only the plan's provider and assignments and leaves a separate `deepseek` provider unchanged.
+
+Olive is connected by signing in instead of with a key: in **Settings → Token Plan**, choose Olive and approve the connection on its page. When OpenMAIC is open at `localhost` the browser comes back by itself; at any other address you enter a short code there. All of them use the credits of your Olive subscription, and the settings page shows what is left. There is no API key to put in `openmaic.yml`. Disconnecting also revokes the connection at Olive.
 
 The first-run wizard leaves web fetch on the builtin reader; only connecting the plan through the Token Plan settings page applies its fetch recommendation.
 
@@ -34,13 +39,13 @@ All preset IDs:
 | Capability | Presets |
 | --- | --- |
 | Chat | `openai`, `azure`, `atlascloud`, `anthropic`, `bedrock`, `google`, `glm`, `qwen`, `deepseek`, `kimi`, `siliconflow`, `doubao`, `openrouter`, `grok`, `tencent-hunyuan`, `xiaomi`, `ollama`, `lemonade`, `openai-compatible`, and the token plans |
-| TTS | `openai-tts`, `azure-tts`, `glm-tts`, `qwen-tts`, `minimax-tts`, `xiaomi-tts`, `voxcpm-tts`, `doubao-tts`, `elevenlabs-tts`, `google-tts`, `browser-native-tts`, `lemonade-tts` |
-| ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr` |
+| TTS | `openai-tts`, `azure-tts`, `glm-tts`, `qwen-tts`, `minimax-tts`, `xiaomi-tts`, `voxcpm-tts`, `doubao-tts`, `elevenlabs-tts`, `google-tts`, `browser-native-tts`, `lemonade-tts`, `deepseek-tts` |
+| ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr`, `deepseek-asr` |
 | Image | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `grok-image`, `comfyui-image`, `lemonade-image`, `openrouter-image` |
 | Video | `seedance`, `kling`, `minimax-video`, `grok-video`, `happyhorse`, `openrouter-video` |
-| Web search | `tavily`, `exa`, `firecrawl`, `bocha`, `brave`, `baidu`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
-| Web fetch | `builtin`, `deepseek`, `deepseek-token-plan`, `firecrawl`, `kimi`, `kimi-coding-plan` |
-| Document parsing | `unpdf`, `mineru`, `mineru-cloud`, `alidocmind`, `minicpm-ocr` |
+| Web search | `tavily`, `exa`, `firecrawl`, `jina`, `bocha`, `brave`, `baidu`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
+| Web fetch | `builtin`, `deepseek`, `deepseek-token-plan`, `firecrawl`, `jina`, `kimi`, `kimi-coding-plan` |
+| Document parsing | `unpdf`, `mineru`, `mineru-cloud`, `alidocmind`, `minicpm-ocr`, `deepseek-ocr` |
 
 `azure`, `openai-compatible`, `searxng` and `mineru` need a `baseUrl`; `alidocmind` authenticates with `credentials` (a key pair). `minicpm-ocr` defaults to the hosted API and takes a `baseUrl` for a self-hosted web demo. Self-hosted TTS, ASR, image, search and document presets, key-pair presets and Bedrock can only be configured in `openmaic.yml`; see [Configuration](./configuration.mdx).
 
@@ -54,11 +59,11 @@ In `openmaic.yml` a chat slot names `<provider id>:<model id>`, where the provid
 | Azure OpenAI    | `azure`           | No preset model IDs; enter the Azure OpenAI deployment name. |
 | Claude          | `anthropic`       | Claude Opus 5 (`claude-opus-5`)<br />Claude Sonnet 5 (`claude-sonnet-5`)<br />Claude Fable 5 (`claude-fable-5`)<br />Claude Opus 4.8 (`claude-opus-4-8`)<br />Claude Opus 4.7 (`claude-opus-4-7`)<br />Claude Opus 4.6 (`claude-opus-4-6`)<br />Claude Sonnet 4.6 (`claude-sonnet-4-6`)<br />Claude Sonnet 4.5 (`claude-sonnet-4-5`)<br />Claude Haiku 4.5 (`claude-haiku-4-5`) |
 | Gemini          | `google`          | Gemini 3.8 Flash (`gemini-3.8-flash`)<br />Gemini 3.7 Flash (`gemini-3.7-flash`)<br />Gemini 3.6 Flash (`gemini-3.6-flash`)<br />Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`)<br />Gemini 3.5 Flash (`gemini-3.5-flash`)<br />Gemini 3.1 Pro Preview (`gemini-3.1-pro-preview`)<br />Gemini 3 Flash Preview (`gemini-3-flash-preview`)<br />Gemini 2.5 Flash (`gemini-2.5-flash`)<br />Gemini 2.5 Flash Lite (`gemini-2.5-flash-lite`)<br />Gemini 2.5 Pro (`gemini-2.5-pro`) |
-| GLM             | `glm`             | GLM-5.3 (`glm-5.3`)<br />GLM-5.3-Flash (`glm-5.3-flash`)<br />GLM-5.2 (`glm-5.2`)<br />GLM-5.1 (`glm-5.1`)<br />GLM-5V-Turbo (`glm-5v-turbo`)<br />GLM-5 (`glm-5`)<br />GLM-4.7 (`glm-4.7`)<br />GLM-4.7-FlashX (`glm-4.7-flashx`)<br />GLM-4.7-Flash (`glm-4.7-flash`)<br />GLM-4.6 (`glm-4.6`)<br />GLM-4.6V (`glm-4.6v`)<br />GLM-4.6V-Flash (`glm-4.6v-flash`) |
+| GLM             | `glm`             | GLM-5.4 (`glm-5.4`)<br />GLM-5.3 (`glm-5.3`)<br />GLM-5.3-Flash (`glm-5.3-flash`)<br />GLM-5.2 (`glm-5.2`)<br />GLM-5.1 (`glm-5.1`)<br />GLM-5V-Turbo (`glm-5v-turbo`)<br />GLM-5 (`glm-5`)<br />GLM-4.7 (`glm-4.7`)<br />GLM-4.7-FlashX (`glm-4.7-flashx`)<br />GLM-4.7-Flash (`glm-4.7-flash`)<br />GLM-4.6 (`glm-4.6`)<br />GLM-4.6V (`glm-4.6v`)<br />GLM-4.6V-Flash (`glm-4.6v-flash`) |
 | Qwen            | `qwen`            | Qwen3.7 Plus (`qwen3.7-plus`)<br />Qwen3.7 Max (`qwen3.7-max`)<br />Qwen3.6 Plus (`qwen3.6-plus`)<br />Qwen3.6 Plus 2026-04-02 (`qwen3.6-plus-2026-04-02`)<br />Qwen3.6 Flash (`qwen3.6-flash`)<br />Qwen3.6 Flash 2026-04-16 (`qwen3.6-flash-2026-04-16`)<br />Qwen3.6 35B A3B (`qwen3.6-35b-a3b`)<br />Qwen3.5 Flash (`qwen3.5-flash`)<br />Qwen3.5 Plus (`qwen3.5-plus`)<br />Qwen3 VL Plus (`qwen3-vl-plus`) |
 | DeepSeek        | `deepseek`        | DeepSeek V4 Pro (`deepseek-v4-pro`)<br />DeepSeek Flash (`deepseek-flash`) |
 | Kimi            | `kimi`            | Kimi K3 (`kimi-k3`)<br />Kimi K2.7 Code (`kimi-k2.7-code`)<br />Kimi K2.7 Code HighSpeed (`kimi-k2.7-code-highspeed`)<br />Kimi K2.6 (`kimi-k2.6`) |
-| MiniMax         | `minimax`         | MiniMax M3 (`MiniMax-M3`)<br />MiniMax M2.7 (`MiniMax-M2.7`)<br />MiniMax M2.7 Highspeed (`MiniMax-M2.7-highspeed`)<br />MiniMax M2.5 (`MiniMax-M2.5`)<br />MiniMax M2.5 Highspeed (`MiniMax-M2.5-highspeed`)<br />MiniMax M2.1 (`MiniMax-M2.1`)<br />MiniMax M2.1 Highspeed (`MiniMax-M2.1-highspeed`)<br />MiniMax M2 (`MiniMax-M2`) |
+| MiniMax         | `minimax`         | MiniMax M4 (`MiniMax-M4`)<br />MiniMax M3.1 Flash (`MiniMax-M3.1-Flash`)<br />MiniMax M3 (`MiniMax-M3`)<br />MiniMax M2.7 (`MiniMax-M2.7`)<br />MiniMax M2.7 Highspeed (`MiniMax-M2.7-highspeed`)<br />MiniMax M2.5 (`MiniMax-M2.5`)<br />MiniMax M2.5 Highspeed (`MiniMax-M2.5-highspeed`)<br />MiniMax M2.1 (`MiniMax-M2.1`)<br />MiniMax M2.1 Highspeed (`MiniMax-M2.1-highspeed`)<br />MiniMax M2 (`MiniMax-M2`) |
 | SiliconFlow     | `siliconflow`     | DeepSeek-V3.2 (`deepseek-ai/DeepSeek-V3.2`)<br />DeepSeek-R1 (`deepseek-ai/DeepSeek-R1`)<br />Qwen3-VL-32B-Instruct (`Qwen/Qwen3-VL-32B-Instruct`) |
 | Doubao          | `doubao`          | Doubao Seed 2.1 Pro (`doubao-seed-2-1-pro-260628`)<br />Doubao Seed 2.1 Turbo (`doubao-seed-2-1-turbo-260628`)<br />Doubao Seed Evolving (`doubao-seed-evolving`)<br />Doubao Seed Character (`doubao-seed-character-260628`)<br />Doubao Seed 2.0 Pro (`doubao-seed-2-0-pro-260215`)<br />Doubao Seed 2.0 Lite (`doubao-seed-2-0-lite-260215`)<br />Doubao Seed 2.0 Mini (`doubao-seed-2-0-mini-260215`) |
 | OpenRouter      | `openrouter`      | DeepSeek V4 Pro (`deepseek/deepseek-v4-pro`)<br />DeepSeek V4 Flash (`deepseek/deepseek-v4-flash`)                                                                                                                                                                                                                                                                                                                         |
@@ -75,27 +80,27 @@ In `openmaic.yml` a chat slot names `<provider id>:<model id>`, where the provid
 
 | Provider             | Provider ID     | Built-in models                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | -------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Seedream             | `seedream`      | Seedream 5.0 Lite (`doubao-seedream-5-0-260128`)<br />Seedream 5.0 Lite Alias (`doubao-seedream-5-0-lite-260128`)<br />Seedream 4.5 (`doubao-seedream-4-5-251128`)<br />Seedream 4.0 (`doubao-seedream-4-0-250828`) |
-| OpenAI Image         | `openai-image`  | GPT Image 2 (`gpt-image-2`)<br />GPT Image 2 2026-04-21 (`gpt-image-2-2026-04-21`)<br />GPT Image 1.5 (`gpt-image-1.5`)<br />GPT Image 1 (`gpt-image-1`)<br />GPT Image 1 Mini (`gpt-image-1-mini`)<br />ChatGPT Image Latest (`chatgpt-image-latest`)                                                                                                                                                                                                                                             |
+| Seedream             | `seedream`      | Seedream 5.5 (`doubao-seedream-5-5-261028`)<br />Seedream 4.0 (`doubao-seedream-4-0-260415`) |
+| OpenAI Image         | `openai-image`  | GPT Image 2 (`gpt-image-2`)<br />GPT Image 2 2026-04-21 (`gpt-image-2-2026-04-21`) |
 | Qwen Image           | `qwen-image`    | Qwen Image 3.0 (`qwen-image-3.0`)<br />Qwen Image 2.0 Pro (`qwen-image-2.0-pro`)<br />Qwen Image 2.0 Pro 2026-03-03 (`qwen-image-2.0-pro-2026-03-03`)<br />Qwen Image 2.0 (`qwen-image-2.0`)<br />Qwen Image 2.0 2026-03-03 (`qwen-image-2.0-2026-03-03`)<br />Z-Image Turbo (`z-image-turbo`) |
 | Nano Banana (Gemini) | `nano-banana`   | Nano Banana 2.1 (`gemini-nano-banana-2.1`)<br />Gemini 3 Pro Image (`gemini-3-pro-image`)<br />Gemini 2.5 Flash Image (Nano Banana) (`gemini-2.5-flash-image`) |
 | MiniMax Image        | `minimax-image` | Image 01 (`image-01`)<br />Image 01 Live (`image-01-live`)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Grok Image           | `grok-image`    | Grok Imagine Image (`grok-imagine-image`) |
 | GLM Image (Zhipu)    | `glm-image`     | CogView-3-Flash (`cogview-3-flash`)<br />CogView-4 (`cogview-4`)                                                                                                                                                                                                                                                                                                                                   |
 | ComfyUI Image        | `comfyui-image` | No preset model ID; discovers and selects ComfyUI workflows from `public/` at runtime. |
-| Lemonade Image       | `lemonade`      | Qwen Image GGUF (`Qwen-Image-GGUF`)<br />Stable Diffusion (sd-cpp) (`sd-cpp`)                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Lemonade Image       | `lemonade`      | Qwen Image GGUF (`Qwen-Image-GGUF`)<br />SD Turbo (`SD-Turbo`) |
 | OpenRouter Image | `openrouter-image` | Gemini 3 Pro Image (`google/gemini-3-pro-image`)<br />GPT Image 2 (`openai/gpt-image-2`)<br />Seedream 5.0 Pro (`bytedance-seed/seedream-5-0-pro`) |
 
 ## Video generation models
 
 | Provider      | Provider ID     | Built-in models                                                                                                                                                                                                                                    |
 | ------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Seedance      | `seedance`      | Seedance 2.0 (`doubao-seedance-2-0-260128`)<br />Seedance 2.0 Fast (`doubao-seedance-2-0-fast-260128`)<br />Seedance 2.0 Mini (`doubao-seedance-2-0-mini-260615`)<br />Seedance 1.0 Pro (`doubao-seedance-1-0-pro-250528`)<br />Seedance 1.0 Pro Fast (`doubao-seedance-1-0-pro-fast-251015`)<br />Seedance 1.0 Lite T2V (`doubao-seedance-1-0-lite-t2v-250428`) |
+| Seedance      | `seedance`      | Seedance 2.0 (`doubao-seedance-2-0-260128`)<br />Seedance 2.0 Fast (`doubao-seedance-2-0-fast-260128`)<br />Seedance 2.0 Mini (`doubao-seedance-2-0-mini-260615`) |
 | Kling         | `kling`         | Kling V2.6 (`kling-v2-6`)<br />Kling V1.6 (`kling-v1-6`)                                                                                                                                                                                           |
-| MiniMax Video | `minimax-video` | Hailuo 2.3 (`MiniMax-Hailuo-2.3`)<br />Hailuo 02 (`MiniMax-Hailuo-02`)<br />T2V-01 Director (`T2V-01-Director`)<br />T2V-01 (`T2V-01`) |
+| MiniMax Video | `minimax-video` | Hailuo 2.3 (`MiniMax-Hailuo-2.3`)<br />Hailuo 02 (`MiniMax-Hailuo-02`)<br />T2V-01 Director (`T2V-01-Director`)<br />T2V-01 (`T2V-01`)<br />MiniMax H3 (`MiniMax-H3`)<br />MiniMax H3 Max (`MiniMax-H3-Max`) |
 | Grok Video    | `grok-video`    | Grok Imagine Video (`grok-imagine-video`)                                                                                                                                                                                                          |
 | HappyHorse    | `happyhorse`    | HappyHorse 1.0 T2V (`happyhorse-1.0-t2v`) |
-| OpenRouter Video | `openrouter-video` | Veo 3.1 (`google/veo-3.1`)<br />Kling v3.0 Pro (`kwaivgi/kling-v3.0-pro`)<br />Seedance 2.5 (`bytedance/seedance-2.5`) |
+| OpenRouter Video | `openrouter-video` | Veo 3.1 (`google/veo-3.1`)<br />Seedance 2.5 (`bytedance/seedance-2.5`) |
 
 ## TTS models and backends
 
@@ -103,7 +108,7 @@ This table lists model selectors and self-hosted backends. It does not enumerate
 
 | Provider           | Provider ID          | Models or backends                                                                                                                                                                                                                     |
 | ------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OpenAI TTS         | `openai-tts`         | GPT-4o Mini TTS (`gpt-4o-mini-tts`)<br />TTS-1 (`tts-1`)<br />TTS-1 HD (`tts-1-hd`)                                                                                                                                                    |
+| OpenAI-compatible TTS | `openai-tts` | No built-in models. The `/audio/speech` adapter for OpenAI-compatible endpoints: in `openmaic.yml`, set `baseUrl`, list the endpoint's models in `models`, and assign the `tts` slot as `<provider>:<model>`. |
 | Azure TTS          | `azure-tts`          | No model selector. Uses configured Azure neural voices.                                                                                                                                                                                |
 | GLM TTS            | `glm-tts`            | GLM TTS (`glm-tts`)                                                                                                                                                                                                                    |
 | Qwen TTS           | `qwen-tts`           | Qwen3 TTS Flash (`qwen3-tts-flash`)<br />CosyVoice Voice Clone (`cosyvoice-v3.5-plus`)<br />Cloned voices keep the legacy `qwen3-tts-vc-2026-01-22` grouping ID. Re-clone retired Qwen voices from their reference audio. Allow the CosyVoice target in the provider models list; the API key needs both voice-enrollment and target-model permissions. |
@@ -111,6 +116,7 @@ This table lists model selectors and self-hosted backends. It does not enumerate
 | VoxCPM2            | `voxcpm-tts`         | VoxCPM2 (`voxcpm2`)<br />Backends: vLLM-Omni, Python API, Nano-vLLM                                                                                                                                                                    |
 | Lemonade TTS       | `lemonade-tts`       | Kokoro v1 (`kokoro-v1`)                                                                                                                                                                                                                |
 | Xiaomi MiMo TTS   | `xiaomi-tts`        | MiMo V2.5 TTS (`mimo-v2.5-tts`) — voice presets 冰糖 / 茉莉 / 苏打 / 白桦 / Mia / Chloe / Milo / Dean; speed via pacing instruction — speed is a style hint, not exact |
+| DeepSeek TTS       | `deepseek-tts`       | No model selector. Voices `stella` (female, default) and `tide` (male); language detected from the text; no speed control; WAV output; up to 10,000 billed characters (a Chinese character counts as 2) and a 64 KiB body per request |
 | Doubao TTS 2.0     | `doubao-tts`         | No model selector. Uses Doubao TTS 2.0 voice IDs.                                                                                                                                                                                      |
 | ElevenLabs TTS     | `elevenlabs-tts`     | Multilingual v2 (`eleven_multilingual_v2`)<br />Flash v2.5 (`eleven_flash_v2_5`)<br />Flash v2 (`eleven_flash_v2`)                                                                                                                     |
 | Google Gemini TTS  | `google-tts`         | Gemini 3.8 Flash-Lite TTS (`gemini-3.8-flash-lite-tts`)<br />Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts`)<br />Gemini 3.1 Flash TTS Preview (`gemini-3.1-flash-tts-preview`)<br />Gemini 2.5 Flash Preview TTS (`gemini-2.5-flash-preview-tts`)<br />Gemini 2.5 Pro Preview TTS (`gemini-2.5-pro-preview-tts`)                                        |
@@ -124,11 +130,17 @@ This integration uses CosyVoice's non-real-time HTTP synthesis API. Its document
 
 The default target is `cosyvoice-v3.5-plus`. `TTS_QWEN_VOICE_CLONE_MODEL` applies to both server-managed and BYOK registration and playback; an empty value or the exact retired value `qwen3-tts-vc-2026-01-22` uses that default. Other explicit overrides are preserved and still require model authorization. The API key is not used to infer a region, and an override does not change the synthesis transport.
 
-Managed deployments must retain `qwen3-tts-flash` alongside the clone target, for example `TTS_QWEN_MODELS=qwen3-tts-flash,cosyvoice-v3.5-plus`, or list both in the provider’s `models` allowlist in `openmaic.yml`. Setting only the clone target replaces the implicit catalog-model authorization and causes catalog voices to return HTTP 403. Keep other models you already use authorized as well.
+Managed deployments must list both `qwen3-tts-flash` and the clone target (for example `cosyvoice-v3.5-plus`) in the provider’s `models` allowlist in `openmaic.yml`. Setting only the clone target replaces the implicit catalog-model authorization and causes catalog voices to return HTTP 403. Keep other models you already use authorized as well.
 
 Voice registration uses the audio sample and does not require a transcript.
 
 Saved legacy profiles and their reference samples are retained, but there is no one-click sample migration. To recreate an incompatible voice, upload its original reference audio again through voice settings and create a new clone. Use a clean sample with at least five seconds of speech; older samples shorter than five seconds must be replaced with a longer recording. Keeping a sample in a profile does not automatically re-enroll it.
+
+### MiniMax custom voices
+
+In voice settings, upload a 10–60 second reference clip and give the voice a name. The saved voice is available in the agent voice picker immediately. MiniMax lists a new clone after its first synthesis, which can incur an activation fee.
+
+With your own MiniMax key, the picker also shows your account’s voices. An explicit `voices` list takes precedence. On a shared key, the picker shows the configured voices (or built-in presets) and your locally saved voices. Removing a saved entry only affects this browser. Deleting the voice at MiniMax is a separate action that requires your own key.
 
 ## ASR models
 
@@ -140,6 +152,7 @@ Saved legacy profiles and their reference samples are retained, but there is no 
 | FunASR             | `funasr-asr`     | SenseVoiceSmall (`sensevoice`)<br />Paraformer (`paraformer`)<br />Fun-ASR-Nano (`fun-asr-nano`) |
 | Lemonade ASR       | `lemonade-asr`   | Whisper Base (`Whisper-Base`)<br />Whisper Large v3 (`Whisper-Large-v3`)<br />Whisper Large v3 Turbo (`Whisper-Large-v3-Turbo`)<br />Whisper Medium (`Whisper-Medium`)<br />Whisper Small (`Whisper-Small`)<br />Whisper Tiny (`Whisper-Tiny`) |
 | Xiaomi MiMo ASR   | `xiaomi-asr`        | MiMo V2.5 ASR (`mimo-v2.5-asr`) — wav/mp3, auto/zh/en |
+| DeepSeek ASR       | `deepseek-asr`   | No model selector. 16-bit PCM WAV or Ogg Opus (browser recordings are converted to WAV), up to 8 MiB and 120 seconds per request; language auto-detected only; longer media is split into 110-second chunks |
 | Browser Native ASR | `browser-native` | No model selector. Uses the browser Web Speech API.                                                                                                                                                                                            |
 
 ## Document parsing providers
@@ -151,6 +164,7 @@ Saved legacy profiles and their reference samples are retained, but there is no 
 | MinerU Cloud | `mineru-cloud` | Text, images, tables, formulas, layout analysis |
 | AliDocMind   | `alidocmind`   | Text, images, tables, formulas, layout analysis, OCR |
 | MiniCPM-OCR  | `minicpm-ocr`  | Text, tables, formulas, layout analysis, OCR |
+| DeepSeek OCR | `deepseek-ocr` | Text, tables, formulas, layout analysis, OCR; images from PDFs and images only (PDF, DOC/DOCX, PPT/PPTX, PNG, JPEG, WebP, GIF, BMP; up to 100 MiB and 1,000 pages) |
 
 ## Web Search providers
 
@@ -161,6 +175,7 @@ Most web search providers have no model selector, so slots usually name them by 
 | Tavily       | `tavily`    | No preset model IDs. |
 | Exa          | `exa`       | No preset model IDs. |
 | Firecrawl    | `firecrawl`       | No preset model IDs. |
+| Jina AI      | `jina`            | No preset model IDs. |
 | Bocha        | `bocha`     | No preset model IDs. |
 | Brave Search | `brave`     | No preset model IDs. |
 | Baidu        | `baidu`     | No preset model IDs. |
@@ -175,7 +190,7 @@ Most web search providers have no model selector, so slots usually name them by 
 
 The `deepseek` preset shares `DEEPSEEK_API_KEY` and the API base across chat, web search and hosted Markdown extraction. Search uses `POST /v1/tools/search`, returns up to 50 results, truncates queries to 128 Unicode code points, and uses `summary` with `snippet` as a fallback. Fetch uses `POST /v1/tools/fetch` and reads `content` and an optional nonempty `title`.
 
-In legacy configuration, opt in with `WEB_SEARCH_DEEPSEEK_ENABLED=true` or an explicit `web-search.deepseek` entry in `server-providers.yml`. Chat credentials alone never enable search or replace another search default. `WEB_SEARCH_DEEPSEEK_ENABLED=false` force-disables search. When `openmaic.yml` exists, the legacy variable cannot assign a slot: explicitly declare the provider and assign `webSearch` and/or `webFetch`.
+Declare the provider and assign `webSearch` and/or `webFetch` in `openmaic.yml`. `WEB_SEARCH_DEEPSEEK_ENABLED=false` still force-disables search.
 
 The default API base is `https://api.deepseek.com/v1`. On `api.deepseek.com`, every base path (including `/beta`) is normalized to `/v1` before appending `/tools/search` or `/tools/fetch`. Custom gateway bases preserve their configured path prefix; a bare root gets `/v1` first. Custom endpoints belong in deployment configuration, while client and workspace overrides remain restricted to official endpoints. The default fetch reader remains `builtin`. See [DeepSeek official pricing](https://api-docs.deepseek.com/quick_start/pricing) for current request charges. Failed requests and searches with no results are not billed.
 
@@ -196,15 +211,15 @@ The `kimi` preset (Moonshot Open Platform) and `kimi-coding-plan` preset both se
 
 Open Platform bases `https://api.moonshot.cn/v1` and `https://api.moonshot.ai/v1` use `/tools/search_pro`; result content joins page chunks, falling back to the snippet. Coding Plan bases `https://api.kimi.com/coding/v1` and `https://api.kimi.ai/coding/v1` use `/search` with page crawling enabled; result content prefers page content over the snippet. Each request returns at most 20 results.
 
-Chat credentials alone do not enable search in legacy configuration. Opt in with `WEB_SEARCH_KIMI_ENABLED=true` or an explicit `web-search.kimi` entry in `server-providers.yml`. In `openmaic.yml`, explicitly assign the `webSearch` slot. The wizard recommends search only for official account bases.
+Configure providers and slots in `openmaic.yml` or Model Settings. The wizard recommends search only for official account bases.
 
 Endpoint selection follows the base path: after removing trailing slashes, a path ending in `/coding/v1` uses `/search`; every other base uses `/tools/search_pro`. Custom proxies configured in `openmaic.yml` must preserve that path layout.
 
-When `openmaic.yml` is present, declare `providers.<id>: { preset: kimi }` and assign `slots.webSearch: <id>`; the legacy `WEB_SEARCH_KIMI_ENABLED` variable cannot assign that slot.
+To configure Kimi search for a deployment, declare `providers.<id>: { preset: kimi }` in `openmaic.yml` and set `slots.webSearch: <id>`. `WEB_SEARCH_KIMI_ENABLED=false` still force-disables Kimi search.
 
 ## Web fetch
 
-The `webFetch` slot defaults to the keyless `builtin` reader (Readability and Turndown; PDFs still use `document`). Both `kimi` and `kimi-coding-plan` reuse their provider's key and API base for hosted extraction. Moonshot Open Platform uses `/tools/fetch`, while Coding Plan uses `/fetch`. `firecrawl` uses its own Firecrawl key, shared with Firecrawl web search, and calls `/v2/scrape`. There is no fallback. Choose the reader in Model Services / Course Model Config or assign `slots.webFetch` in `openmaic.yml`. The Kimi key is shared with chat. All readers retain local session and public-address checks and untrusted results.
+The `webFetch` slot defaults to the keyless `builtin` reader (Readability and Turndown; PDFs still use `document`). Both `kimi` and `kimi-coding-plan` reuse their provider's key and API base for hosted extraction. Moonshot Open Platform uses `/tools/fetch`, while Coding Plan uses `/fetch`. `firecrawl` uses its own Firecrawl key, shared with Firecrawl web search, and calls `/v2/scrape`. `jina` uses its own Jina AI key, shared with Jina AI web search (`https://s.jina.ai`), and calls `POST https://r.jina.ai/`. There is no fallback. Choose the reader in Model Services / Course Model Config or assign `slots.webFetch` in `openmaic.yml`. The Kimi key is shared with chat. All readers retain local session and public-address checks and untrusted results.
 
 DeepSeek also offers hosted Markdown extraction through the `deepseek` preset, reusing the chat key and API base. Assign `webFetch` explicitly as shown above. It uses `/v1/tools/fetch`; an explicit deployment gateway base is preserved. It retains the same transport deadlines and single transport-error retry as Kimi, without retrying HTTP errors or invalid responses.
 
@@ -214,11 +229,16 @@ These IDs belong to the plan endpoint, independently of the direct provider cata
 
 | Preset | Modality | Model IDs |
 | --- | --- | --- |
+| `olive` | llm | `olive-chat` |
+| `olive` | image | `olive-image` |
+| `olive` | video | `olive-video` |
+| `olive` | tts | `olive-tts` |
+| `olive` | asr | `olive-asr` |
 | `tokendance` | llm | `deepseek-v4.1-flash`, `deepseek-v4-pro`, `glm-5.3`, `kimi-k3`, `qwen3.8-max`, `seed-2.1-pro`, `minimax-m3` |
-| `tokendance` | image | `seedream-5.0-lite`, `seedream-5.0-pro` |
+| `tokendance` | image | `seedream-5.0-flash`, `seedream-5.0-pro` |
 | `tokendance` | video | `minimax-h3`, `minimax-h3-max` |
 | `tokendance` | tts | `minimax-speech-2.8-turbo`, `minimax-speech-2.8-hd` |
-| `minimax` | llm | `MiniMax-M3`, `MiniMax-M2.7`, `MiniMax-M2.7-highspeed`, `MiniMax-M2.5`, `MiniMax-M2.5-highspeed`, `MiniMax-M2.1`, `MiniMax-M2.1-highspeed`, `MiniMax-M2` |
+| `minimax` | llm | `MiniMax-M4`, `MiniMax-M3.1-Flash`, `MiniMax-M3`, `MiniMax-M2.7`, `MiniMax-M2.7-highspeed`, `MiniMax-M2.5`, `MiniMax-M2.5-highspeed`, `MiniMax-M2.1`, `MiniMax-M2.1-highspeed`, `MiniMax-M2` |
 | `minimax` | image | `image-01`, `image-01-live` |
 | `minimax` | video | `MiniMax-Hailuo-2.3`, `MiniMax-Hailuo-02`, `T2V-01-Director`, `T2V-01` |
 | `minimax` | tts | `speech-2.8-hd`, `speech-2.8-turbo`, `speech-2.6-hd`, `speech-2.6-turbo`, `speech-02-hd`, `speech-02-turbo` |
@@ -226,6 +246,12 @@ These IDs belong to the plan endpoint, independently of the direct provider cata
 | `volcengine-ark` | image | `doubao-seedream-5.0-pro` |
 | `volcengine-ark` | video | `doubao-seedance-2.0-mini`, `doubao-seedance-2.0` |
 | `volcengine-ark` | tts | `seed-tts-2.0` |
+| `xiaomi-token-plan` | llm | `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed` |
+| `xiaomi-token-plan` | tts | `mimo-v2.5-tts` |
+| `xiaomi-token-plan` | asr | `mimo-v2.5-asr` |
+| `xiaomi-intl` | llm | `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed` |
+| `xiaomi-intl` | tts | `mimo-v2.5-tts` |
+| `xiaomi-intl` | asr | `mimo-v2.5-asr` |
 | `kimi-coding-plan` | llm | `k3`, `k3-256k`, `kimi-for-coding`, `kimi-for-coding-highspeed` |
 | `deepseek-token-plan` | llm | `deepseek-flash`, `deepseek-v4-pro` |
 

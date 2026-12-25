@@ -106,6 +106,31 @@ describe('Doubao TTS dual auth', () => {
     expect(Array.from(result.audio)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it('accepts a complete single-object response with final usage', async () => {
+    const frame = { code: 0, data: helloB64, message: 'OK', usage: { text_words: 2 } };
+    mockFetch.mockResolvedValueOnce(okResponse(`\n${JSON.stringify(frame)}\n`));
+    const result = await generateTTS(
+      { providerId: 'doubao-tts', apiKey: 'test', voice: 'v' },
+      '你好',
+    );
+    expect(Array.from(result.audio)).toEqual([1, 2, 3, 4]);
+  });
+
+  it.each([
+    JSON.stringify({ code: 0, data: helloB64 }),
+    JSON.stringify({ code: 0, data: helloB64 }).repeat(2),
+    JSON.stringify({ code: 0, data: helloB64, usage: { text_words: 1 } }) + '{"code":2000',
+  ])('rejects partial audio without replaying the synthesis', async (body) => {
+    mockFetch.mockResolvedValueOnce(okResponse(body));
+    await expect(
+      generateTTS(
+        { providerId: 'doubao-tts', apiKey: 'test', voice: 'v', retryConnectTimeout: true },
+        '你好',
+      ),
+    ).rejects.toMatchObject({ code: 'TTS_INVALID_RESPONSE' });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('parses concatenated JSON errors whose message contains braces', async () => {
     mockFetch.mockResolvedValueOnce(
       okResponse(
@@ -117,5 +142,75 @@ describe('Doubao TTS dual auth', () => {
     await expect(
       generateTTS({ providerId: 'doubao-tts', apiKey: 'ark-k', voice: 'v' }, 'hi'),
     ).rejects.toThrow(/bad payload: \{"field":"text"\}/);
+  });
+});
+
+describe('Doubao synthesis refusals', () => {
+  const speak = () =>
+    generateTTS({ providerId: 'doubao-tts', apiKey: 'test', voice: 'course-speaker' }, 'Hello');
+
+  it.each([
+    { status: 400, body: JSON.stringify({ message: 'Speaker not found' }) },
+    { status: 400, body: '[Invalid argument] speaker not found' },
+    {
+      status: 403,
+      body: JSON.stringify({
+        code: 45000000,
+        message: 'speaker permission denied: get resource id: access denied',
+      }),
+    },
+    {
+      status: 200,
+      body: JSON.stringify({
+        code: 45000000,
+        message: 'speaker permission denied: get resource id: access denied',
+      }),
+    },
+    {
+      status: 200,
+      body: JSON.stringify({ code: 45000001, message: '[Invalid argument] speaker not found' }),
+    },
+    {
+      status: 200,
+      body: JSON.stringify({
+        code: 55000000,
+        message: 'resource ID is mismatched with speaker related resource',
+      }),
+    },
+  ])(
+    'marks an explicit speaker refusal as unavailable ($status, $body)',
+    async ({ status, body }) => {
+      mockFetch.mockResolvedValueOnce(new Response(body, { status }));
+      await expect(speak()).rejects.toMatchObject({ code: 'TTS_VOICE_UNAVAILABLE' });
+    },
+  );
+
+  it.each([
+    [401, 'invalid credentials'],
+    [403, 'get resource id: access denied'],
+    [
+      400,
+      JSON.stringify({
+        code: 45000001,
+        message: '[Invalid argument] InvalidDialect',
+        text: 'Speaker not found',
+      }),
+    ],
+    [
+      200,
+      JSON.stringify({ code: 55000000, message: 'Request timeout: synthesis processing timeout' }),
+    ],
+    [502, 'Bad Gateway'],
+  ] as const)('keeps unrelated service errors distinct (%s, %s)', async (status, body) => {
+    mockFetch.mockResolvedValueOnce(new Response(body, { status }));
+    await expect(speak()).rejects.toThrow(/Doubao TTS (API )?error/);
+  });
+
+  it.each([
+    [429, 'Speaker not found'],
+    [200, JSON.stringify({ code: 45000000, message: 'quota exceeded for types: concurrency' })],
+  ] as const)('preserves rate limiting (%s, %s)', async (status, body) => {
+    mockFetch.mockResolvedValueOnce(new Response(body, { status }));
+    await expect(speak()).rejects.toMatchObject({ statusCode: 429 });
   });
 });

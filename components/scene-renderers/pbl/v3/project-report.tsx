@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import {
   reportConversationMessages,
   reportProjectResults,
@@ -24,6 +25,14 @@ import { TextBlock } from '@/components/workbench/chat/text-block';
 import { ReportShareDialog } from './report-share-dialog';
 import { readReportResponse, ReportResponseError } from '@/lib/pbl/v3/report-client';
 
+function recapLabel(outcome: NonNullable<LearningReport['outcomes']>[number]) {
+  if (outcome.recapStatus === 'discussed') return 'pblV3.journey.recapDiscussed';
+  if (outcome.recapStatus === 'delivered') return 'pblV3.journey.recapDelivered';
+  return outcome.recapStatus === 'completed' || outcome.reflected
+    ? 'pblV3.journey.reflected'
+    : 'pblV3.journey.notReflected';
+}
+
 /** Report reads never prepare an environment; the same surface opens from hero or workbench. */
 export function ProjectReport({
   studyId,
@@ -31,12 +40,14 @@ export function ProjectReport({
   open,
   onClose,
   onWorkbench,
+  getReturnFocus,
 }: {
   studyId: string;
   title: string;
   open: boolean;
   onClose: () => void;
   onWorkbench: () => void;
+  getReturnFocus?: () => HTMLElement | null;
 }) {
   const { t } = useI18n();
   const [shareOpen, setShareOpen] = useState(false);
@@ -111,9 +122,11 @@ export function ProjectReport({
     const previous = document.activeElement;
     surface.current?.focus();
     return () => {
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+      const target = getReturnFocus?.();
+      if (target) target.focus({ preventScroll: true });
+      else if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
-  }, [open, studyId]);
+  }, [open, studyId, getReturnFocus]);
   if (!open) return null;
   const sourceId = (id: string) => `report-source-${studyId}-${id.replaceAll(':', '-')}`;
   const cite = (id: string) => {
@@ -318,7 +331,7 @@ export function ProjectReport({
                   <Target size={18} className="text-violet-500" />
                   <h3 className="text-xl font-semibold">{t('pblV3.reportCopy.projectResults')}</h3>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className={results.length === 1 ? 'grid gap-3' : 'grid gap-3 sm:grid-cols-2'}>
                   {results.map((result) => (
                     <article
                       key={result.id}
@@ -328,10 +341,12 @@ export function ProjectReport({
                         <CheckCircle2 size={18} aria-hidden="true" />
                       </span>
                       <div className="min-w-0 break-words">
-                        <h4 className="text-sm font-semibold">{result.title}</h4>
-                        {result.goal && (
+                        <h4 className="text-sm font-semibold">
+                          {result.shareResult?.title ?? result.title}
+                        </h4>
+                        {(result.shareResult?.description ?? result.goal) && (
                           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                            {result.goal}
+                            {result.shareResult?.description ?? result.goal}
                           </p>
                         )}
                       </div>
@@ -446,9 +461,11 @@ export function ProjectReport({
                 {report.milestones.map((m, i) => (
                   <li key={m.id} className="rounded-2xl border p-5">
                     <div className="mb-4 flex items-center gap-3">
-                      <span className="flex size-8 items-center justify-center rounded-full bg-violet-500/10 font-mono text-sm text-violet-500">
-                        {i + 1}
-                      </span>
+                      {report.milestones.length > 1 && (
+                        <span className="flex size-8 items-center justify-center rounded-full bg-violet-500/10 font-mono text-sm text-violet-500">
+                          {i + 1}
+                        </span>
+                      )}
                       <h4 className="font-semibold">{m.title}</h4>
                       {m.status === 'completed' && (
                         <CheckCircle2 size={17} className="ml-auto shrink-0 text-emerald-500" />
@@ -501,13 +518,7 @@ export function ProjectReport({
                             {t('pblV3.stageNames.quiz')}:{' '}
                             {o.quiz ? `${o.quiz.score}/${o.quiz.total}` : t('pblV3.journey.noQuiz')}
                           </span>
-                          <span>
-                            {t(
-                              o.reflected
-                                ? 'pblV3.journey.reflected'
-                                : 'pblV3.journey.notReflected',
-                            )}
-                          </span>
+                          <span>{t(recapLabel(o))}</span>
                         </div>
                       ))}
                   </li>
@@ -577,7 +588,12 @@ export function ProjectReport({
                       className="min-w-0 rounded-xl border p-3 [overflow-wrap:anywhere]"
                     >
                       <summary className="cursor-pointer text-sm">
-                        {m.role === 'learner' ? t('pblV3.learner') : t(`pblV3.roles.${m.role}`)} ·{' '}
+                        {m.role === 'learner'
+                          ? t('pblV3.learner')
+                          : report.journey === 'four-stage'
+                            ? t(`pblV3.personas.${learnerFacingRole(m.role, report.journey)}`)
+                            : t(`pblV3.roles.${m.role}`)}{' '}
+                        ·{' '}
                         {report.milestones.find((x) => x.id === m.milestone)?.title ??
                           report.project.title}
                       </summary>

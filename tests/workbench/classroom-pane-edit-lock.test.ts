@@ -11,7 +11,13 @@ import { readClassroomMode, writeClassroomMode } from '@/lib/workbench/classroom
 const probe = vi.hoisted(() => ({
   states: [] as WorkbenchPanelState[],
 }));
-const setPlaybackOn = vi.fn();
+const workbench = vi.hoisted(() => ({
+  setPlaybackOn: vi.fn(),
+  status: 'idle' as string,
+  runCourseStageIds: [] as string[],
+  sessionId: 'chat-1' as string | null,
+}));
+const setPlaybackOn = workbench.setPlaybackOn;
 
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('@/components/classroom/ClassroomSurface', () => ({
@@ -22,13 +28,22 @@ vi.mock('@/components/classroom/ClassroomSurface', () => ({
   },
 }));
 vi.mock('@/components/stage/header-controls', () => ({ HeaderControls: () => null }));
+vi.mock('@/components/edit/EditDock/CourseIssuesButton', () => ({
+  CourseIssuesButton: () => null,
+}));
 vi.mock('@/lib/workbench/use-workbench-pro-edit', () => ({ useWorkbenchProEditing: () => {} }));
 vi.mock('@/components/workbench/workspace/WorkspaceCourseTabs', () => ({
   WorkspaceCourseTabs: () => null,
 }));
 vi.mock('@/lib/workbench/session-store', () => ({
-  useWorkbenchStore: (selector: (state: { setPlaybackOn: () => void }) => unknown) =>
-    selector({ setPlaybackOn }),
+  sessionBuildsCourse: (
+    state: { status: string; runCourseStageIds: readonly string[] },
+    stageId: string | null | undefined,
+  ) =>
+    !!stageId &&
+    (state.status === 'running' || state.status === 'queued' || state.status === 'connecting') &&
+    state.runCourseStageIds.includes(stageId),
+  useWorkbenchStore: (selector: (state: typeof workbench) => unknown) => selector(workbench),
 }));
 
 import { WorkspaceClassroomPane } from '@/components/workbench/workspace/WorkspaceClassroomPane';
@@ -83,6 +98,9 @@ beforeEach(() => {
   props = { courseId: 'stage-1', hidden: false, fullscreen: false, readOnly: false };
   probe.states.length = 0;
   setPlaybackOn.mockClear();
+  workbench.status = 'idle';
+  workbench.runCourseStageIds = [];
+  workbench.sessionId = 'chat-1';
   onCloseCourse.mockClear();
   localStorage.clear();
   useStageStore.setState({
@@ -148,6 +166,22 @@ describe('classroom tab modes', () => {
       get.mockRestore();
       set.mockRestore();
     }
+  });
+
+  it('overrides saved editing while the workbench agent is writing the course', async () => {
+    writeClassroomMode('stage-1', 'editing');
+    workbench.status = 'running';
+    workbench.runCourseStageIds = ['stage-1'];
+    await render();
+    expect(chrome()).toBe('playback');
+    expect(button('editing').disabled).toBe(true);
+    await click('editing');
+    expect(readClassroomMode('stage-1')).toBe('editing');
+    workbench.status = 'succeeded';
+    workbench.runCourseStageIds = [];
+    await render();
+    expect(chrome()).toBe('edit');
+    expect(button('editing').disabled).toBe(false);
   });
 
   it('overrides saved editing during generation, then restores it without overwriting memory', async () => {

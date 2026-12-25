@@ -18,12 +18,17 @@ description: 开源版 OpenMAIC 的内置模型与 provider 列表。
 | `minimax` | MiniMax | 对话、图像、视频、TTS、联网搜索 |
 | `tokendance` | TokenDance | 对话、图像、视频、TTS、联网搜索 |
 | `volcengine-ark` | 火山方舟 Agent Plan | 对话、图像、视频、TTS、联网搜索 |
+| `xiaomi-token-plan` | 小米 MiMo Token Plan（中国大陆） | 对话、TTS、ASR |
+| `xiaomi-intl` | 小米 MiMo Token Plan（海外） | 对话、TTS、ASR |
 | `kimi-coding-plan` | Kimi 编程套餐 | 对话、联网搜索、网页抓取 |
-| `deepseek-token-plan` | DeepSeek | 对话、联网搜索、网页抓取 |
+| `deepseek-token-plan` | DeepSeek | 对话、TTS、ASR、文档解析、联网搜索、网页抓取 |
+| `olive` | Olive | 对话、图像、视频、TTS、ASR、文档解析、联网搜索、网页抓取 |
 
 在**设置 → Token Plan** 中连接 Kimi Coding Plan，会同时推荐对话、联网搜索和网页抓取，共用套餐密钥和 `https://api.kimi.com/coding/v1`。如果网页抓取仅使用隐式内置默认值，连接会直接分配 Kimi，不弹出冲突确认，即使选择保留当前配置也是如此。工作区的显式选择（包括 `null`）以及部署配置的非内置读取器或 `null` 仍按现有冲突选项处理。断开连接会移除套餐的分配，恢复服务端默认值（未配置读取器时为内置读取器），不会恢复此前工作区的显式选择。锁定的槽位保持不变，未声明网页抓取的套餐不会修改该槽位。
 
-在**设置 → Token Plan** 中连接 DeepSeek，会同时推荐对话（默认 `deepseek-flash`）、联网搜索和网页抓取，共用一个 DeepSeek API 密钥和 `https://api.deepseek.com/v1`。它与 `deepseek` 预设是同一个按量计费账号和地址；套餐使用独立的 `deepseek-token-plan` 预设，断开连接只会移除套餐自己的服务商和分配，不影响单独配置的 `deepseek` 服务商。
+在**设置 → Token Plan** 中连接 DeepSeek，会同时推荐对话（默认 `deepseek-flash`）、TTS（`deepseek-tts`）、ASR（`deepseek-asr`）、文档解析（`deepseek-ocr`）、联网搜索和网页抓取，共用一个 DeepSeek API 密钥和 `https://api.deepseek.com/v1`。图片和视频不在覆盖范围内。它与 `deepseek` 预设是同一个按量计费账号和地址；套餐使用独立的 `deepseek-token-plan` 预设，断开连接只会移除套餐自己的服务商和分配，不影响单独配置的 `deepseek` 服务商。
+
+Olive 通过登录账号连接，不用密钥：在**设置 → Token Plan** 中选择 Olive，并在它的页面上同意连接。用 `localhost` 打开 OpenMAIC 时，浏览器会自动返回；用其他地址打开时，需要在 Olive 页面输入一个短码。这些能力都使用你的 Olive 订阅积分，设置页会显示剩余积分。它没有可以写进 `openmaic.yml` 的 API 密钥。解除连接时，也会在 Olive 一侧撤销这次连接。
 
 首次设置向导会将网页抓取保留为内置读取器；只有通过 Token Plan 设置页面连接套餐，才会应用套餐的抓取推荐配置。
 
@@ -34,13 +39,13 @@ description: 开源版 OpenMAIC 的内置模型与 provider 列表。
 | 能力 | 预设 |
 | --- | --- |
 | 对话 | `openai`、`azure`、`atlascloud`、`anthropic`、`bedrock`、`google`、`glm`、`qwen`、`deepseek`、`kimi`、`siliconflow`、`doubao`、`openrouter`、`grok`、`tencent-hunyuan`、`xiaomi`、`ollama`、`lemonade`、`openai-compatible`，以及各 Token Plan |
-| TTS | `openai-tts`、`azure-tts`、`glm-tts`、`qwen-tts`、`minimax-tts`、`xiaomi-tts`、`voxcpm-tts`、`doubao-tts`、`elevenlabs-tts`、`google-tts`、`browser-native-tts`、`lemonade-tts` |
-| ASR | `openai-whisper`、`qwen-asr`、`azure-asr`、`browser-native`、`funasr-asr`、`lemonade-asr`、`xiaomi-asr` |
+| TTS | `openai-tts`、`azure-tts`、`glm-tts`、`qwen-tts`、`minimax-tts`、`xiaomi-tts`、`voxcpm-tts`、`doubao-tts`、`elevenlabs-tts`、`google-tts`、`browser-native-tts`、`lemonade-tts`、`deepseek-tts` |
+| ASR | `openai-whisper`、`qwen-asr`、`azure-asr`、`browser-native`、`funasr-asr`、`lemonade-asr`、`xiaomi-asr`、`deepseek-asr` |
 | 图像 | `seedream`、`openai-image`、`qwen-image`、`nano-banana`、`minimax-image`、`grok-image`、`comfyui-image`、`lemonade-image`、`openrouter-image` |
 | 视频 | `seedance`、`kling`、`minimax-video`、`grok-video`、`happyhorse`、`openrouter-video` |
-| 联网搜索 | `tavily`、`exa`、`firecrawl`、`bocha`、`brave`、`baidu`、`claude`、`minimax-search`、`doubao-search`、`deepseek`、`deepseek-token-plan`、`kimi`、`kimi-coding-plan`、`searxng` |
-| 网页抓取 | `builtin`、`deepseek`、`deepseek-token-plan`、`firecrawl`、`kimi`、`kimi-coding-plan` |
-| 文档解析 | `unpdf`、`mineru`、`mineru-cloud`、`alidocmind`、`minicpm-ocr` |
+| 联网搜索 | `tavily`、`exa`、`firecrawl`、`jina`、`bocha`、`brave`、`baidu`、`claude`、`minimax-search`、`doubao-search`、`deepseek`、`deepseek-token-plan`、`kimi`、`kimi-coding-plan`、`searxng` |
+| 网页抓取 | `builtin`、`deepseek`、`deepseek-token-plan`、`firecrawl`、`jina`、`kimi`、`kimi-coding-plan` |
+| 文档解析 | `unpdf`、`mineru`、`mineru-cloud`、`alidocmind`、`minicpm-ocr`、`deepseek-ocr` |
 
 `azure`、`openai-compatible`、`searxng` 和 `mineru` 需要 `baseUrl`；`alidocmind` 使用 `credentials`（密钥对）认证；`minicpm-ocr` 默认使用托管 API，自托管 Web Demo 通过 `baseUrl` 指向。自托管的 TTS、ASR、图像、搜索和文档预设、密钥对预设以及 Bedrock 只能在 `openmaic.yml` 中配置，见[配置说明](./configuration.mdx)。
 
@@ -54,11 +59,11 @@ description: 开源版 OpenMAIC 的内置模型与 provider 列表。
 | Azure OpenAI    | `azure`           | 无预设模型 ID；填写 Azure OpenAI deployment name。                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Claude          | `anthropic`       | Claude Opus 5 (`claude-opus-5`)<br />Claude Sonnet 5 (`claude-sonnet-5`)<br />Claude Fable 5 (`claude-fable-5`)<br />Claude Opus 4.8 (`claude-opus-4-8`)<br />Claude Opus 4.7 (`claude-opus-4-7`)<br />Claude Opus 4.6 (`claude-opus-4-6`)<br />Claude Sonnet 4.6 (`claude-sonnet-4-6`)<br />Claude Sonnet 4.5 (`claude-sonnet-4-5`)<br />Claude Haiku 4.5 (`claude-haiku-4-5`) |
 | Gemini          | `google`          | Gemini 3.8 Flash (`gemini-3.8-flash`)<br />Gemini 3.7 Flash (`gemini-3.7-flash`)<br />Gemini 3.6 Flash (`gemini-3.6-flash`)<br />Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`)<br />Gemini 3.5 Flash (`gemini-3.5-flash`)<br />Gemini 3.1 Pro Preview (`gemini-3.1-pro-preview`)<br />Gemini 3 Flash Preview (`gemini-3-flash-preview`)<br />Gemini 2.5 Flash (`gemini-2.5-flash`)<br />Gemini 2.5 Flash Lite (`gemini-2.5-flash-lite`)<br />Gemini 2.5 Pro (`gemini-2.5-pro`) |
-| GLM             | `glm`             | GLM-5.3 (`glm-5.3`)<br />GLM-5.3-Flash (`glm-5.3-flash`)<br />GLM-5.2 (`glm-5.2`)<br />GLM-5.1 (`glm-5.1`)<br />GLM-5V-Turbo (`glm-5v-turbo`)<br />GLM-5 (`glm-5`)<br />GLM-4.7 (`glm-4.7`)<br />GLM-4.7-FlashX (`glm-4.7-flashx`)<br />GLM-4.7-Flash (`glm-4.7-flash`)<br />GLM-4.6 (`glm-4.6`)<br />GLM-4.6V (`glm-4.6v`)<br />GLM-4.6V-Flash (`glm-4.6v-flash`) |
+| GLM             | `glm`             | GLM-5.4 (`glm-5.4`)<br />GLM-5.3 (`glm-5.3`)<br />GLM-5.3-Flash (`glm-5.3-flash`)<br />GLM-5.2 (`glm-5.2`)<br />GLM-5.1 (`glm-5.1`)<br />GLM-5V-Turbo (`glm-5v-turbo`)<br />GLM-5 (`glm-5`)<br />GLM-4.7 (`glm-4.7`)<br />GLM-4.7-FlashX (`glm-4.7-flashx`)<br />GLM-4.7-Flash (`glm-4.7-flash`)<br />GLM-4.6 (`glm-4.6`)<br />GLM-4.6V (`glm-4.6v`)<br />GLM-4.6V-Flash (`glm-4.6v-flash`) |
 | Qwen            | `qwen`            | Qwen3.7 Plus (`qwen3.7-plus`)<br />Qwen3.7 Max (`qwen3.7-max`)<br />Qwen3.6 Plus (`qwen3.6-plus`)<br />Qwen3.6 Plus 2026-04-02 (`qwen3.6-plus-2026-04-02`)<br />Qwen3.6 Flash (`qwen3.6-flash`)<br />Qwen3.6 Flash 2026-04-16 (`qwen3.6-flash-2026-04-16`)<br />Qwen3.6 35B A3B (`qwen3.6-35b-a3b`)<br />Qwen3.5 Flash (`qwen3.5-flash`)<br />Qwen3.5 Plus (`qwen3.5-plus`)<br />Qwen3 VL Plus (`qwen3-vl-plus`) |
 | DeepSeek        | `deepseek`        | DeepSeek V4 Pro (`deepseek-v4-pro`)<br />DeepSeek Flash (`deepseek-flash`) |
 | Kimi            | `kimi`            | Kimi K3 (`kimi-k3`)<br />Kimi K2.7 Code (`kimi-k2.7-code`)<br />Kimi K2.7 Code HighSpeed (`kimi-k2.7-code-highspeed`)<br />Kimi K2.6 (`kimi-k2.6`) |
-| MiniMax         | `minimax`         | MiniMax M3 (`MiniMax-M3`)<br />MiniMax M2.7 (`MiniMax-M2.7`)<br />MiniMax M2.7 Highspeed (`MiniMax-M2.7-highspeed`)<br />MiniMax M2.5 (`MiniMax-M2.5`)<br />MiniMax M2.5 Highspeed (`MiniMax-M2.5-highspeed`)<br />MiniMax M2.1 (`MiniMax-M2.1`)<br />MiniMax M2.1 Highspeed (`MiniMax-M2.1-highspeed`)<br />MiniMax M2 (`MiniMax-M2`)                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| MiniMax         | `minimax`         | MiniMax M4 (`MiniMax-M4`)<br />MiniMax M3.1 Flash (`MiniMax-M3.1-Flash`)<br />MiniMax M3 (`MiniMax-M3`)<br />MiniMax M2.7 (`MiniMax-M2.7`)<br />MiniMax M2.7 Highspeed (`MiniMax-M2.7-highspeed`)<br />MiniMax M2.5 (`MiniMax-M2.5`)<br />MiniMax M2.5 Highspeed (`MiniMax-M2.5-highspeed`)<br />MiniMax M2.1 (`MiniMax-M2.1`)<br />MiniMax M2.1 Highspeed (`MiniMax-M2.1-highspeed`)<br />MiniMax M2 (`MiniMax-M2`)                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | SiliconFlow     | `siliconflow`     | DeepSeek-V3.2 (`deepseek-ai/DeepSeek-V3.2`)<br />DeepSeek-R1 (`deepseek-ai/DeepSeek-R1`)<br />Qwen3-VL-32B-Instruct (`Qwen/Qwen3-VL-32B-Instruct`) |
 | Doubao          | `doubao`          | Doubao Seed 2.1 Pro (`doubao-seed-2-1-pro-260628`)<br />Doubao Seed 2.1 Turbo (`doubao-seed-2-1-turbo-260628`)<br />Doubao Seed Evolving (`doubao-seed-evolving`)<br />Doubao Seed Character (`doubao-seed-character-260628`)<br />Doubao Seed 2.0 Pro (`doubao-seed-2-0-pro-260215`)<br />Doubao Seed 2.0 Lite (`doubao-seed-2-0-lite-260215`)<br />Doubao Seed 2.0 Mini (`doubao-seed-2-0-mini-260215`) |
 | OpenRouter      | `openrouter`      | DeepSeek V4 Pro (`deepseek/deepseek-v4-pro`)<br />DeepSeek V4 Flash (`deepseek/deepseek-v4-flash`)                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -75,27 +80,27 @@ description: 开源版 OpenMAIC 的内置模型与 provider 列表。
 
 | 提供方               | Provider ID     | 内置模型                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | -------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Seedream             | `seedream`      | Seedream 5.0 Lite (`doubao-seedream-5-0-260128`)<br />Seedream 5.0 Lite Alias (`doubao-seedream-5-0-lite-260128`)<br />Seedream 4.5 (`doubao-seedream-4-5-251128`)<br />Seedream 4.0 (`doubao-seedream-4-0-250828`) |
-| OpenAI Image         | `openai-image`  | GPT Image 2 (`gpt-image-2`)<br />GPT Image 2 2026-04-21 (`gpt-image-2-2026-04-21`)<br />GPT Image 1.5 (`gpt-image-1.5`)<br />GPT Image 1 (`gpt-image-1`)<br />GPT Image 1 Mini (`gpt-image-1-mini`)<br />ChatGPT Image Latest (`chatgpt-image-latest`)                                                                                                                                                                                                                                             |
+| Seedream             | `seedream`      | Seedream 5.5 (`doubao-seedream-5-5-261028`)<br />Seedream 4.0 (`doubao-seedream-4-0-260415`) |
+| OpenAI Image         | `openai-image`  | GPT Image 2 (`gpt-image-2`)<br />GPT Image 2 2026-04-21 (`gpt-image-2-2026-04-21`) |
 | Qwen Image           | `qwen-image`    | Qwen Image 3.0 (`qwen-image-3.0`)<br />Qwen Image 2.0 Pro (`qwen-image-2.0-pro`)<br />Qwen Image 2.0 Pro 2026-03-03 (`qwen-image-2.0-pro-2026-03-03`)<br />Qwen Image 2.0 (`qwen-image-2.0`)<br />Qwen Image 2.0 2026-03-03 (`qwen-image-2.0-2026-03-03`)<br />Z-Image Turbo (`z-image-turbo`) |
 | Nano Banana (Gemini) | `nano-banana`   | Nano Banana 2.1 (`gemini-nano-banana-2.1`)<br />Gemini 3 Pro Image (`gemini-3-pro-image`)<br />Gemini 2.5 Flash Image (Nano Banana) (`gemini-2.5-flash-image`) |
 | MiniMax Image        | `minimax-image` | Image 01 (`image-01`)<br />Image 01 Live (`image-01-live`)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Grok Image           | `grok-image`    | Grok Imagine Image (`grok-imagine-image`) |
 | GLM 图像（智谱）     | `glm-image`     | CogView-3-Flash (`cogview-3-flash`)<br />CogView-4 (`cogview-4`)                                                                                                                                                                                                                                                                                                                                   |
 | ComfyUI Image        | `comfyui-image` | 无预设模型 ID；运行时从 `public/` 中发现并选择 ComfyUI workflow。                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Lemonade Image       | `lemonade`      | Qwen Image GGUF (`Qwen-Image-GGUF`)<br />Stable Diffusion (sd-cpp) (`sd-cpp`)                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Lemonade Image       | `lemonade`      | Qwen Image GGUF (`Qwen-Image-GGUF`)<br />SD Turbo (`SD-Turbo`) |
 | OpenRouter Image | `openrouter-image` | Gemini 3 Pro Image (`google/gemini-3-pro-image`)<br />GPT Image 2 (`openai/gpt-image-2`)<br />Seedream 5.0 Pro (`bytedance-seed/seedream-5-0-pro`) |
 
 ## 视频生成模型
 
 | 提供方        | Provider ID     | 内置模型                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Seedance      | `seedance`      | Seedance 2.0 (`doubao-seedance-2-0-260128`)<br />Seedance 2.0 Fast (`doubao-seedance-2-0-fast-260128`)<br />Seedance 2.0 Mini (`doubao-seedance-2-0-mini-260615`)<br />Seedance 1.0 Pro (`doubao-seedance-1-0-pro-250528`)<br />Seedance 1.0 Pro Fast (`doubao-seedance-1-0-pro-fast-251015`)<br />Seedance 1.0 Lite T2V (`doubao-seedance-1-0-lite-t2v-250428`) |
+| Seedance      | `seedance`      | Seedance 2.0 (`doubao-seedance-2-0-260128`)<br />Seedance 2.0 Fast (`doubao-seedance-2-0-fast-260128`)<br />Seedance 2.0 Mini (`doubao-seedance-2-0-mini-260615`) |
 | Kling         | `kling`         | Kling V2.6 (`kling-v2-6`)<br />Kling V1.6 (`kling-v1-6`)                                                                                                                                                                                                                                                                                                                                                                  |
-| MiniMax Video | `minimax-video` | Hailuo 2.3 (`MiniMax-Hailuo-2.3`)<br />Hailuo 02 (`MiniMax-Hailuo-02`)<br />T2V-01 Director (`T2V-01-Director`)<br />T2V-01 (`T2V-01`)                                                                                                                                                                                                                                                                                    |
+| MiniMax Video | `minimax-video` | Hailuo 2.3 (`MiniMax-Hailuo-2.3`)<br />Hailuo 02 (`MiniMax-Hailuo-02`)<br />T2V-01 Director (`T2V-01-Director`)<br />T2V-01 (`T2V-01`)<br />MiniMax H3 (`MiniMax-H3`)<br />MiniMax H3 Max (`MiniMax-H3-Max`)                                                                                                                                                                                                                                                                                    |
 | Grok Video    | `grok-video`    | Grok Imagine Video (`grok-imagine-video`)                                                                                                                                                                                                                                                                                                                                                                                 |
 | HappyHorse    | `happyhorse`    | HappyHorse 1.0 T2V (`happyhorse-1.0-t2v`)                                                                                                                                                                                                                                                                                                                                                                                 |
-| OpenRouter Video | `openrouter-video` | Veo 3.1 (`google/veo-3.1`)<br />Kling v3.0 Pro (`kwaivgi/kling-v3.0-pro`)<br />Seedance 2.5 (`bytedance/seedance-2.5`) |
+| OpenRouter Video | `openrouter-video` | Veo 3.1 (`google/veo-3.1`)<br />Seedance 2.5 (`bytedance/seedance-2.5`) |
 
 ## TTS 模型与后端
 
@@ -103,7 +108,7 @@ description: 开源版 OpenMAIC 的内置模型与 provider 列表。
 
 | 提供方         | Provider ID          | 模型或后端                                                                                                                                                                                                                             |
 | -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OpenAI TTS     | `openai-tts`         | GPT-4o Mini TTS (`gpt-4o-mini-tts`)<br />TTS-1 (`tts-1`)<br />TTS-1 HD (`tts-1-hd`)                                                                                                                                                    |
+| OpenAI 兼容 TTS | `openai-tts` | 无内置模型。用于 OpenAI 兼容端点的 `/audio/speech` 适配器：在 `openmaic.yml` 中设置 `baseUrl`，在 `models` 中列出端点的模型，并把 `tts` 槽位写成 `<provider>:<model>`。 |
 | Azure TTS      | `azure-tts`          | 无模型选择器，使用已配置的 Azure Neural Voices。                                                                                                                                                                                       |
 | GLM TTS        | `glm-tts`            | GLM TTS (`glm-tts`)                                                                                                                                                                                                                    |
 | Qwen TTS       | `qwen-tts`           | Qwen3 TTS Flash (`qwen3-tts-flash`)<br />CosyVoice Voice Clone (`cosyvoice-v3.5-plus`)<br />Cloned voices keep the legacy `qwen3-tts-vc-2026-01-22` grouping ID. Re-clone retired Qwen voices from their reference audio. Allow the CosyVoice target in the provider models list; the API key needs both voice-enrollment and target-model permissions. |
@@ -111,6 +116,7 @@ description: 开源版 OpenMAIC 的内置模型与 provider 列表。
 | VoxCPM2        | `voxcpm-tts`         | VoxCPM2 (`voxcpm2`)<br />后端：vLLM-Omni、Python API、Nano-vLLM                                                                                                                                                                        |
 | Lemonade TTS   | `lemonade-tts`       | Kokoro v1 (`kokoro-v1`)                                                                                                                                                                                                                |
 | 小米 MiMo TTS   | `xiaomi-tts`        | MiMo V2.5 TTS (`mimo-v2.5-tts`) — 预设音色：冰糖 / 茉莉 / 苏打 / 白桦 / Mia / Chloe / Milo / Dean；语速通过风格指令调节，为风格提示、不精确 |
+| DeepSeek TTS   | `deepseek-tts`       | 无模型选择器。音色 `stella`（女声，默认）和 `tide`（男声）；根据文本自动识别语言；不支持语速调节；输出 WAV；每次请求最多 10,000 个计费字符（一个汉字计 2 个）、请求体最大 64 KiB |
 | 豆包 TTS 2.0   | `doubao-tts`         | 无模型选择器，使用豆包 TTS 2.0 音色 ID。                                                                                                                                                                                               |
 | ElevenLabs TTS | `elevenlabs-tts`     | Multilingual v2 (`eleven_multilingual_v2`)<br />Flash v2.5 (`eleven_flash_v2_5`)<br />Flash v2 (`eleven_flash_v2`)                                                                                                                     |
 | Google Gemini TTS | `google-tts`         | Gemini 3.8 Flash-Lite TTS (`gemini-3.8-flash-lite-tts`)<br />Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts`)<br />Gemini 3.1 Flash TTS Preview (`gemini-3.1-flash-tts-preview`)<br />Gemini 2.5 Flash Preview TTS (`gemini-2.5-flash-preview-tts`)<br />Gemini 2.5 Pro Preview TTS (`gemini-2.5-pro-preview-tts`)                                        |
@@ -126,9 +132,15 @@ Google TTS 默认使用 `gemini-3.8-flash-lite-tts`，已显式选择的模型�
 
 默认目标模型为 `cosyvoice-v3.5-plus`。`TTS_QWEN_VOICE_CLONE_MODEL` 同时作用于服务端托管和 BYOK 的注册及播放；空值或精确的旧值 `qwen3-tts-vc-2026-01-22` 使用默认模型。其他明确覆盖值保持不变，仍须获得模型授权。系统不根据 API Key 推断地域，模型覆盖也不会改变合成协议。
 
-托管部署必须在克隆目标之外保留 `qwen3-tts-flash`，例如设置 `TTS_QWEN_MODELS=qwen3-tts-flash,cosyvoice-v3.5-plus`，或在 `openmaic.yml` 的服务商 `models` 允许列表中同时列出两者。只设置克隆目标会替换原本隐式的目录模型授权，导致目录音色返回 HTTP 403。已使用的其他模型也应继续保留授权。
+托管部署需在 `openmaic.yml` 的服务商 `models` 允许列表中保留 `qwen3-tts-flash` 和克隆目标（例如 `cosyvoice-v3.5-plus`）。只设置克隆目标会替换原本隐式的目录模型授权，导致目录音色返回 HTTP 403。已使用的其他模型也应继续保留授权。
 
 旧音色资料及其参考样本会保留，但没有一键复用样本的迁移界面。需要重建不兼容音色时，请在音色设置中重新上传原始参考音频并创建新音色。样本应清晰且包含至少五秒语音；不足五秒的旧样本需要更换为更长的录音。资料中存有样本不代表系统会自动重新注册。
+
+### MiniMax 自定义音色
+
+在语音设置中上传 10–60 秒的参考录音并给音色命名，保存后即可在智能体音色选择器中使用。首次合成后，MiniMax 才会在账号音色库中列出这个新音色，并可能收取激活费用。
+
+使用自己的 MiniMax 密钥时，可以查看账号里的音色。显式配置的 `voices` 清单优先。使用部署者的公用密钥时，可以看到配置的音色（未配置时显示内置预设）和自己在本地保存的音色。从本地移除只影响当前浏览器。要从 MiniMax 账号删除音色，需使用自己的密钥并单独确认。
 
 ## ASR 模型
 
@@ -140,6 +152,7 @@ Google TTS 默认使用 `gemini-3.8-flash-lite-tts`，已显式选择的模型�
 | FunASR         | `funasr-asr`     | SenseVoiceSmall (`sensevoice`)<br />Paraformer (`paraformer`)<br />Fun-ASR-Nano (`fun-asr-nano`) |
 | Lemonade ASR   | `lemonade-asr`   | Whisper Base (`Whisper-Base`)<br />Whisper Large v3 (`Whisper-Large-v3`)<br />Whisper Large v3 Turbo (`Whisper-Large-v3-Turbo`)<br />Whisper Medium (`Whisper-Medium`)<br />Whisper Small (`Whisper-Small`)<br />Whisper Tiny (`Whisper-Tiny`) |
 | 小米 MiMo ASR   | `xiaomi-asr`        | MiMo V2.5 ASR (`mimo-v2.5-asr`) — wav/mp3，auto/zh/en |
+| DeepSeek ASR   | `deepseek-asr`   | 无模型选择器。仅支持 16 位 PCM WAV 或 Ogg Opus（浏览器录音会先转为 WAV），每次请求最多 8 MiB、120 秒；仅自动识别语言；较长音视频按 110 秒分段 |
 | 浏览器原生 ASR | `browser-native` | 无模型选择器，使用浏览器 Web Speech API。                                                                                                                                                                                                      |
 
 ## 文档解析提供方
@@ -151,6 +164,7 @@ Google TTS 默认使用 `gemini-3.8-flash-lite-tts`，已显式选择的模型�
 | MinerU Cloud | `mineru-cloud` | 文本、图片、表格、公式、版面分析      |
 | AliDocMind   | `alidocmind`   | 文本、图片、表格、公式、版面分析、OCR |
 | MiniCPM-OCR  | `minicpm-ocr`  | 文本、表格、公式、版面分析、OCR       |
+| DeepSeek OCR | `deepseek-ocr` | 文本、表格、公式、版面分析、OCR；仅从 PDF 和图片中提取插图（PDF、DOC/DOCX、PPT/PPTX、PNG、JPEG、WebP、GIF、BMP；最大 100 MiB、1,000 页） |
 
 ## Web Search 提供方
 
@@ -161,6 +175,7 @@ Google TTS 默认使用 `gemini-3.8-flash-lite-tts`，已显式选择的模型�
 | Tavily       | `tavily`    | No preset model IDs. |
 | Exa          | `exa`       | No preset model IDs. |
 | Firecrawl    | `firecrawl`       | No preset model IDs. |
+| Jina AI      | `jina`            | No preset model IDs. |
 | Bocha        | `bocha`     | No preset model IDs. |
 | Brave Search | `brave`     | No preset model IDs. |
 | Baidu        | `baidu`     | No preset model IDs. |
@@ -175,7 +190,7 @@ Google TTS 默认使用 `gemini-3.8-flash-lite-tts`，已显式选择的模型�
 
 `deepseek` 预设在对话、联网搜索和托管 Markdown 提取之间共享 `DEEPSEEK_API_KEY` 和 API 基础地址。搜索使用 `POST /v1/tools/search`，最多返回 50 条结果，查询按 Unicode code point 截断到 128 个字符，优先使用 `summary`，为空时回退到 `snippet`。抓取使用 `POST /v1/tools/fetch`，读取 `content` 和非空的可选 `title`。
 
-旧版配置需要设置 `WEB_SEARCH_DEEPSEEK_ENABLED=true`，或在 `server-providers.yml` 中显式添加 `web-search.deepseek`。仅配置对话凭据不会启用搜索或替换已有搜索默认项。`WEB_SEARCH_DEEPSEEK_ENABLED=false` 会强制禁用搜索。存在 `openmaic.yml` 时，旧版变量不能指定槽位，必须显式声明服务商并指定 `webSearch` 和/或 `webFetch`。
+在 `openmaic.yml` 中声明服务商，并把它分配给 `webSearch` / `webFetch`。 `WEB_SEARCH_DEEPSEEK_ENABLED=false` 仍可强制禁用搜索。
 
 The default API base is `https://api.deepseek.com/v1`. On `api.deepseek.com`, every base path (including `/beta`) is normalized to `/v1` before appending `/tools/search` or `/tools/fetch`. Custom gateway bases preserve their configured path prefix; a bare root gets `/v1` first. Custom endpoints belong in deployment configuration, while client and workspace overrides remain restricted to official endpoints. The default fetch reader remains `builtin`. See [DeepSeek official pricing](https://api-docs.deepseek.com/zh-cn/quick_start/pricing) for current request charges. Failed requests and searches with no results are not billed.
 
@@ -196,15 +211,15 @@ slots:
 
 Open Platform 的 `https://api.moonshot.cn/v1` 和 `https://api.moonshot.ai/v1` 使用 `/tools/search_pro`，搜索结果正文由页面片段拼接而成，没有正文时回退到摘要。编程套餐的 `https://api.kimi.com/coding/v1` 和 `https://api.kimi.ai/coding/v1` 使用 `/search` 并启用页面抓取，优先使用页面正文，其次使用摘要。每次请求最多返回 20 条结果。
 
-在旧版配置中，仅配置对话密钥不会启用搜索。请设置 `WEB_SEARCH_KIMI_ENABLED=true`，或在 `server-providers.yml` 中显式添加 `web-search.kimi`。使用 `openmaic.yml` 时，需要显式指定 `webSearch` 槽位。首次运行向导仅为使用官方 Base URL 的账户推荐搜索。
+通过 `openmaic.yml` 或模型设置配置服务商和槽位。 首次运行向导仅为使用官方 Base URL 的账户推荐搜索。
 
 端点按 Base URL 的路径选择：去掉末尾斜杠后，以 `/coding/v1` 结尾的路径使用 `/search`，其他路径使用 `/tools/search_pro`。在 `openmaic.yml` 中配置的自定义代理必须保留这一端点路径结构。
 
-存在 `openmaic.yml` 时，必须声明 `providers.<id>: { preset: kimi }` 并指定 `slots.webSearch: <id>`；旧版环境变量 `WEB_SEARCH_KIMI_ENABLED` 无法为该槽位指定服务商。
+为部署配置 Kimi 搜索时，请在 `openmaic.yml` 中声明 `providers.<id>: { preset: kimi }`，并设置 `slots.webSearch: <id>`。`WEB_SEARCH_KIMI_ENABLED=false` 仍可强制禁用 Kimi 搜索。
 
 ## 网页抓取
 
-`webFetch` 槽位默认使用无需密钥的 `builtin` 读取服务（Readability 和 Turndown；PDF 仍使用 `document`）。`kimi` 和 `kimi-coding-plan` 都复用对应服务商的密钥和 API 基础地址进行托管提取。Moonshot 开放平台使用 `/tools/fetch`，Coding Plan 使用 `/fetch`。`firecrawl` 使用单独的 Firecrawl 密钥（与 Firecrawl 联网搜索共用），调用 `/v2/scrape`。没有回退服务。可在模型服务或课程模型配置中选择读取服务，也可在 `openmaic.yml` 中指定 `slots.webFetch`。Kimi 的密钥与对话共享。所有读取服务都保留本地会话授权、公开地址检查和不可信结果边界。
+`webFetch` 槽位默认使用无需密钥的 `builtin` 读取服务（Readability 和 Turndown；PDF 仍使用 `document`）。`kimi` 和 `kimi-coding-plan` 都复用对应服务商的密钥和 API 基础地址进行托管提取。Moonshot 开放平台使用 `/tools/fetch`，Coding Plan 使用 `/fetch`。`firecrawl` 使用单独的 Firecrawl 密钥（与 Firecrawl 联网搜索共用），调用 `/v2/scrape`。`jina` 使用单独的 Jina AI 密钥（与 Jina AI 联网搜索 `https://s.jina.ai` 共用），调用 `POST https://r.jina.ai/`。没有回退服务。可在模型服务或课程模型配置中选择读取服务，也可在 `openmaic.yml` 中指定 `slots.webFetch`。Kimi 的密钥与对话共享。所有读取服务都保留本地会话授权、公开地址检查和不可信结果边界。
 
 DeepSeek 也通过 `deepseek` 预设提供托管 Markdown 提取，复用对话密钥和 API 基础地址。按上面的示例显式指定 `webFetch`，调用 `/v1/tools/fetch`，并保留部署配置中的网关地址。超时和仅对传输错误重试一次的行为与 Kimi 相同，不重试 HTTP 错误或无效响应。
 
@@ -214,11 +229,16 @@ These IDs belong to the plan endpoint, independently of the direct provider cata
 
 | Preset | Modality | Model IDs |
 | --- | --- | --- |
+| `olive` | llm | `olive-chat` |
+| `olive` | image | `olive-image` |
+| `olive` | video | `olive-video` |
+| `olive` | tts | `olive-tts` |
+| `olive` | asr | `olive-asr` |
 | `tokendance` | llm | `deepseek-v4.1-flash`, `deepseek-v4-pro`, `glm-5.3`, `kimi-k3`, `qwen3.8-max`, `seed-2.1-pro`, `minimax-m3` |
-| `tokendance` | image | `seedream-5.0-lite`, `seedream-5.0-pro` |
+| `tokendance` | image | `seedream-5.0-flash`, `seedream-5.0-pro` |
 | `tokendance` | video | `minimax-h3`, `minimax-h3-max` |
 | `tokendance` | tts | `minimax-speech-2.8-turbo`, `minimax-speech-2.8-hd` |
-| `minimax` | llm | `MiniMax-M3`, `MiniMax-M2.7`, `MiniMax-M2.7-highspeed`, `MiniMax-M2.5`, `MiniMax-M2.5-highspeed`, `MiniMax-M2.1`, `MiniMax-M2.1-highspeed`, `MiniMax-M2` |
+| `minimax` | llm | `MiniMax-M4`, `MiniMax-M3.1-Flash`, `MiniMax-M3`, `MiniMax-M2.7`, `MiniMax-M2.7-highspeed`, `MiniMax-M2.5`, `MiniMax-M2.5-highspeed`, `MiniMax-M2.1`, `MiniMax-M2.1-highspeed`, `MiniMax-M2` |
 | `minimax` | image | `image-01`, `image-01-live` |
 | `minimax` | video | `MiniMax-Hailuo-2.3`, `MiniMax-Hailuo-02`, `T2V-01-Director`, `T2V-01` |
 | `minimax` | tts | `speech-2.8-hd`, `speech-2.8-turbo`, `speech-2.6-hd`, `speech-2.6-turbo`, `speech-02-hd`, `speech-02-turbo` |
@@ -226,6 +246,12 @@ These IDs belong to the plan endpoint, independently of the direct provider cata
 | `volcengine-ark` | image | `doubao-seedream-5.0-pro` |
 | `volcengine-ark` | video | `doubao-seedance-2.0-mini`, `doubao-seedance-2.0` |
 | `volcengine-ark` | tts | `seed-tts-2.0` |
+| `xiaomi-token-plan` | llm | `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed` |
+| `xiaomi-token-plan` | tts | `mimo-v2.5-tts` |
+| `xiaomi-token-plan` | asr | `mimo-v2.5-asr` |
+| `xiaomi-intl` | llm | `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed` |
+| `xiaomi-intl` | tts | `mimo-v2.5-tts` |
+| `xiaomi-intl` | asr | `mimo-v2.5-asr` |
 | `kimi-coding-plan` | llm | `k3`, `k3-256k`, `kimi-for-coding`, `kimi-for-coding-highspeed` |
 | `deepseek-token-plan` | llm | `deepseek-flash`, `deepseek-v4-pro` |
 

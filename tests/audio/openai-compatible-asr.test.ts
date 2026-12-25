@@ -26,6 +26,36 @@ describe('OpenAI-compatible transcription response format', () => {
     mockFetch.mockReset();
   });
 
+  describe.each(['funasr-asr', 'custom-asr-local'] as const)(
+    'segment markers in %s transcripts',
+    (providerId) => {
+      it.each([
+        ['请讲language Chinese<asr_text>解重力。', '请讲解重力。'],
+        ['Explain language English<asr_text>gravity, please.', 'Explain gravity, please.'],
+        [
+          'GPT4language zh-CN<asr_text> 和 interlanguage English<asr_text>national',
+          'GPT4 和 international',
+        ],
+        [
+          'I enjoy language artslanguage English<asr_text> and music',
+          'I enjoy language arts and music',
+        ],
+        ['  language Chinese<asr_text>  ', ''],
+        [
+          '  language Chinese, language Chinese.  好好学 <asr_text>  ',
+          '  language Chinese, language Chinese.  好好学 <asr_text>  ',
+        ],
+      ])('preserves the spoken text in %j', async (text, expected) => {
+        mockFetch.mockResolvedValueOnce(Response.json({ text }));
+        const result = await transcribeAudio(
+          { ...baseConfig, providerId, modelId: 'compatible-asr' },
+          new Blob(['fixture'], { type: 'audio/wav' }),
+        );
+        expect(result.text).toBe(expected);
+      });
+    },
+  );
+
   it.each([
     'compatible-asr',
     'whisper-1',

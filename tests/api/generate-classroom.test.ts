@@ -338,7 +338,7 @@ describe('POST /api/generate-classroom', () => {
     expect(res.status).toBe(400);
     const json = await res.json();
     expect(json.errorCode).toBe('INVALID_REQUEST');
-    expect(json.error).toContain('POST /api/materials');
+    expect(json.error).toContain('/api/v1/materials');
     expect(json.error).toContain('materialIds');
     expect(mocks.createGenerationRun).not.toHaveBeenCalled();
   });

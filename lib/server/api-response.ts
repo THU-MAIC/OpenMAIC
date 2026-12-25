@@ -1,4 +1,6 @@
+import { providerActionRequired } from './llm-error-response';
 import { ModelAuthorizationError } from './model-config/model-authorization';
+import type { ErrorCode, HostErrorCode } from '@/runtime/contract/schema/error-codes';
 import { NextResponse } from 'next/server';
 
 export const API_ERROR_CODES = {
@@ -13,6 +15,7 @@ export const API_ERROR_CODES = {
   UNAUTHENTICATED: 'UNAUTHENTICATED',
   ASSET_NOT_FOUND: 'ASSET_NOT_FOUND',
   ASSET_QUOTA_EXCEEDED: 'ASSET_QUOTA_EXCEEDED',
+  PROVIDER_ACTION_REQUIRED: 'PROVIDER_ACTION_REQUIRED',
   PROVIDER_DISABLED: 'PROVIDER_DISABLED',
   VOXCPM_AUTO_VOICE_REQUIRES_CONTEXT: 'VOXCPM_AUTO_VOICE_REQUIRES_CONTEXT',
   INVALID_URL: 'INVALID_URL',
@@ -21,6 +24,12 @@ export const API_ERROR_CODES = {
   CONTENT_SENSITIVE: 'CONTENT_SENSITIVE',
   UPSTREAM_ERROR: 'UPSTREAM_ERROR',
   RATE_LIMITED: 'RATE_LIMITED',
+  TTS_VOICE_UNAVAILABLE: 'TTS_VOICE_UNAVAILABLE',
+  CROSS_ORIGIN_REFUSED: 'CROSS_ORIGIN_REFUSED',
+  CONCURRENT_COPY_LIMIT: 'CONCURRENT_COPY_LIMIT',
+  COURSE_GENERATING: 'COURSE_GENERATING',
+  PBL_COPY_UNSUPPORTED: 'PBL_COPY_UNSUPPORTED',
+  AGENT_UNAVAILABLE: 'AGENT_UNAVAILABLE',
   QWEN_VC_CONFIG_MISSING: 'QWEN_VC_CONFIG_MISSING',
   QWEN_VC_ENDPOINT_INVALID: 'QWEN_VC_ENDPOINT_INVALID',
   QWEN_VC_HTTP_ERROR: 'QWEN_VC_HTTP_ERROR',
@@ -43,28 +52,32 @@ export const API_ERROR_CODES = {
   TTS_INVALID_RESPONSE: 'TTS_INVALID_RESPONSE',
   GENERATION_FAILED: 'GENERATION_FAILED',
   TRANSCRIPTION_FAILED: 'TRANSCRIPTION_FAILED',
+  ASR_INPUT_TOO_LARGE: 'ASR_INPUT_TOO_LARGE',
   PARSE_FAILED: 'PARSE_FAILED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
   ACTIVE_RUN_LIMIT: 'ACTIVE_RUN_LIMIT',
   RUN_STATE_CONFLICT: 'RUN_STATE_CONFLICT',
+  RUNTIME_UNAVAILABLE: 'RUNTIME_UNAVAILABLE',
 } as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[keyof typeof API_ERROR_CODES];
 
 export interface ApiErrorBody {
   success: false;
-  errorCode: ApiErrorCode;
+  errorCode: ApiErrorCode | ErrorCode | HostErrorCode;
   error: string;
   details?: string;
   reason?: string;
+  messageKey?: string;
 }
 
 export function apiError(
-  code: ApiErrorCode,
+  code: ApiErrorBody['errorCode'],
   status: number,
   error: string,
   details?: string,
   reason?: string,
+  messageKey?: string,
 ): NextResponse<ApiErrorBody> {
   return NextResponse.json(
     {
@@ -73,6 +86,7 @@ export function apiError(
       error,
       ...(details ? { details } : {}),
       ...(reason ? { reason } : {}),
+      ...(messageKey ? { messageKey } : {}),
     },
     { status },
   );
@@ -88,4 +102,18 @@ export function modelAuthorizationResponse(error: unknown): NextResponse<ApiErro
     return apiError(error.code, error.httpStatus, error.message);
   }
   return undefined;
+}
+
+/** The response for a provider failure the user can act on (`ProviderActionRequiredError`). */
+export function providerActionResponse(error: unknown): NextResponse<ApiErrorBody> | undefined {
+  const failure = providerActionRequired(error);
+  if (failure)
+    return apiError(
+      'PROVIDER_ACTION_REQUIRED',
+      failure.statusCode,
+      failure.message,
+      undefined,
+      failure.reason,
+      failure.messageKey,
+    );
 }

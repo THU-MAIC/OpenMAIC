@@ -133,6 +133,46 @@ UPDATE asset_entries e SET committed_at=COALESCE(e.committed_at,now()),expires_a
       transaction: true,
       up: 'ALTER TABLE pbl_v3_studies ADD COLUMN onboarding_completed_at TIMESTAMPTZ;',
     },
+    {
+      version: 12,
+      name: 'retire-reset-studies',
+      transaction: true,
+      up: `ALTER TABLE pbl_v3_studies ADD COLUMN is_reset BOOLEAN NOT NULL DEFAULT FALSE;
+        UPDATE pbl_v3_studies s SET is_reset=TRUE
+        WHERE s.scene_id ~ '#reset:[0-9]{20}$' AND NOT EXISTS (
+          SELECT 1 FROM document_scenes d WHERE d.stage_id=s.stage_id AND d.id=s.scene_id
+        );`,
+    },
+    {
+      version: 13,
+      name: 'author-project-publications',
+      transaction: true,
+      // Keep the original pin, including when the author has already published a newer package.
+      up: `ALTER TABLE pbl_v3_studies
+        ADD COLUMN publication_checksum TEXT NOT NULL DEFAULT '',
+        DROP CONSTRAINT pbl_v3_studies_owner_id_stage_id_scene_id_key,
+        ADD UNIQUE(owner_id, stage_id, scene_id, publication_checksum);
+      UPDATE pbl_v3_studies s SET publication_checksum=s.project_reference->>'checksum'
+        FROM pbl_project_drafts d
+        WHERE d.owner_id=s.owner_id AND d.stage_id=s.stage_id AND d.scene_id=s.scene_id
+          AND s.project_reference->>'checksum' IS NOT NULL;`,
+    },
+    {
+      version: 14,
+      name: 'author-study-publication-history',
+      transaction: true,
+      up: `ALTER TABLE pbl_v3_studies ADD COLUMN workspace_reference JSONB;
+        CREATE TABLE pbl_v3_publication_history (
+          study_id TEXT NOT NULL REFERENCES pbl_v3_studies(id) ON DELETE CASCADE,
+          revision INTEGER NOT NULL,
+          project_reference JSONB NOT NULL,
+          state JSONB NOT NULL,
+          report JSONB,
+          impact TEXT NOT NULL CHECK(impact IN ('assessment','decision')),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+          PRIMARY KEY(study_id,revision)
+        );`,
+    },
   ],
 };
 

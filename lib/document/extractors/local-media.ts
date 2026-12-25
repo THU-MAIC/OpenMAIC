@@ -20,6 +20,7 @@ import type {
   MediaTranscriptSegment,
 } from '../types';
 import {
+  serviceFailureReason,
   isTransientExtractionError,
   MaterialExtractionError,
 } from '../../server/material-extraction/errors';
@@ -211,7 +212,7 @@ async function resolveExecutable(name: 'ffmpeg' | 'ffprobe'): Promise<string> {
     if (directory) candidates.add(resolvePath(directory, name));
   }
   for (const directory of ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin']) {
-    candidates.add(join(directory, name));
+    candidates.add(join(/* turbopackIgnore: true */ directory, name));
   }
   for (const candidate of candidates) {
     try {
@@ -486,6 +487,7 @@ function configuredASR(config: DocumentExtractorConfig): ASRModelConfig {
     throw new MaterialExtractionError(
       'No speech recognition provider is configured for local media extraction',
       false,
+      { reasonCode: 'service_unavailable' },
     );
   }
   return { ...config.asr, language: config.asr.language ?? 'auto' };
@@ -590,7 +592,7 @@ async function transcribeChunks(
       throw new MaterialExtractionError(
         `ASR chunk ${index + 1}/${chunkPaths.length} failed: ${error instanceof Error ? error.message : String(error)}`,
         isTransientExtractionError(error),
-        { cause: error },
+        { cause: error, reasonCode: serviceFailureReason(error) },
       );
     } finally {
       await rm(chunkPath, { force: true }).catch(() => undefined);

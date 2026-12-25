@@ -56,6 +56,7 @@ const options = () => useVideoRenderStore.getState();
 const makeZip = () => ({
   zipBlob: new Blob(['archive']),
   stageName: 'Course',
+  skippedVideoCount: 0,
   missingCount: 2,
   errorCount: 1,
 });
@@ -129,6 +130,42 @@ describe('video render ZIP retry cache', () => {
     rejectSubmit();
     await start();
     expect(mocks.build).toHaveBeenCalledTimes(2); // success released the slot
+  });
+
+  it('rebuilds instead of retrying an archive that skipped a video, and says what is missing', async () => {
+    mocks.build.mockResolvedValueOnce({
+      ...makeZip(),
+      skippedVideoCount: 3,
+      missingCount: 0,
+      errorCount: 0,
+    });
+    rejectSubmit();
+    await start();
+    // The video is there now; nothing observable changed in between.
+    mocks.build.mockResolvedValueOnce({
+      ...makeZip(),
+      skippedVideoCount: 1,
+      missingCount: 0,
+      errorCount: 0,
+    });
+    acceptAndFinish();
+    await start();
+    expect(mocks.build).toHaveBeenCalledTimes(2);
+    expect(mocks.toast.warning).toHaveBeenCalledExactlyOnceWith('export.videoSkippedClips');
+    expect(t).toHaveBeenCalledWith('export.videoSkippedClips', { count: 1 });
+  });
+
+  it('names the skipped videos when it falls back to the project ZIP', async () => {
+    mocks.build.mockResolvedValueOnce({
+      ...makeZip(),
+      skippedVideoCount: 2,
+      missingCount: 0,
+      errorCount: 0,
+    });
+    rejectSubmit(501);
+    await start();
+    expect(mocks.saveAs).toHaveBeenCalledWith(expect.any(Blob), 'Course-video.zip');
+    expect(t).toHaveBeenCalledWith('export.videoSkippedClips', { count: 2 });
   });
 
   it.each([

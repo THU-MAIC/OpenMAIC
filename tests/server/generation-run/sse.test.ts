@@ -55,13 +55,13 @@ describe('run event streams', () => {
   });
 
   it('caps the streams one owner holds, and frees a slot when one closes', async () => {
-    const releases = Array.from({ length: 16 }, () => acquireRunStreamSlot('owner-cap'));
+    const releases = Array.from({ length: 32 }, () => acquireRunStreamSlot('owner-cap'));
     expect(releases.every(Boolean)).toBe(true);
     expect(acquireRunStreamSlot('owner-cap')).toBeNull();
     expect(acquireRunStreamSlot('owner-other')).not.toBeNull();
     releases[0]!();
     releases[0]!();
-    expect(openRunStreamsOf('owner-cap')).toBe(15);
+    expect(openRunStreamsOf('owner-cap')).toBe(31);
     const again = acquireRunStreamSlot('owner-cap');
     expect(again).not.toBeNull();
     for (const release of [...releases, again]) release!();
@@ -71,7 +71,7 @@ describe('run event streams', () => {
   it('releases its slot when the client goes away', async () => {
     const release = acquireRunStreamSlot('owner-close')!;
     const stream = polledEventStream({
-      wakeup: { kind: 'generation-run-owner', ownerId: 'owner-close' },
+      wakeup: { kind: 'owner-resources', ownerId: 'owner-close' },
       pollIntervalMs: 60_000,
       read: async () => undefined,
       onClose: release,
@@ -116,7 +116,7 @@ describe('run event streams', () => {
     const release = acquireRunStreamSlot('owner-abort')!;
     const request = new AbortController();
     const stream = polledEventStream({
-      wakeup: { kind: 'generation-run-owner', ownerId: 'owner-abort' },
+      wakeup: { kind: 'owner-resources', ownerId: 'owner-abort' },
       pollIntervalMs: 60_000,
       read: async () => undefined,
       onClose: release,

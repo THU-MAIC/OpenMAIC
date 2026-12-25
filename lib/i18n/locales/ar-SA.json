@@ -5,10 +5,27 @@
     "confirm": "تأكيد",
     "cancel": "إلغاء",
     "loading": "جارٍ التحميل...",
-    "errorPrefix": "خطأ: ",
     "loadingClassroom": "جارٍ تحميل الفصل...",
     "retry": "إعادة المحاولة",
     "close": "إغلاق"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "انتهت صلاحية الجلسة. سجّل الدخول مرة أخرى.",
+    "RUNTIME_UNAVAILABLE": "الخدمة لا تستجيب. أعد المحاولة لاحقًا.",
+    "OWNER_RETIRED": "نُقلت البيانات الحالية إلى حسابك. سجّل الدخول للمتابعة.",
+    "OWNER_BUSY": "يجري حفظ تغيير آخر. أعد المحاولة لاحقًا.",
+    "ACTIVE_RUN_LIMIT": "بلغ عدد المقررات قيد التوليد في الوقت نفسه الحد الأقصى. أعد المحاولة بعد اكتمال أحدها.",
+    "MISSING_API_KEY": "لم يُضبط مفتاح API لهذه الخدمة. أضفه في الإعدادات.",
+    "MODEL_CONFIG_INVALID": "إعداد النموذج غير صحيح. تحقق منه في الإعدادات.",
+    "INVALID_URL": "عنوان API في الإعدادات غير صالح. تحقق منه ثم أعد المحاولة.",
+    "PROVIDER_DISABLED": "النموذج الحالي غير متاح. اختر نموذجًا آخر في الإعدادات.",
+    "PROVIDER_AUTH_FAILED": "رفضت خدمة النموذج مفتاح API الحالي. تحقق منه في الإعدادات.",
+    "PLAN_CONNECTION_EXPIRED": "انتهت صلاحية الاتصال بخطتك. أعد الاتصال من الإعدادات.",
+    "PROVIDER_NOT_FOUND": "لم تعثر خدمة النموذج على هذا النموذج أو عنوان API. تحقق منهما في الإعدادات.",
+    "PROVIDER_UNREACHABLE": "تعذّر الاتصال بخدمة النموذج. تحقق من الشبكة وعنوان API في الإعدادات، أو أعد المحاولة لاحقًا.",
+    "PROVIDER_QUOTA_EXHAUSTED": "لقد نفدت حصة التوليد. يُرجى التحقق من حصة خطتك أو رصيد حسابك، أو التواصل مع المسؤول لحل المشكلة قبل إعادة المحاولة.",
+    "RATE_LIMITED": "الطلبات كثيرة جدًا. أعد المحاولة لاحقًا.",
+    "UPSTREAM_ERROR": "أعادت خدمة النموذج خطأ. أعد المحاولة لاحقًا."
   },
   "home": {
     "resumeGeneration": "متابعة الإنشاء",
@@ -71,7 +88,8 @@
     "materialFailed": "فشل",
     "materialRetry": "إعادة المحاولة",
     "materialMediaLabel": "صوت/فيديو",
-    "materialUnavailable": "لم تعد هذه المادة متاحة. أزلها ثم أرفق الملف مرة أخرى."
+    "materialUnavailable": "لم تعد هذه المادة متاحة. أزلها ثم أرفق الملف مرة أخرى.",
+    "usingAccount": "باستخدام {{provider}}"
   },
   "export": {
     "pptx": "تصدير PPTX",
@@ -167,7 +185,11 @@
     "videoQueueFull": "قائمة انتظار التصيير مشغولة. يُرجى المحاولة مجددًا بعد قليل.",
     "videoRenderInProgress": "هناك عملية تصيير قيد التنفيذ بالفعل. يُرجى المحاولة مجددًا بعد قليل.",
     "videoTooLarge": "يتجاوز حجم أرشيف التصدير الحد المسموح به في الخدمة.",
+    "videoUploading": "جارٍ تحميل مشروع الفيديو...",
+    "videoQueued": "في انتظار قائمة التصيير...",
+    "videoQueuePosition": "في الطابور، الموضع {{position}}",
     "videoWarnings": "{{assets}} من الموارد مفقودة و {{diagnostics}} من المشكلات في تقرير التصدير.",
+    "videoSkippedClips": "تعذّر تضمين {{count}} من مقاطع الفيديو؛ تحتفظ تلك الشرائح بصورتها الثابتة والتعليق الصوتي.",
     "videoMp4Success": "تم عرض الفيديو",
     "videoServiceUnavailable": "خدمة العرض غير مُهيأة — تم تنزيل ملف ZIP للمشروع للعرض محليًا.",
     "videoResolution": "الدقة",
@@ -230,7 +252,8 @@
       "parserUnavailable": "استيراد PPTX غير متاح: لم يتم نشر المحلّل. أعد تشغيل خطوة التثبيت/المزامنة.",
       "invalidManifest": "ملف فصل غير صالح: ملف manifest.json مفقود أو تالف.",
       "missingData": "ملف فصل غير صالح: بيانات المقرر المطلوبة مفقودة.",
-      "storageFull": "فشل الاستيراد: مساحة تخزين المتصفح ممتلئة. حاول حذف فصول قديمة."
+      "storageFull": "فشل الاستيراد: مساحة تخزين المتصفح ممتلئة. حاول حذف فصول قديمة.",
+      "mediaTooLarge": "فشل الاستيراد: أحد ملفات الوسائط في هذا الفصل أكبر مما يقبله الخادم. استخدم ملفًا أصغر في الفصل الأصلي، ثم صدّره مرة أخرى."
     }
   },
   "chat": {
@@ -267,10 +290,6 @@
         "videoMetadata": "فيديو (بيانات وصفية فقط)",
         "audioMetadata": "صوت (بيانات وصفية فقط)"
       }
-    },
-    "interactiveRuntimeError": {
-      "title": "تعذر تشغيل هذا التفاعل",
-      "dismiss": "إغلاق"
     },
     "interactiveMoreBelow": "يوجد المزيد بالأسفل",
     "tabs": {
@@ -338,7 +357,17 @@
   },
   "voice": {
     "startListening": "إدخال صوتي",
-    "stopListening": "إيقاف التسجيل"
+    "stopListening": "إيقاف التسجيل",
+    "error": {
+      "failed": "تعذّر التعرّف على الكلام. أعد المحاولة.",
+      "notConfigured": "لم يتم إعداد التعرّف على الكلام. أضف خدمة من الإعدادات.",
+      "unsupported": "لا يدعم هذا المتصفح التعرّف على الكلام.",
+      "noSpeech": "لم يُكتشف أي كلام. أعد المحاولة.",
+      "noMicrophone": "تعذّر الوصول إلى الميكروفون. تحقق من توصيله وعدم استخدامه من تطبيق آخر.",
+      "microphoneDenied": "الوصول إلى الميكروفون محظور. اسمح به من إعدادات المتصفح.",
+      "network": "تعذّر الاتصال بخدمة التعرّف على الكلام. تحقق من الشبكة وأعد المحاولة.",
+      "tooLarge": "التسجيل طويل جدًا. سجّل مقطعًا أقصر."
+    }
   },
   "stage": {
     "currentScene": "المشهد الحالي",
@@ -359,6 +388,8 @@
     "openInWorkspaceHint": "افتح في مساحة العمل لمتابعة العمل على هذه الدورة في محادثة",
     "makeOwnCourse": "أنشئ درسك",
     "makeOwnCourseHint": "أنشئ درسك الخاص في مساحة العمل",
+    "createNewCourse": "إنشاء دورة جديدة",
+    "createNewCourseDesc": "افتح مساحة العمل لبناء دورة جديدة من الصفر",
     "dock": {
       "collapse": "طي الشريط",
       "expand": "توسيع الشريط",
@@ -508,8 +539,6 @@
       "deckLabel": "المشاهد",
       "moreActions": "إجراءات إضافية",
       "rename": "إعادة تسمية",
-      "sceneIncomplete": "محتوى هذه الصفحة غير مكتمل",
-      "sceneHasErrors": "تحتوي هذه الصفحة على أخطاء",
       "addPage": "إضافة صفحة",
       "nextPage": "الصفحة التالية",
       "prevPage": "الصفحة السابقة"
@@ -788,6 +817,29 @@
     "dock": {
       "elementRefHint": "مراجع العناصر — اختر عناصر لإرسالها مع رسالتك التالية",
       "globalTools": "أدوات عامة"
+    },
+    "issues": {
+      "buttonLabel": "مشكلات الدورة",
+      "buttonLabelWithCount": "مشكلات الدورة ({{count}})",
+      "summary": "عدد المشكلات: {{count}}",
+      "summary_one": "عدد المشكلات: {{count}}",
+      "summary_other": "عدد المشكلات: {{count}}",
+      "empty": "لم يتم العثور على مشكلات في هذه الدورة.",
+      "goToPage": "انتقال {{page}}",
+      "pageLabel": "الصفحة {{index}} · {{title}}",
+      "untitledPage": "صفحة بدون عنوان",
+      "kind": {
+        "speechWithoutAudio": "السرد بلا صوت",
+        "mediaNotGenerated": "لم يتم إنشاء الصورة أو الفيديو",
+        "danglingCue": "إجراء يشير إلى عنصر لم يعد موجودًا",
+        "emptyActions": "لا تحتوي الصفحة على أي إجراءات",
+        "emptySpeech": "نص السرد فارغ",
+        "unboundCue": "إجراء غير مرتبط بأي عنصر",
+        "emptyDiscussion": "المناقشة بلا موضوع"
+      },
+      "fixWithAgent": "إصلاح بالذكاء الاصطناعي",
+      "fixPrefill": "يُرجى إصلاح المشكلات المدرجة في قائمة مشكلات هذه الدورة. ابدأ بالقائمة وأصلح كل ما فيها، ولا تبحث عن مشكلات أخرى.",
+      "loadFailed": "تعذّر فحص مشكلات هذه الدورة."
     }
   },
   "whiteboard": {
@@ -798,14 +850,22 @@
     "ready": "السبورة جاهزة",
     "readyHint": "ستظهر العناصر هنا عند إضافتها بواسطة الذكاء الاصطناعي",
     "clearSuccess": "تم مسح السبورة بنجاح",
-    "clearError": "فشل مسح السبورة: ",
+    "clearError": "تعذّر مسح السبورة. أعد المحاولة.",
     "resetView": "إعادة تعيين العرض",
-    "restoreError": "فشل استعادة السبورة: ",
+    "restoreError": "تعذّرت استعادة السبورة. أعد المحاولة.",
     "history": "السجل",
     "restore": "استعادة",
     "noHistory": "لا يوجد سجل بعد",
     "restored": "تمت استعادة السبورة",
-    "elementCount": "{{count}} عنصر"
+    "elementCount": "{{count}} عنصر",
+    "mobileEmpty": "لا توجد ملاحظات على السبورة بعد",
+    "mobileEmptyHint": "ستظهر هنا الاشتقاقات والمعادلات والرسوم التي يضيفها المعلم",
+    "zoomIn": "تكبير",
+    "zoomOut": "تصغير",
+    "copyAllText": "نسخ كل النص",
+    "copySuccess": "تم نسخ كل النص إلى الحافظة",
+    "copyError": "فشل نسخ النص",
+    "copyEmpty": "لا يوجد نص لنسخه"
   },
   "quiz": {
     "title": "اختبار",
@@ -936,9 +996,10 @@
         "milestoneFeedbackPending": "سيظهر تقييم المرحلة هنا عندما يكون جاهزًا.",
         "emptyChat": "لا توجد رسائل بعد.",
         "emptyChatHint": "جولتك التعريفية مع {{name}} ستبدأ من هنا.",
-        "continueError": "تعذر المتابعة: {{error}}",
+        "continueError": "تعذّر الانتقال إلى المرحلة التالية. أعد المحاولة لاحقًا.",
         "stillTyping": "ما زال يكتب",
-        "handoverHint": "اضغط على \"الانتقال إلى المرحلة التالية\" للمتابعة."
+        "handoverHint": "اضغط على \"الانتقال إلى المرحلة التالية\" للمتابعة.",
+        "emptyOutput": "لم تصل استجابة جديدة هذه المرة. يُرجى المحاولة مرة أخرى."
       },
       "scene": {
         "expand": "توسيع",
@@ -977,11 +1038,11 @@
         "textSubmission": "تسليم نصي",
         "fileTooLarge": "حجم الملف يتجاوز 5 ميجابايت. جرب تقسيمه أو ضغطه.",
         "contentRequired": "لا يمكن أن يكون المحتوى فارغًا",
-        "readFileFailed": "فشل قراءة الملف: {{error}}",
+        "readFileFailed": "تعذّرت قراءة الملف. أعد المحاولة.",
         "parsingPdf": "جارٍ تحليل ملف PDF…",
-        "parsePdfFailed": "فشل تحليل ملف PDF: {{error}}",
+        "parsePdfFailed": "تعذّر تحليل ملف PDF. أعد المحاولة لاحقًا أو الصق نصه.",
         "pdfNoText": "لم يُعثر على نص قابل للاستخراج في ملف PDF هذا.",
-        "imageUploadFailed": "فشل رفع الصورة: {{error}}",
+        "imageUploadFailed": "تعذّر رفع الصورة. أعد المحاولة لاحقًا.",
         "imageTooLargeNoStorage": "الصورة كبيرة جدًا بدون تخزين مُهيأ (الحد الأقصى محليًا 2 ميجابايت).",
         "imageNeedsCaptionNoVision": "النموذج الحالي لا يستطيع قراءة الصور. أضف وصفًا نصيًا للصورة قبل الإرسال، أو بدّل إلى نموذج يدعم الرؤية من الإعدادات.",
         "unsupportedFileType": "نوع الملف غير مدعوم. يُقبل فقط الملفات النصية (.txt, .md, .csv, .json, .py إلخ) وملفات PDF.",
@@ -999,7 +1060,7 @@
         "submitOutput": "تسليم",
         "evaluating": "جاري تقييم التسليم...",
         "lockedWhileStreaming": "المعلم يرد الآن — يرجى الانتظار قبل الإرسال.",
-        "evalFailed": "فشل التقييم: {{error}}",
+        "evalFailed": "تعذّر إكمال التقييم. أعد تقديم عملك لاحقًا.",
         "submittedCount": "تم تسليم {{count}}",
         "submissionHistory": "سجل التسليمات",
         "fromTask": "المهمة: {{title}}",
@@ -1014,7 +1075,8 @@
         "fileRead": "تمت القراءة: {{filename}} · {{size}} ك.ب",
         "submittedBadge": "تم التسليم ({{count}})",
         "receiptFile": "ملف: {{filename}}",
-        "receiptTemplate": "تم تسليم عمل هذه المهمة ({{label}})."
+        "receiptTemplate": "تم تسليم عمل هذه المهمة ({{label}}).",
+        "submitFailed": "تعذّر تقديم عملك. أعد المحاولة."
       },
       "agentTabs": {
         "noAgent": "لم يتم تكوين وكيل ذكاء اصطناعي لهذا المشروع."
@@ -1090,6 +1152,15 @@
     "notReady": "متاح بعد اكتمال التوليد"
   },
   "classroom": {
+    "copyToMyCourses": "نسخ إلى دوراتي",
+    "copyToMyCoursesDesc": "انسخ هذه الدورة إلى مكتبتك لتعديلها مباشرة",
+    "copying": "جارٍ النسخ...",
+    "copySuccess": "تم نسخ الدورة إلى دوراتك",
+    "copyFailed": "فشل نسخ الدورة",
+    "copyQuotaRefused": "تم تجاوز حصة التخزين",
+    "copyPblV3Unsupported": "لا يمكن نسخ الدورات التي تحتوي على مشاريع PBL",
+    "copyRateLimited": "طلبات النسخ كثيرة جدًا. يرجى الانتظار قليلًا ثم المحاولة مرة أخرى.",
+    "copyGenerating": "لا يزال هذا المقرر قيد الإنشاء. حاول مرة أخرى عند اكتماله.",
     "recentClassrooms": "الأخيرة",
     "today": "اليوم",
     "yesterday": "أمس",
@@ -1101,6 +1172,7 @@
     "rename": "إعادة تسمية",
     "renamePlaceholder": "أدخل اسم الفصل",
     "renameFailed": "فشلت إعادة تسمية الفصل",
+    "deleteFailed": "فشل حذف الفصل",
     "saveRefused": "لم تُحفظ تغييراتك: ليست لديك صلاحية تعديل هذا الدرس.",
     "searchPlaceholder": "البحث عن الدروس...",
     "searchAriaLabel": "البحث عن الدروس",
@@ -1128,9 +1200,12 @@
     "folderCreateFailed": "فشل إنشاء المجلد",
     "folderRenameFailed": "فشلت إعادة تسمية المجلد",
     "folderDeleteFailed": "فشل حذف المجلد",
+    "folderCoursesDeleteFailed": "تم حذف {{deleted}} من أصل {{total}} دورة، ثم تعذّر حذف إحداها. المجلد والدورات المتبقية ما زالت موجودة.",
     "moveFailed": "فشل نقل الدورة",
     "emptyFolderHint": "هذا المجلد فارغ",
     "emptyLibraryHint": "لا توجد دورات بعد — أنشئ واحدة بالأعلى أو استورد دورة.",
+    "libraryUnavailable": "تعذر تحميل الدورات",
+    "libraryRefreshFailed": "تعذر تحديث قائمة الدورات",
     "folderNameEmpty": "لا يمكن أن يكون اسم المجلد فارغًا",
     "deleteFolderOnly": "حذف المجلد فقط",
     "deleteFolderAndCourses": "حذف المجلد و {{count}} دورة",
@@ -1147,24 +1222,25 @@
     "runPaused": "متوقف مؤقتًا"
   },
   "upload": {
-    "pdfSizeLimit": "يدعم ملفات PDF حتى 50 ميغابايت",
-    "courseMaterialFormats": "الصيغ المدعومة: {{formats}} — حتى {{size}} ميغابايت لكل ملف",
+    "courseMaterialFormats": "الصيغ المدعومة: {{formats}}",
     "formatListSeparator": "، ",
     "generateFailed": "فشل توليد الفصل، يرجى المحاولة مرة أخرى",
     "requirementPlaceholder": "أخبرني بأي شيء تريد تعلمه، مثلاً:\n\"علمني بايثون من الصفر في 30 دقيقة\"\n\"اشرح تحويل فورييه على السبورة\"\n\"كيف تلعب لعبة أفالون\"",
     "requirementRequired": "يرجى إدخال متطلبات المقرر",
-    "fileTooLarge": "الملف كبير جدًا. يرجى اختيار ملف أصغر من 50 ميغابايت",
+    "fileTooLarge": "الملف كبير جدًا. اضغط الملف أو قسّمه ثم حاول مرة أخرى.",
     "courseMaterialCountLimit": "يمكنك رفع ما يصل إلى 5 ملفات لمواد المقرر",
-    "courseMaterialTotalSizeLimit": "يجب أن يكون الحجم الإجمالي لمواد المقرر أقل من 150 ميغابايت",
+    "courseMaterialTotalSizeLimit": "الحد الأقصى لإجمالي حجم مواد الدورة هو {{size}}.",
     "unsupportedCourseMaterial": "لا يدعم {{parser}} نوع الملف هذا. الصيغ المدعومة: {{formats}}",
     "unsupportedMaterialFormat": "المستخرج الحالي لا يدعم هذه الصيغة. غيّر المستخرج أو اختر ملفًا آخر.",
     "materialQuotaExceeded": "مساحة تخزين المواد ممتلئة. احذف بعض المواد ثم حاول مرة أخرى.",
     "materialUploadFailed": "فشل رفع {{name}}. يرجى المحاولة مرة أخرى.",
-    "materialTooLarge": "{{name}} كبير جدًا: الحد الأقصى لحجم المادة {{size}}."
+    "materialTooLarge": "{{name}} كبير جدًا: الحد الأقصى لحجم المادة {{size}}.",
+    "courseMaterialDocumentLimit": "المستندات والصور: حتى {{size}} لكل ملف",
+    "courseMaterialBundleLimit": "حتى {{count}} ملفات لكل دورة، بإجمالي {{size}}"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "يجب استنساخ هذا الصوت المحفوظ مجددًا. ارفع تسجيلًا مرجعيًا مناسبًا في إعدادات الصوت، واختر الصوت الجديد، ثم ابدأ عملية توليد جديدة.",
-    "quotaExhausted": "لقد نفدت حصة التوليد. يُرجى التحقق من حصة خطتك أو رصيد حسابك، أو التواصل مع المسؤول لحل المشكلة قبل إعادة المحاولة.",
+
     "pdfLoadFailed": "فشل تحميل ملف PDF، يرجى المحاولة مرة أخرى",
     "pdfParseFailed": "فشل تحليل PDF",
     "courseMaterialLoadFailed": "فشل تحميل مادة المقرر، يرجى المحاولة مرة أخرى",
@@ -1199,9 +1275,6 @@
     "customAgentsUnavailable": "تعذّر تحميل الوكلاء المخصّصين. يرجى المحاولة مرة أخرى.",
     "outlineGenerateFailed": "فشل توليد المخطط، يرجى المحاولة لاحقًا",
     "sceneGenerateFailed": "فشل توليد المشهد، يرجى المحاولة لاحقًا",
-    "sceneGenerateAuthFailed": "فشل توليد المشهد لأن مزود النموذج رفض بيانات الاعتماد. يرجى التحقق من إعدادات النموذج.",
-    "sceneGenerateRateLimited": "تم تقييد توليد المشهد بمعدل الطلبات. انتظر قليلًا ثم حاول مرة أخرى.",
-    "sceneGenerateProviderUnavailable": "مزود النموذج غير متاح مؤقتًا. يرجى المحاولة لاحقًا.",
     "sceneGenerateInvalidResponse": "لم يُرجع النموذج محتوى مشهد صالحًا. جرّب نموذجًا آخر أو عدّل متطلبات المقرر.",
     "reviewOutlineTitle": "مراجعة مخطط المقرر",
     "reviewOutlineDesc": "يمكنك تعديل المشاهد أو إعادة ترتيبها أو حذفها أو إضافتها قبل توليد المحتوى.",
@@ -1273,14 +1346,14 @@
     "outlinesReadyCount": "{{ready}} / {{total}} أقسام جاهزة",
     "jumpToBlankTitle": "الانتقال إلى قسم بحاجة إلى عنوان",
     "modelSettingsUnavailable": "تعذّرت قراءة إعدادات النماذج، فتوقف التوليد. حاول مرة أخرى.",
-    "activeRunLimit": "لديك بالفعل الحد الأقصى من المقررات قيد التوليد. انتظر حتى ينتهي أحدها ثم حاول مرة أخرى.",
     "outlineConfirmedElsewhere": "تم تأكيد هذا المخطط في مكان آخر؛ لم تُطبَّق تعديلاتك هنا.",
     "outlineAlreadyContinued": "استمر توليد المقرر بالفعل، لذا لم يعد بالإمكان تغيير المخطط.",
     "runChangedElsewhere": "تقدّم التوليد بالفعل في مكان آخر.",
     "runLoadFailed": "تعذّر تحميل عملية التوليد هذه",
     "runLoadRetrying": "جارٍ إعادة المحاولة…",
     "mediaGenerationFailed": "فشل توليد الوسائط",
-    "mediaGenerationDisabled": "التوليد معطّل"
+    "mediaGenerationDisabled": "التوليد معطّل",
+    "storageFull": "مساحة التخزين ممتلئة، لذا تعذّر حفظ وسائط الدورة. أفرغ مساحة ثم حاول مجددًا."
   },
   "settings": {
     "title": "الإعدادات",
@@ -1376,12 +1449,110 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "Bocha",
       "brave": "Brave Search",
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "builtin": "القارئ المدمج"
+      "builtin": "القارئ المدمج",
+      "chatgpt-plan": "خطة ChatGPT",
+      "olive": "Olive"
+    },
+    "planAccount": {
+      "connected": "تم الاتصال بـ {{name}}",
+      "notConnected": "لم يتم الاتصال بـ {{name}}",
+      "cancelled": "أُلغي الاتصال.",
+      "failed": "تعذّر إكمال الاتصال. حاول مرة أخرى في OpenMAIC.",
+      "hint": "سجّل الدخول إلى {{name}} لاستخدام النماذج برصيد اشتراكك. لا حاجة إلى مفتاح API.",
+      "enterCode": "أدخل هذا الرمز في صفحة {{name}}.",
+      "copyAndOpen": "نسخ وفتح {{name}}",
+      "waitingForCode": "في انتظار الاتصال · صالح لمدة {{minutes}} دقيقة",
+      "expired": "انتهت صلاحية الاتصال",
+      "expiredHint": "انتهت صلاحية اتصالك بـ {{name}}. أعد الاتصال لمتابعة الاستخدام.",
+      "reconnect": "إعادة الاتصال",
+      "retry": "لم يكتمل الاتصال. حاول مرة أخرى.",
+      "managed": "تم الاتصال بتسجيل الدخول. يمكنك إدارته في Token Plan."
+    },
+    "planPurchase": {
+      "title": "الاشتراك في {{name}}",
+      "creditsTitle": "شراء رصيد إضافي",
+      "buy": "شراء",
+      "monthly": "شهري",
+      "yearly": "سنوي",
+      "weekly": "{{credits}} من الرصيد كل أسبوع",
+      "firstMonth": "للشهر الأول",
+      "laterPrice": "ثم {{price}} شهريًا",
+      "perMonth": "/ شهر",
+      "perYear": "/ سنة",
+      "credits": "{{credits}} من الرصيد",
+      "method": "طريقة الدفع",
+      "wechat": "WeChat",
+      "alipay": "Alipay",
+      "agree": "أوافق على",
+      "agreementTitle": "{{title}}",
+      "agreeFirst": "وافق على الشروط لعرض الرمز",
+      "due": "الإجمالي",
+      "scanWechat": "امسح باستخدام WeChat",
+      "scanAlipay": "امسح باستخدام Alipay",
+      "openAlipay": "الدفع على Alipay",
+      "expired": "انتهت صلاحية هذا الرمز.",
+      "refreshCode": "الحصول على رمز جديد",
+      "confirming": "تم الدفع. تجري الإضافة إلى حسابك…",
+      "paid": "تم استلام الدفعة",
+      "done": "تم استلام الدفعة. اشتراكك نشط الآن.",
+      "creditsDone": "تم استلام الدفعة. رصيدك الإضافي جاهز.",
+      "useComputer": "افتح هذه الصفحة على جهاز كمبيوتر، ثم امسح الرمز بهاتفك للدفع.",
+      "reconnect": "أعد الاتصال للشراء من هنا.",
+      "phoneRequired": "أضف رقم هاتف إلى حسابك في {{name}} قبل الشراء.",
+      "openAccount": "فتح {{name}}",
+      "agreementsChanged": "تغيّرت الشروط. يُرجى مراجعتها مرة أخرى.",
+      "notOnSale": "هذا العنصر غير متاح للبيع حاليًا.",
+      "reload": "إعادة التحميل",
+      "unavailable": "تعذّر تقديم الطلب. حاول مرة أخرى."
+    },
+    "chatgptPlan": {
+      "usageLimit": "بلغ OpenMAIC الحد المخصص له في خطة ChatGPT لديك. راجع استخدامك في إعدادات ChatGPT. https://chatgpt.com/settings/usage",
+      "connectInSettings": "اربط حساب ChatGPT في قسم Token Plan ضمن الإعدادات، ثم أعد المحاولة.",
+      "accountIneligible": "يتعذر استخدام خطة ChatGPT لهذا الحساب في OpenMAIC. اختر حسابًا أو نموذجًا آخر.",
+      "accountUnconfirmed": "تعذّر على ChatGPT التحقق من حسابك. حاول مرة أخرى. إذا استمرت المشكلة، فأعد تسجيل الدخول من الإعدادات.",
+      "requestUnsupported": "لا تدعم خطة ChatGPT هذا الطلب. عدّل الطلب أو اختر نموذجًا آخر.",
+      "requestTooLarge": "الطلب كبير جدًا. اختصر المحادثة أو قلّل عدد المرفقات.",
+      "modelUnavailable": "النموذج المحدد غير متاح. حدّث قائمة النماذج في الإعدادات واختر نموذجًا متاحًا.",
+      "differentAccount": "استخدام حساب آخر",
+      "forgetConfirm": "يمكنك اختيار حساب ChatGPT أو مساحة عمل أخرى عند تسجيل الدخول في المرة القادمة.",
+      "callbackSharingDisabled": "استخدام خطة ChatGPT غير مفعّل",
+      "usingPlan": "يُستخدم اشتراك ChatGPT",
+      "callbackConnected": "تم الاتصال بـ ChatGPT",
+      "callbackComplete": "يمكنك إغلاق علامة التبويب هذه والعودة إلى OpenMAIC.",
+      "callbackFailed": "لم يكتمل تسجيل الدخول إلى ChatGPT",
+      "callbackReturn": "العودة إلى OpenMAIC",
+      "signIn": "المتابعة باستخدام ChatGPT",
+      "signInAgain": "تسجيل الدخول مرة أخرى",
+      "signInHint": "استخدم نماذج خطة ChatGPT دون مفتاح API.",
+      "reconnectHint": "سجّل الدخول باستخدام حساب ChatGPT ومساحة العمل المرتبطين بهذا التسجيل.",
+      "noticeBody": "يُحتسب استخدام هذه النماذج ضمن خطة ChatGPT. يمكنك مراجعة استخدامك في إعدادات ChatGPT.",
+      "noticeAccept": "حسنًا",
+      "waiting": "أكمل تسجيل الدخول في علامة التبويب الجديدة. ستتحدّث هذه الصفحة عند الانتهاء.",
+      "openSignIn": "فتح صفحة تسجيل الدخول",
+      "pasteToggle": "لصق العنوان بدلًا من ذلك",
+      "pasteHint": "بعد الموافقة، يفتح المتصفح صفحة لا يكتمل تحميلها. انسخ العنوان الكامل من شريط العناوين في تلك العلامة والصقه هنا.",
+      "returnAddress": "العنوان بعد تسجيل الدخول",
+      "pasteSubmit": "اتصال",
+      "refreshModels": "تحديث النماذج",
+      "disconnectConfirm": "سيتوقف OpenMAIC عن استخدام خطة ChatGPT إلى أن تعيد الاتصال.",
+      "notRevoked": "أُزيل الاتصال هنا، لكن ChatGPT لم يؤكد ذلك. يمكنك أيضًا قطع اتصال OpenMAIC من إعدادات ChatGPT.",
+      "sharingDisabled": "لم يُسمح باستخدام الخطة لـ OpenMAIC عند تسجيل الدخول. سجّل الدخول مرة أخرى واسمح به.",
+      "reauthRequired": "انتهت صلاحية اتصال ChatGPT. سجّل الدخول مرة أخرى للمتابعة.",
+      "unavailableDisabled": "تسجيل الدخول باستخدام ChatGPT غير مفعّل هنا.",
+      "unavailableNotPersonal": "هذا المزوّد متاح على التثبيتات الشخصية فقط.",
+      "errorExpired": "انتهت صلاحية تسجيل الدخول هذا أو استُخدم بالفعل. ابدأ من جديد.",
+      "errorDenied": "أُلغي تسجيل الدخول في ChatGPT.",
+      "errorAccountMismatch": "هذا التسجيل مرتبط بحساب ChatGPT آخر. سجّل الدخول بذلك الحساب أو افصل الاتصال ثم اختر «استخدام حساب آخر» من إعدادات OpenMAIC.",
+      "errorInvalidCallback": "هذا العنوان لا يخص تسجيل الدخول هذا. انسخ العنوان الكامل من علامة التبويب التي فُتحت بعد موافقتك.",
+      "errorFailed": "تعذّر على ChatGPT إكمال الطلب. حاول مرة أخرى.",
+      "unavailable": "تسجيل الدخول باستخدام ChatGPT غير متاح في هذا التثبيت.",
+      "errorDisconnectFirst": "افصل حساب ChatGPT الحالي أولًا."
     },
     "modelCount": "نماذج",
     "modelSingular": "نموذج",
@@ -1405,7 +1576,7 @@
     "resetToDefaultDescription": "استعادة قائمة النماذج للتكوين الافتراضي (سيتم الاحتفاظ بمفتاح API والعنوان الأساسي)",
     "cannotDeleteBuiltInModel": "لا يمكن حذف النموذج المُدمج",
     "cannotEditBuiltInModel": "لا يمكن تعديل النموذج المُدمج",
-    "noModelsAvailable": "لا توجد نماذج متاحة للاختبار",
+    "noModelsAvailable": "لا توجد نماذج متاحة",
     "providerMetadata": "بيانات المزوّد الوصفية",
     "modelsManagementDescription": "إدارة النماذج والقدرات المتاحة لهذا المزوّد.",
     "howToUse": "كيفية الاستخدام",
@@ -1436,7 +1607,7 @@
     "asrProvider": "مزوّد ASR",
     "asrLanguage": "لغة التعرف",
     "browserNativeNote": "التعرف على الكلام المُدمج في المتصفح لا يحتاج تكوينًا وهو مجاني تمامًا",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "TTS متوافق مع OpenAI",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (سحابة علي بابا بايليان)",
@@ -1446,6 +1617,8 @@
     "providerMiniMaxTTS": "MiniMax TTS",
     "providerXiaomiTTS": "Xiaomi MiMo TTS",
     "providerXiaomiASR": "Xiaomi MiMo ASR",
+    "providerDeepSeekTTS": "DeepSeek TTS",
+    "providerDeepSeekASR": "DeepSeek ASR",
     "providerGoogleTTS": "Google Gemini TTS",
     "providerLemonadeTTS": "Lemonade TTS (محلي)",
     "providerBrowserNativeTTS": "تحويل النص إلى كلام المدمج في المتصفح",
@@ -1487,10 +1660,22 @@
     "voxcpmStopPreview": "إيقاف المعاينة",
     "voxcpmPreviewVoice": "معاينة الصوت",
     "voxcpmDeleteVoice": "حذف الصوت",
+    "accountVoiceTitle": "أصوات {{provider}}",
+    "accountVoiceReferenceHint": "ارفع تسجيلاً صوتيًا واضحًا تتراوح مدته بين {{minSeconds}} و60 ثانية. سيُحوّل إلى ملف WAV أحادي القناة بتردد 24 كيلوهرتز.",
+    "minimaxActivationHint": "تُفعّل أول معاينة أو قراءة سردية الصوت المستنسخ الجديد، وقد تفرض MiniMax رسومًا على هذا التفعيل.",
+    "accountVoiceRemoveLocal": "إزالة من هذا المتصفح",
+    "accountVoiceDeleteRemote": "حذف من {{provider}}",
+    "accountVoiceDeleteConfirm": "هل تريد حذف «{{name}}» نهائيًا من حسابك في {{provider}}؟ لن تتمكن الفصول والتطبيقات الأخرى من استخدام هذا الصوت بعد حذفه.",
+    "accountVoiceDeleteFailed": "لم تؤكد {{provider}} حذف الصوت.",
+    "elevenLabsVoiceVerification": "تم إنشاء الصوت «{{name}}». يجب على صاحب حساب ElevenLabs التحقق منه قبل استخدامه.",
+    "elevenLabsVoiceCatalogueHint": "تستخدم هذه الخدمة قائمة أصوات محددة في الإعدادات. لمعاينة الصوت المستنسخ الجديد أو اختياره، اطلب من المسؤول إضافة معرّفه إلى قائمة voices في إعدادات المزوّد.",
+    "elevenLabsVerifiedVoiceCatalogue": "بعد التحقق، اطلب من المسؤول إضافة هذا المعرّف إلى قائمة voices في إعدادات المزوّد.",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "تحميل",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
     "qwenCloneMigrationHint": "يجب استنساخ هذا الصوت المحفوظ من جديد. ارفع التسجيل الصوتي المرجعي في إعدادات الصوت.",
+    "qwenCloneNeedsReclone": "يلزم إعادة الاستنساخ",
+    "qwenCloneRecloneRequired": "هذا الصوت المحفوظ غير متوافق مع نموذج الاستنساخ الحالي. ارفع التسجيل الصوتي المرجعي مرة أخرى لاستنساخه من جديد.",
     "qwenCloneSaved": "Qwen cloned voice registered and saved",
     "qwenCloneSaveFailed": "Failed to register the Qwen cloned voice",
     "qwenCloneUnsupported": "Recording is not supported in this browser; upload an audio file instead.",
@@ -1532,8 +1717,6 @@
     "noTranscriptionResult": "لا توجد نتيجة نسخ",
     "baseUrlOptional": "العنوان الأساسي (اختياري)",
     "defaultValue": "الافتراضي",
-    "voiceMarin": "موصى به - أفضل جودة",
-    "voiceCedar": "موصى به - أفضل جودة",
     "voiceAlloy": "محايد، متوازن",
     "voiceAsh": "ثابت، احترافي",
     "voiceBallad": "أنيق، غنائي",
@@ -1787,12 +1970,6 @@
     "persistChangesLost": "عاد التخزين إلى العمل، لكن تعذّر حفظ التغييرات التي أجريتها أثناء تعطّله، وتم استبدالها بآخر نسخة محفوظة.",
     "webSearchApiKeyPlaceholder": "أدخل مفتاح API للبحث",
     "webSearchApiKeyPlaceholderServer": "تم تكوين مفتاح الخادم، يمكنك التجاوز اختياريًا",
-    "baiduSubSourceWeb": "بحث الويب",
-    "baiduSubSourceWebDescription": "نتائج ويب عامة من Baidu AI Search.",
-    "baiduSubSourceBaike": "Baidu Baike",
-    "baiduSubSourceBaikeDescription": "مقالات موسوعية من Baidu Baike.",
-    "baiduSubSourceScholar": "Baidu Scholar",
-    "baiduSubSourceScholarDescription": "أبحاث أكاديمية من Baidu Scholar.",
     "webSearchServerConfigured": "تم تكوين مفتاح API للبحث على الخادم",
     "selectProvider": "Select Provider",
     "customProvider": "Custom",
@@ -1829,41 +2006,124 @@
     },
     "tokenPlan": {
       "nav": "Token Plan",
-      "title": "Token Plan Setup",
-      "desc": "Pick your token plan provider and enter the key — it auto-configures every adapted modality (LLM/image/video/speech/web search/web fetch).",
       "selectPlan": "Select Provider",
+      "region": "الموقع",
+      "regionHintDomestic": "خطط لحسابات موقع البر الرئيسي الصيني.",
+      "regionHintInternational": "خطط لحسابات الموقع الدولي.",
       "apiKey": "API Key",
       "updateKey": "Update key",
       "modelsCount": "{{n}} models",
-      "capabilities": "Capabilities offered",
       "offeredNote": "Models offered by this plan. Pick the ones you want on the generation bar — availability depends on your plan tier, and unsupported models will error at generation time.",
+      "quotaTitle": "حصة الخطة",
+      "quotaRemaining": "المتبقي {{percent}}%",
+      "quotaCalls": "المستخدم {{used}} / {{total}} استدعاء",
+      "quotaUnlimited": "غير محدود",
+      "quotaExhausted": "نفدت",
+      "quotaUnknown": "المتبقي غير معروف",
+      "quotaResetsAt": "تُعاد التهيئة {{time}}",
+      "quotaResetUnknown": "وقت إعادة التهيئة غير متاح",
+      "quotaNoReset": "الدفع حسب الاستخدام: لا توجد فترة إعادة تهيئة.",
+      "deploymentUsage": "استخدام النشر",
+      "deploymentUsageNote": "استدعاءات الخادم عبر كل مساحات العمل",
       "statusConnected": "متصل",
       "applyModelsNote": "عند الاتصال تُطبَّق النماذج الموصى بها في هذه الخطة على مراحل الدورة؛ وإذا كان ذلك سيستبدل ما تستخدمه مرحلة الآن (نموذجًا اخترته أو قيمة الخادم الافتراضية)، فسيُطلب منك التأكيد أولًا.",
-      "saveKey": "حفظ وتشغيل",
+      "saveKey": "ربط الخطة",
       "cancelKeyUpdate": "إلغاء التحديث",
-      "manageAccount": "إدارة الحساب",
       "disconnect": "إلغاء الربط",
       "disconnectTitle": "إلغاء ربط هذه الباقة؟",
       "disconnectBody": "بعد إلغاء الربط لن تُستخدم هذه الباقة في طلبات جديدة، ولن يُلغى اشتراكك لدى مزوّد الخدمة.",
       "statusNotConnected": "غير متصل",
-      "balanceManagement": "إدارة الرصيد",
-      "modelPlan": "عرض خطة الطرز",
       "planNoteEntitlement": "قدرات الباقة وأسعارها يحددها المزوّد.",
       "planUnavailable": "الطراز غير مُفصح عنه",
       "planNoteEditable": "هذا هو الإعداد الافتراضي؛ يمكن تغيير نموذج كل عقدة في «إعداد نماذج المقرر».",
       "capImage": "توليد الصور",
+      "capImageShort": "الصور",
       "capLlm": "توليد النصوص",
+      "capLlmShort": "دردشة LLM",
       "capTts": "تحويل النص إلى كلام",
+      "capTtsShort": "الكلام",
       "capVideo": "توليد الفيديو",
+      "capVideoShort": "الفيديو",
       "capWebSearch": "البحث في الويب",
+      "capWebSearchShort": "البحث في الويب",
       "capWebFetch": "جلب صفحات الويب",
+      "capWebFetchShort": "جلب الويب",
+      "capAsr": "التعرف على الكلام",
+      "capDocument": "تحليل المستندات",
       "saved": "تم حفظ إعدادات الربط",
       "stageInteractive": "تفاعلي",
       "stageSlide": "شرائح الدرس",
       "applyTitle": "هل تريد استخدام الإعداد الموصى به لهذه الخطة؟",
       "applyBody": "توصي {{name}} بنماذجها الخاصة لهذه المراحل. استخدامها يستبدل ما تستخدمه كل مرحلة الآن، بما في ذلك قيم الخادم الافتراضية:",
       "applyKeep": "الإبقاء على إعدادي الحالي",
-      "applyRecommended": "استخدام الإعداد الموصى به للخطة"
+      "applyRecommended": "استخدام الإعداد الموصى به للخطة",
+      "subtitle": "اربط اشتراكك لاستخدام نماذجه وخدماته.",
+      "connectedCount": "متصلة ({{n}})",
+      "availableCount": "متاحة ({{n}})",
+      "priorityOrder": "ترتيب الأولوية",
+      "priorityNote": "الخطط ذات الأولوية الأعلى تخدم القدرات المشتركة أولًا.",
+      "setUp": "إعداد",
+      "regionGlobal": "عالمي",
+      "payAsYouGo": "الدفع حسب الاستخدام",
+      "keyLabel": "المفتاح",
+      "priority": "الأولوية #{{n}}",
+      "connectHint": "الصق مفتاح {{name}} لإعداد قدراته.",
+      "consoleLink": "وحدة تحكم {{name}}",
+      "portalLink": "بوابة {{name}}",
+      "platformLink": "منصة {{name}}",
+      "more": "المزيد",
+      "subscribeOn": "اشتراك ({{site}})",
+      "connectTitle": "اتصال بـ {{name}}",
+      "missingCapability": "خارج الفئة: {{name}}",
+      "missingCapabilityShort": "بدون {{name}}",
+      "listSeparator": "، ",
+      "deploymentConnection": "اتصال النشر",
+      "workspaceConnection": "اتصال مساحة العمل",
+      "quotaNa": "الحصة غير متاحة",
+      "quotaLeft": "متبقٍ",
+      "quotaUpdatedAt": "حُدِّث {{time}}",
+      "windowHours": "نافذة {{n}} ساعة",
+      "windowWeek": "النافذة الأسبوعية",
+      "windowMonth": "هذا الشهر",
+      "balanceTitle": "رصيد الحساب",
+      "balanceOf": "الرصيد بـ {{currency}}",
+      "openPlatform": "فتح المنصة",
+      "checkBalance": "عرض الرصيد",
+      "quotaUnavailableTitle": "لا يمكن الاستعلام عن حصة {{name}} هنا",
+      "quotaUnavailableBody": "تحقق من المتبقي على موقع {{name}}.",
+      "capsTitle": "القدرات في OpenMAIC",
+      "capsTitlePreview": "ما يتيحه ربط هذه الخطة",
+      "capsCount": "نشطة {{serving}} · مضمّنة {{included}} من {{total}}",
+      "capsCountPreview": "مضمّنة {{included}} من {{total}}",
+      "capActive": "نشطة",
+      "capIncluded": "مضمّنة",
+      "capNotInTier": "خارج الفئة",
+      "capUnavailable": "غير متاحة",
+      "capNotOffered": "غير مقدَّمة",
+      "capViaPlan": "عبر {{name}}",
+      "searchBy": "بحث {{name}}",
+      "notInTierReason": "غير مضمّنة في فئة {{name}} الحالية",
+      "unavailableReason": "غير متاحة على هذا الاتصال",
+      "notOfferedBy": "لا يقدّمها {{name}}",
+      "routeDefault": "افتراضي · {{target}}",
+      "routeOther": "مضمّنة · يخدمها {{target}}",
+      "routeHandledBy": "غير مقدَّمة · يتولاها {{target}}",
+      "routeOff": "متوقفة",
+      "routeUnset": "لا يوجد افتراضي",
+      "routeInvalid": "الإعداد الافتراضي غير صالح",
+      "stageRoutes": "(+{{n}} مراحل)",
+      "moreModels": "+{{n}} أخرى",
+      "alsoProvides": "توفّر هذه الخطة أيضًا {{list}}.",
+      "modelsRouting": "النماذج والتوجيه الافتراضي",
+      "viewStats": "عرض الإحصاءات",
+      "creditsTitle": "الرصيد المتبقي",
+      "creditsWeek": "هذا الأسبوع",
+      "creditsExtra": "رصيد إضافي",
+      "creditsExtraNote": "يُستخدم بعد نفاد رصيد الأسبوع",
+      "creditsUsedUp": "نفد الرصيد",
+      "noSubscription": "لا يوجد اشتراك {{name}} نشط لهذا الحساب.",
+      "notSubscribed": "غير مشترك",
+      "subscriptionLink": "اشتراك {{name}}"
     },
     "skills": {
       "nav": "المهارات",
@@ -1969,6 +2229,12 @@
     "mineruSelfHostFormatsNote": "يتطلب تحليل ملفات PDF والصور تثبيت الإضافات mineru[pipeline] أو mineru[core] على خادم MinerU. قد تدعم عمليات تثبيت mineru-api الخفيفة مستندات Office فقط.",
     "modelId": "معرّف النموذج",
     "modelIdPlaceholder": "مثلاً، gpt-4o",
+    "contextWindowTokens": "نافذة السياق (رموز)",
+    "contextWindowTokensPlaceholder": "مثلاً، 1000000",
+    "contextWindowHint": "اختياري. ينطبق فقط على النماذج التي لا يعرفها الكتالوج المدمج؛ يُستخدم في الضغط والتحقق من ميزانية السياق. اتركه فارغاً للقيمة الافتراضية.",
+    "contextWindowInvalid": "أدخل عدداً صحيحاً موجباً من الرموز، أو اتركه فارغاً.",
+    "supportsImages": "يدعم الصور",
+    "supportsImagesHint": "اختياري. ينطبق فقط على النماذج غير المدرجة في الدليل المدمج؛ يتيح للوكيل رؤية الصور مثل معاينات المشاهد.",
     "modelSelectedViaVoice": "يتم تحديد النموذج حسب اختيار الصوت",
     "modelServices": {
       "configured": "مهيّأ",
@@ -1987,7 +2253,9 @@
       "notConfigured": "غير مهيّأ",
       "notConfiguredHint": "غير مهيّأ بعد — أدخل بيانات الاعتماد لتمكينه",
       "pending": "بحاجة إلى إعداد",
-      "ready": "جاهز"
+      "ready": "جاهز",
+      "preview": "معاينة",
+      "manageUsage": "إدارة الاستخدام"
     },
     "models": "النماذج",
     "more": "إجراءات إضافية",
@@ -2002,14 +2270,14 @@
       "international": "دولي"
     },
     "providerName": "الاسم",
-    "providerNamePlaceholder": "مثلاً: بروكسي OpenAI الخاص بي",
+    "providerNamePlaceholder": "مثلاً، my-relay",
     "providers": "LLM",
     "requestUrl": "عنوان الطلب",
     "reset": "إعادة تعيين",
     "resetConfirmDescription": "سيؤدي هذا إلى إزالة جميع النماذج المخصصة واستعادة قائمة النماذج الافتراضية المُدمجة. سيتم الاحتفاظ بمفتاح API والعنوان الأساسي.",
     "resetToDefault": "إعادة التعيين للافتراضي",
     "saveModel": "حفظ",
-    "searxngServerOnlyNotice": "يجب تكوين SearXNG على الخادم. عيّن متغير البيئة SEARXNG_BASE_URL (أو قسم web-search في server-providers.yml). لا يُقبل عناوين URL للمثيلات المقدمة من العميل.",
+    "searxngServerOnlyNotice": "في openmaic.yml، عرّف مزوّدًا باستخدام preset: searxng وحدّد baseUrl، ثم أسند معرّفه إلى slots.webSearch.",
     "serverConfigured": "الخادم",
     "serverConfiguredNotice": "تتم إدارة هذا المزوّد من قبل الخادم ولا يمكن تعديله هنا.",
     "startRecording": "بدء التسجيل",
@@ -2049,10 +2317,11 @@
       "showKey": "إظهار المفتاح",
       "hideKey": "إخفاء المفتاح",
       "inUse": "قيد الاستخدام",
-      "modelFromCatalogue": "يأتي اسم النموذج وقدراته ونافذة السياق من الكتالوج المدمج.",
+      "modelFromCatalogue": "يأتي اسم النموذج وقدراته من الكتالوج المدمج.",
       "modelWhenInUse": "يُستخدم عند اختيار هذه الخدمة في إعدادات نماذج الدورة.",
       "planServer": "مهيأ من الخادم",
       "providerIdHint": "يُحفظ باسم \"{{id}}\"",
+      "providerNameNeedsLatin": "يجب أن يحتوي الاسم على حرف لاتيني (a–z) أو رقم واحد على الأقل حتى يُحفظ كمعرّف.",
       "openaiCompatible": "متوافق مع OpenAI",
       "notNarration": "هذه الخدمة ليست صوت السرد لمساحة العمل.",
       "useForNarration": "استخدامها للسرد",
@@ -2187,6 +2456,10 @@
         "webFetch": {
           "name": "جلب صفحات الويب",
           "desc": "يتيح للوكيل قراءة صفحات الويب المسموح بها في الجلسة."
+        },
+        "materialChapters": {
+          "name": "التعرف على الفصول",
+          "desc": "يتعرف على الفصول والأقسام في المستندات الطويلة."
         }
       },
       "source": {
@@ -2202,11 +2475,13 @@
           "search": "البحث",
           "fetch": "الجلب",
           "image": "صورة",
-          "video": "فيديو"
+          "video": "فيديو",
+          "parse": "تحليل",
+          "chapters": "الفصول"
         }
       },
       "empty": {
-        "prompt": "لا يوجد نموذج لغة بعد. أعدّ خدمة في خدمات النماذج أو اربط خطة في Token Plan؛ تملأ نماذجها الأجزاء غير المضبوطة.",
+        "prompt": "اربط خدمة أو اشتراكًا، ثم اختر نموذج اللغة هنا.",
         "open": "فتح خدمات النماذج",
         "askAdmin": "لا يوجد نموذج لغة مُعد. اطلب من مسؤول الخادم إعداد واحد."
       },
@@ -2237,7 +2512,9 @@
     "webFetchSettings": "جلب صفحات الويب",
     "webFetchHint": "اختر طريقة قراءة صفحات الويب. تتلقى الخدمات المستضافة روابط عامة مسموحًا بها في الجلسة. تظل النتائج غير موثوقة، ولا يؤدي الفشل إلى تبديل القارئ.",
     "webFetchApiKey": "مفتاح API",
-    "webFetchSharedKeyHint": "يُستخدم هذا المفتاح أيضًا للدردشة مع هذا المزوّد. تغييره أو حذفه يؤثر في الدردشة."
+    "webFetchSharedKeyHint": "يُستخدم هذا المفتاح أيضًا للدردشة مع هذا المزوّد. تغييره أو حذفه يؤثر في الدردشة.",
+    "autoConfirmRecommended": "تأكيد الإجابات الموصى بها تلقائيًا",
+    "autoConfirmRecommendedDesc": "عندما يطرح الوكيل سؤالًا مع خيار موصى به، يتم اختياره بعد عد تنازلي قصير إذا لم تستجب. أي تفاعل يوقف العد التنازلي."
   },
   "workspace": {
     "knowledgeBase": {
@@ -2268,21 +2545,51 @@
         },
         "no_text_extracted": {
           "label": "لم يُستخرج نص",
-          "description": "لم يُستخرج نص قابل للاستخدام هذه المرة. تحقّق من المحتوى أو جرّب ملفًا آخر."
+          "description": "لا يوجد نص صالح للاستخدام. جرّب ملفًا آخر"
+        },
+        "pptx_no_text": {
+          "label": "لم يُعثر على نص في ملف PPTX",
+          "description": "لا يوجد نص لاستخراجه. الشرائح المصوّرة تحتاج إلى خدمة تدعم OCR"
         },
         "processing_interrupted": {
           "label": "لم يكتمل التحليل",
           "description": "تعذّر إكمال التحليل. يمكنك المحاولة مجددًا لاحقًا."
+        },
+        "pages_failed": {
+          "label": "تعذّر تحليل صفحات PDF",
+          "description": "تعذّر تحليل الصفحات {{firstPage}}–{{lastPage}} من ملف PDF، لذا لا يمكن قراءة هذه المادة حاليًا. حاول تحليلها مرة أخرى لاحقًا.",
+          "descriptionWithoutCount": "تعذّر تحليل بعض صفحات ملف PDF، لذا لا يمكن قراءة هذه المادة حاليًا. حاول تحليلها مرة أخرى لاحقًا."
         },
         "too_many_pages": {
           "label": "عدد الصفحات كبير جدًا",
           "description": "يحتوي ملف PDF هذا على {{pages}} صفحة، وهذا يتجاوز حد التحليل البالغ {{maxPages}} صفحة. قسّمه قبل الرفع، أو ارفع الفصول التي تحتاجها فقط.",
           "descriptionWithoutCount": "يتجاوز ملف PDF هذا حد التحليل البالغ {{maxPages}} صفحة. قسّمه قبل الرفع، أو ارفع الفصول التي تحتاجها فقط.",
           "descriptionWithoutLimit": "يحتوي ملف PDF هذا على صفحات أكثر مما تقبله خدمة التحليل. قسّمه قبل الرفع، أو ارفع الفصول التي تحتاجها فقط."
+        },
+        "too_complex": {
+          "label": "الملف معقد جدًا",
+          "description": "الملف معقد جدًا. قسّمه ثم ارفعه"
+        },
+        "service_unreachable": {
+          "label": "تعذّر الوصول إلى خدمة التحليل",
+          "description": "تعذّر الوصول إلى خدمة التحليل. حاول لاحقًا"
+        },
+        "service_credentials": {
+          "label": "مشكلة في مفتاح خدمة التحليل أو حصتها",
+          "description": "مشكلة في مفتاح خدمة التحليل أو حصتها. تواصل مع المسؤول"
+        },
+        "file_unreadable": {
+          "label": "الملف تالف أو محمي",
+          "description": "الملف تالف أو محمي. ارفع نسخة أخرى"
+        },
+        "refused": {
+          "label": "غير متاح",
+          "description": "لا يمكن استخدام هذا الملف"
         }
       },
       "status": {
         "uploading": "جارٍ الرفع",
+        "uploaded": "تم الرفع",
         "stored": "محفوظ · لم يُحلَّل",
         "parsing": "جارٍ التحليل",
         "searchable": "قابل للبحث",
@@ -2323,10 +2630,8 @@
         "folderNameEmpty": "أدخل اسم المجلد",
         "folderNameTooLong": "اسم المجلد طويل جدًا",
         "folderLimit": "وصلت إلى الحد الأقصى لعدد المجلدات",
-        "notMovable": "لا يمكن نقل هذه المادة",
         "gone": "لم يعد موجودًا",
         "save": "لم تنجح العملية. حاول مرة أخرى",
-        "notEmpty": "لا يزال المجلد يحتوي على مواد. انقلها أولًا",
         "materialNotFound": "المادة غير موجودة أو لا يمكن الوصول إليها.",
         "folderNotFound": "المجلد غير موجود أو لا يمكن الوصول إليه.",
         "textUnavailable": "نص المادة غير متاح.",
@@ -2369,7 +2674,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "لم تُهيأ خدمة تحليل لهذا النوع من الملفات. اطلب من المسؤول تهيئتها."
-      }
+      },
+      "parsedLocally": "حُلّل محليًا؛ قد تنقص الصفحات الممسوحة ضوئيًا والصيغ"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2391,7 +2697,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "الخادم غير متاح مؤقتًا. يُرجى إعادة المحاولة بعد قليل.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "الفصول",
@@ -2402,7 +2707,7 @@
       "materialAttached": "موجودة بالفعل في هذه المحادثة",
       "materialStaged": "موجودة بالفعل في هذه الرسالة",
       "materialsCapped": "تُعرض أول {{count}} مواد — تابع الكتابة لتضييق النتائج",
-      "materialUnavailableGuidance": "لا يمكن إرفاق {{name}}. {{guidance}} يمكنك إدارة المادة من صفحة قاعدة المعرفة."
+      "materialUnavailableGuidance": "لا يمكن إرفاق {{name}}. يمكنك إدارة المادة من صفحة قاعدة المعرفة. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",
@@ -2655,6 +2960,10 @@
         }
       },
       "editDone": "ابدأ التحرير"
+    },
+    "mobile": {
+      "openMenu": "فتح التنقل",
+      "closeMenu": "إغلاق التنقل"
     }
   },
   "profile": {
@@ -2833,7 +3142,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",
@@ -2890,6 +3198,34 @@
     "inputBusy": "The workspace remained busy; this input was not sent. Reconnect the terminal before typing again."
   },
   "pblV3": {
+    "diagramUnavailable": "تعذّر عرض الرسم التوضيحي.",
+    "workspaceStatus": "حالة مساحة العمل",
+    "statusDetails": {
+      "decisionIssue": "مشكلة في إرسال القرار",
+      "quizIssue": "حدثت مشكلة في إرسال الاختبار القصير",
+      "messageIssue": "مشكلة في إرسال الرسالة",
+      "retrySubmission": "إعادة محاولة الإرسال السابق",
+      "operationFailed": "لم تكتمل العملية",
+      "environmentUnavailable": "بيئة التعلم غير متاحة",
+      "environmentFailedDetail": "المحرر للقراءة فقط. مسودتك وتقدمك محفوظان. إذا انتهت صلاحية البيئة، فسيحاول النظام استعادة آخر نقطة حفظ.",
+      "checkpointFailed": "لم تُؤرشف التغييرات الأخيرة",
+      "checkpointRisk": "قد تُحرَّر البيئة إذا استمر خمولها، وقد تفقد التغييرات التي لم تُؤرشف.",
+      "retryCheckpoint": "إعادة الأرشفة",
+      "archiveSkipped": "تم تخطي الأرشفة",
+      "workspaceRecovered": "تمت استعادة مساحة العمل",
+      "progressRolledBack": "عاد التقدم إلى خطوة سابقة",
+      "liveUpdates": "التحديثات المباشرة",
+      "retryOperation": "إعادة المحاولة",
+      "resendMessage": "إعادة إرسال الرسالة"
+    },
+    "attentionNeeded": "يتطلب انتباهك",
+    "exit": {
+      "artifactUnchanged": "لم يُكتب عمل هذه الخطوة بعد. اطلب من المساعد إكماله ثم حاول مرة أخرى.",
+      "planChanged": "ملف PLAN.md لم يعد مطابقًا للخطة التي وافقت عليها. استعد الخطة المعتمدة قبل الانتقال إلى الاختبارات.",
+      "buildRequired": "لم تُبنَ الملفات الحالية بنجاح بعد. ابنِها بنجاح قبل الانتقال إلى الاختبارات.",
+      "planEarlierChanged": "أبقِ الخطة المعتمدة سابقًا في PLAN.md كما هي، وأضف بعدها قسم هذه المرحلة.",
+      "testsStale": "تغيّرت الملفات بعد آخر تشغيل للاختبارات. أعد تشغيل الاختبارات على الملفات الحالية قبل المتابعة."
+    },
     "connectingUpdates": "Connecting live updates…",
     "reconnectingUpdates": "Live updates interrupted. Reconnecting automatically; you can also refresh.",
     "updatesUnavailable": "Live updates unavailable. Refresh to reconnect.",
@@ -2909,8 +3245,11 @@
     "thinking": "The teaching assistant is working…",
     "message": "Your message",
     "send": "Send",
-    "submitQuiz": "Submit answers",
-    "quizPassed": "اجتزت الاختبار: {{score}}/{{total}} إجابات صحيحة. يمكنك المتابعة.",
+    "submitQuiz": "إرسال الإجابات",
+    "submitting": "جارٍ الإرسال…",
+    "submitted": "تم الإرسال",
+    "resubmit": "إرسال التغييرات",
+    "quizPassed": "اجتزت الاختبار القصير: {{score}}/{{total}} إجابات صحيحة. يمكنك المتابعة.",
     "quizRetry": "{{score}}/{{total}} إجابات صحيحة. راجع إجاباتك وحاول مجددًا.",
     "quizCorrect": "الإجابة السابقة: صحيحة",
     "quizIncorrect": "الإجابة السابقة: راجعها مجددًا",
@@ -2922,12 +3261,22 @@
     "reloadFile": "Reload file",
     "saveFile": "Save file",
     "testResult": {
+      "lastRun": "آخر اختبار: {{result}}",
+      "changed": "تغيّر الكود المحفوظ",
+      "versionUnavailable": "تعذّر التحقق من الكود المحفوظ",
+      "saveFirst": "احفظ تعديلات الملف أو تجاهلها أولًا.",
+      "sameVersion": "لهذا الإصدار نتيجة اختبار رسمية. احفظ تغييرًا في الكود لتشغيل الاختبارات مجددًا.",
+      "retest": "إعادة الاختبار",
+      "requestRepair": "طلب إصلاح من مساعد البرمجة",
+      "retryRepair": "إعادة محاولة الإصلاح",
+      "repairStale": "عولج طلب الإصلاح أو تغيّر الكود المحفوظ. اطّلع على حالة الاختبار الحالية.",
       "stale": "Files changed during the test run. Run tests again for the current version.",
       "idle": "Ready to run tests",
       "running": "Running tests…",
       "collecting": "Confirming test results…",
       "passed": "Tests passed",
       "failed": "Tests did not pass",
+      "repairing": "مساعد البرمجة يعمل على الإصلاح",
       "error": "Evaluation could not complete",
       "unavailable": "Test result needs attention",
       "retryCollect": "Retry getting results",
@@ -2941,13 +3290,18 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
-        "idle": "Run tests using the green button on the task bar. Detailed results appear here.",
+        "changed": "يمكنك إعادة اختبار هذا الإصدار المحفوظ.",
+        "versionUnavailable": "يمكن التحقق من هذا الإصدار عندما تصبح مساحة العمل جاهزة.",
+        "repairInterrupted": "توقف مساعد البرمجة قبل إكمال الإصلاح. يمكنك إعادة المحاولة أو تعديل الكود بنفسك.",
+        "repairNotQueued": "لم يبدأ مساعد البرمجة هذا الإصلاح بعد. يمكنك طلب الإصلاح منه أو تعديل الكود بنفسك.",
+        "idle": "Run the tests to see the results here.",
         "running": "The test runner is working. Results will be saved automatically; you do not need to send a message.",
         "collecting": "Execution finished. The server is checking the file version and saving the result.",
-        "passed": "The result is saved. Choose “{{action}}” on the task bar to enter the next step.",
-        "failed": "Review the failed checks and ask the coding assistant for help, then rerun tests. Hidden tests and expected answers are not shown.",
+        "passed": "The result is saved. Choose “{{action}}” to continue.",
+        "failed": "راجع الفحوصات التي لم تنجح، ثم أعد تشغيل الاختبارات بعد الإصلاح.",
         "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
-        "unavailable": "The result is not confirmed. Retry getting results on the task bar; an earlier pass cannot authorize progression."
+        "unavailable": "Choose “{{retry}}” to retrieve the result of this run.",
+        "repairing": "يعمل مساعد البرمجة على معالجة فشل الاختبار. ملفات المشروع للقراءة فقط مؤقتًا. بعد ردّه، يمكنك مراجعة التغييرات وإعادة تشغيل الاختبارات."
       },
       "compile": "تعذر تجميع الشفرة؛ لم تبدأ الاختبارات بعد.",
       "diagnostics": {
@@ -2969,6 +3323,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "إيقاف الرد مؤقتًا",
+    "resumeReply": "متابعة الرد",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -2977,12 +3333,14 @@
       "contextCapacity": "The current course material or message exceeds the selected model’s context capacity. Your records are saved. Ask the course maintainer to check the model configuration or material before retrying.",
       "contextTurnCapacity": "يتجاوز المحتوى المتراكم في هذه الجولة ما يستطيع النموذج معالجته دفعة واحدة. أرسل رسالة جديدة قصيرة تعيد صياغة سؤالك الحالي أو المساعدة التي تحتاجها. لن تؤدي إعادة محاولة الرد نفسه إلى إفراغ مساحة. تقدمك وسجلاتك محفوظة.",
       "contextPreparation": "Conversation preparation failed temporarily. Your records are saved; you can retry this reply.",
-      "incomplete": "This reply did not finish recording the current review. Retry this reply to continue; your progress is unchanged.",
+      "incomplete": "لم يُنشأ ردّ في هذه الجولة. يُرجى إعادة المحاولة. رسالتك وتقدّمك في التعلّم محفوظان.",
       "authentication": "The teaching model could not authenticate. Check the model configuration before retrying.",
       "timeout": "The teaching response timed out. You can retry this turn.",
       "unavailable": "The teaching response could not finish. Please retry shortly.",
       "cancelled": "This teaching turn was cancelled. Retry it or send a new message.",
-      "missing": "The teaching session is unavailable. Send a message to restart this review step; your learning progress is preserved."
+      "reconnectOpening": "إعادة الاتصال بالرفيق",
+      "missingOpening": "توقفت مقدمة هذه المرحلة. أعد الاتصال للمتابعة من حيث تم حفظ عملك.",
+      "missing": "جلسة التعلّم غير متاحة. أرسل رسالة لمتابعة هذه الخطوة؛ تقدّمك في التعلّم محفوظ."
     },
     "learningPath": "Learning path",
     "optional": "Optional",
@@ -2993,7 +3351,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "تُخفى بعض الأنشطة في هذا العرض لضمان سرعة الاستجابة. يظل السجل الكامل محفوظًا.",
     "truncatedEvidence": "تُعرض هنا سجلات تعلم مختارة. تبقى السجلات الأصلية الكاملة محفوظة.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3005,14 +3363,14 @@
       "plan": "Plan and review",
       "code": "Implementation and review",
       "tests": "Tests",
-      "quiz": "Quiz",
+      "quiz": "الاختبار القصير",
       "course": "Course"
     },
     "evidenceKinds": {
       "decision_recorded": "Decision",
       "artifact_recorded": "Artifact",
       "evaluation_recorded": "Test result",
-      "quiz_recorded": "Quiz attempt",
+      "quiz_recorded": "محاولة في الاختبار القصير",
       "milestone_completed": "Milestone completed",
       "recap_completed": "Reflection completed",
       "teaching_completed": "Teaching completed",
@@ -3022,6 +3380,7 @@
       "workspace-run": "Workspace run"
     },
     "overview": {
+      "startLearning": "بدء التعلّم بالمشروع",
       "title": "نظرة عامة على المشروع",
       "expand": "توسيع",
       "collapse": "طي",
@@ -3034,13 +3393,31 @@
       "eachStage": "خطوات كل مرحلة",
       "yourRole": "أنت تتخذ القرارات وتراجع؛ ويساعدك الذكاء الاصطناعي في كتابة الخطة والكود.",
       "preview": "جرّب تطبيقك في منطقة المعاينة وتحقق مما بنيته.",
-      "advance": "لا يظهر الزر البنفسجي فوق حقل الإدخال إلا عندما تصبح الخطوة الحالية جاهزة للتقدّم. عند ظهوره، اضغط عليه للمتابعة."
+      "advance": "عندما يظهر زر الخطوة التالية، يمكنك الانتقال إليها متى شئت.",
+      "startBlocked": {
+        "guide": "أكمل دليل مساحة العمل أو أغلقه لبدء التعلّم.",
+        "connecting": "جارٍ الاتصال بالتحديثات المباشرة قبل بدء التعلّم…",
+        "retrying": "جارٍ إعادة الاتصال بالتحديثات المباشرة. انتظر عودة الاتصال قبل البدء.",
+        "unavailable": "التحديثات المباشرة غير متاحة. حدّث الصفحة لإعادة الاتصال قبل البدء.",
+        "pending": "هناك إجراء قيد التنفيذ. انتظر اكتماله قبل البدء.",
+        "busy": "المساعد ما زال يرد. انتظر انتهاء الرد قبل البدء.",
+        "environment": "انتظر حتى تصبح بيئة التعلّم جاهزة قبل البدء. إذا فشل الإعداد، فأعد المحاولة من الأعلى.",
+        "unsaved": "توجد تغييرات غير محفوظة في ملفات المشروع. احفظها أو تجاهلها قبل البدء.",
+        "preparing": "جارٍ تجهيز مساحة العمل. يُرجى الانتظار قبل البدء."
+      },
+      "readFull": "اقرأ النص كاملًا",
+      "milestoneCount": "مراحل المشروع: {{count}}",
+      "firstDecision": "بعد بدء المشروع، سيوضح لك معلّمك القرارات التي ستتخذها. يمكنك تدوين اختياراتك مباشرة أو مناقشتها معه أولًا.",
+      "singleFlow": "سير عمل المشروع",
+      "concepts": "مفاهيم هندسية",
+      "deliverables": "النتائج الوظيفية"
     },
     "journey": {
       "currentMilestone": "المرحلة الحالية",
       "milestoneGoal": "الهدف:",
       "milestoneResult": "النتيجة:",
-      "completionHandoff": "This step is complete. See the task bar at the bottom of the Learning Assistant pane for the next action.",
+      "acceptedResponse": "شكرًا، وضّحنا ما نحتاج إليه في هذه الخطوة.",
+      "completionHandoff": "This step is complete.",
       "startConversation": "Your assistant will open this step when the learning environment is ready.",
       "latest": "Go to the latest message",
       "expand": "Expand project workspace",
@@ -3048,36 +3425,46 @@
       "fullscreenUnavailable": "Fullscreen is unavailable. You can continue in the classroom layout.",
       "currentTask": "Current learning step",
       "collectResult": "Collect the execution result before continuing.",
-      "ready": "This step is ready. Choose “{{action}}” when you are ready to move on.",
+      "ready": "This step is ready. The “{{action}}” button is now available.",
       "followStep": "Follow the current step below. The assistant may need your answer or confirmation.",
       "steps": {
         "intro": "Project introduction",
         "teaching": "Learn before deciding",
         "dialogue": "Make your decisions",
-        "plan": "Understand and review the plan",
+        "plan": "فهم الخطة ومراجعتها",
         "code": "Understand and review the implementation",
         "tests": "Test and repair",
-        "quiz": "Check your understanding",
+        "quiz": "الاختبار القصير",
         "recap": "Reflect on your work",
         "explore": "Explore your own idea",
-        "course": "Course"
+        "course": "Course",
+        "learnAndDecide": "التعلّم واتخاذ القرار",
+        "planImplementation": "إعداد خطة التنفيذ",
+        "implementAndTest": "التنفيذ والاختبار",
+        "recapAndQuiz": "المراجعة والاختبار القصير"
       },
       "hints": {
         "intro": "Discuss the project goal with your mentor, then confirm when you are ready.",
-        "teaching": "Learn the concepts and ask for help when something is unclear. Your explanation matters more than keywords.",
+        "teaching": "بعد الاستماع إلى المقدمة، يمكنك الضغط على «{{action}}» في أي وقت، أو متابعة طرح الأسئلة.",
         "dialogue": "Discuss alternatives if needed, choose your decisions below, then continue.",
-        "plan": "Open PLAN.md, understand the proposed steps, review a meaningful risk and confirm the current version.",
-        "code": "Inspect the implementation, trace a meaningful path, review a risk and confirm the current version.",
+        "plan": "اقرأ الخطة الحالية. إذا كانت مناسبة فاضغط على «{{action}}»، وبهذه الضغطة تكون قد وافقت على هذه النسخة. وإذا أردت تعديلها فأخبر المساعد أو عدّلها بنفسك.",
+        "code": "راجع الكود الحالي. إذا كان مناسبًا فاضغط على «{{action}}»، وبهذه الضغطة تكون قد وافقت على هذه النسخة. وإذا أردت تعديله فأخبر المساعد أو عدّله بنفسك.",
         "tests": "Run and collect the tests. If they fail, discuss the feedback, repair the code and test again.",
-        "quiz": "Answer the questions below. Read the feedback and retry any missed questions before continuing.",
-        "recap": "Explain a choice or correction using your actual implementation, test and quiz results.",
+        "quiz": "أجب عن أسئلة الاختبار القصير أدناه، ثم راجع الملاحظات وصحّح إجاباتك قبل المتابعة.",
+        "recap": "بعد الاستماع إلى المقدمة، يمكنك الضغط على «{{action}}» في أي وقت، أو متابعة طرح الأسئلة.",
         "explore": "Choose an extension. You can save, leave and return; exploration is optional.",
-        "course": "Return to the classroom for course learning."
+        "course": "Return to the classroom for course learning.",
+        "learnAndDecide": "اطرح أسئلتك أو أدخل قرارك. أرسله عندما تكون مستعدًا ثم انتقل إلى الخطة.",
+        "planImplementation": "يُعدّ المساعد خطة بناءً على قراراتك. عندما تصبح جاهزة، يمكنك البدء بالتنفيذ مباشرة أو طرح الأسئلة وتعديل الخطة أولًا.",
+        "implementAndTest": "راجع التنفيذ وشغّل الاختبارات. يمكنك طرح الأسئلة وتعديل الشفرة وإعادة اختبار الإصدار الحالي.",
+        "recapAndQuiz": "راجع اختياراتك وما أنجزته ثم أجب عن أسئلة الاختبار القصير."
       },
       "outcomes": "Your learning results",
       "noTests": "No retained test result",
-      "noQuiz": "No retained quiz result",
+      "noQuiz": "لا توجد نتيجة محفوظة للاختبار القصير",
       "reflected": "Reflection recorded",
+      "recapDelivered": "أرسل المرشد ملخص المراجعة",
+      "recapDiscussed": "شاركت في مناقشة المراجعة",
       "notReflected": "Reflection not yet recorded",
       "taskDetails": "Current task details",
       "closeDetails": "Close task details",
@@ -3085,8 +3472,10 @@
       "milestoneSteps": "Milestone learning steps",
       "enterStep": "Continue to {{step}}",
       "enterMilestone": "المرحلة التالية",
-      "planArtifact": "Open PLAN.md in the IDE to read the current plan. Discuss, review and approve it in the conversation.",
-      "codeArtifact": "Inspect the current project files in the IDE. Review the implementation and save edits before continuing.",
+      "finishProject": "إنهاء المشروع",
+      "planArtifact": "الخطة محفوظة في ملف PLAN.md داخل بيئة التطوير. عند الضغط على «{{action}}» فإنك توافق على النسخة المحفوظة هناك في تلك اللحظة.",
+      "codeArtifact": "الكود هو ملفات المشروع داخل بيئة التطوير. عند الضغط على «{{action}}» فإنك توافق على النسخة المحفوظة هناك في تلك اللحظة.",
+      "planReference": "الخطة التي وافقت عليها محفوظة في ملف PLAN.md داخل بيئة التطوير. وهي للقراءة فقط أثناء كتابة الكود، ويمكنك الرجوع إليها في أي وقت.",
       "taskTitle": "Current task",
       "confirmedDecisions": "Confirmed decisions",
       "noDecisions": "No decisions required for this step.",
@@ -3094,10 +3483,12 @@
       "planOutput": "Plan output",
       "codeOutput": "Implementation progress",
       "savedVersion": "Version {{version}} · saved",
-      "planReview": "Plan review and approval",
-      "codeReview": "Implementation review and confirmation",
-      "reviewApproved": "Confirmed",
-      "reviewPending": "Awaiting review"
+      "advance": {
+        "plan": "إنشاء خطة المشروع",
+        "implementAndTest": "تنفيذ الخطة",
+        "recapAndQuiz": "الانتقال إلى المراجعة والاختبار القصير"
+      },
+      "decisionForm": "قرارك"
     },
     "activity": {
       "read": "Reading project files",
@@ -3106,7 +3497,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "قيد التنفيذ",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3144,8 +3535,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "يختلف الملف المستعاد عن النسخة الأصلية لمسودتك. تم الاحتفاظ بالمسودة. انسخها قبل إعادة التحميل لمراجعة التغييرات.",
-      "copyDraft": "نسخ المسودة المحفوظة",
+      "recoveryConflict": "تغيّر الملف ومسودتك محفوظة. انسخها أولاً، ثم أعد تحميل الملف وقارن التغييرات.",
+      "copyDraft": "نسخ المسودة",
       "workspace": "Code workspace",
       "resize": "Resize workspace and assistant",
       "resizeFiles": "Resize file explorer",
@@ -3168,20 +3559,35 @@
       "toggleAssistant": "Toggle learning assistant",
       "environmentDetails": "Environment details",
       "saving": "جارٍ الحفظ…",
+      "fileIssue": "مشكلة في الملف",
+      "readFailed": "تعذرت قراءة الملف",
+      "draftConflict": "تعارض المسودة",
       "readOnly": "Read-only",
       "saved": "تم الحفظ",
       "saveFailed": "فشل الحفظ · إعادة المحاولة",
-      "draftRetained": "التغييرات محفوظة في هذا المتصفح"
+      "draftRetained": "التغييرات محفوظة في هذا المتصفح",
+      "retryRead": "إعادة محاولة القراءة"
     },
+    "waitForReply": "بانتظار اكتمال الرد",
     "inputBlocked": {
       "pending": "Processing your action. Your draft is kept.",
       "busy": "The assistant is replying. Stop the reply before sending another message.",
       "environment": "The project environment is not ready. If setup failed, retry above; your draft is kept.",
-      "unsaved": "Saving project files. You can send once saving finishes; your message stays here.",
+      "unsaved": "توجد تغييرات غير محفوظة في ملفات المشروع. احفظها أو تجاهلها قبل الإرسال؛ ستبقى رسالتك هنا.",
       "opening": "The assistant has not opened this step yet. Retry the opening; your draft is kept."
     },
     "recoverEnvironment": "Restore learning environment",
+    "resumeOpening": "متابعة مقدمة هذه المرحلة",
+    "guideFromBeginning": "أرشدني من البداية",
     "retryOpening": "Retry step opening",
+    "completion": {
+      "quizMilestone": "كل إجاباتك صحيحة ({{score}}/{{total}})! أكملت مهام هذه المرحلة. يمكنك بدء المرحلة التالية عندما تكون مستعدًا.",
+      "quizProject": "كل إجاباتك صحيحة ({{score}}/{{total}})! تهانينا لإكمال المشروع. استعرض في تقريرك ما أنجزته والقرارات التي اتخذتها.",
+      "title": "تهانينا، لقد أكملت المشروع!",
+      "description": "راجع القرارات التي اتخذتها وما أنجزته في تقرير التعلّم.",
+      "openReport": "عرض تقرير التعلّم",
+      "stay": "البقاء في مساحة العمل"
+    },
     "reportCopy": {
       "waitFinal": "Wait for the final teaching response to finish before preparing the report.",
       "generating": "Preparing your project report…",
@@ -3202,7 +3608,7 @@
       "decisions": "Decisions made",
       "decisionChanges": "Decisions reconsidered",
       "testRuns": "Test runs",
-      "quizAttempts": "Quiz attempts",
+      "quizAttempts": "عدد محاولات الاختبار القصير",
       "fileEdits": "Recorded file edits",
       "interruptedRuns": "Interrupted or failed assistant runs",
       "completed": "Project completed. You can open your learning report.",
@@ -3236,13 +3642,15 @@
     },
     "draftStorageUnavailable": "Browser draft storage is unavailable. This page keeps your text; save files to the workspace and copy unsent text before leaving the page.",
     "pendingActions": {
+      "repair": "جارٍ طلب الإصلاح…",
       "open": "Opening project…",
       "prepare": "Preparing environment…",
       "begin": "Opening this step…",
       "chat": "Sending message…",
       "next": "Entering the next step…",
+      "finish": "جارٍ إنهاء المشروع…",
       "decide": "Submitting decision…",
-      "quiz": "Submitting quiz…",
+      "quiz": "جارٍ إرسال الاختبار القصير…",
       "evaluate": "Starting tests…",
       "collect": "Collecting results…",
       "compile": "Starting build…",
@@ -3267,7 +3675,7 @@
       "agent": "The assistant is working. Editing resumes when it finishes to avoid concurrent changes.",
       "teaching": "This is the teaching step. File editing opens during planning and coding.",
       "discussion": "This step is for discussing decisions. File editing opens during planning and coding.",
-      "quiz": "This is the understanding quiz. Project files are read-only.",
+      "quiz": "ملفات المشروع للقراءة فقط أثناء الاختبار القصير.",
       "recap": "This is the reflection step. Project files are read-only.",
       "assessment": "This is the test step. Files are read-only until a failure opens repair.",
       "stage": "Project files are read-only in this step.",
@@ -3282,18 +3690,22 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "inspectApplication": "التحقق من حالة التطبيق",
+      "setResponseLanguage": "تحديد لغة الردود",
+      "askLearner": "طرح سؤال عليك",
+      "readOpening": "مراجعة النقاش الافتتاحي",
+      "input": "المدخلات",
+      "progress": "التقدم",
+      "output": "المخرجات",
+      "display": "العرض",
+      "stopped": "متوقف"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
     "recoverWorkspace": "استعادة ملفات المشروع",
     "checkpointUnavailable": "تعذرت أرشفة أحدث التغييرات. أعد محاولة الحفظ. عند استمرار الخمول قد يتم تحرير البيئة وفقدان التغييرات غير المؤرشفة.",
     "checkpointSkipped": "فشلت الأرشفة بشكل متكرر. قد تؤدي الاستعادة إلى فقدان التغييرات الأحدث من النسخة المحفوظة.",
-    "lastDurableCheckpoint": "النسخة القابلة للاستعادة لهذا التحرير: {{time}}.",
+    "lastDurableCheckpoint": "آخر أرشيف يمكن استعادته: {{time}}",
     "noDurableCheckpoint": "لا يتوفر أرشيف للاستعادة؛ ستعود ملفات المشروع إلى نسختها الأولية.",
     "checkpointReasons": {
       "source-limit": "تجاوز المشروع حد عدد الملفات أو حجمها.",
@@ -3318,21 +3730,30 @@
     },
     "decisionResponse": "Your decision",
     "decisionRationale": "Why did you choose this?",
+    "decisionRationaleInput": "Why did you choose this?",
     "submitDecision": "Submit decision",
+    "taskStatus": {
+      "decisionsDone": "تم إرسال القرارات",
+      "decisionProgress": "تم إرسال {{done}} من {{total}} من القرارات",
+      "quizDone": "اكتمل الاختبار القصير",
+      "quizRevise": "راجع إجابات الاختبار القصير"
+    },
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
     "decisionTooLong": "Responses and reasons can contain up to {max} characters each and must fit the combined encoded size limit. Shorten the text to submit.",
     "decisionInvalidText": "The response or reason contains unsupported characters. Replace them before submitting.",
     "application": {
-      "yourChoice": "اختيارك",
+      "yourChoice": "نهجك",
       "updating": "جارٍ تحديث المعاينة…",
       "open": "Open application",
       "restart": "Restart application",
       "newTab": "فتح المعاينة المؤقتة في علامة تبويب جديدة",
-      "saveFirst": "Wait for your edits to save before opening the application.",
-      "wait": "Wait for the environment, Agent or assessment to finish.",
+      "unsaved": "تعرض المعاينة آخر نسخة محفوظة من الشيفرة.",
+      "assessing": "تستخدم الاختبارات بيئة التطبيق. ستُستأنف المعاينة عند توفرها.",
+      "workspaceBusy": "مساحة العمل قيد الاستخدام. ستُستأنف المعاينة عند توفرها.",
+      "wait": "بانتظار توفر بيئة التطبيق.",
       "notice": "يشغّل الكود المحفوظ. تُحدَّث المعاينة المفتوحة تلقائيًا عند انتهاء العمل.",
-      "changed": "Saved sources changed after this application started. Restart to try the current version.",
+      "changed": "المعروض نسخة محفوظة سابقة.",
       "expired": "Application access expired. Reopen to renew it.",
       "reopen": "Reopen application",
       "starting": "Starting your application…",
@@ -3361,7 +3782,7 @@
       "tagline": "ابدأ بمشروع صغير، وتدرّب على البرمجة مع الذكاء الاصطناعي.",
       "testsPassed": "تم اجتياز اختبارات السلوك",
       "decisionsLabel": "القرارات",
-      "quizLabel": "الاختبار",
+      "quizLabel": "الاختبار القصير",
       "conceptsLabel": "معارف اكتشفتها",
       "workshop": "ورشة Vibe Coding",
       "entryLabel": "الدورة التمهيدية لورشة Vibe Coding"
@@ -3375,6 +3796,8 @@
       "waiting": "يتاح الدليل عندما تصبح بيئة التعلم جاهزة.",
       "loading": "جارٍ تحميل مساحة العمل",
       "loadingDetail": "جارٍ الاتصال ببيئة التعلم وتجهيز ملفات المشروع. يُرجى الانتظار.",
+      "loadingSlowDetail": "يستغرق التجهيز وقتًا أطول. يمكنك العودة إلى مقدمة المشروع؛ وسيستمر تجهيز البيئة الذي بدأ بالفعل في الخلفية.",
+      "loadingReturn": "العودة إلى مقدمة المشروع",
       "steps": {
         "progress": {
           "title": "اطّلع على التقدم والمهمة الحالية",
@@ -3398,6 +3821,212 @@
         }
       },
       "close": "إغلاق الدليل"
+    },
+    "resetProgress": "Reset progress",
+    "resetProgressConfirm": "Resetting takes this project back to before you started: the conversation, step progress, whiteboard and your code changes all start over. Reset now?",
+    "personas": {
+      "mentor": "Mo",
+      "discussion": "Quinn",
+      "planner": "Ray",
+      "coder": "Cody"
+    },
+    "compactActivity": {
+      "openingFailed": "لم تبدأ مقدمة المرحلة بعد",
+      "retryingSpeech": "جارٍ إعادة محاولة القراءة",
+      "preparing": "يحضّر الرد",
+      "thinking": "يفكّر",
+      "replying": "يردّ",
+      "processing": "ينفّذ المهمة",
+      "speaking": "يقرأ بصوت عالٍ",
+      "paused": "الشرح متوقف مؤقتًا",
+      "timeline": "الشرح جارٍ",
+      "repairing": "جارٍ الإصلاح",
+      "failed": "لم ينجح الاختبار",
+      "interrupted": "انقطع الرد",
+      "planReady": "الخطة جاهزة"
+    },
+    "assistant": {
+      "retryingSpeech": "جارٍ إعادة محاولة القراءة",
+      "openLetter": "فتح الرسالة",
+      "avatarHint": "اختر الصورة الرمزية لفتح المحادثة. يمكنك تثبيتها من أعلى النافذة.",
+      "open": "فتح المحادثة مع {{name}}",
+      "dock": "تثبيت في الشريط الجانبي",
+      "float": "العرض في نافذة عائمة",
+      "pause": "إيقاف الشرح مؤقتًا",
+      "resume": "متابعة الشرح",
+      "narrationFailed": "توقفت القراءة الصوتية",
+      "retryNarration": "إعادة محاولة القراءة",
+      "repairing": "يعمل مساعد البرمجة على إصلاح الشفرة",
+      "replying": "يردّ {{name}} الآن",
+      "planReady": "تم حفظ خطة التنفيذ",
+      "overview": "عرض نظرة عامة على المشروع",
+      "preparing": "يجري {{name}} التحضير للرد",
+      "thinking": "يفكّر {{name}}",
+      "processing": "يعمل {{name}} على المهمة",
+      "speaking": "يقرأ {{name}} بصوت عالٍ",
+      "paused": "الشرح متوقف مؤقتًا",
+      "ask": "اسأل"
+    },
+    "board": {
+      "previous": "Previous board",
+      "next": "Next board",
+      "current": "Now",
+      "ops": {
+        "text": "نص",
+        "table": "جدول",
+        "code": "شيفرة",
+        "shape": "شكل",
+        "line": "خط",
+        "latex": "معادلة",
+        "chart": "مخطط",
+        "edit": "تعديل الشيفرة",
+        "delete": "مسح عنصر",
+        "clear": "مسح الكل",
+        "read": "عرض",
+        "point": "أشار إلى الكود",
+        "open": "open",
+        "close": "close"
+      },
+      "speed": "السرعة {{speed}}x، انقر للتغيير",
+      "collapse": "Minimise",
+      "dock": "Open full conversation",
+      "float": "Shrink to companion"
+    },
+    "tour": {
+      "done": "Let's go",
+      "compactIntro": {
+        "title": "تعرّف على رفيقك",
+        "body": "اختر الصورة الرمزية لفتح المحادثة. لإبقائها بجانب مشروعك، استخدم زر التثبيت في أعلى يمين النافذة."
+      },
+      "compactAudio": {
+        "title": "صوت الشرح",
+        "body": "مرّر المؤشر فوق الصورة الرمزية لضبط مستوى الصوت وسرعة التشغيل. على شاشة اللمس، انقر على إعدادات الصوت."
+      },
+      "compactCompanion": {
+        "title": "المساعد والمهمة",
+        "body": "اضغط على الصورة لفتح المحادثة وتثبيتها من الزاوية العلوية. تظهر حالة المساعد بجوارها. تظهر القرارات بعد الرد الافتتاحي، ويظهر زر الخطوة التالية عندما تصبح متاحة."
+      },
+      "compactProgress": {
+        "title": "The ring is your progress",
+        "body": "يمثّل كل قوس حول الصورة مرحلة من مراحل المشروع. مرّر المؤشر فوق القوس أو اضغط عليه في شاشة اللمس لرؤية اسم المرحلة."
+      },
+      "compactControls": {
+        "title": "الاستماع وطرح الأسئلة",
+        "body": "مرّر المؤشر فوق الصورة أو اضغط على إعدادات الصوت في شاشة اللمس لضبط الصوت والسرعة. يمكنك إيقاف الشرح مؤقتًا واستئنافه أسفل يمين الصورة. لإيقاف ردّ أثناء كتابته، استخدم الزر المربّع في حقل السؤال أسفل الصورة. إذا لم يظهر سوى «اسأل»، فافتح الحقل أولًا."
+      },
+      "assistantPane": {
+        "title": "المحادثة العائمة والمثبّتة",
+        "body": "يمكنك هنا قراءة الرسائل السابقة. من الشريط العلوي يمكنك تثبيت النافذة أو فصلها أو طيّها للعودة إلى صورة المرافق. زر الإيقاف المؤقت في الشريط يوقف صوت الشرح فقط. لإيقاف ردّ أثناء كتابته، استخدم الزر المربّع في حقل الرسالة."
+      },
+      "collapseAssistant": {
+        "title": "العودة إلى العمل",
+        "body": "اطوِ المحادثة. يمكنك فتحها مجددًا من الصورة الرمزية في أي وقت."
+      },
+      "overviewAfterGuide": {
+        "title": "اطّلع على نظرة عامة على المشروع",
+        "body": "إذا ظهر ظرف فافتحه. وإذا كانت نظرة عامة على المشروع مفتوحة بالفعل، فيمكنك قراءتها مباشرةً. بعد التعرّف إلى الهدف، اختر «بدء التعلّم بالمشروع»."
+      },
+      "welcome": {
+        "title": "Welcome to your project workbench",
+        "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
+      },
+      "preview": {
+        "title": "This is your work, and it runs",
+        "body": "Not a screenshot: the program is live. Click around or send it a line whenever you like, to see what it can do now and what is still missing."
+      },
+      "companion": {
+        "title": "The companion who works with you",
+        "body": "A companion is with you at every step. What it says appears here one sentence at a time, and is read aloud. Click the bubble to pause while it speaks; click its avatar to see the whole conversation."
+      },
+      "progress": {
+        "title": "The ring is your progress",
+        "body": "The ring around the face has one segment per stage. Hover a segment to see what that step is; click it to open the current task."
+      },
+      "controls": {
+        "title": "The buttons beside it",
+        "body": "Move the pointer over the avatar and two buttons open beside it: change the reading speed, or turn the voice off. When it is your turn, an input appears under the bubble where you can type, or tap the mic to speak."
+      },
+      "layout": {
+        "title": "The whiteboard and code show up by themselves",
+        "body": "When something needs drawing the whiteboard appears; when it is about your code the file opens. These three buttons open and close them yourself, or dock the conversation on the right."
+      },
+      "start": {
+        "title": "Start when you are ready",
+        "body": "Press Start learning and your companion will first show you what this lesson builds. Ask anything; it is in no hurry."
+      },
+      "conversationPane": {
+        "title": "محادثتك",
+        "body": "اقرأ هنا شروحات رفيقك وأسئلته وملاحظاته. يمكنك أيضًا الرجوع إلى الرسائل السابقة."
+      },
+      "learningPath": {
+        "title": "مسار التعلم",
+        "body": "تظهر هنا المرحلة والخطوة الحاليتان. افتح المسار للاطلاع على مراحل المشروع."
+      },
+      "reply": {
+        "title": "الرد على رفيقك",
+        "body": "عندما يحين دورك، اكتب ردك هنا وأرسله."
+      },
+      "collapsePane": {
+        "title": "العودة إلى الصورة الرمزية",
+        "body": "اطوِ هذه اللوحة للعودة إلى الصورة الرمزية وفقاعة الحوار. يمكنك ضبط سرعة القراءة أو كتم الصوت من الأزرار بجوار الصورة."
+      },
+      "replay": {
+        "title": "مراجعة الدليل",
+        "body": "يمكنك فتح الدليل من هنا متى أردت مراجعة هذه الخطوات."
+      },
+      "greeting": "Hi, I am {{name}}, and I will work through this lesson with you. Press start below when you are ready, and I will first show you what we are building."
+    },
+    "cast": {
+      "title": "The companions on this project",
+      "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "النقاش والمراجعة",
+        "line": "سنناقش أولًا المشكلة والخيارات المتاحة لك. وعندما يكتمل مشروعك، سنراجع معًا ما اخترته والنتائج التي توصلت إليها.",
+        "hint": "نحن الثلاثة بانتظارك في مساحة العمل."
+      },
+      "discussion": {
+        "part": "Explaining and deciding",
+        "line": "I start with you: we look at the problem until it is clear, then decide what to do."
+      },
+      "planner": {
+        "part": "التخطيط",
+        "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
+      },
+      "coder": {
+        "part": "البرمجة والاختبار",
+        "line": "سأنفّذ خطتك وأساعدك في اختبار الشيفرة وإصلاحها."
+      },
+      "mentor": {
+        "part": "المراجعة والاختبار القصير",
+        "line": "سنراجع مشروعك ثم نتحقق مما تعلمته من خلال بضعة أسئلة."
+      }
     }
+  },
+  "mobileClassroom": {
+    "soundSettings": "إعدادات الصوت",
+    "playSound": "تشغيل الصوت",
+    "materials": "مواد الدرس",
+    "classroom": "الصف",
+    "directory": "المحتويات",
+    "lecture": "ملاحظات",
+    "volume": "مستوى الصوت",
+    "mute": "كتم الصوت",
+    "roundtable": "المشاركون",
+    "captions": "الترجمة",
+    "controls": "عناصر التشغيل",
+    "send": "إرسال",
+    "join": "انضمام",
+    "skip": "تخطي",
+    "play": "تشغيل",
+    "pause": "إيقاف مؤقت",
+    "pblDesktop": "المعاينة غير متاحة على الهاتف. افتح هذا المشروع على جهاز كمبيوتر لتجربته.",
+    "chat": "محادثة",
+    "askTeacher": "اسأل المعلم…",
+    "viewInNotes": "عرض في الملاحظات",
+    "viewInChat": "عرض في المحادثة",
+    "fullSpeech": "الرسالة كاملة",
+    "me": "أنا",
+    "listening": "يستمع",
+    "whiteboardTitle": "سبورة الدرس"
   }
 }

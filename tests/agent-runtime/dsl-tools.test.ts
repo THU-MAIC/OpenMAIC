@@ -360,6 +360,91 @@ describe('read_stage', () => {
 });
 
 describe('patch_stage', () => {
+  it('accepts actions but keeps installed project references read-only', async () => {
+    const scene = {
+      ...slideScene(),
+      type: 'pbl',
+      actions: [],
+      content: {
+        type: 'pbl',
+        projectV3: {
+          id: 'stairs',
+          version: '1.0.0',
+          assetId: 'ast_blocks',
+          checksum: 'a'.repeat(64),
+        },
+      },
+    } as Scene;
+    const current = state(course([scene]));
+    const patch = tool(dslTools(current.store), 'patch_stage');
+    const edit = (path: string, value: unknown) =>
+      patch.execute('change', {
+        target: '/scenes/' + scene.id,
+        intent: 'Update a project page',
+        ops: [{ op: 'set', path, value }],
+      } as never);
+    expect(await edit('/actions', [])).not.toHaveProperty('isError');
+    expect(await edit('/content/projectV3/assetId', 'ast_other')).toMatchObject({ isError: true });
+    expect(current.get().scenes[0]!.content).toEqual(scene.content);
+  });
+  it('checks candidate HTML and action edits, keeping a timed-out check advisory', async () => {
+    const current = state();
+    const original = current.get().scenes.find(({ id }) => id === 'scene_widget');
+    const html = '<!doctype html><script>missing()</script>';
+    const checkInteractiveRuntime = vi
+      .fn()
+      .mockImplementationOnce(async (scene: Scene) => {
+        expect(current.get().scenes.find(({ id }) => id === scene.id)).toBe(original);
+        expect(scene.content).toMatchObject({ html });
+        return [{ phase: 'load', message: 'ReferenceError: missing is not defined' }];
+      })
+      .mockRejectedValueOnce(new DOMException('Deadline expired', 'TimeoutError'));
+    const patch = tool(
+      buildDslCourseTools({
+        store: current.store,
+        stageAccess: async () => OWNED,
+        onCheckpoint: vi.fn(),
+        checkInteractiveRuntime,
+      }),
+      'patch_stage',
+    );
+    const target = '/scenes/scene_widget';
+    const htmlEdit = await patch.execute('html', {
+      target,
+      intent: 'Edit widget HTML',
+      ops: [{ op: 'set', path: '/content/html', value: html }],
+    });
+    expect(textOf(htmlEdit)).toContain('ReferenceError: missing is not defined');
+    expect(htmlEdit).not.toHaveProperty('isError');
+
+    const actions = [{ id: 'intro', type: 'widget_reveal', target: '#part' }];
+    const actionEdit = await patch.execute('actions', {
+      target,
+      intent: 'Set actions',
+      ops: [{ op: 'set', path: '/actions', value: actions }],
+    });
+    expect(textOf(actionEdit)).toContain('runtime was not checked');
+    expect(actionEdit).not.toHaveProperty('isError');
+    expect(checkInteractiveRuntime).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: expect.objectContaining({ html }), actions }),
+      expect.objectContaining({ id: 'stage-test' }),
+      expect.any(AbortSignal),
+    );
+    expect(current.get().scenes.find(({ id }) => id === 'scene_widget')?.actions).toEqual(actions);
+
+    await patch.execute('unchanged', {
+      target,
+      intent: 'Keep the same HTML',
+      ops: [{ op: 'set', path: '/content/html', value: html }],
+    });
+    await patch.execute('non-interactive', {
+      target: '/scenes/scene_slide',
+      intent: 'Change the slide narration',
+      ops: [{ op: 'set', path: '/actions/0/text', value: 'Different narration' }],
+    });
+    expect(checkInteractiveRuntime).toHaveBeenCalledTimes(2);
+  });
+
   it.each(['scene_widget', 'scene_pbl'] as const)(
     'rejects set /actions to a non-array on %s and never persists (R5-P2-2)',
     async (target) => {
@@ -563,6 +648,20 @@ describe('patch_stage', () => {
     const added = (current.get().scenes[0]!.content as SlideContent).canvas.elements[1]!;
     expect(added).toMatchObject({ type: 'text', content: '<p>Added</p>' });
     expect(added.id).toMatch(/^el-/);
+    expect(textOf(add)).toContain(
+      `Notes: op 1: added text element ${JSON.stringify(added.id)} at index 1 ("Added")`,
+    );
+    expect(add.details).toMatchObject({
+      ops: [
+        {
+          op: 'add_element',
+          assignedElementId: added.id,
+          elementType: 'text',
+          index: 1,
+          preview: 'Added',
+        },
+      ],
+    });
 
     const remove = await patch.execute('remove', {
       target: '/scenes/1',
@@ -571,6 +670,99 @@ describe('patch_stage', () => {
     } as never);
     expect(remove).not.toHaveProperty('isError');
     expect((current.get().scenes[0]!.content as SlideContent).canvas.elements).toHaveLength(1);
+  });
+
+  it('echoes final indices, stripped text previews, and non-text element ids across multi-op add_element batches', async () => {
+    const current = state();
+    const patch = tool(dslTools(current.store), 'patch_stage');
+    const batch = await patch.execute('add-batch', {
+      target: '/scenes/1',
+      intent: 'Add callout, figure, and top badge',
+      ops: [
+        {
+          op: 'add_element',
+          afterId: 'el-title',
+          element: {
+            type: 'text',
+            left: 20,
+            top: 120,
+            width: 500,
+            height: 60,
+            content:
+              '<p><strong>Lesson</strong> &nbsp; overview\nwith extra description past thirty-two characters</p>',
+          },
+        },
+        {
+          // Inferred add_element with no visible text preview.
+          element: {
+            type: 'image',
+            left: 540,
+            top: 120,
+            width: 300,
+            height: 200,
+            src: 'https://cdn.example.com/figure.png',
+          },
+        },
+        {
+          op: 'add_element',
+          index: 0,
+          element: {
+            type: 'shape',
+            left: 20,
+            top: 4,
+            width: 140,
+            height: 32,
+            text: { content: '<p>Part 1</p>' },
+          },
+        },
+      ],
+    } as never);
+
+    expect(batch).not.toHaveProperty('isError');
+    const persisted = (current.get().scenes[0]!.content as SlideContent).canvas.elements;
+    expect(persisted).toHaveLength(4);
+    const [badge, existingTitle, callout, figure] = persisted;
+    expect(existingTitle!.id).toBe('el-title');
+
+    const expectedPreview = 'Lesson overview with extra descr…';
+    const out = textOf(batch);
+    expect(out).toContain(
+      `op 1: added text element ${JSON.stringify(callout!.id)} at index 2 (${JSON.stringify(expectedPreview)})`,
+    );
+    expect(out).toContain('op 2: op inferred as add_element');
+    expect(out).toContain(`op 2: added image element ${JSON.stringify(figure!.id)} at index 3`);
+    expect(out).not.toContain(`added image element ${JSON.stringify(figure!.id)} at index 3 (`);
+    expect(out).toContain(
+      `op 3: added shape element ${JSON.stringify(badge!.id)} at index 0 ("Part 1")`,
+    );
+
+    expect(batch.details).toMatchObject({
+      ops: [
+        {
+          op: 'add_element',
+          assignedElementId: callout!.id,
+          elementType: 'text',
+          index: 2,
+          preview: expectedPreview,
+        },
+        {
+          op: 'add_element',
+          assignedElementId: figure!.id,
+          elementType: 'image',
+          index: 3,
+        },
+        {
+          op: 'add_element',
+          assignedElementId: badge!.id,
+          elementType: 'shape',
+          index: 0,
+          preview: 'Part 1',
+        },
+      ],
+    });
+    expect((batch.details as { ops: Array<Record<string, unknown>> }).ops[1]).not.toHaveProperty(
+      'preview',
+    );
   });
 
   it('patches quiz, widget and PBL through the same scene-root pointers', async () => {
@@ -1996,6 +2188,7 @@ describe('DSL course-tool wiring', () => {
     expect(tool(tools, 'patch_stage')).toMatchObject({ executionMode: 'sequential' });
     expect(tool(tools, 'read_stage')).not.toHaveProperty('executionMode');
     expect(tool(tools, 'grep_stage')).not.toHaveProperty('executionMode');
+    expect(tool(tools, 'list_course_issues')).not.toHaveProperty('executionMode');
     expect(new Set(names)).toEqual(
       new Set([
         'generate_scene',
@@ -2009,6 +2202,7 @@ describe('DSL course-tool wiring', () => {
         'read_stage',
         'patch_stage',
         'grep_stage',
+        'list_course_issues',
       ]),
     );
   });
@@ -2070,6 +2264,141 @@ describe('grep_stage source scope searches the bounded projection (R6-P2-6)', ()
       scope: 'source',
     } as never)) as { details: { hits: unknown[] } };
     expect(normal.details.hits.length).toBeGreaterThan(0);
+  });
+});
+
+describe('list_course_issues', () => {
+  type Listed = {
+    isError?: boolean;
+    details: {
+      total: number;
+      truncated: boolean;
+      issues: Array<Record<string, unknown>>;
+    };
+  };
+  const unvoiced = {
+    ...slideScene(2, 'scene_unvoiced'),
+    title: 'Unvoiced',
+    actions: [{ id: 'act-2', type: 'speech', text: 'No voice yet' }],
+  } as Scene;
+  const dangling = {
+    ...slideScene(3, 'scene_cue'),
+    title: 'Cue',
+    actions: [
+      { id: 'act-3', type: 'speech', text: 'Look here', audioId: 'asset-3' },
+      { id: 'cue-3', type: 'spotlight', elementId: 'el-gone' },
+    ],
+  } as Scene;
+  // Out of page order on purpose: the list follows the pages, not the array.
+  const issuesCourse = () => course([dangling, slideScene(1, 'scene_ok'), unvoiced]);
+  const listIssues = async (
+    store: CourseStore,
+    params: Record<string, unknown> = {},
+    capabilities?: { isAvailable: (capability: string) => boolean },
+  ) =>
+    (await tool(
+      buildDslCourseTools({
+        store,
+        stageAccess: async () => OWNED,
+        onCheckpoint: () => undefined,
+        ...(capabilities ? { capabilities: capabilities as never } : {}),
+      }),
+      'list_course_issues',
+    ).execute('issues', params)) as Listed;
+
+  it('lists the current issues page by page and drops one once its cause is fixed', async () => {
+    const current = state(issuesCourse());
+    const first = await listIssues(current.store);
+    expect(first.isError).toBeUndefined();
+    expect(first.details).toMatchObject({ total: 2, truncated: false });
+    expect(first.details.issues).toEqual([
+      {
+        kind: 'speech-without-audio',
+        severity: 'warning',
+        scenePath: '/scenes/scene_unvoiced',
+        page: 2,
+        order: 2,
+        title: 'Unvoiced',
+        actionId: 'act-2',
+        // The server cannot see a browser's device cache: said, not guessed.
+        note: 'possibly local audio',
+      },
+      {
+        kind: 'dangling-cue',
+        severity: 'warning',
+        scenePath: '/scenes/scene_cue',
+        page: 3,
+        order: 3,
+        title: 'Cue',
+        actionId: 'cue-3',
+        elementId: 'el-gone',
+      },
+    ]);
+
+    await current.putScene('stage-test', {
+      ...unvoiced,
+      actions: [{ id: 'act-2', type: 'speech', text: 'No voice yet', audioId: 'asset-2' }],
+    } as Scene);
+    const after = await listIssues(current.store);
+    expect(after.details.issues.map((issue) => issue.kind)).toEqual(['dangling-cue']);
+  });
+
+  it('labels only legacy-eligible narration as possibly local audio', async () => {
+    const invalidated = {
+      ...unvoiced,
+      actions: [{ id: 'act-2', type: 'speech', text: 'Edited', audioInvalidated: true }],
+    } as Scene;
+    const listed = await listIssues(state(course([invalidated])).store);
+    expect(listed.details.issues).toEqual([
+      expect.not.objectContaining({ note: expect.anything() }),
+    ]);
+  });
+
+  it('does not report missing narration when the run cannot synthesize speech', async () => {
+    const withoutTts = await listIssues(
+      state(issuesCourse()).store,
+      {},
+      {
+        isAvailable: (capability) => capability !== 'tts',
+      },
+    );
+    expect(withoutTts.details.issues.map((issue) => issue.kind)).toEqual(['dangling-cue']);
+    const withTts = await listIssues(
+      state(issuesCourse()).store,
+      {},
+      {
+        isAvailable: () => true,
+      },
+    );
+    expect(withTts.details.issues.map((issue) => issue.kind)).toEqual([
+      'speech-without-audio',
+      'dangling-cue',
+    ]);
+  });
+
+  it('narrows to one page and refuses a page that is not there', async () => {
+    const current = state(issuesCourse());
+    const one = await listIssues(current.store, { sceneId: 'scene_cue' });
+    expect(one.details.issues).toEqual([expect.objectContaining({ kind: 'dangling-cue' })]);
+    const clean = await listIssues(current.store, { sceneId: 'scene_ok' });
+    expect(clean.details).toMatchObject({ total: 0, issues: [] });
+    const missing = await listIssues(current.store, { sceneId: 'scene_nowhere' });
+    expect(missing.isError).toBe(true);
+    expect(textOf(missing)).toContain('scene_nowhere');
+  });
+
+  it('bounds the list and says how many there are', async () => {
+    const crowded = {
+      ...slideScene(1, 'scene_crowded'),
+      actions: Array.from({ length: 60 }, (_, index) => ({
+        id: `empty-${index}`,
+        type: 'speech',
+        text: ' ',
+      })),
+    } as Scene;
+    const listed = await listIssues(state(course([crowded])).store);
+    expect(listed.details).toMatchObject({ total: 60, truncated: true });
+    expect(listed.details.issues).toHaveLength(50);
   });
 });
 
@@ -2141,6 +2470,7 @@ describe('cross-owner isolation (owner-scoped store)', () => {
       readStage: run(dsl, 'read_stage'),
       patchStage: run(dsl, 'patch_stage'),
       grepStage: run(dsl, 'grep_stage'),
+      listIssues: run(dsl, 'list_course_issues'),
       createStage: run(curriculum, 'create_stage'),
     };
   }
@@ -2205,6 +2535,11 @@ describe('cross-owner isolation (owner-scoped store)', () => {
     } as never)) as { isError?: boolean };
     expect(foreignGrep).toMatchObject(refusalShape);
 
+    const foreignIssues = (await bob.listIssues.execute('issues-1', { stageId } as never)) as {
+      isError?: boolean;
+    };
+    expect(foreignIssues).toMatchObject(refusalShape);
+
     // The document is untouched — the refusal happened before any IO.
     await expect(alice.store.loadDocument(stageId)).resolves.toMatchObject({
       stage: { id: stageId, name: 'Alice stage' },
@@ -2219,6 +2554,12 @@ describe('cross-owner isolation (owner-scoped store)', () => {
     expect(JSON.parse(ownRead.content[0]!.text)).toMatchObject({
       stage: { id: stageId, name: 'Alice stage' },
     });
+    const ownIssues = (await alice.listIssues.execute('issues-2', { stageId } as never)) as {
+      isError?: boolean;
+      details: { stageId: string };
+    };
+    expect(ownIssues.isError).toBeUndefined();
+    expect(ownIssues.details.stageId).toBe(stageId);
   });
 
   it('each owner list contains only that owner’s stage', async () => {
@@ -2300,4 +2641,175 @@ it('allows unrelated text edits on a slide with imported chart formatting', asyn
   } as never);
   expect(result).not.toHaveProperty('isError');
   expect(current.putScene).toHaveBeenCalledTimes(1);
+});
+
+// ── resolveCoursePath accepts any exact scene id ──────────────────────────
+
+it('list_course_issues and read_stage / patch_stage work with a plain nanoid scene', async () => {
+  // Simulate a scene whose id was assigned by the editor (not scene-/scene_).
+  const nanoidSceneId = 'V7q4bPxK2m'; // plausible nanoid, no scene-/scene_ prefix
+  const nanoidScene: Scene = {
+    id: nanoidSceneId,
+    stageId: 'stage-test',
+    type: 'slide',
+    title: 'Nano scene',
+    order: 1,
+    content: {
+      type: 'slide',
+      canvas: {
+        id: 'c-nano',
+        viewportSize: 1000,
+        viewportRatio: 0.5625,
+        theme: { backgroundColor: '#fff', themeColors: [], fontColor: '#333', fontName: 'Arial' },
+        elements: [],
+      },
+    },
+    actions: [], // empty-actions issue
+    createdAt: 0,
+    updatedAt: 0,
+  } as unknown as Scene;
+  const initial = course([nanoidScene]);
+  const current = state(initial);
+  const list = tool(dslTools(current.store), 'list_course_issues');
+  const listResult = await list.execute('list-nano', {});
+  expect(listResult).not.toHaveProperty('isError');
+  const listed = JSON.parse((listResult as { content: Array<{ text: string }> }).content[0]!.text);
+  expect(listed.issues).toHaveLength(1);
+  expect(listed.issues[0].kind).toBe('empty-actions');
+  const scenePath = listed.issues[0].scenePath as string;
+  expect(scenePath).toBe(`/scenes/${nanoidSceneId}`);
+
+  // read_stage with the returned scenePath must succeed.
+  const read = tool(dslTools(current.store), 'read_stage');
+  const readResult = await read.execute('read-nano', { path: scenePath });
+  expect(readResult).not.toHaveProperty('isError');
+
+  // patch_stage with the same path must succeed.
+  const patch = tool(dslTools(current.store), 'patch_stage');
+  const patchResult = await patch.execute('patch-nano', {
+    target: scenePath,
+    intent: 'add speech action',
+    ops: [
+      {
+        op: 'set',
+        path: '/actions/0',
+        value: { id: 'speech-new', type: 'speech', text: 'Hi', audioId: 'x' },
+      },
+    ],
+  });
+  expect(patchResult).not.toHaveProperty('isError');
+  expect(current.putScene).toHaveBeenCalledTimes(1);
+});
+
+// ── list_course_issues marks generating media ─────────────────────────────
+
+it('list_course_issues marks media-not-generated as generating while a job is running', async () => {
+  const { registerPendingMedia, clearPendingMediaTasks } =
+    await import('@/lib/server/agent-runtime/pending-media');
+  const ref = 'gen_vid_test123';
+  const elemId = 'el-video';
+  const videoScene: Scene = {
+    id: 'scene_vid',
+    stageId: 'stage-test',
+    type: 'slide',
+    title: 'Video page',
+    order: 1,
+    content: {
+      type: 'slide',
+      canvas: {
+        id: 'c-vid',
+        viewportSize: 1000,
+        viewportRatio: 0.5625,
+        theme: { backgroundColor: '#fff', themeColors: [], fontColor: '#333', fontName: 'Arial' },
+        elements: [
+          {
+            id: elemId,
+            type: 'video',
+            left: 0,
+            top: 0,
+            width: 100,
+            height: 100,
+            rotate: 0,
+            src: ref,
+            fixedRatio: true,
+          },
+        ],
+      },
+    },
+    actions: [{ id: 's1', type: 'speech', text: 'Hi', audioId: 'x' }],
+    createdAt: 0,
+    updatedAt: 0,
+  } as unknown as Scene;
+  registerPendingMedia({ ref, type: 'video', stageId: 'stage-test' });
+  try {
+    const current = state(course([videoScene]));
+    const list = tool(dslTools(current.store), 'list_course_issues');
+    const result = await list.execute('list-vid', {});
+    expect(result).not.toHaveProperty('isError');
+    const listed = JSON.parse((result as { content: Array<{ text: string }> }).content[0]!.text);
+    expect(listed.issues).toHaveLength(1);
+    expect(listed.issues[0].kind).toBe('media-not-generated');
+    expect(listed.issues[0].note).toBe('generating');
+  } finally {
+    clearPendingMediaTasks();
+  }
+});
+
+describe('patch_stage sizing authority', () => {
+  const base = '/content/canvas/elements/0';
+  const overflow = { key: 'v1:' + 'a'.repeat(64), left: 0, right: 0, top: 0, bottom: 0 };
+  function fixture() {
+    const scene = slideScene();
+    const canvas = (scene.content as SlideContent).canvas;
+    const original = { ...canvas.elements[0]!, height: 182 };
+    Object.assign(canvas.elements[0]!, { height: 182, autoHeight: true, textOverflow: overflow });
+    const current = state(course([scene]));
+    const patch = tool(dslTools(current.store), 'patch_stage');
+    return {
+      original,
+      canvas,
+      read: () => (current.get().scenes[0]!.content as SlideContent).canvas.elements[0],
+      run: (...ops: unknown[]) =>
+        patch.execute('change', {
+          target: '/scenes/' + scene.id,
+          intent: 'Adjust title',
+          ops,
+        } as never),
+    };
+  }
+  it.each(['autoHeight', 'textOverflow', 'element', 'canvas', 'height', 'key'])(
+    'atomically rejects %s override',
+    async (key) => {
+      const { run, read, original, canvas } = fixture();
+      const before = structuredClone(read());
+      const op =
+        key === 'element'
+          ? { op: 'set', path: base, value: original }
+          : key === 'canvas'
+            ? { op: 'set', path: '/content/canvas', value: { ...canvas, elements: [original] } }
+            : key === 'height'
+              ? { op: 'set', path: base + '/height', value: 400 }
+              : key === 'key'
+                ? { op: 'set', path: base + '/textOverflow/key', value: 'v1:' + 'b'.repeat(64) }
+                : { op: 'remove', path: base + '/' + key };
+      expect(await run({ op: 'set', path: base + '/top', value: 42 }, op)).toMatchObject({
+        isError: true,
+      });
+      expect(read()).toEqual(before);
+    },
+  );
+  it.each([
+    ['content', '<p>New</p>'],
+    ['width', 200],
+    ['defaultFontName', 'Arial'],
+    ['left', 95],
+    ['defaultColor', '#f00'],
+  ] as const)('handles changes to %s', async (key, value) => {
+    const { run, read } = fixture();
+    expect(await run({ op: 'set', path: base + '/' + key, value })).not.toHaveProperty('isError');
+    expect(read()).toMatchObject({ [key]: value, autoHeight: true, height: 182 });
+    if (key === 'left' || key === 'defaultColor')
+      expect(read()).toHaveProperty('textOverflow', overflow);
+    else expect(read()).not.toHaveProperty('textOverflow');
+  });
 });

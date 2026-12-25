@@ -2,7 +2,7 @@
 
 /**
  * Workbench session store — the browser's fold over a PR1 agent-runtime job's
- * durable event log (`/api/agent/sessions/:id/events`).
+ * durable event log (`/api/v1/sessions/:id/events`).
  *
  * Ported from the spike's `lib/workbench/session-store.ts` and adapted to the
  * PR1 control plane: the event shapes are the runner's (`PersistedEvent` in
@@ -22,8 +22,13 @@
  *    `lastEventId` instead of replaying the whole run.
  */
 import { create } from 'zustand';
-import i18n from 'i18next';
-import { supportedLocaleOf } from '@/lib/i18n/types';
+import {
+  contextBudgetCopyKey,
+  contextBudgetHintKey,
+  contextBudgetReason,
+} from '@/lib/agent/runtime/context-budget-error';
+import { SESSION_INTERRUPT_REASONS, SESSION_RESUME_REASONS } from '@/lib/agent-runtime/lifecycle';
+import { pageInsertCallsIn, PAGE_GENERATION_TOOLS } from './page-insert';
 import { isSkillLoadTool, skillLoadId } from './skill-load';
 import {
   defaultWorkbenchTranslator,
@@ -32,6 +37,7 @@ import {
 } from '@/lib/i18n/workbench';
 import { parseElementRefs, type ElementRef } from './element-refs';
 import { parseCourseRefs, type CourseRef } from './course-refs';
+import { questionSeqOf } from './question-answer';
 import { appendCourseSighting, courseSightingsOf } from './run-courses';
 import {
   isWorkbenchMaterialMime,
@@ -39,6 +45,9 @@ import {
   resolveWorkbenchMaterialMime,
 } from './material-upload-policy';
 import { fetchMaterialPolicy, type MaterialPolicy } from '@/lib/generation-run-client/api';
+import { uploadMaterialFile } from '@/lib/workbench/material-upload';
+import { UploadRefusedError } from '@/lib/workbench/upload-refused';
+import { RuntimeApiError, type MaterialSnapshot } from '@/runtime/contract/generated/sdk';
 
 export type ChatNodeKind =
   | 'user'
@@ -47,6 +56,14 @@ export type ChatNodeKind =
   | 'system'
   | 'tool'
   | 'boundary'
+  /**
+   * The run's context compaction replaced earlier messages with a summary
+   * before the next model call (`LIFECYCLE.contextCompacted`). A centered
+   * divider at the chronological point where that became true: everything
+   * above it the agent now knows only through `compactionSummary`. Durable by
+   * construction — the frame replays, so the divider survives refresh.
+   */
+  | 'compaction'
   /**
    * The classrooms ONE EXCHANGE produced or was pointed at, as things you can
    * click.
@@ -103,6 +120,18 @@ export type SystemTone = 'info' | 'success' | 'error';
 export interface QuestionOption {
   id: string;
   label: string;
+  /**
+   * The agent's recommended choice, at most one per question. Absent on every
+   * envelope written before the field existed.
+   */
+  recommended?: true;
+  /**
+   * On the recommended option only: the agent can carry it out with nothing
+   * further from the user, so the answer form may auto-confirm it
+   * (`question-auto-confirm-state.ts`). Absent when the user has to act first,
+   * and on every envelope written before the field existed.
+   */
+  autoConfirm?: true;
 }
 
 export interface ChatNode {
@@ -111,8 +140,12 @@ export interface ChatNode {
   text: string;
   /** Product-owned copy resolved at render time; `text` is the zh fallback. */
   copyKey?: WorkbenchCopyKey;
-  /** User nodes only: display names from `user_message.data.materials`. */
-  materials?: string[];
+  /**
+   * User nodes only: what `user_message.data.materials` attached, by display
+   * name, with the library id and type when the record carries them (older
+   * records hold the name only).
+   */
+  materials?: SentMaterial[];
   /**
    * User nodes only: the slide elements the message pointed at, from
    * `user_message.data.elementRefs`. Read from the durable event so a replayed
@@ -146,6 +179,8 @@ export interface ChatNode {
    * recognise as the same fact.
    */
   detail?: string;
+  /** System notices only: the code of the failure, which its sentence is chosen by. */
+  errorCode?: string;
   /**
    * System notices only: what the user can DO about it, one short clause on
    * its own line. Separate from `text` so the summary stays a statement of
@@ -154,11 +189,24 @@ export interface ChatNode {
   hint?: string;
   /** Product-owned hint resolved at render time. */
   hintCopyKey?: WorkbenchCopyKey;
+  /**
+   * Compaction dividers only: the summary the run substituted for earlier
+   * messages, verbatim from the durable `context_compacted` frame. Expanded
+   * behind the divider — never spliced into `text`.
+   */
+  compactionSummary?: string;
+  /** Compaction dividers only: the admission counts around the cut. */
+  compactionTokensBefore?: number;
+  compactionTokensAfter?: number;
+  compactionMessagesBefore?: number;
+  compactionMessagesAfter?: number;
   /** Thinking bars only: wall-clock bounds for the "thought for Ns" summary. */
   startedAt?: number;
   endedAt?: number;
   /** Tool cards only. */
   toolCallId?: string;
+  /** The call is still being written by the model; execution has not started. */
+  toolStreaming?: boolean;
   toolName?: string;
   /**
    * The call's arguments as the STRUCTURE the agent sent, not a truncated JSON
@@ -203,6 +251,12 @@ export interface ChatNode {
    * question (the composer below the card is the answer box).
    */
   questionOptions?: QuestionOption[];
+  /**
+   * Question cards only: supporting material the agent attached (a proposed
+   * plan), shown collapsed under the one-line question. Absent on older
+   * envelopes, whose whole text is in `text`.
+   */
+  questionDetails?: string;
   /** Question cards only: several options may be picked at once. */
   questionMultiSelect?: boolean;
   /**
@@ -211,6 +265,12 @@ export interface ChatNode {
    * see `answerOpenQuestions`.
    */
   questionAnswered?: boolean;
+  /**
+   * Question cards only: the form's countdown sent the recommended option, not
+   * the user. From the answer's own record (`user_message.data.questionAnswer`),
+   * so every browser says the same.
+   */
+  questionAutoConfirmed?: true;
   /**
    * User, assistant and question nodes: the timestamp of the event that drew them. The
    * request preview places the conversation's own moments (the request, the
@@ -284,6 +344,19 @@ export function sessionBuildsCourse(
 /** The fold's half of the store: everything `foldEvent` may read or write. */
 export interface WorkbenchFold {
   status: SessionStatus;
+  /**
+   * The conversation is over: a run ended because its history is too large
+   * even to be summarized (`CONTEXT_BUDGET_EXCEEDED:summary_input_too_large`).
+   * A resend only adds to that history, so no resend can succeed: the
+   * composer closes and the failure notice offers a new chat instead. The
+   * other context-budget failures are not this: the next message can still
+   * get through (it adds a cut point, or retries a failed summary request),
+   * so the composer stays open beside the same notice. Assigned on EVERY
+   * terminal `session_end` — a later end that is not the block (another
+   * client ran after a model switch, say) clears it — which is what keeps the
+   * flag a pure function of the applied event prefix, replaying exactly.
+   */
+  contextBlocked: boolean;
   lastEventId: number;
   error: string | null;
   courseTitle: string | null;
@@ -316,15 +389,6 @@ export interface WorkbenchFold {
    * diff would be state that can go stale in a way the list cannot.
    */
   libraryRevision: number;
-  /**
-   * The same counter for the owner's MATERIAL library: bumped by a
-   * `library_changed` whose `library` is `materials` (a folder created or
-   * renamed, materials moved or renamed, an extraction started or settled).
-   * What lists materials -- the composer's picker and `@` -- refetches on an
-   * increase. Course writes never bump it, and material writes never bump
-   * `libraryRevision`, so neither list refetches for the other's changes.
-   */
-  materialLibraryRevision: number;
   /**
    * Stage ids seen in `stage_link` events (legacy `course_link` accepted on
    * replay), in first-seen order. The workspace records how many came from the
@@ -376,7 +440,7 @@ export interface WorkbenchFold {
   runCourseStageIds: readonly string[];
   /**
    * The page order the agent is generating right now, folded from the
-   * `generate_scene` tool card. The course pane reads it to mark that page as
+   * page generation tool card. The course pane reads it to mark that page as
    * in-progress.
    */
   generatingOrder: number | null;
@@ -502,7 +566,6 @@ export interface WorkbenchState extends WorkbenchSessionState {
   setReplaying: (replaying: boolean) => void;
   /** Atomically closes replay and records its stage-link navigation baseline. */
   finishReplay: () => void;
-  setError: (error: string | null) => void;
   setSessionPrompt: (prompt: string | null) => void;
   /**
    * The rename's optimistic write, and its rollback: the caller sets the new
@@ -583,6 +646,7 @@ export function createInitialSessionState(): WorkbenchSessionState {
     // not arrived yet is presumed running, so the button does not flash SEND
     // before flipping to STOP.
     status: 'idle',
+    contextBlocked: false,
     lastEventId: 0,
     error: null,
     epoch: 0,
@@ -596,7 +660,6 @@ export function createInitialSessionState(): WorkbenchSessionState {
     pages: {},
     chat: [],
     libraryRevision: 0,
-    materialLibraryRevision: 0,
     stageLinkStageIds: [],
     touchedStageIds: [],
     runCourseStageIds: [],
@@ -796,12 +859,14 @@ function assistantIndex(chat: ChatNode[], key: string | null): number {
   return streamingAssistantIndex(chat);
 }
 
-/** The index of the tool card that is running right now, or -1. */
+/**
+ * The index of the tool card that is running right now, or -1. A card still
+ * being written by the model has not started, so nothing is attributed to it.
+ */
 function runningToolIndex(chat: ChatNode[]): number {
-  for (let i = chat.length - 1; i >= 0; i -= 1) {
-    if (chat[i].kind === 'tool' && chat[i].toolState === 'running') return i;
-  }
-  return -1;
+  return chat.findLastIndex(
+    (node) => node.kind === 'tool' && node.toolState === 'running' && !node.toolStreaming,
+  );
 }
 
 /** Close any streaming thinking bars — text starting means the reasoning ended. */
@@ -826,13 +891,27 @@ function settleStreamingThinking(chat: ChatNode[], ts: number): ChatNode[] {
  * replay agree with the live session: a historical card is already answered
  * when it is first painted, so it never flashes as clickable.
  */
-function answerOpenQuestions(chat: ChatNode[], answerText: unknown): ChatNode[] {
+function answerOpenQuestions(
+  chat: ChatNode[],
+  answerText: unknown,
+  questionAnswer?: unknown,
+): ChatNode[] {
   // A textless user event is an implicit material attachment. It stays queued
   // behind ask_user and must not make the durable question look answered.
   if (!String(answerText ?? '').trim()) return chat;
   if (!chat.some((n) => n.kind === 'question' && !n.questionAnswered)) return chat;
+  const answer = questionAnswer as { questionSeq?: unknown; source?: unknown } | null | undefined;
+  const autoConfirmed = answer?.source === 'auto_confirm' ? answer.questionSeq : undefined;
   return chat.map((n) =>
-    n.kind === 'question' && !n.questionAnswered ? { ...n, questionAnswered: true } : n,
+    n.kind === 'question' && !n.questionAnswered
+      ? {
+          ...n,
+          questionAnswered: true,
+          ...(autoConfirmed !== undefined && questionSeqOf(n.key) === autoConfirmed
+            ? { questionAutoConfirmed: true as const }
+            : {}),
+        }
+      : n,
   );
 }
 
@@ -840,11 +919,18 @@ function answerOpenQuestions(chat: ChatNode[], answerText: unknown): ChatNode[] 
 function questionOptionsOf(value: unknown): QuestionOption[] {
   if (!Array.isArray(value)) return [];
   return (value as unknown[])
-    .map((raw) => {
-      const option = raw as { id?: unknown; label?: unknown } | null;
+    .map((raw): QuestionOption => {
+      const option = raw as {
+        id?: unknown;
+        label?: unknown;
+        recommended?: unknown;
+        autoConfirm?: unknown;
+      } | null;
       return {
         id: String(option?.id ?? '').trim(),
         label: String(option?.label ?? '').trim(),
+        ...(option?.recommended === true ? { recommended: true as const } : {}),
+        ...(option?.autoConfirm === true ? { autoConfirm: true as const } : {}),
       };
     })
     .filter((option) => option.id && option.label);
@@ -932,6 +1018,49 @@ function skillLoadCallsIn(message: unknown): { id: string; args: { path: string 
   });
 }
 
+/**
+ * Draw the card of a page the agent is writing while its arguments stream.
+ *
+ * The cards exist only between the message's updates and its execution:
+ * `tool_execution_start` takes them over by call id, and `message_end` drops
+ * those whose message failed or left the call out, so none can keep spinning.
+ */
+function withStreamingPageInserts(
+  chat: ChatNode[],
+  message: unknown,
+  ts: number,
+  ended: boolean,
+): ChatNode[] {
+  const stopped = (message as { stopReason?: string } | undefined)?.stopReason;
+  const failed = ended && (stopped === 'error' || stopped === 'aborted');
+  const calls = failed ? [] : pageInsertCallsIn(assistantBlocks(message));
+  if (calls.length === 0 && !chat.some((node) => node.toolStreaming)) return chat;
+  const byId = new Map(calls.map((call) => [call.id, call]));
+  const kept = chat.flatMap((node) => {
+    if (!node.toolStreaming) return [node];
+    const call = byId.get(node.toolCallId ?? '');
+    if (call) return [{ ...node, toolArgs: call.args }];
+    return ended ? [] : [node];
+  });
+  const drawn = new Set(kept.flatMap((node) => (node.toolCallId ? [node.toolCallId] : [])));
+  const added = calls
+    .filter((call) => !drawn.has(call.id))
+    .map(
+      (call): ChatNode => ({
+        key: `page-insert-${call.id}`,
+        kind: 'tool',
+        text: '',
+        toolCallId: call.id,
+        toolName: 'edit_deck',
+        toolArgs: call.args,
+        toolState: 'running',
+        toolStreaming: true,
+        toolStartedAt: ts,
+      }),
+    );
+  return added.length > 0 ? [...settleStreamingThinking(kept, ts), ...added] : kept;
+}
+
 function settleRunningToolCards(
   chat: ChatNode[],
   options: {
@@ -948,7 +1077,7 @@ function settleRunningToolCards(
   return chat.map((node) => {
     if (node.kind !== 'tool' || node.toolState !== 'running') return node;
     if (onlyCallIds && (!node.toolCallId || !onlyCallIds.has(node.toolCallId))) return node;
-    if (node.toolName === 'generate_scene') onGeneratingCardSettled?.();
+    if (PAGE_GENERATION_TOOLS.has(node.toolName ?? '')) onGeneratingCardSettled?.();
     return {
       ...node,
       toolState: 'failed' as const,
@@ -1058,7 +1187,13 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       // A follow-up-driven new run (continuous chat): the user's bubble is
       // already on the timeline from the `user_message` event and the header
       // carries the working state, so the run restart itself is not a row.
-      if (data.reason === 'follow_up') {
+      // A clean step-boundary handoff is the same shape: the previous run
+      // parked at a step boundary mid-answer, nothing failed, and the new
+      // instance simply continues generating — no "resumed" notice either.
+      if (
+        data.reason === SESSION_RESUME_REASONS.followUp ||
+        data.reason === SESSION_RESUME_REASONS.cleanHandoff
+      ) {
         // A new run: do not keep writing into the previous reply.
         next.thinkingKey = null;
         next.assistantKey = null;
@@ -1120,8 +1255,15 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       // handoff / lease lost). The row stays `running`; another instance will
       // claim it and append `session_resumed`. One quiet line is the right
       // register — the user did nothing and needs to do nothing.
+      //
+      // A clean step-boundary handoff is silent: the previous step finished
+      // normally, the next instance will continue seamlessly, and there is
+      // nothing for the user to notice or act on.
       closeWaiting(next);
       next.waitingArmed = false;
+      if ((data as { reason?: string }).reason === SESSION_INTERRUPT_REASONS.cleanHandoff) {
+        break;
+      }
       next.chat = [
         ...next.chat,
         {
@@ -1150,17 +1292,11 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
         !messageText.trim() &&
         state.chat.some((node) => node.kind === 'question' && !node.questionAnswered);
       const steer = data.delivery === 'steer' && !blockedByQuestion;
-      // Two shapes exist in the durable log: structured {path, originalName}
-      // and the first PR4 build's string form `materials/x.pdf (display name)`.
+      // Two shapes exist in the durable log: structured {materialId,
+      // originalName, mime} (or the older {path, originalName}) and the first
+      // PR4 build's string form `materials/x.pdf (display name)`.
       const attachments = Array.isArray(data.materials)
-        ? (data.materials as unknown[]).map((m) => {
-            if (typeof m === 'string') {
-              const match = /^([\s\S]+?)（([\s\S]*)）$/.exec(m);
-              return match ? match[2] : m;
-            }
-            const obj = m as { path?: unknown; originalName?: unknown };
-            return obj.originalName ? String(obj.originalName) : String(obj.path ?? '');
-          })
+        ? (data.materials as unknown[]).map(parseSentMaterial)
         : [];
       // Slide elements the message pointed at. The control plane validates and
       // persists this field; replay still treats the durable log as untrusted so
@@ -1172,7 +1308,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       // session-level list of what the conversation is "about".
       const courseRefs = parseCourseRefs(data.courseRefs);
       next.chat = [
-        ...answerOpenQuestions(state.chat, messageText),
+        ...answerOpenQuestions(state.chat, messageText, data.questionAnswer),
         {
           key,
           kind: 'user',
@@ -1227,6 +1363,9 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
         text: question,
         at: event.ts,
         ...(options.length > 0 ? { questionOptions: options } : {}),
+        ...(typeof data.details === 'string' && data.details.trim()
+          ? { questionDetails: data.details.trim() }
+          : {}),
         // Multi-select only means something when there is a set to pick from.
         ...(data.multiSelect && options.length > 0 ? { questionMultiSelect: true } : {}),
       };
@@ -1266,6 +1405,52 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
           : state.chat;
       break;
     }
+    case 'context_compacted': {
+      // The one "the job says something about itself" fact the user must not
+      // miss: past this divider the agent answers from the summary plus the
+      // kept tail, and a conversation that silently forgets its own past reads
+      // as a bug. This used to ride a `trace`, which folds onto a running
+      // tool's card and is dropped without one — and compaction runs before
+      // the model call, so there usually is none. The frame is durable, so the
+      // divider lands identically live and on replay, at the chronological
+      // point where the summary became the agent's only memory of everything
+      // above it.
+      const summary = String(data.summary ?? '');
+      if (!summary.trim()) break;
+      const count = (value: unknown) =>
+        typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+      // Compaction runs before a model call. If the turn's waiting (gap)
+      // node is already open, appending would put the divider below it, and
+      // the gap turns into the reply in place — so the new reasoning and
+      // tools would render above the divider, whose caption says the
+      // opposite. Insert before the gap so the divider stays above the reply
+      // it enabled.
+      const gapIdx = next.waitingKey ? next.chat.findIndex((n) => n.key === next.waitingKey) : -1;
+      next.chat = [
+        ...(gapIdx >= 0 ? next.chat.slice(0, gapIdx) : next.chat),
+        {
+          key,
+          kind: 'compaction' as const,
+          text: defaultWorkbenchTranslator('workbench.system.contextCompacted'),
+          copyKey: 'workbench.system.contextCompacted' as const,
+          compactionSummary: summary,
+          ...(count(data.tokensBefore) !== undefined
+            ? { compactionTokensBefore: count(data.tokensBefore) }
+            : {}),
+          ...(count(data.tokensAfter) !== undefined
+            ? { compactionTokensAfter: count(data.tokensAfter) }
+            : {}),
+          ...(count(data.messagesBefore) !== undefined
+            ? { compactionMessagesBefore: count(data.messagesBefore) }
+            : {}),
+          ...(count(data.messagesAfter) !== undefined
+            ? { compactionMessagesAfter: count(data.messagesAfter) }
+            : {}),
+        },
+        ...(gapIdx >= 0 ? next.chat.slice(gapIdx) : []),
+      ];
+      break;
+    }
     case 'thinking_end': {
       // Durable settle marker from the runner: reasoning handed over to text
       // at this instant. Settling HERE (not on the volatile first text delta)
@@ -1292,7 +1477,14 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       if (!isAssistantMessage(data.message)) break;
       const thinking = assistantThinking(data.message);
       const text = assistantText(data.message);
-      if (!thinking && !text) break;
+      if (!thinking && !text) {
+        const drawn = withStreamingPageInserts(next.chat, data.message, event.ts, false);
+        if (drawn !== next.chat) {
+          next.chat = drawn;
+          closeWaiting(next);
+        }
+        break;
+      }
       const canCreate =
         state.generationOpen ||
         next.generationOpen ||
@@ -1359,7 +1551,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
           next.assistantKey = key;
         }
       }
-      next.chat = chat;
+      next.chat = withStreamingPageInserts(chat, data.message, event.ts, false);
       next.thinkingKey = thinkingKey;
       break;
     }
@@ -1484,7 +1676,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       } else if (text && canCreate) {
         chat = [...chat, { key, kind: 'assistant', text, at: event.ts }];
       }
-      next.chat = chat;
+      next.chat = withStreamingPageInserts(chat, data.message, event.ts, true);
       next.thinkingKey = null;
       next.assistantKey = null;
       next.generationOpen = false;
@@ -1498,7 +1690,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       const toolName = String(data.toolName ?? 'tool');
       // Which page is being written right now, folded from the call's own
       // arguments so it survives a replay like everything else here.
-      if (toolName === 'generate_scene') {
+      if (PAGE_GENERATION_TOOLS.has(toolName)) {
         const order = (data.args as { order?: unknown } | undefined)?.order;
         if (typeof order === 'number') next.generatingOrder = order;
       }
@@ -1523,7 +1715,12 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       if (existingIndex >= 0) {
         next.chat = next.chat.map((node, index) =>
           index === existingIndex
-            ? { ...node, toolName, toolArgs: toolArgsOf(data.args) ?? node.toolArgs }
+            ? {
+                ...node,
+                toolName,
+                toolArgs: toolArgsOf(data.args) ?? node.toolArgs,
+                toolStreaming: undefined,
+              }
             : node,
         );
         break;
@@ -1546,7 +1743,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
     case 'tool_execution_end': {
       const id = String(data.toolCallId ?? '');
       const ended = state.chat.find((n) => n.kind === 'tool' && n.toolCallId === id);
-      if (ended?.toolName === 'generate_scene') next.generatingOrder = null;
+      if (PAGE_GENERATION_TOOLS.has(ended?.toolName ?? '')) next.generatingOrder = null;
       const result = data.result as { details?: unknown } | undefined;
       next.chat = state.chat.map((node) =>
         node.kind === 'tool' && node.toolCallId === id
@@ -1620,11 +1817,8 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
         if (sceneId) {
           const sceneStageId =
             typeof data.stageId === 'string' && data.stageId ? data.stageId : undefined;
-          const lastRunningIdx = [...next.chat]
-            .reverse()
-            .findIndex((n) => n.kind === 'tool' && n.toolState === 'running');
-          if (lastRunningIdx >= 0) {
-            const idx = next.chat.length - 1 - lastRunningIdx;
+          const idx = runningToolIndex(next.chat);
+          if (idx >= 0) {
             next.chat = next.chat.map((n, i) =>
               i === idx ? { ...n, sceneId, ...(sceneStageId ? { sceneStageId } : {}) } : n,
             );
@@ -1669,12 +1863,9 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       break;
     }
     case 'library_changed': {
-      // A material-library write is not a course-library write: it bumps its
-      // own counter and stops here (it names no stage to sight).
-      if (data.library === 'materials') {
-        next.materialLibraryRevision = state.materialLibraryRevision + 1;
-        break;
-      }
+      // A material-library write is not a course-library write (it names no
+      // stage to sight): what lists materials follows the notifications.
+      if (data.library === 'materials') break;
       // A stage or folder write landed. The workspace's tree cannot know from
       // here WHAT it should look like — only that what it is showing predates a
       // write — so the fold counts the write and the shell refetches the
@@ -1720,6 +1911,13 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
     case 'session_end': {
       const status = (data.status as SessionStatus) ?? 'succeeded';
       next.status = status;
+      // Assigned on EVERY terminal end, not only the failure: a later clean
+      // end (another client ran after a model switch) must lift the block.
+      {
+        const cause = status === 'failed' ? (data.error ? String(data.error).trim() : '') : '';
+        next.contextBlocked =
+          status === 'failed' && contextBudgetReason(cause) === 'summary_input_too_large';
+      }
       // A run ending is not a conversation ending. Success leaves no mark:
       // the next user bubble is the break. Cancel is a small centered note.
       // Failure stays loud so it cannot be scrolled past.
@@ -1738,17 +1936,34 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
         // sentence, which read as a log line and — because every auto-retry
         // appends its own marker — stacked N identical copies of it.
         const cause = data.error ? String(data.error).trim() : '';
+        // A context-budget block names its specific reason (summarization
+        // failed, the conversation does not fit, nothing left to cut) and
+        // points at the action that can actually help — retrying an oversized
+        // transcript would hit the same limit, and a misconfigured output
+        // budget is an operator fix, so that one deliberately has no hint.
+        const budgetCopyKey = contextBudgetCopyKey(cause);
+        const budgetHintCopyKey = budgetCopyKey
+          ? contextBudgetHintKey(cause)
+          : 'workbench.system.retryHint';
         next.chat = [
           ...settled,
           {
             key,
             kind: 'system',
             tone: 'error',
-            text: defaultWorkbenchTranslator('workbench.system.runFailed'),
-            copyKey: 'workbench.system.runFailed',
-            hint: defaultWorkbenchTranslator('workbench.system.retryHint'),
-            hintCopyKey: 'workbench.system.retryHint',
+            text: defaultWorkbenchTranslator(budgetCopyKey ?? 'workbench.system.runFailed'),
+            copyKey: budgetCopyKey ?? 'workbench.system.runFailed',
+            ...(budgetHintCopyKey
+              ? {
+                  hint: defaultWorkbenchTranslator(budgetHintCopyKey),
+                  hintCopyKey: budgetHintCopyKey,
+                }
+              : {}),
             ...(cause ? { detail: cause } : {}),
+            // The reason of a context-budget failure is said by its own copy.
+            ...(!budgetCopyKey && typeof data.errorCode === 'string'
+              ? { errorCode: data.errorCode }
+              : {}),
           },
         ];
         break;
@@ -1955,7 +2170,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set) => ({
       replaying: false,
       replayedStageLinkCount: state.stageLinkStageIds.length,
     })),
-  setError: (error) => set({ error }),
   setSessionPrompt: (sessionPrompt) => set({ sessionPrompt }),
   setSessionTitle: (sessionTitle) =>
     set((state) => ({
@@ -1986,227 +2200,51 @@ export const useWorkbenchStore = create<WorkbenchState>((set) => ({
   },
 }));
 
-// ── Control-plane client ─────────────────────────────────────────────────────
-
-/** The session meta the PR1 control plane returns on create. */
-export interface WorkbenchSessionMeta {
-  id: string;
-  stageId: string;
-  status: SessionStatus;
-  prompt: string;
-  /** False when the server dropped the `@`-named classrooms it was sent. */
-  courseRefsAccepted?: boolean;
-}
-
-/** A control-plane failure that keeps the HTTP status / error code. */
-export class WorkbenchApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly errorCode?: string,
-    readonly terminalStatus?: SessionStatus,
-  ) {
-    super(message);
-    this.name = 'WorkbenchApiError';
+/** Show how a conversation ended when its log has not said so, if it is still the attached one. */
+export function settleSessionStatus(sessionId: string, status: SessionStatus): void {
+  if (useWorkbenchStore.getState().sessionId === sessionId) {
+    useWorkbenchStore.setState({ status });
   }
-}
-
-export async function createWorkbenchSession(input: {
-  prompt: string;
-  skill?: string;
-  materials?: WorkbenchMaterial[];
-  /**
-   * Classrooms `@`-named on this first message. Only the launch composers use
-   * this: every later mention rides its own `POST /messages`. Omitted from the
-   * body entirely when empty, so a request without one is byte-identical to
-   * what it always was.
-   */
-  courseRefs?: readonly CourseRef[];
-  stageId?: string;
-  existingCourse?: boolean;
-}): Promise<WorkbenchSessionMeta> {
-  const res = await fetch('/api/agent/sessions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      prompt: input.prompt,
-      ...(input.skill ? { skill: input.skill } : {}),
-      ...(input.courseRefs?.length ? { courseRefs: input.courseRefs } : {}),
-      ...(input.stageId ? { stageId: input.stageId } : {}),
-      ...(input.existingCourse ? { existingCourse: true } : {}),
-      ...(input.materials?.length
-        ? { materialIds: input.materials.map((material) => material.materialId) }
-        : {}),
-      ...interfaceLocale(),
-    }),
-  });
-  const body = (await res.json().catch(() => ({}))) as {
-    id?: string;
-    stageId?: string;
-    status?: SessionStatus;
-    prompt?: string;
-    courseRefs?: CourseRef[];
-    error?: string;
-    errorCode?: string;
-    message?: string;
-  };
-  if (!res.ok || !body.id || !body.stageId) {
-    throw new WorkbenchApiError(
-      body.message ?? body.error ?? `POST /api/agent/sessions -> ${res.status}`,
-      res.status,
-      body.errorCode,
-    );
-  }
-  return {
-    id: body.id,
-    stageId: body.stageId,
-    status: body.status ?? 'queued',
-    prompt: body.prompt ?? input.prompt,
-    // The capability receipt, same idea as `POST /messages`': an older route
-    // answers 202 while silently dropping a field it does not know. The caller
-    // compares what came back with what it sent and says so rather than losing
-    // a mention quietly.
-    courseRefsAccepted: (body.courseRefs?.length ?? 0) >= (input.courseRefs?.length ?? 0),
-  };
-}
-
-/**
- * Name a conversation, or clear the name (`null`) so its title goes back to
- * being derived from the first message.
- *
- * Returns the stored title — normally what was sent, but the server caps the
- * length, so the caller settles its optimistic write on the answer rather than
- * on its own input.
- */
-export async function renameWorkbenchSession(
-  sessionId: string,
-  title: string | null,
-): Promise<string | null> {
-  const res = await fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}`, {
-    method: 'PATCH',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ title }),
-  });
-  const body = (await res.json().catch(() => ({}))) as {
-    title?: string | null;
-    error?: string;
-    errorCode?: string;
-    message?: string;
-  };
-  if (!res.ok) {
-    throw new WorkbenchApiError(
-      body.message ?? body.error ?? `PATCH /api/agent/sessions -> ${res.status}`,
-      res.status,
-      body.errorCode,
-    );
-  }
-  return body.title ?? null;
-}
-
-export async function cancelWorkbenchSession(sessionId: string): Promise<void> {
-  const res = await fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/cancel`, {
-    method: 'POST',
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as {
-      error?: string;
-      message?: string;
-      code?: string;
-      errorCode?: string;
-      status?: SessionStatus;
-    };
-    throw new WorkbenchApiError(
-      body.message ?? body.error ?? `POST cancel -> ${res.status}`,
-      res.status,
-      body.code ?? body.errorCode,
-      body.status,
-    );
-  }
-}
-
-/** Recover the terminal status reported by cancel's already-finished conflict. */
-export function terminalStatusFromCancelError(error: unknown): SessionStatus | null {
-  if (!(error instanceof WorkbenchApiError) || error.status !== 409) return null;
-  if (error.errorCode) {
-    if (error.errorCode !== 'SESSION_ALREADY_TERMINAL') return null;
-    return error.terminalStatus === 'succeeded' ||
-      error.terminalStatus === 'failed' ||
-      error.terminalStatus === 'cancelled'
-      ? error.terminalStatus
-      : null;
-  }
-  // Rolling-deploy compatibility with an older route that returned only text.
-  const match = /^session is already (succeeded|failed|cancelled)$/.exec(error.message);
-  return (match?.[1] as SessionStatus | undefined) ?? null;
-}
-
-/** Handle a terminal cancel conflict; mutate only if its session is still attached. */
-export function recoverTerminalCancelStatus(sessionId: string, error: unknown): boolean {
-  const status = terminalStatusFromCancelError(error);
-  if (!status) return false;
-  if (useWorkbenchStore.getState().sessionId !== sessionId) return true;
-  useWorkbenchStore.setState({ status });
-  return true;
-}
-
-/**
- * The interface language a request is sent from, for the run's material
- * wording (#1880): the shared i18next instance's current language when it is
- * a supported one; otherwise nothing is sent and the server falls back.
- */
-function interfaceLocale(): { locale?: string } {
-  const locale = supportedLocaleOf(i18n.language);
-  return locale ? { locale } : {};
-}
-
-/**
- * Send a follow-up into a live conversation. The server decides the delivery
- * shape (steer into a live run, or queue a new run on an idle session); the
- * event stream carries the bubble and whatever the agent does next, so there
- * is nothing to set locally here.
- *
- * `elementRefs` is omitted from the body entirely when nothing is staged. When
- * present, the control plane validates the complete element identity, persists
- * the refs on the durable user event, and the runner resolves them against the
- * active course before adding them to model context. `courseRefs` — the courses
- * the user named with `@` — follows exactly the same rule, and is likewise
- * absent from the body when the composer has none.
- */
-export async function postWorkbenchMessage(
-  sessionId: string,
-  text: string,
-  materials: WorkbenchMaterial[] = [],
-  elementRefs: readonly ElementRef[] = [],
-  courseRefs: readonly CourseRef[] = [],
-): Promise<{ elementRefsAccepted: boolean; courseRefsAccepted: boolean }> {
-  const res = await fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      text,
-      ...(materials.length
-        ? { materialIds: materials.map((material) => material.materialId) }
-        : {}),
-      ...(elementRefs.length ? { elementRefs } : {}),
-      ...(courseRefs.length ? { courseRefs } : {}),
-      ...interfaceLocale(),
-    }),
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-    throw new Error(body.message ?? body.error ?? `POST messages -> ${res.status}`);
-  }
-  const body = (await res.json().catch(() => ({}))) as {
-    elementRefsAccepted?: unknown;
-    courseRefsAccepted?: unknown;
-  };
-  return {
-    elementRefsAccepted: body.elementRefsAccepted === true,
-    courseRefsAccepted: body.courseRefsAccepted === true,
-  };
 }
 
 /** A durable material asset selected in a workbench composer. */
+/** A file a sent message carried, as its bubble shows it. */
+export interface SentMaterial {
+  name: string;
+  /** The library material, when the record names it: its original can be shown. */
+  materialId?: string;
+  mime?: string;
+}
+
+/** One entry of `user_message.data.materials`, in any shape the durable log holds. */
+export function parseSentMaterial(entry: unknown): SentMaterial {
+  if (typeof entry === 'string') {
+    const match = /^([\s\S]+?)（([\s\S]*)）$/.exec(entry);
+    return { name: match ? match[2] : entry };
+  }
+  const obj = (entry && typeof entry === 'object' ? entry : {}) as {
+    path?: unknown;
+    originalName?: unknown;
+    materialId?: unknown;
+    mime?: unknown;
+  };
+  const name = obj.originalName ? String(obj.originalName) : String(obj.path ?? '');
+  return {
+    name,
+    ...(typeof obj.materialId === 'string' && obj.materialId ? { materialId: obj.materialId } : {}),
+    ...(typeof obj.mime === 'string' && obj.mime ? { mime: obj.mime } : {}),
+  };
+}
+
+/** What the bubble of a message about to be sent shows for a staged material. */
+export function sentMaterialOf(material: WorkbenchMaterial): SentMaterial {
+  return {
+    name: material.name,
+    materialId: material.materialId,
+    ...(material.mimeType ? { mime: material.mimeType } : {}),
+  };
+}
+
 export interface WorkbenchMaterial {
   materialId: string;
   name: string;
@@ -2247,7 +2285,6 @@ export class WorkbenchMaterialUploadError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly requestId?: string,
     readonly maxBytes?: number,
   ) {
     super(message);
@@ -2260,11 +2297,23 @@ export class WorkbenchMaterialUploadError extends Error {
     // The owner's asset pool is full (`ASSET_QUOTA_EXCEEDED`): not the
     // per-owner material limits of a 429.
     if (this.status === 507) return t('workbench.material.storageFull');
-    if (this.status !== 413) return this.message;
+    if (this.status !== 413) return t('workbench.material.uploadFailedShort');
     const limit = formatMaterialUploadLimit(this.maxBytes, locale);
     return limit === undefined
       ? t('workbench.material.fileTooLarge')
       : t('workbench.material.fileTooLargeWithLimit', { limit });
+  }
+
+  /** `userMessage` in a few words, for a line too narrow for the sentence. */
+  briefMessage(t: WorkbenchTranslator, locale: string): string {
+    if (this.status === 415) return t('workbench.material.briefUnsupportedType');
+    if (this.status === 429) return t('workbench.material.briefQuotaExceeded');
+    if (this.status === 507) return t('workbench.material.briefStorageFull');
+    if (this.status !== 413) return t('workbench.material.uploadFailedShort');
+    const limit = formatMaterialUploadLimit(this.maxBytes, locale);
+    return limit === undefined
+      ? t('workbench.material.briefTooLarge')
+      : t('workbench.material.briefTooLargeWithLimit', { limit });
   }
 }
 
@@ -2311,71 +2360,14 @@ async function workbenchMaterialPolicy(): Promise<MaterialPolicy | undefined> {
   }
 }
 
-/** A finished `POST /api/materials`: its status, request id and parsed body. */
-interface MaterialPostAnswer {
-  readonly ok: boolean;
-  readonly status: number;
-  readonly requestId?: string;
-  readonly body: unknown;
-}
-
-/**
- * Send the bytes. With `onProgress`, through XMLHttpRequest -- fetch reports
- * no upload progress -- calling it with the share of the bytes sent (0 to 1).
- */
-function postMaterialBytes(
-  file: File,
-  headers: Record<string, string>,
-  onProgress?: (sent: number) => void,
-): Promise<MaterialPostAnswer> {
-  const url = '/api/materials?scope=library';
-  if (onProgress && typeof XMLHttpRequest !== 'undefined') {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', url);
-      for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
-      };
-      xhr.onload = () => {
-        let body: unknown = {};
-        try {
-          body = JSON.parse(xhr.responseText);
-        } catch {
-          body = {};
-        }
-        resolve({
-          ok: xhr.status >= 200 && xhr.status < 300,
-          status: xhr.status,
-          requestId: xhr.getResponseHeader('x-request-id') ?? undefined,
-          body,
-        });
-      };
-      xhr.onerror = () => reject(new TypeError('Failed to upload the material'));
-      xhr.send(file);
-    });
-  }
-  return fetch(url, {
-    method: 'POST',
-    headers,
-    body: file,
-    // Required by undici for streaming bodies; harmless otherwise.
-    duplex: 'half',
-  } as RequestInit).then(async (res) => ({
-    ok: res.ok,
-    status: res.status,
-    requestId: res.headers.get('x-request-id') ?? undefined,
-    body: await res.json().catch(() => ({})),
-  }));
-}
-
 /**
  * Upload one file into the caller's durable material library. `onProgress`
- * hears the share of its bytes sent, 0 to 1.
+ * hears the share of its bytes sent, 0 to 1. `signal` cancels the upload, on
+ * the server too.
  */
 export async function uploadWorkbenchMaterial(
   file: File,
-  { onProgress }: { onProgress?: (sent: number) => void } = {},
+  { onProgress, signal }: { onProgress?: (sent: number) => void; signal?: AbortSignal } = {},
 ): Promise<WorkbenchMaterial> {
   // Some Linux browsers report every OOXML file with the generic
   // `application/vnd.ms-office` MIME (#1497) — resolve the concrete type
@@ -2384,7 +2376,7 @@ export async function uploadWorkbenchMaterial(
     mimeType: file.type,
     fileName: file.name,
   });
-  // The route rejects an unsupported type (415) before it applies a size cap;
+  // The server refuses an unsupported type (415) before it applies a size cap;
   // leave those to it so the user is told the format, not the size, is wrong.
   const policy = isWorkbenchMaterialMime(mimeType) ? await workbenchMaterialPolicy() : undefined;
   const maxBytes = MEDIA_MIME_TYPES.includes(mimeType)
@@ -2396,53 +2388,20 @@ export async function uploadWorkbenchMaterial(
     maxBytes > 0 &&
     file.size > maxBytes
   ) {
-    throw new WorkbenchMaterialUploadError(
-      `upload exceeds ${maxBytes} bytes`,
-      413,
-      undefined,
-      maxBytes,
-    );
+    throw new WorkbenchMaterialUploadError(`upload exceeds ${maxBytes} bytes`, 413, maxBytes);
   }
-  // A session extracts what it binds itself: the library's own extraction
-  // (for classic generation) is not started for it.
-  const res = await postMaterialBytes(
-    file,
-    {
-      'content-type': mimeType || 'application/octet-stream',
-      'x-material-filename': encodeURIComponent(file.name),
-    },
-    onProgress,
-  );
-  const body = (res.body ?? {}) as {
-    materialId?: string;
-    originalName?: string;
-    bytes?: number;
-    mime?: string;
-    extraction?: { status?: WorkbenchMaterial['extractionStatus'] };
-    error?: string;
-    message?: string;
-    maxBytes?: unknown;
-  };
-  if (!res.ok || !body.materialId) {
-    const requestId = res.requestId;
-    const message = body.message ?? body.error ?? `POST /api/materials -> ${res.status}`;
-    throw new WorkbenchMaterialUploadError(
-      requestId ? `${message} [requestId=${requestId}]` : message,
-      res.status,
-      requestId,
-      typeof body.maxBytes === 'number' && Number.isFinite(body.maxBytes) && body.maxBytes > 0
-        ? body.maxBytes
-        : undefined,
-    );
+  let stored: MaterialSnapshot;
+  try {
+    stored = await uploadMaterialFile(file, { mimeType, onProgress, signal });
+  } catch (error) {
+    if (!(error instanceof RuntimeApiError) || error instanceof UploadRefusedError) throw error;
+    throw new WorkbenchMaterialUploadError(error.message, error.status);
   }
-  // Prefer the server's echo; fall back to the locally resolved MIME (never
-  // the raw browser value, which may be the generic Office container).
-  const recordMime = body.mime || mimeType || file.type;
   return {
-    materialId: body.materialId,
-    name: body.originalName ?? file.name,
-    bytes: body.bytes ?? file.size,
-    ...(recordMime ? { mimeType: recordMime } : {}),
-    ...(body.extraction?.status ? { extractionStatus: body.extraction.status } : {}),
+    materialId: stored.id,
+    name: stored.originalName ?? file.name,
+    bytes: stored.bytes,
+    mimeType: stored.mimeType,
+    extractionStatus: stored.processing,
   };
 }

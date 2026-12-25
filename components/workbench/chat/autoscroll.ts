@@ -51,11 +51,12 @@ export function useWorkbenchViewportAnchor({
         const { scrollTop, scrollHeight, clientHeight } = viewport;
         const maxScrollTop = scrollHeight - clientHeight;
         if (
-          (state.lastScrollTop ?? scrollTop) > maxScrollTop &&
+          Math.max(state.lastScrollTop ?? scrollTop, state.ignoreScrollToTop ?? scrollTop) >
+            maxScrollTop &&
           Math.abs(scrollTop - maxScrollTop) < 1
         ) {
-          // A larger viewport can clamp the old offset to the new bottom. Mark
-          // that scroll before the library treats it as a gesture away from the tail.
+          // A growing viewport can clamp even the library's pending scroll, before its
+          // first scroll event records lastScrollTop. The old offset is no longer reachable.
           state.ignoreScrollToTop = scrollTop;
         }
       };

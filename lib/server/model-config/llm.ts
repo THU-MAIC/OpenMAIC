@@ -9,7 +9,6 @@
  */
 import { attachModelFallback } from '@/lib/ai/model-fallbacks';
 import { getProviderPreset } from '@/lib/config/provider-presets';
-import { presetIdFor } from '@/lib/config/preset-ids';
 import { getModel, getProvider, isProviderKeyRequired } from '@/lib/ai/providers';
 import { fetchWithRedirectValidation } from '@/lib/server/fetch-with-redirect-validation';
 import { clientBaseUrlLlmFetch } from '@/lib/server/llm-provider-fetch';
@@ -19,8 +18,9 @@ import { validateClientBaseUrl } from '@/lib/server/ssrf-guard';
 import type { ProviderId, ThinkingConfig } from '@/lib/types/provider';
 
 import { isPiGeminiCompatibleRoute, PiGeminiNativeRequiredError } from './pi-gemini-route';
+import { serverAdapterModel, serverLanguageModelAdapter } from './server-adapters';
 import { checkRequirement, type ResolvedModelTarget, type SlotResolution } from './resolve-slot';
-import { lookupStage, requestMayChoose, SlotDisabledError, SlotUnassignedError } from './runtime';
+import { lookupStage, SlotDisabledError, SlotUnassignedError } from './runtime';
 
 export type AssignedSlot = Extract<SlotResolution, { status: 'assigned' }>;
 
@@ -64,6 +64,15 @@ export async function languageModelFor(
       'MODEL_CONFIG_INVALID',
       `The ${target.presetId} preset has no chat adapter`,
     );
+  }
+  const adapter = serverLanguageModelAdapter(registryId);
+  if (adapter) {
+    return serverAdapterModel(adapter, {
+      registryId,
+      modelId,
+      thinkingConfig,
+      contextWindow: target.declaredContextWindow,
+    });
   }
   const userEndpoint = target.providerSource === 'workspace';
   if (userEndpoint) {
@@ -110,9 +119,33 @@ export async function languageModelFor(
     proxy: target.proxy,
     fetchImpl: userEndpoint ? clientBaseUrlLlmFetch : fetchWithRedirectValidation,
   });
+  // Per-model overrides declared for models the catalogue may not describe.
+  // The catalogue still wins where it has a value; declarations fill gaps when
+  // the row exists without the field, and win outright on a preset that
+  // distrusts the catalogue.
+  const declaredWindow = target.declaredContextWindow;
+  const declaredVision = target.declaredVision;
+  let resolvedInfo = modelInfo;
+  if (declaredWindow !== undefined) {
+    if (resolvedInfo === null) {
+      resolvedInfo = { id: modelId, name: modelId, contextWindow: declaredWindow };
+    } else if (target.catalogue === false || resolvedInfo.contextWindow === undefined) {
+      resolvedInfo = { ...resolvedInfo, contextWindow: declaredWindow };
+    }
+  }
+  if (declaredVision !== undefined) {
+    if (resolvedInfo === null) {
+      resolvedInfo = { id: modelId, name: modelId, capabilities: { vision: declaredVision } };
+    } else if (target.catalogue === false || resolvedInfo.capabilities?.vision === undefined) {
+      resolvedInfo = {
+        ...resolvedInfo,
+        capabilities: { ...resolvedInfo.capabilities, vision: declaredVision },
+      };
+    }
+  }
   return {
     model,
-    modelInfo,
+    modelInfo: resolvedInfo,
     modelString: `${registryId}:${modelId}`,
     providerId: registryId,
     modelId,
@@ -162,6 +195,9 @@ export async function slotLanguageModel(
     throw new PiGeminiNativeRequiredError();
   }
   const resolved = await languageModelFor(resolution, resolution.thinking);
+  // A subscription authorizes calls on the connected account. Automatically
+  // switching to another provider would change who pays for the request.
+  if (serverLanguageModelAdapter(resolution.registryId)) return { ...resolved, resolution };
   // Retries go to the slot's fallback and nowhere else: none attached means none.
   const { fallback } = resolution;
   const fallbackUnmet =
@@ -188,43 +224,15 @@ export interface StageModelOptions {
   workspaceId: string | null;
   /** Pi's tool requirement does not apply to other consumers of the classroom slot. */
   requireToolCalling?: boolean;
-  /**
-   * What the request still names the old way (x-model and friends), or
-   * undefined when it names nothing. Consulted only where requestMayChoose
-   * says so.
-   */
-  legacyRequest?: () => Promise<ResolvedModel | undefined>;
 }
 
-/**
- * The model for a stage: the configured slot, except where the model the
- * request names (deprecated) may answer instead (see requestMayChoose).
- * Fails loudly when the slot is turned off or nothing resolves.
- */
+/** Resolve the configured stage slot, or fail when it is off or unassigned. */
 export async function resolveStageModel({
   stage,
   workspaceId,
-  legacyRequest,
   requireToolCalling = false,
-}: StageModelOptions): Promise<ResolvedModel> {
+}: StageModelOptions): Promise<SlotResolvedModel> {
   const resolution = await lookupStage(stage, workspaceId);
-  if (requestMayChoose(resolution)) {
-    const requested = await legacyRequest?.();
-    if (requested) {
-      if (
-        requireToolCalling &&
-        checkRequirement('toolCalling', 'chat', {
-          registryId: requested.providerId,
-          modelId: requested.modelId,
-          catalogue: getProviderPreset(presetIdFor('chat', requested.providerId))
-            ?.trustsModelCatalogue,
-        }).status === 'unmet'
-      ) {
-        throw new SlotRequirementError(resolution.slot, 'toolCalling');
-      }
-      return requested;
-    }
-  }
   if (resolution.status === 'assigned') return slotLanguageModel(resolution, requireToolCalling);
   if (resolution.status === 'disabled') throw new SlotDisabledError(resolution.slot);
   throw new SlotUnassignedError(resolution.slot);

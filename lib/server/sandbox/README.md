@@ -34,6 +34,48 @@ A `workspaceId` is an opaque owner-scoped key. It does not convey teaching seman
 allow attachment of an arbitrary provider resource. Templates contain language tools:
 Java/Maven projects, Python exercises and other course content remain consumers.
 
+## Verifying generated coding projects
+
+Runnable projects require an enabled agent runtime, a tool-capable model,
+a configured sandbox, isolated browser preview and external
+checkpoint storage. Stage confirmations save checkpoints. The code template
+must also include the Python Playwright package and its matching headless
+Chromium binary, accessible to the sandbox user via `python3 -I`. Include
+`java` and `javac` for Java projects. Install dependencies when preparing
+the image. No packages are fetched during generation.
+
+Before publication the host allocates one temporary, private code sandbox
+per verification attempt. It requests disabled Internet access and refuses
+file or command access unless the provider confirms private ingress and
+disabled egress. The browser exercises the protected document against the
+loopback application inside the sandbox. A missing browser or failed check
+blocks publication. No browser grant, study or checkpoint is created.
+Verification reserves one slot under the requesting author's own identity.
+Learning and verification count toward the same per-owner and installation
+limits. They never share a workspace. The temporary workspace is inaccessible
+from ordinary owner and agent APIs, even to the same owner. When capacity is
+full, the draft remains available for retry. Verification never stops a
+learner's environment. Unconfirmed releases continue to count toward capacity.
+
+### In-app models
+
+Optional. Set `OPENMAIC_PROJECT_MODEL_TEMPLATE` only to a dedicated code template
+with a host-managed, sandbox-local model relay. Without this capability, the host rejects
+model-enabled designs. A declared model
+project cannot start in a generic template. Other projects and verification
+continue to use the regular code image.
+
+The operator supplies the relay. Keep Internet access disabled, use a
+host-controlled transport and provision a new limited credential per sandbox.
+Set `OPENAI_BASE_URL` to the loopback endpoint ending in `/v1`, `OPENAI_MODEL`
+to `project` and `OPENAI_API_KEY` to the scoped token in that environment.
+Never place an upstream API key in the image, workspace or browser. Enforce
+authorization, quotas and revocation outside the sandbox. Learner code can
+read sandbox environment variables. Verify the binding again on resume.
+The client sends a non-streaming `POST /chat/completions` with a system
+message and a user message encoding the question and current result.
+Test a real invocation, denial and retry before enabling this capability.
+
 ## PBL workspace lifecycle
 
 PBL uses one inactivity interval: `OPENMAIC_PBL_IDLE_TIMEOUT_MS` (default **1800000**, 30
@@ -495,7 +537,9 @@ large dataset can exceed the 120-second operation deadline; this is not a promis
 - Reuse the configured external asset **byte adapter**, through its optional
   `withPrefix(prefix)` method. Built-in S3 supports it. A host OSS/local-filesystem adapter
   must implement real namespace isolation before it enables checkpoint saving. The PG
-  course-asset fallback does **not** enable new checkpoint saves.
+  course-asset fallback does **not** enable new checkpoint saves. Only a process
+  supervised by the [local launcher](../../../launcher/README.md#coding-projects), with no
+  backend configured, saves to its instance's `checkpoints/` directory instead.
 - Optionally set `OPENMAIC_SANDBOX_CHECKPOINT_S3_BUCKET` to a dedicated bucket, using the
   same built-in S3 adapter and standard AWS SDK credentials/endpoint configuration. This
   does not change the course asset backend. Otherwise the existing external asset backend
@@ -564,7 +608,7 @@ same-origin requests, WebSockets, new-tab access and revocation. SDK/HTTP client
 that manually replay Set-Cookie do not enforce browser cookie rules and cannot
 establish embedded-preview correctness.
 
-`POST …/:id/preview {port}` issues a five-minute, owner/environment/port-bound signed
+`POST …/:id/preview {port}` issues a fifteen-minute, owner/environment/port-bound signed
 URL on an origin unique to that environment/port and revocation epoch. Renewed access
 keeps application cookies/storage; revocation changes the origin. Service-worker registration
 is disabled so project code cannot intercept future authorization bootstrap requests. Its fragment is exchanged for an HttpOnly cookie and removed
@@ -627,7 +671,7 @@ The default marketplace code image does not guarantee that a course's complete J
 frontend dependencies are installed. A reproducible course runtime and course DSL remain
 consumer work. Production readiness also requires operator recovery and deployment review.
 
-Run offline regression with `pnpm exec vitest run tests/sandbox tests/agent-runtime tests/model-settings tests/server/middleware-access-token.test.ts`.
+Run offline regression with `pnpm exec vitest run tests/sandbox tests/agent-runtime tests/model-settings tests/server/proxy-access-token.test.ts`.
 The real-host suite is skipped by default. `RUN_SANDBOX_HOST_ACCEPTANCE=1 pnpm exec vitest run tests/sandbox/real-host.acceptance.test.ts --maxWorkers=1` explicitly creates billed resources using `.env.local` and a real isolated PG.
 Local PostgreSQL checkpoint fault/collection acceptance runs with
 `PG_CONTRACT_URL=<isolated-test-database> pnpm exec vitest run tests/sandbox/checkpoint-storage.pg.test.ts tests/sandbox/store-lock.pg.test.ts`.

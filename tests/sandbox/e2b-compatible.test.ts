@@ -35,6 +35,10 @@ import type { SandboxService } from '@/lib/server/sandbox/service';
 import { evaluationCommand, evaluationPassed } from '@/lib/server/pbl-v3/evaluation';
 import { MAX_ASSESSMENT_SCRIPT_BYTES, MAX_COMMAND_BYTES } from '@/lib/sandbox/types';
 
+// Some tests below run the sandbox's own shell and Python scripts, which target
+// the Linux sandbox. Windows has no `/bin/sh` or `python3` to run them with.
+const onWindows = process.platform === 'win32';
+
 function archiveFixture() {
   sdk.getInfo.mockResolvedValue({
     sandboxId: 'resource',
@@ -103,7 +107,7 @@ describe('assessment file transport', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it.each(['success', 'large-source', 'tampered', 'cancelled'] as const)(
+  it.skipIf(onWindows).each(['success', 'large-source', 'tampered', 'cancelled'] as const)(
     'uses the existing supervisor and removes the staged file (%s)',
     async (scenario) => {
       const { provider, sandbox, run } = archiveFixture();
@@ -196,7 +200,7 @@ describe('assessment file transport', () => {
     },
   );
 
-  it.each(['connection', 'upload'] as const)(
+  it.skipIf(onWindows).each(['connection', 'upload'] as const)(
     'cleans a late assessment upload when cancellation completes during %s',
     async (stage) => {
       const { provider, sandbox } = archiveFixture();
@@ -271,7 +275,8 @@ describe('assessment file transport', () => {
   );
 });
 
-it('keeps actual provider enumeration and PBL source access aligned on excluded directories', async () => {
+it('keeps actual provider enumeration and PBL source access aligned on excluded directories', async (ctx) => {
+  if (onWindows) return ctx.skip();
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'workspace-list-')));
   try {
     const accepted = ['src/App.java', 'src/next/page.ts', 'src/venv_helpers.py'];
@@ -411,6 +416,59 @@ it.each([
   await expect(provider.destroy('test-resource', 'operation-1')).rejects.toThrow();
   expect(sdk.kill).not.toHaveBeenCalled();
   expect(provider.capabilities).toEqual({ pause: false, desktopStream: false });
+});
+
+it('selects a restricted model template only for opted-in learning sandboxes', async () => {
+  const provider = new E2BCompatibleSandboxProvider(sandboxConfig(), { model: true });
+  vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', undefined);
+  await expect(provider.create('op', 'code')).rejects.toThrow(/template/);
+  expect(sdk.create).not.toHaveBeenCalled();
+  vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', 'code-with-proxy');
+  sdk.create.mockResolvedValue({ sandboxId: 'resource' });
+  await provider.create('op', 'code');
+  expect(sdk.create).toHaveBeenCalledWith(
+    'code-with-proxy',
+    expect.objectContaining({ allowInternetAccess: false, network: { allowPublicTraffic: false } }),
+  );
+  expect(sdk.create.mock.calls[0]![1]).not.toHaveProperty('envs');
+  await new E2BCompatibleSandboxProvider(sandboxConfig(), { offline: true }).create(
+    'verify',
+    'code',
+  );
+  expect(sdk.create.mock.calls[1]![0]).toBe('code-template');
+});
+
+it('refuses access to a verification sandbox until both network boundaries are confirmed', async () => {
+  const provider = new E2BCompatibleSandboxProvider(sandboxConfig(), { offline: true });
+  sdk.create.mockResolvedValue({ sandboxId: 'resource' });
+  await provider.create('op', 'code');
+  expect(sdk.create).toHaveBeenCalledWith(
+    'code-template',
+    expect.objectContaining({
+      allowInternetAccess: false,
+      network: { allowPublicTraffic: false },
+    }),
+  );
+  const info = {
+    sandboxId: 'resource',
+    state: 'running',
+    endAt: new Date(Date.now() + 300000),
+    network: { allowPublicTraffic: false },
+    metadata: { openmaic_connection: 'test-installation', openmaic_operation: 'op' },
+  };
+  sdk.getInfo.mockResolvedValue(info);
+  await expect(provider.initializeWorkspace('resource', 'op')).rejects.toThrow('Offline');
+  sdk.getInfo.mockResolvedValue({
+    ...info,
+    allowInternetAccess: false,
+    network: { ...info.network, allowOut: ['example.org'] },
+  });
+  await expect(provider.initializeWorkspace('resource', 'op')).rejects.toThrow('Offline');
+  expect(sdk.connect).not.toHaveBeenCalled();
+  sdk.getInfo.mockResolvedValue({ ...info, allowInternetAccess: false });
+  sdk.connect.mockResolvedValue({ files: { makeDir: vi.fn() } });
+  await provider.initializeWorkspace('resource', 'op');
+  expect(sdk.connect).toHaveBeenCalledOnce();
 });
 
 it('initializes the workspace idempotently through the owned private connection', async () => {

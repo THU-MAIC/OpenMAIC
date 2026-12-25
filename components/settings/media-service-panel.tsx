@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Loader2, CheckCircle2, XCircle, Zap } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { CatalogueModel } from '@/lib/config/provider-presets';
@@ -55,6 +56,8 @@ export function MediaServicePanel({
   const { t } = useI18n();
   const provider = entry.provider;
   const editable = entry.state === 'workspace' || entry.state === 'available';
+  const endpointEditable = editable && !!entry.preset?.customEndpoint;
+  const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '');
   const [testLoading, setTestLoading] = useState(false);
   const [testStatus, setTestStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [testMessage, setTestMessage] = useState('');
@@ -68,12 +71,19 @@ export function MediaServicePanel({
     kind === 'image' ? 'settings.imageConnectivityFailed' : 'settings.videoConnectivityFailed',
   );
 
+  const commitBaseUrl = (value: string) => {
+    const next = value.trim();
+    if (next === (provider?.baseUrl ?? '')) return;
+    if (!next) return;
+    void saveServiceProvider(view, apply, entry, { baseUrl: next }, t);
+  };
+
   const handleTest = async () => {
     setTestLoading(true);
     setTestStatus('idle');
     setTestMessage('');
     try {
-      const data = await verifySavedMedia(kind, entry.id);
+      const data = await verifySavedMedia(kind, entry.id, models[0]?.id);
       if (data.success) {
         setTestStatus('success');
         setTestMessage(success);
@@ -141,15 +151,44 @@ export function MediaServicePanel({
             )}
           </div>
 
-          {/* Base URL: the service's own endpoint; another one is the server's to set. */}
+          {/* Base URL: editable for custom OpenAI-compatible image providers, read-only otherwise. */}
           <div className="space-y-2">
-            <Label>Base URL</Label>
-            {defaultBaseUrl && (
-              <p className="text-xs text-muted-foreground break-all">
-                {t('settings.requestUrl')}: {defaultBaseUrl}
-              </p>
+            <Label>{t('settings.apiHost')}</Label>
+            {endpointEditable ? (
+              <>
+                <Input
+                  name={`${kind}-base-url-${entry.id}`}
+                  type="url"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder="https://api.example.com/v1"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  onBlur={() => commitBaseUrl(baseUrl)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitBaseUrl(baseUrl);
+                  }}
+                  className="h-8"
+                />
+                {baseUrl.trim() && (
+                  <p className="text-xs text-muted-foreground break-all">
+                    {t('settings.requestUrl')}: {baseUrl.trim().replace(/\/$/, '')}
+                    /images/generations
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                {defaultBaseUrl && (
+                  <p className="text-xs text-muted-foreground break-all">
+                    {t('settings.requestUrl')}: {defaultBaseUrl}
+                  </p>
+                )}
+                <EndpointServerOnlyHint />
+              </>
             )}
-            <EndpointServerOnlyHint />
           </div>
         </>
       )}

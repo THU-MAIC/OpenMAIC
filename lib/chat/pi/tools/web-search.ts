@@ -3,7 +3,7 @@ import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
 import { searchWeb } from '@/lib/web-search';
 import type { WebSearchResult } from '@/lib/types/web-search';
-import type { BaiduSubSources, WebSearchProviderId } from '@/lib/web-search/types';
+import type { WebSearchProviderId } from '@/lib/web-search/types';
 
 const NativeWebSearchParams = Type.Object(
   {
@@ -48,7 +48,6 @@ export type NativeWebSearchConfig = {
   providerId: WebSearchProviderId;
   apiKey: string;
   baseUrl?: string;
-  baiduSubSources?: BaiduSubSources;
   claudeModelId?: string;
 };
 
@@ -142,7 +141,6 @@ async function executeNativeWebSearch(
       maxResults: opts.params.maxResults ?? 5,
       baseUrl: config.baseUrl,
       ...(opts.signal ? { signal: opts.signal } : {}),
-      ...(config.baiduSubSources ? { baiduSubSources: config.baiduSubSources } : {}),
       ...(config.claudeModelId ? { claudeModelId: config.claudeModelId } : {}),
     });
     if (opts.signal?.aborted) throw abortReason(opts.signal);

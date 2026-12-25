@@ -7,8 +7,8 @@ import { resetWorkbenchFlagDeprecationWarningForTests } from '@/lib/server/workb
 vi.mock('@/lib/server/generation/run/runner', () => ({
   startGenerationRunner: () => ({ workerId: 'test', wake: () => {}, stop: async () => {} }),
 }));
-vi.mock('@/lib/server/materials/extraction', () => ({
-  startOwnerMaterialExtractor: () => ({ workerId: 'test', wake: () => {}, stop: async () => {} }),
+vi.mock('@/lib/server/materials/cleanup', () => ({
+  startMaterialCleanup: () => ({ stop: async () => {} }),
 }));
 vi.mock('@/lib/server/legacy-classroom-import', () => ({
   startLegacyClassroomImport: () => ({ stop: async () => {} }),

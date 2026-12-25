@@ -1,3 +1,4 @@
+import { withoutImportedSizing } from '@/lib/edit/imported-slide';
 /**
  * One-time import of the classrooms earlier versions stored as files.
  *
@@ -222,7 +223,9 @@ async function importClassroomMedia(
     let assetId: string | null = null;
     try {
       if (!classroomRoot) throw new ImportRefusedError();
-      const realPath = await fs.realpath(path.join(classroomRoot, relativeFile));
+      const realPath = await fs.realpath(
+        path.join(/* turbopackIgnore: true */ classroomRoot, relativeFile),
+      );
       if (!realPath.startsWith(classroomRoot + path.sep)) throw new ImportRefusedError();
       const bytes = await fs.readFile(realPath);
       const mimeType = classroomMediaMimeType(path.extname(realPath)) ?? 'application/octet-stream';
@@ -327,7 +330,10 @@ async function readLegacyClassroom(
     currentSceneId?: unknown;
   };
   const stage = { ...stageFields, id: legacyId } as Stage;
-  const scenes = (data.scenes as Scene[]).map((scene) => ({ ...scene, stageId: legacyId }));
+  const scenes = (data.scenes as Scene[]).map((scene) => ({
+    ...withoutImportedSizing(scene),
+    stageId: legacyId,
+  }));
   const stageCheck = validateAppStage(stage);
   if (!stageCheck.valid) return { skip: `invalid stage (${describeIssues(stageCheck.errors)})` };
   for (const [index, scene] of scenes.entries()) {

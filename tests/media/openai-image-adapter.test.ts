@@ -106,4 +106,116 @@ describe('openai-image-adapter', () => {
     expect(result.success).toBe(false);
     expect(result.message).toBe('OpenAI Image model not found: gpt-image-unknown');
   });
+
+  it('omits Authorization header when apiKey is unset during generation and connectivity test', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ data: [{ b64_json: 'aW1hZ2U=' }] }),
+    });
+
+    await generateWithOpenAIImage(
+      {
+        providerId: 'openai-image',
+        apiKey: '',
+        baseUrl: 'https://images.example.com/v1',
+        model: 'flux-schnell',
+      },
+      { prompt: 'keyless test' },
+    );
+
+    expect(mockFetch).toHaveBeenLastCalledWith(
+      'https://images.example.com/v1/images/generations',
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      }),
+    );
+
+    mockFetch.mockResolvedValueOnce({ ok: true });
+    const conn = await testOpenAIImageConnectivity({
+      providerId: 'openai-image',
+      apiKey: '',
+      baseUrl: 'https://images.example.com/v1',
+      model: 'flux-schnell',
+    });
+
+    expect(mockFetch).toHaveBeenLastCalledWith(
+      'https://images.example.com/v1/models/flux-schnell',
+      {
+        redirect: 'manual',
+        headers: {},
+      },
+    );
+    expect(conn.success).toBe(true);
+  });
+
+  it('falls back to GET /models when a custom gateway returns 404 on GET /models/<id>', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 404 }).mockResolvedValueOnce({ ok: true });
+
+    const result = await testOpenAIImageConnectivity({
+      providerId: 'openai-image',
+      apiKey: 'sk-custom',
+      baseUrl: 'https://gateway.example.com/v1',
+      model: 'flux-pro',
+    });
+
+    expect(mockFetch).toHaveBeenNthCalledWith(1, 'https://gateway.example.com/v1/models/flux-pro', {
+      redirect: 'manual',
+      headers: { Authorization: 'Bearer sk-custom' },
+    });
+    expect(mockFetch).toHaveBeenNthCalledWith(2, 'https://gateway.example.com/v1/models', {
+      redirect: 'manual',
+      headers: { Authorization: 'Bearer sk-custom' },
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('maps aspectRatio to matching non-square dimensions when width/height are omitted', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ data: [{ url: 'https://cdn.example.com/wide.png' }] }),
+    });
+
+    const result = await generateWithOpenAIImage(
+      {
+        providerId: 'openai-image',
+        apiKey: '',
+        baseUrl: 'https://gateway.example.com/v1',
+        model: 'flux-schnell',
+      },
+      { prompt: 'widescreen landscape', aspectRatio: '16:9' },
+    );
+
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.size).toBe('1536x864');
+    expect(result).toEqual({
+      url: 'https://cdn.example.com/wide.png',
+      base64: undefined,
+      width: 1536,
+      height: 864,
+    });
+
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ data: [{ url: 'https://cdn.example.com/4x3.png' }] }),
+    });
+    const fourThree = await generateWithOpenAIImage(
+      {
+        providerId: 'openai-image',
+        apiKey: '',
+        baseUrl: 'https://gateway.example.com/v1',
+        model: 'flux-schnell',
+      },
+      { prompt: '4:3 slide visual', aspectRatio: '4:3' },
+    );
+    expect(JSON.parse(mockFetch.mock.calls[1][1].body).size).toBe('1152x864');
+    expect(fourThree).toEqual({
+      url: 'https://cdn.example.com/4x3.png',
+      base64: undefined,
+      width: 1152,
+      height: 864,
+    });
+  });
 });

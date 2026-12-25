@@ -23,9 +23,10 @@
  * course, at either size, is a perfectly legitimate thing to do with one.
  */
 
-import { CircleHelp, Eye, Maximize, MessagesSquare, Minimize2 } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useState } from 'react';
+import { ArrowLeft, CircleHelp, Eye, Maximize, MessagesSquare, Minimize2 } from 'lucide-react';
+import { memo, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
 import {
   readClassroomMode,
   writeClassroomMode,
@@ -35,7 +36,10 @@ import { cn } from '@/lib/utils/cn';
 import { ClassroomSurface } from '@/components/classroom/ClassroomSurface';
 import { useStageStore } from '@/lib/store/stage';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
+import { isCourseWriteLocked } from '@/lib/workbench/course-read-only';
 import { WorkbenchPanelProvider } from '@/lib/workbench/panel-context';
+import { AgentFixContext, type AgentFixRequest } from '@/lib/workbench/agent-fix-handoff';
 import { useWorkbenchProEditing } from '@/lib/workbench/use-workbench-pro-edit';
 import { useEditorWarmup, warmEditor } from '@/lib/edit/use-editor-warmup';
 import { shouldCollapseFullscreenOnEscape } from '@/lib/workbench/classroom-fullscreen';
@@ -47,6 +51,7 @@ import {
   useOnboardingPending,
   useTourActive,
 } from '@/lib/workbench/onboarding';
+import { CourseIssuesButton } from '@/components/edit/EditDock/CourseIssuesButton';
 import { WorkspaceCourseTabs, type WorkspaceCourseTabItem } from './WorkspaceCourseTabs';
 import { WorkspaceTour } from './WorkspaceTour';
 import { editTourSteps } from './edit-tour-steps';
@@ -61,8 +66,12 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
   readOnlyKnown = true,
   fullscreen,
   hidden,
+  singlePane = false,
   onCollapse,
+  onMobileExit,
   onTalkAboutCourse,
+  onRevealChat,
+  onAgentFix,
 }: {
   /**
    * The tab strip's state and callbacks. The pane owns no tab state: the
@@ -108,22 +117,43 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
    */
   readonly hidden: boolean;
   /**
+   * The window is too narrow for both columns, so the conversation is not
+   * beside the course — it folds to its reopen tab. The shell resolves this
+   * (it owns the layout); the pane only needs to know where the chat is.
+   */
+  readonly singlePane?: boolean;
+  /**
    * Minimise this pane, leaving its reopen tab and this chat's remembered set
    * intact. Rendered at the end of the pane's own header — see `PaneFoldButton`
    * for why it is not a grip on the seam any more.
    */
   readonly onCollapse?: () => void;
+  readonly onMobileExit?: () => void;
   /**
    * The course was browsed, so no conversation is beside it: the header offers
    * one about it ("Edit with AI"). Absent otherwise.
    */
   readonly onTalkAboutCourse?: () => void;
+  /**
+   * Bring the conversation into view beside this course: unfold it, or start
+   * an empty one about the course. The Edit tour asks as its last step is
+   * entered, so the step has the chat on screen to point at.
+   */
+  readonly onRevealChat?: () => void;
+  /**
+   * "Fix with agent": hand an observed problem to an empty conversation about
+   * this course. Absent while a conversation could not change it.
+   */
+  readonly onAgentFix?: (request: AgentFixRequest) => void;
 }) {
   const courseId = browser.activeCourseId;
   const { t } = useI18n();
+  const mobile = useMobileLayout();
   const scenes = useStageStore((s) => s.scenes);
   const currentSceneId = useStageStore((s) => s.currentSceneId);
   const courseGenerating = useStageStore((s) => s.courseGenerating);
+  const agentBuilding = useAgentBuildingCourse(courseId);
+  const writeLocked = isCourseWriteLocked({ courseGenerating, agentBuilding });
   const setFullscreen = useWorkbenchStore((s) => s.setPlaybackOn);
   const loadedCourseId = useStageStore((s) => s.stage?.id);
   const isOwner = useStageStore((s) => s.isOwner);
@@ -140,14 +170,22 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
     );
   }, [courseId]);
   const editingAllowed =
+    !mobile &&
     loadedCourseId === courseId &&
     isOwner &&
     !stageReadOnly &&
     !readOnly &&
-    !courseGenerating &&
+    !writeLocked &&
     scenes.length > 0;
   // Full screen does not force learning: it is a size, not a mode.
   const learning = !editingAllowed || preferences[courseId] !== 'editing';
+  // The AgentFixAccess for the course-issues header button mirrors what Stage
+  // supplies when hosted. The header is outside Stage's own provider, so we
+  // build it directly from the prop passed in by WorkspaceShell.
+  const agentFixAccess = useMemo(
+    () => ({ handOff: editingAllowed && !learning && onAgentFix ? onAgentFix : null }),
+    [editingAllowed, learning, onAgentFix],
+  );
   // Load the editor while the course is shown in Learn mode, so the first switch
   // to Edit does not wait on its download. Only where the switch is offered.
   const warmEditorNow = useEditorWarmup(editingAllowed && learning && !hidden);
@@ -155,7 +193,7 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
   // are needed the moment the document lands. Fetch them alongside the document
   // rather than after it, which would hold the blank editor shell for the extra
   // round trips.
-  const opensInEditor = preferences[courseId] === 'editing';
+  const opensInEditor = !mobile && preferences[courseId] === 'editing';
   useEffect(() => {
     if (opensInEditor && !hidden) warmEditor();
   }, [opensInEditor, hidden]);
@@ -185,7 +223,7 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
     <ClassroomModeSwitch
       learning={learning}
       editingAllowed={editingAllowed}
-      editingHint={courseGenerating ? t('workspace.editingUnavailableGenerating') : undefined}
+      editingHint={writeLocked ? t('workspace.editingUnavailableGenerating') : undefined}
       onLearn={() => rememberMode('learning')}
       onEdit={() => {
         if (editingAllowed) rememberMode('editing');
@@ -206,6 +244,10 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
   // the viewer on leaving full screen).
   const showEditTour =
     editTourPending && !learning && editingAllowed && !hidden && loadedCourseId === courseId;
+  // Where the conversation is while the tour plays, which decides whether its
+  // last step is played at all: beside the course (the tour asks the shell to
+  // show it first), or folded to a 30px tab by the window's width.
+  const chatBeside = !singlePane && !fullscreen;
   // Replaying the Edit tour lives where it applies: in Edit mode, on a course
   // the viewer can edit. Clearing the mark is enough; `showEditTour` picks it up.
   const editGuideButton =
@@ -245,7 +287,7 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
       aria-label={t('workspace.classroomPaneAria')}
       aria-hidden={hidden || undefined}
       className={cn(
-        'ws-pane ws-pane-last relative h-full min-w-0 flex-1 flex-col',
+        'ws-classroom-pane ws-pane ws-pane-last relative h-full min-w-0 flex-1 flex-col',
         fullscreen && 'ws-classroom-fullscreen',
         // Opening the pane (a course handed over from the request preview, or
         // opened from the library) comes in from the right edge as the
@@ -254,6 +296,19 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
         hidden ? 'hidden' : 'flex',
       )}
     >
+      <a
+        href="/workspace"
+        className="ws-classroom-loading-back"
+        aria-label={t('common.back')}
+        onClick={(event) => {
+          if (onMobileExit) {
+            event.preventDefault();
+            onMobileExit();
+          }
+        }}
+      >
+        <ArrowLeft size={20} aria-hidden="true" />
+      </a>
       {!fullscreen ? (
         <header
           data-testid="workbench-editor-header"
@@ -317,6 +372,12 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
           {loadedCourseId === courseId ? (
             <HeaderControls variant="compact" showGlobalControls={false} showCourseActions />
           ) : null}
+          {/* Course issues button — course-level, Edit mode only, owner only. */}
+          {editingAllowed && !learning ? (
+            <AgentFixContext.Provider value={agentFixAccess}>
+              <CourseIssuesButton />
+            </AgentFixContext.Provider>
+          ) : null}
           {modeSwitch}
           <span className="ws-vsep" aria-hidden="true" />
           <button
@@ -340,6 +401,12 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
               {readOnly && readOnlyKnown ? <ReadOnlyBadge /> : null}
               {/* Export, as in the split header. */}
               <HeaderControls variant="compact" showGlobalControls={false} showCourseActions />
+              {/* Course issues button — course-level, Edit mode only, owner only. */}
+              {editingAllowed && !learning ? (
+                <AgentFixContext.Provider value={agentFixAccess}>
+                  <CourseIssuesButton />
+                </AgentFixContext.Provider>
+              ) : null}
               {/* The editor portals its undo/redo here while editing; empty, it
               takes no space. It sits with the other editing control (the
               tour's ?) just before Learn | Edit. */}
@@ -369,12 +436,16 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
       {showHint ? <PaneHint /> : null}
       {showEditTour ? (
         <WorkspaceTour
-          // Its steps differ by layout: a switch restarts it rather than skip a step.
+          // Full screen and a window too narrow for both columns have a step
+          // fewer: a switch restarts the tour rather than skip a step.
           key={fullscreen ? 'fullscreen' : 'split'}
-          steps={editTourSteps(fullscreen)}
+          steps={editTourSteps(chatBeside)}
           doneLabel="workspace.tour.editDone"
           onNavigate={noop}
           onSendExample={noop}
+          onEnterStep={(step) => {
+            if (step.id === 'edit.chat' && chatBeside) onRevealChat?.();
+          }}
           onEnd={() => {
             markOnboardingSeen('edit');
             markOnboardingSeen('pane');
@@ -386,7 +457,13 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
           gates override remembered editing without overwriting the course's
           preference. */}
       <div className="ws-classroom-body relative flex min-h-0 flex-1">
-        <WorkbenchPanelProvider visible={!hidden} learning={learning} historySlot={historySlot}>
+        <WorkbenchPanelProvider
+          visible={!hidden}
+          learning={learning}
+          historySlot={historySlot}
+          onMobileExit={onMobileExit}
+          onAgentFix={onAgentFix ?? null}
+        >
           <ClassroomSurface classroomId={courseId} variant="pane" />
         </WorkbenchPanelProvider>
       </div>

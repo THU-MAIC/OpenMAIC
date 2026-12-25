@@ -6,7 +6,7 @@ import type { Slide, PPTImageElement, PPTVideoElement } from '@openmaic/dsl';
 import { SlideCanvas } from '@openmaic/renderer';
 import { useResolvedSlideMedia, type ResolvedSlideMediaEntry } from './use-resolved-slide';
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { mediaFailureNoticeKey } from '@/lib/media/media-failure';
+import { mediaFailureNotice } from '@/lib/media/media-failure';
 import { retryMediaTask } from '@/lib/media/media-orchestrator';
 import { mediaResolutionCanRetry } from '@/lib/media/resolve-media-ref';
 
@@ -236,8 +236,7 @@ export function SlideThumbnail({
   // painted before this branch, which changes nothing in browser-only mode.
   const thumbnailFailureMessage = (media: ResolvedSlideMediaEntry | undefined) => {
     if (!mediaResolutionCanRetry(media?.resolution)) return undefined;
-    const key = mediaFailureNoticeKey(media?.task?.errorCode);
-    return key ? t(key) : undefined;
+    return mediaFailureNotice(t, media?.task?.errorCode);
   };
 
   const containerClass = autoSize

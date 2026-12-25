@@ -341,7 +341,10 @@ async function resolveMediaUrl(
   const data = ctx.presentation.media.get(mediaPath);
   if (!data) return undefined;
 
-  return resolveMediaToUrl(mediaPath, data, 'blob', ctx.mediaUrlCache);
+  return resolveMediaToUrl(mediaPath, data, {
+    mediaMode: 'blob',
+    mediaUrlCache: ctx.mediaUrlCache,
+  });
 }
 
 async function resolvePictureMediaUrl(
@@ -374,7 +377,7 @@ async function renderVideo(
       const mediaPath = resolveMediaPath(rel.target);
       const data = ctx.presentation.media.get(mediaPath);
       if (data && !isUnsupportedFormat(mediaPath)) {
-        posterUrl = await resolveMediaToUrl(mediaPath, data, ctx.mediaMode, ctx.mediaUrlCache);
+        posterUrl = await resolveMediaToUrl(mediaPath, data, ctx);
       }
     }
   }
@@ -473,7 +476,7 @@ async function applyClrChange(
   const clrFromNode = clrChange.child('clrFrom');
   const clrToNode = clrChange.child('clrTo');
   if (!clrFromNode.exists() || !clrToNode.exists()) {
-    return resolveMediaToUrl(mediaPath, mediaData, ctx.mediaMode, ctx.mediaUrlCache);
+    return resolveMediaToUrl(mediaPath, mediaData, ctx);
   }
 
   const fromColor = resolveColor(clrFromNode, ctx);
@@ -487,7 +490,7 @@ async function applyClrChange(
     const dataUrl = bytesToDataUrl(bytes, mediaPath);
     const img = await loadImageElement(dataUrl);
     if (!img) {
-      return resolveMediaToUrl(mediaPath, mediaData, ctx.mediaMode, ctx.mediaUrlCache);
+      return resolveMediaToUrl(mediaPath, mediaData, ctx);
     }
 
     const canvas = document.createElement('canvas');
@@ -495,7 +498,7 @@ async function applyClrChange(
     canvas.height = img.height;
     const c2d = canvas.getContext('2d');
     if (!c2d) {
-      return resolveMediaToUrl(mediaPath, mediaData, ctx.mediaMode, ctx.mediaUrlCache);
+      return resolveMediaToUrl(mediaPath, mediaData, ctx);
     }
 
     c2d.drawImage(img, 0, 0);
@@ -519,7 +522,7 @@ async function applyClrChange(
     c2d.putImageData(imageData, 0, 0);
     return canvas.toDataURL('image/png');
   } catch {
-    return resolveMediaToUrl(mediaPath, mediaData, ctx.mediaMode, ctx.mediaUrlCache);
+    return resolveMediaToUrl(mediaPath, mediaData, ctx);
   }
 }
 
@@ -556,12 +559,15 @@ async function renderImage(
   const clrChange = blip.exists() ? blip.child('clrChange') : node.source.child('__none__');
 
   const duotone = blip.child('duotone');
-  // SVG image filters need self-contained media, including when the caller uses blob URLs.
-  const mediaCtx = duotone.exists() ? { ...ctx, mediaMode: 'base64' as const } : ctx;
+  // SVG image filters need self-contained media, including when the caller uses
+  // blob URLs or uploads the media.
+  const mediaCtx = duotone.exists()
+    ? { ...ctx, mediaMode: 'base64' as const, uploadMedia: undefined }
+    : ctx;
   if (clrChange.exists()) {
     src = await applyClrChange(data, mediaPath, clrChange, mediaCtx);
   } else {
-    src = await resolveMediaToUrl(mediaPath, data, mediaCtx.mediaMode, mediaCtx.mediaUrlCache);
+    src = await resolveMediaToUrl(mediaPath, data, mediaCtx);
   }
   src = applyDuotoneToDataUrl(src, duotone, ctx);
 

@@ -22,6 +22,11 @@ export interface StepContext<Event = never> {
    * the outline step, which stops streaming); the others run to completion.
    */
   signal?: AbortSignal;
+  /**
+   * Told `true` while the step waits for its turn on this server (material
+   * analysis, behind other files), and `false` when that comes.
+   */
+  onWaiting?: (waiting: boolean) => void;
   log: StepLogger;
   /** Progress a step reports while it runs (outline deltas, retries). */
   emit?: (event: Event) => void;

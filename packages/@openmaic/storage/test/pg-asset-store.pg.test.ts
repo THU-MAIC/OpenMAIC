@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { Pool } from 'pg';
 import { contentHashOf, type ContentHash } from '../src/asset/blob.js';
@@ -244,6 +245,93 @@ describe.skipIf(!contractUrl)('PgAssetStore with PostgreSQL 16', () => {
     expect((await store.resolve(principal, id))?.bytes).toEqual(
       new TextEncoder().encode('postgres bytes'),
     );
+  });
+
+  describe('bytes read in slices', () => {
+    const slice = 8 * 1024 * 1024;
+    // Not `toEqual`, which compares millions of elements one by one.
+    const same = (left: Uint8Array | null | undefined, right: Uint8Array) =>
+      !!left && Buffer.compare(left, right) === 0;
+
+    async function random(size: number) {
+      const { contentHash, bytes: value } = await contentHashOf(new Blob([randomBytes(size)]));
+      return { hash: contentHash, value: new Uint8Array(value) };
+    }
+
+    /** The pool, or a client of it, with something done after each slice it answers. */
+    const afterEachSlice = (queryable: Queryable, act: (slices: number) => unknown): Queryable => {
+      let slices = 0;
+      return {
+        async query<TRow extends Record<string, unknown>>(text: string, params?: unknown[]) {
+          const result = await queryable.query<TRow>(text, params);
+          if (text.includes('substring(bytes')) await act((slices += 1));
+          return result;
+        },
+      };
+    };
+
+    test.each([
+      [0, 1],
+      [1, 1],
+      [slice - 1, 1],
+      [slice, 1],
+      [slice + 1, 2],
+      [2 * slice, 2],
+      [2 * slice + 5, 3],
+    ])('%i bytes come back whole from %i queries', async (size, queries) => {
+      const { hash, value } = await random(size);
+      await bytes.write(hash, value);
+      let slices = 0;
+      const reader = new PgAssetByteStore(
+        afterEachSlice(pool as Queryable, (count) => (slices = count)),
+      );
+      expect(same(await reader.read(hash), value)).toBe(true);
+      expect(slices).toBe(queries);
+    });
+
+    test('a value removed between two slices is a miss', async () => {
+      const { hash, value } = await random(2 * slice);
+      const removals = [
+        () => bytes.delete(hash),
+        () => pool.query('DELETE FROM asset_blobs WHERE content_hash = $1', [hash]),
+      ];
+      for (const remove of removals) {
+        await bytes.write(hash, value);
+        const reader = new PgAssetByteStore(afterEachSlice(pool as Queryable, remove));
+        expect(await reader.read(hash)).toBeNull();
+      }
+    });
+
+    test('a value written anew between two slices fails the read', async () => {
+      const { hash, value } = await random(2 * slice);
+      await bytes.write(hash, value);
+      const reader = new PgAssetByteStore(
+        afterEachSlice(pool as Queryable, () => bytes.write(hash, new Uint8Array(2 * slice))),
+      );
+      await expect(reader.read(hash)).rejects.toThrow('PostgreSQL asset byte read failed');
+    });
+
+    test('a write waits until the registry has read the last slice', async () => {
+      const data = new Uint8Array(randomBytes(2 * slice));
+      const id = await store.put(principal, new Blob([data]));
+      const { contentHash } = await contentHashOf(new Blob([data]));
+      let writing: Promise<void> | undefined;
+      const reader = new PgAssetStore(pool as Queryable, {
+        byteStore: bytes,
+        withTransaction: (body) =>
+          transactionFor(pool)((client) =>
+            body(
+              afterEachSlice(client, async () => {
+                if (writing) return;
+                writing = bytes.write(contentHash, new Uint8Array(2 * slice));
+                await waitForLockWaiter(pool);
+              }),
+            ),
+          ),
+      });
+      expect(same((await reader.resolve(principal, id))?.bytes, data)).toBe(true);
+      await writing;
+    });
   });
 
   test('an adopting put survives a collector that already holds the blob row lock', async () => {
@@ -2294,6 +2382,55 @@ describe.skipIf(!contractUrl)('document asset references with PostgreSQL 16', ()
       expect(await entryExists(id)).toBe(true);
       const refs = await pool.query('SELECT 1 FROM document_asset_refs WHERE asset_id = $1', [id]);
       expect(refs.rows).toHaveLength(1);
+    });
+
+    test('takes the locks of a put in its order, so that both can share a transaction', async () => {
+      const options = { byteStore: new PgAssetByteStore(pool), quotaBytes: 1_000_000 };
+      const store = new PgAssetStore(pool, { ...options, withTransaction: transactionFor(pool) });
+      const part = new Blob(['a part two files have in common']);
+      const id = await store.put(principal, part);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const bound = new PgAssetStore(client as Queryable, {
+          ...options,
+          withTransaction: (body) => body(client as Queryable),
+        });
+        await bound.releasePending(principal, id);
+        const other = store.put(principal, part);
+        // Both settle: neither waits for a lock the other one holds.
+        const settled = Promise.allSettled([other]);
+        await waitForLockWaiter(pool);
+        await expect(bound.put(principal, new Blob(['the whole file']))).resolves.toBeDefined();
+        await client.query('COMMIT');
+        expect(await settled).toEqual([{ status: 'fulfilled', value: expect.any(String) }]);
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    });
+
+    test('reports a lock it could not get as one, not as a failure of the registry', async () => {
+      const id = await assets.put(principal, new Blob(['locked elsewhere']));
+      const store = new PgAssetStore(pool, {
+        byteStore: new PgAssetByteStore(pool),
+        withTransaction: impatientTransaction(pool),
+      });
+      const holder = await pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1 FROM asset_blobs FOR UPDATE');
+        // One after the other: a write that fails while another is awaited is unhandled.
+        for (const write of [
+          () => store.put(principal, new Blob(['locked elsewhere'])),
+          () => store.releasePending(principal, id),
+        ]) {
+          await expect(write()).rejects.toBeInstanceOf(StorageLockUnavailableError);
+        }
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
     });
 
     test('leaves an entry a document committed and references', async () => {

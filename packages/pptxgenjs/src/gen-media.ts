@@ -139,16 +139,11 @@ export function encodeSlideMediaRels(layout: PresSlide | SlideLayout): Array<Pro
 	layout._relsMedia
 		.filter(rel => rel.isSvgPng && rel.data)
 		.forEach(rel => {
-			(async () => {
-				if (isNode && !fs) await loadNodeDeps()
-				if (isNode && fs) {
-					// console.log('Sorry, SVG is not supported in Node (more info: https://github.com/gitbrent/PptxGenJS/issues/401)')
-					rel.data = IMG_BROKEN
-					imageProms.push(Promise.resolve('done'))
-				} else {
-					imageProms.push(createSvgPngPreview(rel))
-				}
-			})()
+			// Node has no canvas to rasterize this preview. Preserve the SVG in
+			// its separate relationship and write a valid PNG fallback now,
+			// before the caller waits on the promises and reads the media.
+			if (isNode) rel.data = IMG_BROKEN
+			else imageProms.push(createSvgPngPreview(rel))
 		})
 
 	return imageProms

@@ -25,5 +25,6 @@ export {
   INTERACTIVE_LIBRARIES,
   INTERACTIVE_ASSET_PATH,
   interactiveAssetBaseUrl,
+  isHostedInteractiveLibraryDirectory,
   interactiveLibraryUrl,
 } from './interactive-libraries.js';

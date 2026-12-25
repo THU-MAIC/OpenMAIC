@@ -4,9 +4,10 @@ import {
   type Queryable,
   type WithTransaction,
 } from '@openmaic/storage/agent-session/pg';
-import { extractObservedUrls } from '@openmaic/storage';
+import { AGENT_SESSION_LIFECYCLE, extractObservedUrls } from '@openmaic/storage';
 import type { Pool } from 'pg';
 
+import { isPBLRoleSession } from '@/lib/pbl/v3/session-kind';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { notifyDurableAgentEvent } from './event-notify-bus';
 import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
@@ -62,14 +63,16 @@ function sessionStore(queryable: Queryable, withTransaction: WithTransaction): P
   // store is constructed, so the closure reference is always assigned.
   const store: PgAgentSessionStore = new PgAgentSessionStore(queryable, {
     withTransaction,
+    // Project-learning sessions share these tables but not the sessions the
+    // Runtime serves, and their own readers of the log expect no such events.
+    recordsSessionSummary: (sessionId) => !isPBLRoleSession(sessionId),
     // The owner a session write is for, under that owner's identity lock (the
     // transaction's first statement, as the package requires): a retired
     // anonymous owner resolves to the account it was claimed into. This is
-    // what makes `readRetirement` tell a stale owner-events stream to
-    // reconnect, and `postUserMessage` refuse a request that still presents
-    // the retired identity. `POST /api/agent/sessions` refuses one before it
-    // gets here; a create racing the claim is written for the account, as if
-    // it had committed just before the claim.
+    // what makes `postUserMessage` refuse a request that still presents the
+    // retired identity. The owner's own commands refuse a retired
+    // owner under the same lock before they get here
+    // (`lib/server/sessions/commands.ts`).
     resolveFinalOwner: (transaction, ownerId) => forwardOwnerWrite(transaction, ownerId),
     onSessionCreated: async (transaction, meta): Promise<void> => {
       await store.registerSessionUrls(
@@ -92,10 +95,20 @@ function sessionStore(queryable: Queryable, withTransaction: WithTransaction): P
     // so the reader wakes exactly when the row becomes visible. Lossy by
     // design — a dropped notification degrades only latency, never
     // correctness, because every stream keeps its fallback poll.
-    onSessionEventAppended: (transaction, event): Promise<void> =>
-      notifyDurableAgentEvent(transaction, { kind: 'session', sessionId: event.sessionId }),
-    onOwnerEventAppended: (transaction, event): Promise<void> =>
-      notifyDurableAgentEvent(transaction, { kind: 'owner', ownerId: event.ownerId }),
+    onSessionEventAppended: async (transaction, event): Promise<void> => {
+      await notifyDurableAgentEvent(transaction, { kind: 'session', sessionId: event.sessionId });
+      // The summary is what the owner's notifications name. A run writes it
+      // outside the owner transactions that wake them otherwise.
+      if (event.type === AGENT_SESSION_LIFECYCLE.sessionUpdated) {
+        const { rows } = await transaction.query<{ owner_id: string }>(
+          'SELECT owner_id FROM agent_sessions WHERE id = $1',
+          [event.sessionId],
+        );
+        const ownerId = rows[0]?.owner_id;
+        if (ownerId)
+          await notifyDurableAgentEvent(transaction, { kind: 'owner-resources', ownerId });
+      }
+    },
     onCancelRequested: (transaction, sessionId): Promise<void> =>
       notifyDurableAgentEvent(transaction, { kind: 'session', sessionId }),
   });
@@ -106,6 +119,15 @@ async function createAgentSessionStore(connectionString: string): Promise<PgAgen
   const { pool } = await getServerPersistenceProvider(connectionString);
   await withSchemaBootstrapLock(pool as unknown as ConnectableQueryable, ensureAgentSessionSchema);
   return sessionStore(pool, nodePostgresTransaction(pool));
+}
+
+/**
+ * The session store on the connection of a transaction that is already open:
+ * its writes commit or roll back with that transaction. The schema must exist
+ * (`getAgentSessionStore`).
+ */
+export function agentSessionStoreIn(transaction: Queryable): PgAgentSessionStore {
+  return sessionStore(transaction, (body) => body(transaction));
 }
 
 /**

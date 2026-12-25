@@ -17,12 +17,11 @@ source layout that fits it, `duplicate_scene` that layout, and rewrite the copy'
 content element by element. The design is preserved because you copied it, not
 because you described it.
 
-Generation is not an alternative for a **copied page**. `generate_scene` re-rolls a page from its
-outline entry and draws in the house look, and no free-text slot on it overrides
-that: a real run that wrote the source deck's exact hex values and font names
-into `materialFacts` on every page produced pages where those values appear
-**zero** times. Describing a style to a generator does not transfer it. Copying
-the element tree does.
+Generation is not an alternative for a **copied page**. Building a page from a brief
+draws a new element tree: a real run that described the source deck's exact hex
+values and font names on every page produced pages where those values appear
+**zero** times. Describing a style does not transfer it. Copying the element
+tree does.
 
 The learner-facing name for this mode is 「名师复刻」. Never show the learner the
 machinery — no talk of templates, clones or source pages. They should just see a
@@ -162,12 +161,12 @@ This is the core loop. For each outline entry, in ascending page order:
 
 1. **Branch on whether the source deck has a cloneable layout for this page
    type.** For a quiz, interactive page, or any other type whose form does not
-   exist in the `.pptx` library, call `generate_scene` directly for this page
-   with its explicit `order`, `title`, `type`, and `brief`. Do not insert an
-   empty page with `edit_deck` and hand-author its content. Check that the
-   generated page follows the source palette and typography noted in Step 2,
+   exist in the `.pptx` library, build this page from its
+   settled `title`, `type` and brief as the system prompt's "Writing pages"
+   section describes. Check that the
+   new page follows the source palette and typography noted in Step 2,
    then continue with the next outline entry. Only the copied-page branch below
-   forbids `generate_scene`.
+   forbids building a page from its brief.
 2. **Pick the template** by role *and* capacity. A content page gets a content
    layout; a page that turns a corner gets the section divider; the opening page
    gets the cover. Five key points do not go into a layout built for two lines —
@@ -259,18 +258,17 @@ template or name the page to the user. Do not ship a page with text running off 
 
 ## Step 7 — give every page a voice
 
-A duplicated page arrives silent. Call `generate_actions` for each one; it
-connects TTS by default, so audio lands with the narration rather than needing a
-separate pass.
+A duplicated page arrives silent. Write narration for each one and make sure it
+has audio.
 
-Pass a `styleDirective` that keeps the teaching persona consistent with the source
+Keep the teaching persona consistent with the source
 course's register — how formal it is, how it addresses the learner, how much it
 explains versus asserts. A deck whose look is faithfully reproduced but narrated
 in a completely different voice does not read as the same author's work.
 
 If the session also has a recording or handout by the same teacher, run
-`teacher-style-clone` for the delivery profile and feed its findings into the
-`styleDirective`. The two skills compose: that one supplies the voice, this one
+`teacher-style-clone` for the delivery profile and apply its findings to the
+narration. The two skills compose: that one supplies the voice, this one
 supplies the look.
 
 Then read every page back with `read_stage detail:"source"` and check **what the narration says**,
@@ -294,8 +292,8 @@ a silent page until it is re-synthesized.
 - **New content in the old style is the goal.** Teaching material the source never
   covered, drawn in the source's look, is exactly what this mode is for.
 - **Copy the design; never regenerate a copied page.** `duplicate_scene`, then one
-  `patch_stage` `set` op per content slot. `generate_scene` on a page you copied throws away the design
-  you came for, and style directives passed to it do not survive into the page.
+  `patch_stage` `set` op per content slot. Rebuilding a page you copied throws away the design
+  you came for.
 - **Source pages are the library.** Copy out of them; do not edit them in place.
 - **Read with `detail:"source"` before you patch.** The default inventory strips
   the colours, fonts and inline marks that are the entire point of the clone.
@@ -307,8 +305,8 @@ a silent page until it is re-synthesized.
 - **No source text survives by accident.** Sweep every page with
   `read_stage detail:"text"` before it ships — table cells, shape labels, code and
   small type included.
-- **The narration is swept too.** Read the speech text back after
-  `generate_actions`; the source course's subject, name or wrap-up wording in a
+- **The narration is swept too.** Read the speech text back once it is
+  written; the source course's subject, name or wrap-up wording in a
   narration line is the same bug as its words on the slide; `patch_stage` plus
   `generate_tts` is the fix.
 - **Preparation is not a stopping point.** A turn ends on a page that landed, on

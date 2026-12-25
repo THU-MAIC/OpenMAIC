@@ -18,6 +18,8 @@ export const MEDIA_TOOL_ERROR_REASONS = {
   unsupportedProvider: 'unsupported-provider',
   missingApiKey: 'missing-api-key',
   missingModel: 'missing-model',
+  /** An option value the configured model does not accept. */
+  invalidOptions: 'invalid-options',
   timeout: 'timeout',
   generationFailed: 'provider-or-storage-error',
   /**

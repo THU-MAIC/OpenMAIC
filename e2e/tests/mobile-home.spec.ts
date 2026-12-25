@@ -84,10 +84,10 @@ test('mobile library searches shared courses and keeps course actions separate f
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route('**/api/stages', (route) =>
+  await page.route('**/api/v1/courses?*', (route) =>
     route.fulfill({
       json: {
-        stages: [
+        courses: [
           {
             id: 'mobile-home-python',
             name: 'Python basics',
@@ -118,6 +118,24 @@ test('mobile library searches shared courses and keeps course actions separate f
   await expect(page.getByTestId('home-library-drawer')).not.toBeVisible();
 });
 
+test('a library that cannot be read fits a narrow drawer and is easy to retry by touch', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.addInitScript(() => localStorage.setItem('locale', 'de-DE'));
+  await page.route('**/api/v1/courses?*', (route) => route.fulfill({ status: 503 }));
+  await page.goto('/');
+  await page.getByTestId('home-history-open').click();
+  const notice = page.getByTestId('library-unavailable');
+  await expect(notice).toContainText('Kurse konnten nicht geladen werden');
+  expect(
+    await notice.evaluate((element) => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  const retry = await page.getByTestId('library-unavailable-retry').boundingBox();
+  expect(retry!.height).toBeGreaterThanOrEqual(44);
+  expect(retry!.width).toBeGreaterThanOrEqual(44);
+});
+
 test('mobile language and theme reuse the desktop choices', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
@@ -134,10 +152,10 @@ test('mobile course rename receives focus and delete confirmation fits the card'
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route('**/api/stages', (route) =>
+  await page.route('**/api/v1/courses?*', (route) =>
     route.fulfill({
       json: {
-        stages: [
+        courses: [
           {
             id: 'mobile-home-actions',
             name: 'Python basics',
@@ -178,6 +196,48 @@ test('mobile course rename receives focus and delete confirmation fits the card'
   await confirmation.getByRole('button').first().click();
   await expect(confirmation).not.toBeVisible();
   await expect(page.getByRole('link', { name: 'Python basics', exact: true })).toBeVisible();
+});
+
+test('renaming a course from the home sends its name alone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/api/v1/courses?*', (route) =>
+    route.fulfill({
+      json: {
+        courses: [
+          {
+            id: 'mobile-home-rename',
+            name: 'Python basics',
+            sceneCount: 3,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/v1/courses/mobile-home-rename/rename', (route) =>
+    route.fulfill({
+      status: 202,
+      json: {
+        idempotencyKey: 'key',
+        duplicate: false,
+        resource: { type: 'course', id: 'mobile-home-rename' },
+        seq: 2,
+      },
+    }),
+  );
+  await page.goto('/');
+  await page.getByTestId('home-history-open').click();
+  await page.locator('.home-course-more').click();
+  await page.getByRole('menuitem').first().click();
+  const rename = page.locator('.home-course-meta input');
+  await rename.fill('Python advanced');
+  const sent = page.waitForRequest((request) => request.url().includes('mobile-home-rename'));
+  await rename.press('Enter');
+  const request = await sent;
+  expect(new URL(request.url()).pathname).toBe('/api/v1/courses/mobile-home-rename/rename');
+  expect(request.postDataJSON()).toEqual({ name: 'Python advanced' });
+  await expect(page.getByRole('link', { name: 'Python advanced', exact: true })).toBeVisible();
 });
 
 test('phone dialogs stay inside the visible viewport, including nested folder and settings panels', async ({
@@ -228,10 +288,10 @@ test('phone dialogs stay inside the visible viewport, including nested folder an
 test('narrow course rows retain long titles and a stable contextual deletion', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 780 });
   const name = 'Photosynthesis: how plants turn light into energy';
-  await page.route('**/api/stages', (route) =>
+  await page.route('**/api/v1/courses?*', (route) =>
     route.fulfill({
       json: {
-        stages: [
+        courses: [
           { id: 'compact-long', name, sceneCount: 9, createdAt: 1, updatedAt: 2 },
           { id: 'compact-next', name: 'Next course', sceneCount: 3, createdAt: 1, updatedAt: 1 },
         ],
@@ -288,12 +348,11 @@ test('paused generation rows show a continuation affordance without another acti
 }) => {
   await page.setViewportSize({ width: 320, height: 780 });
   const name = 'Create a course about photosynthesis and plant growth';
-  await page.route('**/api/stages', (route) => route.fulfill({ json: { stages: [] } }));
-  await page.route('**/api/generation-runs?active=1', (route) =>
+  await page.route('**/api/v1/courses?*', (route) => route.fulfill({ json: { courses: [] } }));
+  await page.route('**/api/v1/generations', (route) =>
     route.fulfill({
       json: {
-        success: true,
-        runs: [
+        generations: [
           {
             id: 'compact-paused',
             state: 'paused',
@@ -313,7 +372,7 @@ test('paused generation rows show a continuation affordance without another acti
       },
     }),
   );
-  await page.route('**/api/generation-runs/events', (route) =>
+  await page.route('**/api/v1/notifications?*', (route) =>
     route.fulfill({ contentType: 'text/event-stream', body: '' }),
   );
   await page.goto('/');
@@ -334,7 +393,7 @@ test('phone folders are compact rows with creation in the header and stable mana
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 780 });
-  await page.route('**/api/folders', (route) =>
+  await page.route('**/api/v1/folders', (route) =>
     route.fulfill({
       json: {
         folders: [
@@ -343,7 +402,7 @@ test('phone folders are compact rows with creation in the header and stable mana
       },
     }),
   );
-  await page.route('**/api/stages', (route) => route.fulfill({ json: { stages: [] } }));
+  await page.route('**/api/v1/courses?*', (route) => route.fulfill({ json: { courses: [] } }));
   await page.goto('/');
   await page.getByTestId('home-history-open').click();
   const row = page.getByTestId('home-folder-row');
@@ -392,7 +451,7 @@ test('nonempty phone folders distinguish keeping courses from removing them', as
   await page.setViewportSize({ width: 320, height: 780 });
   let deleted = false;
   let deletionMode: string | null = null;
-  await page.route('**/api/folders', (route) =>
+  await page.route('**/api/v1/folders', (route) =>
     route.fulfill({
       json: {
         folders: deleted
@@ -401,15 +460,28 @@ test('nonempty phone folders distinguish keeping courses from removing them', as
       },
     }),
   );
-  await page.route('**/api/folders/occupied-folder?*', (route) => {
-    deletionMode = new URL(route.request().url()).searchParams.get('mode');
-    deleted = true;
-    return route.fulfill({ json: { removedStageIds: [] } });
+  // Removing the courses too would delete them one by one before the folder.
+  await page.route('**/api/v1/courses/folder-member/delete', (route) => {
+    deletionMode = 'remove';
+    return route.abort();
   });
-  await page.route('**/api/stages', (route) =>
+  await page.route('**/api/v1/folders/occupied-folder/delete', (route) => {
+    deletionMode ??= 'ungroup';
+    deleted = true;
+    return route.fulfill({
+      status: 202,
+      json: {
+        idempotencyKey: 'key',
+        duplicate: false,
+        resource: { type: 'folder', id: 'occupied-folder' },
+        seq: 2,
+      },
+    });
+  });
+  await page.route('**/api/v1/courses?*', (route) =>
     route.fulfill({
       json: {
-        stages: [
+        courses: [
           {
             id: 'folder-member',
             name: 'Algebra',
@@ -541,7 +613,7 @@ test.describe('phone portal safe areas', () => {
     test(`keeps options and nested phone panels inside physical safe bounds (${direction})`, async ({
       page,
     }) => {
-      await page.route('**/api/folders', (route) =>
+      await page.route('**/api/v1/folders', (route) =>
         route.fulfill({
           json: {
             folders: [
@@ -550,7 +622,7 @@ test.describe('phone portal safe areas', () => {
           },
         }),
       );
-      await page.route('**/api/stages', (route) => route.fulfill({ json: { stages: [] } }));
+      await page.route('**/api/v1/courses?*', (route) => route.fulfill({ json: { courses: [] } }));
       for (const [width, height, left, right] of [
         [844, 390, 59, 34],
         [844, 390, 34, 59],

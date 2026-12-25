@@ -186,6 +186,7 @@ async function mapWithConcurrency<T>(
 export async function parseZip(
   buffer: ArrayBuffer,
   limits: ZipParseLimits = {},
+  { textOnly = false }: { textOnly?: boolean } = {},
 ): Promise<PptxFiles> {
   const maxConcurrency = resolveLimit(
     limits.maxConcurrency,
@@ -221,11 +222,15 @@ export async function parseZip(
   );
 
   const zip = await JSZip.loadAsync(buffer);
-  const entries = Object.entries(zip.files).filter(([, file]) => !file.dir);
+  const archiveEntries = Object.entries(zip.files).filter(([, file]) => !file.dir);
 
-  if (entries.length > maxEntries) {
-    throwZipLimitExceeded(`entries ${entries.length} > maxEntries ${maxEntries}`);
+  if (archiveEntries.length > maxEntries) {
+    throwZipLimitExceeded(`entries ${archiveEntries.length} > maxEntries ${maxEntries}`);
   }
+  // Slide text and notes live in XML. Leave images, videos and embedded files compressed.
+  const entries = textOnly
+    ? archiveEntries.filter(([path]) => !isBinaryPart(path.replace(/\\/g, '/')))
+    : archiveEntries;
 
   const knownSizeByPath = new Map<string, number>();
   let knownTotalBytes = 0;

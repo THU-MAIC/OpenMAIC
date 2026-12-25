@@ -1,6 +1,8 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { TSchema } from 'typebox';
 import { createLogger } from '@/lib/logger';
+import type { VideoOptionChoices } from '@/lib/media/video-capabilities';
+import { videoOptionsForSlot } from '@/lib/server/media/video-registry';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import { serverMediaConnection } from '@/lib/server/model-config/media';
 import { getRenderServiceCapability } from '@/lib/server/render-service';
@@ -50,7 +52,8 @@ export type CapabilityRequirement =
   | 'web_search'
   | 'web_fetch'
   | 'voice_registration'
-  | 'render_service';
+  | 'render_service'
+  | 'interactive_runtime_check';
 
 export interface CapabilityDependentTool<
   TParameters extends TSchema = TSchema,
@@ -65,6 +68,7 @@ export function isCapabilityTool(tool: unknown): tool is CapabilityDependentTool
 }
 
 export interface ResolvedCapabilityMap {
+  videoOptions?: VideoOptionChoices;
   connections: {
     web_search: WebSearchCapability | null;
     web_fetch: MediaConnection | null;
@@ -95,17 +99,27 @@ export async function resolveRunnerCapabilities({
   ownerId?: string;
   workspaceId: string | null;
 }): Promise<ResolvedCapabilityMap> {
-  const [search, fetchConnection, ttsConnection, imageConnection, videoConnection, renderService] =
-    await Promise.all([
-      resolveWebSearchCapability(workspaceId),
-      resolveWebFetchCapability(workspaceId),
-      resolveMediaSlotConnection('tts', ownerId),
-      resolveMediaSlotConnection('image', ownerId),
-      resolveMediaSlotConnection('video', ownerId),
-      // A configured RENDER_SERVICE_URL is not enough: the service must pass the
-      // same /health probe the MP4 export capability uses (#2108).
-      getRenderServiceCapability(),
-    ]);
+  // Start model discovery as soon as the video slot resolves, alongside the other probes.
+  const videoSlot = resolveMediaSlotConnection('video', ownerId);
+  const [
+    search,
+    fetchConnection,
+    ttsConnection,
+    imageConnection,
+    videoConnection,
+    videoOptions,
+    renderService,
+  ] = await Promise.all([
+    resolveWebSearchCapability(workspaceId),
+    resolveWebFetchCapability(workspaceId),
+    resolveMediaSlotConnection('tts', ownerId),
+    resolveMediaSlotConnection('image', ownerId),
+    videoSlot,
+    videoSlot.then(videoOptionsForSlot),
+    // A configured RENDER_SERVICE_URL is not enough: the service must pass the
+    // same /health probe the MP4 export capability uses (#2108).
+    getRenderServiceCapability(),
+  ]);
 
   const available: Record<CapabilityRequirement, boolean> = {
     web_search: search !== null,
@@ -115,9 +129,14 @@ export async function resolveRunnerCapabilities({
     video: hasConfiguredVideoGeneration({ videoConnection }),
     voice_registration: hasConfiguredVoiceRegistrationCapability(ttsConnection),
     render_service: renderService.enabled,
+    interactive_runtime_check:
+      renderService.enabled &&
+      renderService.interactiveRuntimeCheck === true &&
+      renderService.interactiveRuntimeHostedLibraries === true,
   };
 
   return {
+    videoOptions,
     connections: {
       web_search: search,
       web_fetch: fetchConnection,
@@ -142,6 +161,7 @@ export function createCapabilityMap(
     video: false,
     voice_registration: false,
     render_service: false,
+    interactive_runtime_check: false,
     ...available,
   };
   return {

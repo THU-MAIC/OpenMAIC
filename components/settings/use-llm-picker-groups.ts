@@ -4,11 +4,14 @@
 // 「工作区可用的语言模型服务 + 套餐组置顶 + 组内套餐推荐序」逻辑。服务与模型
 // 来自服务端的模型设置视图（/api/model-config），浏览器不保存任何 provider。
 
+import { isServerAccount, useServerAccountConnection } from '@/lib/model-settings/server-accounts';
+import type { ProviderView } from '@/lib/model-settings/client';
 import { useMemo } from 'react';
 import { TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
 import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import type { ModelSettingsView } from '@/lib/model-settings/client';
 import { providerLabel, providersFor } from '@/lib/model-settings/edit';
+import { accountPlanEntry } from '@/lib/model-settings/shape';
 import type { ModelPickerGroup } from './model-picker';
 import { logoInverts, providerLogo } from './service-display';
 
@@ -25,22 +28,26 @@ const PLAN_ORDER: ReadonlyMap<string, { rank: number; models: readonly string[] 
  * serves chat (the server's and the workspace's), plans first in the Token
  * Plan order, each plan's models in its recommended order.
  */
-export function llmPickerGroups(view: ModelSettingsView | null): ModelPickerGroup[] {
+export function llmPickerGroups(
+  view: ModelSettingsView | null,
+  providers = view ? providersFor(view, 'chat') : [],
+): ModelPickerGroup[] {
   if (!view) return [];
-  return providersFor(view, 'chat')
+  return providers
     .map((provider, index) => {
       const plan = PLAN_ORDER.get(provider.preset);
+      const accountPlan = isServerAccount(registryOf(provider));
       const rank = plan ? new Map(plan.models.map((id, i) => [id, i] as const)) : null;
       return {
         index,
         group: {
           id: provider.id,
           name: providerLabel(view, provider.id),
-          isTokenPlan: !!plan,
+          isTokenPlan: !!plan || accountPlan,
           // As Model Services shows it; a custom endpoint gets the generic icon.
           icon: providerLogo(view, provider.id, 'chat') ?? null,
           invertIcon: logoInverts(view, provider.id, 'chat'),
-          planRank: plan?.rank ?? Number.MAX_SAFE_INTEGER,
+          planRank: plan?.rank ?? (accountPlan ? PLAN_ORDER.size : Number.MAX_SAFE_INTEGER),
           models: (provider.capabilities.chat?.models ?? [])
             .map((model) => ({
               id: model.id,
@@ -59,7 +66,24 @@ export function llmPickerGroups(view: ModelSettingsView | null): ModelPickerGrou
     .map(({ group: { planRank: _planRank, ...group } }) => group);
 }
 
-/** {@link llmPickerGroups}, memoized for a view. */
+const registryOf = (provider: ProviderView) =>
+  provider.capabilities.chat?.registryId ?? provider.preset;
+
+/** Keep saved assignments, but offer a server account's models only while it is connected. */
+export function useChatPickerProviders(view: ModelSettingsView | null) {
+  const providers = useMemo(() => (view ? providersFor(view, 'chat') : []), [view]);
+  const account = view && accountPlanEntry(view)?.provider;
+  const isConnected = useServerAccountConnection(account ? registryOf(account) : undefined);
+  return useMemo(
+    () =>
+      providers.filter(
+        (provider) => !isServerAccount(registryOf(provider)) || isConnected(registryOf(provider)),
+      ),
+    [isConnected, providers],
+  );
+}
+
 export function useLLMPickerGroups(view: ModelSettingsView | null): ModelPickerGroup[] {
-  return useMemo(() => llmPickerGroups(view), [view]);
+  const providers = useChatPickerProviders(view);
+  return useMemo(() => llmPickerGroups(view, providers), [view, providers]);
 }

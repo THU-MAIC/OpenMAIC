@@ -16,36 +16,28 @@
  * fetches or prefetches, not Server Actions, all of which a page sends after
  * its document response already set the cookie.
  *
- * Which configurations mint. The middleware can run in the Edge runtime,
- * where the owner auth methods a host registers from `instrumentation.ts`
- * (`./registry.ts`) are not visible, so this decides from the environment
- * alone: it mints whenever neither built-in catch-all owner is configured
- * (`OWNER_SINGLE_USER`, `PERSISTENCE_SHARED_OWNER_ID`), since with either one
- * no request ever resolves to an anonymous owner and no cookie is minted
- * anywhere. With the default configuration -- no host registration -- that is
- * exactly when a request falls back to the anonymous cookie. A host that
- * registers its own methods with `anonymousFallback: false` turns minting off
- * with `OWNER_ANONYMOUS_PREMINT=false` ({@link resolveAnonymousPremint}): the
- * cookie would serve no request, and beside its credential it is a claim
- * candidate that `OWNER_CLAIM_TRIGGER=auto` claims and clears after every
- * cookieless page load; the boot warns when such a registration leaves it on
- * (`warnAboutOwnerIdentityConfiguration` in `./registry.ts`). A host that keeps
- * anonymous visitors needs minting for them and skips
- * {@link anonymousOwnerForNavigation} in `middleware.ts` only for the requests
- * its methods authenticate.
+ * The proxy uses environment settings to decide whether to mint a cookie.
+ * It skips minting for either built-in catch-all owner (`OWNER_SINGLE_USER`
+ * or `PERSISTENCE_SHARED_OWNER_ID`) because no request can be anonymous.
+ * With `anonymousFallback: false`, set `OWNER_ANONYMOUS_PREMINT=false` too.
+ * Otherwise `OWNER_CLAIM_TRIGGER=auto` would claim and clear an unused cookie
+ * on every cookieless page load. The server warns about this at startup.
+ * A host that allows anonymous visitors should keep pre-minting on and answer
+ * `anonymousOwner: false` in `host/proxy.ts` only for requests its methods
+ * authenticate.
  */
 import { establishAnonymousCookie } from './anonymous-cookie';
 import { resolveSharedOwnerId } from './shared-team';
 import { resolveSingleUserOwnerId } from './single-user';
 
-/** The parts of a middleware request this reads. */
+/** The parts of a proxy request this reads. */
 export interface NavigationRequest {
   readonly method: string;
   readonly headers: Headers;
   readonly pathname: string;
 }
 
-/** What the middleware attaches: see {@link anonymousOwnerForNavigation}. */
+/** What the proxy attaches: see {@link anonymousOwnerForNavigation}. */
 export interface NavigationIdentity {
   /** The `Set-Cookie` value for the page response. */
   readonly setCookie: string;
@@ -76,8 +68,7 @@ export const ANONYMOUS_PREMINT_ENV = 'OWNER_ANONYMOUS_PREMINT';
 /**
  * Whether page responses mint the anonymous cookie: `OWNER_ANONYMOUS_PREMINT`,
  * default on. Unset or blank is `true`; `true`/`1` and `false`/`0` (any case)
- * are accepted; anything else throws. Read in the middleware (an environment
- * variable, so it is visible in the Edge runtime too) and validated at boot
+ * are accepted; anything else throws. Read in the proxy and validated at boot
  * (`validateOwnerIdentityConfiguration`), so a typo fails the deployment
  * rather than silently leaving minting on.
  */

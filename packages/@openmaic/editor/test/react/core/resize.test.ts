@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  elementMinSize,
   ShapePathFormulasKeys,
   type PPTElement,
   type PPTTextElement,
@@ -522,5 +523,31 @@ describe('getResizeCursor — rotation-aware buckets', () => {
     expect(getResizeCursor('left', -30)).toBe('nesw-resize'); // bucket 135
     expect(getResizeCursor('bottom', 170)).toBe('ns-resize'); // bucket 0
     expect(getResizeCursor('bottom', -170)).toBe('ns-resize'); // bucket 0
+  });
+});
+
+describe('computeResize — minimum size from the DSL edit rules', () => {
+  it.each([
+    ['text', text({ width: 200, height: 80 })],
+    ['image', image({ width: 200, height: 80 })],
+    ['shape', shape({ width: 100, height: 50 })],
+  ] as const)('clamps %s to elementMinSize', (type, element) => {
+    const r = computeResize({
+      element,
+      handle: 'right-bottom',
+      others: noOthers,
+      viewport,
+      deltaCanvas: { x: -5000, y: -5000 },
+    });
+    const min = elementMinSize(type);
+    expect(r.props.width).toBe(min);
+    if (type !== 'text') expect(r.props.height).toBe(min);
+  });
+
+  it('keeps the historical per-type table', () => {
+    expect(elementMinSize('text')).toBe(40);
+    expect(elementMinSize('chart')).toBe(200);
+    expect(elementMinSize('video')).toBe(250);
+    expect(elementMinSize('table')).toBe(30);
   });
 });

@@ -92,6 +92,8 @@ export type BuiltInTTSProviderId =
   | 'elevenlabs-tts'
   | 'minimax-tts'
   | 'xiaomi-tts'
+  | 'deepseek-tts'
+  | 'olive-tts'
   | 'google-tts'
   | 'lemonade-tts'
   | 'browser-native-tts';
@@ -119,6 +121,19 @@ export interface TTSProviderConfig {
   id: TTSProviderId;
   name: string;
   requiresApiKey: boolean;
+  /** The provider can list cloud voices when the caller supplies the account. */
+  supportsAccountVoices?: boolean;
+  /** The provider's paginated account voice listing includes every playable saved voice. */
+  accountVoiceCatalogueComplete?: boolean;
+  /** Explicit deployment or workspace `voices` catalogues exclude locally saved clones. */
+  configuredCatalogueExcludesSavedVoices?: boolean;
+  /**
+   * Preserve deployment-scoped roster bindings that cannot be rediscovered from a personal
+   * catalogue or recognized by voice-ID prefix, unless an explicit `voices` list restricts them.
+   */
+  allowUnverifiedDeploymentRosterVoices?: boolean;
+  /** Retry a rejected voice when workspace settings are reloaded, even if masked credentials look identical. */
+  scopeVoiceRejectionsToSettings?: boolean;
   defaultBaseUrl?: string;
   icon?: string;
   /**
@@ -137,10 +152,20 @@ export interface TTSProviderConfig {
    * capability, because they are the only voices that provider can produce.
    */
   requiresRegisteredVoice?: boolean;
-  /** Available models. Empty array means provider has no model concept (e.g. Azure, Browser Native). */
+  /**
+   * Available models. Empty array means provider has no model concept (e.g.
+   * Azure, Browser Native), unless `fallbackModelId` says otherwise.
+   */
   models: Array<{ id: string; name: string }>;
   /** Default model ID used when user hasn't selected one. Empty string if no models. */
   defaultModelId: string;
+  /**
+   * The model the adapter sends when a request names none, for a provider
+   * that offers no default model (an adapter for custom endpoints). It is not
+   * offered for selection; a reference to the provider alone means it, for
+   * authorization as for the request.
+   */
+  fallbackModelId?: string;
   voices: TTSVoiceInfo[];
   supportedFormats: string[]; // ['mp3', 'wav', 'opus', etc.]
   /**
@@ -174,6 +199,8 @@ export interface TTSSpeaker {
  * TTS Model Configuration for API calls
  */
 export interface TTSModelConfig {
+  /** Recover one timed-out connection when synthesizing a resumable narration segment. */
+  retryConnectTimeout?: boolean;
   providerId: TTSProviderId;
   modelId?: string;
   apiKey?: string;
@@ -232,7 +259,8 @@ export type BuiltInASRProviderId =
   | 'funasr-asr'
   | 'lemonade-asr'
   | 'azure-asr'
-  | 'xiaomi-asr';
+  | 'xiaomi-asr'
+  | 'deepseek-asr';
 
 export type ASRProviderId = BuiltInASRProviderId | `custom-asr-${string}`;
 
@@ -298,4 +326,10 @@ export interface ConfiguredTTSVoice {
   name: string;
   language?: string;
   gender?: 'male' | 'female' | 'neutral';
+}
+
+export interface AccountVoice extends ConfiguredTTSVoice {
+  kind: 'system' | 'clone' | 'designed';
+  /** A provider can restrict deletion further than the account or voice kind. */
+  canDeleteRemote?: boolean;
 }

@@ -5,10 +5,27 @@
     "confirm": "확인",
     "cancel": "취소",
     "loading": "로딩 중...",
-    "errorPrefix": "오류: ",
     "loadingClassroom": "강의실 불러오는 중...",
     "retry": "다시 시도",
     "close": "닫기"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "로그인이 만료되었습니다. 다시 로그인하세요.",
+    "RUNTIME_UNAVAILABLE": "서비스가 응답하지 않습니다. 나중에 다시 시도하세요.",
+    "OWNER_RETIRED": "현재 데이터가 사용자 계정으로 이전되었습니다. 계속하려면 로그인하세요.",
+    "OWNER_BUSY": "다른 변경 사항을 저장하고 있습니다. 나중에 다시 시도하세요.",
+    "ACTIVE_RUN_LIMIT": "동시에 생성할 수 있는 강의 수에 도달했습니다. 하나가 완료된 후 다시 시도하세요.",
+    "MISSING_API_KEY": "이 서비스의 API 키가 설정되지 않았습니다. 설정에서 입력하세요.",
+    "MODEL_CONFIG_INVALID": "모델 구성이 올바르지 않습니다. 설정에서 확인하세요.",
+    "INVALID_URL": "설정의 API 주소가 유효하지 않습니다. 확인한 후 다시 시도하세요.",
+    "PROVIDER_DISABLED": "현재 모델을 사용할 수 없습니다. 설정에서 다른 모델을 선택하세요.",
+    "PROVIDER_AUTH_FAILED": "모델 서비스가 현재 API 키를 거부했습니다. 설정에서 확인하세요.",
+    "PLAN_CONNECTION_EXPIRED": "요금제 연결이 만료되었습니다. 설정에서 다시 연결하세요.",
+    "PROVIDER_NOT_FOUND": "모델 서비스에서 이 모델 또는 API 주소를 찾을 수 없습니다. 설정에서 확인하세요.",
+    "PROVIDER_UNREACHABLE": "모델 서비스에 연결할 수 없습니다. 네트워크와 설정의 API 주소를 확인하거나 나중에 다시 시도하세요.",
+    "PROVIDER_QUOTA_EXHAUSTED": "생성 한도를 모두 사용했습니다. 요금제 한도나 계정 잔액을 확인하거나 관리자에게 문의한 후 다시 시도하세요.",
+    "RATE_LIMITED": "요청이 너무 많습니다. 나중에 다시 시도하세요.",
+    "UPSTREAM_ERROR": "모델 서비스에서 오류를 반환했습니다. 나중에 다시 시도하세요."
   },
   "home": {
     "resumeGeneration": "생성 계속",
@@ -71,7 +88,8 @@
     "materialFailed": "실패",
     "materialRetry": "다시 시도",
     "materialMediaLabel": "오디오/비디오",
-    "materialUnavailable": "이 자료는 더 이상 사용할 수 없습니다. 제거한 뒤 파일을 다시 첨부하세요."
+    "materialUnavailable": "이 자료는 더 이상 사용할 수 없습니다. 제거한 뒤 파일을 다시 첨부하세요.",
+    "usingAccount": "{{provider}} 사용 중"
   },
   "export": {
     "pptx": "PPTX 내보내기",
@@ -167,7 +185,11 @@
     "videoQueueFull": "렌더링 대기열이 혼잡합니다. 잠시 후 다시 시도해 주세요.",
     "videoRenderInProgress": "이미 렌더링 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.",
     "videoTooLarge": "내보내기 파일이 서비스의 크기 제한을 초과했습니다.",
+    "videoUploading": "비디오 프로젝트 업로드 중...",
+    "videoQueued": "렌더링 대기열에서 대기 중...",
+    "videoQueuePosition": "대기열에서 {{position}}번째",
     "videoWarnings": "{{assets}}개의 에셋이 누락되었고 내보내기 보고서에 {{diagnostics}}개의 문제가 있습니다.",
+    "videoSkippedClips": "동영상 {{count}}개를 포함하지 못했습니다. 해당 슬라이드는 정지 화면과 내레이션으로 유지됩니다.",
     "videoMp4Success": "동영상이 렌더링되었습니다",
     "videoServiceUnavailable": "렌더 서비스가 구성되지 않았습니다 — 로컬 렌더링용 프로젝트 ZIP을 다운로드했습니다.",
     "videoResolution": "해상도",
@@ -230,7 +252,8 @@
       "parserUnavailable": "PPTX 가져오기를 사용할 수 없습니다: 파서 번들이 배포되지 않았습니다. install/sync를 다시 실행하세요.",
       "invalidManifest": "유효하지 않은 교실 파일: manifest.json이 없거나 손상되었습니다.",
       "missingData": "유효하지 않은 교실 파일: 필수 강좌 데이터가 없습니다.",
-      "storageFull": "가져오기 실패: 브라우저 저장 공간이 가득 찼습니다. 오래된 교실을 삭제해 보세요."
+      "storageFull": "가져오기 실패: 브라우저 저장 공간이 가득 찼습니다. 오래된 교실을 삭제해 보세요.",
+      "mediaTooLarge": "가져오기 실패: 이 교실의 미디어 파일 하나가 너무 커서 서버에서 받을 수 없습니다. 원래 교실에서 더 작은 파일로 바꾼 뒤 다시 내보내세요."
     }
   },
   "chat": {
@@ -267,10 +290,6 @@
         "videoMetadata": "비디오 (메타데이터만)",
         "audioMetadata": "오디오 (메타데이터만)"
       }
-    },
-    "interactiveRuntimeError": {
-      "title": "이 인터랙티브를 실행하지 못했습니다",
-      "dismiss": "닫기"
     },
     "interactiveMoreBelow": "아래에 내용이 더 있습니다",
     "tabs": {
@@ -338,7 +357,17 @@
   },
   "voice": {
     "startListening": "음성 입력",
-    "stopListening": "녹음 중단"
+    "stopListening": "녹음 중단",
+    "error": {
+      "failed": "음성 인식에 실패했습니다. 다시 시도하세요.",
+      "notConfigured": "음성 인식이 설정되지 않았습니다. 설정에서 서비스를 추가하세요.",
+      "unsupported": "이 브라우저는 음성 인식을 지원하지 않습니다.",
+      "noSpeech": "음성이 감지되지 않았습니다. 다시 시도하세요.",
+      "noMicrophone": "마이크를 사용할 수 없습니다. 연결 상태와 다른 앱의 사용 여부를 확인하세요.",
+      "microphoneDenied": "마이크 사용이 차단되어 있습니다. 브라우저 설정에서 허용하세요.",
+      "network": "음성 인식 서비스에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요.",
+      "tooLarge": "녹음이 너무 깁니다. 더 짧게 녹음하세요."
+    }
   },
   "stage": {
     "currentScene": "현재 장면",
@@ -359,6 +388,8 @@
     "openInWorkspaceHint": "작업 공간에서 열어 대화로 이 코스 작업을 이어가기",
     "makeOwnCourse": "내 수업 만들기",
     "makeOwnCourseHint": "워크벤치에서 내 수업 만들기",
+    "createNewCourse": "새 코스 만들기",
+    "createNewCourseDesc": "워크벤치를 열어 처음부터 새 코스를 만듭니다",
     "dock": {
       "collapse": "하단 막대 접기",
       "expand": "하단 막대 펼치기",
@@ -508,8 +539,6 @@
       "deckLabel": "장면",
       "moreActions": "더 보기",
       "rename": "이름 바꾸기",
-      "sceneIncomplete": "이 페이지의 내용이 미완성입니다",
-      "sceneHasErrors": "이 페이지에 오류가 있습니다",
       "addPage": "페이지 추가",
       "nextPage": "다음 페이지",
       "prevPage": "이전 페이지"
@@ -788,6 +817,29 @@
     "dock": {
       "elementRefHint": "요소 참조 — 다음 메시지와 함께 보낼 요소 선택",
       "globalTools": "전역 도구"
+    },
+    "issues": {
+      "buttonLabel": "코스 문제",
+      "buttonLabelWithCount": "코스 문제 ({{count}})",
+      "summary": "문제 {{count}}개",
+      "summary_one": "문제 {{count}}개",
+      "summary_other": "문제 {{count}}개",
+      "empty": "이 코스에서 발견된 문제가 없습니다.",
+      "goToPage": "이동 {{page}}",
+      "pageLabel": "{{index}}페이지 · {{title}}",
+      "untitledPage": "제목 없는 페이지",
+      "kind": {
+        "speechWithoutAudio": "내레이션에 오디오가 없습니다",
+        "mediaNotGenerated": "이미지 또는 동영상이 생성되지 않았습니다",
+        "danglingCue": "동작이 가리키는 요소가 더 이상 없습니다",
+        "emptyActions": "이 페이지에 동작이 없습니다",
+        "emptySpeech": "내레이션 텍스트가 비어 있습니다",
+        "unboundCue": "동작에 연결된 요소가 없습니다",
+        "emptyDiscussion": "토론 주제가 없습니다"
+      },
+      "fixWithAgent": "AI로 수정",
+      "fixPrefill": "이 코스의 문제 목록에 있는 문제를 수정해 주세요. 먼저 목록의 항목을 모두 수정하고, 다른 문제는 찾지 마세요.",
+      "loadFailed": "이 코스의 문제를 확인하지 못했습니다."
     }
   },
   "whiteboard": {
@@ -798,14 +850,22 @@
     "ready": "화이트보드가 준비되었습니다",
     "readyHint": "AI가 요소를 추가하면 여기에 표시됩니다",
     "clearSuccess": "화이트보드를 성공적으로 지웠습니다",
-    "clearError": "화이트보드 지우기 실패: ",
+    "clearError": "화이트보드를 지우지 못했습니다. 다시 시도하세요.",
     "resetView": "보기 초기화",
-    "restoreError": "화이트보드 복원 실패: ",
+    "restoreError": "화이트보드를 복원하지 못했습니다. 다시 시도하세요.",
     "history": "기록",
     "restore": "복원",
     "noHistory": "아직 기록이 없습니다",
     "restored": "화이트보드가 복원되었습니다",
-    "elementCount": "요소 {{count}}개"
+    "elementCount": "요소 {{count}}개",
+    "mobileEmpty": "아직 판서가 없습니다",
+    "mobileEmptyHint": "선생님이 추가한 풀이, 수식, 도표가 여기에 표시됩니다",
+    "zoomIn": "확대",
+    "zoomOut": "축소",
+    "copyAllText": "모든 텍스트 복사",
+    "copySuccess": "모든 텍스트가 클립보드에 복사되었습니다",
+    "copyError": "텍스트 복사 실패",
+    "copyEmpty": "복사할 텍스트가 없습니다"
   },
   "quiz": {
     "title": "퀴즈",
@@ -936,9 +996,10 @@
         "milestoneFeedbackPending": "The milestone feedback will appear once ready.",
         "emptyChat": "No messages yet.",
         "emptyChatHint": "Your project walkthrough with {{name}} will start here.",
-        "continueError": "Unable to continue: {{error}}",
+        "continueError": "다음 단계로 진행하지 못했습니다. 나중에 다시 시도하세요.",
         "stillTyping": "Still typing",
-        "handoverHint": "Click \"Continue to Next Stage\" to keep going."
+        "handoverHint": "Click \"Continue to Next Stage\" to keep going.",
+        "emptyOutput": "이번에는 새 응답이 없었습니다. 다시 시도해 주세요."
       },
       "scene": {
         "expand": "Expand",
@@ -977,11 +1038,11 @@
         "textSubmission": "Text submission",
         "fileTooLarge": "File exceeds 5 MB limit. Try splitting or compressing.",
         "contentRequired": "Content cannot be empty",
-        "readFileFailed": "Failed to read file: {{error}}",
+        "readFileFailed": "파일을 읽지 못했습니다. 다시 시도하세요.",
         "parsingPdf": "Parsing PDF…",
-        "parsePdfFailed": "Failed to parse PDF: {{error}}",
+        "parsePdfFailed": "PDF를 분석하지 못했습니다. 나중에 다시 시도하거나 본문을 붙여넣으세요.",
         "pdfNoText": "No extractable text found in this PDF.",
-        "imageUploadFailed": "Failed to upload image: {{error}}",
+        "imageUploadFailed": "이미지를 업로드하지 못했습니다. 나중에 다시 시도하세요.",
         "imageTooLargeNoStorage": "Image too large to attach without storage configured (max 2 MB locally).",
         "imageNeedsCaptionNoVision": "The current model can't read images. Add a text description of the image before submitting, or switch to a vision-capable model in Settings.",
         "unsupportedFileType": "Unsupported file type. Only text files (.txt, .md, .csv, .json, .py, …) and PDF are accepted.",
@@ -999,7 +1060,7 @@
         "submitOutput": "Submit",
         "evaluating": "Evaluating submission…",
         "lockedWhileStreaming": "The instructor is replying — please wait before submitting.",
-        "evalFailed": "Evaluation failed: {{error}}",
+        "evalFailed": "평가에 실패했습니다. 나중에 다시 제출하세요.",
         "submittedCount": "{{count}} submitted",
         "submissionHistory": "Submission History",
         "fromTask": "Task: {{title}}",
@@ -1014,7 +1075,8 @@
         "fileRead": "Read: {{filename}} · {{size}} KB",
         "submittedBadge": "Submitted ({{count}})",
         "receiptFile": "File: {{filename}}",
-        "receiptTemplate": "Submitted work for this task ({{label}})."
+        "receiptTemplate": "Submitted work for this task ({{label}}).",
+        "submitFailed": "제출하지 못했습니다. 다시 시도하세요."
       },
       "agentTabs": {
         "noAgent": "No AI agent configured for this project."
@@ -1090,6 +1152,15 @@
     "notReady": "생성이 완료된 후 이용 가능합니다"
   },
   "classroom": {
+    "copyToMyCourses": "내 강좌로 복사",
+    "copyToMyCoursesDesc": "이 코스를 라이브러리에 복제해 바로 편집합니다",
+    "copying": "복사 중...",
+    "copySuccess": "강좌를 내 강좌로 복사했습니다",
+    "copyFailed": "강좌 복사 실패",
+    "copyQuotaRefused": "저장 공간 할당량 초과",
+    "copyPblV3Unsupported": "PBL 프로젝트가 포함된 강좌는 복사할 수 없습니다",
+    "copyRateLimited": "복사 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+    "copyGenerating": "이 강좌는 아직 생성 중입니다. 생성이 완료된 후 다시 시도해 주세요.",
     "recentClassrooms": "최근",
     "today": "오늘",
     "yesterday": "어제",
@@ -1101,6 +1172,7 @@
     "rename": "이름 변경",
     "renamePlaceholder": "교실 이름을 입력하세요",
     "renameFailed": "교실 이름 변경에 실패했습니다",
+    "deleteFailed": "교실 삭제에 실패했습니다",
     "saveRefused": "변경 사항이 저장되지 않았습니다: 이 수업을 편집할 권한이 없습니다.",
     "searchPlaceholder": "강좌 검색...",
     "searchAriaLabel": "강좌 검색",
@@ -1128,9 +1200,12 @@
     "folderCreateFailed": "폴더 만들기에 실패했습니다",
     "folderRenameFailed": "폴더 이름 변경에 실패했습니다",
     "folderDeleteFailed": "폴더 삭제에 실패했습니다",
+    "folderCoursesDeleteFailed": "강의 {{total}}개 중 {{deleted}}개를 삭제한 뒤 삭제하지 못한 강의가 있습니다. 폴더와 나머지 강의는 그대로 있습니다.",
     "moveFailed": "강의 이동에 실패했습니다",
     "emptyFolderHint": "이 폴더가 비어 있습니다",
     "emptyLibraryHint": "아직 강의가 없습니다. 위에서 만들거나 강의를 가져오세요.",
+    "libraryUnavailable": "강의를 불러오지 못했습니다",
+    "libraryRefreshFailed": "강의 목록을 새로 고치지 못했습니다",
     "folderNameEmpty": "폴더 이름은 비워둘 수 없습니다",
     "deleteFolderOnly": "폴더만 삭제",
     "deleteFolderAndCourses": "폴더와 강의 {{count}}개 삭제",
@@ -1147,24 +1222,25 @@
     "runPaused": "일시 중지됨"
   },
   "upload": {
-    "pdfSizeLimit": "최대 50MB PDF 파일을 지원합니다",
-    "courseMaterialFormats": "{{formats}} 지원 — 파일당 최대 {{size}}MB",
+    "courseMaterialFormats": "{{formats}} 지원",
     "formatListSeparator": ", ",
     "generateFailed": "교실 생성에 실패했습니다. 다시 시도해주세요",
     "requirementPlaceholder": "학습하고 싶은 내용을 자유롭게 입력하세요, 예:\n\"파이썬을 30분 만에 처음부터 가르쳐주세요\"\n\"칠판에 푸리에 변환을 설명해주세요\"\n\"보드게임 Avalon 하는 방법\"",
     "requirementRequired": "강좌 요구사항을 입력해주세요",
-    "fileTooLarge": "파일이 너무 큽니다. 50MB 미만의 파일을 선택해주세요",
+    "fileTooLarge": "파일이 너무 큽니다. 압축하거나 나눈 후 다시 시도해 주세요.",
     "courseMaterialCountLimit": "강의 자료 파일은 최대 5개까지 업로드할 수 있습니다",
-    "courseMaterialTotalSizeLimit": "강의 자료 전체 크기는 150MB 미만이어야 합니다",
+    "courseMaterialTotalSizeLimit": "강좌 자료의 총 크기는 최대 {{size}}입니다.",
     "unsupportedCourseMaterial": "{{parser}}에서 지원하지 않는 파일 형식입니다. 지원 형식: {{formats}}",
     "unsupportedMaterialFormat": "현재 파서가 이 형식을 지원하지 않습니다. 파서를 변경하거나 다른 파일을 선택하세요.",
     "materialQuotaExceeded": "자료 저장 공간이 가득 찼습니다. 일부 자료를 삭제한 후 다시 시도하세요.",
     "materialUploadFailed": "{{name}} 업로드에 실패했습니다. 다시 시도하세요.",
-    "materialTooLarge": "{{name}} 파일이 너무 큽니다. 자료는 최대 {{size}}까지 가능합니다."
+    "materialTooLarge": "{{name}} 파일이 너무 큽니다. 자료는 최대 {{size}}까지 가능합니다.",
+    "courseMaterialDocumentLimit": "문서 및 이미지: 파일당 최대 {{size}}",
+    "courseMaterialBundleLimit": "강좌당 최대 {{count}}개 파일, 합계 {{size}}"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "저장된 음성을 다시 복제해야 합니다. 음성 설정에서 적절한 참조 오디오를 업로드하고 새 음성을 선택한 다음 새 생성을 시작하세요.",
-    "quotaExhausted": "생성 한도를 모두 사용했습니다. 요금제 한도나 계정 잔액을 확인하거나 관리자에게 문의한 후 다시 시도하세요.",
+
     "pdfLoadFailed": "PDF 파일 불러오기에 실패했습니다. 다시 시도해주세요",
     "pdfParseFailed": "PDF 파싱에 실패했습니다",
     "courseMaterialLoadFailed": "강의 자료를 불러오지 못했습니다. 다시 시도해주세요",
@@ -1199,9 +1275,6 @@
     "customAgentsUnavailable": "사용자 지정 에이전트를 불러오지 못했습니다. 다시 시도해주세요.",
     "outlineGenerateFailed": "개요 생성에 실패했습니다. 잠시 후 다시 시도해주세요",
     "sceneGenerateFailed": "장면 생성에 실패했습니다. 잠시 후 다시 시도해주세요",
-    "sceneGenerateAuthFailed": "모델 제공자가 현재 인증 정보를 거부해 장면 생성에 실패했습니다. 모델 설정을 확인해주세요.",
-    "sceneGenerateRateLimited": "장면 생성 요청이 속도 제한에 걸렸습니다. 잠시 후 다시 시도해주세요.",
-    "sceneGenerateProviderUnavailable": "모델 제공자를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해주세요.",
     "sceneGenerateInvalidResponse": "모델이 유효한 장면 콘텐츠를 반환하지 않았습니다. 다른 모델을 사용하거나 강좌 요구사항을 조정해주세요.",
     "reviewOutlineTitle": "개요 검토",
     "reviewOutlineDesc": "내용 생성 전에 장면을 편집, 순서 변경, 삭제 또는 추가할 수 있습니다.",
@@ -1273,14 +1346,14 @@
     "outlinesReadyCount": "{{ready}} / {{total}}개 섹션 준비됨",
     "jumpToBlankTitle": "제목이 필요한 섹션으로 이동",
     "modelSettingsUnavailable": "모델 설정을 읽을 수 없어 생성을 중단했습니다. 다시 시도해 주세요.",
-    "activeRunLimit": "동시에 생성할 수 있는 강의 수에 도달했습니다. 하나가 끝난 후 다시 시도하세요.",
     "outlineConfirmedElsewhere": "이 개요는 이미 다른 곳에서 확인되었습니다. 여기서 수정한 내용은 적용되지 않았습니다.",
     "outlineAlreadyContinued": "코스 생성이 이미 계속되어 개요를 더 이상 변경할 수 없습니다.",
     "runChangedElsewhere": "생성이 이미 다른 곳에서 진행되었습니다.",
     "runLoadFailed": "이 생성을 불러올 수 없습니다",
     "runLoadRetrying": "다시 시도하는 중…",
     "mediaGenerationFailed": "미디어 생성에 실패했습니다",
-    "mediaGenerationDisabled": "생성이 비활성화되었습니다"
+    "mediaGenerationDisabled": "생성이 비활성화되었습니다",
+    "storageFull": "저장 공간이 가득 차서 수업 미디어를 저장할 수 없습니다. 공간을 확보한 후 다시 시도하세요."
   },
   "settings": {
     "title": "설정",
@@ -1376,12 +1449,110 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "Bocha",
       "brave": "Brave Search",
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "builtin": "내장 리더"
+      "builtin": "내장 리더",
+      "chatgpt-plan": "ChatGPT 요금제",
+      "olive": "Olive"
+    },
+    "planAccount": {
+      "connected": "{{name}}에 연결되었습니다",
+      "notConnected": "{{name}}에 연결하지 못했습니다",
+      "cancelled": "연결이 취소되었습니다.",
+      "failed": "연결을 완료하지 못했습니다. OpenMAIC에서 다시 시도하세요.",
+      "hint": "{{name}}에 로그인하면 구독 크레딧으로 모델을 사용할 수 있습니다. API 키가 필요하지 않습니다.",
+      "enterCode": "{{name}} 페이지에서 이 코드를 입력하세요.",
+      "copyAndOpen": "복사하고 {{name}} 열기",
+      "waitingForCode": "연결 대기 중 · {{minutes}}분 동안 유효",
+      "expired": "연결 만료됨",
+      "expiredHint": "{{name}} 연결이 만료되었습니다. 다시 연결하면 계속 사용할 수 있습니다.",
+      "reconnect": "다시 연결",
+      "retry": "연결이 완료되지 않았습니다. 다시 시도하세요.",
+      "managed": "로그인으로 연결되었습니다. Token Plan에서 관리하세요."
+    },
+    "planPurchase": {
+      "title": "{{name}} 구독하기",
+      "creditsTitle": "추가 크레딧 구매",
+      "buy": "구매",
+      "monthly": "월간",
+      "yearly": "연간",
+      "weekly": "매주 {{credits}} 크레딧",
+      "firstMonth": "첫 달",
+      "laterPrice": "이후 매월 {{price}}",
+      "perMonth": "/ 월",
+      "perYear": "/ 년",
+      "credits": "{{credits}} 크레딧",
+      "method": "결제 수단",
+      "wechat": "WeChat",
+      "alipay": "Alipay",
+      "agree": "다음에 동의합니다:",
+      "agreementTitle": "{{title}}",
+      "agreeFirst": "약관에 동의하면 QR 코드가 표시됩니다",
+      "due": "결제 금액",
+      "scanWechat": "WeChat으로 스캔",
+      "scanAlipay": "Alipay로 스캔",
+      "openAlipay": "Alipay에서 결제",
+      "expired": "QR 코드가 만료되었습니다.",
+      "refreshCode": "QR 코드 새로 고침",
+      "confirming": "결제되었습니다. 반영하는 중…",
+      "paid": "결제 완료",
+      "done": "결제가 완료되어 구독이 시작되었습니다.",
+      "creditsDone": "결제가 완료되어 추가 크레딧이 반영되었습니다.",
+      "useComputer": "컴퓨터에서 이 페이지를 연 다음 휴대폰으로 QR 코드를 스캔해 결제하세요.",
+      "reconnect": "다시 연결하면 구매할 수 있습니다.",
+      "phoneRequired": "구매하기 전에 {{name}} 계정에 전화번호를 등록하세요.",
+      "openAccount": "{{name}} 열기",
+      "agreementsChanged": "약관이 변경되었습니다. 다시 확인해 주세요.",
+      "notOnSale": "지금은 구매할 수 없는 상품입니다.",
+      "reload": "다시 불러오기",
+      "unavailable": "주문하지 못했습니다. 다시 시도하세요."
+    },
+    "chatgptPlan": {
+      "usageLimit": "OpenMAIC에 할당된 ChatGPT 요금제 사용 한도에 도달했습니다. ChatGPT 설정에서 사용량을 확인하세요. https://chatgpt.com/settings/usage",
+      "connectInSettings": "설정 → Token Plan에서 ChatGPT 계정을 연결한 후 다시 시도하세요.",
+      "accountIneligible": "이 계정의 ChatGPT 요금제는 OpenMAIC에서 사용할 수 없습니다. 다른 계정이나 모델을 선택하세요.",
+      "accountUnconfirmed": "ChatGPT에서 계정을 확인할 수 없습니다. 다시 시도해 보세요. 문제가 계속되면 설정에서 다시 로그인하세요.",
+      "requestUnsupported": "ChatGPT 요금제에서 지원하지 않는 요청입니다. 요청을 수정하거나 다른 모델을 선택하세요.",
+      "requestTooLarge": "요청이 너무 큽니다. 대화를 줄이거나 첨부 파일 수를 줄여 보세요.",
+      "modelUnavailable": "선택한 모델을 사용할 수 없습니다. 설정에서 모델 목록을 새로 고친 후 사용 가능한 모델을 선택하세요.",
+      "differentAccount": "다른 계정 사용",
+      "forgetConfirm": "다음에 로그인할 때 다른 ChatGPT 계정이나 워크스페이스를 선택할 수 있습니다.",
+      "callbackSharingDisabled": "ChatGPT 요금제 사용이 꺼져 있습니다",
+      "usingPlan": "ChatGPT 요금제 사용 중",
+      "callbackConnected": "ChatGPT에 연결되었습니다",
+      "callbackComplete": "이 탭을 닫고 OpenMAIC로 돌아가세요.",
+      "callbackFailed": "ChatGPT 로그인이 완료되지 않았습니다",
+      "callbackReturn": "OpenMAIC로 돌아가기",
+      "signIn": "ChatGPT로 계속하기",
+      "signInAgain": "다시 로그인",
+      "signInHint": "API 키 없이 ChatGPT 요금제의 모델을 사용할 수 있습니다.",
+      "reconnectHint": "이곳에 등록된 ChatGPT 계정과 워크스페이스로 로그인하세요.",
+      "noticeBody": "이 모델을 사용하면 ChatGPT 요금제의 사용량에 포함됩니다. 사용량은 ChatGPT 설정에서 확인할 수 있습니다.",
+      "noticeAccept": "확인",
+      "waiting": "새 탭에서 로그인을 완료하세요. 완료되면 이 페이지가 업데이트됩니다.",
+      "openSignIn": "로그인 페이지 열기",
+      "pasteToggle": "대신 주소 붙여넣기",
+      "pasteHint": "승인하면 브라우저가 로드되지 않는 페이지를 엽니다. 그 탭의 주소 표시줄에서 전체 주소를 복사해 여기에 붙여넣으세요.",
+      "returnAddress": "로그인 후 주소",
+      "pasteSubmit": "연결",
+      "refreshModels": "모델 새로 고침",
+      "disconnectConfirm": "다시 연결할 때까지 OpenMAIC는 ChatGPT 요금제를 사용하지 않습니다.",
+      "notRevoked": "여기서는 연결을 제거했지만 ChatGPT에서 확인되지 않았습니다. ChatGPT 설정에서 OpenMAIC 연결을 해제할 수도 있습니다.",
+      "sharingDisabled": "로그인할 때 OpenMAIC의 요금제 사용이 허용되지 않았습니다. 다시 로그인해 허용하세요.",
+      "reauthRequired": "ChatGPT 연결이 만료되었습니다. 계속하려면 다시 로그인하세요.",
+      "unavailableDisabled": "여기서는 ChatGPT 로그인이 꺼져 있습니다.",
+      "unavailableNotPersonal": "이 제공자는 개인 설치에서만 사용할 수 있습니다.",
+      "errorExpired": "이 로그인은 만료되었거나 이미 사용되었습니다. 다시 시작하세요.",
+      "errorDenied": "ChatGPT에서 로그인이 취소되었습니다.",
+      "errorAccountMismatch": "이 등록 정보는 다른 ChatGPT 계정에 연결되어 있습니다. 원래 계정으로 로그인하거나, 연결을 해제한 뒤 OpenMAIC 설정에서 ‘다른 계정 사용’을 선택하세요.",
+      "errorInvalidCallback": "이 주소는 이 로그인에 속하지 않습니다. 승인 후 열린 탭에서 전체 주소를 복사하세요.",
+      "errorFailed": "ChatGPT가 요청을 완료하지 못했습니다. 다시 시도하세요.",
+      "unavailable": "이 설치에서는 ChatGPT 로그인을 사용할 수 없습니다.",
+      "errorDisconnectFirst": "먼저 현재 ChatGPT 계정의 연결을 해제하세요."
     },
     "modelCount": "개 모델",
     "modelSingular": "개 모델",
@@ -1405,7 +1576,7 @@
     "resetToDefaultDescription": "모델 목록을 기본 설정으로 복원합니다 (API 키 및 Base URL은 유지됩니다)",
     "cannotDeleteBuiltInModel": "기본 내장 모델은 삭제할 수 없습니다",
     "cannotEditBuiltInModel": "기본 내장 모델은 수정할 수 없습니다",
-    "noModelsAvailable": "테스트할 수 있는 모델이 없습니다",
+    "noModelsAvailable": "사용 가능한 모델이 없습니다",
     "providerMetadata": "제공업체 메타데이터",
     "modelsManagementDescription": "이 제공업체에서 사용 가능한 모델과 기능을 관리하세요.",
     "howToUse": "사용 방법",
@@ -1436,7 +1607,7 @@
     "asrProvider": "ASR 제공업체",
     "asrLanguage": "인식 언어",
     "browserNativeNote": "브라우저 기본 ASR은 별도 설정이 필요 없으며 완전히 무료입니다",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "OpenAI 호환 TTS",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS (Alibaba Cloud Bailian)",
@@ -1446,6 +1617,8 @@
     "providerMiniMaxTTS": "MiniMax TTS",
     "providerXiaomiTTS": "Xiaomi MiMo TTS",
     "providerXiaomiASR": "Xiaomi MiMo ASR",
+    "providerDeepSeekTTS": "DeepSeek TTS",
+    "providerDeepSeekASR": "DeepSeek ASR",
     "providerGoogleTTS": "Google Gemini TTS",
     "providerLemonadeTTS": "Lemonade TTS (로컬)",
     "providerBrowserNativeTTS": "브라우저 기본 TTS",
@@ -1487,10 +1660,22 @@
     "voxcpmStopPreview": "미리 듣기 중지",
     "voxcpmPreviewVoice": "음성 미리 듣기",
     "voxcpmDeleteVoice": "음성 삭제",
+    "accountVoiceTitle": "{{provider}} 음성",
+    "accountVoiceReferenceHint": "또렷한 목소리가 담긴 {{minSeconds}}~60초 길이의 녹음을 업로드하세요. 샘플은 24 kHz 모노 WAV로 변환됩니다.",
+    "minimaxActivationHint": "새로 복제한 음성은 첫 미리 듣기 또는 내레이션에서 활성화되며, MiniMax 요금이 부과될 수 있습니다.",
+    "accountVoiceRemoveLocal": "이 브라우저에서 제거",
+    "accountVoiceDeleteRemote": "{{provider}}에서 삭제",
+    "accountVoiceDeleteConfirm": "{{provider}} 계정에서 “{{name}}” 음성을 영구적으로 삭제할까요? 이 음성을 사용하는 수업과 다른 앱에서도 더 이상 사용할 수 없습니다.",
+    "accountVoiceDeleteFailed": "{{provider}}에서 음성 삭제를 확인하지 못했습니다.",
+    "elevenLabsVoiceVerification": "“{{name}}” 음성을 만들었습니다. ElevenLabs 계정 소유자가 음성 인증을 완료한 후 사용할 수 있습니다.",
+    "elevenLabsVoiceCatalogueHint": "이 서비스는 설정된 음성 목록을 사용합니다. 새로 복제한 음성을 미리 듣거나 선택하려면 관리자에게 해당 ID를 제공업체 설정의 voices 목록에 추가해 달라고 요청하세요.",
+    "elevenLabsVerifiedVoiceCatalogue": "인증이 끝나면 관리자에게 이 ID를 제공업체 설정의 voices 목록에 추가해 달라고 요청하세요.",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "업로드",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
     "qwenCloneMigrationHint": "저장된 이 음성은 다시 복제해야 합니다. 음성 설정에서 참조 오디오를 업로드하세요.",
+    "qwenCloneNeedsReclone": "재복제 필요",
+    "qwenCloneRecloneRequired": "저장된 이 음성은 현재 복제 모델과 호환되지 않습니다. 참조 오디오를 다시 업로드하여 다시 복제하세요.",
     "qwenCloneSaved": "Qwen cloned voice registered and saved",
     "qwenCloneSaveFailed": "Failed to register the Qwen cloned voice",
     "qwenCloneUnsupported": "Recording is not supported in this browser; upload an audio file instead.",
@@ -1532,8 +1717,6 @@
     "noTranscriptionResult": "변환 결과가 없습니다",
     "baseUrlOptional": "Base URL (선택 사항)",
     "defaultValue": "기본값",
-    "voiceMarin": "추천 - 최고 품질",
-    "voiceCedar": "추천 - 최고 품질",
     "voiceAlloy": "중립적, 균형 잡힌",
     "voiceAsh": "안정적, 전문적",
     "voiceBallad": "우아하고 서정적인",
@@ -1787,12 +1970,6 @@
     "persistChangesLost": "저장소가 복구되었지만 사용할 수 없는 동안 변경한 내용은 저장되지 못하고 마지막으로 저장된 버전으로 대체되었습니다.",
     "webSearchApiKeyPlaceholder": "검색 API 키를 입력하세요",
     "webSearchApiKeyPlaceholderServer": "서버 키가 설정되어 있습니다. 선택적으로 재정의할 수 있습니다",
-    "baiduSubSourceWeb": "웹 검색",
-    "baiduSubSourceWebDescription": "바이두 AI 검색의 일반 웹 페이지입니다.",
-    "baiduSubSourceBaike": "바이두 바이커",
-    "baiduSubSourceBaikeDescription": "바이두 바이커의 백과사전 항목입니다.",
-    "baiduSubSourceScholar": "바이두 스칼라",
-    "baiduSubSourceScholarDescription": "바이두 스칼라의 학술 논문입니다.",
     "webSearchServerConfigured": "서버 측 검색 API 키가 설정되어 있습니다",
     "selectProvider": "Select Provider",
     "customProvider": "Custom",
@@ -1829,41 +2006,124 @@
     },
     "tokenPlan": {
       "nav": "Token Plan",
-      "title": "Token Plan Setup",
-      "desc": "Pick your token plan provider and enter the key — it auto-configures every adapted modality (LLM/image/video/speech/web search/web fetch).",
       "selectPlan": "Select Provider",
+      "region": "사이트",
+      "regionHintDomestic": "중국 본토 사이트 계정용 요금제를 표시합니다.",
+      "regionHintInternational": "해외 사이트 계정용 요금제를 표시합니다.",
       "apiKey": "API Key",
       "updateKey": "Update key",
       "modelsCount": "{{n}} models",
-      "capabilities": "Capabilities offered",
       "offeredNote": "Models offered by this plan. Pick the ones you want on the generation bar — availability depends on your plan tier, and unsupported models will error at generation time.",
+      "quotaTitle": "요금제 한도",
+      "quotaRemaining": "{{percent}}% 남음",
+      "quotaCalls": "{{used}} / {{total}}회 사용",
+      "quotaUnlimited": "무제한",
+      "quotaExhausted": "모두 사용함",
+      "quotaUnknown": "남은 양 알 수 없음",
+      "quotaResetsAt": "{{time}} 재설정",
+      "quotaResetUnknown": "재설정 시간을 알 수 없음",
+      "quotaNoReset": "종량제라 재설정 주기가 없습니다.",
+      "deploymentUsage": "배포 사용량",
+      "deploymentUsageNote": "서버 전체, 모든 워크스페이스의 호출",
       "statusConnected": "연결됨",
       "applyModelsNote": "연결하면 이 플랜의 추천 모델이 코스 단계에 적용됩니다. 단계가 현재 사용하는 모델(직접 선택한 모델이나 서버 기본값)이 바뀌는 경우 먼저 확인을 요청합니다.",
-      "saveKey": "저장하고 사용 설정",
+      "saveKey": "요금제 연결",
       "cancelKeyUpdate": "업데이트 취소",
-      "manageAccount": "계정 관리",
       "disconnect": "연결 해제",
       "disconnectTitle": "이 플랜의 연결을 해제할까요?",
       "disconnectBody": "해제 후 이 플랜은 새 요청에 사용되지 않습니다. 서비스 제공자의 구독은 취소되지 않습니다.",
       "statusNotConnected": "연결 안 됨",
-      "balanceManagement": "잔액 관리",
-      "modelPlan": "모델 플랜 보기",
       "planNoteEntitlement": "플랜 기능과 요금은 서비스 제공자 기준입니다.",
       "planUnavailable": "모델 미공개",
       "planNoteEditable": "기본 구성입니다. 각 노드의 모델은 '코스 모델 설정'에서 변경할 수 있습니다.",
       "capImage": "이미지 생성",
+      "capImageShort": "이미지",
       "capLlm": "텍스트 생성",
+      "capLlmShort": "채팅",
       "capTts": "음성 합성",
+      "capTtsShort": "음성",
       "capVideo": "영상 생성",
+      "capVideoShort": "영상",
       "capWebSearch": "웹 검색",
+      "capWebSearchShort": "웹 검색",
       "capWebFetch": "웹 페이지 가져오기",
+      "capWebFetchShort": "웹 가져오기",
+      "capAsr": "음성 인식",
+      "capDocument": "문서 파싱",
       "saved": "연결 설정이 저장되었습니다",
       "stageInteractive": "인터랙티브",
       "stageSlide": "슬라이드",
       "applyTitle": "이 플랜의 추천 구성을 사용할까요?",
       "applyBody": "{{name}}에서 다음 단계에 자체 모델을 추천합니다. 사용하면 서버 기본값을 포함해 각 단계가 현재 사용하는 모델이 바뀝니다:",
       "applyKeep": "현재 구성 유지",
-      "applyRecommended": "플랜 추천 구성 사용"
+      "applyRecommended": "플랜 추천 구성 사용",
+      "subtitle": "구독을 연결해 제공되는 모델과 서비스를 이용하세요.",
+      "connectedCount": "연결됨 ({{n}})",
+      "availableCount": "연결 가능 ({{n}})",
+      "priorityOrder": "우선순위",
+      "priorityNote": "순위가 높은 요금제가 공통 기능을 먼저 담당합니다.",
+      "setUp": "설정",
+      "regionGlobal": "글로벌",
+      "payAsYouGo": "종량제",
+      "keyLabel": "키",
+      "priority": "우선순위 #{{n}}",
+      "connectHint": "{{name}} 키를 붙여 넣으면 기능이 설정됩니다.",
+      "consoleLink": "{{name}} 콘솔",
+      "portalLink": "{{name}} 포털",
+      "platformLink": "{{name}} 플랫폼",
+      "more": "더보기",
+      "subscribeOn": "구독 ({{site}})",
+      "connectTitle": "{{name}} 연결",
+      "missingCapability": "등급 미포함: {{name}}",
+      "missingCapabilityShort": "{{name}} 없음",
+      "listSeparator": ", ",
+      "deploymentConnection": "배포 연결",
+      "workspaceConnection": "워크스페이스 연결",
+      "quotaNa": "사용량 조회 불가",
+      "quotaLeft": "남음",
+      "quotaUpdatedAt": "{{time}} 업데이트",
+      "windowHours": "{{n}}시간 구간",
+      "windowWeek": "주간 구간",
+      "windowMonth": "이번 달",
+      "balanceTitle": "계정 잔액",
+      "balanceOf": "{{currency}} 잔액",
+      "openPlatform": "플랫폼 열기",
+      "checkBalance": "잔액 확인",
+      "quotaUnavailableTitle": "{{name}} 사용량은 여기서 조회할 수 없습니다",
+      "quotaUnavailableBody": "남은 사용량은 {{name}} 사이트에서 확인하세요.",
+      "capsTitle": "OpenMAIC의 기능",
+      "capsTitlePreview": "연결하면 쓸 수 있는 기능",
+      "capsCount": "{{serving}}개 사용 중 · {{total}}개 중 {{included}}개 포함",
+      "capsCountPreview": "{{total}}개 중 {{included}}개 포함",
+      "capActive": "사용 중",
+      "capIncluded": "포함",
+      "capNotInTier": "등급 미포함",
+      "capUnavailable": "사용 불가",
+      "capNotOffered": "미제공",
+      "capViaPlan": "{{name}} 통해 제공",
+      "searchBy": "{{name}} 검색",
+      "notInTierReason": "현재 {{name}} 등급에 포함되지 않음",
+      "unavailableReason": "이 연결에서는 사용할 수 없음",
+      "notOfferedBy": "{{name}}에서 제공하지 않음",
+      "routeDefault": "기본 · {{target}}",
+      "routeOther": "포함 · {{target}}에서 담당 중",
+      "routeHandledBy": "미제공 · {{target}}에서 담당",
+      "routeOff": "꺼짐",
+      "routeUnset": "기본값 없음",
+      "routeInvalid": "기본 설정이 잘못됨",
+      "stageRoutes": "(단계 {{n}}개 추가)",
+      "moreModels": "외 {{n}}개",
+      "alsoProvides": "이 플랜은 {{list}}도 제공합니다.",
+      "modelsRouting": "모델 및 기본 라우팅",
+      "viewStats": "통계 보기",
+      "creditsTitle": "남은 크레딧",
+      "creditsWeek": "이번 주",
+      "creditsExtra": "추가 크레딧",
+      "creditsExtraNote": "이번 주 크레딧을 모두 쓴 뒤 사용",
+      "creditsUsedUp": "크레딧 소진",
+      "noSubscription": "이 계정에는 사용 중인 {{name}} 구독이 없습니다.",
+      "notSubscribed": "구독 안 함",
+      "subscriptionLink": "{{name}} 구독"
     },
     "skills": {
       "nav": "스킬",
@@ -1969,6 +2229,12 @@
     "mineruSelfHostFormatsNote": "PDF 및 이미지 파싱에는 MinerU 서버에 mineru[pipeline] 또는 mineru[core] 추가 종속성이 필요합니다. 경량 mineru-api 설치에서는 Office 문서만 처리할 수 있습니다.",
     "modelId": "모델 ID",
     "modelIdPlaceholder": "예: gpt-4o",
+    "contextWindowTokens": "컨텍스트 윈도우(tokens)",
+    "contextWindowTokensPlaceholder": "예: 1000000",
+    "contextWindowHint": "선택 사항. 내장 카탈로그에 없는 모델에만 적용되며, 압축과 컨텍스트 예산 검사에 사용됩니다. 비워 두면 기본값을 사용합니다.",
+    "contextWindowInvalid": "양의 정수(token 수)를 입력하거나 비워 두세요.",
+    "supportsImages": "이미지 지원",
+    "supportsImagesHint": "선택 사항. 내장 카탈로그에 없는 모델에만 적용되며, 에이전트가 장면 미리보기 등의 이미지를 볼 수 있게 합니다.",
     "modelSelectedViaVoice": "모델은 음성 선택으로 결정됩니다",
     "modelServices": {
       "configured": "구성됨",
@@ -1987,7 +2253,9 @@
       "notConfigured": "미구성",
       "notConfiguredHint": "아직 구성되지 않았습니다. 자격 증명을 입력하면 사용할 수 있습니다",
       "pending": "설정 필요",
-      "ready": "준비됨"
+      "ready": "준비됨",
+      "preview": "미리 보기",
+      "manageUsage": "사용량 관리"
     },
     "models": "모델",
     "more": "더보기",
@@ -2002,14 +2270,14 @@
       "international": "해외"
     },
     "providerName": "이름",
-    "providerNamePlaceholder": "예: 나의 OpenAI 프록시",
+    "providerNamePlaceholder": "예: my-relay",
     "providers": "LLM",
     "requestUrl": "요청 URL",
     "reset": "초기화",
     "resetConfirmDescription": "이 작업은 모든 사용자 지정 모델을 제거하고 기본 내장 모델 목록을 복원합니다. API 키 및 Base URL은 유지됩니다.",
     "resetToDefault": "기본값으로 초기화",
     "saveModel": "저장",
-    "searxngServerOnlyNotice": "SearXNG는 서버에서 구성해야 합니다. SEARXNG_BASE_URL 환경 변수(또는 server-providers.yml의 web-search 섹션)를 설정하세요. 클라이언트가 제공한 인스턴스 URL은 허용되지 않습니다.",
+    "searxngServerOnlyNotice": "openmaic.yml에서 preset: searxng와 baseUrl을 지정해 공급자를 선언한 뒤 공급자 ID를 slots.webSearch에 할당하세요.",
     "serverConfigured": "서버",
     "serverConfiguredNotice": "이 제공업체는 서버에서 관리되므로 여기서 편집할 수 없습니다.",
     "startRecording": "녹음 시작",
@@ -2049,10 +2317,11 @@
       "showKey": "키 표시",
       "hideKey": "키 숨기기",
       "inUse": "사용 중",
-      "modelFromCatalogue": "모델 이름, 기능, 컨텍스트 창은 내장 카탈로그에서 가져옵니다.",
+      "modelFromCatalogue": "모델 이름과 기능은 내장 카탈로그에서 가져옵니다.",
       "modelWhenInUse": "코스 모델 설정에서 이 서비스를 선택하면 사용됩니다.",
       "planServer": "서버에서 구성됨",
       "providerIdHint": "\"{{id}}\"(으)로 저장",
+      "providerNameNeedsLatin": "이름에 영문자(a–z) 또는 숫자를 포함해야 ID로 저장할 수 있습니다.",
       "openaiCompatible": "OpenAI 호환",
       "notNarration": "이 서비스는 워크스페이스의 내레이션이 아닙니다.",
       "useForNarration": "내레이션에 사용",
@@ -2187,6 +2456,10 @@
         "webFetch": {
           "name": "웹 페이지 가져오기",
           "desc": "에이전트가 세션에서 허용된 웹 페이지를 읽는 데 사용합니다."
+        },
+        "materialChapters": {
+          "name": "챕터 인식",
+          "desc": "긴 문서의 장과 절을 식별합니다."
         }
       },
       "source": {
@@ -2202,11 +2475,13 @@
           "search": "검색",
           "fetch": "가져오기",
           "image": "이미지",
-          "video": "동영상"
+          "video": "동영상",
+          "parse": "분석",
+          "chapters": "챕터"
         }
       },
       "empty": {
-        "prompt": "아직 언어 모델이 없습니다. 모델 서비스에서 서비스를 설정하거나 Token Plan에서 플랜을 연결하면 설정되지 않은 부분에 해당 모델이 지정됩니다.",
+        "prompt": "서비스나 구독을 연결한 다음 여기에서 언어 모델을 선택하세요.",
         "open": "모델 서비스 열기",
         "askAdmin": "언어 모델이 구성되지 않았습니다. 서버 관리자에게 설정을 요청하세요."
       },
@@ -2237,7 +2512,9 @@
     "webFetchSettings": "웹 페이지 가져오기",
     "webFetchHint": "웹 페이지를 읽는 방법을 선택하세요. 호스팅 서비스에는 세션에서 허용된 공개 URL만 전달됩니다. 결과는 신뢰할 수 없는 데이터로 취급하며, 실패해도 다른 서비스로 전환하지 않습니다.",
     "webFetchApiKey": "API 키",
-    "webFetchSharedKeyHint": "이 키는 같은 제공업체와의 채팅에도 사용됩니다. 키를 변경하거나 삭제하면 채팅에도 영향을 줍니다."
+    "webFetchSharedKeyHint": "이 키는 같은 제공업체와의 채팅에도 사용됩니다. 키를 변경하거나 삭제하면 채팅에도 영향을 줍니다.",
+    "autoConfirmRecommended": "추천 답변 자동 확인",
+    "autoConfirmRecommendedDesc": "에이전트가 질문하며 추천 항목을 제시할 때, 응답이 없으면 짧은 카운트다운 후 그 항목을 선택합니다. 어떤 조작이든 하면 카운트다운이 멈춥니다."
   },
   "workspace": {
     "knowledgeBase": {
@@ -2268,21 +2545,51 @@
         },
         "no_text_extracted": {
           "label": "추출된 텍스트 없음",
-          "description": "이번 분석에서 사용할 수 있는 텍스트를 추출하지 못했습니다. 내용을 확인하거나 다른 파일을 시도하세요."
+          "description": "사용할 수 있는 텍스트가 없습니다. 다른 파일을 사용해 보세요"
+        },
+        "pptx_no_text": {
+          "label": "PPTX에서 텍스트를 찾을 수 없음",
+          "description": "추출할 텍스트가 없습니다. 이미지 슬라이드에는 OCR 지원 분석 서비스가 필요합니다"
         },
         "processing_interrupted": {
           "label": "분석 미완료",
           "description": "분석을 완료하지 못했습니다. 나중에 다시 시도할 수 있습니다."
+        },
+        "pages_failed": {
+          "label": "PDF 페이지 분석 실패",
+          "description": "PDF {{firstPage}}–{{lastPage}}페이지 분석에 실패하여 아직 이 자료를 읽을 수 없습니다. 나중에 다시 분석해 주세요.",
+          "descriptionWithoutCount": "PDF 일부 페이지 분석에 실패하여 아직 이 자료를 읽을 수 없습니다. 나중에 다시 분석해 주세요."
         },
         "too_many_pages": {
           "label": "페이지 수 초과",
           "description": "이 PDF는 {{pages}}페이지로, 분석 한도인 {{maxPages}}페이지를 초과합니다. 파일을 나누어 업로드하거나 필요한 장만 업로드하세요.",
           "descriptionWithoutCount": "이 PDF는 분석 한도인 {{maxPages}}페이지를 초과합니다. 파일을 나누어 업로드하거나 필요한 장만 업로드하세요.",
           "descriptionWithoutLimit": "이 PDF는 분석 서비스가 처리할 수 있는 페이지 수를 초과합니다. 파일을 나누어 업로드하거나 필요한 장만 업로드하세요."
+        },
+        "too_complex": {
+          "label": "파일이 너무 복잡함",
+          "description": "파일이 너무 복잡합니다. 나누어 업로드하세요"
+        },
+        "service_unreachable": {
+          "label": "분석 서비스에 연결할 수 없음",
+          "description": "분석 서비스에 연결할 수 없습니다. 나중에 다시 시도하세요"
+        },
+        "service_credentials": {
+          "label": "분석 서비스 키 또는 할당량 문제",
+          "description": "분석 서비스 키 또는 할당량 문제입니다. 관리자에게 문의하세요"
+        },
+        "file_unreadable": {
+          "label": "파일이 손상되었거나 보호됨",
+          "description": "파일이 손상되었거나 보호되어 있습니다. 다른 사본을 업로드하세요"
+        },
+        "refused": {
+          "label": "사용 불가",
+          "description": "이 파일은 사용할 수 없습니다"
         }
       },
       "status": {
         "uploading": "업로드 중",
+        "uploaded": "업로드됨",
         "stored": "저장됨 · 분석 전",
         "parsing": "분석 중",
         "searchable": "검색 가능",
@@ -2323,10 +2630,8 @@
         "folderNameEmpty": "폴더 이름을 입력하세요",
         "folderNameTooLong": "폴더 이름이 너무 깁니다",
         "folderLimit": "폴더 개수 한도에 도달했습니다",
-        "notMovable": "이 자료는 이동할 수 없습니다",
         "gone": "더 이상 존재하지 않습니다",
         "save": "처리하지 못했습니다. 다시 시도하세요",
-        "notEmpty": "폴더에 아직 자료가 있습니다. 먼저 옮기세요",
         "materialNotFound": "자료를 찾을 수 없거나 접근할 수 없습니다.",
         "folderNotFound": "폴더를 찾을 수 없거나 접근할 수 없습니다.",
         "textUnavailable": "자료의 텍스트를 사용할 수 없습니다.",
@@ -2369,7 +2674,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "이 파일 형식에 맞는 분석 서비스가 설정되지 않았습니다. 관리자에게 설정을 요청하세요."
-      }
+      },
+      "parsedLocally": "로컬에서 분석함, 스캔 페이지와 수식이 누락될 수 있음"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2391,7 +2697,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "서버를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "수업",
@@ -2402,7 +2707,7 @@
       "materialAttached": "이 대화에 이미 있습니다",
       "materialStaged": "이 메시지에 이미 있습니다",
       "materialsCapped": "처음 {{count}}개 자료만 표시 중 — 계속 입력해 범위를 좁히세요",
-      "materialUnavailableGuidance": "{{name}}을(를) 첨부할 수 없습니다. {{guidance}} 지식 베이스 페이지에서 처리할 수 있습니다."
+      "materialUnavailableGuidance": "{{name}}을(를) 첨부할 수 없습니다. 지식 베이스 페이지에서 처리할 수 있습니다. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",
@@ -2655,6 +2960,10 @@
         }
       },
       "editDone": "편집 시작"
+    },
+    "mobile": {
+      "openMenu": "탐색 열기",
+      "closeMenu": "탐색 닫기"
     }
   },
   "profile": {
@@ -2833,7 +3142,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",
@@ -2890,6 +3198,34 @@
     "inputBusy": "The workspace remained busy; this input was not sent. Reconnect the terminal before typing again."
   },
   "pblV3": {
+    "diagramUnavailable": "다이어그램을 표시할 수 없습니다.",
+    "workspaceStatus": "작업 공간 상태",
+    "statusDetails": {
+      "decisionIssue": "결정 제출 중 문제 발생",
+      "quizIssue": "퀴즈 제출 중 문제 발생",
+      "messageIssue": "메시지 전송 중 문제 발생",
+      "retrySubmission": "이전 제출 다시 시도",
+      "operationFailed": "작업을 완료하지 못함",
+      "environmentUnavailable": "학습 환경을 사용할 수 없음",
+      "environmentFailedDetail": "편집기는 읽기 전용입니다. 초안과 학습 진도는 유지됩니다. 환경이 만료된 경우 최근 저장 지점에서 복원을 시도합니다.",
+      "checkpointFailed": "최근 변경 사항이 보관되지 않음",
+      "checkpointRisk": "환경을 오래 사용하지 않으면 해제될 수 있습니다. 보관되지 않은 변경 사항은 손실될 수 있습니다.",
+      "retryCheckpoint": "보관 다시 시도",
+      "archiveSkipped": "보관을 건너뜀",
+      "workspaceRecovered": "작업 공간 복원됨",
+      "progressRolledBack": "학습 진도가 이전 단계로 돌아감",
+      "liveUpdates": "실시간 업데이트",
+      "retryOperation": "작업 다시 시도",
+      "resendMessage": "메시지 다시 보내기"
+    },
+    "attentionNeeded": "확인 필요",
+    "exit": {
+      "artifactUnchanged": "이 단계에서 작성할 내용이 아직 완성되지 않았습니다. 어시스턴트에게 마무리를 요청한 뒤 다시 시도해 주세요.",
+      "planChanged": "PLAN.md가 승인한 계획과 다릅니다. 승인한 내용으로 되돌린 뒤 테스트로 진행해 주세요.",
+      "buildRequired": "현재 파일이 아직 성공적으로 빌드되지 않았습니다. 빌드를 통과시킨 뒤 테스트로 진행해 주세요.",
+      "planEarlierChanged": "PLAN.md의 이전에 승인된 계획은 그대로 두고, 이번 마일스톤의 계획을 그 뒤에 추가해 주세요.",
+      "testsStale": "마지막 테스트 이후 파일이 변경되었습니다. 현재 파일로 테스트를 다시 실행한 뒤 진행해 주세요."
+    },
     "connectingUpdates": "Connecting live updates…",
     "reconnectingUpdates": "Live updates interrupted. Reconnecting automatically; you can also refresh.",
     "updatesUnavailable": "Live updates unavailable. Refresh to reconnect.",
@@ -2909,7 +3245,10 @@
     "thinking": "The teaching assistant is working…",
     "message": "Your message",
     "send": "Send",
-    "submitQuiz": "Submit answers",
+    "submitQuiz": "답안 제출",
+    "submitting": "제출 중…",
+    "submitted": "제출됨",
+    "resubmit": "변경 사항 제출",
     "quizPassed": "퀴즈 통과: {{total}}문항 중 {{score}}문항 정답. 계속 진행할 수 있습니다.",
     "quizRetry": "{{total}}문항 중 {{score}}문항 정답. 답을 확인하고 다시 제출하세요.",
     "quizCorrect": "이전 제출: 정답",
@@ -2922,12 +3261,22 @@
     "reloadFile": "Reload file",
     "saveFile": "Save file",
     "testResult": {
+      "lastRun": "지난 테스트: {{result}}",
+      "changed": "저장된 코드가 변경되었습니다",
+      "versionUnavailable": "저장된 코드를 확인할 수 없습니다",
+      "saveFirst": "파일 변경 사항을 먼저 저장하거나 취소하세요.",
+      "sameVersion": "이 버전에는 공식 테스트 결과가 있습니다. 코드를 변경하고 저장하면 다시 테스트할 수 있습니다.",
+      "retest": "다시 테스트",
+      "requestRepair": "코딩 도우미에게 수정 요청",
+      "retryRepair": "수정 다시 시도",
+      "repairStale": "이미 처리된 수정 요청이거나 저장된 코드가 변경되었습니다. 현재 테스트 상태를 확인하세요.",
       "stale": "Files changed during the test run. Run tests again for the current version.",
       "idle": "Ready to run tests",
       "running": "Running tests…",
       "collecting": "Confirming test results…",
       "passed": "Tests passed",
       "failed": "Tests did not pass",
+      "repairing": "코딩 도우미가 수정 중",
       "error": "Evaluation could not complete",
       "unavailable": "Test result needs attention",
       "retryCollect": "Retry getting results",
@@ -2941,13 +3290,18 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
-        "idle": "Run tests using the green button on the task bar. Detailed results appear here.",
+        "changed": "저장된 버전을 다시 테스트할 수 있습니다.",
+        "versionUnavailable": "작업 공간이 준비되면 이 버전을 확인할 수 있습니다.",
+        "repairInterrupted": "코딩 도우미가 수정을 마치기 전에 중단되었습니다. 다시 시도하거나 직접 코드를 수정할 수 있습니다.",
+        "repairNotQueued": "코딩 도우미가 아직 수정을 시작하지 않았습니다. 수정을 요청하거나 직접 코드를 편집할 수 있습니다.",
+        "idle": "Run the tests to see the results here.",
         "running": "The test runner is working. Results will be saved automatically; you do not need to send a message.",
         "collecting": "Execution finished. The server is checking the file version and saving the result.",
-        "passed": "The result is saved. Choose “{{action}}” on the task bar to enter the next step.",
-        "failed": "Review the failed checks and ask the coding assistant for help, then rerun tests. Hidden tests and expected answers are not shown.",
+        "passed": "The result is saved. Choose “{{action}}” to continue.",
+        "failed": "실패한 검사 항목을 확인하세요. 수정한 뒤 테스트를 다시 실행하세요.",
         "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
-        "unavailable": "The result is not confirmed. Retry getting results on the task bar; an earlier pass cannot authorize progression."
+        "unavailable": "Choose “{{retry}}” to retrieve the result of this run.",
+        "repairing": "코딩 도우미가 테스트 실패 원인을 확인하고 있습니다. 파일은 잠시 읽기 전용입니다. 답변이 끝나면 변경 사항을 확인하고 테스트를 다시 실행할 수 있습니다."
       },
       "compile": "컴파일 실패로 테스트가 시작되지 않았습니다",
       "diagnostics": {
@@ -2969,6 +3323,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "답변 일시정지",
+    "resumeReply": "답변 계속하기",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -2977,12 +3333,14 @@
       "contextCapacity": "The current course material or message exceeds the selected model’s context capacity. Your records are saved. Ask the course maintainer to check the model configuration or material before retrying.",
       "contextTurnCapacity": "이번 대화에 쌓인 내용이 모델이 한 번에 처리할 수 있는 범위를 넘었습니다. 현재 질문이나 필요한 도움을 짧은 새 메시지로 다시 설명해 주세요. 같은 응답을 재시도해도 공간이 확보되지 않습니다. 진행 상황과 기록은 저장되어 있습니다.",
       "contextPreparation": "Conversation preparation failed temporarily. Your records are saved; you can retry this reply.",
-      "incomplete": "This reply did not finish recording the current review. Retry this reply to continue; your progress is unchanged.",
+      "incomplete": "이번 차례에는 답변이 생성되지 않았습니다. 다시 시도해 주세요. 보낸 메시지와 학습 진행 상황은 그대로 보존됩니다.",
       "authentication": "The teaching model could not authenticate. Check the model configuration before retrying.",
       "timeout": "The teaching response timed out. You can retry this turn.",
       "unavailable": "The teaching response could not finish. Please retry shortly.",
       "cancelled": "This teaching turn was cancelled. Retry it or send a new message.",
-      "missing": "The teaching session is unavailable. Send a message to restart this review step; your learning progress is preserved."
+      "reconnectOpening": "파트너와 다시 연결",
+      "missingOpening": "이 단계의 소개가 중단되었어요. 다시 연결하면 저장된 내용부터 이어갈 수 있어요.",
+      "missing": "학습 세션을 사용할 수 없습니다. 메시지를 보내면 현재 단계를 계속할 수 있으며, 학습 진행 상황은 유지됩니다."
     },
     "learningPath": "Learning path",
     "optional": "Optional",
@@ -2993,7 +3351,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "화면이 원활하게 작동하도록 일부 활동을 생략했습니다. 전체 기록은 저장되어 있습니다.",
     "truncatedEvidence": "여기에는 일부 학습 기록이 표시됩니다. 전체 원본 기록은 보관되어 있습니다.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3005,14 +3363,14 @@
       "plan": "Plan and review",
       "code": "Implementation and review",
       "tests": "Tests",
-      "quiz": "Quiz",
+      "quiz": "퀴즈",
       "course": "Course"
     },
     "evidenceKinds": {
       "decision_recorded": "Decision",
       "artifact_recorded": "Artifact",
       "evaluation_recorded": "Test result",
-      "quiz_recorded": "Quiz attempt",
+      "quiz_recorded": "퀴즈 응시 기록",
       "milestone_completed": "Milestone completed",
       "recap_completed": "Reflection completed",
       "teaching_completed": "Teaching completed",
@@ -3022,6 +3380,7 @@
       "workspace-run": "Workspace run"
     },
     "overview": {
+      "startLearning": "프로젝트 학습 시작",
       "title": "프로젝트 개요",
       "expand": "펼치기",
       "collapse": "Collapse",
@@ -3034,13 +3393,31 @@
       "eachStage": "각 단계의 진행 순서",
       "yourRole": "직접 결정하고 검토하며, AI는 계획과 코드 작성을 돕습니다.",
       "preview": "미리보기에서 앱을 사용해 구현한 기능을 확인하세요.",
-      "advance": "현재 단계를 진행할 수 있을 때만 입력창 위에 보라색 버튼이 나타납니다. 버튼이 보이면 눌러서 계속하세요."
+      "advance": "다음 단계로 가는 버튼이 나타나면 준비가 되었을 때 누르세요.",
+      "startBlocked": {
+        "guide": "학습을 시작하려면 작업 공간 안내를 완료하거나 닫으세요.",
+        "connecting": "학습을 시작할 수 있도록 실시간 업데이트에 연결하고 있습니다…",
+        "retrying": "실시간 업데이트에 다시 연결하고 있습니다. 연결이 복구된 후 학습을 시작하세요.",
+        "unavailable": "실시간 업데이트를 사용할 수 없습니다. 새로고침하여 다시 연결한 후 학습을 시작하세요.",
+        "pending": "작업을 처리하고 있습니다. 작업이 끝난 후 학습을 시작하세요.",
+        "busy": "도우미가 답변 중입니다. 답변이 끝난 후 학습을 시작하세요.",
+        "environment": "학습 환경이 준비된 후 시작하세요. 준비에 실패했다면 위에서 다시 시도하세요.",
+        "unsaved": "프로젝트 파일에 저장하지 않은 변경 사항이 있습니다. 저장하거나 변경 사항을 버린 후 학습을 시작하세요.",
+        "preparing": "작업 공간을 준비하고 있습니다. 잠시 기다린 후 학습을 시작하세요."
+      },
+      "readFull": "전체 내용 보기",
+      "milestoneCount": "프로젝트 단계: {{count}}개",
+      "firstDecision": "프로젝트를 시작하면 튜터가 무엇을 결정해야 하는지 알려 줍니다. 선택한 내용을 바로 입력해도 되고, 먼저 튜터와 상의해도 됩니다.",
+      "singleFlow": "프로젝트 진행 과정",
+      "concepts": "엔지니어링 개념",
+      "deliverables": "구현한 기능"
     },
     "journey": {
       "currentMilestone": "현재 단계",
       "milestoneGoal": "목표:",
       "milestoneResult": "결과:",
-      "completionHandoff": "This step is complete. See the task bar at the bottom of the Learning Assistant pane for the next action.",
+      "acceptedResponse": "고마워요. 이번 단계에서 확인할 내용은 모두 짚었어요.",
+      "completionHandoff": "This step is complete.",
       "startConversation": "Your assistant will open this step when the learning environment is ready.",
       "latest": "Go to the latest message",
       "expand": "Expand project workspace",
@@ -3048,36 +3425,46 @@
       "fullscreenUnavailable": "Fullscreen is unavailable. You can continue in the classroom layout.",
       "currentTask": "Current learning step",
       "collectResult": "Collect the execution result before continuing.",
-      "ready": "This step is ready. Choose “{{action}}” when you are ready to move on.",
+      "ready": "This step is ready. The “{{action}}” button is now available.",
       "followStep": "Follow the current step below. The assistant may need your answer or confirmation.",
       "steps": {
         "intro": "Project introduction",
         "teaching": "Learn before deciding",
         "dialogue": "Make your decisions",
-        "plan": "Understand and review the plan",
+        "plan": "계획 이해 및 검토",
         "code": "Understand and review the implementation",
         "tests": "Test and repair",
-        "quiz": "Check your understanding",
+        "quiz": "퀴즈",
         "recap": "Reflect on your work",
         "explore": "Explore your own idea",
-        "course": "Course"
+        "course": "Course",
+        "learnAndDecide": "학습과 결정",
+        "planImplementation": "구현 계획 세우기",
+        "implementAndTest": "구현과 테스트",
+        "recapAndQuiz": "회고와 퀴즈"
       },
       "hints": {
         "intro": "Discuss the project goal with your mentor, then confirm when you are ready.",
-        "teaching": "Learn the concepts and ask for help when something is unclear. Your explanation matters more than keywords.",
+        "teaching": "도입 설명을 들은 뒤에는 언제든 ‘{{action}}’ 버튼을 눌러 넘어갈 수 있고, 계속 질문해도 됩니다.",
         "dialogue": "Discuss alternatives if needed, choose your decisions below, then continue.",
-        "plan": "Open PLAN.md, understand the proposed steps, review a meaningful risk and confirm the current version.",
-        "code": "Inspect the implementation, trace a meaningful path, review a risk and confirm the current version.",
+        "plan": "현재 계획을 읽고 문제가 없으면 ‘{{action}}’ 버튼을 누르세요. 누르는 순간의 버전을 승인하게 됩니다. 고치고 싶으면 어시스턴트에게 말하거나 직접 편집하세요.",
+        "code": "현재 코드를 살펴보고 문제가 없으면 ‘{{action}}’ 버튼을 누르세요. 누르는 순간의 버전을 승인하게 됩니다. 고치고 싶으면 어시스턴트에게 말하거나 직접 편집하세요.",
         "tests": "Run and collect the tests. If they fail, discuss the feedback, repair the code and test again.",
-        "quiz": "Answer the questions below. Read the feedback and retry any missed questions before continuing.",
-        "recap": "Explain a choice or correction using your actual implementation, test and quiz results.",
+        "quiz": "아래 퀴즈를 풀어 보세요. 피드백을 읽고 틀린 문제를 다시 푼 다음 진행하세요.",
+        "recap": "도입 설명을 들은 뒤에는 언제든 ‘{{action}}’ 버튼을 눌러 넘어갈 수 있고, 계속 질문해도 됩니다.",
         "explore": "Choose an extension. You can save, leave and return; exploration is optional.",
-        "course": "Return to the classroom for course learning."
+        "course": "Return to the classroom for course learning.",
+        "learnAndDecide": "궁금한 내용을 묻거나 결정을 입력하세요. 준비되면 제출하고 계획 단계로 이동하세요.",
+        "planImplementation": "도우미가 여러분의 선택을 바탕으로 구현 계획을 작성해요. 계획이 준비되면 바로 구현으로 넘어가거나, 먼저 질문하거나 계획을 수정할 수 있어요.",
+        "implementAndTest": "구현 내용을 확인하고 테스트하세요. 질문하거나 코드를 수정하고 현재 버전을 다시 테스트할 수 있어요.",
+        "recapAndQuiz": "선택한 내용과 만든 결과물을 돌아본 후 퀴즈를 풀어 보세요."
       },
       "outcomes": "Your learning results",
       "noTests": "No retained test result",
-      "noQuiz": "No retained quiz result",
+      "noQuiz": "저장된 퀴즈 결과가 없습니다",
       "reflected": "Reflection recorded",
+      "recapDelivered": "멘토가 회고 요약을 보냈어요",
+      "recapDiscussed": "회고 대화에 참여했어요",
       "notReflected": "Reflection not yet recorded",
       "taskDetails": "Current task details",
       "closeDetails": "Close task details",
@@ -3085,8 +3472,10 @@
       "milestoneSteps": "Milestone learning steps",
       "enterStep": "Continue to {{step}}",
       "enterMilestone": "다음 단계로 이동",
-      "planArtifact": "Open PLAN.md in the IDE to read the current plan. Discuss, review and approve it in the conversation.",
-      "codeArtifact": "Inspect the current project files in the IDE. Review the implementation and save edits before continuing.",
+      "finishProject": "프로젝트 완료",
+      "planArtifact": "계획은 IDE의 PLAN.md에 저장되어 있습니다. ‘{{action}}’ 버튼을 누르면 그 시점에 저장된 버전이 승인됩니다.",
+      "codeArtifact": "코드는 IDE의 프로젝트 파일입니다. ‘{{action}}’ 버튼을 누르면 그 시점에 저장된 버전이 승인됩니다.",
+      "planReference": "승인한 계획은 IDE의 PLAN.md에 저장되어 있습니다. 코딩 중에는 읽기 전용이며 언제든 참고할 수 있습니다.",
       "taskTitle": "Current task",
       "confirmedDecisions": "Confirmed decisions",
       "noDecisions": "No decisions required for this step.",
@@ -3094,10 +3483,12 @@
       "planOutput": "Plan output",
       "codeOutput": "Implementation progress",
       "savedVersion": "Version {{version}} · saved",
-      "planReview": "Plan review and approval",
-      "codeReview": "Implementation review and confirmation",
-      "reviewApproved": "Confirmed",
-      "reviewPending": "Awaiting review"
+      "advance": {
+        "plan": "프로젝트 계획 생성",
+        "implementAndTest": "계획에 따라 구현 시작",
+        "recapAndQuiz": "회고와 퀴즈로 이동"
+      },
+      "decisionForm": "결정 입력"
     },
     "activity": {
       "read": "Reading project files",
@@ -3106,7 +3497,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "진행 중",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3144,8 +3535,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "복원된 파일이 초안의 원본과 다릅니다. 초안은 유지됩니다. 다시 불러오기 전에 초안을 복사하고 변경 사항을 확인하세요.",
-      "copyDraft": "보관된 초안 복사",
+      "recoveryConflict": "파일이 변경되었습니다. 초안은 그대로 있습니다. 초안을 복사한 뒤 파일을 다시 읽고 변경 사항을 비교하세요.",
+      "copyDraft": "초안 복사",
       "workspace": "Code workspace",
       "resize": "Resize workspace and assistant",
       "resizeFiles": "Resize file explorer",
@@ -3168,20 +3559,35 @@
       "toggleAssistant": "Toggle learning assistant",
       "environmentDetails": "Environment details",
       "saving": "저장 중…",
+      "fileIssue": "파일 오류",
+      "readFailed": "파일을 읽지 못함",
+      "draftConflict": "초안 충돌",
       "readOnly": "Read-only",
       "saved": "저장됨",
       "saveFailed": "저장 실패 · 재시도",
-      "draftRetained": "변경 사항이 브라우저에 보관됨"
+      "draftRetained": "변경 사항이 브라우저에 보관됨",
+      "retryRead": "읽기 다시 시도"
     },
+    "waitForReply": "답변이 끝날 때까지 기다려 주세요",
     "inputBlocked": {
       "pending": "Processing your action. Your draft is kept.",
       "busy": "The assistant is replying. Stop the reply before sending another message.",
       "environment": "The project environment is not ready. If setup failed, retry above; your draft is kept.",
-      "unsaved": "Saving project files. You can send once saving finishes; your message stays here.",
+      "unsaved": "프로젝트 파일에 저장하지 않은 변경 사항이 있습니다. 저장하거나 변경 사항을 버린 후 전송하세요. 입력한 메시지는 유지됩니다.",
       "opening": "The assistant has not opened this step yet. Retry the opening; your draft is kept."
     },
     "recoverEnvironment": "Restore learning environment",
+    "resumeOpening": "이 단계의 도입 설명 이어 듣기",
+    "guideFromBeginning": "처음부터 알려 주세요",
     "retryOpening": "Retry step opening",
+    "completion": {
+      "quizMilestone": "모두 맞혔어요({{score}}/{{total}})! 이번 단계의 과제를 마쳤습니다. 준비되면 다음 단계로 넘어가세요.",
+      "quizProject": "모두 맞혔어요({{score}}/{{total}})! 프로젝트를 끝까지 마친 걸 축하해요. 보고서에서 직접 만든 결과물과 결정들을 돌아보세요.",
+      "title": "축하합니다! 프로젝트를 마쳤습니다.",
+      "description": "학습 보고서에서 내가 내린 결정과 완성한 결과물을 돌아보세요.",
+      "openReport": "학습 보고서 보기",
+      "stay": "작업 공간에 머무르기"
+    },
     "reportCopy": {
       "waitFinal": "Wait for the final teaching response to finish before preparing the report.",
       "generating": "Preparing your project report…",
@@ -3202,7 +3608,7 @@
       "decisions": "Decisions made",
       "decisionChanges": "Decisions reconsidered",
       "testRuns": "Test runs",
-      "quizAttempts": "Quiz attempts",
+      "quizAttempts": "퀴즈 응시 횟수",
       "fileEdits": "Recorded file edits",
       "interruptedRuns": "Interrupted or failed assistant runs",
       "completed": "Project completed. You can open your learning report.",
@@ -3236,13 +3642,15 @@
     },
     "draftStorageUnavailable": "Browser draft storage is unavailable. This page keeps your text; save files to the workspace and copy unsent text before leaving the page.",
     "pendingActions": {
+      "repair": "코딩 도우미에게 수정 요청 중…",
       "open": "Opening project…",
       "prepare": "Preparing environment…",
       "begin": "Opening this step…",
       "chat": "Sending message…",
       "next": "Entering the next step…",
+      "finish": "프로젝트를 완료하는 중…",
       "decide": "Submitting decision…",
-      "quiz": "Submitting quiz…",
+      "quiz": "퀴즈 제출 중…",
       "evaluate": "Starting tests…",
       "collect": "Collecting results…",
       "compile": "Starting build…",
@@ -3267,7 +3675,7 @@
       "agent": "The assistant is working. Editing resumes when it finishes to avoid concurrent changes.",
       "teaching": "This is the teaching step. File editing opens during planning and coding.",
       "discussion": "This step is for discussing decisions. File editing opens during planning and coding.",
-      "quiz": "This is the understanding quiz. Project files are read-only.",
+      "quiz": "퀴즈를 푸는 동안 프로젝트 파일은 읽기 전용입니다.",
       "recap": "This is the reflection step. Project files are read-only.",
       "assessment": "This is the test step. Files are read-only until a failure opens repair.",
       "stage": "Project files are read-only in this step.",
@@ -3282,18 +3690,22 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "inspectApplication": "앱 실행 상태 확인",
+      "setResponseLanguage": "응답 언어 설정",
+      "askLearner": "질문하기",
+      "readOpening": "첫 대화 다시 보기",
+      "input": "입력",
+      "progress": "진행 상황",
+      "output": "출력",
+      "display": "표시",
+      "stopped": "중지됨"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
     "recoverWorkspace": "프로젝트 파일 복원",
     "checkpointUnavailable": "최신 변경 사항을 보관하지 못했습니다. 저장을 다시 시도하세요. 유휴 상태가 지속되면 환경이 해제되고 보관되지 않은 변경 사항이 손실될 수 있습니다.",
     "checkpointSkipped": "보관이 계속 실패했습니다. 복원 시 저장된 버전 이후의 변경 사항이 손실될 수 있습니다.",
-    "lastDurableCheckpoint": "이번 환경 해제에서 복원할 수 있는 저장 시간: {{time}}.",
+    "lastDurableCheckpoint": "복원 가능한 최근 보관 시점: {{time}}",
     "noDurableCheckpoint": "복원할 보관본이 없어 프로젝트 파일을 초기 버전에서 다시 시작합니다.",
     "checkpointReasons": {
       "source-limit": "파일 수 또는 크기 제한을 초과했습니다.",
@@ -3318,21 +3730,30 @@
     },
     "decisionResponse": "Your decision",
     "decisionRationale": "Why did you choose this?",
+    "decisionRationaleInput": "Why did you choose this?",
     "submitDecision": "Submit decision",
+    "taskStatus": {
+      "decisionsDone": "결정 제출 완료",
+      "decisionProgress": "결정 {{done}}/{{total}}개 제출",
+      "quizDone": "퀴즈 완료",
+      "quizRevise": "퀴즈 답 수정"
+    },
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
     "decisionTooLong": "Responses and reasons can contain up to {max} characters each and must fit the combined encoded size limit. Shorten the text to submit.",
     "decisionInvalidText": "The response or reason contains unsupported characters. Replace them before submitting.",
     "application": {
-      "yourChoice": "내 선택",
+      "yourChoice": "나의 방안",
       "updating": "미리보기 업데이트 중…",
       "open": "Open application",
       "restart": "Restart application",
       "newTab": "새 탭에서 임시 미리보기 열기",
-      "saveFirst": "Wait for your edits to save before opening the application.",
-      "wait": "Wait for the environment, Agent or assessment to finish.",
+      "unsaved": "마지막으로 저장한 코드의 미리보기입니다.",
+      "assessing": "테스트에서 앱 실행 환경을 사용 중입니다. 테스트가 끝나면 미리보기가 재개됩니다.",
+      "workspaceBusy": "작업 공간을 사용 중입니다. 사용이 끝나면 미리보기가 재개됩니다.",
+      "wait": "앱 실행 환경을 사용할 수 있을 때까지 기다리는 중입니다.",
       "notice": "저장된 코드를 실행합니다. 작업이 끝나면 열린 미리보기가 자동으로 갱신됩니다.",
-      "changed": "Saved sources changed after this application started. Restart to try the current version.",
+      "changed": "이전에 저장한 버전을 표시하고 있습니다.",
       "expired": "Application access expired. Reopen to renew it.",
       "reopen": "Reopen application",
       "starting": "Starting your application…",
@@ -3375,6 +3796,8 @@
       "waiting": "학습 환경이 준비되면 안내를 열 수 있습니다.",
       "loading": "작업 공간 로딩 중",
       "loadingDetail": "학습 환경에 연결하고 프로젝트 파일을 준비하고 있습니다. 잠시 기다려 주세요.",
+      "loadingSlowDetail": "준비가 조금 지연되고 있습니다. 프로젝트 소개로 돌아가도 이미 시작된 환경 준비는 백그라운드에서 계속됩니다.",
+      "loadingReturn": "프로젝트 소개로 돌아가기",
       "steps": {
         "progress": {
           "title": "진행 상황과 현재 작업 확인하기",
@@ -3398,6 +3821,212 @@
         }
       },
       "close": "안내 닫기"
+    },
+    "resetProgress": "Reset progress",
+    "resetProgressConfirm": "Resetting takes this project back to before you started: the conversation, step progress, whiteboard and your code changes all start over. Reset now?",
+    "personas": {
+      "mentor": "Mo",
+      "discussion": "Quinn",
+      "planner": "Ray",
+      "coder": "Cody"
+    },
+    "compactActivity": {
+      "openingFailed": "단계 소개가 아직 시작되지 않았습니다",
+      "retryingSpeech": "읽기 다시 시도 중",
+      "preparing": "답변 준비 중",
+      "thinking": "생각 중",
+      "replying": "답변 중",
+      "processing": "작업 처리 중",
+      "speaking": "읽어 주는 중",
+      "paused": "설명 일시 정지",
+      "timeline": "설명 진행 중",
+      "repairing": "수정 중",
+      "failed": "테스트 실패",
+      "interrupted": "답변 중단",
+      "planReady": "계획 준비 완료"
+    },
+    "assistant": {
+      "retryingSpeech": "읽기 다시 시도 중",
+      "openLetter": "편지 열기",
+      "avatarHint": "아바타를 누르면 대화가 열려요. 오른쪽 위 버튼으로 사이드바에 고정할 수 있어요.",
+      "open": "{{name}}와 대화 열기",
+      "dock": "사이드바에 고정",
+      "float": "플로팅 창으로 전환",
+      "pause": "설명 일시 정지",
+      "resume": "설명 계속",
+      "narrationFailed": "낭독이 중단되었습니다",
+      "retryNarration": "다시 읽기",
+      "repairing": "코딩 도우미가 코드를 수정하고 있습니다",
+      "replying": "{{name}} 답변 중",
+      "planReady": "구현 계획이 저장되었습니다",
+      "overview": "프로젝트 개요 보기",
+      "preparing": "{{name}} 답변 준비 중",
+      "thinking": "{{name}} 생각 중",
+      "processing": "{{name}} 작업 처리 중",
+      "speaking": "{{name}} 읽어 주는 중",
+      "paused": "설명 일시 정지됨",
+      "ask": "질문"
+    },
+    "board": {
+      "previous": "Previous board",
+      "next": "Next board",
+      "current": "Now",
+      "ops": {
+        "text": "텍스트",
+        "table": "표",
+        "code": "코드",
+        "shape": "도형",
+        "line": "선",
+        "latex": "수식",
+        "chart": "차트",
+        "edit": "코드 편집",
+        "delete": "지우기",
+        "clear": "모두 지우기",
+        "read": "보기",
+        "point": "코드 가리킴",
+        "open": "open",
+        "close": "close"
+      },
+      "speed": "재생 속도 {{speed}}x, 클릭하여 변경",
+      "collapse": "Minimise",
+      "dock": "Open full conversation",
+      "float": "Shrink to companion"
+    },
+    "tour": {
+      "done": "Let's go",
+      "compactIntro": {
+        "title": "파트너 만나기",
+        "body": "아바타를 선택하면 대화가 열립니다. 작품 옆에 대화를 고정하려면 창 오른쪽 위의 고정 버튼을 선택하세요."
+      },
+      "compactAudio": {
+        "title": "설명 음성",
+        "body": "아바타 위에 포인터를 올려 음량과 재생 속도를 조절하세요. 터치 화면에서는 소리 설정을 누르세요."
+      },
+      "compactCompanion": {
+        "title": "파트너와 현재 과제",
+        "body": "아바타를 누르면 대화가 열리고 오른쪽 위에서 고정할 수 있습니다. 옆에는 파트너 상태가 표시됩니다. 첫 답변이 끝나면 결정을 입력할 수 있고, 준비가 되면 다음 단계 버튼이 나타납니다."
+      },
+      "compactProgress": {
+        "title": "The ring is your progress",
+        "body": "아바타를 둘러싼 호 하나가 각 단계를 나타냅니다. 호에 포인터를 올리거나 터치 화면에서 가볍게 누르면 단계 이름이 보입니다."
+      },
+      "compactControls": {
+        "title": "듣기와 질문",
+        "body": "아바타에 포인터를 올리거나 터치 화면에서 소리 설정을 눌러 음량과 속도를 조절하세요. 아바타 오른쪽 아래에서 설명을 잠시 멈추거나 이어 들을 수 있습니다. 작성 중인 답변을 중단하려면 아래 질문란의 네모 버튼을 누르세요. ‘질문’만 보이면 먼저 질문란을 여세요."
+      },
+      "assistantPane": {
+        "title": "대화창 띄우기와 고정하기",
+        "body": "이곳에서 이전 대화를 다시 읽을 수 있습니다. 상단 바에서 창을 고정하거나 띄울 수 있고, 접으면 아바타로 돌아갑니다. 상단의 일시 정지 버튼은 설명 음성만 멈춥니다. 작성 중인 답변을 중단하려면 입력란의 네모 버튼을 누르세요."
+      },
+      "collapseAssistant": {
+        "title": "작품으로 돌아가기",
+        "body": "대화를 접으세요. 언제든 아바타를 눌러 돌아올 수 있습니다."
+      },
+      "overviewAfterGuide": {
+        "title": "프로젝트 개요 살펴보기",
+        "body": "봉투가 보이면 열어 보세요. 프로젝트 개요가 이미 열려 있다면 바로 읽을 수 있습니다. 목표를 확인한 뒤 ‘프로젝트 학습 시작’을 누르세요."
+      },
+      "welcome": {
+        "title": "Welcome to your project workbench",
+        "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
+      },
+      "preview": {
+        "title": "This is your work, and it runs",
+        "body": "Not a screenshot: the program is live. Click around or send it a line whenever you like, to see what it can do now and what is still missing."
+      },
+      "companion": {
+        "title": "The companion who works with you",
+        "body": "A companion is with you at every step. What it says appears here one sentence at a time, and is read aloud. Click the bubble to pause while it speaks; click its avatar to see the whole conversation."
+      },
+      "progress": {
+        "title": "The ring is your progress",
+        "body": "The ring around the face has one segment per stage. Hover a segment to see what that step is; click it to open the current task."
+      },
+      "controls": {
+        "title": "The buttons beside it",
+        "body": "Move the pointer over the avatar and two buttons open beside it: change the reading speed, or turn the voice off. When it is your turn, an input appears under the bubble where you can type, or tap the mic to speak."
+      },
+      "layout": {
+        "title": "The whiteboard and code show up by themselves",
+        "body": "When something needs drawing the whiteboard appears; when it is about your code the file opens. These three buttons open and close them yourself, or dock the conversation on the right."
+      },
+      "start": {
+        "title": "Start when you are ready",
+        "body": "Press Start learning and your companion will first show you what this lesson builds. Ask anything; it is in no hurry."
+      },
+      "conversationPane": {
+        "title": "파트너와의 대화",
+        "body": "여기에서 파트너의 설명과 질문, 피드백을 읽을 수 있어요. 이전 메시지도 확인할 수 있어요."
+      },
+      "learningPath": {
+        "title": "학습 경로",
+        "body": "현재 마일스톤과 단계가 표시돼요. 눌러서 프로젝트의 학습 경로를 확인하세요."
+      },
+      "reply": {
+        "title": "파트너에게 답하기",
+        "body": "내 차례가 되면 여기에 답을 입력하고 보내세요."
+      },
+      "collapsePane": {
+        "title": "아바타로 돌아가기",
+        "body": "이 패널을 접으면 아바타와 말풍선이 다시 나타나요. 아바타 옆에서 읽기 속도를 바꾸거나 음소거할 수 있어요."
+      },
+      "replay": {
+        "title": "가이드 다시 보기",
+        "body": "사용 방법이 궁금할 때 언제든 여기에서 가이드를 다시 열 수 있어요."
+      },
+      "greeting": "Hi, I am {{name}}, and I will work through this lesson with you. Press start below when you are ready, and I will first show you what we are building."
+    },
+    "cast": {
+      "title": "The companions on this project",
+      "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "토론과 돌아보기",
+        "line": "먼저 문제와 가능한 선택지를 함께 살펴봐요. 프로젝트가 완성되면 어떤 선택을 했고 결과는 어땠는지 돌아봐요.",
+        "hint": "저희 셋이 작업 공간에서 기다릴게요."
+      },
+      "discussion": {
+        "part": "Explaining and deciding",
+        "line": "I start with you: we look at the problem until it is clear, then decide what to do."
+      },
+      "planner": {
+        "part": "계획 수립",
+        "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
+      },
+      "coder": {
+        "part": "구현과 테스트",
+        "line": "확정한 계획에 따라 코드를 작성하고 테스트와 수정을 도와드릴게요."
+      },
+      "mentor": {
+        "part": "회고와 퀴즈",
+        "line": "완성한 작품을 돌아보고 짧은 퀴즈로 배운 내용을 확인해요."
+      }
     }
+  },
+  "mobileClassroom": {
+    "soundSettings": "소리 설정",
+    "playSound": "소리 재생",
+    "materials": "수업 자료",
+    "classroom": "수업",
+    "directory": "목차",
+    "lecture": "노트",
+    "volume": "음량",
+    "mute": "음소거",
+    "roundtable": "참여자",
+    "captions": "자막",
+    "controls": "재생 컨트롤",
+    "send": "보내기",
+    "join": "참여",
+    "skip": "건너뛰기",
+    "play": "재생",
+    "pause": "일시정지",
+    "pblDesktop": "휴대폰에서는 미리보기를 지원하지 않습니다. 컴퓨터에서 열어 체험해 주세요.",
+    "chat": "채팅",
+    "askTeacher": "선생님께 질문…",
+    "viewInNotes": "노트에서 보기",
+    "viewInChat": "채팅에서 보기",
+    "fullSpeech": "전체 발언",
+    "me": "나",
+    "listening": "청강 중",
+    "whiteboardTitle": "수업 화이트보드"
   }
 }

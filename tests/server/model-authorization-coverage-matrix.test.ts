@@ -2,9 +2,11 @@
 /** Every model-resolving request and worker uses the deployment authorization boundary. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
+
+import { startTestRuntime } from '../helpers/web-runtime';
 
 const mocks = vi.hoisted(() => ({
   upstream: vi.fn(),
@@ -34,8 +36,8 @@ vi.mock('@/lib/pbl/v2/api/sse', () => ({
   },
 }));
 vi.mock('@/lib/pbl/v2/api/locale', () => ({ applyRequestLocaleToProject: () => {} }));
-vi.mock('@/lib/media/image-providers', async (original) => ({
-  ...(await original<typeof import('@/lib/media/image-providers')>()),
+vi.mock('@/lib/server/media/image-registry', async (original) => ({
+  ...(await original<typeof import('@/lib/server/media/image-registry')>()),
   generateImage: async () => {
     mocks.upstream();
     return { url: 'https://cdn.example/image.png', width: 1024, height: 1024 };
@@ -45,8 +47,8 @@ vi.mock('@/lib/media/image-providers', async (original) => ({
     return { success: true, message: 'OK' };
   },
 }));
-vi.mock('@/lib/media/video-providers', async (original) => ({
-  ...(await original<typeof import('@/lib/media/video-providers')>()),
+vi.mock('@/lib/server/media/video-registry', async (original) => ({
+  ...(await original<typeof import('@/lib/server/media/video-registry')>()),
   generateVideo: async () => {
     mocks.upstream();
     return { url: 'https://cdn.example/video.mp4', duration: 5 };
@@ -89,6 +91,11 @@ vi.mock('@/lib/config/feature-flags', async (original) => ({
   isServerPersistenceConfigured: () => true,
   isAgentRuntimeConfigured: () => true,
 }));
+vi.mock('@/lib/persistence/owner-merges', async (original) => ({
+  ...(await original<typeof import('@/lib/persistence/owner-merges')>()),
+  isOwnerRetired: async () => false,
+  canonicalizeStoredOwner: async (ownerId: string) => ownerId,
+}));
 vi.mock('@/lib/persistence/server-provider', () => ({
   getServerPersistenceProvider: async () => ({ pool: {} }),
 }));
@@ -109,6 +116,11 @@ vi.mock('@/lib/server/generation/run/store', async (original) => ({
     mocks.admitted();
     return { id: 'run', state: 'preparing' };
   },
+  findStartedGenerationRun: async () => null,
+  createGenerationRunOnce: async () => {
+    mocks.admitted();
+    return { runId: 'run-AAAAAAAAAAAAAAAA', seq: 1, duplicate: false };
+  },
   runSnapshot: () => ({ id: 'run' }),
   retryGenerationRun: async () => {
     mocks.admitted();
@@ -119,29 +131,12 @@ vi.mock('@/lib/server/generation/run/store', async (original) => ({
     return { run: { id: 'run' } };
   },
 }));
+vi.mock('@/lib/server/generation/run/snapshot', () => ({
+  readGenerationRunDetails: async (id: string) => ({ id }),
+}));
 vi.mock('@/lib/server/generate-classroom-job', async (original) => ({
   ...(await original<typeof import('@/lib/server/generate-classroom-job')>()),
   classroomJobView: () => ({ jobId: 'run' }),
-}));
-vi.mock('@/lib/server/agent-runtime/store', () => ({
-  getAgentSessionStore: async () => ({
-    readRetirement: async () => null,
-    createSession: async () => {
-      mocks.admitted();
-      return { id: 'session', ownerId: 'test-owner' };
-    },
-    getSession: async () => ({ id: 'session', ownerId: 'test-owner' }),
-    postUserMessage: async () => {
-      mocks.admitted();
-      return { seq: 1, delivery: 'queued' };
-    },
-  }),
-}));
-vi.mock('@/lib/server/agent-runtime/conversation-title-task', () => ({
-  scheduleConversationTitle: () => {},
-}));
-vi.mock('@/lib/server/agent-runtime/skills', () => ({
-  inferSkillIdFromPrompt: async () => undefined,
 }));
 vi.mock('@/lib/server/usage-storage', () => ({ recordGenerationUsage: async () => {} }));
 vi.mock('@/lib/server/ssrf-guard', async (original) => ({
@@ -197,9 +192,8 @@ function request(
     body: JSON.stringify(body),
   });
 }
-function chatBody(model: string) {
+function chatBody(_model: string) {
   return {
-    model: `openai:${model}`,
     messages: [],
     storeState: { scenes: [] },
     config: {
@@ -215,6 +209,8 @@ interface RouteCase {
   invoke: (model: string) => Promise<Response>;
   /** Asynchronous routes admit work; synchronous routes reach the provider stub. */
   admission?: boolean;
+  /** The refusal in the Runtime contract's error shape. */
+  contract?: boolean;
 }
 const ROUTES: RouteCase[] = [
   {
@@ -226,12 +222,12 @@ const ROUTES: RouteCase[] = [
     path: 'verify-model',
     invoke: async (m) =>
       (await import('@/app/api/verify-model/route')).POST(
-        request('/api/verify-model', { model: `openai:${m}` }),
+        request('/api/verify-model', { provider: 'openai', model: m }),
       ),
   },
   ...(['instructor', 'simulator', 'evaluate', 'open-task'] as const).map((endpoint) => ({
     path: `pbl/v2/${endpoint}`,
-    invoke: async (m: string) => {
+    invoke: async () => {
       const handlers = {
         instructor: await import('@/app/api/pbl/v2/instructor/route'),
         simulator: await import('@/app/api/pbl/v2/simulator/route'),
@@ -239,107 +235,77 @@ const ROUTES: RouteCase[] = [
         'open-task': await import('@/app/api/pbl/v2/open-task/route'),
       };
       return handlers[endpoint].POST(
-        request(
-          `/api/pbl/v2/${endpoint}`,
-          {
-            model: `openai:${m}`,
-            project: { id: 'p' },
-            userMessage: 'hi',
-            kind: 'final',
-            phase: 'greeting',
-          },
-          { 'x-model': `openai:${m}` },
-        ),
+        request(`/api/pbl/v2/${endpoint}`, {
+          project: { id: 'p' },
+          userMessage: 'hi',
+          kind: 'final',
+          phase: 'greeting',
+        }),
       );
     },
   })),
   {
     path: 'quiz-grade',
-    invoke: async (m) =>
+    invoke: async () =>
       (await import('@/app/api/quiz-grade/route')).POST(
-        request(
-          '/api/quiz-grade',
-          { model: `openai:${m}`, question: 'Q', userAnswer: 'A', points: 1 },
-          { 'x-model': `openai:${m}` },
-        ),
+        request('/api/quiz-grade', { question: 'Q', userAnswer: 'A', points: 1 }),
       ),
   },
   {
     path: 'generate/image',
-    invoke: async (m) =>
+    invoke: async () =>
       (await import('@/app/api/generate/image/route')).POST(
-        request(
-          '/api/generate/image',
-          { prompt: 'A tree' },
-          { 'x-image-provider': 'seedream', 'x-image-model': m },
-        ),
+        request('/api/generate/image', { prompt: 'A tree' }),
       ),
   },
   {
     path: 'verify-image-provider',
     invoke: async (m) =>
       (await import('@/app/api/verify-image-provider/route')).POST(
-        request(
-          '/api/verify-image-provider',
-          {},
-          { 'x-image-provider': 'seedream', 'x-image-model': m },
-        ),
+        request('/api/verify-image-provider', { provider: 'seedream', model: m }),
       ),
   },
   {
     path: 'generate/video',
-    invoke: async (m) =>
+    invoke: async () =>
       (await import('@/app/api/generate/video/route')).POST(
-        request(
-          '/api/generate/video',
-          { prompt: 'A river' },
-          { 'x-video-provider': 'seedance', 'x-video-model': m },
-        ),
+        request('/api/generate/video', { prompt: 'A river' }),
       ),
   },
   {
     path: 'verify-video-provider',
     invoke: async (m) =>
       (await import('@/app/api/verify-video-provider/route')).POST(
-        request(
-          '/api/verify-video-provider',
-          {},
-          { 'x-video-provider': 'seedance', 'x-video-model': m },
-        ),
+        request('/api/verify-video-provider', { provider: 'seedance', model: m }),
       ),
   },
   {
     path: 'generate/tts',
-    invoke: async (m) =>
+    invoke: async () =>
       (await import('@/app/api/generate/tts/route')).POST(
         request('/api/generate/tts', {
           text: 'Hello',
           audioId: 'a',
-          ttsProviderId: 'openai-tts',
-          ttsModelId: m,
           ttsVoice: 'alloy',
         }),
       ),
   },
   {
     path: 'generate/voice',
-    invoke: async (m) =>
+    invoke: async () =>
       (await import('@/app/api/generate/voice/route')).POST(
         request('/api/generate/voice', {
-          providerId: 'openai-tts',
+          expectedProviderId: 'openai-tts',
           voiceId: 'voice',
-          ttsModelId: m,
           referenceAudioBase64: 'AQ==',
         }),
       ),
   },
   {
     path: 'transcription',
-    invoke: async (m) => {
+    invoke: async () => {
       const form = new FormData();
       form.set('audio', new File([new Uint8Array([1])], 'a.wav'));
-      form.set('providerId', 'openai-whisper');
-      form.set('modelId', m);
       return (await import('@/app/api/transcription/route')).POST(
         new NextRequest('http://localhost/api/transcription', { method: 'POST', body: form }),
       );
@@ -375,28 +341,20 @@ const ROUTES: RouteCase[] = [
       ),
   },
   {
+    path: 'v1/[...path]',
+    admission: true,
+    contract: true,
+    invoke: async () =>
+      (await import('@/app/api/v1/[...path]/route')).POST(
+        request('/api/v1/generations', { requirement: 'Teach' }, { 'idempotency-key': 'start' }),
+      ),
+  },
+  {
     path: 'generate-classroom',
     admission: true,
     invoke: async () =>
       (await import('@/app/api/generate-classroom/route')).POST(
         request('/api/generate-classroom', { requirement: 'Teach' }),
-      ),
-  },
-  {
-    path: 'agent/sessions',
-    admission: true,
-    invoke: async () =>
-      (await import('@/app/api/agent/sessions/route')).POST(
-        request('/api/agent/sessions', { prompt: 'Teach' }),
-      ),
-  },
-  {
-    path: 'agent/sessions/[id]/messages',
-    admission: true,
-    invoke: async () =>
-      (await import('@/app/api/agent/sessions/[id]/messages/route')).POST(
-        request('/api/agent/sessions/session/messages', { text: 'Hi' }),
-        { params: Promise.resolve({ id: 'session' }) },
       ),
   },
   {
@@ -417,21 +375,10 @@ const ROUTES: RouteCase[] = [
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.saved = null;
-  vi.stubEnv('DATABASE_URL', '');
-  for (const name of [
-    'OPENAI',
-    'IMAGE_SEEDREAM',
-    'VIDEO_SEEDANCE',
-    'TTS_OPENAI',
-    'ASR_OPENAI',
-    'WEB_SEARCH_CLAUDE',
-  ]) {
-    vi.stubEnv(`${name}_API_KEY`, 'server');
-    vi.stubEnv(`${name}_MODELS`, 'allowed');
-  }
+  vi.stubEnv('DATABASE_URL', 'postgresql://test.invalid/openmaic');
   runtime.setDeploymentConfigForTests({
     layer: { source: 'deployment', config: { providers } },
-    legacy: true,
+    legacy: false,
     notices: [],
   });
   runtime.setWorkspaceLayerLoaderForTests(async () => ({
@@ -452,15 +399,24 @@ afterEach(() => {
   runtime.setWorkspaceLayerLoaderForTests();
 });
 
+// The generation routes forward to a Runtime.
+let kernel: Awaited<ReturnType<typeof startTestRuntime>>;
+beforeAll(async () => {
+  kernel = await startTestRuntime();
+});
+afterAll(() => kernel.close());
+
 describe('server model authorization coverage matrix', () => {
   it.each(ROUTES)(
     '$path refuses unknown and unlisted models before provider access, then allows a listed model',
-    async ({ invoke, admission }) => {
+    async ({ invoke, admission, contract }) => {
       for (const model of ['unlisted', 'unknown-model']) {
         mocks.model = model;
         const response = await invoke(model);
         expect(response.status).toBe(403);
-        expect(await response.json()).toEqual(refusal);
+        expect(await response.json()).toEqual(
+          contract ? { error: { code: refusal.errorCode, message: refusal.error } } : refusal,
+        );
         expect(mocks.upstream).not.toHaveBeenCalled();
         expect(mocks.admitted).not.toHaveBeenCalled();
       }
@@ -506,10 +462,7 @@ describe('server model authorization coverage matrix', () => {
     [
       'web-search model',
       async () => {
-        await resolveWebSearchConnection(null, {
-          webSearchProviderId: 'claude',
-          webSearchModelId: mocks.model,
-        });
+        await resolveWebSearchConnection('test-owner');
         mocks.upstream();
       },
     ],
@@ -609,13 +562,16 @@ describe('server model authorization coverage matrix', () => {
   );
   it('chat/pi refuses an unauthorized search model before starting the LLM stream', async () => {
     vi.stubEnv('OPENMAIC_ENABLE_PI_NATIVE_CHILD_RUNTIME', 'true');
+    mocks.model = 'allowed';
+    runtime.setWorkspaceLayerLoaderForTests(async () => ({
+      source: 'workspace',
+      config: { slots: { llm: 'openai:allowed', webSearch: 'claude:unlisted' } },
+    }));
     const response = await (
       await import('@/app/api/chat/pi/route')
     ).POST(
       request('/api/chat/pi', {
         ...chatBody('allowed'),
-        webSearchProviderId: 'claude',
-        webSearchModelId: 'unlisted',
       }),
     );
     expect(response.status).toBe(403);
@@ -653,15 +609,52 @@ describe('server model authorization coverage matrix', () => {
     expect(deploymentAuthorizedModels(config, 'openai')).toEqual(['backup']);
     expect(config.slots?.llm).toBeUndefined();
   });
+  it.each(ROUTES.filter((row) => row.path.startsWith('generation-runs')))(
+    '$path admits a workspace narration on the model a provider-only deployment slot sends',
+    async ({ invoke }) => {
+      // An OpenAI-compatible gateway referenced without a model: the adapter
+      // sends its fallback (#2502), which the slot therefore authorizes.
+      const speech = { preset: 'openai-tts', baseUrl: 'https://tts.example/v1', apiKey: 'server' };
+      runtime.setWorkspaceLayerLoaderForTests(async () => ({
+        source: 'workspace',
+        config: { slots: { llm: 'openai:allowed', tts: 'speech:gpt-4o-mini-tts' } },
+      }));
+      const deployTts = (tts: string) =>
+        runtime.setDeploymentConfigForTests({
+          layer: {
+            source: 'deployment',
+            config: { providers: { ...providers, speech }, slots: { tts } },
+          },
+          legacy: false,
+          notices: [],
+        });
+
+      deployTts('speech');
+      const admitted = await invoke('allowed');
+      await admitted.text();
+      expect(admitted.status).toBeLessThan(300);
+      expect(mocks.admitted).toHaveBeenCalled();
+
+      // A deployment slot that names another model grants nothing more.
+      mocks.admitted.mockClear();
+      deployTts('speech:kokoro');
+      const refused = await invoke('allowed');
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toEqual(refusal);
+      expect(mocks.admitted).not.toHaveBeenCalled();
+    },
+  );
   it('requires every API resolver call site to be represented in the matrix', () => {
     const pattern =
-      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|startGenerationRun|requiredModelRefusal|applyModelSettingsChange)\(/;
+      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|startGenerationRun|createSession|sendMessage|requiredModelRefusal|applyModelSettingsChange|callRuntime)\(|'(?:startGeneration|confirmGenerationOutline|retryGeneration)'/;
     const walk = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
         entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
       );
     const api = join(process.cwd(), 'app/api');
     const calls = walk(api)
+      // `join` uses `\` on Windows; the matrix names routes with `/`.
+      .map((file) => file.replace(/\\/g, '/'))
       .filter((file) => file.endsWith('/route.ts') && pattern.test(readFileSync(file, 'utf8')))
       .map((file) => file.slice(api.length + 1, -'/route.ts'.length))
       .sort();

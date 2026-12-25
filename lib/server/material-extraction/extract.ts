@@ -1,3 +1,4 @@
+import { getChapterSource, withChapterSource } from '@/lib/document/chapter-source';
 import {
   createMaterialId,
   type ClaimedMaterialExtraction,
@@ -10,6 +11,7 @@ import {
   getMediaExtractorProviders,
   selectMediaExtractorProvider,
   type DocumentArtifact,
+  type DocumentExtractorConfig,
   type DocumentExtractorInput,
   type DocumentExtractorProvider,
   type MediaArtifact,
@@ -18,11 +20,16 @@ import {
 } from '@/lib/document';
 import {
   extractorConfigFor,
+  isSelfContainedExtractor,
   mediaExtractorConfig,
   resolveExtractionServices,
   type ExtractionServices,
 } from './services';
+import { checkClientDocumentExtractorBaseUrl } from '@/lib/server/client-extractor-endpoint';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
+import { canonicalizeStoredOwner } from '@/lib/persistence/owner-merges';
+import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
+import { runGenerationExecution } from '@/lib/server/generation-run-hooks/runtime';
 import {
   getAgentSessionMaterialStore,
   resolveSessionMaterialRawAsset,
@@ -31,10 +38,13 @@ import {
 import { decodeBase64 } from '@/lib/server/provider-result-fetch';
 
 import {
+  ExtractionRefusedError,
   isTransientExtractionError,
   MaterialExtractionError,
   MaterialSourceRefusedError,
+  serviceFailureReason,
 } from './errors';
+import type { MaterialExtractionReasonCode } from '@/lib/types/material-extraction-failure';
 
 /** Which extractors a source's bytes go to: the registry seams both extraction paths share. */
 export interface ExtractorRegistryDependencies {
@@ -55,12 +65,21 @@ export interface MaterialExtractionExecutionDependencies extends ExtractorRegist
   complete?: (input: CompleteMaterialExtractionInput) => Promise<boolean>;
 }
 
+/** Nothing but references to uncaptioned images: a caption is text read from the file. */
+const ONLY_IMAGE_REFERENCES = /^(?:\s|!\[\]\([^()\s]*\))*$/;
+
+/**
+ * What the provider read, as Markdown. For a picture without text some
+ * services answer only a reference to the picture itself: that is no text.
+ */
 function artifactText(artifact: DocumentArtifact): string {
-  return artifact.blocks
+  const text = artifact.blocks
     .filter((block) => block.type === 'text' || block.type === 'markdown')
     .map((block) => block.text?.trim())
     .filter((text): text is string => Boolean(text))
     .join('\n\n');
+  const isImage = artifact.metadata.mimeType?.startsWith('image/');
+  return isImage && ONLY_IMAGE_REFERENCES.test(text) ? '' : text;
 }
 
 function markerTime(timeMs: number): string {
@@ -88,13 +107,33 @@ export function decodeMediaAssetData(data: string): Buffer {
   return bytes;
 }
 
+/**
+ * A media source's text: its transcript, one paragraph per segment. What the
+ * extractor also said of the content, its synopsis and what the keyframes
+ * show, goes into sections of its own around it.
+ */
 export function mediaArtifactText(artifact: MediaArtifact): string {
-  return (artifact.transcript ?? [])
+  const raw = artifact.providerRaw as { synopsis?: unknown } | null | undefined;
+  const synopsis = typeof raw?.synopsis === 'string' ? raw.synopsis.trim() : '';
+  const transcript = (artifact.transcript ?? [])
     .filter((segment) => segment.text.trim())
     .map(
-      (segment) =>
-        `[${markerTime(segment.startMs)} - ${markerTime(segment.endMs)}] ${segment.text.trim()}`,
+      ({ startMs, endMs, speaker, text }) =>
+        `[${markerTime(startMs)} - ${markerTime(endMs)}] ${speaker ? `${speaker}: ` : ''}${text.trim()}`,
     )
+    .join('\n\n');
+  const keyframes = (artifact.keyframes ?? [])
+    .map(({ timeMs, description, ocrText }) => ({ timeMs, text: (description || ocrText)?.trim() }))
+    .filter(({ text }) => text)
+    .map(({ timeMs, text }) => `[${markerTime(timeMs)}] ${text}`)
+    .join('\n\n');
+  if (!synopsis && !keyframes) return transcript;
+  return [
+    synopsis && `## Synopsis\n\n${synopsis}`,
+    transcript && `## Transcript\n\n${transcript}`,
+    keyframes && `## Keyframes\n\n${keyframes}`,
+  ]
+    .filter(Boolean)
     .join('\n\n');
 }
 
@@ -151,6 +190,10 @@ export interface ExtractedSourceImage {
   title: string;
   pageNumber?: number;
   timeMs?: number;
+  width?: number;
+  height?: number;
+  /** What the document says of the image (its caption). */
+  description?: string;
   /** What the extracted text calls this image (`openmaic-derivative:<key>`), if it names it. */
   key?: string;
 }
@@ -168,14 +211,19 @@ export interface SourceExtractionOutcome {
   stats: MaterialExtractionStats;
 }
 
-function wrapProviderError(error: unknown): MaterialExtractionError {
+function wrapProviderError(error: unknown, providerId?: string): MaterialExtractionError {
   if (error instanceof ModelAuthorizationError) throw error;
   return new MaterialExtractionError(
     error instanceof Error ? error.message : String(error),
     isTransientExtractionError(error),
     {
       cause: error,
-      reasonCode: error instanceof MaterialExtractionError ? error.reasonCode : undefined,
+      reasonCode:
+        providerId && !isSelfContainedExtractor(providerId)
+          ? serviceFailureReason(error)
+          : error instanceof MaterialExtractionError
+            ? error.reasonCode
+            : undefined,
       reasonValues: error instanceof MaterialExtractionError ? error.reasonValues : undefined,
     },
   );
@@ -263,18 +311,18 @@ export async function runSourceExtraction(
       artifact = await plan.provider.extract({
         ...plan.input,
         config: {
-          ...plan.input.config,
+          ...(await withCheckedEndpoint(plan.provider.id, plan.input.config ?? {})),
           providerId: plan.provider.id,
           ...(signal ? { signal } : {}),
         },
       });
     } catch (error) {
-      throw wrapProviderError(error);
+      throw wrapProviderError(error, plan.provider.id);
     }
     const text = mediaArtifactText(artifact);
     if (!text) {
       throw new MaterialExtractionError(
-        'media extraction produced no transcript; configure a working local ASR provider or a cloud media extractor',
+        'media extraction produced no text; configure a working local ASR provider or a cloud media extractor',
         false,
         { reasonCode: 'no_text_extracted' },
       );
@@ -326,12 +374,23 @@ export async function runSourceExtraction(
   throw documentExtractionFailure(errors, failures, plan.noServiceConfigured);
 }
 
+/** The extractor's config; the endpoint of a workspace's own service follows the extractor's rule. */
+async function withCheckedEndpoint<T extends Pick<DocumentExtractorConfig, 'baseUrl' | 'managed'>>(
+  providerId: string,
+  config: T,
+): Promise<T> {
+  if (config.managed !== false || !config.baseUrl) return config;
+  const checked = await checkClientDocumentExtractorBaseUrl(providerId, config.baseUrl);
+  if (!checked.ok) throw new MaterialExtractionError(checked.message, false);
+  return { ...config, baseUrl: checked.baseUrl };
+}
+
 /**
  * Run one document provider on a planned input; a failure is the provider's
  * own error. `signal` reaches the provider's config, so a provider that honors
  * it stops its requests, polls and jobs when the caller stops waiting.
  */
-export function extractWithDocumentProvider(
+export async function extractWithDocumentProvider(
   provider: DocumentExtractorProvider,
   plan: Extract<SourceExtractionPlan, { kind: 'document' }>,
   signal?: AbortSignal,
@@ -339,7 +398,9 @@ export function extractWithDocumentProvider(
   return provider.extract({
     ...plan.input,
     config: {
-      ...extractorConfigFor(provider.id, plan.services),
+      ...(await withCheckedEndpoint(provider.id, extractorConfigFor(provider.id, plan.services))),
+      // Every caller keeps derived images or none.
+      derivedImages: true,
       ...(signal ? { signal } : {}),
     },
   });
@@ -353,14 +414,18 @@ export function documentFailureLine(provider: DocumentExtractorProvider, error: 
 /**
  * The failure once every document provider failed: retryable if any failure
  * was transient, and `service_unavailable` when no candidate was a service
- * the deployment configured (any other failure keeps no reason code). A
- * service that refused the source itself ends the walk: that refusal, never
- * retried, with its reason.
+ * the deployment configured. Failed page ranges keep their public reason, and
+ * a damaged file is said to be one. Otherwise the reason of the configured
+ * service (`service`, its failure) comes first: it could have read what the
+ * built-in parsers could not. A local-first no-text failure explains how to enable OCR.
+ * A service that refused the source itself ends the walk: that refusal,
+ * never retried, with its reason.
  */
 export function documentExtractionFailure(
   errors: string[],
   failures: unknown[],
   noServiceConfigured = false,
+  service?: unknown,
 ): MaterialExtractionError {
   const refusal = failures.find((failure) => failure instanceof MaterialSourceRefusedError);
   if (refusal) {
@@ -370,10 +435,43 @@ export function documentExtractionFailure(
       reasonValues: refusal.reasonValues,
     });
   }
+  const failedPages = failures.find(
+    (failure): failure is MaterialExtractionError =>
+      failure instanceof MaterialExtractionError && failure.reasonCode === 'pages_failed',
+  );
+  const failedWith = (code: MaterialExtractionReasonCode) =>
+    failures.some(
+      (failure) => failure instanceof MaterialExtractionError && failure.reasonCode === code,
+    );
+  const unreadable = failedWith('file_unreadable');
+  const retryable = !unreadable && failures.some(isTransientExtractionError);
+  const serviceReason = service === undefined ? undefined : serviceFailureReason(service);
+  const firstFailure = failures[0];
+  const localNoText =
+    !retryable &&
+    firstFailure instanceof MaterialExtractionError &&
+    firstFailure.reasonCode === 'pptx_no_text';
+  const reasonCode = unreadable
+    ? 'file_unreadable'
+    : (failedPages?.reasonCode ??
+      serviceReason ??
+      (localNoText
+        ? 'pptx_no_text'
+        : failedWith('too_complex') && !retryable
+          ? 'too_complex'
+          : failedWith('no_text_extracted')
+            ? 'no_text_extracted'
+            : noServiceConfigured
+              ? 'service_unavailable'
+              : undefined));
   return new MaterialExtractionError(
     `document extraction failed (${errors.join('; ')})`,
-    failures.some(isTransientExtractionError),
-    noServiceConfigured ? { reasonCode: 'service_unavailable' } : undefined,
+    retryable,
+    {
+      cause: service ?? firstFailure,
+      reasonCode,
+      ...(reasonCode === 'pages_failed' ? { reasonValues: failedPages?.reasonValues } : {}),
+    },
   );
 }
 
@@ -383,27 +481,52 @@ export function documentOutcome(
   provider: DocumentExtractorProvider,
 ): SourceExtractionOutcome {
   const text = artifactText(artifact);
-  return {
-    text,
-    // Document images are not kept: the text is stored as the provider
-    // returned it, the same output the session chain has always published.
-    images: [],
-    extractor: { id: provider.id, version: provider.version },
-    stats: {
-      chars: text.length,
-      pages: artifact.metadata.pageCount ?? 0,
-      imageCount: artifact.assets.filter((asset) => asset.type === 'image').length,
-      ...(artifact.diagnostics?.length
-        ? { diagnostics: artifact.diagnostics.map((diagnostic) => diagnostic.message) }
-        : {}),
+  return withChapterSource(
+    {
+      text,
+      // Document images are not kept: the text is stored as the provider
+      // returned it, the same output the session chain has always published.
+      images: [],
+      extractor: { id: provider.id, version: provider.version },
+      stats: {
+        chars: text.length,
+        pages: artifact.metadata.pageCount ?? 0,
+        imageCount: artifact.assets.filter((asset) => asset.type === 'image').length,
+        ...(artifact.diagnostics?.length
+          ? { diagnostics: artifact.diagnostics.map((diagnostic) => diagnostic.message) }
+          : {}),
+      },
     },
-  };
+    provider.id === 'mineru' ? getChapterSource(artifact) : undefined,
+  );
 }
 
 async function defaultSessionOwner(sessionId: string): Promise<string | undefined> {
   if (!process.env.DATABASE_URL?.trim()) return undefined;
   const { getAgentSessionStore } = await import('@/lib/server/agent-runtime/store');
   return (await (await getAgentSessionStore()).getSession(sessionId))?.ownerId;
+}
+
+/** Everything that parses or calls a service, as one execution of the host's. */
+async function runForHost<T>(
+  { materialId, ownerId, attempt }: { materialId: string; ownerId: string; attempt: number },
+  extract: () => Promise<T>,
+): Promise<T> {
+  const wrapped = getGenerationRunHooks().wrapExecution !== undefined;
+  const run = await runGenerationExecution(
+    {
+      kind: 'material-extraction',
+      materialId,
+      origin: 'session',
+      ownerId,
+      currentOwnerId: wrapped ? await canonicalizeStoredOwner(ownerId) : ownerId,
+      attributes: {},
+      attempt,
+    },
+    extract,
+  );
+  if (!run.ran) throw new ExtractionRefusedError(run.error);
+  return run.value;
 }
 
 /** Extract one lease-fenced source through the upstream extractor registry. */
@@ -420,7 +543,15 @@ export async function extractClaimedSessionMaterial(
   const ownerId = await (dependencies.sessionOwner ?? defaultSessionOwner)(source.sessionId);
   const services = dependencies.services ?? (await resolveExtractionServices(ownerId));
   const plan = await planSourceExtraction(raw, source.title, { ...dependencies, services });
-  const outcome = await runSourceExtraction(plan, source.title);
+  const extract = () => runSourceExtraction(plan, source.title);
+  // Without a database there is no owner to tell the host about.
+  const outcome =
+    ownerId === undefined
+      ? await extract()
+      : await runForHost(
+          { materialId: source.id, ownerId, attempt: source.extraction.attempts + 1 },
+          extract,
+        );
   const { text } = outcome;
   const textAssetId = await (dependencies.putText ?? defaultPutText)(
     source.sessionId,

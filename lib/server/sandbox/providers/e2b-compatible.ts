@@ -64,7 +64,10 @@ with tempfile.TemporaryFile() as script:
 export class E2BCompatibleSandboxProvider implements SandboxProvider {
   readonly capabilities = { pause: false, desktopStream: false } as const;
 
-  constructor(private readonly config: SandboxConfig) {}
+  constructor(
+    private readonly config: SandboxConfig,
+    private readonly optionsPolicy: { offline?: boolean; model?: boolean } = {},
+  ) {}
 
   private get options() {
     return {
@@ -88,13 +91,23 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
   }
 
   async create(operationId: string, profile: SandboxProfile): Promise<SandboxResource> {
-    const template = profile === 'desktop' ? this.config.desktopTemplate : this.config.template;
+    let template = profile === 'desktop' ? this.config.desktopTemplate : this.config.template;
+    if (this.optionsPolicy.model) {
+      if (profile === 'desktop' || this.optionsPolicy.offline)
+        throw sandboxConflict('Project models require a dedicated code environment.');
+      // An operator-provided loopback proxy issues a scoped token per sandbox.
+      // Never forward a model provider key from the generation configuration.
+      template = process.env.OPENMAIC_PROJECT_MODEL_TEMPLATE?.trim() || '';
+    }
     if (!template) throw sandboxConflict('Runtime template is not configured.');
     const options = {
       ...this.options,
       metadata: this.metadata(operationId),
       timeoutMs: this.config.lifetimeMs,
       secure: true,
+      ...((this.optionsPolicy.offline || this.optionsPolicy.model) && {
+        allowInternetAccess: false,
+      }),
       network: { allowPublicTraffic: false },
     };
     const sandbox =
@@ -165,6 +178,12 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
         'Private sandbox ingress could not be confirmed. File access is refused.',
       );
     }
+    if (
+      (this.optionsPolicy.offline || this.optionsPolicy.model) &&
+      (info.network.allowOut?.length ||
+        (info.allowInternetAccess !== false && !info.network.denyOut?.includes('0.0.0.0/0')))
+    )
+      throw sandboxConflict('Offline sandbox isolation could not be confirmed.');
     // Reconnect must not extend a billable environment past its current lease.
     const remainingMs = Math.floor(info.endAt.getTime() - Date.now() - 1000);
     if (remainingMs < 1000) throw sandboxConflict('Sandbox lease is expiring.');
@@ -493,6 +512,18 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
       exitCode: r.exitCode!,
       truncated: r.truncated,
     };
+  }
+
+  async settleUnclaimedCommand(resourceId: string, operationId: string, id: string) {
+    const sandbox = await this.connect(resourceId, operationId);
+    // The supervisor publishes cancellation only if it wins the original
+    // exclusive claim. A late upload observes the same marker before launch.
+    const spec = Buffer.from(JSON.stringify({ id, onlyIfUnclaimed: true })).toString('base64');
+    const marker = shellQuote(`/tmp/openmaic-commands/${id}/cancel`);
+    await sandbox.commands.run(
+      `python3 -c ${shellQuote(COMMAND_RUNNER)} ${shellQuote(spec)} && if [ -e ${marker} ]; then rm -f -- ${shellQuote(assessmentPrefix(id))}*.sh; fi`,
+      { timeoutMs: 5000, requestTimeoutMs: REQUEST_TIMEOUT_MS },
+    );
   }
 
   async cancelCommand(resourceId: string, operationId: string, id: string) {
@@ -847,7 +878,7 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
               error.stderr,
             )?.[1]
           : undefined;
-      const codes: Record<string, string> = {
+      const codes: Record<string, SandboxError['code']> = {
         limit: 'CHECKPOINT_ARCHIVE_LIMIT',
         unsupported: 'CHECKPOINT_UNSUPPORTED_FILES',
         changed: 'CHECKPOINT_CHANGED',

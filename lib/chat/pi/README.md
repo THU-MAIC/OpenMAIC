@@ -13,6 +13,12 @@ message is not added to conversation history. Director counts its size when
 deciding to compact history and reads again after a compaction attempt. A failed
 read is reported as `read_failed`, never as an empty board.
 
+Each `wb_read` reads fresh durable content. Its `presentation.visibility` comes
+from `storeState.whiteboardOpen` at the start of the chat request (`unknown`
+if absent or invalid). A second agent can read the first agent's new drawing
+while still seeing the original panel snapshot. Manual toggles take priority
+over open and close effects in the browser. The next chat request samples again.
+
 Historical `wb_read` results remain in history. This change does not refresh
 state inside HTTP retries, remove old tool observations, synchronize browser
 visibility across replicas, or serialize competing writes. Request-start scene
@@ -31,7 +37,7 @@ only when the other conditions hold. Otherwise requests retain text-only state.
 Director and Child tails contain at most one whole-board PNG alongside the text
 state. A nonempty existing board is visible on the first model round. Empty
 boards (`lastSeq` is null or there are no elements) send no image. Mutation tool
-results remain text-only, including `nextMutation.expectedLastSeq`; images are
+results remain text-only; images are
 not saved in tool history. User image transport is opt-in for this classroom
 path and leaves authoring callers unchanged.
 
@@ -75,10 +81,30 @@ followed the guidance.
 
 Native visible text, including text before tools, is spoken to the learner.
 The prompt asks for teaching content without tool narration and follows the
-learner's language. Existing `buildLengthGuidelines` remains unchanged (teacher
-70, assistant 60, student 40 Chinese characters, with the existing sentence
-guidance). The skill contains teaching organization and diagram semantics, not
+learner's latest explicit reply language across follow-ups. A visible learner
+request takes priority over the Director's relay. Without a preference, match
+the learner's language, falling back to the course language when unclear.
+Other course guidance still applies. Quoted terms and one-off translations do
+not switch the ongoing language. The Native teacher has a limit of 1–2 short sentences.
+Aim for about 8 seconds of speech across all languages.
+Assistant and student limits remain at 60 and 40 Chinese characters respectively.
+Legacy prompts retain their existing limits.
+The skill contains teaching organization and diagram semantics, not
 a script or a playback synchronization guarantee.
+
+## Reading web pages
+
+Native Children can call the shared `fetch_url` tool when the request's `webFetch`
+slot resolves to a reader. Disabling the slot removes the tool and its prompt
+sections. Each Native Child search or read displays an inline tool-call tag.
+
+A Child can request a public HTTP(S) URL from any origin. The shared reader
+enforces its network and size limits. The builtin reader checks each redirect
+and resolves PDF extraction for the request's workspace. Hosted reads validate
+the requested URL and the provider's reported final URL. The Child receives up
+to 2,000 characters of untrusted page text. The result flags a partial preview
+when more text exists or the reader reports truncation. Classroom reads create
+no session material and offer no continuation.
 
 ## Verification boundaries
 

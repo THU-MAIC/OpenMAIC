@@ -16,8 +16,7 @@ const runtime = await import('@/lib/server/model-config/runtime');
 const { WorkspaceEndpointError, mediaResolutionResponse, resolveMediaSlot, serverMediaConnection } =
   await import('@/lib/server/model-config/media');
 const { slotTTSModel } = await import('@/lib/server/provider-config');
-const { resolveExtractionServices, slotGovernedRequest } =
-  await import('@/lib/server/material-extraction/services');
+const { resolveExtractionServices } = await import('@/lib/server/material-extraction/services');
 
 type Config = import('@/lib/server/model-config/openmaic-yml').ModelConfigFile;
 const workspaces = new Map<string, Config>();
@@ -91,6 +90,76 @@ describe('workspace media endpoints', () => {
       managed: true,
     });
   });
+
+  it('allows workspace openai-compatible-image with a public endpoint and marks userEndpoint', async () => {
+    workspaces.set('user:alice', {
+      providers: {
+        flux: {
+          preset: 'openai-compatible-image',
+          baseUrl: 'https://images.example.com/v1',
+          models: ['flux-schnell'],
+        },
+      },
+      slots: { image: 'flux:flux-schnell' },
+    });
+    const connection = await resolveMediaSlot('image', { workspaceId: 'user:alice' });
+    expect(connection).toMatchObject({
+      providerId: 'openai-image',
+      serviceId: 'flux',
+      baseUrl: 'https://images.example.com/v1',
+      modelId: 'flux-schnell',
+      managed: false,
+      userEndpoint: true,
+      apiKeyOptional: true,
+      trustsModelCatalogue: false,
+    });
+  });
+
+  it('refuses a local endpoint for workspace openai-compatible-image', async () => {
+    workspaces.set('user:alice', {
+      providers: {
+        'local-sd': {
+          preset: 'openai-compatible-image',
+          baseUrl: 'http://127.0.0.1:8080/v1',
+          models: ['sdxl'],
+        },
+      },
+      slots: { image: 'local-sd:sdxl' },
+    });
+    await expect(resolveMediaSlot('image', { workspaceId: 'user:alice' })).rejects.toBeInstanceOf(
+      WorkspaceEndpointError,
+    );
+  });
+
+  it('allows a local endpoint for deployment-configured openai-compatible-image', async () => {
+    runtime.setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: {
+            sdcpp: {
+              preset: 'openai-compatible-image',
+              baseUrl: 'http://127.0.0.1:8080/v1',
+              models: ['sdxl'],
+            },
+          },
+          slots: { image: 'sdcpp:sdxl' },
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
+    const connection = await resolveMediaSlot('image', { workspaceId: null });
+    expect(connection).toMatchObject({
+      providerId: 'openai-image',
+      baseUrl: 'http://127.0.0.1:8080/v1',
+      modelId: 'sdxl',
+      managed: true,
+      userEndpoint: false,
+      apiKeyOptional: true,
+      trustsModelCatalogue: false,
+    });
+  });
 });
 
 describe('serverMediaConnection forwarding', () => {
@@ -114,7 +183,6 @@ describe('serverMediaConnection forwarding', () => {
     expect(await serverMediaConnection('webSearch', 'anon:old', { forward: false })).toBeNull();
     const services = await resolveExtractionServices('anon:old', { forward: false });
     expect(services.document).toBeNull();
-    expect(services.documentStatus).toBe('unassigned');
   });
 });
 
@@ -129,44 +197,12 @@ describe('extraction services', () => {
   });
 });
 
-describe('document slot and deprecated request fields', () => {
-  const request = {
-    providerId: 'alidocmind',
-    accessKeyId: 'ak',
-    accessKeySecret: 'sk',
-    baseUrl: 'https://docmind.example',
-  };
-
-  it('passes every request field while the slot is unassigned', async () => {
-    const services = await resolveExtractionServices();
-    expect(services.documentStatus).toBe('unassigned');
-    expect(slotGovernedRequest(services, request)).toEqual(request);
-  });
-
-  it('keeps only a self-contained extractor once the slot is turned off', async () => {
+describe('the document slot of an extraction', () => {
+  it('has no service while it is unassigned or turned off', async () => {
+    expect((await resolveExtractionServices()).document).toBeNull();
     workspaces.set('user:alice', { slots: { document: null } });
     const services = await resolveExtractionServices('user:alice', { forward: false });
-    expect(services.documentStatus).toBe('disabled');
-    expect(slotGovernedRequest(services, request)).toEqual({});
-    expect(slotGovernedRequest(services, { providerId: 'unpdf', apiKey: 'k' })).toEqual({
-      providerId: 'unpdf',
-    });
-    expect(slotGovernedRequest(services, { providerId: 'local-ffmpeg' })).toEqual({
-      providerId: 'local-ffmpeg',
-    });
-  });
-
-  it("never lets a request replace a configured slot's service or credentials", async () => {
-    workspaces.set('user:alice', {
-      providers: { mu: { preset: 'mineru-cloud', apiKey: 'slot-key' } },
-      slots: { document: 'mu' },
-    });
-    const services = await resolveExtractionServices('user:alice', { forward: false });
-    expect(services.documentStatus).toBe('configured');
-    expect(slotGovernedRequest(services, request)).toEqual({});
-    expect(slotGovernedRequest(services, { providerId: 'mineru-cloud', apiKey: 'other' })).toEqual({
-      providerId: 'mineru-cloud',
-    });
+    expect(services.document).toBeNull();
   });
 });
 
@@ -181,149 +217,6 @@ describe('slotTTSModel', () => {
     expect(clone).not.toBe('qwen3-tts-flash');
     expect(slotTTSModel('qwen-tts', clone, 'Cherry')).not.toBe(clone);
     expect(slotTTSModel('qwen-tts', 'qwen3-tts-flash', 'Cherry')).toBe('qwen3-tts-flash');
-  });
-});
-
-describe('allowUserKeys: false and providers a request names', () => {
-  const keys = (allowUserKeys?: boolean, config: Config = {}) =>
-    runtime.setDeploymentConfigForTests({
-      layer: {
-        source: 'deployment',
-        config: {
-          ...config,
-          ...(allowUserKeys === undefined ? {} : { allowUserKeys: allowUserKeys }),
-        },
-      },
-      legacy: false,
-      notices: [],
-    });
-  const requested = {
-    providerId: 'seedream',
-    apiKey: 'caller-key',
-    baseUrl: 'https://images.example',
-    managed: false,
-    userEndpoint: true,
-    origin: 'request' as const,
-  };
-
-  it('ignores the provider a request names, so an unassigned slot stays unassigned', async () => {
-    keys(false);
-    const legacyRequest = vi.fn(async () => requested);
-    const error = await resolveMediaSlot('image', { workspaceId: null, legacyRequest }).catch(
-      (e: unknown) => e,
-    );
-    expect(legacyRequest).not.toHaveBeenCalled();
-    expect(mediaResolutionResponse(error, 'Image generation')?.status).toBe(400);
-  });
-
-  it("uses the deployment's assignment, never the request's provider", async () => {
-    keys(false, {
-      providers: { sd: { preset: 'seedream', apiKey: 'operator-key' } },
-      slots: { image: 'sd' },
-    });
-    const legacyRequest = vi.fn(async () => requested);
-    expect(await resolveMediaSlot('image', { workspaceId: null, legacyRequest })).toMatchObject({
-      apiKey: 'operator-key',
-      managed: true,
-    });
-    expect(legacyRequest).not.toHaveBeenCalled();
-  });
-
-  it.each([true, undefined])(
-    'still honours the provider a request names when allowUserKeys is %s',
-    async (allow) => {
-      keys(allow);
-      expect(
-        await resolveMediaSlot('image', {
-          workspaceId: null,
-          legacyRequest: async () => requested,
-        }),
-      ).toBe(requested);
-    },
-  );
-
-  it('keeps only a self-contained extractor from the request fields', async () => {
-    keys(false);
-    const services = await resolveExtractionServices();
-    expect(services.documentStatus).toBe('unassigned');
-    expect(
-      slotGovernedRequest(services, {
-        providerId: 'mineru-cloud',
-        apiKey: 'caller-key',
-        baseUrl: 'https://mineru.example',
-      }),
-    ).toEqual({});
-    expect(slotGovernedRequest(services, { providerId: 'unpdf', apiKey: 'k' })).toEqual({
-      providerId: 'unpdf',
-    });
-  });
-});
-
-describe('what a request names the old way, against defaults and locks', () => {
-  const requested = {
-    providerId: 'seedream',
-    apiKey: 'caller-key',
-    baseUrl: 'https://images.example',
-    managed: false,
-    userEndpoint: true,
-    origin: 'request' as const,
-  };
-  const operator = {
-    providers: { sd: { preset: 'seedream', apiKey: 'operator-key' } },
-    slots: { image: 'sd' },
-  } satisfies Config;
-  const deployment = (config: Config, legacy = false) =>
-    runtime.setDeploymentConfigForTests({
-      layer: { source: 'deployment', config },
-      legacy,
-      notices: [],
-    });
-
-  it("keeps openmaic.yml's default over the request's provider", async () => {
-    deployment(operator);
-    const legacyRequest = vi.fn(async () => requested);
-    expect(await resolveMediaSlot('image', { workspaceId: null, legacyRequest })).toMatchObject({
-      apiKey: 'operator-key',
-      origin: 'configuration',
-    });
-    expect(legacyRequest).not.toHaveBeenCalled();
-  });
-
-  it('lets the request replace a default translated from the legacy variables', async () => {
-    deployment(operator, true);
-    expect(
-      await resolveMediaSlot('image', { workspaceId: null, legacyRequest: async () => requested }),
-    ).toBe(requested);
-    // Naming nothing, the legacy default answers, with the legacy pins.
-    expect(
-      await resolveMediaSlot('image', { workspaceId: null, legacyRequest: async () => undefined }),
-    ).toMatchObject({ apiKey: 'operator-key', origin: 'default' });
-  });
-
-  it('refuses the request on a slot lock: all leaves unassigned', async () => {
-    deployment({ lock: 'all' });
-    const legacyRequest = vi.fn(async () => requested);
-    const error = await resolveMediaSlot('image', { workspaceId: null, legacyRequest }).catch(
-      (e: unknown) => e,
-    );
-    expect(legacyRequest).not.toHaveBeenCalled();
-    expect(error).toMatchObject({ name: 'SlotUnassignedError', locked: true });
-  });
-
-  it('keeps document request fields out when lock: all leaves the slot unassigned', async () => {
-    deployment({ lock: 'all' });
-    const services = await resolveExtractionServices();
-    expect(services.documentStatus).toBe('locked');
-    expect(
-      slotGovernedRequest(services, {
-        providerId: 'mineru-cloud',
-        apiKey: 'caller-key',
-        baseUrl: 'https://mineru.example',
-      }),
-    ).toEqual({});
-    expect(slotGovernedRequest(services, { providerId: 'unpdf', apiKey: 'k' })).toEqual({
-      providerId: 'unpdf',
-    });
   });
 });
 

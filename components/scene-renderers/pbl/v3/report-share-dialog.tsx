@@ -11,11 +11,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import type { LearningReport } from '@/lib/pbl/v3/report';
-import {
-  reportShareContent,
-  reportShareDestination,
-  reportShareLayout,
-} from '@/lib/pbl/v3/report-share';
+import { reportShareContent, reportShareLayout } from '@/lib/pbl/v3/report-share';
 
 const campaignArea = {
   left: `${(reportShareLayout.campaign.x / reportShareLayout.width) * 100}%`,
@@ -35,7 +31,6 @@ export function ReportShareDialog({
   const { t, locale } = useI18n();
   const { resolvedTheme } = useTheme();
   const theme = resolvedTheme;
-  const destination = reportShareDestination();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ key: string; url: string } | null>(null);
   const [failure, setFailure] = useState('');
@@ -44,6 +39,7 @@ export function ReportShareDialog({
     () => JSON.parse(serialized) as ReturnType<typeof reportShareContent>,
     [serialized],
   );
+  const destination = content.campaign?.destination;
   const key = JSON.stringify([locale, report.studyId, serialized, theme, attempt]);
   const ready = result?.key === key ? result.url : null;
   useEffect(() => {

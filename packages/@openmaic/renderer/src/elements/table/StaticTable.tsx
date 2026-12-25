@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, type CSSProperties } from 'react';
-import type { PPTTableElement, TableCellBorder } from '@openmaic/dsl';
+import { normalizeElement, type PPTTableElement, type TableCellBorder } from '@openmaic/dsl';
 import { getTableSubThemeColor } from '../../utils/element';
 import { getTextStyle } from './tableUtils';
 import { useInlineMath, useInnerHtmlGrid } from '../../utils/inlineMath';
@@ -17,6 +17,21 @@ interface StaticTableProps {
 }
 
 export function StaticTable({ elementInfo }: StaticTableProps) {
+  // Old persisted courses can predate producer-side validation. Omit only the
+  // malformed table, without rewriting stored data or guessing its row layout.
+  // Keep hooks in a separate component so valid/invalid updates stay safe.
+  let table: PPTTableElement;
+  try {
+    const normalized = normalizeElement(elementInfo);
+    if (normalized.type !== 'table') return null;
+    table = normalized;
+  } catch {
+    return null;
+  }
+  return <ValidTable elementInfo={table} />;
+}
+
+function ValidTable({ elementInfo }: StaticTableProps) {
   const { width, data, colWidths, cellMinHeight, rowHeights, outline, theme } = elementInfo;
   const tableRef = useRef<HTMLTableElement>(null);
   const cellText = data.map((row) => row.map((cell) => cell?.text ?? ''));

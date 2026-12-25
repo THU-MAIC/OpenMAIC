@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The water cycle</title>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/vendor/interactive/three@0.160.0/build/three.module.js",
+          "popbook": "/vendor/interactive/popbook@1.0.0/popbook.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <script type="module">
+      import { create, ART, mount } from 'popbook';
+      const book = create({
+        size: [80, 56],
+        paper: '#efe6d0',
+        cover: '#2f5d6e',
+        light: 'day',
+        pieceScale: 1.45,
+      });
+      book.paint((p) => {
+        p.blob(-24, 4, 22, 26, '#9cc9d6', 1); // the sea on the left page
+        p.blob(-24, 4, 16, 20, '#86bccd', 2, null);
+        for (let i = 0; i < 6; i++)
+          p.line(
+            [
+              [-36 + (i % 3) * 8, -12 + i * 5],
+              [-31 + (i % 3) * 8, -12 + i * 5],
+            ],
+            'rgba(255,255,255,.55)',
+            0.22,
+          );
+        p.blob(18, -2, 21, 24, '#c9d7a6', 3); // the land on the right page
+        p.blob(24, -16, 12, 7, '#b7a98f', 4, null); // foothills
+        p.river(
+          [
+            [26, -15],
+            [21, -8],
+            [14, -4],
+            [8, 2],
+            [0, 6],
+            [-8, 8],
+          ],
+          2.2,
+        );
+        p.field(13, 10, 7, 4.5, '#d9c46a', 6, 0.15);
+        p.field(20, 14, 6, 5, '#b8cf7a', 5, -0.1);
+        p.label('Sea', -26, 22, 2.2, 'rgba(40,80,100,.45)');
+        p.label('Land', 30, 20, 2.2, 'rgba(90,80,40,.4)');
+      });
+      book.add('base', ART.sun('#f3b33d', 3.2), {
+        x: -20,
+        z: -16,
+        id: 'sun',
+        label: 'Sun',
+        note: 'Sunlight supplies energy for water to evaporate from seas, lakes and leaves.',
+        sway: 0.6,
+      });
+      [
+        [4, 14],
+        [30, 16],
+        [37, -4],
+        [36, 2],
+        [8, 20],
+        [33, -11],
+      ].forEach(([x, z], i) =>
+        book.add('base', i % 2 ? ART.pine() : ART.tree('#6f9a55', '#7a4a2a', null), {
+          x,
+          z,
+          sway: 0.4,
+        }),
+      );
+      [
+        [6, 22],
+        [18, 21],
+        [36, 19],
+      ].forEach(([x, z]) => book.add('base', ART.bush('#7aa05a', null), { x, z }));
+      book.add('base', ART.house({ roof: '#b5432d', w: 3.4 }), { x: 35, z: 12 });
+      book.add('base', ART.windmill(), { x: 27, z: 21, sway: 0.3 });
+      // 1 · evaporation
+      const wave = (c) =>
+        ART.custom(3.4, 1.1, (p) => {
+          p.ctx.beginPath();
+          p.ctx.moveTo(0, 1.1);
+          for (let x = 0; x <= 3.4; x += 0.85) p.ctx.quadraticCurveTo(x + 0.42, 0.1, x + 0.85, 0.7);
+          p.ctx.lineTo(3.4, 1.1);
+          p.ctx.closePath();
+          p.ctx.fillStyle = c;
+          p.ctx.fill();
+          p.line(
+            [
+              [0.4, 0.75],
+              [1.0, 0.55],
+            ],
+            'rgba(255,255,255,.7)',
+            0.08,
+          );
+        });
+      [
+        [-34, 0],
+        [-26, 6],
+        [-16, -2],
+        [-30, 14],
+        [-14, 12],
+        [-36, -10],
+        [-24, -8],
+        [-8, 4],
+      ].forEach(([x, z], i) =>
+        book.add('sea', wave(i % 2 ? '#5f9fb8' : '#76b2c6'), { x, z, sway: 1, scale: 1.3 }),
+      );
+      const fish = ART.custom(1.6, 1.2, (p) => {
+        p.ellipse(0.75, 0.5, 0.5, 0.26, '#e8893a', -0.5);
+        p.poly(
+          [
+            [1.1, 0.15],
+            [1.5, 0.0],
+            [1.35, 0.45],
+          ],
+          '#e8893a',
+        );
+        p.circle(0.45, 0.62, 0.05, '#2b2420');
+        p.ctx.beginPath();
+        p.ctx.moveTo(0, 1.2);
+        p.ctx.quadraticCurveTo(0.8, 0.75, 1.6, 1.2);
+        p.ctx.fillStyle = '#76b2c6';
+        p.ctx.fill();
+      });
+      book.add('sea', fish, { x: -10, z: 9, sway: 1.5 });
+      book.add('sea', ART.bird('#7a8a9c', 3), { x: -30, z: -2, sway: 1.4 });
+      book.add('sea', ART.bird('#7a8a9c', 2.2), { x: -12, z: -10, sway: 1.2 });
+      book.add('sea', ART.boat({ c: '#a8673a' }), {
+        x: -22,
+        z: 10,
+        sway: 0.8,
+        id: 'boat',
+        label: 'Boat',
+        note: 'When seawater evaporates, salt stays behind.',
+      });
+      const vapor = ART.custom(1.8, 4, (p) => {
+        [
+          [0.9, 3.5, 0.5],
+          [0.6, 2.7, 0.42],
+          [1.05, 2.0, 0.36],
+          [0.75, 1.35, 0.3],
+        ].forEach(([x, y, r]) => {
+          p.circle(x, y, r, '#e4f1f5');
+          p.circle(x - r * 0.3, y - r * 0.3, r * 0.35, '#ffffff');
+        });
+        p.poly(
+          [
+            [0.55, 0.85],
+            [0.9, 0.1],
+            [1.25, 0.85],
+          ],
+          '#5f9fb8',
+        );
+        p.rect(0.82, 0.8, 0.16, 0.5, '#5f9fb8');
+      });
+      [
+        [-28, -4],
+        [-20, 3],
+        [-12, -5],
+      ].forEach(([x, z], i) =>
+        book.add('sea', vapor, {
+          x,
+          z,
+          id: i ? null : 'vapor',
+          label: 'Vapor',
+          note: 'Water becomes invisible vapor. As moist air rises, it can cool.',
+          sway: 1,
+        }),
+      );
+      // 2 · clouds
+      book.slider('cloud', ART.cloud('#ffffff', 2.6), {
+        id: 'cloud',
+        path: [
+          [-24, -12],
+          [-8, -14],
+          [8, -16],
+          [20, -18],
+        ],
+        label: 'Cloud',
+        note: 'Cooling air can form clouds of tiny droplets. Drag the cloud inland with the wind.',
+        scale: 1.3,
+      });
+      book.add('cloud', ART.bird('#5a6f8c', 2.6), { x: -14, z: -8, sway: 1.2 });
+      book.add(
+        'cloud',
+        ART.custom(2.6, 1.6, (p) => {
+          p.rect(0, 0, 2.6, 1.1, '#fbf6ea', 0.2);
+          p.text('Wind →', 1.3, 0.55, 0.5, '#3d7c8c');
+          p.rect(1.25, 1.1, 0.1, 0.5, '#b9a27a');
+        }),
+        { x: -4, z: -6 },
+      );
+      // 3 · precipitation
+      const rainCloud = ART.custom(3.4, 4.2, (p) => {
+        p.ellipse(1.0, 0.9, 0.85, 0.55, '#8d9cab')
+          .ellipse(1.8, 0.65, 0.9, 0.62, '#9aa9b8')
+          .ellipse(2.5, 0.95, 0.7, 0.48, '#8d9cab');
+        for (let i = 0; i < 6; i++)
+          p.line(
+            [
+              [0.6 + i * 0.4, 1.6 + (i % 2) * 0.3],
+              [0.45 + i * 0.4, 2.4 + (i % 2) * 0.3],
+            ],
+            '#5f9fb8',
+            0.09,
+          );
+        p.rect(1.66, 1.4, 0.08, 2.8, '#b9a27a');
+      });
+      book.add('rain', ART.mountain('#8a9bb0', 8, 5), {
+        x: 24,
+        z: -20,
+        id: 'snow',
+        label: 'Snow',
+        note: 'Snow can collect high on cold mountains. When it melts, water flows downhill.',
+      });
+      book.add('rain', ART.mountain('#9aa8b8', 6, 3.6, '#fbf6ea'), { x: 33, z: -17 });
+      book.add('rain', rainCloud, {
+        x: 18,
+        z: -12,
+        id: 'rain',
+        label: 'Rain',
+        note: 'Droplets collide and grow. When they fall from the cloud, we call it precipitation.',
+        sway: 0.5,
+      });
+      book.add(
+        'rain',
+        ART.custom(1.4, 1.6, (p) => {
+          p.ellipse(0.7, 0.5, 0.55, 0.38, '#cfe3ea');
+          p.rect(0.62, 0.85, 0.1, 0.75, '#7a4a2a');
+          p.text('Spring', 0.7, 0.5, 0.36, '#2f5d6e');
+        }),
+        {
+          x: 27,
+          z: -12,
+          id: 'spring',
+          label: 'Spring',
+          note: 'Water can seep into a mountain and emerge from cracks to feed a stream.',
+        },
+      );
+      // 4 · runoff and groundwater
+      book.add('river', ART.bridge({ w: 5 }), { x: 14, z: -3, yaw: -35 });
+      book.add('river', ART.boat({ c: '#7a5a3a', sail: '#f1e4c8' }), {
+        x: 4,
+        z: 5,
+        yaw: -15,
+        scale: 0.7,
+      });
+      book.add('river', ART.sign('To sea', { w: 3.6, size: 0.38 }), { x: -4, z: 12 });
+      book.flap('river', {
+        id: 'under',
+        x: 26,
+        z: 6,
+        w: 9,
+        d: 6,
+        title: 'Groundwater',
+        note: 'Water also soaks into soil and moves underground. It can feed streams or flow into the ocean.',
+        front: (p, w, d) => {
+          p.rect(0, 0, w, d, '#b8a07a', 0.15);
+          p.dots(0.3, 0.3, w - 0.6, d - 1.2, 40, '#9c845e', 4, 0.12);
+          p.text('Soil', w / 2, 1.4, 0.7, '#5a4632');
+        },
+        under: (p, w, d) => {
+          p.rect(0, 0, w, d * 0.35, '#c9b48a');
+          p.rect(0, d * 0.35, w, d * 0.65, '#8fb8c8');
+          for (let i = 0; i < 4; i++)
+            p.line(
+              [
+                [0.6 + i * 2.3, d * 0.6],
+                [1.6 + i * 2.3, d * 0.7],
+              ],
+              'rgba(255,255,255,.7)',
+              0.12,
+            );
+          p.text('Groundwater', w / 2, d * 0.7, 0.7, '#2f5d6e');
+        },
+      });
+      book.add('river', ART.well(), {
+        x: 33,
+        z: 6,
+        id: 'well',
+        label: 'Well',
+        note: 'A well reaches water stored underground.',
+      });
+      book
+        .stop('sea', [-22, 0], 38)
+        .stop('cloud', [-4, -10], 44)
+        .stop('rain', [24, -14], 34)
+        .stop('river', [16, 4], 42)
+        .stop('all', [0, 0], 'fit');
+      book.route([
+        [-22, -2],
+        [-6, -14],
+        [20, -16],
+        [24, -10],
+        [8, 2],
+        [-14, 8],
+      ]);
+
+      const STEPS = [
+        {
+          stop: 'sea',
+          show: ['sea'],
+          route: 0,
+          place: 'Stop 1 · Sea',
+          sum: 'Water evaporates',
+          body: 'The Sun warms the sea. Water escapes as invisible vapor. Tap the Sun, vapor and boat to see what happens.',
+          quiz: {
+            q: 'If seawater is salty, is rain salty too?',
+            opts: ['Yes', 'No', 'Sometimes'],
+            guess: true,
+          },
+        },
+        {
+          stop: 'cloud',
+          show: ['sea', 'cloud'],
+          route: 1,
+          place: 'Stop 2 · Sky',
+          sum: 'Clouds form',
+          body: 'As air cools, vapor condenses into tiny droplets. Drag the cloud to carry them inland.',
+          set: { cloud: 0.15 },
+          keep: 'Evaporation changes liquid → vapor. Condensation changes vapor → droplets.',
+        },
+        {
+          stop: 'rain',
+          show: ['cloud', 'rain'],
+          route: 3,
+          place: 'Stop 3 · Mountains',
+          sum: 'Rain and snow fall',
+          body: 'Droplets collide and grow into raindrops. On a colder peak, precipitation can fall as snow.',
+          set: { cloud: 1 },
+          find: {
+            q: 'Tap the rain, snow and spring.',
+            ids: ['rain', 'snow', 'spring'],
+            names: ['Rain', 'Snow', 'Spring'],
+            done: 'You found all three! Water can flow above or below ground.',
+          },
+        },
+        {
+          stop: 'river',
+          show: ['rain', 'river'],
+          route: 5,
+          place: 'Stop 4 · Rivers',
+          sum: 'Water returns to sea',
+          body: 'Streams join rivers that flow to the sea. Some water soaks into the soil. Lift the flap marked Soil.',
+          open: ['under'],
+          keep: 'Runoff flows over land. Groundwater moves below it.',
+        },
+        {
+          stop: 'all',
+          show: ['sea', 'cloud', 'rain', 'river'],
+          route: 5,
+          place: 'Review',
+          sum: 'Round and round',
+          body: 'Trace the red line from the sea to the clouds, over the mountains and back by river. The cycle can start anywhere.',
+          quiz: {
+            q: 'What supplies most of the energy for evaporation?',
+            opts: ['Moon', 'Sun', 'Windmill'],
+            right: 1,
+            yes: 'Correct. Sunlight supplies energy for evaporation.',
+            no: 'Sunlight is the main source of energy for evaporation.',
+          },
+          answer: [
+            'You predicted salty rain. ',
+            'You predicted fresh rain. ',
+            'You predicted that it varies. ',
+          ],
+          reveal: 'Salt stays in the sea when water evaporates, so rain is generally fresh.',
+        },
+      ];
+
+      mount(book, STEPS, { subtitle: 'Follow a drop' });
+    </script>
+  </body>
+</html>

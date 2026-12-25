@@ -15,6 +15,7 @@ export type OrchestrationEvent =
   | { type: 'artifact.review.completed'; milestoneId: string; artifactKind: 'plan' | 'code' }
   | { type: 'milestone.entered'; milestoneId: string; milestoneIndex: number; title: string }
   | { type: 'stage.entered'; milestoneId: string; stageIndex: number; stageKind: string }
+  | { type: 'stage.opened'; milestoneId: string; stageIndex: number }
   | { type: 'agent.activated'; role: AgentRole; agentId: string }
   | {
       type: 'decision.recorded';

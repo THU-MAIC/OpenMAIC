@@ -21,9 +21,8 @@ import type {
  * clashing with this one (`tests/server/identity/cookie-guard.test.ts`
  * keeps it that way).
  *
- * It uses only Web APIs (`crypto.randomUUID`, `Headers`), so the Edge
- * middleware mints the same cookie through it (`./navigation.ts`): one format,
- * one set of attributes, whichever side mints.
+ * The proxy (`./navigation.ts`) and route handlers use the same cookie
+ * format and attributes.
  */
 
 const ANONYMOUS_COOKIE = 'anonymous_id';
@@ -91,6 +90,21 @@ export function readAnonymousOwnerId(headers: Headers): string | undefined {
     : undefined;
 }
 
+/**
+ * The name of the anonymous cookie when the request resolved to an anonymous
+ * owner that is not the one its cookie names (a host's own guest identity, or
+ * one minted just now). Dropping a retired identity must then leave the cookie
+ * alone: it holds another.
+ */
+export function anonymousCookieOfAnother(
+  headers: Headers,
+  { kind, ownerId }: OwnerPrincipal,
+): string | undefined {
+  return kind === 'anonymous' && readAnonymousOwnerId(headers) !== ownerId
+    ? ANONYMOUS_COOKIE
+    : undefined;
+}
+
 /** A `Set-Cookie` value that removes the anonymous owner cookie. */
 export function clearAnonymousCookieHeader(): string {
   const secure = anonymousCookieSecure() ? '; Secure' : '';
@@ -153,7 +167,7 @@ function anonymousPrincipal(uuid: string, assurance: 'unverified-legacy' | 'mint
  * id is minted and returned with the `Set-Cookie` that persists it. Either
  * way the caller attaches it to every response; a response that also clears
  * the cookie (a claim, a retired owner) drops the renewal
- * (`./set-cookie.ts`). Page responses never renew (the middleware leaves a
+ * (`./set-cookie.ts`). Page responses never renew (the proxy leaves a
  * valid cookie alone), so pages stay cacheable.
  */
 function authenticateAnonymousRequest(req: OwnerAuthRequest): OwnerAuthMethodResult {

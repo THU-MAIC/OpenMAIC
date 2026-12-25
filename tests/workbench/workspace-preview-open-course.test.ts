@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => ({
   requestFullFetch: vi.fn(),
   updateSessions: vi.fn(),
   updateSessionTitle: vi.fn(),
-  renameWorkbenchSession: vi.fn(),
+  renameSession: vi.fn(),
   toastError: vi.fn(),
   classroomMounts: 0,
   classroomProps: null as Record<string, unknown> | null,
@@ -46,7 +46,6 @@ const mocks = vi.hoisted(() => ({
   },
   ownerClient: null as null | {
     emitSessionStatus: (sessionId: string) => void;
-    emitSessionTitle: (sessionId: string, title: string | null) => void;
     reconcileSessions: (rows: readonly MockSessionRow[]) => void;
   },
   unconfirmedSessionTitles: new Map<string, string | null>(),
@@ -119,12 +118,19 @@ vi.mock('@/lib/workbench/session-store', async (importOriginal) => {
       (selector: (value: Record<string, unknown>) => unknown) => selector(state()),
       { getState: state },
     ),
-    renameWorkbenchSession: mocks.renameWorkbenchSession,
+  };
+});
+vi.mock('@/lib/workbench/session-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/workbench/session-client')>();
+  return {
+    ...actual,
+    workbenchSessions: { ...actual.workbenchSessions, renameSession: mocks.renameSession },
   };
 });
 vi.mock('@/lib/store/stage', () => ({
   useStageStore: (selector: (state: Record<string, unknown>) => unknown) =>
     selector({ isOwner: true }),
+  settlePendingStageSave: () => Promise.resolve(),
 }));
 vi.mock('@/lib/workbench/use-workbench-session', () => ({
   useStageFreshnessSync: vi.fn(),
@@ -150,7 +156,6 @@ vi.mock('@/lib/workbench/owner-session-client', () => ({
     constructor(
       private readonly options: {
         onSessions: (rows: readonly MockSessionRow[], source?: 'incremental' | 'snapshot') => void;
-        onSessionTitle?: (sessionId: string, title: string | null) => void;
         onState: (state: 'loading' | 'ready' | 'error') => void;
       },
     ) {}
@@ -188,14 +193,6 @@ vi.mock('@/lib/workbench/owner-session-client', () => ({
     emitSessionStatus(sessionId: string) {
       this.sessions = this.sessions.map((session) =>
         session.id === sessionId ? { ...session, status: 'succeeded' as const } : session,
-      );
-      this.options.onSessions(this.sessions);
-    }
-    emitSessionTitle(sessionId: string, title: string | null) {
-      if (this.titleMutations.has(sessionId)) return;
-      this.options.onSessionTitle?.(sessionId, title);
-      this.sessions = this.sessions.map((session) =>
-        session.id === sessionId ? { ...session, title } : session,
       );
       this.options.onSessions(this.sessions);
     }
@@ -355,7 +352,7 @@ beforeEach(() => {
   mocks.requestFullFetch.mockClear();
   mocks.updateSessions.mockClear();
   mocks.updateSessionTitle.mockClear();
-  mocks.renameWorkbenchSession.mockReset();
+  mocks.renameSession.mockReset();
   mocks.toastError.mockReset();
   mocks.setSessionTitle.mockReset();
   mocks.setSessionTitle.mockImplementation((title: string | null) => {
@@ -365,7 +362,6 @@ beforeEach(() => {
   mocks.startFirstMessage.mockResolvedValue({
     sessionId: 'session-new',
     elementRefsAccepted: true,
-    courseRefsAccepted: true,
   });
   vi.stubGlobal(
     'fetch',

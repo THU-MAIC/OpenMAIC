@@ -17,7 +17,12 @@ import type {
   SlideBackground,
   WidgetType,
 } from '@openmaic/dsl';
-import { isWidgetType, normalizeElement, safeKatexOptions } from '@openmaic/dsl';
+import {
+  isWidgetType,
+  normalizeElement,
+  safeKatexOptions,
+  stripImportedSizing,
+} from '@openmaic/dsl';
 import { MAX_VISION_IMAGES } from './constants.js';
 import {
   formatImageDescription,
@@ -35,7 +40,7 @@ import { DEFAULT_LANGUAGE_DIRECTIVE } from './outline-generator.js';
 import { postProcessInteractiveHtml } from './interactive-post-processor.js';
 import { findInteractiveScriptSyntaxFailure } from './interactive-script-validator.js';
 import { parseActionsFromStructuredOutput } from './action-parser.js';
-import { parseJsonResponse } from './json-repair.js';
+import { parseJsonResponse, parseJsonResponseWithCandidate } from './json-repair.js';
 import {
   buildCourseContext,
   formatAgentsForPrompt,
@@ -124,6 +129,7 @@ export interface SceneContentOptions {
   baselineContent?: GeneratedSlideContent;
   /** Optional host fallback for the app-only loop planner. */
   pblLoopFallback?: (input: PBLPlannerV2Input) => Promise<PBLProject>;
+  design?: string;
   onFailure?: (failure: SceneContentFailure) => void;
   logger?: GenerationLogger;
 }
@@ -286,6 +292,7 @@ export async function generateSceneContent(
       allowProceduralSkill,
       logger: log,
       onFailure: options.onFailure,
+      design: options.design,
     });
   }
 
@@ -317,6 +324,7 @@ export async function generateSceneContent(
         userRequirements,
         options.pblLoopFallback,
         log,
+        options.onFailure,
       );
     default:
       return null;
@@ -518,7 +526,7 @@ function fixElementDefaults(
       //    slide; keeping it can take down the whole scene.
       let normalized: PPTElement;
       try {
-        normalized = normalizeElement(stripNulls(el));
+        normalized = stripImportedSizing(normalizeElement(stripNulls(el)));
       } catch (err) {
         log.warn(
           `Malformed generated element: ${err instanceof Error ? err.message : String(err)}`,
@@ -715,7 +723,10 @@ async function generateSlideContent(
       .map((mg) => `- ${mg.elementId}: "${mg.prompt}" (aspect ratio: ${mg.aspectRatio || '16:9'})`)
       .join('\n');
     const genVidDescs = generatedVideoEntries
-      .map((mg) => `- ${mg.elementId}: "${mg.prompt}" (aspect ratio: ${mg.aspectRatio || '16:9'})`)
+      .map(({ elementId, prompt, aspectRatio }) => {
+        const ratio = aspectRatio ? ` (aspect ratio: ${aspectRatio})` : '';
+        return `- ${elementId}: "${prompt}"${ratio}`;
+      })
       .join('\n');
 
     const mediaParts: string[] = [];
@@ -779,14 +790,17 @@ async function generateSlideContent(
     // channel course-generation uses), and `resolveImageIds` resolves the ids
     // back to real srcs after generation. So we can serialize the baseline
     // plainly: there are no large data: payloads to strip.
-    const baselineBlock = baselineContent
+    const baselineForPrompt = baselineContent
+      ? repairLatexControlCharactersInBaseline(baselineContent)
+      : undefined;
+    const baselineBlock = baselineForPrompt
       ? `\nThe current slide content (JSON), to use as the editing baseline:\n${JSON.stringify({
-          elements: baselineContent.elements,
-          background: baselineContent.background,
+          elements: baselineForPrompt.elements,
+          background: baselineForPrompt.background,
         })}`
       : '';
     const hasBaselineImages = !!baselineContent?.elements?.some(
-      (el) => (el as { type?: string }).type === 'image',
+      (el) => el && typeof el === 'object' && (el as { type?: string }).type === 'image',
     );
     const imageRule = hasBaselineImages
       ? ` The baseline already contains image elements (referenced by their img_N ids) — KEEP them; do not delete existing images.`
@@ -803,7 +817,8 @@ async function generateSlideContent(
   }
 
   const response = await aiCall(prompts.system, userPrompt, visionImages);
-  const generatedData = parseJsonResponse<GeneratedSlideData>(response);
+  const parsed = parseJsonResponseWithCandidate<GeneratedSlideData>(response);
+  const generatedData = parsed?.data;
 
   if (!generatedData || !generatedData.elements || !Array.isArray(generatedData.elements)) {
     log.error(`Failed to parse AI response for: ${outline.title}`);
@@ -815,6 +830,13 @@ async function generateSlideContent(
   if (invalidRotation) {
     log.error(invalidRotation);
     onFailure?.({ code: 'invalid-model-output', message: invalidRotation });
+    return null;
+  }
+
+  const malformedLatex = findMalformedLatex(generatedData.elements, parsed.candidate);
+  if (malformedLatex) {
+    log.error(malformedLatex);
+    onFailure?.({ code: 'invalid-model-output', message: malformedLatex });
     return null;
   }
 
@@ -894,6 +916,106 @@ async function generateSlideContent(
   };
 }
 
+/** The JSON escape letter each control character was decoded from. */
+const DECODED_ESCAPE_LETTERS: Record<string, string> = {
+  '\x08': 'b',
+  '\x09': 't',
+  '\x0c': 'f',
+  '\x0d': 'r',
+};
+
+const katexControlWords = new Map<string, boolean>();
+
+/** Whether KaTeX defines the control word `\word`. */
+function isKatexControlWord(word: string): boolean {
+  let known = katexControlWords.get(word);
+  if (known === undefined) {
+    try {
+      katex.renderToString(`\\${word}`, safeKatexOptions({ throwOnError: true, strict: 'ignore' }));
+      known = true;
+    } catch (error) {
+      // Only an unknown name means there is no such command. Any other error
+      // (a missing argument, a text-mode command) comes from a command that exists.
+      known = !(
+        error instanceof Error &&
+        error.name === 'ParseError' &&
+        error.message.includes('Undefined control sequence')
+      );
+    }
+    katexControlWords.set(word, known);
+  }
+  return known;
+}
+
+/**
+ * Whether a JSON `\n`, `\t` or `\r` escape followed by `rest` is a LaTeX
+ * command written with one backslash. It is when the escape letter and the
+ * letters after it name a KaTeX command of two or more letters (`\nu`,
+ * `\times`, `\rho`), or when the escape letter alone names a KaTeX command
+ * and a `{` follows directly, as in the ring accent `\r{a}`. Otherwise it is
+ * the whitespace the escape decodes to: a line break before a variable, a tab
+ * before `=`, CRLF. KaTeX itself reads tab, carriage return and newline as
+ * whitespace.
+ */
+function isDecodedLatexCommand(escapeLetter: string, rest: string): boolean {
+  const word = escapeLetter + (/^[a-zA-Z]*/.exec(rest)?.[0] ?? '');
+  return (word.length > 1 || rest.startsWith('{')) && isKatexControlWord(word);
+}
+
+/**
+ * Put back the backslash commands that JSON decoding turned into control
+ * characters. Backspace and form feed are never formula content (KaTeX
+ * rejects them), so they always go back. A tab or carriage return goes back
+ * only where it starts a command, by the rule generation validates with, so
+ * a formula generation accepted is shown to the model unchanged. A newline
+ * is left alone.
+ */
+function restoreDecodedLatexCommands(latex: string): string {
+  return latex.replace(/[\x08\x09\x0c\x0d]/g, (character, offset: number) => {
+    const letter = DECODED_ESCAPE_LETTERS[character]!;
+    const isWhitespace = character === '\x09' || character === '\x0d';
+    if (isWhitespace && !isDecodedLatexCommand(letter, latex.slice(offset + 1))) {
+      return character;
+    }
+    return `\\${letter}`;
+  });
+}
+
+function repairLatexControlCharactersInBaseline(
+  baseline: GeneratedSlideContent,
+): GeneratedSlideContent {
+  if (!baseline || !Array.isArray(baseline.elements)) {
+    return baseline;
+  }
+
+  let hasChanges = false;
+  const repairedElements = baseline.elements.map((element) => {
+    if (!element || typeof element !== 'object') {
+      return element;
+    }
+
+    if ((element as { type?: unknown }).type !== 'latex') {
+      return element;
+    }
+
+    const rawLatex = (element as { latex?: unknown }).latex;
+    if (typeof rawLatex !== 'string') {
+      return element;
+    }
+
+    const latex = restoreDecodedLatexCommands(rawLatex);
+
+    if (latex !== rawLatex) {
+      hasChanges = true;
+      return { ...element, latex };
+    }
+
+    return element;
+  });
+
+  return hasChanges ? { ...baseline, elements: repairedElements } : baseline;
+}
+
 function findInvalidShapeRotation(elements: GeneratedSlideData['elements']): string | undefined {
   for (const [index, element] of elements.entries()) {
     if (!element || typeof element !== 'object') {
@@ -911,6 +1033,120 @@ function findInvalidShapeRotation(elements: GeneratedSlideData['elements']): str
     const received = typeof rotate === 'number' ? String(rotate) : JSON.stringify(rotate);
     return `Invalid shape rotation at shape[${index}].rotate: expected a finite number in degrees or null, received ${received}`;
   }
+  return undefined;
+}
+
+/**
+ * Detect malformed LaTeX in generated slide elements or raw JSON response.
+ *
+ * Plain `JSON.parse` silently decodes raw LaTeX backslashes as valid JSON escapes:
+ * - `\frac` -> `\f` (ASCII 0x0c, Form Feed) + `rac`
+ * - `\times` -> `\t` (ASCII 0x09, Tab) + `imes`
+ * - `\nu` -> `\n` (ASCII 0x0a, Newline) + `u`
+ * - `\beta` -> `\b` (ASCII 0x08, Backspace) + `eta`
+ * - `\rho` -> `\r` (ASCII 0x0d, Carriage Return) + `ho`
+ *
+ * This function validates that LaTeX output was not corrupted by raw JSON escapes,
+ * rejecting suspicious malformed LaTeX so generation can be retried.
+ */
+export function findMalformedLatex(
+  elements: GeneratedSlideData['elements'],
+  rawResponse?: string,
+): string | undefined {
+  if (rawResponse) {
+    const latexPropertyRegex = /"latex"\s*:\s*"((?:[^"\\]|\\[\s\S])*?)"/g;
+    for (const match of rawResponse.matchAll(latexPropertyRegex)) {
+      const rawContent = match[1];
+      let i = 0;
+      while (i < rawContent.length) {
+        if (rawContent[i] === '\\') {
+          let slashCount = 0;
+          while (i + slashCount < rawContent.length && rawContent[i + slashCount] === '\\') {
+            slashCount++;
+          }
+          // Escaped pairs (\\) decode to literal single backslashes in JSON
+          if (slashCount % 2 === 0) {
+            i += slashCount;
+            continue;
+          }
+          // The last backslash is an unescaped single backslash in JSON
+          const slashIndex = i + slashCount - 1;
+          const nextIndex = slashIndex + 1;
+          if (nextIndex >= rawContent.length) {
+            i = nextIndex;
+            break;
+          }
+          const nextChar = rawContent[nextIndex];
+          if (nextChar === 'u') {
+            const hexDigits = rawContent.slice(nextIndex + 1, nextIndex + 5);
+            if (/^[0-9a-fA-F]{4}$/.test(hexDigits)) {
+              // Valid \uXXXX JSON Unicode escape; consume the escape sequence
+              i = nextIndex + 5;
+              continue;
+            }
+            // Not 4 hex digits: raw unescaped LaTeX command (e.g. \upsilon, \underline)
+            const cmdMatch = rawContent.slice(nextIndex).match(/^[a-zA-Z]+/);
+            const cmd = cmdMatch ? cmdMatch[0] : nextChar;
+            return `Malformed LaTeX in JSON: raw unescaped LaTeX command \\${cmd} in "latex" property`;
+          }
+          if (
+            nextChar === 'n' ||
+            nextChar === 't' ||
+            nextChar === 'r' ||
+            nextChar === 'f' ||
+            nextChar === 'b'
+          ) {
+            // \b and \f decode to backspace and form feed, which are never
+            // formula content (\beta, \frac, \b{o}). \n, \t and \r are
+            // whitespace unless they start a KaTeX command (\nu, \times, \rho,
+            // \r{a}), so `a +\nb` and `x\t= z` are kept.
+            const startsCommand =
+              nextChar === 'b' ||
+              nextChar === 'f' ||
+              isDecodedLatexCommand(nextChar, rawContent.slice(nextIndex + 1));
+            if (startsCommand) {
+              const cmdMatch = rawContent.slice(nextIndex).match(/^[a-zA-Z]+/);
+              const cmd = cmdMatch ? cmdMatch[0] : nextChar;
+              return `Malformed LaTeX in JSON: raw unescaped LaTeX command \\${cmd} in "latex" property`;
+            }
+            i = nextIndex + 1;
+            continue;
+          }
+          if (nextChar === '"' || nextChar === '/') {
+            // Valid JSON escape: \" or \/
+            i = nextIndex + 1;
+            continue;
+          }
+          // Any other character after an unescaped backslash is invalid JSON (e.g. \alpha, \sum, \int, \{, \%, \,)
+          const cmdMatch = rawContent.slice(nextIndex).match(/^[a-zA-Z]+/);
+          const cmd = cmdMatch ? cmdMatch[0] : nextChar;
+          return `Malformed LaTeX in JSON: raw unescaped LaTeX command \\${cmd} in "latex" property`;
+        } else {
+          i++;
+        }
+      }
+    }
+  }
+
+  for (const [index, element] of elements.entries()) {
+    if (!element || typeof element !== 'object' || element.type !== 'latex') {
+      continue;
+    }
+
+    const latex = element.latex;
+    if (typeof latex !== 'string') {
+      return `Invalid latex element at latex[${index}]: expected string, received ${typeof latex}`;
+    }
+
+    // The raw scan above sees only properties spelled `"latex"` and skips
+    // `\uXXXX` escapes, so check the decoded value as well: a renamed key
+    // (`"lat\u0065x"`) or a control character written as `\u000c` is caught
+    // here, by the same rule the edit baseline is restored with.
+    if (restoreDecodedLatexCommands(latex) !== latex) {
+      return `Malformed LaTeX at latex[${index}]: contains control characters decoded from unescaped LaTeX backslash`;
+    }
+  }
+
   return undefined;
 }
 
@@ -1152,6 +1388,7 @@ async function generatePBLSceneContent(
   userRequirements?: UserRequirements,
   pblLoopFallback?: (input: PBLPlannerV2Input) => Promise<PBLProject>,
   log: GenerationLogger = noopGenerationLogger,
+  onFailure?: SceneContentOptions['onFailure'],
 ): Promise<GeneratedPBLContent | null> {
   const pblConfig = outline.pblConfig;
   if (!pblConfig) {
@@ -1219,6 +1456,9 @@ async function generatePBLSceneContent(
       }
     }
 
+    if (singleCallError instanceof PlannerV2Error && !skipLoopFallback) {
+      onFailure?.({ code: 'invalid-model-output' });
+    }
     throw new PBLGenerationError(
       pblLoopFallback
         ? `PBL v2 generation failed for "${outline.title}" after all planner attempts.`
@@ -1270,6 +1510,13 @@ function extractHtml(
 
 // ==================== Ultra Mode Widget Generation ====================
 
+export interface GenerateWidgetContentOptions {
+  allowProceduralSkill?: boolean;
+  logger?: GenerationLogger;
+  onFailure?: (failure: SceneContentFailure) => void;
+  design?: string;
+}
+
 /**
  * Generate widget content based on widget type (Ultra Mode)
  */
@@ -1277,11 +1524,7 @@ export async function generateWidgetContent(
   outline: SceneOutline,
   aiCall: AICallFn,
   languageDirective?: string,
-  options: {
-    allowProceduralSkill?: boolean;
-    logger?: GenerationLogger;
-    onFailure?: (failure: SceneContentFailure) => void;
-  } = {},
+  options: GenerateWidgetContentOptions = {},
 ): Promise<GeneratedInteractiveContent | null> {
   const log = options.logger ?? noopGenerationLogger;
   const widgetType = outline.widgetType;
@@ -1291,6 +1534,9 @@ export async function generateWidgetContent(
     log.warn(`Interactive outline missing widget config, falling back to standard interactive`);
     return null;
   }
+
+  const design = (options.design ?? outline.design)?.trim();
+  const designVars = design ? { design } : {};
 
   // Select appropriate prompt based on widget type
   let promptId: PromptId;
@@ -1306,6 +1552,7 @@ export async function generateWidgetContent(
         variables: formatWidgetVariables(widgetOutline.keyVariables),
         designIdea: resolveWidgetDesignIdea(outline),
         languageDirective: languageDirective || '',
+        ...designVars,
       };
       break;
 
@@ -1322,6 +1569,7 @@ export async function generateWidgetContent(
         hasNodeCount: typeof widgetOutline.nodeCount === 'number' && widgetOutline.nodeCount > 0,
         hasPrescribedNodes: prescribedNodes.length > 0,
         languageDirective: languageDirective || '',
+        ...designVars,
       };
       break;
     }
@@ -1337,6 +1585,7 @@ export async function generateWidgetContent(
         testCases: '', // AI generates appropriate test cases based on challenge
         hints: '', // AI generates progressive hints based on challenge
         languageDirective: languageDirective || '',
+        ...designVars,
       };
       break;
 
@@ -1349,6 +1598,7 @@ export async function generateWidgetContent(
         keyPoints: (outline.keyPoints || []).join('\n'),
         scoring: { correctPoints: 10, speedBonus: 5 },
         languageDirective: languageDirective || '',
+        ...designVars,
       };
       break;
 
@@ -1362,6 +1612,7 @@ export async function generateWidgetContent(
         objects: widgetOutline.objects || [],
         interactions: widgetOutline.interactions || [],
         languageDirective: languageDirective || '',
+        ...designVars,
       };
       break;
 
@@ -1382,6 +1633,7 @@ export async function generateWidgetContent(
         successCriteria: widgetOutline.successCriteria || [],
         errorConsequences: widgetOutline.errorConsequences || [],
         languageDirective: languageDirective || '',
+        ...designVars,
       };
       break;
 

@@ -132,7 +132,7 @@ describe('fetchProviderResultUrl', () => {
     expect(spy).toHaveBeenCalledWith(
       'https://cdn.example.com/x.png',
       { signal: controller.signal },
-      { allowLocalNetworks: false, requireHttps: true },
+      { allowLocalNetworks: false, requireHttps: true, maxResponseBytes: MAX },
     );
   });
 

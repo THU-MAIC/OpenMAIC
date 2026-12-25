@@ -2,33 +2,28 @@
  * Owner-material binding integration -- the issue #1494 regression, under
  * attaching by link (RFC #1716 §4).
  *
- * Drives `bindOwnerMaterialsToSession` and the real session-creation route over
- * a PGlite-backed durable store. Before #1494's fix the second session's bind
- * hit the global `agent_session_materials` primary key and the route answered
- * 500. Binding no longer copies at all: each session gets one link to the
- * owner upload, both read it through the resolver, and a session that held a
- * copy from before links keeps it.
+ * Drives `bindOwnerMaterialsIn` over a PGlite-backed durable store. Before
+ * #1494's fix the second session's bind hit the global
+ * `agent_session_materials` primary key and the request answered 500. Binding
+ * no longer copies at all: each session gets one link to the owner upload, both
+ * read it through the resolver, and a session that held a copy from before
+ * links keeps it.
  */
 import { createHash } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 import { PgAgentSessionStore, ensureAgentSessionSchema } from '@openmaic/storage/agent-session/pg';
 import { ensureAgentSessionMaterialSchema } from '@openmaic/storage/material/pg';
 import type { Queryable } from '@openmaic/storage/asset/pg';
+import { nodePostgresTransaction } from '@openmaic/storage/server/reference';
 import { setMaterialByteStoreForTests } from '@/lib/server/materials/bytes';
 import { ensureOwnerMaterialSchema } from '@/lib/persistence/owner-materials';
 
 // Schema bootstrap is serialized by a PostgreSQL advisory lock on a dedicated
 // connection; the fakes here have no connections, and the lock itself is
 // exercised against a real server in schema-bootstrap-concurrency.pg.test.ts.
-vi.mock('@/lib/server/model-config/runtime', async (original) => ({
-  ...(await original<typeof import('@/lib/server/model-config/runtime')>()),
-  assertWorkspaceModelsAuthorized: vi.fn(async () => {}),
-}));
-
 vi.mock('@/lib/persistence/schema-bootstrap-lock', () => ({
   SCHEMA_BOOTSTRAP_LOCK_KEY: 0,
   withSchemaBootstrapLock: <T>(pool: unknown, body: (queryable: never) => Promise<T>) =>
@@ -38,38 +33,21 @@ vi.mock('@/lib/persistence/schema-bootstrap-lock', () => ({
 const mocks = vi.hoisted(() => ({
   getAgentSessionStore: vi.fn(),
   getServerPersistenceProvider: vi.fn(),
-  resolveRequestOwnerId: vi.fn(),
-  scheduleConversationTitle: vi.fn(),
 }));
 
-vi.mock('@/lib/config/feature-flags', () => ({
-  isAgentRuntimeEnabled: () => true,
-  isAgentRuntimeConfigured: () => true,
-}));
-vi.mock('@/lib/server/identity/resolve', async () =>
-  (await import('../helpers/owner-resolution-mock')).ownerResolveModule(
-    mocks.resolveRequestOwnerId,
-  ),
-);
-vi.mock('@/lib/server/agent-runtime/skills', () => ({
-  listSkills: async () => [],
-  findSkill: async () => null,
-  inferSkillIdFromPrompt: async () => undefined,
-}));
 vi.mock('@/lib/server/agent-runtime/store', () => ({
   getAgentSessionStore: mocks.getAgentSessionStore,
-}));
-vi.mock('@/lib/server/agent-runtime/conversation-title-task', () => ({
-  scheduleConversationTitle: mocks.scheduleConversationTitle,
+  agentSessionStoreIn: (db: Queryable) =>
+    new PgAgentSessionStore(db, { withTransaction: (body) => body(db) }),
 }));
 vi.mock('@/lib/persistence/server-provider', () => ({
   getServerPersistenceProvider: mocks.getServerPersistenceProvider,
 }));
 
-import { POST } from '@/app/api/agent/sessions/route';
 import {
-  bindOwnerMaterialsToSession,
+  bindOwnerMaterialsIn,
   getSessionMaterial,
+  getSessionMaterialQueryable,
   listSessionMaterials,
 } from '@/lib/server/agent-runtime/session-materials';
 import {
@@ -81,12 +59,21 @@ import { PgAssetByteStore } from '@openmaic/storage/asset/pg-bytes';
 import { PgAssetStore, ensureAssetSchema } from '@openmaic/storage/asset/pg';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 
+import { PGlitePool } from '../persistence/_pglite-pool';
+
+/** One attachment in a transaction of its own. */
+async function bindOwnerMaterialsToSession(sessionId: string, ownerId: string, ids: string[]) {
+  await getSessionMaterialQueryable();
+  return nodePostgresTransaction(db!)((tx) => bindOwnerMaterialsIn(tx, sessionId, ownerId, ids));
+}
+
 let dbCounter = 0;
-let db: PGlite | undefined;
+let db: PGlitePool | undefined;
 
 async function makeHost() {
-  const instance = new PGlite();
-  await instance.waitReady;
+  const pglite = new PGlite();
+  await pglite.waitReady;
+  const instance = new PGlitePool(pglite);
   await ensureAgentSessionSchema(instance);
   await ensureOwnerMaterialSchema(instance);
   // The session-material tables, as a database from before links has them:
@@ -109,29 +96,23 @@ async function makeHost() {
     deletePrefix: async (prefix: string) => {
       for (const key of [...bytes.keys()]) if (key.startsWith(prefix)) bytes.delete(key);
     },
-    list: async () => [],
   });
   const sessionStore = new PgAgentSessionStore(instance, {
-    withTransaction: (body) => instance.transaction((tx: Queryable) => body(tx)),
+    withTransaction: nodePostgresTransaction(instance),
   });
   dbCounter += 1;
   vi.stubEnv('DATABASE_URL', `postgres://binding-${dbCounter}`);
   mocks.getAgentSessionStore.mockResolvedValue(sessionStore);
   mocks.getServerPersistenceProvider.mockResolvedValue({
     pool: instance,
-    withTransaction: (body: (tx: Queryable) => Promise<unknown>) =>
-      instance.transaction((tx: Queryable) => body(tx)),
-  });
-  mocks.resolveRequestOwnerId.mockImplementation((_request: NextRequest, headers: Headers) => {
-    headers.append('Set-Cookie', 'anonymous_id=test; Path=/; HttpOnly');
-    return 'owner-1';
+    withTransaction: nodePostgresTransaction(instance),
   });
   db = instance;
   return { db: instance, bytes, puts, sessionStore };
 }
 
 /** A ready upload from before the pool, with the digest its upload recorded for `content`. */
-async function seedOwnerMaterial(instance: PGlite, id: string, content = 'PDF') {
+async function seedOwnerMaterial(instance: PGlitePool, id: string, content = 'PDF') {
   await instance.query(
     `INSERT INTO owner_material
        (id, owner_id, kind, mime, bytes, original_name, oss_key, sha256, status, extraction,
@@ -153,16 +134,6 @@ function legacyRawKey(
   )}`;
 }
 
-function post(body: unknown) {
-  return POST(
-    new NextRequest('http://localhost/api/agent/sessions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    }),
-  );
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
@@ -170,12 +141,12 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await db?.close();
+  await db?.db.close();
   db = undefined;
 });
 
 /** The session's links, by material id. */
-async function linksOf(instance: PGlite, sessionId: string): Promise<string[]> {
+async function linksOf(instance: PGlitePool, sessionId: string): Promise<string[]> {
   const result = await instance.query<{ material_id: string }>(
     'SELECT material_id FROM agent_session_material_links WHERE session_id = $1 ORDER BY material_id',
     [sessionId],
@@ -322,32 +293,17 @@ describe('owner-material binding across sessions', () => {
     expect(await linksOf(instance, 'session-x')).toEqual([]);
   });
 
-  it('POST /api/agent/sessions returns 202 when a second session reuses the upload', async () => {
-    const { db: instance, bytes } = await makeHost();
-    await seedOwnerMaterial(instance, 'mat_owner');
-    bytes.set('owner/mat_owner/raw', Buffer.from('PDF'));
-
-    const first = await post({ prompt: 'Build a course', materialIds: ['mat_owner'] });
-    expect(first.status).toBe(202);
-
-    // The regression: before #1494's fix this second bind threw the
-    // primary-key violation, and the response was 500.
-    const second = await post({ prompt: 'Build the sequel', materialIds: ['mat_owner'] });
-    expect(second.status).toBe(202);
-  });
-
   it('reads an upload that exists only in the pool next to one from before it', async () => {
     const { db: instance, bytes, sessionStore } = await makeHost();
     await ensureAssetSchema(instance);
     const assetStore = new PgAssetStore(instance, {
       byteStore: new PgAssetByteStore(instance),
-      withTransaction: (body) => instance.transaction((tx: Queryable) => body(tx)),
+      withTransaction: nodePostgresTransaction(instance),
     });
     mocks.getServerPersistenceProvider.mockResolvedValue({
       pool: instance,
       assetStore,
-      withTransaction: (body: (tx: Queryable) => Promise<unknown>) =>
-        instance.transaction((tx: Queryable) => body(tx)),
+      withTransaction: nodePostgresTransaction(instance),
     });
     await sessionStore.createSession({ id: 'session-mixed', ownerId: 'owner-1', prompt: 'p' });
 

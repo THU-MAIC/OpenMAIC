@@ -202,4 +202,63 @@ describe('POST /api/proxy-media', () => {
     expect(res.status).toBe(502);
     expect(json).toMatchObject({ errorCode: 'UPSTREAM_ERROR' });
   });
+
+  it.each([
+    ['missing', {}],
+    ['understated', { 'Content-Length': '1024' }],
+  ])('10. stops reading at the cap when Content-Length is %s', async (_case, lengthHeader) => {
+    mocks.validateUrlForSSRF.mockResolvedValue(null);
+    const chunk = new Uint8Array(1024 * 1024);
+    let emitted = 0;
+    const cancelled = vi.fn();
+    // Endless body: the handler only settles if it stops reading by itself.
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        emitted += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+      cancel: cancelled,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(body, {
+          status: 200,
+          headers: { 'Content-Type': 'video/mp4', ...lengthHeader },
+        }),
+      ),
+    );
+
+    const res = await postProxy({ url: 'https://example.com/endless' });
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ errorCode: 'UPSTREAM_ERROR' });
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(emitted).toBeLessThanOrEqual(28 * 1024 * 1024);
+  });
+
+  it('11. returns 504 when the body does not finish before the deadline', async () => {
+    mocks.validateUrlForSSRF.mockResolvedValue(null);
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array([1]));
+            init.signal!.addEventListener('abort', () => controller.error(init.signal!.reason));
+          },
+        });
+        setTimeout(() => deadline.abort(new DOMException('timed out', 'TimeoutError')), 0);
+        return new Response(body, { status: 200 });
+      }),
+    );
+
+    const res = await postProxy({ url: 'https://example.com/stalled' });
+
+    expect(timeout).toHaveBeenCalledWith(60_000);
+    expect(res.status).toBe(504);
+    expect(await res.json()).toMatchObject({ errorCode: 'UPSTREAM_ERROR' });
+  });
 });

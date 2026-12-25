@@ -1,4 +1,5 @@
 import { llmExecutionContext } from '@/lib/ai/thinking-context';
+import { hideConnections, type CallConnection } from '@/lib/server/connection-text';
 import { MODEL_REQUEST_IDLE_TIMEOUT, modelRequestFailure } from './request-failure';
 /**
  * MAIC Agent — pi StreamFn adapter (promoted from PoC).
@@ -37,6 +38,7 @@ import {
   type ToolSet,
 } from 'ai';
 import { streamLLM } from '@/lib/ai/llm';
+import { mapStreamPart, readStreamDelta } from '@/lib/ai/stream-parts';
 import { preservesReasoningForModel } from '@/lib/ai/providers';
 import { normalizeUsage } from '@/lib/usage/normalize';
 import type { ThinkingConfig } from '@/lib/types/provider';
@@ -46,6 +48,10 @@ import {
   type ToolCallProviderMetadata,
 } from './provider-metadata';
 import { replayToolCallArguments, toolCallArguments } from './tool-call-arguments';
+import { requestStateTail } from './request-state-tail';
+import { hostStateTailMessage } from '@/lib/ai/request-state-tail';
+
+type ReasoningBlock = ThinkingContent & { providerMetadata?: ToolCallProviderMetadata };
 
 /**
  * Local re-implementation of pi-ai's `AssistantMessageEventStream` queue. pi
@@ -129,7 +135,7 @@ const EMPTY_USAGE = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-const lengthToolCallMessages = new WeakSet<AssistantMessage>();
+const lengthToolCallCounts = new WeakMap<AssistantMessage, number>();
 
 /**
  * Identity-only provenance for the one terminal condition that needs the
@@ -137,7 +143,12 @@ const lengthToolCallMessages = new WeakSet<AssistantMessage>();
  * or any serializable transport metadata.
  */
 export function hasLengthToolCallProvenance(message: AssistantMessage): boolean {
-  return lengthToolCallMessages.has(message);
+  return lengthToolCallCounts.has(message);
+}
+
+/** Counts parsed tool calls stripped from a length-truncated model response. */
+export function getLengthToolCallCount(message: AssistantMessage): number | undefined {
+  return lengthToolCallCounts.get(message);
 }
 
 export interface CallLlmStreamFnOptions {
@@ -163,6 +174,10 @@ export interface CallLlmStreamFnOptions {
   responseIdleTimeoutMs?: number;
   /** Upstream execution feedback, before presentation throttling; never a local heartbeat. */
   onProgress?: () => void;
+  /** The request failure before Pi reduces it to its errorMessage string. */
+  onError?: (error: unknown) => void;
+  /** What the requests reach: a failure is reported without the keys and addresses of these. */
+  connections?: readonly CallConnection[];
   source?: string;
   /** Optional abort signal forwarded to the underlying streamLLM call. */
   abortSignal?: AbortSignal;
@@ -183,6 +198,11 @@ export interface CallLlmStreamFnOptions {
 export function createPartMapper(
   partial: AssistantMessage,
   push: (event: AssistantMessageEvent) => void,
+  /**
+   * Keep each reasoning item's provider metadata on its block, for a model
+   * whose next request carries the reasoning back (`preservesReasoning`).
+   */
+  { keepReasoningMetadata = false }: { keepReasoningMetadata?: boolean } = {},
 ) {
   // A single "active" content block (text or thinking). Switching delta type, a
   // tool call, an explicit reasoning-end, or finalize closes it — so interleaved
@@ -201,10 +221,9 @@ export function createPartMapper(
   };
 
   const handle = (part: Record<string, unknown>): void => {
-    const type = part.type as string;
-    if (type === 'text-delta' || type === 'text') {
-      const delta = (part.text ?? part.delta ?? part.textDelta ?? '') as string;
-      if (!delta) return;
+    const mapped = mapStreamPart(part);
+    if (mapped?.type === 'text-delta' || mapped?.type === 'text') {
+      const { delta } = mapped;
       if (active?.kind !== 'text') {
         closeActive();
         const index = partial.content.length;
@@ -215,7 +234,7 @@ export function createPartMapper(
       active.buf += delta;
       (partial.content[active.index] as TextContent).text = active.buf;
       push({ type: 'text_delta', contentIndex: active.index, delta, partial });
-    } else if (type === 'reasoning-delta' || type === 'reasoning') {
+    } else if (part.type === 'reasoning-delta' || part.type === 'reasoning') {
       const delta = (part.text ?? part.delta ?? '') as string;
       if (!delta) return;
       if (active?.kind !== 'thinking') {
@@ -228,17 +247,28 @@ export function createPartMapper(
       active.buf += delta;
       (partial.content[active.index] as ThinkingContent).thinking = active.buf;
       push({ type: 'thinking_delta', contentIndex: active.index, delta, partial });
-    } else if (type === 'reasoning-end') {
+    } else if (part.type === 'reasoning-end') {
+      // A stateless Responses call can finish a reasoning item with only its
+      // encrypted payload. Keep the metadata even without a text delta.
+      const metadata = keepReasoningMetadata ? captureToolCallMetadata(part) : undefined;
+      if (metadata) {
+        const block: ReasoningBlock =
+          active?.kind === 'thinking'
+            ? (partial.content[active.index] as ReasoningBlock)
+            : { type: 'thinking', thinking: '' };
+        block.providerMetadata = metadata;
+        if (active?.kind !== 'thinking') partial.content.push(block);
+      }
       if (active?.kind === 'thinking') closeActive();
-    } else if (type === 'tool-call') {
+    } else if (mapped?.type === 'tool-call') {
       closeActive();
       const idx = partial.content.length;
       const toolCall: ToolCall = {
         type: 'toolCall',
-        id: (part.toolCallId ?? part.id) as string,
-        name: (part.toolName ?? part.name) as string,
+        id: mapped.toolCallId,
+        name: mapped.toolName,
         // Malformed JSON arrives as a raw string; never store it (see helper).
-        arguments: toolCallArguments(part.input ?? part.args),
+        arguments: toolCallArguments(mapped.input ?? part.args),
       };
       // Capture provider-specific metadata (e.g. Gemini thought_signature) via
       // the typed seam so it can be re-emitted on the next turn.
@@ -248,8 +278,8 @@ export function createPartMapper(
       partial.content.push(toolCall);
       push({ type: 'toolcall_start', contentIndex: idx, partial });
       push({ type: 'toolcall_end', contentIndex: idx, toolCall, partial });
-    } else if (type === 'error') {
-      throw (part.error as Error) ?? new Error('LLM stream error');
+    } else if (mapped?.type === 'error') {
+      throw mapped.error ?? new Error('LLM stream error');
     }
     // ignore other v6 parts (start/finish-step/source/...)
   };
@@ -268,7 +298,7 @@ export function createCallLlmStreamFn(opts: CallLlmStreamFnOptions): StreamFn {
     const stream = new LocalAssistantEventStream();
     const run = () => pump(stream, context, opts, streamOptions);
     void (opts.unbounded ? llmExecutionContext.run({ unbounded: true }, run) : run()).catch(
-      (error) => stream.fail(error),
+      (error) => stream.fail(hideConnections(error, opts.connections ?? [])),
     );
     return stream as unknown as AssistantMessageEventStream;
   }) as StreamFn;
@@ -293,7 +323,10 @@ async function pump(
 
   stream.push({ type: 'start', partial });
 
-  const mapper = createPartMapper(partial, (event) => stream.push(event));
+  const replaysReasoning = preservesReasoningForModel(opts.languageModel);
+  const mapper = createPartMapper(partial, (event) => stream.push(event), {
+    keepReasoningMetadata: replaysReasoning,
+  });
   let settled = false;
   let cleanupAbortListeners = () => {};
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -339,6 +372,7 @@ async function pump(
   const settleError = (reason: 'error' | 'aborted', error: unknown): boolean => {
     if (settled) return false;
     settled = true;
+    error = hideConnections(error, opts.connections ?? []);
     // Settling the local stream must also release a still-open provider request.
     // Mark settled first because abort synchronously invokes our own listener.
     requestAbort.abort(error);
@@ -346,6 +380,7 @@ async function pump(
     mapper.finalize();
     removeExecutableToolCalls();
     partial.stopReason = reason;
+    if (reason === 'error') opts.onError?.(error);
     partial.errorMessage = errorMessage(
       error,
       reason === 'aborted' ? 'Operation aborted' : 'LLM stream error',
@@ -371,7 +406,12 @@ async function pump(
     switch (finishReason) {
       case 'length':
         settled = true;
-        if (hasToolCall) lengthToolCallMessages.add(partial);
+        if (hasToolCall) {
+          lengthToolCallCounts.set(
+            partial,
+            partial.content.filter((part) => part.type === 'toolCall').length,
+          );
+        }
         removeExecutableToolCalls();
         partial.stopReason = 'length';
         cleanupAbortListeners();
@@ -444,11 +484,14 @@ async function pump(
       {
         model: opts.languageModel,
         system: context.systemPrompt,
-        messages: toModelMessages(context.messages, {
-          includeReasoning: preservesReasoningForModel(opts.languageModel),
-          includeToolImages: opts.supportsToolImages,
-          includeUserImages: opts.includeUserImages,
-        }),
+        messages: [
+          ...toModelMessages(context.messages, {
+            includeReasoning: replaysReasoning,
+            includeToolImages: opts.supportsToolImages,
+            includeUserImages: opts.includeUserImages,
+          }),
+          ...(requestStateTail(context) ? [hostStateTailMessage(requestStateTail(context))] : []),
+        ],
         tools: toAiTools(context.tools ?? []),
         toolChoice: 'auto',
         // pi's loop owns multi-step; one LLM turn per streamFn call.
@@ -463,13 +506,12 @@ async function pump(
     for await (const part of result.fullStream as AsyncIterable<Record<string, unknown>>) {
       if (settled) break;
       armIdleTimer();
-      const delta = part.text ?? part.delta ?? part.textDelta;
+      const delta = readStreamDelta(part);
       const feedback =
         (['text-delta', 'text', 'reasoning-delta', 'reasoning', 'tool-input-delta'].includes(
           String(part.type),
         ) &&
-          typeof delta === 'string' &&
-          delta.length > 0) ||
+          !!delta) ||
         part.type === 'tool-call' ||
         part.type === 'finish';
       if (feedback) opts.onProgress?.();
@@ -580,7 +622,12 @@ export function toModelMessages(
       for (const c of m.content) {
         if (c.type === 'text') parts.push({ type: 'text', text: c.text });
         else if (c.type === 'thinking' && options.includeReasoning) {
-          parts.push({ type: 'reasoning', text: c.thinking });
+          const metadata = (c as ReasoningBlock).providerMetadata;
+          parts.push({
+            type: 'reasoning',
+            text: c.thinking,
+            ...(metadata ? { providerOptions: metadata } : {}),
+          });
         } else if (c.type === 'toolCall') {
           const part: Record<string, unknown> = {
             type: 'tool-call',

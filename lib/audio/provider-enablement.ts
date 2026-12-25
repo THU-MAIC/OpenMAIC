@@ -14,7 +14,7 @@
  *                 `enabled` flag is not explicitly false.
  *
  * Server precedence: `serverDisabled` (admin/server-level disable via
- * server-providers.yml / env) forces a provider off regardless of the user
+ * `<CAP>_<VENDOR>_ENABLED=false`) forces a provider off regardless of the user
  * toggle.
  *
  * No React, no IO — pure functions over the persisted ttsProvidersConfig slice,
@@ -42,7 +42,7 @@ export interface TTSEnablementConfig {
   enabled?: boolean;
   isServerConfigured?: boolean;
   serverBaseUrl?: string;
-  /** Server/admin force-off (server-providers.yml / env). Overrides `enabled`. */
+  /** Server/admin force-off (`<CAP>_<VENDOR>_ENABLED=false`). Overrides `enabled`. */
   serverDisabled?: boolean;
   requiresApiKey?: boolean;
   customVoices?: Array<{ id: string; name: string }>;

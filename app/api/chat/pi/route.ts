@@ -4,6 +4,9 @@
  * POST /api/chat/pi - runs the in-class multi-agent chain as a single
  * server-side Pi agent loop.
  */
+import { connectionsOf, hideConnections } from '@/lib/server/connection-text';
+import { runFailureCode } from '@/lib/server/generation/run/failure-code';
+import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { attachInteractiveState } from '@/lib/chat/pi/interactive-state-evidence';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { PiGeminiNativeRequiredError } from '@/lib/server/model-config/pi-gemini-route';
@@ -24,11 +27,13 @@ import { runPiDirectorLoop } from '@/lib/chat/pi/director-loop';
 import type { SendEvent } from '@/lib/chat/pi/types';
 import { requestWorkspaceId } from '@/lib/server/model-config/runtime';
 import { resolveModel } from '@/lib/server/resolve-model';
-import { parseUserStageRoutes } from '@/lib/server/model-routes';
-import { apiError } from '@/lib/server/api-response';
+import { providerActionResponse, apiError } from '@/lib/server/api-response';
+import { providerActionRequired } from '@/lib/server/llm-error-response';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import type { StatelessChatRequest } from '@/lib/types/chat';
 import { resolveClassroomWebSearchConfig } from '@/lib/server/web-search-config';
+import { resolveWebFetchCapability } from '@/lib/server/web-fetch-config';
+import type { ClassroomFetchUrlOptions } from '@/lib/server/agent-runtime/fetch-url';
 import { resolveRequestOwner } from '@/lib/server/identity/resolve';
 import {
   attachOwnerCookies,
@@ -71,7 +76,17 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
 
   try {
     const body: StatelessChatRequest = await req.json();
-    chatModel = body.model;
+    const retired = retiredProviderFieldsResponse(body, [
+      'model',
+      'apiKey',
+      'baseUrl',
+      'providerType',
+      'webSearchProviderId',
+      'webSearchApiKey',
+      'webSearchBaseUrl',
+      'webSearchModelId',
+    ]);
+    if (retired) return retired;
     chatMessageCount = body.messages?.length;
 
     if (!body.messages || !Array.isArray(body.messages)) {
@@ -157,22 +172,14 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       providerId,
       modelInfo,
       thinkingConfig: resolvedThinkingConfig,
+      resolution,
     } = await resolveModel({
-      modelString: body.model,
       stage: 'chat-adapter',
       requireToolCalling: true,
       workspaceId: await requestWorkspaceId(req),
-      // Honor the classroom-interaction per-stage override the client sends in
-      // `x-model-routes`. A routed stage brings its own key and base URL; otherwise the body credentials are used (never x-* headers).
-      userRoutes: parseUserStageRoutes(req.headers.get('x-model-routes')),
-      apiKey: body.apiKey,
-      baseUrl: body.baseUrl,
-      providerType: body.providerType,
-      // Let resolveModel arbitrate thinking too: a routed chat-adapter's thinking
-      // wins, an unrouted one honors this client thinking (see resolve-model.ts).
-      thinkingConfig: body.thinkingConfig ?? body.thinking,
     });
 
+    chatModel = providerId;
     if (isProviderKeyRequired(providerId) && !resolvedApiKey) {
       return apiError('MISSING_API_KEY', 401, 'API Key is required');
     }
@@ -224,7 +231,6 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       hasNativeWhiteboardAction(agent.allowedActions),
     );
     let nativeWhiteboardService: ReturnType<typeof createWhiteboardRuntimeService> | undefined;
-    let nativeWhiteboardLearnerKey: string | undefined;
     if (
       childRuntimeMode === 'native' &&
       enableWhiteboardTools &&
@@ -237,7 +243,6 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       const learnerKey = principal.ownerId;
       try {
         const provider = await getServerPersistenceProvider(process.env.DATABASE_URL);
-        nativeWhiteboardLearnerKey = learnerKey;
         nativeWhiteboardService = createWhiteboardRuntimeService({
           // Guarded like /api/persistence/runtime/*: a deleted course takes
           // no new runtime from the whiteboard either.
@@ -249,22 +254,22 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       }
     }
     let nativeWebSearchConfig: Awaited<ReturnType<typeof resolveClassroomWebSearchConfig>>;
-    try {
-      nativeWebSearchConfig =
-        childRuntimeMode === 'native'
-          ? await resolveClassroomWebSearchConfig(await requestWorkspaceId(req), {
-              webSearchProviderId: body.webSearchProviderId,
-              webSearchApiKey: body.webSearchApiKey,
-              webSearchBaseUrl: body.webSearchBaseUrl,
-              webSearchModelId: body.webSearchModelId,
-              baiduSubSources: body.baiduSubSources,
-            })
-          : undefined;
-    } catch (error) {
-      if (error instanceof ModelAuthorizationError)
-        return apiError(error.code, error.httpStatus, error.message);
-      const message = error instanceof Error ? error.message : 'Invalid Web Search configuration';
-      return apiError('INVALID_REQUEST', 400, message);
+    let nativeWebFetch: ClassroomFetchUrlOptions | undefined;
+    if (childRuntimeMode === 'native') {
+      try {
+        const workspaceId = await requestWorkspaceId(req);
+        nativeWebSearchConfig = await resolveClassroomWebSearchConfig(workspaceId);
+        const connection = await resolveWebFetchCapability(workspaceId).catch((error: unknown) => {
+          log.warn('Classroom fetch_url unavailable: webFetch slot did not resolve', error);
+          return null;
+        });
+        if (connection) nativeWebFetch = { mode: 'classroom', connection, workspaceId };
+      } catch (error) {
+        if (error instanceof ModelAuthorizationError)
+          return apiError(error.code, error.httpStatus, error.message);
+        const message = error instanceof Error ? error.message : 'Invalid Web Search configuration';
+        return apiError('INVALID_REQUEST', 400, message);
+      }
     }
 
     log.info(
@@ -318,9 +323,9 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
           childRuntimeMode,
           enableNativeChildSpotlight,
           nativeWebSearchConfig,
+          nativeWebFetch,
           nativeWhiteboardService,
           nativeWhiteboardStageId: nativeWhiteboardService ? validRequestStartStageId : undefined,
-          nativeWhiteboardLearnerKey,
           requestStartManualVisibilityRevision:
             Number.isSafeInteger(body.storeState.whiteboardManualVisibilityRevision) &&
             (body.storeState.whiteboardManualVisibilityRevision ?? -1) >= 0
@@ -350,9 +355,19 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
 
         log.error('Pi chat stream error:', error);
         try {
+          const failure = providerActionRequired(error);
+          const told = hideConnections(error, connectionsOf({ resolution }));
+          const { errorCode } = runFailureCode(told);
           await send({
             type: 'error',
-            data: { message: error instanceof Error ? error.message : String(error) },
+            data: failure
+              ? {
+                  errorCode: 'PROVIDER_ACTION_REQUIRED',
+                  reason: failure.reason,
+                  messageKey: failure.messageKey,
+                  message: failure.message,
+                }
+              : { errorCode, message: told instanceof Error ? told.message : String(told) },
           });
           await writer.close();
         } catch {
@@ -364,12 +379,14 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
     return new Response(readable, {
       headers: {
         'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
+        'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
         ...(elementReference ? { [ELEMENT_REFERENCE_ACCEPTED_HEADER]: '1' } : {}),
       },
     });
   } catch (error) {
+    const provider = providerActionResponse(error);
+    if (provider) return provider;
     if (error instanceof PiGeminiNativeRequiredError) {
       return apiError(
         'MODEL_CONFIG_INVALID',

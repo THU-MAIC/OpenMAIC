@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { proxyFetch } = vi.hoisted(() => ({ proxyFetch: vi.fn() }));
+const { proxyFetch, queuedRenderCapability } = vi.hoisted(() => ({
+  proxyFetch: vi.fn(),
+  queuedRenderCapability: vi.fn(),
+}));
 vi.mock('@/lib/server/proxy-fetch', () => ({ proxyFetch }));
+vi.mock('@/lib/server/render-queue/routes', () => ({ queuedRenderCapability }));
 import { GET } from '@/app/api/export-video/capability/route';
+import { getRenderServiceCapability } from '@/lib/server/render-service';
 
 beforeEach(() => {
   vi.stubEnv('RENDER_SERVICE_URL', 'http://render-service:9000/');
   proxyFetch.mockReset();
+  queuedRenderCapability.mockReset().mockResolvedValue({ enabled: true, accepting: true });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -16,11 +22,35 @@ function ownerBound(response: Response): Response {
 }
 
 describe('video export capability', () => {
-  it.each([true, false])(
-    'forwards accepting=%s without leaking service details',
-    async (accepting) => {
+  it.each([undefined, 'true', true])(
+    'requires explicit hosted library support from health (%s)',
+    async (interactiveRuntimeHostedLibraries) => {
       proxyFetch.mockResolvedValue(
-        ownerBound(Response.json({ ok: true, accepting, versions: { internal: 'x' } })),
+        ownerBound(
+          Response.json({ interactiveRuntimeCheck: true, interactiveRuntimeHostedLibraries }),
+        ),
+      );
+      const capability = await getRenderServiceCapability();
+      expect(capability.interactiveRuntimeCheck).toBe(true);
+      expect(capability.interactiveRuntimeHostedLibraries).toBe(
+        interactiveRuntimeHostedLibraries === true ? true : undefined,
+      );
+    },
+  );
+
+  it.each([true, false])(
+    'reports accepting=%s of the queue, not of the service, without leaking service details',
+    async (accepting) => {
+      queuedRenderCapability.mockResolvedValue({ enabled: true, accepting });
+      proxyFetch.mockResolvedValue(
+        ownerBound(
+          Response.json({
+            ok: true,
+            accepting: !accepting,
+            interactiveRuntimeCheck: true,
+            versions: { internal: 'x' },
+          }),
+        ),
       );
       expect(await (await GET()).json()).toEqual({ success: true, enabled: true, accepting });
       expect(proxyFetch).toHaveBeenCalledWith('http://render-service:9000/health', {
@@ -40,7 +70,7 @@ describe('video export capability', () => {
 
   it('keeps a marked healthy service enabled when its body is not JSON', async () => {
     proxyFetch.mockResolvedValue(ownerBound(new Response('OK')));
-    expect(await (await GET()).json()).toEqual({ success: true, enabled: true });
+    expect(await (await GET()).json()).toEqual({ success: true, enabled: true, accepting: true });
   });
 
   it('does not probe an unconfigured service', async () => {

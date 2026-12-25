@@ -8,6 +8,7 @@ import { ThemeData } from '../model/Theme';
 import { MasterData } from '../model/Master';
 import { LayoutData } from '../model/Layout';
 import { SafeXmlNode } from '../parser/XmlParser';
+import type { MediaUploader } from '../utils/mediaWebConvert';
 
 export type MediaMode = 'base64' | 'blob';
 
@@ -30,6 +31,8 @@ export interface RenderContext {
    * 'blob'   — use blob URLs (shorter JSON, browser-only, good for development).
    */
   mediaMode: MediaMode;
+  /** Uploads the media instead of embedding it as data URLs. */
+  uploadMedia?: MediaUploader;
   /**
    * Navigation callback for shape-level hyperlink actions (action buttons, clickable shapes).
    * Called with target slide index (0-based) for `ppaction://hlinksldjump`,
@@ -43,6 +46,7 @@ export function createRenderContext(
   slide: SlideData,
   mediaUrlCache?: Map<string, string>,
   mediaMode: MediaMode = 'base64',
+  uploadMedia?: MediaUploader,
 ): RenderContext {
   // Resolve the chain: slide -> layout -> master -> theme
   const layoutPath = presentation.slideToLayout.get(slide.index) || '';
@@ -88,5 +92,6 @@ export function createRenderContext(
     mediaUrlCache: mediaUrlCache ?? new Map(),
     colorCache: new Map(),
     mediaMode,
+    uploadMedia,
   };
 }

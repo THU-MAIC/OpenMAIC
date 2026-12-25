@@ -75,7 +75,7 @@ async function resolveShapeBlipFill(
   const mediaPath = resolveRelTarget(basePath, rel.target);
   const data = ctx.presentation.media.get(mediaPath);
   if (!data) return null;
-  const url = await resolveMediaToUrl(mediaPath, data, ctx.mediaMode, ctx.mediaUrlCache);
+  const url = await resolveMediaToUrl(mediaPath, data, ctx);
   if (!url) return null;
   const opacity = resolveBlipOpacity(blip);
   return { url, opacity };

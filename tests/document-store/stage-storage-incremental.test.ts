@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { HttpRuntimeStoreError } from '@openmaic/storage/runtime/http';
+import { InvalidChatSaveScopeError } from '@/lib/utils/chat-storage-core';
 import { DocumentVersionError } from '@openmaic/storage';
 
 const {
@@ -267,5 +269,37 @@ describe('a scene saved after its run placed media', () => {
     expect(putScene).toHaveBeenCalledOnce();
     expect(JSON.stringify(putScene.mock.calls[0]![1])).toContain('ast_placed');
     expect(JSON.stringify(putScene.mock.calls[0]![1])).not.toContain('gen_img_9');
+  });
+});
+
+it('distinguishes a document-only save from an empty chat list', async () => {
+  await saveStageData('stage-1', { ...data, chats: null }, 0);
+  expect(saveDocument).toHaveBeenCalledOnce();
+  expect(saveChatSessions).not.toHaveBeenCalled();
+  await saveStageData('stage-1', { ...data, chats: [] }, 0);
+  expect(saveChatSessions).toHaveBeenCalledOnce();
+});
+
+it('reports a stale chat separately from a successful document and cursor or a retryable failure', async () => {
+  saveChatSessions.mockRejectedValueOnce(new InvalidChatSaveScopeError());
+  await expect(saveStageData('stage-1', data, 0)).resolves.toBe('chats-dropped');
+  expect(saveDocument).toHaveBeenCalledOnce();
+  expect(saveCurrentScene).toHaveBeenCalledOnce();
+  saveChatSessions.mockRejectedValueOnce(new InvalidChatSaveScopeError());
+  await expect(saveStageDataIncremental('stage-1', [{ kind: 'chats' }], data, 0)).resolves.toBe(
+    'chats-dropped',
+  );
+});
+
+it('stops retrying only a confirmed learner refusal', async () => {
+  saveChatSessions.mockRejectedValueOnce(
+    new HttpRuntimeStoreError(403, 'FORBIDDEN_LEARNER', 'stale'),
+  );
+  await expect(saveStageDataIncremental('stage-1', [{ kind: 'chats' }], data, 0)).resolves.toBe(
+    'chats-dropped',
+  );
+  saveChatSessions.mockRejectedValueOnce(new HttpRuntimeStoreError(403, 'HTTP_ERROR', 'unknown'));
+  await expect(saveStageDataIncremental('stage-1', [{ kind: 'chats' }], data, 0)).resolves.toEqual({
+    failedChanges: [{ kind: 'chats' }],
   });
 });

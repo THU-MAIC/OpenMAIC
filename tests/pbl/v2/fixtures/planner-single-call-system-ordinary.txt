@@ -108,7 +108,7 @@ Before you output the JSON, silently inspect every field and fix these failure m
 
 ## Output format — STRICT
 
-Output **exactly one JSON object** and nothing else. No explanation, no markdown, no ```json fences. First character `{`, last character `}`.
+Output **exactly one JSON object** and nothing else. No explanation, no markdown, no ```json fences. First character `{`, last character `}`. Keep every milestone inside the same milestones array and every microtask inside its milestone. Before responding, verify that array and object delimiters match. The notation below describes field types and constraints; omit comments, type annotations and ellipses from the JSON response.
 
 ```
 {

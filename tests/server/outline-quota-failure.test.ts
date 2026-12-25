@@ -64,7 +64,7 @@ describe('an upstream refusal through outline generation', () => {
         expect(
           runFailureText({ step: 'outline', message: String(failure), ...runFailureCode(failure) }),
         ).toEqual({
-          key: 'generation.quotaExhausted',
+          key: 'errors.PROVIDER_QUOTA_EXHAUSTED',
         });
       }
     },

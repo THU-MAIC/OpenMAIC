@@ -2,6 +2,8 @@ import { DocumentNotFoundError } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { applySchemaMigrations, type SchemaMigrationSet } from '@openmaic/storage/pg-migrations';
 
+import { ensureCourseHostAttributeSchema } from './course-host-attributes';
+import { ensureResourceRevisionSchema } from './resource-revisions';
 import { ensureLegacyImportBindingSchema } from './legacy-import-bindings';
 import { ensureOwnerMergeSchema } from './owner-merges';
 
@@ -135,15 +137,38 @@ async function adoptLegacyDocumentOwnersOnce(queryable: Queryable): Promise<void
   }
 }
 
+/**
+ * Version 3: backfill legacy courses adopted at boot whose document outline
+ * already records completion. `adoptLegacyDocumentOwners` records ownership
+ * without the host write fence, so it could not set this mirror; set it here
+ * for every course whose outline says generation finished.
+ */
+const BACKFILL_GENERATION_COMPLETE_FROM_OUTLINE = `
+UPDATE stage_meta AS meta
+   SET generation_complete = true
+  FROM document_outlines AS outline
+ WHERE outline.stage_id = meta.stage_id
+   AND meta.generation_complete = false
+   AND outline.data->>'generationComplete' = 'true';
+`;
+
 export const STAGE_META_MIGRATIONS: SchemaMigrationSet = {
   store: 'stage-meta',
   migrations: [
     { version: 1, name: 'baseline', up: STAGE_META_SCHEMA, transaction: false },
     { version: 2, name: 'adopt_legacy_document_owners', up: adoptLegacyDocumentOwnersOnce },
+    {
+      version: 3,
+      name: 'backfill_generation_complete_from_outline',
+      up: BACKFILL_GENERATION_COMPLETE_FROM_OUTLINE,
+    },
   ],
 };
 
-/** Ensure the schema of course ownership, the claim records and the import bindings. */
+/**
+ * Ensure the schema of course ownership, the claim records, the import
+ * bindings, the hosts' course attributes and the folders' sequence numbers.
+ */
 export async function ensureStageMetaSchema(queryable: Queryable): Promise<void> {
   await applySchemaMigrations(queryable, STAGE_META_MIGRATIONS);
   // The record of ownership moving between owners (claims), provisioned with
@@ -153,6 +178,11 @@ export async function ensureStageMetaSchema(queryable: Queryable): Promise<void>
   // Which owner a browser's pre-server data belongs to: a claim moves these
   // with the rest of the owner's rows (see ./legacy-import-bindings.ts).
   await ensureLegacyImportBindingSchema(queryable);
+  // What a host attached to a course it admitted: written by the transaction
+  // that records the course's ownership (see ./course-host-attributes.ts).
+  await ensureCourseHostAttributeSchema(queryable);
+  // Every folder write and a claim raise these (see ./resource-revisions.ts).
+  await ensureResourceRevisionSchema(queryable);
 }
 
 export async function readStageMeta(

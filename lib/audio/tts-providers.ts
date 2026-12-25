@@ -13,6 +13,8 @@
  * - Doubao TTS: https://www.volcengine.com/docs/6561/1257543
  * - ElevenLabs TTS: https://elevenlabs.io/docs/api-reference/text-to-speech/convert
  * - Google Gemini TTS: https://ai.google.dev/gemini-api/docs/speech-generation
+ * - DeepSeek TTS: https://api-docs.deepseek.com/guides/tts
+ * - Olive: a token plan connected by signing in
  * - Browser Native: Web Speech API (client-side only)
  *
  * HOW TO ADD A NEW PROVIDER:
@@ -93,7 +95,10 @@
  * - URL-based: For providers returning audio URL (download in second step)
  */
 
+import 'server-only';
+
 import type { TTSModelConfig } from './types';
+import { TTSVoiceUnavailableError } from './provider-error';
 import { isCustomTTSProvider } from './types';
 import {
   isQwenCloneVoice,
@@ -112,6 +117,7 @@ import {
   type VoxCPMProviderOptions,
 } from './voxcpm';
 import { createLogger } from '@/lib/logger';
+import { MAX_PROVIDER_MEDIA_BYTES } from '@/lib/media/bounded-download';
 import {
   audioEndpointPolicy,
   audioProviderFetch,
@@ -120,6 +126,11 @@ import {
 import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
 import { appAttributionHeaders } from '@/lib/config/app-attribution';
 import { pcmS16leMonoToWav } from './pcm-wav';
+import { minimaxEndpoint, minimaxStatusCode } from './minimax';
+import {
+  DEEPSEEK_TOOLS_DEFAULT_BASE_URL,
+  deepseekToolsEndpoint,
+} from '@/lib/web-search/deepseek-endpoint';
 
 const log = createLogger('TTSProviders');
 
@@ -130,11 +141,15 @@ const log = createLogger('TTSProviders');
  * provider, the operator policy for an unmanaged provider's default endpoint.
  */
 function ttsFetch(
-  target: AudioEndpointTarget | undefined,
+  target: (AudioEndpointTarget & Pick<TTSModelConfig, 'retryConnectTimeout'>) | undefined,
   url: string,
   init: RequestInit,
 ): Promise<Response> {
-  return audioProviderFetch(url, init, audioEndpointPolicy(target));
+  return audioProviderFetch(url, init, {
+    ...audioEndpointPolicy(target),
+    ...(target?.retryConnectTimeout && { retryConnectTimeout: true }),
+    maxResponseBytes: MAX_PROVIDER_MEDIA_BYTES,
+  });
 }
 
 /**
@@ -332,6 +347,10 @@ export async function generateTTS(
         return await generateMiniMaxTTS(config, text, signal);
       case 'xiaomi-tts':
         return await generateXiaomiTTS(config, text, signal);
+      case 'deepseek-tts':
+        return await generateDeepSeekTTS(config, text, signal);
+      case 'olive-tts':
+        return await generateOliveTTS(config, text, signal);
       case 'doubao-tts':
         return await generateDoubaoTTS(config, text, signal);
       case 'elevenlabs-tts':
@@ -378,7 +397,8 @@ async function generateOpenAITTS(
 ): Promise<TTSGenerationResult> {
   const baseUrl = config.baseUrl || TTS_PROVIDERS['openai-tts'].defaultBaseUrl;
 
-  // Use gpt-4o-mini-tts for best quality and intelligent realtime applications
+  // Without a model, the registry's fallback: what a provider-only reference
+  // resolves and authorizes on the server.
   const response = await ttsFetch(config, `${baseUrl}/audio/speech`, {
     method: 'POST',
     headers: {
@@ -386,7 +406,7 @@ async function generateOpenAITTS(
       'Content-Type': 'application/json; charset=utf-8',
     },
     body: JSON.stringify({
-      model: config.modelId || 'gpt-4o-mini-tts',
+      model: config.modelId || TTS_PROVIDERS['openai-tts'].fallbackModelId,
       input: text,
       voice: config.voice,
       speed: config.speed || 1.0,
@@ -1084,15 +1104,6 @@ const MINIMAX_RATE_LIMIT_STATUS_CODES = new Set([1002, 1039, 1041, 2045]);
  */
 const MINIMAX_QUOTA_STATUS_CODES = new Set([1008, 2056]);
 
-function minimaxStatusCode(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return undefined;
-}
-
 /** The `base_resp.status_code` of a MiniMax error response body, if it has one. */
 function minimaxBodyStatusCode(body: string): number | undefined {
   try {
@@ -1103,11 +1114,15 @@ function minimaxBodyStatusCode(body: string): number | undefined {
   }
 }
 
-/** A MiniMax quota code as the provider-neutral quota error; undefined for any other code. */
-function minimaxQuotaError(
+/** Translate MiniMax business codes at the adapter boundary (T2A v2). */
+function minimaxSynthesisRefusal(
   statusCode: number | undefined,
   message: string,
-): ProviderQuotaExhaustedError | undefined {
+): Error | undefined {
+  // Invalid synthesis voice_id, no access to this voice_id, or voice_id not found.
+  if (statusCode === 20132 || statusCode === 2042 || statusCode === 2054) {
+    return new TTSVoiceUnavailableError();
+  }
   return statusCode !== undefined && MINIMAX_QUOTA_STATUS_CODES.has(statusCode)
     ? new ProviderQuotaExhaustedError('MiniMax', message)
     : undefined;
@@ -1135,7 +1150,7 @@ function throwIfMiniMaxBaseRespFailed(
   }
 
   const message = `MiniMax TTS API error (${statusCode}): ${statusMsg}`;
-  throw minimaxQuotaError(statusCode, message) ?? new Error(message);
+  throw minimaxSynthesisRefusal(statusCode, message) ?? new Error(message);
 }
 
 /**
@@ -1146,11 +1161,8 @@ async function generateMiniMaxTTS(
   text: string,
   signal: AbortSignal,
 ): Promise<TTSGenerationResult> {
-  const baseUrl = (config.baseUrl || TTS_PROVIDERS['minimax-tts'].defaultBaseUrl || '').replace(
-    /\/$/,
-    '',
-  );
-  const response = await ttsFetch(config, `${baseUrl}/v1/t2a_v2`, {
+  const baseUrl = config.baseUrl || TTS_PROVIDERS['minimax-tts'].defaultBaseUrl || '';
+  const response = await ttsFetch(config, minimaxEndpoint(baseUrl, 't2a_v2').href, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${config.apiKey}`,
@@ -1184,14 +1196,14 @@ async function generateMiniMaxTTS(
     const message = `MiniMax TTS API error: ${errorText}`;
     // A quota code in the body says what the HTTP status does not; an HTTP 429
     // keeps its rate-limit type and carries the quota error as its cause.
-    const quota = minimaxQuotaError(minimaxBodyStatusCode(errorText), message);
+    const refusal = minimaxSynthesisRefusal(minimaxBodyStatusCode(errorText), message);
     throwIfTtsRateLimited(
       'MiniMax',
       response.status,
       response.headers?.get('retry-after'),
-      quota ? { cause: quota } : undefined,
+      refusal instanceof ProviderQuotaExhaustedError ? { cause: refusal } : undefined,
     );
-    throw quota ?? new Error(message);
+    throw refusal ?? new Error(message);
   }
 
   const data = await response.json();
@@ -1363,6 +1375,14 @@ async function generateElevenLabsTTS(
   if (!response.ok) {
     throwIfTtsRateLimited('ElevenLabs', response.status, response.headers?.get('retry-after'));
     const errorText = await response.text().catch(() => response.statusText);
+    let code: unknown;
+    try {
+      const detail = JSON.parse(errorText)?.detail;
+      code = detail?.code ?? detail?.status;
+    } catch {
+      // A gateway may send a plain-text error.
+    }
+    if (code === 'voice_not_found') throw new TTSVoiceUnavailableError();
     throw new Error(`ElevenLabs TTS API error: ${errorText || response.statusText}`);
   }
 
@@ -1371,6 +1391,29 @@ async function generateElevenLabsTTS(
 
 // Re-export from constants for convenience
 export { getAllTTSProviders, getTTSProvider, getTTSVoices } from './constants';
+
+// Doubao shares business codes between speaker refusals, rate limits, and service errors.
+// Only the provider's explicit speaker messages identify a binding that can be replaced.
+function doubaoRefusedSpeaker(message: unknown): boolean {
+  if (typeof message !== 'string') return false;
+  switch (message.trim().toLowerCase()) {
+    case 'speaker not found':
+    case '[invalid argument] speaker not found':
+    case 'speaker permission denied: get resource id: access denied':
+    case 'resource id is mismatched with speaker related resource':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function doubaoHttpErrorMessage(body: string): unknown {
+  try {
+    return JSON.parse(body)?.message;
+  } catch {
+    return body;
+  }
+}
 
 /**
  * Doubao TTS 2.0 implementation (Volcengine Seed-TTS 2.0).
@@ -1444,18 +1487,22 @@ async function generateDoubaoTTS(
   if (!response.ok) {
     throwIfTtsRateLimited('Doubao', response.status, response.headers?.get('retry-after'));
     const errorText = await response.text().catch(() => response.statusText);
+    if (doubaoRefusedSpeaker(doubaoHttpErrorMessage(errorText))) {
+      throw new TTSVoiceUnavailableError();
+    }
     throw new Error(`Doubao TTS API error (${response.status}): ${errorText}`);
   }
 
   const responseText = await response.text();
   const audioChunks: Uint8Array[] = [];
+  let completed = false;
 
   // Doubao streams a run of concatenated JSON objects with no delimiter. Split
   // them string-aware (see splitConcatenatedJsonObjects) — a naive `{`/`}` depth
   // counter miscounts braces that appear inside a string value (e.g. an error
   // `message` containing `}`), which corrupts the object boundaries.
   for (const objectText of splitConcatenatedJsonObjects(responseText)) {
-    let chunk: { code: number; message?: string; data?: string };
+    let chunk: { code: number; message?: string; data?: string; usage?: { text_words?: number } };
     try {
       chunk = JSON.parse(objectText);
     } catch {
@@ -1464,9 +1511,17 @@ async function generateDoubaoTTS(
 
     if (chunk.code === 0 && chunk.data) {
       audioChunks.push(new Uint8Array(Buffer.from(chunk.data, 'base64')));
+      // The single-object HTTP response can carry the audio and final usage together.
+      // A complete first frame followed by a truncated second frame is still a stream.
+      const words = chunk.usage?.text_words;
+      if (typeof words === 'number' && Number.isSafeInteger(words) && words >= 0) {
+        completed = objectText === responseText.trim();
+      }
     } else if (chunk.code === 20000000) {
+      completed = true;
       break;
     } else if (chunk.code && chunk.code !== 0) {
+      if (doubaoRefusedSpeaker(chunk.message)) throw new TTSVoiceUnavailableError();
       if (chunk.code === 45000000 || chunk.code === 45000292) {
         throw new TTSRateLimitError('doubao-tts', chunk.message || 'concurrency quota exceeded');
       }
@@ -1476,6 +1531,9 @@ async function generateDoubaoTTS(
 
   if (audioChunks.length === 0) {
     throw new Error('Doubao TTS: no audio data received');
+  }
+  if (!completed) {
+    throw new TTSInvalidResponseError('doubao-tts', 'Doubao TTS: incomplete synthesis response');
   }
 
   const totalLength = audioChunks.reduce((sum, c) => sum + c.length, 0);
@@ -1598,4 +1656,197 @@ async function generateXiaomiTTS(
     audio: new Uint8Array(audio),
     format: 'wav',
   };
+}
+
+/** DeepSeek TTS bills a Chinese character as 2 and caps one request at 10,000. */
+const DEEPSEEK_TTS_MAX_BILLED_CHARS = 10_000;
+/** DeepSeek TTS caps the JSON request body at 64 KiB. */
+const DEEPSEEK_TTS_MAX_BODY_BYTES = 64 * 1024;
+
+/**
+ * The characters DeepSeek bills for a text: a Chinese (Han) character counts
+ * as 2, any other character (a letter, digit, space or punctuation) as 1.
+ */
+export function deepseekTTSBilledChars(text: string): number {
+  let count = 0;
+  for (const char of text) count += /\p{Script=Han}/u.test(char) ? 2 : 1;
+  return count;
+}
+
+/**
+ * The WAV DeepSeek streams, with its RIFF and data chunk sizes set to the
+ * bytes actually received. The service writes the header before synthesis
+ * finishes, so both sizes are the streaming placeholder 0xFFFFFFFF; decoders
+ * and duration probes need the real lengths. Anything that is not a 16-bit PCM
+ * WAV with a data chunk is refused rather than stored as narration.
+ */
+export function finalizeDeepSeekWav(bytes: Uint8Array): Uint8Array {
+  const invalid = (reason: string) =>
+    new TTSInvalidResponseError('DeepSeek', `DeepSeek TTS returned an invalid WAV: ${reason}`);
+  const ascii = (start: number) => String.fromCharCode(...bytes.subarray(start, start + 4));
+  if (bytes.byteLength < 44 || ascii(0) !== 'RIFF' || ascii(8) !== 'WAVE') {
+    throw invalid(`${bytes.byteLength}-byte body without a RIFF/WAVE header`);
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 12;
+  let blockAlign = 0;
+  while (offset + 8 <= bytes.byteLength) {
+    const id = ascii(offset);
+    const size = view.getUint32(offset + 4, true);
+    if (id === 'fmt ') {
+      if (size < 16 || offset + 8 + 16 > bytes.byteLength) throw invalid('truncated fmt chunk');
+      const format = view.getUint16(offset + 8, true);
+      blockAlign = view.getUint16(offset + 20, true);
+      const bitsPerSample = view.getUint16(offset + 22, true);
+      if (format !== 1 || bitsPerSample !== 16 || blockAlign === 0) {
+        throw invalid('not 16-bit PCM');
+      }
+    } else if (id === 'data') {
+      if (!blockAlign) throw invalid('data chunk before the fmt chunk');
+      const start = offset + 8;
+      // A body that ends mid-frame was cut off: refuse it rather than pass
+      // incomplete narration off as a whole clip.
+      const dataBytes = bytes.byteLength - start;
+      if (dataBytes % blockAlign !== 0) throw invalid('stream ended mid-frame');
+      if (dataBytes <= 0) throw invalid('no audio samples');
+      const out = bytes.slice(0, start + dataBytes);
+      const outView = new DataView(out.buffer);
+      outView.setUint32(4, out.byteLength - 8, true);
+      outView.setUint32(offset + 4, dataBytes, true);
+      return out;
+    }
+    if (size === 0xffffffff) break;
+    offset += 8 + size + (size % 2);
+  }
+  throw invalid('no data chunk');
+}
+
+/**
+ * DeepSeek TTS, full-text mode (POST /v1/tools/tts).
+ *
+ * One platform API key, Bearer auth, a JSON body of `text`, `voice_id` and
+ * `format`; the audio is streamed back in the response body as it is
+ * synthesized. The language is detected from the text (no language field),
+ * Markdown is removed by the service (`filter_markdown` defaults to true), and
+ * there is no model or speed parameter. A request that fails after the audio
+ * started is cut off: a broken stream rejects the body read and fails the
+ * call, never a partial file stored as narration.
+ */
+async function generateDeepSeekTTS(
+  config: TTSModelConfig,
+  text: string,
+  signal: AbortSignal,
+): Promise<TTSGenerationResult> {
+  const billed = deepseekTTSBilledChars(text);
+  if (billed > DEEPSEEK_TTS_MAX_BILLED_CHARS) {
+    throw new Error(
+      `DeepSeek TTS accepts at most ${DEEPSEEK_TTS_MAX_BILLED_CHARS} billed characters per request ` +
+        `(a Chinese character counts as 2); this text has ${billed}. Split the text.`,
+    );
+  }
+  const body = JSON.stringify({
+    text,
+    voice_id: config.voice || DEFAULT_TTS_VOICES['deepseek-tts'],
+    format: 'wav',
+  });
+  if (Buffer.byteLength(body, 'utf8') > DEEPSEEK_TTS_MAX_BODY_BYTES) {
+    throw new Error('DeepSeek TTS request body exceeds the 64 KiB limit. Split the text.');
+  }
+
+  const endpoint = deepseekToolsEndpoint(
+    config.baseUrl ||
+      TTS_PROVIDERS['deepseek-tts'].defaultBaseUrl ||
+      DEEPSEEK_TOOLS_DEFAULT_BASE_URL,
+    'tts',
+  );
+  const response = await ttsFetch(config, endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      'Content-Type': 'application/json; charset=utf-8',
+    },
+    body,
+    signal,
+  });
+
+  if (!response.ok) {
+    throwIfTtsRateLimited('DeepSeek', response.status, response.headers?.get('retry-after'));
+    throw new Error(
+      `DeepSeek TTS API error (${response.status}): ${await readTTSApiError(response)}`,
+    );
+  }
+
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (findFirstNonWhitespaceByte(bytes) === 0x7b) {
+    // A JSON body on a 200 (a gateway's error envelope): never audio.
+    const snippet = new TextDecoder('utf-8').decode(bytes.subarray(0, 300));
+    log.warn(`DeepSeek TTS returned JSON instead of audio: ${snippet}`);
+    throw new TTSInvalidResponseError(
+      'DeepSeek',
+      'DeepSeek TTS returned a JSON response instead of audio.',
+    );
+  }
+  const audio = finalizeDeepSeekWav(bytes);
+  return { audio, format: 'wav' };
+}
+
+/**
+ * Olive: an OpenAI-shaped speech request, without a format to ask for. The
+ * answer is either the audio itself or `{ audioUrl, format }`, a short-lived
+ * link to it.
+ */
+async function generateOliveTTS(
+  config: TTSModelConfig,
+  text: string,
+  signal: AbortSignal,
+): Promise<TTSGenerationResult> {
+  const provider = TTS_PROVIDERS['olive-tts'];
+  const response = await ttsFetch(
+    config,
+    `${config.baseUrl || provider.defaultBaseUrl}/audio/speech`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: JSON.stringify({
+        model: config.modelId || provider.defaultModelId,
+        input: text,
+        voice: config.voice || DEFAULT_TTS_VOICES['olive-tts'],
+      }),
+      signal,
+    },
+  );
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: response.statusText }));
+    const options = { cause: { data: error } };
+    throwIfTtsRateLimited('Olive', response.status, response.headers?.get('retry-after'), options);
+    throw new Error(
+      `Olive TTS API error (${response.status}): ${error.error?.message || response.statusText}`,
+      options,
+    );
+  }
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    return await validateTTSAudioResponse(response, 'Olive');
+  }
+  const { audioUrl, format } = (await response.json()) as { audioUrl?: unknown; format?: unknown };
+  if (typeof audioUrl !== 'string' || !URL.canParse(audioUrl)) {
+    throw new TTSInvalidResponseError(
+      'Olive',
+      'Olive TTS returned neither audio nor a link to it.',
+    );
+  }
+  // The link is on another host: it gets no key, and the operator's address
+  // policy rather than the one of a configured endpoint.
+  const download = await ttsFetch(undefined, audioUrl, { signal });
+  if (!download.ok) {
+    await download.body?.cancel().catch(() => undefined);
+    throw new Error(`Olive TTS audio download failed (${download.status})`);
+  }
+  return await validateTTSAudioResponse(
+    download,
+    'Olive',
+    typeof format === 'string' ? format : undefined,
+  );
 }

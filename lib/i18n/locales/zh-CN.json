@@ -5,10 +5,27 @@
     "confirm": "确定",
     "cancel": "取消",
     "loading": "加载中...",
-    "errorPrefix": "错误：",
     "loadingClassroom": "正在加载课堂...",
     "retry": "重试",
     "close": "关闭"
+  },
+  "errors": {
+    "UNAUTHENTICATED": "登录已失效，请重新登录。",
+    "RUNTIME_UNAVAILABLE": "服务暂时无响应，请稍后重试。",
+    "OWNER_RETIRED": "当前数据已归入您的账号，请登录后继续。",
+    "OWNER_BUSY": "另一处更改正在保存，请稍后重试。",
+    "ACTIVE_RUN_LIMIT": "同时生成的课程数已达上限，请等待其中一门完成后重试。",
+    "MISSING_API_KEY": "尚未配置该服务的 API 密钥，请前往设置填写。",
+    "MODEL_CONFIG_INVALID": "模型配置有误，请前往设置检查。",
+    "INVALID_URL": "设置中的接口地址无效，请检查后重试。",
+    "PROVIDER_DISABLED": "当前模型不可用，请前往设置更换其他模型。",
+    "PROVIDER_AUTH_FAILED": "模型服务拒绝了当前 API 密钥，请前往设置检查。",
+    "PLAN_CONNECTION_EXPIRED": "套餐连接已失效，请前往设置重新连接。",
+    "PROVIDER_NOT_FOUND": "模型服务未找到该模型或接口地址，请前往设置核对。",
+    "PROVIDER_UNREACHABLE": "无法连接模型服务，请检查网络及设置中的接口地址，或稍后重试。",
+    "PROVIDER_QUOTA_EXHAUSTED": "生成额度已用尽。请检查套餐额度或账户余额，或联系管理员处理后重试。",
+    "RATE_LIMITED": "请求过于频繁，请稍后重试。",
+    "UPSTREAM_ERROR": "模型服务返回异常，请稍后重试。"
   },
   "home": {
     "resumeGeneration": "继续生成",
@@ -71,7 +88,8 @@
     "materialFailed": "失败",
     "materialRetry": "重试",
     "materialMediaLabel": "音视频",
-    "materialUnavailable": "该素材已不可用，请移除后重新添加文件。"
+    "materialUnavailable": "该素材已不可用，请移除后重新添加文件。",
+    "usingAccount": "正在使用 {{provider}}"
   },
   "export": {
     "pptx": "导出 PPTX",
@@ -167,7 +185,11 @@
     "videoQueueFull": "渲染队列繁忙，请稍后重试。",
     "videoRenderInProgress": "已有渲染任务正在进行，请稍后重试。",
     "videoTooLarge": "导出文件超过服务允许的大小。",
+    "videoUploading": "正在上传视频工程...",
+    "videoQueued": "排队等待渲染...",
+    "videoQueuePosition": "排队中，第 {{position}} 位",
     "videoWarnings": "有 {{assets}} 个素材缺失，导出报告中有 {{diagnostics}} 个问题。",
+    "videoSkippedClips": "有 {{count}} 段视频没能放进导出的视频，对应页面保留静态画面和讲解。",
     "videoMp4Success": "视频已渲染",
     "videoServiceUnavailable": "未配置渲染服务 —— 已下载项目 ZIP 供本地渲染。",
     "videoResolution": "分辨率",
@@ -230,7 +252,8 @@
       "parserUnavailable": "PPTX 导入不可用：解析器未部署。请重新执行安装/同步步骤。",
       "invalidManifest": "无效课堂文件：manifest.json 缺失或已损坏。",
       "missingData": "无效课堂文件：缺少必需的课程数据。",
-      "storageFull": "导入失败：浏览器存储空间已满，请清理旧课堂后重试。"
+      "storageFull": "导入失败：浏览器存储空间已满，请清理旧课堂后重试。",
+      "mediaTooLarge": "导入失败：课堂里有一个媒体文件过大，服务器无法接收。请在原课堂中换成较小的文件，再重新导出。"
     }
   },
   "chat": {
@@ -267,10 +290,6 @@
         "videoMetadata": "视频（仅引用元数据）",
         "audioMetadata": "音频（仅引用元数据）"
       }
-    },
-    "interactiveRuntimeError": {
-      "title": "这个互动未能运行",
-      "dismiss": "关闭"
     },
     "interactiveMoreBelow": "下方还有内容",
     "tabs": {
@@ -338,7 +357,17 @@
   },
   "voice": {
     "startListening": "语音输入",
-    "stopListening": "停止录音"
+    "stopListening": "停止录音",
+    "error": {
+      "failed": "语音识别失败，请重试。",
+      "notConfigured": "尚未配置语音识别，请到设置中添加服务。",
+      "unsupported": "当前浏览器不支持语音识别。",
+      "noSpeech": "未检测到语音，请重试。",
+      "noMicrophone": "无法使用麦克风，请检查是否已连接或被其他程序占用。",
+      "microphoneDenied": "麦克风权限已被禁止，请在浏览器设置中允许使用。",
+      "network": "无法连接语音识别服务，请检查网络后重试。",
+      "tooLarge": "录音过长，请缩短后重新录制。"
+    }
   },
   "stage": {
     "currentScene": "当前场景",
@@ -359,6 +388,8 @@
     "openInWorkspaceHint": "在工作台中打开，可以继续对话修改这门课",
     "makeOwnCourse": "做一节自己的课",
     "makeOwnCourseHint": "去工作台做一节自己的课",
+    "createNewCourse": "创建新课程",
+    "createNewCourseDesc": "打开工作台，从零开始制作一节新课程",
     "dock": {
       "collapse": "收起底栏",
       "expand": "展开底栏",
@@ -508,8 +539,6 @@
       "deckLabel": "场景",
       "moreActions": "更多操作",
       "rename": "重命名",
-      "sceneIncomplete": "本页内容不完整",
-      "sceneHasErrors": "本页存在错误",
       "addPage": "新增页面",
       "nextPage": "下一页",
       "prevPage": "上一页"
@@ -788,6 +817,29 @@
     "dock": {
       "elementRefHint": "元素引用 —— 选中元素随下一条消息发给 Agent",
       "globalTools": "全局工具"
+    },
+    "issues": {
+      "buttonLabel": "课程问题",
+      "buttonLabelWithCount": "课程问题（{{count}}）",
+      "summary": "{{count}} 个问题",
+      "summary_one": "{{count}} 个问题",
+      "summary_other": "{{count}} 个问题",
+      "empty": "这门课程暂未发现问题。",
+      "goToPage": "前往 {{page}}",
+      "pageLabel": "第 {{index}} 页 · {{title}}",
+      "untitledPage": "未命名页面",
+      "kind": {
+        "speechWithoutAudio": "讲解缺少音频",
+        "mediaNotGenerated": "图片或视频未生成",
+        "danglingCue": "动作指向的元素已不存在",
+        "emptyActions": "本页没有任何动作",
+        "emptySpeech": "讲解文字为空",
+        "unboundCue": "动作未绑定元素",
+        "emptyDiscussion": "讨论缺少主题"
+      },
+      "fixWithAgent": "用 AI 修复",
+      "fixPrefill": "请修复这门课程问题清单里的问题。先把清单上的逐项修完，不要另外查找其他问题。",
+      "loadFailed": "没能检查这门课程的问题。"
     }
   },
   "whiteboard": {
@@ -798,14 +850,22 @@
     "ready": "白板已就绪",
     "readyHint": "AI 添加元素后将在此显示",
     "clearSuccess": "白板已清空",
-    "clearError": "清空白板失败：",
+    "clearError": "清空白板失败，请重试。",
     "resetView": "重置视图",
-    "restoreError": "恢复白板失败：",
+    "restoreError": "恢复白板失败，请重试。",
     "history": "历史记录",
     "restore": "恢复",
     "noHistory": "暂无历史记录",
     "restored": "已恢复白板内容",
-    "elementCount": "{{count}} 个元素"
+    "elementCount": "{{count}} 个元素",
+    "mobileEmpty": "老师还没有添加板书",
+    "mobileEmptyHint": "老师补充的推导、公式和图示会显示在这里",
+    "zoomIn": "放大板书",
+    "zoomOut": "缩小板书",
+    "copyAllText": "复制全部文字",
+    "copySuccess": "已复制全部文字到剪贴板",
+    "copyError": "复制文字失败",
+    "copyEmpty": "没有可复制的文字"
   },
   "quiz": {
     "title": "随堂测验",
@@ -936,9 +996,10 @@
         "milestoneFeedbackPending": "阶段反馈完成后会显示继续按钮。",
         "emptyChat": "还没有对话。",
         "emptyChatHint": "你和 {{name}} 的项目导学会从这里开始。",
-        "continueError": "无法继续到下一阶段：{{error}}",
+        "continueError": "无法继续到下一阶段，请稍后重试。",
         "stillTyping": "仍在输入中",
-        "handoverHint": "请先点击「继续到下一阶段」。"
+        "handoverHint": "请先点击「继续到下一阶段」。",
+        "emptyOutput": "这一轮没有新的回复，请再试一次。"
       },
       "scene": {
         "expand": "展开",
@@ -977,11 +1038,11 @@
         "textSubmission": "文本提交",
         "fileTooLarge": "文件最大 5 MB；超过的话请分段粘贴或精简后再上传。",
         "contentRequired": "内容不能为空",
-        "readFileFailed": "读取文件失败：{{error}}",
+        "readFileFailed": "读取文件失败，请重试。",
         "parsingPdf": "正在解析 PDF…",
-        "parsePdfFailed": "PDF 解析失败：{{error}}",
+        "parsePdfFailed": "PDF 解析失败，请稍后重试，或粘贴其中的文字。",
         "pdfNoText": "未能从该 PDF 中提取到文本。",
-        "imageUploadFailed": "图片上传失败：{{error}}",
+        "imageUploadFailed": "图片上传失败，请稍后重试。",
         "imageTooLargeNoStorage": "未配置存储时图片过大，本地最大 2 MB。",
         "imageNeedsCaptionNoVision": "当前模型无法识别图片，请用文字补充图片内容后再提交，或在设置中切换支持视觉的模型。",
         "unsupportedFileType": "不支持的文件类型。仅接受文本文件（.txt, .md, .csv, .json, .py 等）与 PDF。",
@@ -999,7 +1060,7 @@
         "submitOutput": "提交产出",
         "evaluating": "正在评估提交内容...",
         "lockedWhileStreaming": "导师正在回复，请稍候再提交。",
-        "evalFailed": "评测失败：{{error}}",
+        "evalFailed": "评测失败，请稍后重新提交。",
         "submittedCount": "已提交 {{count}} 份",
         "submissionHistory": "已提交记录",
         "fromTask": "任务：{{title}}",
@@ -1014,7 +1075,8 @@
         "fileRead": "已读取：{{filename}} · {{size}} KB",
         "submittedBadge": "已提交（{{count}}）",
         "receiptFile": "文件：{{filename}}",
-        "receiptTemplate": "已提交本任务产出（{{label}}）。"
+        "receiptTemplate": "已提交本任务产出（{{label}}）。",
+        "submitFailed": "提交失败，请重试。"
       },
       "agentTabs": {
         "noAgent": "这个项目还没有配置 AI 角色。"
@@ -1090,6 +1152,15 @@
     "notReady": "生成完成后可分享"
   },
   "classroom": {
+    "copyToMyCourses": "复制到我的课程",
+    "copyToMyCoursesDesc": "将本课程复制到你的课程库中以便直接编辑",
+    "copying": "正在复制...",
+    "copySuccess": "课程已复制到我的课程",
+    "copyFailed": "复制课程失败",
+    "copyQuotaRefused": "存储配额已满",
+    "copyPblV3Unsupported": "包含 PBL 项目的课程无法复制",
+    "copyRateLimited": "复制请求过于频繁，请稍后再试。",
+    "copyGenerating": "该课程仍在生成中，请在生成完成后再试。",
     "recentClassrooms": "最近学习",
     "today": "今天",
     "yesterday": "昨天",
@@ -1101,6 +1172,7 @@
     "rename": "重命名",
     "renamePlaceholder": "输入课堂名称",
     "renameFailed": "重命名失败",
+    "deleteFailed": "删除课堂失败",
     "saveRefused": "改动没有保存：你没有编辑这节课的权限。",
     "searchPlaceholder": "搜索课程...",
     "searchAriaLabel": "搜索课程",
@@ -1128,9 +1200,12 @@
     "folderCreateFailed": "创建文件夹失败",
     "folderRenameFailed": "重命名文件夹失败",
     "folderDeleteFailed": "删除文件夹失败",
+    "folderCoursesDeleteFailed": "已删除 {{deleted}}/{{total}} 门课程，之后有课程未能删除。文件夹和其余课程仍然保留。",
     "moveFailed": "移动课程失败",
     "emptyFolderHint": "这个文件夹还是空的",
     "emptyLibraryHint": "还没有课程——在上方创建，或导入一个课程。",
+    "libraryUnavailable": "课程加载失败",
+    "libraryRefreshFailed": "课程列表刷新失败",
     "folderNameEmpty": "文件夹名不能为空",
     "deleteFolderOnly": "仅删除文件夹",
     "deleteFolderAndCourses": "删除文件夹和 {{count}} 门课程",
@@ -1147,24 +1222,25 @@
     "runPaused": "已暂停"
   },
   "upload": {
-    "pdfSizeLimit": "支持最大50MB的PDF文件",
-    "courseMaterialFormats": "支持 {{formats}}，单个最大 {{size}}MB",
+    "courseMaterialFormats": "支持 {{formats}}",
     "formatListSeparator": "、",
     "generateFailed": "生成课堂失败，请重试",
     "requirementPlaceholder": "输入你想学的任何内容，例如：\n「从零学 Python，30 分钟写出第一个程序」\n「用白板给我讲解傅里叶变换」\n「阿瓦隆桌游怎么玩」",
     "requirementRequired": "请输入课程需求",
-    "fileTooLarge": "文件过大，请选择小于 50MB 的文件",
+    "fileTooLarge": "文件过大，请压缩或拆分后重试。",
     "courseMaterialCountLimit": "最多可上传 5 个课程材料文件",
-    "courseMaterialTotalSizeLimit": "课程材料总大小需小于 150MB",
+    "courseMaterialTotalSizeLimit": "这节课的文件总大小超过了 {{size}}。",
     "unsupportedCourseMaterial": "{{parser}} 不支持该文件类型，当前支持：{{formats}}",
     "unsupportedMaterialFormat": "当前解析器不支持该格式，请切换解析器或选择其他文件",
     "materialQuotaExceeded": "素材存储空间已满，请删除部分素材后重试。",
     "materialUploadFailed": "上传 {{name}} 失败，请重试。",
-    "materialTooLarge": "{{name}} 过大：单个素材最大为 {{size}}。"
+    "materialTooLarge": "{{name}} 超过了单个文件 {{size}} 的上限。",
+    "courseMaterialDocumentLimit": "文档和图片：每个文件不超过 {{size}}",
+    "courseMaterialBundleLimit": "每节课最多 {{count}} 个文件，总共不超过 {{size}}"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "此已保存音色需要重新克隆。请在音色设置中上传合适的参考音频，选择新音色后重新发起生成。",
-    "quotaExhausted": "生成额度已用尽。请检查套餐额度或账户余额，或联系管理员处理后重试。",
+
     "pdfLoadFailed": "无法加载 PDF 文件，请重试",
     "pdfParseFailed": "PDF 解析失败",
     "courseMaterialLoadFailed": "无法加载课程材料，请重试",
@@ -1199,9 +1275,6 @@
     "customAgentsUnavailable": "无法加载你的自定义智能体，请稍后重试。",
     "outlineGenerateFailed": "大纲生成失败，请稍后重试",
     "sceneGenerateFailed": "场景生成失败，请稍后重试",
-    "sceneGenerateAuthFailed": "场景生成失败：模型服务拒绝了当前凭据。请检查模型配置。",
-    "sceneGenerateRateLimited": "场景生成触发限流，请稍后重试。",
-    "sceneGenerateProviderUnavailable": "模型服务暂时不可用，请稍后重试。",
     "sceneGenerateInvalidResponse": "模型未返回有效的场景内容，请更换模型或调整课程需求后重试。",
     "reviewOutlineTitle": "审阅课程大纲",
     "reviewOutlineDesc": "可在生成内容前编辑、重排、删除或新增场景。",
@@ -1273,14 +1346,14 @@
     "outlinesReadyCount": "{{ready}} / {{total}} 章节就绪",
     "jumpToBlankTitle": "跳到待补充标题的章节",
     "modelSettingsUnavailable": "无法读取模型设置，已停止生成。请重试。",
-    "activeRunLimit": "同时生成的课程已达上限，请等待其中一门完成后再试。",
     "outlineConfirmedElsewhere": "该大纲已在其他地方确认，此处的修改未生效。",
     "outlineAlreadyContinued": "课程已继续生成，大纲无法再修改。",
     "runChangedElsewhere": "生成已在其他地方继续。",
     "runLoadFailed": "无法加载此次生成",
     "runLoadRetrying": "正在重试…",
     "mediaGenerationFailed": "媒体生成失败",
-    "mediaGenerationDisabled": "生成已禁用"
+    "mediaGenerationDisabled": "生成已禁用",
+    "storageFull": "存储空间已满，课程媒体无法保存。请释放空间后重试。"
   },
   "settings": {
     "title": "设置",
@@ -1376,12 +1449,110 @@
       "tavily": "Tavily",
       "exa": "Exa",
       "firecrawl": "Firecrawl",
+      "jina": "Jina AI",
       "bocha": "博查",
       "brave": "Brave Search",
       "baidu": "百度",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "builtin": "内置读取服务"
+      "builtin": "内置读取服务",
+      "chatgpt-plan": "ChatGPT 套餐",
+      "olive": "Olive"
+    },
+    "planAccount": {
+      "connected": "已连接 {{name}}",
+      "notConnected": "未能连接 {{name}}",
+      "cancelled": "已取消连接。",
+      "failed": "连接没有完成，请回到 OpenMAIC 重试。",
+      "hint": "登录 {{name}} 账号，用订阅积分调用模型，无需填写密钥。",
+      "enterCode": "在 {{name}} 页面输入这个连接码。",
+      "copyAndOpen": "复制并打开 {{name}}",
+      "waitingForCode": "等待连接 · {{minutes}} 分钟内有效",
+      "expired": "连接已失效",
+      "expiredHint": "{{name}} 连接已失效，重新连接后继续使用。",
+      "reconnect": "重新连接",
+      "retry": "连接没有完成，请重试。",
+      "managed": "通过登录账号连接，请在「Token Plan」中管理。"
+    },
+    "planPurchase": {
+      "title": "开通 {{name}} 订阅",
+      "creditsTitle": "购买加油包",
+      "buy": "购买",
+      "monthly": "月付",
+      "yearly": "年付",
+      "weekly": "每周 {{credits}} 积分",
+      "firstMonth": "首月",
+      "laterPrice": "之后每月 {{price}}",
+      "perMonth": "/ 月",
+      "perYear": "/ 年",
+      "credits": "{{credits}} 积分",
+      "method": "支付方式",
+      "wechat": "微信",
+      "alipay": "支付宝",
+      "agree": "同意",
+      "agreementTitle": "《{{title}}》",
+      "agreeFirst": "同意协议后显示二维码",
+      "due": "应付",
+      "scanWechat": "微信扫码支付",
+      "scanAlipay": "支付宝扫码支付",
+      "openAlipay": "去支付宝付款",
+      "expired": "二维码已过期。",
+      "refreshCode": "刷新二维码",
+      "confirming": "已付款，正在到账…",
+      "paid": "付款成功",
+      "done": "付款成功，订阅已开通。",
+      "creditsDone": "付款成功，加油包已到账。",
+      "useComputer": "请在电脑上打开这个页面，再用手机扫码付款。",
+      "reconnect": "重新连接后即可购买。",
+      "phoneRequired": "购买前请先为 {{name}} 账号绑定手机号。",
+      "openAccount": "打开 {{name}}",
+      "agreementsChanged": "协议已更新，请重新确认。",
+      "notOnSale": "这一项暂时不能购买。",
+      "reload": "重新加载",
+      "unavailable": "暂时无法下单，请重试。"
+    },
+    "chatgptPlan": {
+      "usageLimit": "OpenMAIC 已用完你的 ChatGPT 套餐分配给它的额度。请在 ChatGPT 设置中查看用量。 https://chatgpt.com/settings/usage",
+      "connectInSettings": "请在「设置 → Token Plan」中连接 ChatGPT 账号，然后重试。",
+      "accountIneligible": "这个账号无法在 OpenMAIC 中使用 ChatGPT 套餐。请选择其他账号或模型。",
+      "accountUnconfirmed": "ChatGPT 未能确认你的账号。请重试，若问题仍然存在，请在设置中重新登录。",
+      "requestUnsupported": "ChatGPT 套餐不支持这项请求。请调整请求或选择其他模型。",
+      "requestTooLarge": "请求内容过大。请缩短对话或减少附件后重试。",
+      "modelUnavailable": "所选模型当前不可用。请在设置中刷新模型列表后重新选择。",
+      "differentAccount": "使用其他账号",
+      "forgetConfirm": "下次登录时，你可以选择其他 ChatGPT 账号或工作区。",
+      "callbackSharingDisabled": "尚未授权使用 ChatGPT 套餐",
+      "usingPlan": "正在使用 ChatGPT 套餐",
+      "callbackConnected": "已连接 ChatGPT",
+      "callbackComplete": "你可以关闭此标签页，返回 OpenMAIC。",
+      "callbackFailed": "未能完成 ChatGPT 登录",
+      "callbackReturn": "返回 OpenMAIC",
+      "signIn": "使用 ChatGPT 继续",
+      "signInAgain": "重新登录",
+      "signInHint": "使用 ChatGPT 套餐中的模型，无需 API 密钥。",
+      "reconnectHint": "请使用此处已绑定的 ChatGPT 账号和工作区登录。",
+      "noticeBody": "使用这些模型会消耗 ChatGPT 套餐额度。你可以在 ChatGPT 设置中查看用量。",
+      "noticeAccept": "知道了",
+      "waiting": "请在新标签页中完成登录。",
+      "openSignIn": "打开登录页面",
+      "pasteToggle": "改为粘贴地址",
+      "pasteHint": "授权后，如果新标签页无法打开，请复制地址栏中的完整地址并粘贴到这里。",
+      "returnAddress": "登录后的地址",
+      "pasteSubmit": "连接",
+      "refreshModels": "刷新模型",
+      "disconnectConfirm": "断开后，OpenMAIC 将停止使用你的 ChatGPT 套餐，直到你重新连接。",
+      "notRevoked": "已在这里移除连接，但 ChatGPT 未确认。你也可以在 ChatGPT 设置中断开 OpenMAIC。",
+      "sharingDisabled": "请重新登录，并允许 OpenMAIC 使用 ChatGPT 套餐额度。",
+      "reauthRequired": "ChatGPT 连接已过期，请重新登录后继续。",
+      "unavailableDisabled": "此处尚未启用 ChatGPT 登录。",
+      "unavailableNotPersonal": "该服务商仅在个人部署中可用。",
+      "errorExpired": "登录链接已失效，请重新登录。",
+      "errorDenied": "已在 ChatGPT 中取消登录。",
+      "errorAccountMismatch": "此注册信息绑定的是另一个 ChatGPT 账号。请用原账号登录，或在断开连接后到 OpenMAIC 设置中选择“使用其他账号”。",
+      "errorInvalidCallback": "地址与这次登录不匹配，请复制授权后地址栏中的完整地址。",
+      "errorFailed": "ChatGPT 未能完成请求，请重试。",
+      "unavailable": "此部署无法使用 ChatGPT 登录。",
+      "errorDisconnectFirst": "请先断开当前的 ChatGPT 账号。"
     },
     "modelCount": "个模型",
     "modelSingular": "个模型",
@@ -1405,7 +1576,7 @@
     "resetToDefaultDescription": "将模型列表恢复到默认状态（保留 API 密钥和 Base URL）",
     "cannotDeleteBuiltInModel": "无法删除内置模型",
     "cannotEditBuiltInModel": "无法编辑内置模型",
-    "noModelsAvailable": "没有可用于测试的模型",
+    "noModelsAvailable": "暂无可用模型",
     "providerMetadata": "Provider 元数据",
     "modelsManagementDescription": "管理此提供方可用的模型列表和模型能力。",
     "howToUse": "使用说明",
@@ -1436,7 +1607,7 @@
     "asrProvider": "ASR 提供商",
     "asrLanguage": "识别语言",
     "browserNativeNote": "浏览器原生 ASR 无需配置，完全免费",
-    "providerOpenAITTS": "OpenAI TTS (gpt-4o-mini-tts)",
+    "providerOpenAITTS": "OpenAI 兼容 TTS",
     "providerAzureTTS": "Azure TTS",
     "providerGLMTTS": "GLM TTS",
     "providerQwenTTS": "Qwen TTS（阿里云百炼）",
@@ -1446,6 +1617,8 @@
     "providerMiniMaxTTS": "MiniMax TTS",
     "providerXiaomiTTS": "小米 MiMo TTS",
     "providerXiaomiASR": "小米 MiMo ASR",
+    "providerDeepSeekTTS": "DeepSeek TTS",
+    "providerDeepSeekASR": "DeepSeek ASR",
     "providerGoogleTTS": "Google Gemini TTS",
     "providerLemonadeTTS": "Lemonade TTS（本地）",
     "providerBrowserNativeTTS": "浏览器原生 TTS",
@@ -1487,10 +1660,22 @@
     "voxcpmStopPreview": "停止试听",
     "voxcpmPreviewVoice": "试听音色",
     "voxcpmDeleteVoice": "删除音色",
+    "accountVoiceTitle": "{{provider}} 音色",
+    "accountVoiceReferenceHint": "上传一段 {{minSeconds}}–60 秒的清晰人声。样本将转换为 24 kHz 单声道 WAV。",
+    "minimaxActivationHint": "首次试听或用于旁白时会激活新克隆的音色，MiniMax 可能收取费用。",
+    "accountVoiceRemoveLocal": "从此浏览器移除",
+    "accountVoiceDeleteRemote": "从 {{provider}} 删除",
+    "accountVoiceDeleteConfirm": "确定从你的 {{provider}} 账号永久删除“{{name}}”吗？使用该音色的课程和其他应用将无法再使用它。",
+    "accountVoiceDeleteFailed": "{{provider}} 未确认音色已删除。",
+    "elevenLabsVoiceVerification": "音色“{{name}}”已创建，需由 ElevenLabs 账号所有者完成验证后才能使用。",
+    "elevenLabsVoiceCatalogueHint": "此服务使用已配置的音色列表。要试听或选择新克隆的音色，请让设置管理员将其 ID 加入服务的 voices 配置。",
+    "elevenLabsVerifiedVoiceCatalogue": "完成验证后，请让设置管理员将此 ID 加入服务的 voices 配置。",
     "qwenCloneVoicesTitle": "Qwen TTS 克隆音色",
     "qwenCloneUploadShort": "上传",
     "qwenCloneRefAudioHint": "请使用 5–60 秒的干净人声，推荐 10–20 秒；音频会转换为 24 kHz 单声道 PCM WAV。",
     "qwenCloneMigrationHint": "此音色需要重新复刻，请在音色设置中上传原始参考音频。",
+    "qwenCloneNeedsReclone": "需重新克隆",
+    "qwenCloneRecloneRequired": "此音色与当前克隆模型不兼容，请重新上传原始参考音频进行克隆。",
     "qwenCloneSaved": "Qwen 克隆音色已注册并保存",
     "qwenCloneSaveFailed": "Qwen 克隆音色注册失败",
     "qwenCloneUnsupported": "当前浏览器不支持录音，请改为上传音频文件。",
@@ -1526,14 +1711,12 @@
     "voiceBaseUrlRequired": "需要 Base URL",
     "ttsTestTextPlaceholder": "输入要转换的文本",
     "ttsTestTextDefault": "你好，这是一段测试语音。",
-    "recording": "录音中...",
-    "transcribing": "识别中...",
+    "recording": "正在录音",
+    "transcribing": "正在识别",
     "transcriptionResult": "识别结果",
     "noTranscriptionResult": "无识别结果",
     "baseUrlOptional": "Base URL（可选）",
     "defaultValue": "默认",
-    "voiceMarin": "推荐 - 最佳质量",
-    "voiceCedar": "推荐 - 最佳质量",
     "voiceAlloy": "中性、平衡",
     "voiceAsh": "沉稳、专业",
     "voiceBallad": "优雅、抒情",
@@ -1787,12 +1970,6 @@
     "persistChangesLost": "存储已恢复，但在其不可用期间所做的更改未能保存，已被上次保存的版本覆盖。",
     "webSearchApiKeyPlaceholder": "输入你的搜索 API Key",
     "webSearchApiKeyPlaceholderServer": "已配置服务端密钥，可选填覆盖",
-    "baiduSubSourceWeb": "网页搜索",
-    "baiduSubSourceWebDescription": "使用百度 AI 搜索获取通用网页结果。",
-    "baiduSubSourceBaike": "百度百科",
-    "baiduSubSourceBaikeDescription": "使用百度百科获取词条摘要。",
-    "baiduSubSourceScholar": "百度学术",
-    "baiduSubSourceScholarDescription": "使用百度学术获取论文结果。",
     "webSearchServerConfigured": "服务端已配置搜索 API Key",
     "selectProvider": "选择厂商",
     "customProvider": "自定义",
@@ -1829,41 +2006,124 @@
     },
     "tokenPlan": {
       "nav": "Token Plan",
-      "title": "Token Plan 一键配置",
-      "desc": "选择你的 Token Plan 服务商并填入密钥，将自动配置所有已适配的模态(语言模型/图像/视频/语音/网络搜索/网页抓取)。",
       "selectPlan": "选择服务商",
+      "region": "站点",
+      "regionHintDomestic": "显示国内站账号可用的套餐。",
+      "regionHintInternational": "显示海外站账号可用的套餐。",
       "apiKey": "API 密钥",
       "updateKey": "更新密钥",
       "modelsCount": "{{n}} 个模型",
-      "capabilities": "套餐提供的能力",
       "offeredNote": "套餐提供的模型清单。请在生成界面选择需要使用的模型——是否可用取决于你的套餐档位，不支持的模型会在生成时报错。",
+      "quotaTitle": "套餐额度",
+      "quotaRemaining": "剩余 {{percent}}%",
+      "quotaCalls": "已用 {{used}} / {{total}} 次",
+      "quotaUnlimited": "不限额",
+      "quotaExhausted": "已用尽",
+      "quotaUnknown": "查不到剩余",
+      "quotaResetsAt": "{{time}} 重置",
+      "quotaResetUnknown": "重置时间无法查询",
+      "quotaNoReset": "按量计费，没有重置周期。",
+      "deploymentUsage": "本部署用量",
+      "deploymentUsageNote": "本服务器所有工作区的调用",
       "statusConnected": "已连接",
       "applyModelsNote": "连接后会将该套餐推荐的模型应用到课程环节；如果会替换环节当前所用的模型（你选的模型或服务端默认值），会先征求你的确认。",
-      "saveKey": "保存并启用",
+      "saveKey": "连接套餐",
       "cancelKeyUpdate": "取消更新",
-      "manageAccount": "管理账号",
       "disconnect": "解除连接",
       "disconnectTitle": "解除套餐连接？",
       "disconnectBody": "解除后不再使用此套餐发起新调用，不会取消你在服务商处的订阅。",
       "statusNotConnected": "未连接",
-      "balanceManagement": "余额管理",
-      "modelPlan": "查看模型方案",
       "planNoteEntitlement": "套餐能力与费用以服务商为准。",
       "planUnavailable": "模型未披露",
       "planNoteEditable": "此为默认配置，各节点对应模型可在「课程模型配置」中修改",
       "capImage": "图像生成",
+      "capImageShort": "图像",
       "capLlm": "文本生成",
+      "capLlmShort": "对话",
       "capTts": "语音合成",
+      "capTtsShort": "语音",
       "capVideo": "视频生成",
+      "capVideoShort": "视频",
       "capWebSearch": "联网搜索",
+      "capWebSearchShort": "联网搜索",
       "capWebFetch": "网页抓取",
+      "capWebFetchShort": "网页抓取",
+      "capAsr": "语音识别",
+      "capDocument": "文档解析",
       "saved": "连接设置已保存",
       "stageInteractive": "互动页面",
       "stageSlide": "课件页面",
       "applyTitle": "使用该套餐的推荐配置？",
       "applyBody": "{{name}} 为以下环节推荐了自己的模型。使用它们会替换这些环节当前所用的模型，包括服务端默认值：",
       "applyKeep": "保留当前配置",
-      "applyRecommended": "使用套餐推荐配置"
+      "applyRecommended": "使用套餐推荐配置",
+      "subtitle": "连接套餐，使用其中的模型和服务。",
+      "connectedCount": "已连接（{{n}}）",
+      "availableCount": "可连接（{{n}}）",
+      "priorityOrder": "优先级顺序",
+      "priorityNote": "排在前面的套餐优先服务共有的能力。",
+      "setUp": "去连接",
+      "regionGlobal": "全球",
+      "payAsYouGo": "按量计费",
+      "keyLabel": "密钥",
+      "priority": "优先级 #{{n}}",
+      "connectHint": "填入 {{name}} 的密钥即可配置它的能力。",
+      "consoleLink": "{{name}} 控制台",
+      "portalLink": "{{name}} 门户",
+      "platformLink": "{{name}} 开放平台",
+      "more": "更多",
+      "subscribeOn": "订阅（{{site}}）",
+      "connectTitle": "连接 {{name}}",
+      "missingCapability": "档位不含：{{name}}",
+      "missingCapabilityShort": "无{{name}}",
+      "listSeparator": "、",
+      "deploymentConnection": "部署连接",
+      "workspaceConnection": "工作区连接",
+      "quotaNa": "额度不可查",
+      "quotaLeft": "可用",
+      "quotaUpdatedAt": "{{time}} 更新",
+      "windowHours": "{{n}} 小时窗口",
+      "windowWeek": "每周窗口",
+      "windowMonth": "本月",
+      "balanceTitle": "账户余额",
+      "balanceOf": "{{currency}} 余额",
+      "openPlatform": "打开平台",
+      "checkBalance": "查看余额",
+      "quotaUnavailableTitle": "{{name}} 的额度无法在这里查看",
+      "quotaUnavailableBody": "请到 {{name}} 网站查看剩余额度。",
+      "capsTitle": "在 OpenMAIC 中的能力",
+      "capsTitlePreview": "连接后可用的能力",
+      "capsCount": "{{serving}} 项使用中 · 包含 {{included}}/{{total}} 项",
+      "capsCountPreview": "包含 {{included}}/{{total}} 项",
+      "capActive": "使用中",
+      "capIncluded": "已包含",
+      "capNotInTier": "档位不含",
+      "capUnavailable": "不可用",
+      "capNotOffered": "不提供",
+      "capViaPlan": "由 {{name}} 提供",
+      "searchBy": "{{name}} 搜索",
+      "notInTierReason": "当前 {{name}} 档位不含此项",
+      "unavailableReason": "此连接不可用",
+      "notOfferedBy": "{{name}} 不提供",
+      "routeDefault": "默认 · {{target}}",
+      "routeOther": "已包含 · 当前由 {{target}} 服务",
+      "routeHandledBy": "不提供 · 由 {{target}} 负责",
+      "routeOff": "已关闭",
+      "routeUnset": "未设置默认",
+      "routeInvalid": "默认设置无效",
+      "stageRoutes": "（另有 {{n}} 个环节）",
+      "moreModels": "等 {{n}} 个",
+      "alsoProvides": "该套餐还提供{{list}}。",
+      "modelsRouting": "模型与默认路由",
+      "viewStats": "查看统计",
+      "creditsTitle": "剩余积分",
+      "creditsWeek": "本周",
+      "creditsExtra": "加油包",
+      "creditsExtraNote": "本周积分用完后使用",
+      "creditsUsedUp": "积分已用完",
+      "noSubscription": "这个账号没有可用的 {{name}} 订阅。",
+      "notSubscribed": "未订阅",
+      "subscriptionLink": "{{name}} 订阅"
     },
     "skills": {
       "nav": "技能",
@@ -1969,6 +2229,12 @@
     "mineruSelfHostFormatsNote": "解析 PDF 和图片需要 MinerU 服务器安装 mineru[pipeline] 或 mineru[core] 依赖。轻量版 mineru-api 可能仅支持 Office 文档。",
     "modelId": "模型ID",
     "modelIdPlaceholder": "例如：gpt-4o",
+    "contextWindowTokens": "上下文窗口（tokens）",
+    "contextWindowTokensPlaceholder": "例如：1000000",
+    "contextWindowHint": "可选。仅对内置目录不认识的模型生效，供压缩与上下文预算检查使用；留空则使用默认值。",
+    "contextWindowInvalid": "请输入正整数 token 数，或留空。",
+    "supportsImages": "支持图像",
+    "supportsImagesHint": "可选。仅对内置目录不认识的模型生效；开启后智能体可查看场景预览等图像。",
     "modelSelectedViaVoice": "模型随音色选择自动确定",
     "modelServices": {
       "configured": "已配置",
@@ -1987,7 +2253,9 @@
       "notConfigured": "未配置",
       "notConfiguredHint": "未配置，填写凭证后即可使用",
       "pending": "待配置",
-      "ready": "已就绪"
+      "ready": "已就绪",
+      "preview": "预览",
+      "manageUsage": "管理用量"
     },
     "models": "模型",
     "more": "更多操作",
@@ -2002,14 +2270,14 @@
       "international": "海外"
     },
     "providerName": "名称",
-    "providerNamePlaceholder": "例如：我的OpenAI代理",
+    "providerNamePlaceholder": "例如：my-relay",
     "providers": "语言模型",
     "requestUrl": "请求地址",
     "reset": "重置",
     "resetConfirmDescription": "此操作将清除所有自定义模型，恢复到内置的默认模型列表。API 密钥和 Base URL 将被保留。",
     "resetToDefault": "重置为默认配置",
     "saveModel": "保存",
-    "searxngServerOnlyNotice": "SearXNG 须由服务端配置。请设置 SEARXNG_BASE_URL 环境变量（或在 server-providers.yml 的 web-search 段中配置）。不接受客户端自行填写实例地址。",
+    "searxngServerOnlyNotice": "在 openmaic.yml 中声明服务商，设置 preset: searxng 和 baseUrl，再把服务商 ID 填入 slots.webSearch。",
     "serverConfigured": "服务端",
     "serverConfiguredNotice": "此提供方由服务端托管，无法在此修改。",
     "startRecording": "开始录音",
@@ -2049,10 +2317,11 @@
       "showKey": "显示密钥",
       "hideKey": "隐藏密钥",
       "inUse": "使用中",
-      "modelFromCatalogue": "模型名称、能力与上下文窗口来自内置目录。",
+      "modelFromCatalogue": "模型名称与能力来自内置目录。",
       "modelWhenInUse": "在「课程模型配置」中选用此服务后生效。",
       "planServer": "由服务器配置",
       "providerIdHint": "保存为「{{id}}」",
+      "providerNameNeedsLatin": "名称需包含英文字母或数字，否则无法转换为 id 保存。",
       "openaiCompatible": "OpenAI 兼容",
       "notNarration": "此服务不是当前工作区的旁白语音。",
       "useForNarration": "用作旁白语音",
@@ -2187,6 +2456,10 @@
         "webFetch": {
           "name": "网页抓取",
           "desc": "供智能体读取会话中已获准的网页。"
+        },
+        "materialChapters": {
+          "name": "章节识别",
+          "desc": "识别长资料中的章和节。"
         }
       },
       "source": {
@@ -2202,11 +2475,13 @@
           "search": "搜索",
           "fetch": "抓取",
           "image": "图像",
-          "video": "视频"
+          "video": "视频",
+          "parse": "解析",
+          "chapters": "章节"
         }
       },
       "empty": {
-        "prompt": "还没有可用的语言模型。在「模型服务」中配置服务，或在「Token Plan」中接入套餐，其模型会填入尚未设置的环节。",
+        "prompt": "连接服务或套餐后，在这里选择语言模型。",
         "open": "打开模型服务",
         "askAdmin": "尚未配置语言模型，请联系服务器管理员。"
       },
@@ -2237,7 +2512,9 @@
     "webFetchSettings": "网页抓取",
     "webFetchHint": "选择网页读取方式。托管服务只会收到会话中已获准的公开网址。结果仍是不可信数据，失败时不会切换读取服务。",
     "webFetchApiKey": "API 密钥",
-    "webFetchSharedKeyHint": "此密钥也用于与同一服务商进行对话。修改或移除密钥也会影响对话。"
+    "webFetchSharedKeyHint": "此密钥也用于与同一服务商进行对话。修改或移除密钥也会影响对话。",
+    "autoConfirmRecommended": "自动确认推荐选项",
+    "autoConfirmRecommendedDesc": "Agent 提问并给出推荐选项时，若你一段时间内没有操作，倒计时结束后自动选择推荐项。任何操作都会停止倒计时。"
   },
   "workspace": {
     "knowledgeBase": {
@@ -2268,21 +2545,51 @@
         },
         "no_text_extracted": {
           "label": "未提取到文字",
-          "description": "这次解析未获得可用文字，请检查资料内容，或尝试其他文件。"
+          "description": "没有可用文字，请换一份文件"
+        },
+        "pptx_no_text": {
+          "label": "PPTX 中没有可提取的文字",
+          "description": "没有可提取的文字，纯图片页需要支持 OCR 的解析服务"
         },
         "processing_interrupted": {
           "label": "解析未完成",
           "description": "本次解析未能完成，可以稍后重试。"
+        },
+        "pages_failed": {
+          "label": "PDF 页面解析失败",
+          "description": "PDF 第 {{firstPage}}–{{lastPage}} 页解析失败，这份资料暂时无法读取，可以稍后重新解析。",
+          "descriptionWithoutCount": "PDF 部分页面解析失败，这份资料暂时无法读取，可以稍后重新解析。"
         },
         "too_many_pages": {
           "label": "页数过多",
           "description": "这份 PDF 有 {{pages}} 页，超过 {{maxPages}} 页的解析上限。请拆分后上传，或只上传需要的章节。",
           "descriptionWithoutCount": "这份 PDF 超过 {{maxPages}} 页的解析上限。请拆分后上传，或只上传需要的章节。",
           "descriptionWithoutLimit": "这份 PDF 的页数超过了解析服务的上限。请拆分后上传，或只上传需要的章节。"
+        },
+        "too_complex": {
+          "label": "文件过于复杂",
+          "description": "文件过于复杂，请拆小后上传"
+        },
+        "service_unreachable": {
+          "label": "连不上解析服务",
+          "description": "连不上解析服务，请稍后重试"
+        },
+        "service_credentials": {
+          "label": "解析服务密钥或额度有问题",
+          "description": "解析服务密钥或额度有问题，请联系管理员"
+        },
+        "file_unreadable": {
+          "label": "文件损坏或已加密",
+          "description": "文件损坏或已加密，请换一份上传"
+        },
+        "refused": {
+          "label": "不可用",
+          "description": "这个文件无法使用"
         }
       },
       "status": {
         "uploading": "上传中",
+        "uploaded": "已上传",
         "stored": "已存入 · 未解析",
         "parsing": "解析中",
         "searchable": "可检索",
@@ -2323,10 +2630,8 @@
         "folderNameEmpty": "请输入文件夹名称",
         "folderNameTooLong": "文件夹名称太长",
         "folderLimit": "文件夹数量已达上限",
-        "notMovable": "这份资料不能移动",
         "gone": "它已经不存在了",
         "save": "操作没有成功，请重试",
-        "notEmpty": "文件夹里还有资料，请先移走",
         "materialNotFound": "资料不存在或不可访问。",
         "folderNotFound": "文件夹不存在或不可访问。",
         "textUnavailable": "资料的文字内容不可用。",
@@ -2369,7 +2674,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "尚未配置可处理此类文件的解析服务，请联系管理员完成配置。"
-      }
+      },
+      "parsedLocally": "已改用本地解析，扫描页和公式可能缺失"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2391,7 +2697,6 @@
       "alreadyNamed": "已引用",
       "remove": "移除{{name}}",
       "pillHint": "这条消息引用了「{{name}}」",
-      "notAccepted": "服务暂时不可用，请稍后重试。",
       "reference": "引用「{{name}}」",
       "capped": "仅显示前 {{count}} 个，继续输入以缩小范围",
       "classrooms": "课堂",
@@ -2402,7 +2707,7 @@
       "materialAttached": "本会话已有",
       "materialStaged": "已在这条消息里",
       "materialsCapped": "只显示前 {{count}} 份材料，继续输入可缩小范围",
-      "materialUnavailableGuidance": "{{name}} 无法附加。{{guidance}}可在知识库页面处理。"
+      "materialUnavailableGuidance": "{{name}} 无法附加。可在知识库页面处理。{{guidance}}"
     },
     "heroTitle": "今天想创造点什么？",
     "heroSubtitle": "说出你的想法，把它变成一段可以亲历的学习旅程",
@@ -2655,6 +2960,10 @@
         }
       },
       "editDone": "开始编辑"
+    },
+    "mobile": {
+      "openMenu": "打开导航",
+      "closeMenu": "关闭导航"
     }
   },
   "profile": {
@@ -2833,7 +3142,6 @@
     "terminalDisconnected": "终端已断开。",
     "inputUnconfirmed": "终端输入未确认。请重新连接并检查 Shell 状态，再决定是否重复输入。",
     "inputFull": "输入队列已满，请重新连接后继续。",
-    "sandboxRequestFailed": "沙盒请求失败。",
     "terminalConnectionFailed": "终端连接失败。",
     "terminalReconnect": "终端已断开，请重新连接后继续。",
     "lab": "沙盒开发实验台",
@@ -2890,6 +3198,34 @@
     "inputBusy": "工作区持续忙碌，本批输入尚未发送。请重新连接终端后再输入。"
   },
   "pblV3": {
+    "diagramUnavailable": "这张图暂时无法显示。",
+    "workspaceStatus": "工作台状态",
+    "statusDetails": {
+      "decisionIssue": "提交决策遇到问题",
+      "quizIssue": "提交小测遇到问题",
+      "messageIssue": "消息发送遇到问题",
+      "retrySubmission": "重试上次提交",
+      "operationFailed": "操作未完成",
+      "environmentUnavailable": "学习环境暂不可用",
+      "environmentFailedDetail": "编辑器暂时只读，草稿和学习记录都保留。若环境已过期，会尝试从最近的归档恢复。",
+      "checkpointFailed": "最新修改未归档",
+      "checkpointRisk": "环境持续空闲时可能被释放，未归档的修改可能丢失。",
+      "retryCheckpoint": "重新归档",
+      "archiveSkipped": "本次归档已跳过",
+      "workspaceRecovered": "工作区已恢复",
+      "progressRolledBack": "学习进度已回退",
+      "liveUpdates": "实时更新",
+      "retryOperation": "重试这次操作",
+      "resendMessage": "重新发送消息"
+    },
+    "attentionNeeded": "需要处理",
+    "exit": {
+      "artifactUnchanged": "这一环节要写的内容还没有完成，暂时不能继续。请让助手完成后再试。",
+      "planChanged": "PLAN.md 和你已确认的计划不一致。请先恢复已确认的内容，再进入测试。",
+      "buildRequired": "当前文件还没有成功编译。请先编译通过，再进入测试。",
+      "planEarlierChanged": "PLAN.md 里之前已确认的计划需要保持原样，本阶段的计划请写在它后面。",
+      "testsStale": "文件在上次测试之后有改动。请先对当前文件重新运行测试，再继续。"
+    },
     "connectingUpdates": "正在连接实时更新…",
     "reconnectingUpdates": "实时更新中断，正在自动重连；也可点击刷新。",
     "updatesUnavailable": "实时更新暂不可用，请刷新重连。",
@@ -2910,7 +3246,10 @@
     "message": "你的消息",
     "send": "发送",
     "submitQuiz": "提交答案",
-    "quizPassed": "测验通过：答对 {{score}}/{{total}} 题，可以继续。",
+    "submitting": "提交中…",
+    "submitted": "已提交",
+    "resubmit": "重新提交",
+    "quizPassed": "小测通过：答对 {{score}}/{{total}} 题，可以继续。",
     "quizRetry": "答对 {{score}}/{{total}} 题，请检查答案后重新提交。",
     "quizCorrect": "上次提交：回答正确",
     "quizIncorrect": "上次提交：需要再想想",
@@ -2922,12 +3261,22 @@
     "reloadFile": "重新读取文件",
     "saveFile": "保存文件",
     "testResult": {
+      "lastRun": "上次结果 · {{result}}",
+      "changed": "已保存的代码有变化",
+      "versionUnavailable": "暂时无法核对已保存的代码",
+      "saveFirst": "请先保存或放弃文件草稿。",
+      "sameVersion": "此版本已有正式结果，保存不同的代码后可以重新测试。",
+      "retest": "重新测试",
+      "requestRepair": "请编码助手修复",
+      "retryRepair": "重试修复",
+      "repairStale": "这次修复已处理，或已保存的代码有变化。请查看当前测试状态。",
       "stale": "测试期间文件发生了变化。请对当前版本重新运行测试。",
       "idle": "可以开始测试",
       "running": "正在运行测试…",
       "collecting": "正在确认测试结果…",
       "passed": "测试通过",
       "failed": "测试未通过",
+      "repairing": "编码助手正在修复",
       "error": "评测暂时无法完成",
       "unavailable": "测试结果待确认",
       "retryCollect": "重新获取结果",
@@ -2941,13 +3290,18 @@
         "not_run": "构建未通过，该项尚未运行"
       },
       "hints": {
-        "idle": "点击状态条右侧的绿色按钮运行测试，具体结果会在这里显示。",
+        "changed": "可以重新测试这次保存的代码。",
+        "versionUnavailable": "工作区就绪后才能核对本次代码版本。",
+        "repairInterrupted": "编码助手的这次修复中断了。你可以重试修复，也可以自行修改代码。",
+        "repairNotQueued": "编码助手尚未开始本次修复。你可以请助手修复，也可以自行修改代码。",
+        "idle": "运行测试后，可以在这里查看结果。",
         "running": "测试正在执行，结束后会自动确认和保存结果，不需要发送消息。",
         "collecting": "运行已结束，正在核对文件版本并保存结果。",
-        "passed": "结果已保存。点击状态栏右侧的“{{action}}”进入下一环节。",
-        "failed": "查看未通过的检查，可以在对话中联系编码助手修复后重新测试；不会展示隐藏测试和标准答案。",
+        "passed": "结果已保存。点击“{{action}}”继续。",
+        "failed": "请查看未通过的检查。修复后，请重新运行测试。",
         "error": "尚未取得可靠的测试结论，不能据此认定代码有误。环境可用时，仍可编辑代码、联系编码助手排查或重新测试；持续失败请联系课程或平台支持。",
-        "unavailable": "结果尚未确认。请点击状态条右侧“重新获取结果”；此前的通过记录不能代替本次结果。"
+        "unavailable": "本次结果尚未确认。点击“{{retry}}”重新获取。",
+        "repairing": "编码助手正在处理这次测试失败，文件暂时只读。等助手回复后，你可以查看修改并重新运行测试。"
       },
       "compile": "代码未通过编译，测试尚未开始",
       "diagnostics": {
@@ -2969,6 +3323,8 @@
       "planner": "规划",
       "coder": "编码"
     },
+    "pauseReply": "暂停回答",
+    "resumeReply": "继续回答",
     "retryResponse": "重试本轮回复",
     "run": {
       "recoveryTitle": "这轮回复暂未完成",
@@ -2977,12 +3333,14 @@
       "contextCapacity": "当前课程材料或本条消息超过所选模型的上下文容量。学习记录已保存，请联系课程维护者检查模型配置或材料后再试。",
       "contextTurnCapacity": "这轮对话累积的内容超过了模型本次能处理的范围。请发送一条简短的新消息，重新说明当前问题或需要的帮助。反复点击“重试本轮回复”不会腾出空间。学习进度和记录已保存。",
       "contextPreparation": "准备对话上下文暂时失败。学习记录已保存，可以重试本轮回复。",
-      "incomplete": "本轮回复尚未完成当前审阅的记录，请点击“重试本轮回复”继续。学习进度未被跳过。",
+      "incomplete": "这一轮没有生成回复，请重试。你的消息和学习进度都已保留。",
       "authentication": "教学模型认证失败，请检查模型配置后重试。",
       "timeout": "教学回复超时，可以重试本轮回复。",
       "unavailable": "教学回复未能完成，请稍后重试。",
       "cancelled": "本轮教学回复已取消。可以重试或发送新的消息。",
-      "missing": "教学会话已失效。发送消息可恢复当前环节，学习进度会保留，当前环节需重新审阅。"
+      "reconnectOpening": "重新连接伙伴",
+      "missingOpening": "本环节的开场尚未完成。重新连接后，伙伴会根据已保存的进度继续。",
+      "missing": "教学会话已失效。发送一条消息即可继续当前环节，学习进度会保留。"
     },
     "learningPath": "学习路径",
     "optional": "可选",
@@ -3005,14 +3363,14 @@
       "plan": "计划与审阅",
       "code": "实现与审阅",
       "tests": "测试",
-      "quiz": "测验",
+      "quiz": "小测",
       "course": "课程"
     },
     "evidenceKinds": {
       "decision_recorded": "决策记录",
       "artifact_recorded": "作品记录",
       "evaluation_recorded": "测试结果",
-      "quiz_recorded": "测验记录",
+      "quiz_recorded": "小测记录",
       "milestone_completed": "完成学习阶段",
       "recap_completed": "完成复盘",
       "teaching_completed": "完成讲解",
@@ -3022,6 +3380,7 @@
       "workspace-run": "工作区运行"
     },
     "overview": {
+      "startLearning": "开始项目学习",
       "title": "项目总览",
       "expand": "展开",
       "collapse": "收起",
@@ -3034,13 +3393,31 @@
       "eachStage": "每个阶段怎么走",
       "yourRole": "你来做决策和审阅，AI 协助写计划和代码。",
       "preview": "在作品预览区使用自己的产品，检查做出的效果。",
-      "advance": "当前环节达到推进条件后，输入框上方才会出现紫色执行条；看到它时，点击即可继续。"
+      "advance": "下一环节的按钮出现后，由你决定什么时候继续。",
+      "startBlocked": {
+        "guide": "请先完成或关闭工作台指引，再开始学习。",
+        "connecting": "正在连接实时更新，连接后即可开始学习…",
+        "retrying": "正在重新连接实时更新，请连接恢复后再开始学习。",
+        "unavailable": "实时更新不可用，请刷新并重新连接后再开始学习。",
+        "pending": "当前操作尚未结束，请等待操作结束后再开始学习。",
+        "busy": "助手仍在回复，请回复结束后再开始学习。",
+        "environment": "学习环境尚未就绪，请等待就绪后再开始学习；若准备失败，请在上方重试。",
+        "unsaved": "项目文件有未保存的更改，请先保存或放弃更改，再开始学习。",
+        "preparing": "工作台正在准备中，请稍候再开始学习。"
+      },
+      "readFull": "展开全文",
+      "milestoneCount": "共 {{count}} 个项目阶段",
+      "firstDecision": "开始项目学习后，导师会介绍要做的决策。你可以直接填写，也可以先和导师商量。",
+      "singleFlow": "项目实施流程",
+      "concepts": "工程知识",
+      "deliverables": "功能成果"
     },
     "journey": {
       "currentMilestone": "当前阶段",
       "milestoneGoal": "目标：",
       "milestoneResult": "成果：",
-      "completionHandoff": "本环节已完成。下一步操作请看学习助手底部的任务栏。",
+      "acceptedResponse": "谢谢，这一步需要确认的内容已经说清楚了。",
+      "completionHandoff": "本环节已完成。",
       "startConversation": "学习环境就绪后，助手会主动开始当前环节。",
       "latest": "回到最新消息",
       "expand": "展开项目工作台",
@@ -3048,7 +3425,7 @@
       "fullscreenUnavailable": "暂时无法全屏，可以继续在课堂内学习。",
       "currentTask": "当前学习环节",
       "collectResult": "请先收集执行结果，再继续学习。",
-      "ready": "本环节已就绪，准备好后点击“{{action}}”。",
+      "ready": "本环节已就绪，“{{action}}”按钮已可用。",
       "followStep": "按下方要求完成当前环节；助手可能正在等待你的回答或确认。",
       "steps": {
         "intro": "项目介绍",
@@ -3057,27 +3434,37 @@
         "plan": "理解与审阅计划",
         "code": "理解与审阅实现",
         "tests": "测试与修复",
-        "quiz": "检验理解",
+        "quiz": "小测",
         "recap": "复盘本阶段",
         "explore": "自主探索",
-        "course": "课程"
+        "course": "课程",
+        "learnAndDecide": "学习与决策",
+        "planImplementation": "制定实施计划",
+        "implementAndTest": "实现与测试",
+        "recapAndQuiz": "复盘与小测"
       },
       "hints": {
         "intro": "和导师了解项目目标，准备好后再确认进入学习。",
-        "teaching": "先理解当前概念；不懂就直接提问，用自己的话解释，不必背关键词。",
+        "teaching": "听完开场后，可以随时点“{{action}}”，也可以继续提问。",
         "dialogue": "需要时先讨论不同方案，再提交下方决策并继续。",
-        "plan": "打开 PLAN.md，理解实现步骤，审查关键风险，再确认当前版本。",
-        "code": "查看实际代码，走通一条关键路径，审查一个风险，再确认当前版本。",
+        "plan": "看完当前计划，没有问题就点“{{action}}”，点击即接受这一版；想改就直接告诉助手，或自己编辑。",
+        "code": "看完当前代码，没有问题就点“{{action}}”，点击即接受这一版；想改就直接告诉助手，或自己编辑。",
         "tests": "运行并收集测试结果；失败时根据反馈修复代码，然后重新测试。",
-        "quiz": "完成下方测验，阅读反馈并修改错题，通过后继续。",
-        "recap": "结合自己的决策、实现、测试和测验，解释一次取舍或修正。",
+        "quiz": "完成下方小测，阅读反馈并修改错题，通过后继续。",
+        "recap": "听完开场后，可以随时点“{{action}}”，也可以继续提问。",
         "explore": "自行选择一个扩展。可以保存、离开再回来；探索不是必修门槛。",
-        "course": "课程学习请返回宿主课堂。"
+        "course": "课程学习请返回宿主课堂。",
+        "learnAndDecide": "可以直接填写决策，也可以随时向导师提问。提交后，再进入计划。",
+        "planImplementation": "伙伴会根据你的决策写好计划。你可以直接按计划开始实现，也可以先提问或修改计划。",
+        "implementAndTest": "查看实现，运行测试。你可以继续提问、修改代码，并重新测试当前版本。",
+        "recapAndQuiz": "回顾本阶段的选择与作品，然后完成小测。"
       },
       "outcomes": "你的学习成果",
       "noTests": "暂无保留的测试结果",
-      "noQuiz": "暂无保留的测验结果",
+      "noQuiz": "暂无保留的小测结果",
       "reflected": "已记录复盘",
+      "recapDelivered": "导师已发来复盘小结",
+      "recapDiscussed": "已参与复盘讨论",
       "notReflected": "尚未记录复盘",
       "taskDetails": "当前任务详情",
       "closeDetails": "收起任务详情",
@@ -3085,8 +3472,10 @@
       "milestoneSteps": "当前阶段的学习步骤",
       "enterStep": "进入{{step}}",
       "enterMilestone": "进入下一阶段",
-      "planArtifact": "计划保存在左侧 PLAN.md。阅读当前版本，并在对话中完成理解、审阅和确认。",
-      "codeArtifact": "在左侧查看当前项目文件。结合实际实现完成审阅，保存修改后再继续。",
+      "finishProject": "完成项目",
+      "planArtifact": "计划保存在左侧 PLAN.md。点“{{action}}”时，接受的就是这里保存的版本。",
+      "codeArtifact": "代码就是左侧的项目文件。点“{{action}}”时，接受的就是这里保存的版本。",
+      "planReference": "你接受的计划保存在左侧 PLAN.md，编码期间只读，可以随时对照。",
       "taskTitle": "当前任务",
       "confirmedDecisions": "已确认决策",
       "noDecisions": "本环节没有需要提交的决策。",
@@ -3094,10 +3483,12 @@
       "planOutput": "计划产出",
       "codeOutput": "编码进度",
       "savedVersion": "第 {{version}} 版 · 已落盘",
-      "planReview": "计划审查与批准",
-      "codeReview": "实现审查与确认",
-      "reviewApproved": "已确认",
-      "reviewPending": "等待审阅确认"
+      "advance": {
+        "plan": "生成项目计划",
+        "implementAndTest": "按计划开始实现",
+        "recapAndQuiz": "进入复盘与小测"
+      },
+      "decisionForm": "填写决策"
     },
     "activity": {
       "read": "读取项目文件",
@@ -3144,8 +3535,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "恢复的文件与草稿底稿不同。草稿仍保留；请先复制草稿，再重新加载并核对修改。",
-      "copyDraft": "复制保留的草稿",
+      "recoveryConflict": "文件已更新，草稿仍在。请先复制草稿，再重新读取文件，核对要保留的修改。",
+      "copyDraft": "复制草稿",
       "workspace": "代码工作区",
       "resize": "调整工作区与助手宽度",
       "resizeFiles": "调整文件目录宽度",
@@ -3168,20 +3559,35 @@
       "toggleAssistant": "显示或隐藏学习助手",
       "environmentDetails": "学习环境详情",
       "saving": "保存中…",
+      "fileIssue": "文件异常",
+      "readFailed": "文件读取失败",
+      "draftConflict": "草稿冲突",
       "readOnly": "只读",
       "saved": "已保存",
       "saveFailed": "保存失败 · 重试",
-      "draftRetained": "修改暂存于此浏览器"
+      "draftRetained": "修改暂存于此浏览器",
+      "retryRead": "重试读取"
     },
+    "waitForReply": "等待助手回复结束",
     "inputBlocked": {
       "pending": "正在处理操作，请稍候；输入的内容会保留。",
       "busy": "助手正在回复，可停止回复后再发送。",
       "environment": "项目环境尚未就绪。若准备失败，请在上方重试；你的草稿会保留。",
-      "unsaved": "正在自动保存项目文件，完成后即可发送；输入的内容会保留。",
+      "unsaved": "项目文件有未保存的更改，请先保存或放弃更改，再发送；输入的内容会保留。",
       "opening": "助手尚未完成本环节开场，请重试开场；输入的内容会保留。"
     },
     "recoverEnvironment": "恢复学习环境",
+    "resumeOpening": "继续本环节的开场讲解",
+    "guideFromBeginning": "带我从头学",
     "retryOpening": "重试本环节开场",
+    "completion": {
+      "quizMilestone": "小测全部答对了（{{score}}/{{total}}）！这一阶段的任务完成了。准备好后，我们再进入下一阶段。",
+      "quizProject": "小测全部答对了（{{score}}/{{total}}）！恭喜你完成整个项目，去报告里回看自己的作品和决策吧。",
+      "title": "恭喜你，完成了这个项目！",
+      "description": "在学习报告里，回看你做过的决策和完成的作品。",
+      "openReport": "查看学习报告",
+      "stay": "留在工作台"
+    },
     "reportCopy": {
       "waitFinal": "最后一轮复盘回复保存完成后，即可生成报告。",
       "generating": "正在依据项目过程生成报告…",
@@ -3202,7 +3608,7 @@
       "decisions": "正式决策",
       "decisionChanges": "改过主意",
       "testRuns": "测试次数",
-      "quizAttempts": "测验作答次数",
+      "quizAttempts": "小测作答次数",
       "fileEdits": "已记录的文件修改",
       "interruptedRuns": "助手失败或中断次数",
       "completed": "项目已完成，可以打开学习报告。",
@@ -3236,13 +3642,15 @@
     },
     "draftStorageUnavailable": "浏览器暂时无法保存本地草稿。当前页面仍保留内容，请将文件保存到工作区，并在离开页面前复制未发送的文字。",
     "pendingActions": {
+      "repair": "正在请求编码助手修复…",
       "open": "正在打开项目…",
       "prepare": "正在准备环境…",
       "begin": "正在开始本环节…",
       "chat": "正在发送消息…",
       "next": "正在进入下一环节…",
+      "finish": "正在完成项目…",
       "decide": "正在提交决策…",
-      "quiz": "正在提交测验…",
+      "quiz": "正在提交小测…",
       "evaluate": "正在启动测试…",
       "collect": "正在整理结果…",
       "compile": "正在启动编译…",
@@ -3267,7 +3675,7 @@
       "agent": "助手正在处理，完成后即可编辑，避免同时修改文件。",
       "teaching": "当前是教学环节，进入计划或编码环节后才能编辑文件。",
       "discussion": "当前正在讨论决策，进入计划或编码环节后才能编辑文件。",
-      "quiz": "当前是理解检验环节，项目文件只读。",
+      "quiz": "小测期间，项目文件只读。",
       "recap": "当前是复盘环节，项目文件只读。",
       "assessment": "当前是测试环节，文件只读；记录到测试失败后会开放修复。",
       "stage": "当前环节的项目文件只读。",
@@ -3282,6 +3690,10 @@
       "loading": "正在同步文件和编辑权限，请稍候。"
     },
     "toolDetails": {
+      "inspectApplication": "检查作品运行状态",
+      "setResponseLanguage": "设置回复语言",
+      "askLearner": "向你提问",
+      "readOpening": "回看开场讨论",
       "input": "参数",
       "progress": "进度",
       "output": "输出",
@@ -3293,7 +3705,7 @@
     "recoverWorkspace": "恢复项目文件",
     "checkpointUnavailable": "最新修改未能归档，请重试保存。若持续空闲，环境可能被释放，未归档的修改可能丢失。",
     "checkpointSkipped": "归档持续失败，恢复时可能丢失已归档版本之后的修改。",
-    "lastDurableCheckpoint": "本次回收可恢复的归档时间：{{time}}。",
+    "lastDurableCheckpoint": "最近可恢复的归档：{{time}}",
     "noDurableCheckpoint": "没有可恢复的归档，项目文件将从初始版本重新开始。",
     "checkpointReasons": {
       "source-limit": "项目超过文件数量或大小限制。",
@@ -3316,23 +3728,32 @@
       "failed": "历史记录加载失败，请重试。",
       "empty": "本页暂无对话内容。"
     },
-    "decisionResponse": "你的决策",
+    "decisionResponse": "决策",
     "decisionRationale": "为什么这样决定？",
+    "decisionRationaleInput": "理由",
     "submitDecision": "提交决策",
+    "taskStatus": {
+      "decisionsDone": "决策已提交",
+      "decisionProgress": "已提交 {{done}}/{{total}} 项决策",
+      "quizDone": "小测已完成",
+      "quizRevise": "订正小测"
+    },
     "decisionSaved": "回答已保存",
     "decisionUnsaved": "修改尚未提交",
     "decisionTooLong": "回答和理由各最多 {max} 个字符，合计还需符合编码后的大小限制。请缩短后再提交。",
     "decisionInvalidText": "回答或理由中含有无法保存的字符，请替换这些字符后再提交。",
     "application": {
-      "yourChoice": "你的选择",
+      "yourChoice": "你的方案",
       "updating": "作品更新中…",
       "open": "打开应用",
       "restart": "重启应用",
       "newTab": "在新标签页打开临时预览",
-      "saveFirst": "请先等待当前编辑保存，再打开应用。",
-      "wait": "请等待环境就绪，或当前助手、测试结束。",
+      "unsaved": "预览显示的是上次保存的代码。",
+      "assessing": "测试正在占用作品运行环境，结束后预览会恢复。",
+      "workspaceBusy": "工作区正被其他操作占用，释放后会恢复预览。",
+      "wait": "正在等待作品运行环境可用。",
       "notice": "运行已保存的代码，工作结束后会自动更新已打开的作品。",
-      "changed": "应用启动后，代码又有了变化。请重启，体验当前版本。",
+      "changed": "当前显示的是先前保存的版本。",
       "expired": "应用访问已过期，重新打开即可续期。",
       "reopen": "重新打开应用",
       "starting": "正在启动你的应用…",
@@ -3361,7 +3782,7 @@
       "tagline": "从一个小项目开始，和 AI 一起动手编程。",
       "testsPassed": "行为测试已通过",
       "decisionsLabel": "实现选择",
-      "quizLabel": "测验",
+      "quizLabel": "小测",
       "conceptsLabel": "解锁的知识点",
       "workshop": "Vibe Coding 工作坊",
       "entryLabel": "Vibe Coding 工作坊前置课入口"
@@ -3375,6 +3796,8 @@
       "waiting": "学习环境就绪后即可查看新手指引。",
       "loading": "页面正在加载中",
       "loadingDetail": "正在连接学习环境、准备项目文件，请稍候。",
+      "loadingSlowDetail": "准备时间稍长，可先返回项目介绍页。已开始的环境准备会在后台继续。",
+      "loadingReturn": "先返回项目介绍",
       "steps": {
         "progress": {
           "title": "在这里查看进度和当前任务",
@@ -3398,6 +3821,212 @@
         }
       },
       "close": "关闭指引"
+    },
+    "resetProgress": "重置进度",
+    "resetProgressConfirm": "重置后这个项目会回到开始之前：对话、环节进度、白板和你改过的代码都从头再来。确定重置吗？",
+    "personas": {
+      "mentor": "莫老师",
+      "discussion": "小问",
+      "planner": "阿策",
+      "coder": "码仔"
+    },
+    "compactActivity": {
+      "openingFailed": "本环节开场未启动",
+      "retryingSpeech": "正在重试朗读",
+      "preparing": "准备回复",
+      "thinking": "思考中",
+      "replying": "回复中",
+      "processing": "处理任务",
+      "speaking": "讲解中",
+      "paused": "讲解已暂停",
+      "timeline": "讲解进行中",
+      "repairing": "修复中",
+      "failed": "测试未通过",
+      "interrupted": "回复中断",
+      "planReady": "计划已写好"
+    },
+    "assistant": {
+      "retryingSpeech": "正在重试朗读",
+      "openLetter": "打开来信",
+      "avatarHint": "点头像打开对话，浮窗右上角可停靠。",
+      "open": "打开{{name}}的对话",
+      "dock": "停靠到侧栏",
+      "float": "切换为浮窗",
+      "pause": "暂停讲解",
+      "resume": "继续讲解",
+      "narrationFailed": "朗读中断",
+      "retryNarration": "重试朗读",
+      "repairing": "编码助手正在修复",
+      "replying": "{{name}}正在回复",
+      "planReady": "实施计划已写好",
+      "overview": "查看项目总览",
+      "preparing": "{{name}}正在准备回复",
+      "thinking": "{{name}}正在思考",
+      "processing": "{{name}}正在处理任务",
+      "speaking": "{{name}}正在讲解",
+      "paused": "讲解已暂停",
+      "ask": "提问"
+    },
+    "board": {
+      "previous": "上一块板",
+      "next": "下一块板",
+      "current": "当前",
+      "ops": {
+        "text": "文字",
+        "table": "表格",
+        "code": "代码",
+        "shape": "图形",
+        "line": "连线",
+        "latex": "公式",
+        "chart": "图表",
+        "edit": "改代码",
+        "delete": "擦除",
+        "clear": "清空",
+        "read": "查看",
+        "point": "指代码",
+        "open": "打开",
+        "close": "收起"
+      },
+      "speed": "播放速度 {{speed}}x，点击切换",
+      "collapse": "收起",
+      "dock": "展开完整对话",
+      "float": "收成小窗"
+    },
+    "tour": {
+      "done": "开始吧",
+      "compactIntro": {
+        "title": "认识你的伙伴",
+        "body": "点击头像可以打开对话。想把对话留在作品旁边，点浮窗右上角的停靠按钮。"
+      },
+      "compactAudio": {
+        "title": "讲解声音",
+        "body": "将鼠标移到头像上可调节音量和语速。使用触屏时，轻点声音设置。"
+      },
+      "compactCompanion": {
+        "title": "伙伴和当前任务",
+        "body": "头像旁的工具栏会显示伙伴状态。点头像可打开对话，再点右上角可停靠。开场回复结束后，点「填写决策」会打开「当前任务」抽屉。可以测试时，「运行测试」出现在工具栏里。可以推进时，下一步按钮出现在头像下方的提问栏。"
+      },
+      "compactProgress": {
+        "title": "外圈就是进度",
+        "body": "头像外圈的每段弧线代表一个环节。移到弧线上可以看环节名称，触屏上轻点弧线即可。"
+      },
+      "compactControls": {
+        "title": "朗读与提问",
+        "body": "移到头像上可调音量和语速，触屏上点声音设置。头像右下角可暂停或继续讲解。下方的提问栏里，方形按钮可以停止正在生成的回复。只看到「提问」时，先展开它。"
+      },
+      "assistantPane": {
+        "title": "浮窗与停靠",
+        "body": "在这里回看对话。顶栏可以切换浮窗和停靠，也可以收起对话回到头像。顶栏的暂停键控制讲解声音。要停止正在生成的回复，用输入框里的方形按钮。"
+      },
+      "collapseAssistant": {
+        "title": "回到作品",
+        "body": "收起对话后，点击头像随时回来。"
+      },
+      "overviewAfterGuide": {
+        "title": "先看项目总览",
+        "body": "看到信封就点开它。总览已经展开时，直接阅读即可。了解项目目标后，点「开始项目学习」。"
+      },
+      "welcome": {
+        "title": "欢迎来到你的项目工作台",
+        "body": "这一课你要亲手把一个作品做出来。花半分钟认一下这里的几样东西，之后就交给你和你的伙伴了。"
+      },
+      "preview": {
+        "title": "这是你的作品，真的能用",
+        "body": "它不是截图，是正在运行的程序。随时可以点一点、发句话试试，看它现在能做什么、还差什么。"
+      },
+      "companion": {
+        "title": "带你做项目的伙伴",
+        "body": "每个环节都有一位伙伴陪你。它的话会在这里一句一句冒出来，还会读给你听。讲话时点一下气泡可以暂停；点它的头像，可以看完整的对话记录。"
+      },
+      "progress": {
+        "title": "外圈就是进度",
+        "body": "头像外面这一圈分成几段，一段是一个环节。鼠标移到哪一段，就告诉你那一步要做什么；点一下，进入当前任务。"
+      },
+      "controls": {
+        "title": "它身边的按钮",
+        "body": "鼠标移到头像上，身边会展开两个按钮：调朗读的快慢，或者关掉声音。轮到你说话时，气泡下面会出现输入框，可以打字，也可以点话筒用语音说。"
+      },
+      "layout": {
+        "title": "白板和代码会自己出现",
+        "body": "讲到需要画的地方，白板会自己冒出来；讲到你的代码，文件会自己打开。想自己开关，或者把对话停靠到右边，都在这三个按钮上。"
+      },
+      "start": {
+        "title": "准备好了就开始",
+        "body": "点「开始学习」，你的伙伴会先带你看清这一课要做成什么。不懂就问，它不赶时间。"
+      },
+      "conversationPane": {
+        "title": "与伙伴的对话",
+        "body": "在这里看伙伴的讲解、提问和反馈，也可以回看之前的消息。"
+      },
+      "learningPath": {
+        "title": "查看学习进度",
+        "body": "这里显示当前阶段和环节。点开可以查看项目的学习路径。"
+      },
+      "reply": {
+        "title": "回复伙伴",
+        "body": "轮到你时，在这里输入并发送回复。"
+      },
+      "collapsePane": {
+        "title": "切回头像和气泡",
+        "body": "收起对话面板就能回到头像和气泡。头像旁可以调整朗读速度或静音。"
+      },
+      "replay": {
+        "title": "再看指引",
+        "body": "以后想重看这些操作，可以随时点这里的「新手指引」。"
+      },
+      "greeting": "你好，我是{{name}}，这一课由我带你做。准备好了就点下面的开始，我先带你看清要做成什么。"
+    },
+    "cast": {
+      "title": "陪你做这个项目的伙伴",
+      "hint": "四位伙伴都在工作台等你。",
+      "returningMentor": {
+        "part": "开场讨论与复盘",
+        "line": "我先陪你看清问题、讨论怎么做。作品完成后，我们再一起回顾你的选择和结果。",
+        "hint": "我们三个在工作台等你。"
+      },
+      "discussion": {
+        "part": "讲解与决策",
+        "line": "我先陪你把问题看明白，再一起把要怎么做定下来。"
+      },
+      "planner": {
+        "part": "计划",
+        "line": "定好了方向，我把它拆成一步一步的计划给你过目。"
+      },
+      "coder": {
+        "part": "实现与测试",
+        "line": "我按你确定的计划写代码，再和你一起测试、修复。"
+      },
+      "mentor": {
+        "part": "复盘与小测",
+        "line": "我们回顾你的作品，再用几道题检验你学会了什么。"
+      }
     }
+  },
+  "mobileClassroom": {
+    "soundSettings": "声音设置",
+    "playSound": "播放声音",
+    "materials": "课堂资料",
+    "classroom": "课堂",
+    "directory": "目录",
+    "lecture": "笔记",
+    "volume": "音量",
+    "mute": "静音",
+    "roundtable": "圆桌成员",
+    "captions": "字幕",
+    "controls": "播放控件",
+    "send": "发送",
+    "join": "加入",
+    "skip": "跳过",
+    "play": "播放",
+    "pause": "暂停",
+    "pblDesktop": "暂不支持预览，请用电脑打开体验",
+    "chat": "聊天",
+    "askTeacher": "向老师提问…",
+    "viewInNotes": "在笔记中查看",
+    "viewInChat": "在聊天中查看",
+    "fullSpeech": "完整发言",
+    "me": "我",
+    "listening": "旁听中",
+    "whiteboardTitle": "课堂白板"
   }
 }

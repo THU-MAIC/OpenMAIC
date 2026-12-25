@@ -64,7 +64,6 @@ beforeEach(() => {
         posts.push({ url, body: JSON.parse(String(init.body)) as Record<string, unknown> });
         return Response.json({ id: 'ses-new', stageId: 'stage-1', status: 'succeeded' });
       }
-      if (url.startsWith('/api/materials/library')) return Response.json({ materials: [] });
       throw new Error(`unexpected fetch ${url}`);
     }),
   );
@@ -162,7 +161,7 @@ describe('a hand-over that arrives before the materials gate answers', () => {
     expect(consumed).toHaveBeenCalledWith(1);
     expect(start().disabled).toBe(false);
     await view.act(async () => start().click());
-    expect(posts.find((post) => post.url === '/api/agent/sessions')?.body.materialIds).toEqual([
+    expect(posts.find((post) => post.url === '/api/v1/sessions')?.body.materialIds).toEqual([
       'src-cold',
     ]);
   });
@@ -245,8 +244,8 @@ describe('a hand-over that arrives before the materials gate answers', () => {
     )!;
     expect(start.disabled).toBe(false);
     await view.act(async () => start.click());
-    const sent = posts.find((post) => post.url === '/api/agent/sessions');
-    expect(sent?.body.prompt).toBe('Plain message');
+    const sent = posts.find((post) => post.url === '/api/v1/sessions');
+    expect(sent?.body.text).toBe('Plain message');
     expect(sent?.body.materialIds).toBeUndefined();
   });
 });

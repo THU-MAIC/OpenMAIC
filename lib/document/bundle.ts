@@ -29,6 +29,27 @@ export interface DocumentBundleResult {
   visionImageCount: number;
 }
 
+/**
+ * What a bundle leaves out: the text over the outline's budget and the images
+ * past the vision limit. A run warns about the bundle it generates from; one
+ * material's own truncation is this over that material alone.
+ */
+export function bundleTruncation(
+  bundle: Pick<
+    DocumentBundleResult,
+    'totalRawTextLength' | 'textContentBudget' | 'totalImageCount'
+  >,
+): { textChars?: number; images?: { total: number; max: number } } {
+  return {
+    ...(bundle.totalRawTextLength > bundle.textContentBudget
+      ? { textChars: bundle.textContentBudget }
+      : {}),
+    ...(bundle.totalImageCount > MAX_VISION_IMAGES
+      ? { images: { total: bundle.totalImageCount, max: MAX_VISION_IMAGES } }
+      : {}),
+  };
+}
+
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

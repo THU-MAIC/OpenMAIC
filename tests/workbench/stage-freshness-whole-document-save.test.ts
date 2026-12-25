@@ -44,6 +44,7 @@ vi.mock('@/lib/utils/chat-storage', () => ({
 vi.mock('@/lib/workbench/session-store', () => ({
   appendCompactedReplayEvent: vi.fn(),
   compactReplayEvents: vi.fn(),
+  sessionBuildsCourse: () => false,
   useWorkbenchStore: { getState: () => ({ panelOpen: true, playbackOn: false }) },
 }));
 
@@ -54,6 +55,13 @@ import { flushStageSave, useStageStore } from '@/lib/store/stage';
 import { makeScene, type AppScene, type Scene, type Stage } from '@/lib/types/stage';
 import { useStageFreshnessSync } from '@/lib/workbench/use-workbench-session';
 import { inMemoryDocumentStore } from '@/tests/helpers/in-memory-document-store';
+import {
+  announceCourse,
+  isScenesRead,
+  isSnapshotRead,
+  scenesBody,
+  snapshotBody,
+} from '../helpers/course-notifications';
 
 const STAGE: Stage = { id: 'stage-a', name: 'Course', createdAt: 1, updatedAt: 1 };
 
@@ -108,19 +116,19 @@ const agentWrites = (row: Scene) => store.putScene(STAGE.id, row as AppScene);
 
 class MockEventSource {
   static instances: MockEventSource[] = [];
-  readonly listeners = new Map<string, (() => void)[]>();
+  readonly listeners = new Map<string, ((event: { data?: string }) => void)[]>();
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
   constructor(_url: string) {
     MockEventSource.instances.push(this);
   }
-  addEventListener(type: string, fn: () => void) {
+  addEventListener(type: string, fn: (event: { data?: string }) => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
   }
   removeEventListener() {}
   close() {}
   emitFreshness() {
-    for (const fn of this.listeners.get('stage_freshness') ?? []) fn();
+    announceCourse(this, 0, STAGE.id);
   }
 }
 
@@ -181,15 +189,15 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes('/manifest')) {
+      if (isSnapshotRead(url)) {
         const body = await manifest();
         manifestReads += 1;
-        return { ok: true, status: 200, json: async () => body };
+        return { ok: true, status: 200, json: async () => snapshotBody(body, STAGE) };
       }
-      if (url.includes('/scenes?')) {
+      if (isScenesRead(url)) {
         const ids = (new URL(url, 'http://test').searchParams.get('ids') ?? '').split(',');
         const scenes = (await serverScenes()).filter((row) => ids.includes(row.id));
-        return { ok: true, status: 200, json: async () => ({ scenes }) };
+        return { ok: true, status: 200, json: async () => scenesBody(scenes) };
       }
       return { ok: false, status: 404, json: async () => ({}) };
     }),

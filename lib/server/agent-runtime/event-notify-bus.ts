@@ -40,13 +40,12 @@ export const AGENT_EVENT_PROBE_CHANNEL = 'openmaic_agent_event_selfcheck';
 export const AGENT_EVENT_NOTIFY_APPLICATION_NAME = 'openmaic-agent-notify-bus';
 
 export type AgentEventWakeupRoute =
-  | { kind: 'owner'; ownerId: string }
   | { kind: 'session'; sessionId: string }
   | { kind: 'stage'; stageId: string }
   /** A generation run's event log (`lib/server/generation/run/`). */
   | { kind: 'generation-run'; runId: string }
-  /** The generation runs of one owner: one changed state. */
-  | { kind: 'generation-run-owner'; ownerId: string };
+  /** What the notifications of one owner name (`lib/server/notifications/`): some of it changed. */
+  | { kind: 'owner-resources'; ownerId: string };
 
 type Subscriber = () => void;
 
@@ -104,16 +103,14 @@ const state = (globalWithBus[GLOBAL_KEY] ??= createState());
 
 function routeKey(route: AgentEventWakeupRoute): string {
   switch (route.kind) {
-    case 'owner':
-      return `owner:${route.ownerId}`;
     case 'session':
       return `session:${route.sessionId}`;
     case 'stage':
       return `stage:${route.stageId}`;
     case 'generation-run':
       return `generation-run:${route.runId}`;
-    case 'generation-run-owner':
-      return `generation-run-owner:${route.ownerId}`;
+    case 'owner-resources':
+      return `owner-resources:${route.ownerId}`;
   }
 }
 
@@ -121,9 +118,6 @@ function parseRoute(notification: Notification): AgentEventWakeupRoute | null {
   if (notification.channel !== AGENT_EVENT_NOTIFY_CHANNEL || !notification.payload) return null;
   try {
     const value = JSON.parse(notification.payload) as Partial<AgentEventWakeupRoute>;
-    if (value.kind === 'owner' && typeof value.ownerId === 'string' && value.ownerId) {
-      return { kind: 'owner', ownerId: value.ownerId };
-    }
     if (value.kind === 'session' && typeof value.sessionId === 'string' && value.sessionId) {
       return { kind: 'session', sessionId: value.sessionId };
     }
@@ -133,12 +127,8 @@ function parseRoute(notification: Notification): AgentEventWakeupRoute | null {
     if (value.kind === 'generation-run' && typeof value.runId === 'string' && value.runId) {
       return { kind: 'generation-run', runId: value.runId };
     }
-    if (
-      value.kind === 'generation-run-owner' &&
-      typeof value.ownerId === 'string' &&
-      value.ownerId
-    ) {
-      return { kind: 'generation-run-owner', ownerId: value.ownerId };
+    if (value.kind === 'owner-resources' && typeof value.ownerId === 'string' && value.ownerId) {
+      return { kind: 'owner-resources', ownerId: value.ownerId };
     }
   } catch {
     // A malformed or foreign payload is unrelated to this process's streams.
@@ -417,9 +407,9 @@ const PG_NOTIFY_PAYLOAD_MAX_BYTES = 8000;
  * PostgreSQL delivers this only at commit and folds identical channel+payload
  * NOTIFY calls within one transaction, naturally coalescing event bursts.
  *
- * Volatile signals (no event row, no owner counter slot) reuse this same
- * channel with the same payload route — same lossy semantics. There is
- * intentionally no separate API for them until a real consumer exists.
+ * Volatile signals (no event row) reuse this same channel with the same
+ * payload route — same lossy semantics. There is intentionally no separate API
+ * for them until a real consumer exists.
  */
 export async function notifyDurableAgentEvent(
   db: NotifyDb,

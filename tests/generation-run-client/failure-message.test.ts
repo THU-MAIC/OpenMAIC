@@ -1,9 +1,16 @@
+import { createInstance } from 'i18next';
 import { describe, expect, it } from 'vitest';
 
 import enUS from '@/lib/i18n/locales/en-US.json';
+import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import { applyRunEvent, viewFromSnapshot } from '@/lib/generation-run-client/reducer';
-import { runFailureText, sceneFailureText } from '@/lib/generation-run-client/failure-message';
-import { RunApiError, runApiErrorText } from '@/lib/generation-run-client/api';
+import {
+  isNarrationFailureStep,
+  pendingSceneFailureText,
+  runFailureText,
+  translateFailureText,
+} from '@/lib/generation-run-client/failure-message';
+import { RunApiError, runErrorText } from '@/lib/generation-run-client/api';
 
 import { event, snapshot } from './fixtures';
 
@@ -36,85 +43,103 @@ describe('what a paused run says', () => {
       runFailureText({
         step,
         errorCode: 'PROVIDER_QUOTA_EXHAUSTED',
-        statusCode: 429,
         message: 'raw provider message',
       }),
     ).toEqual({
-      key: 'generation.quotaExhausted',
+      key: 'errors.PROVIDER_QUOTA_EXHAUSTED',
     });
   });
 
-  it('prefers a classified provider quota failure over its HTTP status in a scene', () => {
-    expect(sceneFailureText({ errorCode: 'PROVIDER_QUOTA_EXHAUSTED', statusCode: 403 })).toEqual({
-      key: 'generation.quotaExhausted',
-    });
+  it('says that the connection of a plan expired, whichever step met it', () => {
+    for (const step of ['research', 'outline', 'scene:0:content', 'scene:0:narration']) {
+      expect(at(step, { errorCode: 'PLAN_CONNECTION_EXPIRED' })).toEqual({
+        key: 'errors.PLAN_CONNECTION_EXPIRED',
+      });
+    }
   });
 
-  it.each(['outline', 'scene:1:content'])(
-    'leaves a host’s own quota code at %s to the host’s message',
-    (step) => {
-      expect(
-        runFailureText({ step, errorCode: 'QUOTA_EXHAUSTED', message: 'Upgrade your plan' }),
-      ).toEqual({ text: 'Upgrade your plan' });
-    },
-  );
-
-  it('keeps the host’s own message when it refuses to start a run', () => {
-    const translate = (key: string) => `translated:${key}`;
-    expect(
-      runApiErrorText(
-        new RunApiError(
-          402,
-          'QUOTA_EXHAUSTED',
-          'No credit left: https://host.example/billing',
-          'upload.generateFailed',
-        ),
-        translate,
-      ),
-    ).toBe('No credit left: https://host.example/billing');
-    expect(
-      runApiErrorText(
-        new RunApiError(429, 'ACTIVE_RUN_LIMIT', 'too many runs', 'upload.generateFailed'),
-        translate,
-      ),
-    ).toBe('translated:generation.activeRunLimit');
-  });
-
-  it('says a scene failure the way the classic preview did', () => {
-    expect(at('scene:0:content', { errorCode: 'UPSTREAM_ERROR', statusCode: 503 })).toEqual({
-      key: 'generation.sceneGenerateProviderUnavailable',
-    });
-    expect(at('scene:0:actions', { errorCode: 'RATE_LIMITED', statusCode: 429 })).toEqual({
-      key: 'generation.sceneGenerateRateLimited',
-    });
-    expect(at('scene:0:content', { errorCode: 'UPSTREAM_ERROR', statusCode: 401 })).toEqual({
-      key: 'generation.sceneGenerateAuthFailed',
-    });
-    expect(at('scene:0:content', { errorCode: 'MISSING_API_KEY' })).toEqual({
-      key: 'generation.sceneGenerateAuthFailed',
-    });
+  it('chooses the sentence of a scene step or the outline by its code', () => {
+    for (const code of ['PROVIDER_AUTH_FAILED', 'RATE_LIMITED', 'MISSING_API_KEY']) {
+      expect(at('scene:0:content', { errorCode: code })).toEqual({
+        code,
+        general: 'generation.sceneGenerateFailed',
+      });
+      expect(at('outline', { errorCode: code })).toEqual({
+        code,
+        general: 'generation.outlineGenerateFailed',
+      });
+    }
     expect(at('scene:2:actions', { errorCode: 'GENERATION_FAILED' })).toEqual({
       key: 'generation.sceneGenerateInvalidResponse',
     });
-    expect(at('scene:0:content', { errorCode: 'INTERNAL_ERROR' })).toEqual({
-      key: 'generation.sceneGenerateFailed',
+  });
+
+  it('says the sentence of the host at every step, in the language it is given in', async () => {
+    const i18n = createInstance();
+    await i18n.init({
+      lng: 'zh-CN',
+      fallbackLng: 'zh-CN',
+      resources: {
+        'zh-CN': { translation: zhCN, hostErrors: { NO_BALANCE: 'zh: Your balance is too low.' } },
+        'en-US': { translation: enUS },
+      },
     });
-    // An unknown code (or none) says the run's own message.
-    expect(at('scene:0:content', { errorCode: 'SOMETHING_NEW', statusCode: 400 })).toEqual({
-      text: 'raw message',
+    const errorCode = 'NO_BALANCE';
+    for (const step of [
+      'material-analysis',
+      'research',
+      'outline',
+      'scene:0:content',
+      'scene:2:narration',
+    ]) {
+      const text = at(step, { errorCode });
+      expect(translateFailureText(text, i18n.t, errorCode)).toBe('zh: Your balance is too low.');
+      const english = i18n.getFixedT('en-US');
+      expect(translateFailureText(text, english, errorCode)).toBe(
+        translateFailureText(at(step), english),
+      );
+    }
+    const refused = new RunApiError(402, errorCode, 'raw', 'upload.generateFailed');
+    expect(runErrorText(refused, i18n.t, 'x')).toBe('zh: Your balance is too low.');
+    expect(runErrorText(refused, i18n.getFixedT('en-US'), 'x')).toBe(enUS.upload.generateFailed);
+  });
+
+  it('never says the message of a failure, whatever its code', async () => {
+    const i18n = createInstance();
+    await i18n.init({
+      lng: 'zh-CN',
+      resources: { 'zh-CN': { translation: zhCN } },
     });
-    expect(at('scene:0:content')).toEqual({ text: 'raw message' });
+    const raw = 'No credit left: https://host.example/billing';
+    for (const errorCode of [undefined, 'QUOTA_EXHAUSTED', 'INTERNAL_ERROR', 'errors.X', 'a']) {
+      expect(translateFailureText(at('outline', { errorCode, message: raw }), i18n.t)).toBe(
+        zhCN.generation.outlineGenerateFailed,
+      );
+      const refused = new RunApiError(402, errorCode, raw, 'upload.generateFailed');
+      expect(runErrorText(refused, i18n.t, 'x')).toBe(zhCN.upload.generateFailed);
+    }
+    expect(translateFailureText(at('outline', { errorCode: 'RATE_LIMITED' }), i18n.t)).toBe(
+      zhCN.errors.RATE_LIMITED,
+    );
+    expect(runErrorText(new TypeError('Failed to fetch'), i18n.t, 'upload.generateFailed')).toBe(
+      zhCN.upload.generateFailed,
+    );
   });
 
   it('says the other steps as their own screens did', () => {
     expect(at('scene:0:narration')).toEqual({ key: 'generation.speechFailed' });
-    expect(at('material-analysis')).toEqual({ key: 'generation.courseMaterialParseFailed' });
-    expect(at('outline')).toEqual({ text: 'raw message' });
-    expect(runFailureText({ step: 'outline', message: '' })).toEqual({
-      key: 'generation.outlineGenerateFailed',
+    // Such as an execution the host refused before any step.
+    expect(at('', { errorCode: 'QUOTA_EXHAUSTED' })).toEqual({
+      code: 'QUOTA_EXHAUSTED',
+      general: 'upload.generateFailed',
     });
-    expect(runFailureText({ step: 'research', message: '' })).toEqual({
+    expect(at('material-analysis')).toEqual({ key: 'generation.courseMaterialParseFailed' });
+    // The search is not the model service the codes speak of, but a missing key is one.
+    expect(at('research', { errorCode: 'PROVIDER_AUTH_FAILED' })).toEqual({
       key: 'generation.webSearchFailed',
+    });
+    expect(at('research', { errorCode: 'MISSING_API_KEY' })).toEqual({
+      key: 'errors.MISSING_API_KEY',
     });
   });
 
@@ -134,6 +159,78 @@ describe('what a paused run says', () => {
       message: 'x',
       errorCode: 'UPSTREAM_ERROR',
       statusCode: 502,
+    });
+  });
+
+  it('recognizes narration steps and surfaces actionable narration guidance on pending cards', () => {
+    expect(isNarrationFailureStep('scene:0:narration')).toBe(true);
+    expect(isNarrationFailureStep('scene:12:narration')).toBe(true);
+    expect(isNarrationFailureStep('scene:0:content')).toBe(false);
+    expect(isNarrationFailureStep(null)).toBe(false);
+
+    expect(
+      pendingSceneFailureText(
+        {
+          step: 'scene:2:narration',
+          errorCode: 'QWEN_VC_RECLONE_REQUIRED',
+          outlineId: 'o3',
+        },
+        'o3',
+      ),
+    ).toEqual({ key: 'generation.qwenCloneNewGenerationHint' });
+    expect(
+      pendingSceneFailureText(
+        {
+          step: 'scene:2:narration',
+          errorCode: 'PROVIDER_QUOTA_EXHAUSTED',
+          outlineId: 'o3',
+        },
+        'o3',
+      ),
+    ).toEqual({ key: 'errors.PROVIDER_QUOTA_EXHAUSTED' });
+    expect(
+      pendingSceneFailureText(
+        {
+          step: 'scene:2:narration',
+          errorCode: 'PROVIDER_ACTION_REQUIRED',
+          message: 'Review your account usage.',
+          outlineId: 'o3',
+        },
+        'o3',
+      ),
+    ).toEqual({ text: 'Review your account usage.' });
+    expect(pendingSceneFailureText({ step: 'scene:2:narration', outlineId: 'o3' }, 'o3')).toEqual({
+      key: 'generation.speechFailed',
+    });
+    expect(
+      pendingSceneFailureText(
+        { step: 'scene:2:narration', errorCode: 'QWEN_VC_RECLONE_REQUIRED', outlineId: 'o3' },
+        'o2',
+      ),
+    ).toBeUndefined();
+    expect(
+      pendingSceneFailureText(
+        { step: 'scene:2:actions', errorCode: 'RATE_LIMITED', outlineId: 'o3' },
+        'o3',
+      ),
+    ).toEqual({ code: 'RATE_LIMITED', general: 'generation.sceneGenerateFailed' });
+  });
+
+  it('says a full asset pool the same at every step, before the step’s own sentence', () => {
+    const full = { key: 'generation.storageFull' };
+    // The step's own sentence is wrong here: the material was parsed, its images did not fit.
+    expect(at('material-analysis', { errorCode: 'ASSET_QUOTA_EXCEEDED' })).toEqual(full);
+    expect(at('scene:0:content', { errorCode: 'ASSET_QUOTA_EXCEEDED' })).toEqual(full);
+    expect(at('scene:0:narration', { errorCode: 'ASSET_QUOTA_EXCEEDED' })).toEqual(full);
+    expect(
+      pendingSceneFailureText(
+        { errorCode: 'ASSET_QUOTA_EXCEEDED', step: 'scene:0:narration', outlineId: 'o1' },
+        'o1',
+      ),
+    ).toEqual(full);
+    // The step's sentence is kept for every other code.
+    expect(at('material-analysis', { errorCode: 'INTERNAL_ERROR' })).toEqual({
+      key: 'generation.courseMaterialParseFailed',
     });
   });
 });

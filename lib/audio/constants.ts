@@ -27,6 +27,7 @@
  * - supportedLanguages: Languages supported by the provider (ASR only)
  */
 
+import { OLIVE_API_BASE_URL } from '@/lib/config/olive';
 import type {
   BuiltInTTSProviderId,
   TTSProviderId,
@@ -80,6 +81,10 @@ export const MINIMAX_TTS_MODELS = [
   { id: 'speech-02-turbo', name: 'Speech 02 Turbo' },
 ] as const;
 
+/** IDs issued by OpenMAIC for new MiniMax clones, independent of the display name. */
+export const MINIMAX_CLONE_VOICE_PREFIX = 'openmaic-';
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 /** Default wire target for enrollment and synthesis; the server may override it. */
 export const DEFAULT_QWEN_VOICE_CLONE_TARGET = 'cosyvoice-v3.5-plus';
 /** Persisted clone group, not an upstream request model. Keep its saved value stable. */
@@ -102,6 +107,15 @@ export function isQwenVoiceCloneModel(modelId?: string, configuredModelId?: stri
 /** Provider-issued clone IDs carry the enrollment target as their prefix. */
 export function qwenVoiceMatchesTargetModel(voiceId: string, targetModel: string): boolean {
   return voiceId.trim().startsWith(`${targetModel}-`);
+}
+
+/**
+ * Whether a saved clone must be enrolled again for `targetModel`. Only a
+ * CosyVoice target binds its clone IDs, so other targets never reject one.
+ * The server's check and the settings' markers both use this rule.
+ */
+export function qwenVoiceNeedsReclone(voiceId: string, targetModel: string): boolean {
+  return targetModel.startsWith('cosyvoice-') && !qwenVoiceMatchesTargetModel(voiceId, targetModel);
 }
 
 /** Built-in and explicitly configured Qwen catalogue voices never use the clone model. */
@@ -141,22 +155,38 @@ export function resolveTTSModelForVoice(
     : TTS_PROVIDERS['qwen-tts'].defaultModelId;
 }
 
+/** Provider-hosted clones can be used by ID without a browser-local profile. */
+export function isProviderCloneVoice(
+  providerId: string,
+  voiceId: string,
+  configuredVoices?: readonly { id: string }[],
+): boolean {
+  if (providerId === 'qwen-tts') return isQwenCloneVoice(voiceId, configuredVoices);
+  return (
+    providerId === 'minimax-tts' &&
+    voiceId.startsWith(MINIMAX_CLONE_VOICE_PREFIX) &&
+    UUID_V4.test(voiceId.slice(MINIMAX_CLONE_VOICE_PREFIX.length))
+  );
+}
+
 /** Replacement catalogues restrict presets while retaining provider-specific user voices. */
 export function voiceAllowedByConfiguredCatalogue(
   providerId: string,
   voiceId: string,
   configuredVoices?: readonly { id: string }[],
 ): boolean {
-  if (!configuredVoices || configuredVoices.some((voice) => voice.id === voiceId)) return true;
-  if (providerId === 'qwen-tts') return isQwenCloneVoice(voiceId, configuredVoices);
-  return providerId === VOXCPM_TTS_PROVIDER_ID && !!getVoxCPMProfileIdFromVoiceId(voiceId);
+  return (
+    !configuredVoices ||
+    configuredVoices.some((voice) => voice.id === voiceId) ||
+    isProviderCloneVoice(providerId, voiceId, configuredVoices) ||
+    (providerId === VOXCPM_TTS_PROVIDER_ID && !!getVoxCPMProfileIdFromVoiceId(voiceId))
+  );
 }
 
 /**
  * Whether a model can speak a voice: a catalogue voice that lists compatible
- * models (OpenAI's Marin and Cedar need gpt-4o-mini-tts) only on those; any
- * other voice (no such list, a clone, a user voice) on any model. Without a
- * model the provider's default model is meant.
+ * models only on those; any other voice (no such list, a clone, a user voice)
+ * on any model. Without a model the provider's default model is meant.
  */
 export function voiceServesModel(
   providerId: string,
@@ -176,36 +206,19 @@ export function voiceServesModel(
 export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
   'openai-tts': {
     id: 'openai-tts',
-    name: 'OpenAI TTS',
+    name: 'OpenAI-compatible TTS',
     requiresApiKey: true,
     defaultBaseUrl: 'https://api.openai.com/v1',
     endpointPath: '/audio/speech',
     icon: '/logos/openai.svg',
-    models: [
-      { id: 'gpt-4o-mini-tts', name: 'GPT-4o Mini TTS' },
-      { id: 'tts-1', name: 'TTS-1' },
-      { id: 'tts-1-hd', name: 'TTS-1 HD' },
-    ],
-    defaultModelId: 'gpt-4o-mini-tts',
+    // OpenAI retires its /audio/speech models on 2027-01-06 (#2502). The
+    // provider stays as the adapter for OpenAI-compatible endpoints, whose
+    // models the deployment declares. An endpoint referenced without a model
+    // keeps receiving the model it always received.
+    models: [],
+    defaultModelId: '',
+    fallbackModelId: 'gpt-4o-mini-tts',
     voices: [
-      // Recommended voices (best quality)
-      {
-        id: 'marin',
-        name: 'Marin',
-        language: 'en',
-        gender: 'neutral',
-        description: 'voiceMarin',
-        compatibleModels: ['gpt-4o-mini-tts'],
-      },
-      {
-        id: 'cedar',
-        name: 'Cedar',
-        language: 'en',
-        gender: 'neutral',
-        description: 'voiceCedar',
-        compatibleModels: ['gpt-4o-mini-tts'],
-      },
-      // Standard voices (alphabetical)
       {
         id: 'alloy',
         name: 'Alloy',
@@ -770,6 +783,7 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
     id: 'minimax-tts',
     name: 'MiniMax TTS',
     requiresApiKey: true,
+    supportsAccountVoices: true,
     defaultBaseUrl: 'https://api.minimaxi.com',
     icon: '/logos/minimax.svg',
     models: MINIMAX_TTS_MODELS.map((m) => ({ id: m.id, name: m.name })),
@@ -874,6 +888,46 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
     },
   },
 
+  'deepseek-tts': {
+    id: 'deepseek-tts',
+    name: 'DeepSeek TTS',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://api.deepseek.com/v1',
+    endpointPath: '/tools/tts',
+    icon: '/logos/deepseek.svg',
+    // The speech API has no model parameter.
+    models: [],
+    defaultModelId: '',
+    // Both voices read every supported language; the language is detected
+    // from the text.
+    voices: [
+      { id: 'stella', name: 'Stella', language: 'zh-CN', gender: 'female' },
+      { id: 'tide', name: 'Tide', language: 'zh-CN', gender: 'male' },
+    ],
+    supportedFormats: ['wav'],
+    // The full-text API has no speed control.
+    supportsSpeed: false,
+  },
+
+  'olive-tts': {
+    id: 'olive-tts',
+    name: 'Olive',
+    requiresApiKey: true,
+    defaultBaseUrl: OLIVE_API_BASE_URL,
+    endpointPath: '/audio/speech',
+    icon: '/logos/olive.svg',
+    models: [{ id: 'olive-tts', name: 'Olive Speech' }],
+    defaultModelId: 'olive-tts',
+    voices: [
+      { id: 'teacher', name: '老师 (Teacher)', language: 'zh-CN' },
+      { id: 'lively', name: '活泼 (Lively)', language: 'zh-CN' },
+      { id: 'broadcast', name: '播报 (Broadcast)', language: 'zh-CN' },
+      { id: 'history', name: '历史 (History)', language: 'zh-CN' },
+    ],
+    supportedFormats: ['mp3', 'wav'],
+    supportsSpeed: false,
+  },
+
   'voxcpm-tts': {
     id: VOXCPM_TTS_PROVIDER_ID,
     name: 'VoxCPM2',
@@ -895,11 +949,13 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
     id: 'doubao-tts',
     name: '豆包 TTS 2.0（火山引擎）',
     requiresApiKey: true,
+    scopeVoiceRejectionsToSettings: true,
     defaultBaseUrl: 'https://openspeech.bytedance.com/api/v3/tts',
     endpointPath: '/unidirectional',
     icon: '/logos/doubao.svg',
     models: [],
-    defaultModelId: '',
+    // Resource used by the native synthesis adapter when the host selects this provider.
+    defaultModelId: 'seed-tts-2.0',
     voices: [
       { id: 'zh_female_vv_uranus_bigtts', name: 'Vivi 2.0', language: 'zh-CN', gender: 'female' },
       {
@@ -996,6 +1052,11 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
     id: 'elevenlabs-tts',
     name: 'ElevenLabs TTS',
     requiresApiKey: true,
+    supportsAccountVoices: true,
+    accountVoiceCatalogueComplete: true,
+    configuredCatalogueExcludesSavedVoices: true,
+    allowUnverifiedDeploymentRosterVoices: true,
+    scopeVoiceRejectionsToSettings: true,
     defaultBaseUrl: 'https://api.elevenlabs.io/v1',
     endpointPath: '/text-to-speech',
     icon: '/logos/elevenlabs.svg',
@@ -1005,7 +1066,7 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
       { id: 'eleven_flash_v2', name: 'Flash v2' },
     ],
     defaultModelId: 'eleven_multilingual_v2',
-    // Free-tier-safe fallback set; account-specific/custom voices should come from /v2/voices dynamically later.
+    // Also available when the active service cannot list a personal voice catalogue.
     voices: [
       {
         id: 'EXAVITQu4vr4xnSDxMaL',
@@ -1631,6 +1692,27 @@ export const ASR_PROVIDERS: Record<BuiltInASRProviderId, ASRProviderConfig> = {
     // 10 MB input_audio cap with headroom for the WAV header.
     maxChunkSeconds: 180,
   },
+
+  'deepseek-asr': {
+    id: 'deepseek-asr',
+    name: 'DeepSeek ASR',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://api.deepseek.com/v1',
+    endpointPath: '/tools/asr',
+    icon: '/logos/deepseek.svg',
+    // The speech API has no model parameter.
+    models: [],
+    defaultModelId: '',
+    // No language parameter: the language is detected from the audio.
+    supportedLanguages: ['auto'],
+    // 16-bit PCM WAV or Ogg Opus. Browser recordings (WebM) are transcoded
+    // to WAV client-side before upload.
+    supportedFormats: ['wav', 'ogg'],
+    // One request takes at most 120 seconds of audio (and 8 MiB). Media
+    // chunks are 16 kHz mono s16le WAV (32 KiB/s), so 110 s is ~3.4 MiB and
+    // stays under the duration cap with headroom for segment rounding.
+    maxChunkSeconds: 110,
+  },
 };
 
 /**
@@ -1647,13 +1729,15 @@ export const DEFAULT_TTS_VOICES: Record<BuiltInTTSProviderId, string> = {
   'elevenlabs-tts': 'EXAVITQu4vr4xnSDxMaL',
   'minimax-tts': 'female-yujie',
   'xiaomi-tts': 'mimo_default',
+  'deepseek-tts': 'stella',
+  'olive-tts': 'teacher',
   'google-tts': 'Kore',
   'lemonade-tts': 'af_heart',
   'browser-native-tts': 'default',
 };
 
 export const DEFAULT_TTS_MODELS: Record<BuiltInTTSProviderId, string> = {
-  'openai-tts': 'gpt-4o-mini-tts',
+  'openai-tts': '',
   'azure-tts': '',
   'glm-tts': 'glm-tts',
   'qwen-tts': 'qwen3-tts-flash',
@@ -1662,6 +1746,8 @@ export const DEFAULT_TTS_MODELS: Record<BuiltInTTSProviderId, string> = {
   'elevenlabs-tts': 'eleven_multilingual_v2',
   'minimax-tts': 'speech-2.8-hd',
   'xiaomi-tts': 'mimo-v2.5-tts',
+  'deepseek-tts': '',
+  'olive-tts': 'olive-tts',
   'google-tts': 'gemini-3.8-flash-lite-tts',
   'lemonade-tts': 'kokoro-v1',
   'browser-native-tts': '',

@@ -7,6 +7,7 @@ const reasonKeys: Record<SandboxErrorReason, string> = {
   STUDY_BUSY: 'sandbox.errors.environmentBusy',
   ENVIRONMENT_CHANGED: 'sandbox.errors.environmentChanged',
   PROGRESS_CHANGED: 'sandbox.errors.progressChanged',
+  PBL_TEACHING_BUSY: 'pblV3.waitForReply',
   PBL_REPORT_PENDING: 'pblV3.reportCopy.waitFinal',
   WORKBENCH_ACCESS_DENIED: 'sandbox.errors.workbenchAccessDenied',
   WORKSPACE_FILE_CONFLICT: 'sandbox.errors.fileConflict',
@@ -17,9 +18,16 @@ const reasonKeys: Record<SandboxErrorReason, string> = {
   PBL_COMMAND_SIZE: 'sandbox.errors.commandSize',
   WORKSPACE_COMMAND_ACTIVE: 'sandbox.errors.commandActive',
   WORKSPACE_TERMINAL_ACTIVE: 'sandbox.errors.terminalActive',
+  PBL_EXIT_ARTIFACT_UNCHANGED: 'pblV3.exit.artifactUnchanged',
+  PBL_EXIT_PLAN_CHANGED: 'pblV3.exit.planChanged',
+  PBL_EXIT_BUILD_REQUIRED: 'pblV3.exit.buildRequired',
+  PBL_PLAN_EARLIER_CHANGED: 'pblV3.exit.planEarlierChanged',
+  PBL_TEST_ALREADY_RECORDED: 'pblV3.testResult.sameVersion',
+  PBL_REPAIR_STALE: 'pblV3.testResult.repairStale',
+  PBL_EXIT_TESTS_STALE: 'pblV3.exit.testsStale',
 };
 
-/** Translate structured workspace errors; retain fixed server messages for legacy errors. */
+/** The sentence of a workspace error. The server's own text only goes to the console. */
 export function sandboxErrorMessage(error?: {
   code?: string;
   reason?: string;
@@ -41,5 +49,6 @@ export function sandboxErrorMessage(error?: {
     return getClientTranslation('sandbox.errors.invalidRequest');
   if (error?.code === 'SANDBOX_UNSUPPORTED')
     return getClientTranslation('sandbox.errors.unsupported');
-  return error?.message || getClientTranslation('sandbox.requestFailed');
+  if (error) console.warn('Sandbox request failed:', error);
+  return getClientTranslation('sandbox.requestFailed');
 }

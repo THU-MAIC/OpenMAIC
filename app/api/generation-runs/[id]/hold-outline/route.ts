@@ -7,6 +7,9 @@
  *     deadline); a `wait` run answers as it is. 409 `RUN_STATE_CONFLICT` once
  *     the outline was confirmed, or for an `auto` run. Idempotent by
  *     `commandId`: a repeated command answers what the first one did.
+ *
+ * Transitional: forwards to the Runtime contract, see
+ * `lib/server/runtime-forward/legacy-runs.ts`. The web app uses `/api/v1/*`.
  */
 import type { NextRequest } from 'next/server';
 
@@ -21,18 +24,15 @@ import {
   parseHoldOutline,
   readJsonBody,
 } from '@/lib/server/generation/run/input';
-import {
-  holdGenerationRunOutline,
-  isRunId,
-  RunCommandConflictError,
-} from '@/lib/server/generation/run/store';
+import { isRunId } from '@/lib/server/generation/run/store';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
+import { forwardCommand } from '@/lib/server/runtime-forward/legacy-runs';
 
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     if (!isRunId(id)) return ownerNotFound(responseHeaders);
     const body = await readJsonBody(req, MAX_COMMAND_BODY_BYTES);
     if (!body.ok) {
@@ -40,15 +40,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     const parsed = parseHoldOutline(body.value);
     if (!parsed.ok) return ownerApiError('INVALID_REQUEST', 400, parsed.message, responseHeaders);
-    try {
-      const result = await holdGenerationRunOutline(id, ownerId, parsed.value);
-      if (!result) return ownerNotFound(responseHeaders);
-      return withOwnerResponseHeaders(apiSuccess({ ...result }), responseHeaders);
-    } catch (error) {
-      if (error instanceof RunCommandConflictError) {
-        return ownerApiError('RUN_STATE_CONFLICT', 409, error.message, responseHeaders);
-      }
-      throw error;
-    }
+    const held = await forwardCommand(
+      'holdGenerationOutline',
+      principal,
+      id,
+      parsed.value.commandId,
+      undefined,
+      responseHeaders,
+    );
+    if (!held.ok) return held.response;
+    return withOwnerResponseHeaders(apiSuccess(held.value), responseHeaders);
   });
 }

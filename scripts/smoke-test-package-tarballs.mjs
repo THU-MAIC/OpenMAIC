@@ -159,6 +159,9 @@ import { SlideCanvas } from '@openmaic/renderer';
 import { createEditorTransaction as createEditorTransactionFromRoot } from '@openmaic/editor';
 import { createEditorTransaction } from '@openmaic/editor/core';
 import { EMPTY_SELECTION } from '@openmaic/editor/react';
+import { exportPptx, exportClassroomZip } from '@openmaic/exporter';
+import { inlineHtmlAssets } from '@openmaic/exporter/html';
+import JSZip from 'jszip';
 import { EditableSlideCanvasWithUI } from '@openmaic/editor/ui';
 
 assert.equal(typeof RUNTIME_DSL_VERSION, 'string');
@@ -168,6 +171,31 @@ assert.equal(typeof SlideCanvas, 'function');
 assert.equal(typeof createEditorTransactionFromRoot, 'function');
 assert.equal(typeof createEditorTransaction, 'function');
 assert.equal(typeof EMPTY_SELECTION, 'object');
+const deck = await exportPptx([{
+  id: 'slide',
+  viewportSize: 960,
+  viewportRatio: 9 / 16,
+  theme: { fontName: 'Arial', fontColor: '#000000', backgroundColor: '#ffffff', themeColors: ['#000000'] },
+  elements: [{
+    id: 'math', type: 'latex', left: 20, top: 20, width: 200, height: 60,
+    rotate: 0, latex: 'x^2', color: '#000000', fontSize: 24,
+  }],
+}]);
+assert(deck instanceof Blob);
+const slideXml = await (await JSZip.loadAsync(await deck.arrayBuffer()))
+  .file('ppt/slides/slide1.xml').async('string');
+assert(slideXml.includes('<m:oMath>'));
+const classroom = await exportClassroomZip({
+  formatVersion: 1, appVersion: '0.0.0', exportedAt: '2026-12-09T00:00:00.000Z',
+  stage: { name: 'Smoke test', createdAt: 0, updatedAt: 0 },
+  agents: [], scenes: [], mediaIndex: {},
+});
+assert(classroom.size > 0);
+const inlined = await inlineHtmlAssets('<img src="https://example.test/image.png">', {
+  fetchAsset: async () => ({ bytes: Uint8Array.of(1), contentType: 'image/png' }),
+});
+assert(inlined.html.includes('data:image/png;base64,AQ=='));
+
 assert.equal(typeof EditableSlideCanvasWithUI, 'function');
 
 // requirements-to-outlines references three snippets (inside media conditionals),

@@ -22,12 +22,12 @@ vi.mock('@/lib/audio/tts-providers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/audio/tts-providers')>()),
   generateTTS: mocks.generateTTS,
 }));
-vi.mock('@/lib/media/image-providers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/media/image-providers')>()),
+vi.mock('@/lib/server/media/image-registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/media/image-registry')>()),
   generateImage: mocks.generateImage,
 }));
-vi.mock('@/lib/media/video-providers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/media/video-providers')>()),
+vi.mock('@/lib/server/media/video-registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/media/video-registry')>()),
   generateVideo: mocks.generateVideo,
 }));
 vi.mock('@/lib/server/usage-storage', () => ({ recordGenerationUsage: vi.fn() }));
@@ -153,5 +153,34 @@ describe('media generation route refusals', () => {
       body: { success: false, errorCode, error },
     });
     expect(mocks.generateVideo).not.toHaveBeenCalled();
+  });
+
+  // The refusals above assert the provider was never called; these show the
+  // same mocks are the ones the routes call when the connection is usable.
+  it('POST /api/generate/image reaches the provider with a usable connection', async () => {
+    mocks.resolveMediaSlot.mockResolvedValue(connection('seedream', { managed: false }));
+    mocks.generateImage.mockResolvedValue({
+      url: 'https://cdn.example/a.png',
+      width: 8,
+      height: 8,
+    });
+    const { POST } = await import('@/app/api/generate/image/route');
+    const response = await POST(post('/api/generate/image', { prompt: 'A leaf' }));
+    expect(response.status).toBe(200);
+    expect(mocks.generateImage).toHaveBeenCalledTimes(1);
+  });
+
+  it('POST /api/generate/video reaches the provider with a usable connection', async () => {
+    mocks.resolveMediaSlot.mockResolvedValue(connection('seedance', { managed: false }));
+    mocks.generateVideo.mockResolvedValue({
+      url: 'https://cdn.example/a.mp4',
+      width: 8,
+      height: 8,
+      duration: 5,
+    });
+    const { POST } = await import('@/app/api/generate/video/route');
+    const response = await POST(post('/api/generate/video', { prompt: 'A river' }));
+    expect(response.status).toBe(200);
+    expect(mocks.generateVideo).toHaveBeenCalledTimes(1);
   });
 });

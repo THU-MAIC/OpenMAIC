@@ -86,8 +86,6 @@ function makeBody() {
         },
       ],
     },
-    apiKey: 'client-key',
-    model: 'client:model',
     thinkingConfig: { enabled: true, level: 'high' },
   };
 }
@@ -166,10 +164,7 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
     expect(response.status).toBe(200);
     expect(mocks.resolveModel).toHaveBeenCalledWith(
       expect.objectContaining({
-        modelString: 'client:model',
         stage: 'chat-adapter',
-        apiKey: 'client-key',
-        thinkingConfig: { enabled: true, level: 'high' },
       }),
     );
     expect(mocks.runPiDirectorLoop).toHaveBeenCalledWith(
@@ -177,25 +172,6 @@ describe('POST /api/chat/pi model and thinking resolution', () => {
         languageModel: { id: 'language-model' },
         thinkingConfig: { enabled: false },
         maxOutputTokens: 4096,
-      }),
-    );
-  });
-
-  it('forwards parsed x-model-routes user routes into chat-adapter resolution', async () => {
-    const { POST } = await import('@/app/api/chat/pi/route');
-    const response = await POST(
-      makeRequest(
-        makeBody(),
-        JSON.stringify({ 'chat-adapter': { model: 'anthropic:claude-sonnet-4' } }),
-      ),
-    );
-    await response.text();
-
-    expect(response.status).toBe(200);
-    expect(mocks.resolveModel).toHaveBeenCalledWith(
-      expect.objectContaining({
-        stage: 'chat-adapter',
-        userRoutes: { 'chat-adapter': { model: 'anthropic:claude-sonnet-4' } },
       }),
     );
   });

@@ -45,6 +45,8 @@ import {
 } from '@/lib/types/material-extraction-failure';
 import { toast } from 'sonner';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { errorText, hostErrorText } from '@/lib/i18n/error-text';
+import { UploadRefusedError } from '@/lib/workbench/upload-refused';
 import { cn } from '@/lib/utils/cn';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -56,7 +58,8 @@ import {
   MATERIAL_NAME_MAX_LENGTH,
   materialLibraryErrorKey,
   materialLibraryWriteErrorKey,
-  moveLibraryMaterials,
+  materialContentUrl,
+  moveLibraryMaterial,
   parseLibraryMaterial,
   renameLibraryFolder,
   renameLibraryMaterial,
@@ -86,7 +89,6 @@ import { WORKBENCH_MATERIAL_ACCEPT } from '@/lib/workbench/material-upload-polic
 import { materialAttachable } from '@/lib/workbench/material-mention';
 import {
   createMaterialUploadIdentityGate,
-  retryMaterialUpload,
   scheduleMaterialUploadBatch,
   type MaterialUploadIdentityGate,
 } from '@/lib/workbench/material-upload-scheduling';
@@ -102,8 +104,8 @@ const QUERY_DEBOUNCE_MS = 300;
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** A day for the "Date" column: month and day this year, the year too otherwise. */
-export function formatLibraryDate(value: number | string | undefined, locale: string): string {
-  if (value === undefined || value === '') return '';
+export function formatLibraryDate(value: number | undefined, locale: string): string {
+  if (value === undefined) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   const thisYear = date.getFullYear() === new Date().getFullYear();
@@ -161,20 +163,19 @@ function FolderIcon({ open }: { readonly open?: boolean }) {
 }
 
 /**
- * A known reason's label and explanation; the explanation states the numbers
- * the refusal carried (or the extractor's own limit), and drops a number the
- * service did not say.
+ * A known reason's explanation; it states the numbers the refusal carried (or
+ * the extractor's own limit), and drops a number the service did not say.
  */
-function failureCopyOf(
+function failureExplanation(
+  t: Translate,
   reasonCode: MaterialExtractionReasonCode,
   reasonValues?: MaterialExtractionReasonValues,
-): { label: string; description: string; values?: Record<string, number> } {
+): string {
   const { key, values } = extractionFailureDescription(reasonCode, reasonValues);
-  return {
-    label: `workspace.knowledgeBase.failure.${reasonCode}.label`,
-    description: `workspace.knowledgeBase.failure.${reasonCode}.${key}`,
-    ...(Object.keys(values).length ? { values } : {}),
-  };
+  return t(
+    `workspace.knowledgeBase.failure.${reasonCode}.${key}`,
+    Object.keys(values).length ? values : undefined,
+  );
 }
 
 /** Only known reasons get a user explanation; diagnostic text never enters the row. */
@@ -209,11 +210,17 @@ function StatusLabel({
   /** The smaller chip of a narrow row's details line. */
   readonly compact?: boolean;
 }) {
-  const { status, reasonCode } = material.extraction;
+  const { status, errorCode, textless } = material.extraction;
+  // The host's sentence for its own refusal opens like a reason's explanation;
+  // the chip itself has room for a label only.
+  const host = status === 'failed' ? hostErrorText(t, errorCode) : undefined;
+  const { reasonCode, reasonValues } = material.extraction;
+  const label = t(extractionLabelKey(status, reasonCode, textless, host !== undefined));
   const failure =
-    status === 'failed' && reasonCode
-      ? failureCopyOf(reasonCode, material.extraction.reasonValues)
-      : undefined;
+    host ??
+    (status === 'failed' && reasonCode
+      ? failureExplanation(t, reasonCode, reasonValues)
+      : undefined);
   const tone =
     STATUS_TONE[
       parsing(status)
@@ -245,14 +252,14 @@ function StatusLabel({
       ) : (
         <span aria-hidden="true" className={cn('size-1.5 shrink-0 rounded-full', tone.dot)} />
       )}
-      <span className="truncate">{t(extractionLabelKey(status, reasonCode))}</span>
+      <span className="truncate">{label}</span>
       {failure ? (
         <Popover>
           <PopoverTrigger asChild>
             <button
               type="button"
               data-ws-no-drag=""
-              aria-label={t('workspace.knowledgeBase.failure.more', { reason: t(failure.label) })}
+              aria-label={t('workspace.knowledgeBase.failure.more', { reason: label })}
               className={cn(
                 'inline-flex shrink-0 items-center justify-center rounded-full opacity-80 transition-opacity hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1',
                 compact ? 'size-5' : 'size-6',
@@ -262,11 +269,11 @@ function StatusLabel({
             </button>
           </PopoverTrigger>
           <PopoverContent
-            aria-label={t(failure.label)}
+            aria-label={label}
             className="max-w-[calc(100vw-2rem)] text-sm"
             collisionPadding={16}
           >
-            {t(failure.description, failure.values)}
+            {failure}
           </PopoverContent>
         </Popover>
       ) : null}
@@ -350,7 +357,7 @@ function UsageFill({ share, used }: { readonly share: number; readonly used: num
  * media -- counted separately. Without a pool quota only the usage is shown,
  * and nothing when the server sends no pool usage.
  */
-function FileStorage({
+function _FileStorage({
   limits,
   locale,
   t,
@@ -418,7 +425,7 @@ interface UploadEntry {
  * way the list is read again once the file is done.
  * Uploads are not cancelled by leaving the page; their rows go with it.
  */
-function useLibraryUploads(onUploaded: (stored: boolean) => void) {
+function useLibraryUploads(onUploaded: () => void) {
   const { t, locale } = useI18n();
   const [entries, setEntries] = useState<readonly UploadEntry[]>([]);
   const gate = useRef<MaterialUploadIdentityGate | null>(null);
@@ -435,10 +442,8 @@ function useLibraryUploads(onUploaded: (stored: boolean) => void) {
     }));
     setEntries((current) => [...current, ...jobs.map((job) => job.entry)]);
     void scheduleMaterialUploadBatch(gate.current, jobs, async ({ file, entry }) => {
-      let stored = false;
       try {
-        const material = await retryMaterialUpload(() => uploadWorkbenchMaterial(file));
-        stored = true;
+        const material = await uploadWorkbenchMaterial(file);
         setEntries((current) =>
           current.map((item) => (item.id === entry.id ? { ...item, material } : item)),
         );
@@ -447,26 +452,25 @@ function useLibraryUploads(onUploaded: (stored: boolean) => void) {
         const message =
           error instanceof WorkbenchMaterialUploadError
             ? error.userMessage(t, locale)
-            : error instanceof Error
-              ? error.message
-              : t('workbench.material.uploadFailed', { name: file.name });
+            : errorText(
+                t,
+                error instanceof UploadRefusedError ? error.code : undefined,
+                'workbench.material.uploadFailedShort',
+              );
         setEntries((current) =>
           current.map((item) => (item.id === entry.id ? { ...item, error: message } : item)),
         );
         return false;
       } finally {
-        // Once per file, after its last attempt (the 503 retries are inside
-        // `retryMaterialUpload`), whatever the answer: a failed answer can
-        // still follow a stored file -- the publication committed, then the
-        // reply was lost -- and only the listing can say which.
-        onUploaded(stored);
+        // Whatever the answer: a failed one can still follow a stored file,
+        // and only the listing can say which.
+        onUploaded();
       }
     });
   };
 
   return {
     entries,
-    pending: entries.some((entry) => entry.error === undefined && !entry.material),
     start,
     dismiss: (id: string) => setEntries((current) => current.filter((item) => item.id !== id)),
   };
@@ -579,8 +583,8 @@ export function MaterialLibraryPage({
   // page is still there: an upload or a write can answer after the teacher
   // left, and then there is nothing to refresh.
   const reloadIfMounted = useRef<MaterialLibraryTree['reload']>(() => {});
-  const uploads = useLibraryUploads((stored) => reloadIfMounted.current({ retryOnError: stored }));
-  const tree = useMaterialLibraryTree({ query, uploading: uploads.pending });
+  const uploads = useLibraryUploads(() => reloadIfMounted.current());
+  const tree = useMaterialLibraryTree({ query });
   useEffect(() => {
     reloadIfMounted.current = tree.reload;
     return () => {
@@ -799,19 +803,9 @@ export function MaterialLibraryPage({
     reveal.current = cause === 'enter' ? { folderId: null } : null;
     setCreating({ ...draft, busy: true, error: null });
     try {
-      const { folderId, created } = await createLibraryFolder(name);
-      if (created) {
-        own(() => null);
-        if (reveal.current) reveal.current = { folderId };
-      } else {
-        // That name is taken: the edit stays, saying so; the folder it names is not shown.
-        reveal.current = null;
-        own((current) => ({
-          ...current,
-          busy: false,
-          error: 'workspace.knowledgeBase.error.nameTaken',
-        }));
-      }
+      const folderId = await createLibraryFolder(name);
+      own(() => null);
+      if (reveal.current) reveal.current = { folderId };
     } catch (error) {
       reveal.current = null;
       own((current) => ({ ...current, busy: false, error: materialLibraryWriteErrorKey(error) }));
@@ -828,19 +822,14 @@ export function MaterialLibraryPage({
   const [deleting, setDeleting] = useState<DeleteRequest | null>(null);
 
   /** One write; the list is read again whatever it answered (§7). */
-  const write = async (
-    action: () => Promise<void>,
-    options?: { readonly retryRefreshOnSuccess?: boolean },
-  ): Promise<string | null> => {
-    let succeeded = false;
+  const write = async (action: () => Promise<void>): Promise<string | null> => {
     try {
       await action();
-      succeeded = true;
       return null;
     } catch (error) {
       return materialLibraryWriteErrorKey(error);
     } finally {
-      reloadIfMounted.current({ retryOnError: succeeded && options?.retryRefreshOnSuccess });
+      reloadIfMounted.current();
     }
   };
   const checkMaterialName = (name: string) => {
@@ -1018,9 +1007,7 @@ export function MaterialLibraryPage({
       const folderId = destination ?? null;
       if (!row || row.folderId === folderId) return;
       moving.current.add(materialId);
-      void write(() => moveLibraryMaterials([materialId], folderId), {
-        retryRefreshOnSuccess: true,
-      }).then((error) => {
+      void write(() => moveLibraryMaterial(materialId, folderId)).then((error) => {
         moving.current.delete(materialId);
         if (error) toast.error(t(error));
       });
@@ -1043,9 +1030,7 @@ export function MaterialLibraryPage({
                 // The menu itself restores its trigger; keep the existing refresh fallback.
                 returnedTo.current = opener.current;
                 opener.current = null;
-                void write(() => parseLibraryMaterial(material.materialId), {
-                  retryRefreshOnSuccess: true,
-                }).then((error) => {
+                void write(() => parseLibraryMaterial(material.materialId)).then((error) => {
                   if (error) toast.error(t(error));
                 });
               }),
@@ -1053,8 +1038,7 @@ export function MaterialLibraryPage({
           ]
         : []),
       {
-        // Inline types open in the tab; everything else downloads. The view's
-        // `opensInline` is the route's own decision; without it, Download.
+        // Inline types open in the tab; everything else downloads.
         id: 'open',
         label: t(
           material.opensInline
@@ -1062,7 +1046,7 @@ export function MaterialLibraryPage({
             : 'workspace.knowledgeBase.actions.downloadOriginal',
         ),
         icon: material.opensInline ? menuIcons.open : menuIcons.download,
-        href: `/api/materials/${encodeURIComponent(material.materialId)}/original`,
+        href: materialContentUrl(material.materialId),
         onSelect: () => {},
       },
       {
@@ -1133,7 +1117,7 @@ export function MaterialLibraryPage({
   // ── Rows ────────────────────────────────────────────────────────────
   /** A file's folder, when it is in one: a top-level file shows nothing (#1835 review §3). */
   const folderName = (material: LibraryMaterial) =>
-    material.folderId === null ? null : (material.folderName ?? null);
+    tree.folders.find((folder) => folder.id === material.folderId)?.name ?? null;
 
   const fileRow = (material: LibraryMaterial, options: { nested?: boolean; search?: boolean }) => {
     const layout = options.search ? LAYOUT.search : LAYOUT.tree;
@@ -1172,6 +1156,14 @@ export function MaterialLibraryPage({
                 {material.name}
               </span>
             )}
+            {material.extraction.parsedLocally ? (
+              <span
+                data-testid={`kb-parsed-locally-${material.materialId}`}
+                className="mt-0.5 block text-[11px] leading-4 text-amber-700 dark:text-amber-400"
+              >
+                {t('workspace.knowledgeBase.parsedLocally')}
+              </span>
+            ) : null}
             <span
               className={cn(
                 'mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] tabular-nums text-[color:var(--ws-ink-mute)]',
@@ -1363,7 +1355,7 @@ export function MaterialLibraryPage({
             bytes: material.bytes,
             mime: material.mimeType,
             folderId: null,
-            createdAt: '',
+            opensInline: false,
             extraction: { status: material.extractionStatus ?? 'pending' },
           },
           { search: tree.mode === 'search' },
@@ -1665,16 +1657,12 @@ export function MaterialLibraryPage({
         </header>
 
         {tree.limits ? (
-          // One panel, two measures side by side: the knowledge base's own
-          // allowance, and the file storage counted apart from it.
-          <section
-            className={cn(
-              'grid overflow-hidden rounded-xl border border-[color:var(--ws-line)] bg-[color:var(--ws-surface)] shadow-[var(--ws-lift-sm)]',
-              Number.isFinite(tree.limits.assetUsedBytes) && 'sm:grid-cols-2',
-            )}
-          >
+          // Single-panel storage meter: the knowledge base allowance only.
+          // FileStorage (the per-owner asset pool) is intentionally hidden
+          // until a user-facing management or cleanup interface exists.
+          // See THU-MAIC/OpenMAIC#2578.
+          <section className="overflow-hidden rounded-xl border border-[color:var(--ws-line)] bg-[color:var(--ws-surface)] shadow-[var(--ws-lift-sm)]">
             <Usage limits={tree.limits} locale={locale} t={t} />
-            <FileStorage limits={tree.limits} locale={locale} t={t} />
           </section>
         ) : null}
 

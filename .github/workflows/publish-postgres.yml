@@ -1,0 +1,165 @@
+name: Publish PostgreSQL packages
+
+# Builds, tests and rehearses the @openmaic/pg16-* packages. Publishing needs all of:
+#   - a manual run on `main` with `dry_run` unchecked. Merges, tags and pull requests never publish.
+#   - a reviewer's approval in the `release-postgres` environment. It must already exist with
+#     required reviewers and allow only `main`. GitHub creates a missing environment with no
+#     protection when a job names it, so `approval-setup` checks first, outside of it.
+#   - npm trusted publishing on each package: repository THU-MAIC/OpenMAIC, workflow
+#     `publish-postgres.yml`, environment `release-postgres`, "Allow npm publish". There is no npm token.
+#
+# The version is VERSION in tools/postgres/targets.mjs. Packages go out under the `candidate`
+# tag. Nothing here moves `latest` or the version the application uses. If a release stops
+# partway, use "Re-run failed jobs": it reuses the same archives and skips what is already
+# published. A new run builds different bytes, so it needs a new VERSION.
+
+on:
+  pull_request:
+    paths:
+      - 'tools/postgres/**'
+      - '.github/workflows/postgres-artifacts.yml'
+      - '.github/workflows/publish-postgres.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/postgres/**'
+      - '.github/workflows/postgres-artifacts.yml'
+      - '.github/workflows/publish-postgres.yml'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build, test and rehearse only, do not publish'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-postgres-${{ github.event_name == 'workflow_dispatch' && 'manual' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  approval-setup:
+    name: Check the approval setup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # read the environment's protection rules
+    steps:
+      - name: Require reviewers and a main-only rule
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHING: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/environments/release-postgres"
+          problem=
+          if ! reviewers="$(gh api "$api" --jq \
+            '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length')"; then
+            problem='it does not exist or cannot be read'
+          elif [[ "$reviewers" == 0 ]]; then
+            problem='it has no required reviewers'
+          elif ! branches="$(gh api "$api/deployment-branch-policies" --jq \
+            '[.branch_policies[] | "\(.type):\(.name)"] | join(" ")')" || [[ "$branches" != branch:main ]]; then
+            problem='it does not limit deployments to main'
+          fi
+          if [[ -z "$problem" ]]; then
+            echo 'release-postgres has reviewers and allows only main.'
+          elif [[ "$PUBLISHING" == true ]]; then
+            echo "::error::Refusing to publish. Environment release-postgres: $problem."
+            exit 1
+          else
+            echo "::notice::A release would stop here. Environment release-postgres: $problem."
+          fi
+
+  build:
+    name: Build
+    uses: ./.github/workflows/postgres-artifacts.yml
+
+  rehearse:
+    name: Rehearse the release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install the npm version that publishes
+        run: npm install --global --ignore-scripts npm@11.6.2
+      - name: Show that this job cannot publish
+        run: |
+          test -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}"
+          test -z "${NODE_AUTH_TOKEN:-}${NPM_TOKEN:-}"
+          if npm whoami; then
+            echo '::error::The rehearsal has npm credentials.'
+            exit 1
+          fi
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: pg16-*
+          path: ${{ runner.temp }}/artifacts
+      - name: Check the set and stop at npm's dry run
+        env:
+          DIGESTS: ${{ needs.build.outputs.digests }}
+        run: node tools/postgres/release.mjs "$RUNNER_TEMP/artifacts"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-record
+          path: release.json
+          if-no-files-found: error
+          retention-days: 90
+
+  # The only job with an identity npm accepts. It installs no dependencies and builds nothing.
+  publish:
+    name: Publish to npm
+    needs: [approval-setup, build, rehearse]
+    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: release-postgres
+    permissions:
+      actions: read # read this run's approvals and this commit's CI result
+      contents: read
+      id-token: write # npm trusted publishing and provenance
+    steps:
+      # The setup may have changed since the first job, so look for the approval itself.
+      - name: Require an approval and green CI for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          approvals="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" \
+            --jq '[.[] | select(.state == "approved" and any(.environments[]; .name == "release-postgres"))] | length')"
+          if [[ "$approvals" == 0 ]]; then
+            echo '::error::Nobody approved this run. Add required reviewers to release-postgres.'
+            exit 1
+          fi
+          conclusion="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=100" \
+            --jq '.workflow_runs | sort_by(.run_started_at) | last | .conclusion // "missing or unfinished"')"
+          if [[ "$conclusion" != success ]]; then
+            echo "::error::CI for $GITHUB_SHA: $conclusion. Re-run this job once it is green."
+            exit 1
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Install npm with trusted publishing support
+        run: npm install --global --ignore-scripts npm@11.6.2
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: pg16-*
+          path: ${{ runner.temp }}/artifacts
+      - name: Check the set again, publish it and confirm the registry copies
+        env:
+          DIGESTS: ${{ needs.build.outputs.digests }}
+        run: node tools/postgres/release.mjs "$RUNNER_TEMP/artifacts" --publish

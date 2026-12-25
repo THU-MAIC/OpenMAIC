@@ -8,8 +8,7 @@
  *
  * The reference woke this stream from a DB trigger's NOTIFY; the upstream
  * storage package exposes no LISTEN/NOTIFY, so this stream POLLS the
- * owner-bound store for the stage's trigger-maintained revision (the same
- * correctness mechanism as `app/api/agent/owner-events/route.ts`). A frame is
+ * owner-bound store for the stage's trigger-maintained revision. A frame is
  * emitted when the rev moves; the first frame is sent on connect. `rev` is the
  * per-stage monotonic revision the manifest exposes, so a frame that arrives
  * always reflects the same signal the manifest serves.

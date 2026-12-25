@@ -320,3 +320,45 @@ test('no-options cue keeps the main idle animation in normal and fullscreen view
   await expect(page.locator('[class~="group/bubble"]')).toHaveCount(0);
   expect(requests).toHaveLength(1);
 });
+
+for (const failure of ['empty', 'sse-error', 'eof', 'request-error'] as const) {
+  test(`classroom ${failure} notice is visible with Chat collapsed and retry works`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await mockChat(page, false);
+    let fail = true;
+    await page.route('**/api/chat/pi', async (route) => {
+      if (!fail) return route.fallback();
+      fail = false;
+      if (failure === 'request-error') return route.fulfill({ status: 500, body: '{}' });
+      const event =
+        failure === 'empty'
+          ? {
+              type: 'done',
+              data: { totalActions: 0, totalAgents: 1, agentHadContent: false },
+            }
+          : { type: 'error', data: { message: 'Provider failed' } };
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: failure === 'eof' ? '' : `data: ${JSON.stringify(event)}\n\n`,
+      });
+    });
+    await seedLesson(page);
+    await sendText(page, 'Why do seasons change?');
+    const toasts = page.locator('[data-sonner-toast]');
+    await expect(toasts).toHaveCount(1);
+    await expect(toasts).toHaveAttribute('data-type', 'error');
+    const notice = await toasts.innerText();
+    expect(notice).toBeTruthy();
+    await expect(page.getByRole('button', { name: 'Show conversation panel' })).toBeVisible();
+    await expect(toasts).toHaveCount(0, { timeout: 10_000 });
+    await page.getByRole('button', { name: 'Show conversation panel' }).click();
+    await expect(page.getByText(notice, { exact: true })).toHaveCount(1);
+    await expect(page.getByText(notice, { exact: true })).toBeVisible();
+    await sendText(page, 'Try again.');
+    await expect(page.getByTestId('cue-user-panel')).toBeVisible({ timeout: 25_000 });
+    await expect(toasts).toHaveCount(0);
+  });
+}

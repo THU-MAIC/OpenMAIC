@@ -294,7 +294,11 @@ const server = http.createServer(async (req, res) => {
       if (renewing) {
         // The owner page exchanges its newly issued grant directly. The
         // learner document receives neither the bearer nor an activity signal.
-        if (target.transport !== 'document' || req.headers.origin !== target.appOrigin)
+        if (
+          (target.transport !== 'document' && target.renewableDocument !== true) ||
+          typeof target.appOrigin !== 'string' ||
+          req.headers.origin !== target.appOrigin
+        )
           throw new Error('Invalid renewal origin');
         res.writeHead(200, {
           'access-control-allow-origin': target.appOrigin,
@@ -316,6 +320,7 @@ const server = http.createServer(async (req, res) => {
       res.end(
         JSON.stringify({
           activityKey: activityKey(host),
+          expiresAt: target.expiresAt,
           appOrigin: target.appOrigin,
           standaloneDocument: target.transport === 'document',
         }),
@@ -344,19 +349,17 @@ const server = http.createServer(async (req, res) => {
           renewed.expiresAt !== target.expiresAt)
       )
         throw new PreviewResolveError(502);
-      res.writeHead(204, {
-        'cache-control': 'no-store',
-        ...(renewed
-          ? {
-              'set-cookie': previewAuthorizationCookies(
-                cookieName,
-                renewed.ticket,
-                renewed.expiresAt,
-              ),
-              'x-openmaic-preview-expires-at': String(renewed.expiresAt),
-            }
-          : {}),
-      });
+      if (renewed) {
+        // The workbench can own fixed-page renewal. Input still records activity
+        // and reports a possible earlier deadline without replacing a shared cookie.
+        res.setHeader('x-openmaic-preview-expires-at', String(renewed.expiresAt));
+        if (req.headers['x-openmaic-preview-renew'] !== 'owner')
+          res.setHeader(
+            'set-cookie',
+            previewAuthorizationCookies(cookieName, renewed.ticket, renewed.expiresAt),
+          );
+      }
+      res.writeHead(204, { 'cache-control': 'no-store' });
       res.end();
       return;
     }
@@ -369,6 +372,8 @@ const server = http.createServer(async (req, res) => {
     const documentUrl = path.pathname === '/' && path.search === '?__openmaic_document=1';
     const document = documentUrl && ['GET', 'HEAD'].includes(req.method);
     const target = await resolve(ticket, host, false, document);
+    // The browser may have left before the upstream cleanup listener exists.
+    if (res.destroyed) return;
     if (target.transport === 'document') {
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
@@ -437,6 +442,8 @@ const server = http.createServer(async (req, res) => {
 server.on('upgrade', async (req, socket, head) => {
   let upstream;
   let timer;
+  // The client can reset before an upstream exists. Unhandled, that ends the process.
+  socket.on('error', () => socket.destroy());
   try {
     const host = hostOf(req);
     checkOrigin(req, host, true);

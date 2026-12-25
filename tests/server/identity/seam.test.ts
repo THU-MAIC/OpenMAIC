@@ -3,14 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   requestHeaders: new Headers(),
   cookieSet: vi.fn(),
-  softDeleteSession: vi.fn(async () => true),
 }));
 vi.mock('next/headers', () => ({
   headers: async () => mocks.requestHeaders,
   cookies: async () => ({ get: () => undefined, set: mocks.cookieSet }),
-}));
-vi.mock('@/lib/server/agent-runtime/store', () => ({
-  getAgentSessionStore: async () => ({ softDeleteSession: mocks.softDeleteSession }),
 }));
 
 import {
@@ -33,7 +29,6 @@ import {
   resolveRequestOwner,
 } from '@/lib/server/identity/resolve';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
-import { deleteWorkspaceSession } from '@/lib/workbench/workspace-actions';
 
 const ANON_UUID = 'a652e716-0e2e-47f5-8432-4ee60f6f0977';
 const ANON_COOKIE = `anonymous_id=${ANON_UUID}`;
@@ -68,7 +63,6 @@ function request(headers: Record<string, string> = {}): Request {
 beforeEach(() => {
   mocks.requestHeaders = new Headers();
   mocks.cookieSet.mockClear();
-  mocks.softDeleteSession.mockClear();
 });
 
 afterEach(() => {
@@ -296,10 +290,6 @@ describe('invalid credentials', () => {
     mocks.requestHeaders = new Headers({ authorization: 'bad', cookie: ANON_COOKIE });
 
     await expect(requireContextOwner()).rejects.toBeInstanceOf(InvalidOwnerCredentialError);
-    await expect(deleteWorkspaceSession('session-1')).rejects.toBeInstanceOf(
-      InvalidOwnerCredentialError,
-    );
-    expect(mocks.softDeleteSession).not.toHaveBeenCalled();
     expect(mocks.cookieSet).not.toHaveBeenCalled();
   });
 });
@@ -345,8 +335,7 @@ describe('Server Actions', () => {
     configureOwnerAuthentication({ methods: [first, second] });
     mocks.requestHeaders = new Headers({ 'x-second': 'carol' });
 
-    await expect(deleteWorkspaceSession(' session-1 ')).resolves.toEqual({ deleted: true });
-    expect(mocks.softDeleteSession).toHaveBeenCalledWith('session-1', 'second:carol');
+    await expect(requireContextOwner()).resolves.toMatchObject({ ownerId: 'second:carol' });
     expect(first.calls).toBe(1);
   });
 
@@ -364,8 +353,7 @@ describe('Server Actions', () => {
       ],
     });
 
-    await deleteWorkspaceSession('session-2');
-    expect(mocks.softDeleteSession).toHaveBeenCalledWith('session-2', 'user:ctx');
+    await expect(requireContextOwner()).resolves.toMatchObject({ ownerId: 'user:ctx' });
   });
 
   it('fall back to the anonymous cookie, minted through next/headers', async () => {
@@ -407,8 +395,6 @@ describe('Server Actions', () => {
     await expect(requireContextOwner()).rejects.toThrow(
       /minting returned setCookies in a Server Action/,
     );
-    await expect(deleteWorkspaceSession('session-3')).rejects.toThrow(/setCookies/);
-    expect(mocks.softDeleteSession).not.toHaveBeenCalled();
   });
 });
 

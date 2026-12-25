@@ -20,7 +20,7 @@ Generate a self-contained HTML diagram with connected nodes.
 
 1. **SVG-based** with embedded JSON config
 2. **First node visible** on load
-3. **High contrast**: White nodes on dark background, light edge labels
+3. **High contrast**: Match the supplied course visual style when given (clear node surfaces and dark text/edge labels on light backgrounds; light nodes and edge labels on dark backgrounds); otherwise default to white/light nodes and edge labels on a dark background
 4. **Edges connect to node edges** (account for node dimensions and arrow offset)
 5. **Mobile**: Sidebar/panel collapsible, doesn't block diagram
 6. **No jitter**: Never apply a CSS `transform` to an element that already carries an SVG `transform` attribute
@@ -79,7 +79,13 @@ function getEdgePoints(from, to) {
 
 ## Step State
 
-Keep all reveal state in one `revealedCount` (how many `revealOrder` entries are shown, starting at 1) and one `renderStep()` derived from it. Next, Back, reset and the listener below only change `revealedCount` and call `renderStep()`. It alone decides which nodes and edges are shown, and it also updates the step label, the Next/Back disabled state, the detail panel and the state publication, so learner clicks and narration can never disagree.
+Declare these exact bindings at the top level of a classic (non-module) script before the listener script:
+
+- `const revealOrder` initialized from the embedded widget config's `revealOrder` array (use the node IDs in config order if omitted).
+- `let revealedCount = 1` for the number of entries shown.
+- `function renderStep()` to render the first `revealedCount` entries of `revealOrder` and update the edges, step label, Next/Back disabled state, detail panel, and state publication.
+
+Next, Back, reset, and the listener below must use these same bindings. Use `revealedCount` as the sole step state and call `renderStep()` after changing it.
 
 Hide nodes from `renderStep()` only. A message handler must not write `display` or `opacity` on a node group: the inline style would survive `renderStep()` and Back could no longer hide that node.
 
@@ -91,7 +97,7 @@ Your HTML MUST register this listener, or those actions silently do nothing.
 Narration moves the diagram with `REVEAL_ELEMENT` targeting `#node-{id}`:
 
 ```javascript
-// Add this script at the end of your HTML, after revealOrder, revealedCount and renderStep exist.
+// Add this classic script at the end of your HTML after the Step State declarations.
 
 // Move forward to a node, through step state. Never moves backwards: a learner
 // who has already stepped further keeps their position.
@@ -171,6 +177,8 @@ window.addEventListener('message', function(event) {
       // Nodes reveal through step state; any other element reveals directly.
       const revealEl = showTarget(target);
       if (revealEl && !targetNodeId(target)) {
+        revealEl.removeAttribute('hidden'); // Works for HTML and SVG elements
+        revealEl.classList.remove('hidden');
         revealEl.style.display = '';
         revealEl.style.opacity = '1';
       }
@@ -179,9 +187,13 @@ window.addEventListener('message', function(event) {
 });
 
 // Add this CSS for animations
-const style = document.createElement('style');
-style.textContent = '@keyframes pulse-highlight { 0%, 100% { outline-color: rgba(139, 92, 246, 0.8); } 50% { outline-color: rgba(139, 92, 246, 0.4); } } @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }';
-document.head.appendChild(style);
+(() => {
+  if (document.getElementById('maic-widget-action-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'maic-widget-action-styles';
+  style.textContent = '@keyframes pulse-highlight { 0%, 100% { outline-color: rgba(139, 92, 246, 0.8); } 50% { outline-color: rgba(139, 92, 246, 0.4); } } @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }';
+  document.head.appendChild(style);
+})();
 ```
 
 ### Element Naming Convention
@@ -199,3 +211,5 @@ Return exactly ONE complete HTML document. No markdown fences, no duplication.
 {{snippet:interactive-math}}
 
 {{snippet:interactive-observation}}
+
+{{snippet:interactive-display-state}}

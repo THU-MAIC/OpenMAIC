@@ -24,6 +24,7 @@ import { applyRequestLocaleToProject } from '@/lib/pbl/v2/api/locale';
 import { runInstructorTurn } from '@/lib/pbl/v2/agents/instructor';
 import { applyQuizSignalsToProject } from '@/lib/pbl/v2/operations/runtime/quiz-snapshot';
 import type { PBLProjectV2, PriorQuizResult } from '@/lib/pbl/v2/types';
+import { connectionsOf } from '@/lib/server/connection-text';
 
 const log = createLogger('PBL v2 OpenTask API');
 
@@ -53,7 +54,7 @@ export async function POST(req: NextRequest) {
 
   let resolved;
   try {
-    resolved = await resolveModelFromRequest(req, body, 'pbl-v2-runtime:open-task');
+    resolved = await resolveModelFromRequest(req, 'pbl-v2-runtime:open-task');
   } catch (err) {
     const authorization = modelAuthorizationResponse(err);
     if (authorization) return authorization;
@@ -89,6 +90,6 @@ export async function POST(req: NextRequest) {
       thinkingConfig,
       signal: req.signal,
     }),
-    { signal: req.signal },
+    { signal: req.signal, connections: connectionsOf(resolved) },
   );
 }

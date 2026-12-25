@@ -32,6 +32,40 @@ describe('scene content model-output failures', () => {
     },
   );
 
+  it('drops a malformed generated table while keeping the valid text on the slide', async () => {
+    const warnings: string[] = [];
+    const content = await generateSceneContent(
+      slideOutline(),
+      async () =>
+        JSON.stringify({
+          elements: [
+            {
+              type: 'table',
+              left: 0,
+              top: 0,
+              width: 300,
+              height: 200,
+              colWidths: [1],
+              data: [[{ text: 'Cell', colspan: 1, rowspan: 1 }], 'not a row', { color: '#333' }],
+            },
+            {
+              type: 'text',
+              left: 0,
+              top: 220,
+              width: 300,
+              height: 60,
+              content: '<p>Keep this text</p>',
+            },
+          ],
+        }),
+      { logger: { ...silentLogger, warn: (message) => warnings.push(String(message)) } },
+    );
+    expect(content).toMatchObject({
+      elements: [{ type: 'text', content: '<p>Keep this text</p>' }],
+    });
+    expect(warnings.some((message) => message.includes('data[1]'))).toBe(true);
+  });
+
   it('rejects interactive HTML whose classic inline JavaScript cannot parse', async () => {
     const errors: string[] = [];
     const aiCall: AICallFn = vi.fn(

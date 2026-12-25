@@ -19,3 +19,6 @@ export type SettingsSection =
   | 'skills'
   | 'course-models'
   | 'model-services';
+
+/** The settings sections where users manage their model providers. */
+export type ProviderSettingsSection = 'model-services' | 'token-plan';

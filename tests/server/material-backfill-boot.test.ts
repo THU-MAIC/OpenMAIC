@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// register() is driven for whether it starts the material backfill; every
+// The Runtime's boot is driven for whether it starts the material backfill; every
 // other startup step is stubbed.
 const runtime = vi.hoisted(() => ({ configured: true }));
 const migrateOwnerMaterialsToPool = vi.hoisted(() => vi.fn());
@@ -34,8 +34,8 @@ vi.mock('@/lib/server/legacy-classroom-import', () => ({
 vi.mock('@/lib/server/generation/run/runner', () => ({
   startGenerationRunner: () => ({ stop: async () => undefined }),
 }));
-vi.mock('@/lib/server/materials/extraction', () => ({
-  startOwnerMaterialExtractor: () => ({ stop: async () => undefined }),
+vi.mock('@/lib/server/materials/cleanup', () => ({
+  startMaterialCleanup: () => ({ stop: async () => undefined }),
 }));
 vi.mock('@/lib/server/config-validation', () => ({ validateServerConfig: vi.fn() }));
 vi.mock('@/lib/config/feature-flags', () => ({
@@ -77,15 +77,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Let the fire-and-forget pass register() starts get to its first call. */
+/** Let the fire-and-forget pass the boot starts get to its first call. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('the material backfill at startup', () => {
   it('does not run unless an operator turns it on', async () => {
     vi.stubEnv('MATERIALS_POOL_BACKFILL', '');
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await register();
+    await registerNode('standalone');
     await settle();
 
     expect(migrateOwnerMaterialsToPool).not.toHaveBeenCalled();
@@ -93,9 +93,9 @@ describe('the material backfill at startup', () => {
 
   it('runs one pass when it is turned on and the agent runtime is configured', async () => {
     vi.stubEnv('MATERIALS_POOL_BACKFILL', '1');
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await register();
+    await registerNode('standalone');
     await settle();
 
     expect(migrateOwnerMaterialsToPool).toHaveBeenCalledOnce();
@@ -104,9 +104,9 @@ describe('the material backfill at startup', () => {
   it('does not run without the agent runtime, even when turned on', async () => {
     vi.stubEnv('MATERIALS_POOL_BACKFILL', '1');
     runtime.configured = false;
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await register();
+    await registerNode('standalone');
     await settle();
 
     expect(migrateOwnerMaterialsToPool).not.toHaveBeenCalled();
@@ -114,9 +114,9 @@ describe('the material backfill at startup', () => {
 
   it('only the exact value 1 turns it on', async () => {
     vi.stubEnv('MATERIALS_POOL_BACKFILL', 'true');
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await register();
+    await registerNode('standalone');
     await settle();
 
     expect(migrateOwnerMaterialsToPool).not.toHaveBeenCalled();
@@ -126,9 +126,9 @@ describe('the material backfill at startup', () => {
     vi.stubEnv('MATERIALS_POOL_BACKFILL', '1');
     migrateOwnerMaterialsToPool.mockRejectedValue(new Error('database unavailable'));
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await expect(register()).resolves.toBeUndefined();
+    await expect(registerNode('standalone')).resolves.toBeUndefined();
     await settle();
 
     expect(error).toHaveBeenCalledWith('[material-backfill] pass failed', expect.any(Error));
@@ -138,9 +138,9 @@ describe('the material backfill at startup', () => {
 describe('the cleanup pass for deleted sources at startup', () => {
   it.each(['', '1'])('runs one pass whatever the backfill flag (%j)', async (flag) => {
     vi.stubEnv('MATERIALS_POOL_BACKFILL', flag);
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await register();
+    await registerNode('standalone');
     await settle();
 
     expect(removeDeletedOriginals).toHaveBeenCalledOnce();
@@ -148,9 +148,9 @@ describe('the cleanup pass for deleted sources at startup', () => {
 
   it('does not run without the agent runtime', async () => {
     runtime.configured = false;
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await register();
+    await registerNode('standalone');
     await settle();
 
     expect(removeDeletedOriginals).not.toHaveBeenCalled();
@@ -159,9 +159,9 @@ describe('the cleanup pass for deleted sources at startup', () => {
   it('does not let a failed pass fail the start', async () => {
     removeDeletedOriginals.mockRejectedValue(new Error('database unavailable'));
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { register } = await import('@/instrumentation');
+    const { registerNode } = await import('@/lib/server/instrumentation-node');
 
-    await expect(register()).resolves.toBeUndefined();
+    await expect(registerNode('standalone')).resolves.toBeUndefined();
     await settle();
 
     expect(error).toHaveBeenCalledWith('[material-delete] cleanup pass failed', expect.any(Error));

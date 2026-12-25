@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from 'react';
 import { useModelCapabilities } from '@/lib/model-settings/use-model-settings';
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { isMimeSupportedByProviders } from '@/lib/document/mime';
+import { isMimeSupportedByProviders, LOCAL_COURSE_DOCUMENT_PROVIDERS } from '@/lib/document/mime';
 import { PDF_PROVIDERS } from '@/lib/pdf/constants';
 import type { PDFProviderId } from '@/lib/pdf/types';
 import type { CourseMaterialEntry } from './use-course-materials';
@@ -19,7 +19,7 @@ export function useCourseMaterialCapabilities(
   const { t } = useI18n();
   const { document, known } = useModelCapabilities();
   const providerId = (document?.registryId ?? 'unpdf') as PDFProviderId;
-  const providers = useMemo(() => [providerId, 'plain-text'], [providerId]);
+  const providers = useMemo(() => [providerId, ...LOCAL_COURSE_DOCUMENT_PROVIDERS], [providerId]);
   useEffect(() => {
     if (locked || !known) return;
     const unsupported = materials.filter(

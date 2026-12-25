@@ -18,7 +18,7 @@ import { validateShapeGeometry, shapeGeometryChanged } from '@openmaic/geometry'
 import type { Slide, PPTShapeElement } from '@openmaic/dsl';
 import { Type, type TSchema } from 'typebox';
 import { Check, Errors } from 'typebox/value';
-import { ElementTypes } from '@openmaic/dsl';
+import { ElementTypes, stripImportedSizing, type PPTElement } from '@openmaic/dsl';
 
 const optionalString = () => Type.Optional(Type.String());
 const optionalNumber = () => Type.Optional(Type.Number());
@@ -881,7 +881,38 @@ export function validateSlideCanvas(canvas: unknown, previous?: Slide): string[]
       if (typeof id === 'string' && old.has(id) && sameJson(originals[index], old.get(id))) {
         return;
       }
-      const { type, issues: current } = elementIssues(element, PERSISTED_ELEMENT_SCHEMAS);
+      // Existing editor metadata may survive a patch, but the model cannot
+      // mint or replace it. Keep the input schemas closed to both keys.
+      const prior = typeof id === 'string' ? old.get(id) : undefined;
+      let candidate = element;
+      if (prior && element && typeof element === 'object') {
+        const fields = ['autoHeight', 'textOverflow'] as const;
+        if (
+          fields.some(
+            (key) =>
+              Object.hasOwn(element, key) !== Object.hasOwn(prior, key) ||
+              !sameJson(Reflect.get(element, key), Reflect.get(prior, key)),
+          )
+        ) {
+          issues.push('canvas/elements/' + index + ': sizing metadata is read-only');
+          return;
+        }
+        const updated = element as PPTElement;
+        if (
+          prior.type === 'text' &&
+          prior.autoHeight &&
+          (updated.type !== 'text' ||
+            updated.height !== prior.height ||
+            updated.vertical ||
+            updated.rotate !== 0 ||
+            updated.groupId)
+        ) {
+          issues.push('canvas/elements/' + index + ': automatic text frame is editor-controlled');
+          return;
+        }
+        candidate = stripImportedSizing(updated);
+      }
+      const { type, issues: current } = elementIssues(candidate, PERSISTED_ELEMENT_SCHEMAS);
       for (const issue of current) {
         issues.push(formatElementIssue(`canvas/elements/${index}`, type, issue));
       }

@@ -764,6 +764,7 @@ async function callVideoApi(req: MediaGenerationRequest): Promise<{
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       prompt: req.prompt,
+      fromOutline: true,
       aspectRatio: req.aspectRatio,
     }),
   });

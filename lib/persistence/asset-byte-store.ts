@@ -259,6 +259,11 @@ function builtInBucketSetting(): string | undefined {
   return process.env.ASSET_S3_BUCKET;
 }
 
+/** Whether the deployment chose a byte layer, even one that is misconfigured or unreachable. */
+export function hasExplicitAssetByteStore(): boolean {
+  return !!getAssetByteStoreRegistration() || !!builtInBucketSetting()?.trim();
+}
+
 /** The persistence provider's byte store: the host's, else the built-in choice. */
 export function configuredLazyAssetByteStore(queryable: Queryable): AssetByteStore {
   const registration = getAssetByteStoreRegistration();

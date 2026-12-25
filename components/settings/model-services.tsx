@@ -7,6 +7,7 @@ import { registryIdsFor } from '@/components/settings/service-display';
  * workspace's model configuration on the server; keys are written there and
  * never come back, and services the server configures are shown read-only.
  */
+import { isServerAccount } from '@/lib/model-settings/server-accounts';
 import { useMemo, useState } from 'react';
 import {
   Box,
@@ -41,6 +42,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { MONO_LOGO_PROVIDERS } from '@/lib/ai/providers';
 import type { SlotCapability } from '@/lib/config/model-slots';
+import { OPENAI_COMPATIBLE_IMAGE_PRESET_ID } from '@/lib/config/preset-ids';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { ApplyChange, ModelSettingsView } from '@/lib/model-settings/client';
 import { serviceEntries, type ServiceEntry } from '@/lib/model-settings/services';
@@ -148,7 +150,9 @@ export function ModelServicesPanel({
     // Kimi 推广位：置顶于内置服务之首（其他账号/自定义服务在前，其余保持原顺序）。
     const rank = (entry: ServiceEntry) =>
       entry.provider && !entry.serviceId ? 0 : entry.id === PINNED_PROVIDER_ID ? 1 : 2;
-    return capability === 'chat' ? [...list].sort((a, b) => rank(a) - rank(b)) : list;
+    return capability === 'chat'
+      ? list.filter((entry) => !isServerAccount(entry.registryId)).sort((a, b) => rank(a) - rank(b))
+      : list;
   }, [view, capability]);
   const [selected, setSelected] = useState<Partial<Record<ServiceTab, string>>>({});
   const [showAddProvider, setShowAddProvider] = useState(false);
@@ -161,6 +165,11 @@ export function ModelServicesPanel({
     entries[0];
   const select = (id: string) => setSelected((prev) => ({ ...prev, [tab]: id }));
   const canAdd = canAddService(view, capability);
+  const canAddCustomProvider =
+    canAdd &&
+    (capability === 'chat' ||
+      (capability === 'image' &&
+        view.presets.some((preset) => preset.id === OPENAI_COMPATIBLE_IMAGE_PRESET_ID)));
 
   const header = () => {
     if (!entry) return null;
@@ -291,9 +300,7 @@ export function ModelServicesPanel({
             }))}
             selectedProviderId={entry?.id ?? ''}
             onSelect={select}
-            onAddProvider={
-              capability === 'chat' && canAdd ? () => setShowAddProvider(true) : undefined
-            }
+            onAddProvider={canAddCustomProvider ? () => setShowAddProvider(true) : undefined}
           />
         </div>
 
@@ -319,6 +326,7 @@ export function ModelServicesPanel({
         onOpenChange={setShowAddProvider}
         view={view}
         apply={apply}
+        capability={capability === 'image' ? 'image' : 'chat'}
         onAdded={(id) => {
           setShowAddProvider(false);
           select(id);

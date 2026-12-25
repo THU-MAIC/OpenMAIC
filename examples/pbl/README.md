@@ -41,6 +41,14 @@ future-self-lite.maic.zip
 `tests/` 由评测运行器临时提供，不会复制到学习者的工作区。
 导入只保存资源；实际学习需要服务端配置模型和共享沙箱。
 
+## How the model receives teaching guidance
+
+In `project.json`, each `teaching` entry binds a stage to an `entrypoint` (here, `skills/SKILL.md`), an ordered list of `sections` such as `A-intro.md`, and reference documents such as `docs/brief.md`. At the start of a turn the host includes the platform stage skill, followed by the course entrypoint once and each section in its declared order. The model receives the guidance directly.
+
+Describe what to teach in the course guidance. The host owns the stage transitions. When the learner chooses to continue from planning or implementation, it checks the saved work. Keep tool names, interface placement, progression commands and exit conditions out of the course guidance. See [Writing guidance for a course package](../../lib/pbl/v3/TEACHING-HARNESS.md#writing-guidance-for-a-course-package).
+
+Some existing sample guidance still mentions tools and completion conditions. The host rules govern those steps.
+
 ## 验证
 
 ```sh

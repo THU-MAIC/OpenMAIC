@@ -180,3 +180,17 @@ describe('duplicateSlideScene', () => {
     expect(() => duplicateSlideScene(quiz, '(copy)', 2)).toThrow();
   });
 });
+
+it('preserves editor-owned metadata on internal same-document duplication', () => {
+  const source = makeSlideScene();
+  const text = {
+    ...makeTextEl('source'),
+    autoHeight: true as const,
+    textOverflow: { key: 'v1:' + '0'.repeat(64), left: 0, top: 0, right: 0, bottom: 0 },
+  };
+  (source.content as SlideContent).canvas.elements = [text];
+  const copy = duplicateSlideScene(source, 'copy', 2);
+  const pasted = (copy.content as SlideContent).canvas.elements[0]!;
+  expect(pasted.id).not.toBe(text.id);
+  expect(pasted).toEqual({ ...text, id: pasted.id });
+});

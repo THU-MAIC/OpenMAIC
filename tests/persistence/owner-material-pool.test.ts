@@ -13,11 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withMaterialRoots } from '@/lib/persistence/material-roots';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import {
-  abandonOwnerMaterial,
-  allocateOwnerMaterialBytes,
-  publishOwnerMaterialUpload,
   reclaimStaleOwnerMaterialUploads,
-  registerOwnerMaterial,
   type OwnerMaterialPersistence,
 } from '@/lib/persistence/owner-materials';
 import {
@@ -29,6 +25,11 @@ import {
   OwnerMaterialBytesUnavailableError,
   readOwnerMaterialBytes,
 } from '@/lib/server/materials/owner-material-bytes';
+import {
+  allocateOwnerMaterialBytes,
+  publishOwnerMaterialUpload,
+  registerOwnerMaterial,
+} from './_owner-materials';
 
 class PGlitePool {
   constructor(readonly db: PGlite) {}
@@ -71,9 +72,6 @@ describe('owner material uploads in the asset pool', () => {
     setMaterialByteStoreForTests({
       deletePrefix: async () => {
         throw new Error('Unexpected deletePrefix in this byte-store fixture');
-      },
-      list: async () => {
-        throw new Error('Unexpected list in this byte-store fixture');
       },
       put: async (key, body) => void objects.set(key, Buffer.from(body as Uint8Array)),
       get: async (key) => {
@@ -186,13 +184,9 @@ describe('owner material uploads in the asset pool', () => {
       // The allocation stays pending, to expire like any unpublished entry.
       expect((await entryOf(assetId))?.committed_at).toBeNull();
       expect((await entryOf(assetId))?.expires_at).not.toBeNull();
-
-      await abandonOwnerMaterial(provider, OWNER, 'mat_failing');
-      expect(await rowOf('mat_failing')).toBeUndefined();
-      expect(await entryOf(assetId)).toBeDefined();
     });
 
-    it('leaves a publication whose answer was lost intact when the reservation is then abandoned', async () => {
+    it('keeps a publication whose answer was lost', async () => {
       await reserve('mat_lost_reply');
       const assetId = await allocate();
       const lostReply: OwnerMaterialPersistence = {
@@ -206,8 +200,6 @@ describe('owner material uploads in the asset pool', () => {
       await expect(publish('mat_lost_reply', assetId, lostReply)).rejects.toThrow(
         'connection reset after COMMIT',
       );
-      // What the upload route does next: abandon. It only matches `uploading`.
-      await abandonOwnerMaterial(provider, OWNER, 'mat_lost_reply');
 
       expect(await rowOf('mat_lost_reply')).toMatchObject({ status: 'ready', asset_id: assetId });
       expect(await rootsOf('mat_lost_reply')).toEqual([assetId]);
@@ -259,28 +251,6 @@ describe('owner material uploads in the asset pool', () => {
       return assetId;
     };
 
-    it('removes the root with the row and stamps the entry it held', async () => {
-      const assetId = await rootedReservation('mat_rooted_upload');
-
-      await abandonOwnerMaterial(provider, OWNER, 'mat_rooted_upload');
-
-      expect(await rowOf('mat_rooted_upload')).toBeUndefined();
-      expect(await rootsOf('mat_rooted_upload')).toEqual([]);
-      expect((await entryOf(assetId))?.unreferenced_at).not.toBeNull();
-    });
-
-    it('keeps the root and the row together when the delete fails after the withdrawal', async () => {
-      const assetId = await rootedReservation('mat_rooted_kept');
-
-      await expect(
-        abandonOwnerMaterial(failingOn(/^DELETE FROM owner_material/), OWNER, 'mat_rooted_kept'),
-      ).rejects.toThrow('injected statement failure');
-
-      expect(await rowOf('mat_rooted_kept')).toMatchObject({ status: 'uploading' });
-      expect(await rootsOf('mat_rooted_kept')).toEqual([assetId]);
-      expect((await entryOf(assetId))?.unreferenced_at).toBeNull();
-    });
-
     const ageOut = (id: string) =>
       db.query('UPDATE owner_material SET created_at = $2 WHERE id = $1', [
         id,
@@ -323,7 +293,8 @@ describe('owner material uploads in the asset pool', () => {
       const assetId = await allocate();
       await publish('mat_ready', assetId);
 
-      await abandonOwnerMaterial(provider, OWNER, 'mat_ready');
+      await ageOut('mat_ready');
+      await reclaimStaleOwnerMaterialUploads(provider, OWNER, async () => undefined);
 
       expect(await rowOf('mat_ready')).toMatchObject({ status: 'ready', asset_id: assetId });
       expect(await rootsOf('mat_ready')).toEqual([assetId]);

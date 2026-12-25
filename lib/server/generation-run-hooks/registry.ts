@@ -33,13 +33,16 @@ function registry(): RegistryState {
 
 const NO_HOOKS: GenerationRunHooks = Object.freeze({ name: 'default' });
 
-const HOOK_KEYS = ['name', 'authorizeStart', 'wrapExecution', 'classifyFailure', 'onRunEvent'];
 const FUNCTION_HOOKS = [
   'authorizeStart',
+  'authorizeSessionTurn',
+  'authorizeUpload',
+  'authorizeMaterial',
   'wrapExecution',
   'classifyFailure',
   'onRunEvent',
 ] as const;
+const HOOK_KEYS = ['name', ...FUNCTION_HOOKS];
 
 /**
  * Register the process-wide generation run hooks. Server-only and

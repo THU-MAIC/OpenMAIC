@@ -242,7 +242,11 @@ beforeEach(() => {
   mocks.listUserSkills.mockResolvedValue([]);
   mocks.findUserSkillByRef.mockResolvedValue(null);
   mocks.resolveAgentDriverModel.mockResolvedValue({
-    connection: { model: undefined, thinkingConfig: undefined },
+    connection: {
+      model: undefined,
+      thinkingConfig: undefined,
+      resolution: { registryId: 'openai' },
+    },
     piModel: { api: 'openai-completions', provider: 'openai', id: 'driver-model' },
     wireMaxOutputTokens: undefined,
     reservedOutputTokens: 8192,
@@ -320,6 +324,7 @@ describe('skills runner registration', () => {
       'read_stage',
       'patch_stage',
       'grep_stage',
+      'list_course_issues',
       'create_stage',
       'create_folder',
       'move_to_folder',
@@ -359,6 +364,7 @@ describe('skills runner registration', () => {
       'generate_scene',
       'grep_stage',
       'import_pptx',
+      'list_course_issues',
       'list_folder_stages',
       'list_material_folders',
       'list_materials',

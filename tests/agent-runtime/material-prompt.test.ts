@@ -54,6 +54,7 @@ function entry(overrides: Partial<OwnerMaterialEntry>): ResolvedMaterial {
       extractionError: null,
       extractionResult: null,
       lineage: null,
+      rev: 1,
       ...overrides,
     },
   };
@@ -120,6 +121,10 @@ describe('materialsPromptBlock', () => {
     expect(prompt).toContain(
       'call `extract_material` with its id, then `wait_for_materials`, then `read_material` with the same id',
     );
+    expect(prompt).toContain(
+      'An uploaded image: `read_material` with its id returns the image itself',
+    );
+    expect(prompt).toContain('the selected model cannot see images: tell the user so plainly');
     expect(prompt).toContain('`revision`');
     expect(prompt).toContain('Read a `web` material directly');
     expect(prompt).toContain('read through the `extraction` material');
@@ -173,4 +178,19 @@ describe('materialsPromptBlock', () => {
       materialsPromptBlock(sets.extractionDone!),
     );
   });
+});
+
+it('loads the chapter navigation, disclosure, clarification and read-coverage guidance', () => {
+  const prompt = materialsPromptBlock([]);
+  expect(prompt).toContain('use its offset to read it instead of paging from the beginning');
+  expect(prompt).toContain(
+    'The first time you read a chapter using the tree in a conversation, add one short sentence to your reply saying the chapters were automatically recognized from headings and may be inaccurate. No need to repeat it.',
+  );
+  expect(prompt).toContain(
+    'If a chapter is marked "not located" but its sections have offsets, start reading at its first section with an offset.',
+  );
+  expect(prompt).toContain(
+    'If the requested chapter is missing or ambiguous, ask the user instead of guessing',
+  );
+  expect(prompt).toContain('Never claim to have read parts you have not read');
 });

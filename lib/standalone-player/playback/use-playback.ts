@@ -85,13 +85,15 @@ export function usePlayback(
   }, [controller, narration, videos, widgets]);
   const toggle = useCallback(() => {
     narration.prime();
-    if (controller.getState().mode !== 'playing') {
-      videos.pauseManual();
-      widgets.pauseMedia();
-    }
+    videos.pauseManual();
+    widgets.pauseMedia();
     controller.toggle();
   }, [controller, narration, videos, widgets]);
-  const pause = useCallback(() => controller.pause(), [controller]);
+  const pause = useCallback(() => {
+    videos.pauseManual();
+    widgets.pauseMedia();
+    controller.pause();
+  }, [controller, videos, widgets]);
   const dismissDiscussion = useCallback(() => controller.dismissDiscussion(), [controller]);
 
   return {

@@ -14,7 +14,7 @@
  * wrote, then the question with the conversation's own form and send path
  * (`lib/workbench/question-host.ts`), while the transcript points across.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { MessageCircleQuestion, Sparkles } from 'lucide-react';
 import { useWorkbenchStore, type ChatNode } from '@/lib/workbench/session-store';
@@ -43,13 +43,62 @@ import { RosterRevealVisualizer } from '@/components/generation/roster-reveal';
 import { presentTool } from '../chat/tool-presentation';
 import { TextBlock } from '../chat/text-block';
 import { QuestionForm } from '../chat/question-form';
+import { QuestionDetails } from '../chat/question-details';
+import { QuestionSurface } from '../chat/question-surface';
 import { cn } from '@/lib/utils/cn';
 import { closedPreviewRequest } from '@/lib/workbench/preview-tab';
+import { useRunningSessions } from '@/lib/workbench/running-sessions';
+import { workbenchSessions } from '@/lib/workbench/session-client';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { WorkspaceCourseTabs } from './WorkspaceCourseTabs';
 import { PaneFoldButton } from './PaneFoldButton';
 
 const TICK_MS = 250;
+
+/** How often the queue probe re-reads the runner's word while a request waits. */
+const QUEUE_PROBE_INTERVAL_MS = 2_000;
+
+/**
+ * The cluster's own word on its spare capacity, probed only while a request
+ * sits queued: `true` means every claimable runner slot of the deployment is
+ * busy, so the request waits behind work — work of other owners on a shared
+ * runner included, which the owner-scoped rail list cannot see (#2557). The
+ * word rides on the session resource itself (`queueWait` of its snapshot), so
+ * a probe is an ordinary read of the session the preview is already keyed by,
+ * and the capacity behind it is cluster-wide: each live runner replica's
+ * heartbeat speaks for its own slots. A failed read (offline, runtime off) is
+ * "no signal", so a probe that learns nothing never conjures a queued scene.
+ */
+function useRunnerSaturated(sessionId: string | null, active: boolean): boolean {
+  const [saturated, setSaturated] = useState(false);
+  const [prevActive, setPrevActive] = useState(active);
+  // As the request leaves the queue, drop the probe's verdict — derived-state
+  // reset during render, the same pattern the queued hold uses below — so a
+  // later queued request cannot inherit this one's stale "busy" word.
+  if (prevActive !== active) {
+    setPrevActive(active);
+    if (!active) setSaturated(false);
+  }
+  useEffect(() => {
+    if (!active || sessionId === null) return;
+    let cancelled = false;
+    const probe = async () => {
+      try {
+        const waiting = await workbenchSessions.isWaitingForWorker(sessionId);
+        if (!cancelled && waiting) setSaturated(true);
+      } catch {
+        // No signal: the fallback poll of the streams covers the next try.
+      }
+    };
+    void probe();
+    const interval = setInterval(() => void probe(), QUEUE_PROBE_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [active, sessionId]);
+  return saturated;
+}
 
 /** Wall clock for the scheduler, never behind the newest event it has seen. */
 function useRequestClock(track: RequestTrack | null): number {
@@ -132,6 +181,7 @@ export function WorkspaceRequestActivity({
   const status = useWorkbenchStore((s) => s.status);
   const replaying = useWorkbenchStore((s) => s.replaying);
   const sessionPrompt = useWorkbenchStore((s) => s.sessionPrompt);
+  const runningSessionIds = useRunningSessions((s) => s.ids);
   const { t: i18nT } = useI18n();
   const t = i18nT as Translate;
   const track = useMemo(
@@ -139,6 +189,32 @@ export function WorkspaceRequestActivity({
     [chat, status, replaying, sessionPrompt],
   );
   const now = useRequestClock(track);
+  // A queued status alone doesn't mean the request is waiting behind work: a
+  // freshly created session sits queued until the runner's scan claims it
+  // (~1 s), which flashed "Queued" on every first message (#2533). The queued
+  // copy therefore applies only on a server word that other work really
+  // exists — and once it applied, it holds for the request (keyed by session,
+  // cleared when the status leaves queued): the scene never flips back to
+  // understanding mid-request. Two server words: the rail's live session
+  // list, which is owner-scoped and sees the owner's own other sessions; and
+  // the queue probe, which reports the cluster's runner slots busy — the
+  // global word that covers other owners' work on a shared runner, invisible
+  // to the rail.
+  const [queuedHold, setQueuedHold] = useState<{ readonly key: string } | null>(null);
+  const holdKey = status === 'queued' ? (sessionId ?? '__no_session__') : null;
+  const held = queuedHold !== null && queuedHold.key === holdKey;
+  const hasOtherActiveSession = [...runningSessionIds].some((id) => id !== sessionId);
+  const runnerSaturated = useRunnerSaturated(sessionId ?? null, holdKey !== null && !held);
+  const nextHeld = holdKey !== null && (held || hasOtherActiveSession || runnerSaturated);
+  // Compare the whole hold, not `nextHeld !== held`: once the status leaves
+  // queued both are false and a stored hold would survive to the next request
+  // of the same mount, which then skips its queue probe and flashes Queued
+  // with an empty rail.
+  const nextHold = nextHeld ? { key: holdKey } : null;
+  if (nextHold?.key !== queuedHold?.key) {
+    setQueuedHold(nextHold);
+  }
+  const showQueued = nextHeld;
   // When this viewer first had the cast in hand: a page opened or reloaded
   // after set_roster still gets the reveal (see `RequestViewerMemory`).
   // Keyed with the conversation: request keys repeat across conversations.
@@ -203,7 +279,7 @@ export function WorkspaceRequestActivity({
       <RequestPreview
         view={view}
         prompt={track.prompt}
-        queued={status === 'queued'}
+        queued={showQueued}
         hidden={hidden}
         revealKey={rosterSeenAt ?? 'unseen'}
         onClose={() => onClose(track.key)}
@@ -217,9 +293,11 @@ export function WorkspaceRequestActivity({
 }
 
 /**
- * Which open question the preview hosts as its form. Decided here rather than
- * inside an animated child, so the conversation hands its form over the moment
- * the question is on screen.
+ * Which open question the preview hosts as its form: the preview is on screen,
+ * the conversation has published its answer path, and the user has not handed
+ * this question back. The claim that turns the conversation's own form into a
+ * pointer here is made by the card once that form is on the page
+ * (`QuestionCard`), never from the view alone (#2283).
  */
 function useHostedQuestion(
   view: RequestPreviewView,
@@ -230,21 +308,12 @@ function useHostedQuestion(
   readonly handBack: () => void;
 } {
   const answer = useQuestionHost((s) => s.answer);
-  const setPreviewKey = useQuestionHost((s) => s.setPreviewKey);
   const sessionId = useWorkbenchStore((s) => s.sessionId);
   const [handedBack, setHandedBack] = useState<string | null>(null);
   const node = view.question?.node ?? null;
   // Question keys repeat across conversations: both memories carry the conversation.
   const nodeKey = node ? sessionScopedKey(sessionId, node.key) : null;
   const hosted = node && !hidden && answer !== null && handedBack !== nodeKey ? node : null;
-  const hostedKey = hosted ? nodeKey : null;
-  useEffect(() => {
-    if (!hostedKey) return;
-    setPreviewKey(hostedKey);
-    return () => {
-      if (useQuestionHost.getState().previewKey === hostedKey) setPreviewKey(null);
-    };
-  }, [hostedKey, setPreviewKey]);
   return { node: hosted, handBack: () => nodeKey && setHandedBack(nodeKey) };
 }
 
@@ -418,45 +487,48 @@ function RequestPreview({
             asking ? 'max-w-2xl' : revealing ? 'max-w-4xl' : 'max-w-lg',
           )}
         >
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={
-                asking && view.question
-                  ? `question-${sessionScopedKey(sessionId, view.question.node.key)}`
-                  : revealing
-                    ? 'roster'
-                    : 'scene'
-              }
-              className="w-full"
-              initial={reduced ? false : { opacity: 0, y: 12, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={reduced ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.98 }}
-              transition={{ duration: reduced ? 0 : 0.35, ease: EASE }}
+          {asking && view.question ? (
+            // The agent waits on the user: the question takes the screen at
+            // once, never after the previous scene's exit. Motion runs exits
+            // on animation frames, which a covered window or a stalled
+            // frameloop does not produce, and the one answer form would wait
+            // with them (#2283). Its entrance is CSS for the same reason.
+            <div
+              key={`question-${sessionScopedKey(sessionId, view.question.node.key)}`}
+              className="w-full animate-in fade-in-0 zoom-in-98 slide-in-from-bottom-3 duration-[350ms] ease-[cubic-bezier(0.22,0.61,0.36,1)] motion-reduce:animate-none"
             >
-              {asking && view.question ? (
-                <QuestionCard
-                  title={copy.title}
-                  description={copy.description}
-                  agentText={view.question.planText}
-                  question={view.question.node}
-                  hosted={hosted.node}
-                  onHandBack={hosted.handBack}
-                  skills={view.skills}
-                  t={t}
-                />
-              ) : revealing && view.roster ? (
-                <div
-                  data-testid="request-preview-card"
-                  className={cn(CARD, 'items-center px-6 pb-7 pt-5 text-center md:px-8')}
-                >
-                  <EquippedSkills skills={view.skills} t={t} className="mb-4" />
-                  <RosterRevealVisualizer key={revealKey} agents={view.roster} />
-                </div>
-              ) : (
-                <SceneCard view={view} copy={copy} prompt={prompt} t={t} />
-              )}
-            </motion.div>
-          </AnimatePresence>
+              <QuestionCard
+                question={view.question.node}
+                hosted={hosted.node}
+                onHandBack={hosted.handBack}
+                skills={view.skills}
+                t={t}
+              />
+            </div>
+          ) : (
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={revealing ? 'roster' : 'scene'}
+                className="w-full"
+                initial={reduced ? false : { opacity: 0, y: 12, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.98 }}
+                transition={{ duration: reduced ? 0 : 0.35, ease: EASE }}
+              >
+                {revealing && view.roster ? (
+                  <div
+                    data-testid="request-preview-card"
+                    className={cn(CARD, 'items-center px-6 pb-7 pt-5 text-center md:px-8')}
+                  >
+                    <EquippedSkills skills={view.skills} t={t} className="mb-4" />
+                    <RosterRevealVisualizer key={revealKey} agents={view.roster} />
+                  </div>
+                ) : (
+                  <SceneCard view={view} copy={copy} prompt={prompt} t={t} />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          )}
 
           <div
             className={cn(
@@ -578,14 +650,14 @@ function SceneCard({
 }
 
 /**
- * The agent waits on the user: one card. What the agent wrote, as a document
- * with its own scroll; then the question, its options and its actions, in the
- * conversation's own form.
+ * The agent waits on the user: one card, the same shell as the other scenes.
+ *
+ * Generic on purpose — `ask_user` asks anything, so nothing here assumes a
+ * plan. The question is the title; its `details`, when it has any, sit in a
+ * quiet clamped block; then the options, in the conversation's own form and
+ * send path. What the agent said before asking stays in the conversation.
  */
 function QuestionCard({
-  title,
-  description,
-  agentText,
   question,
   hosted,
   onHandBack,
@@ -593,36 +665,57 @@ function QuestionCard({
   t,
 }: {
   readonly skills: readonly string[];
-  readonly title: string;
-  readonly description: string;
-  readonly agentText: string | null;
   readonly question: ChatNode;
   readonly hosted: ChatNode | null;
   readonly onHandBack: () => void;
   readonly t: Translate;
 }) {
   const answer = useQuestionHost((s) => s.answer);
+  const setPreviewKey = useQuestionHost((s) => s.setPreviewKey);
   // Node keys repeat across sessions; keying the form by session keeps one
   // conversation's in-flight form state off another's question.
   const sessionId = useWorkbenchStore((s) => s.sessionId);
+  const details = question.questionDetails;
+  // The form below is on the page from this commit on: only now does the
+  // conversation hand its own form over and point here.
+  const formKey = hosted && answer ? sessionScopedKey(sessionId, hosted.key) : null;
+  useEffect(() => {
+    if (!formKey) return;
+    setPreviewKey(formKey);
+    return () => {
+      if (useQuestionHost.getState().previewKey === formKey) setPreviewKey(null);
+    };
+  }, [formKey, setPreviewKey]);
   return (
-    <div data-testid="request-preview-question" className={cn(CARD, 'text-left')}>
-      {/* The same centered composition as the scene card: skills, mark, title, line. */}
-      <div className="flex flex-col items-center px-8 pb-5 pt-5 text-center">
-        <EquippedSkills skills={skills} t={t} className="mb-4" />
-        <span className="flex size-12 items-center justify-center rounded-2xl bg-violet-500/10 text-violet-500 ring-1 ring-violet-400/20">
-          <MessageCircleQuestion className="size-6" aria-hidden="true" />
-        </span>
-        <h2
-          data-testid="request-preview-title"
-          className="mt-3 text-xl font-bold tracking-tight text-[var(--ws-ink)]"
-        >
-          {title}
-        </h2>
-        <p className="mt-1 text-sm text-[var(--ws-ink-mute)]">{description}</p>
+    // The whole card is the question's surface: hovering any of it (the plan
+    // included) pauses an auto-confirm countdown, and pressing any of it stops it.
+    <QuestionSurface
+      testId="request-preview-question"
+      className={cn(CARD, 'mx-auto max-w-xl px-7 pb-5 pt-6 text-left')}
+    >
+      <EquippedSkills skills={skills} t={t} className="mb-3 justify-start" />
+      <div className="flex items-center gap-1.5 text-xs font-medium text-violet-600 dark:text-violet-300">
+        <MessageCircleQuestion className="size-4" aria-hidden="true" />
+        {t('workbench.question.waiting')}
       </div>
-      {agentText ? <AgentDocument text={agentText} /> : null}
-      <div className="wbchat border-t border-[var(--ws-line-soft)] px-8 pb-6 pt-5">
+      <div
+        role="heading"
+        aria-level={2}
+        data-testid="request-preview-title"
+        className="wbchat mt-2 text-lg font-bold leading-snug tracking-tight text-[var(--ws-ink)] [&_.wb-prose]:text-[length:inherit] [&_p]:my-0"
+      >
+        <TextBlock text={question.text} />
+      </div>
+      {details ? (
+        <div className="wbchat mt-4">
+          <QuestionDetails
+            text={details}
+            testId="request-preview-plan"
+            t={t as WorkbenchTranslator}
+          />
+        </div>
+      ) : null}
+      <div className="wbchat mt-4">
         {hosted && answer ? (
           <QuestionForm
             key={sessionScopedKey(sessionId, hosted.key)}
@@ -630,48 +723,12 @@ function QuestionCard({
             onAnswer={answer}
             onDismiss={onHandBack}
             embedded
+            hideQuestion
             t={t as WorkbenchTranslator}
           />
-        ) : (
-          <TextBlock text={question.text} />
-        )}
+        ) : null}
       </div>
-    </div>
-  );
-}
-
-/** What the agent wrote before asking, as a readable document with its own scroll. */
-function AgentDocument({ text }: { readonly text: string }) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [atEnd, setAtEnd] = useState(true);
-  const measure = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    setAtEnd(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
-  }, []);
-  useEffect(() => {
-    measure();
-  }, [measure, text]);
-  return (
-    <div className="border-t border-[var(--ws-line-soft)]">
-      <div
-        ref={scrollRef}
-        data-testid="request-preview-plan"
-        onScroll={measure}
-        className="wbchat max-h-[min(30vh,320px)] overflow-y-auto px-8 py-5 text-[13px]"
-        // A soft fade says there is more below; it lifts at the end.
-        style={
-          atEnd
-            ? undefined
-            : {
-                maskImage: 'linear-gradient(to bottom, #000 calc(100% - 48px), transparent)',
-                WebkitMaskImage: 'linear-gradient(to bottom, #000 calc(100% - 48px), transparent)',
-              }
-        }
-      >
-        <TextBlock text={text} />
-      </div>
-    </div>
+    </QuestionSurface>
   );
 }
 

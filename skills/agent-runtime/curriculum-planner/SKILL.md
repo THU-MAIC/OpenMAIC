@@ -15,7 +15,7 @@ first stage to the last without losing the thread.
 Your tools for the series layer: `create_folder`, `create_stage`,
 `move_to_folder`, `list_folder_stages`, `read_stage_outline`,
 and `ask_user`. Everything else — planning in conversation, `set_roster`,
-`generate_scene`, `list_scenes`, `read_stage`, `patch_stage`, `grep_stage`,
+`list_scenes`, `read_stage`, `patch_stage`, `grep_stage`,
 `edit_deck`, `generate_tts`, the material tools, `web_search`, `fetch_url`,
 `render_scene_preview` — is the same toolset you would use for a single stage,
 applied with that stage's explicit `stageId` on every call.
@@ -153,8 +153,8 @@ Once you have the go:
    - `create_stage` passing the series folder's `folderId` — the stage is filed
      into the folder in the same call, never left sitting in ungrouped — keep
      the returned `stageId` and pass it to every generation/edit/read call;
-   - build it by the `stage-design` sequence — outline once, roster, one
-     `generate_scene` per page in order, `list_scenes` to verify, audio checked
+   - build it by the `stage-design` sequence — plan once, roster, one
+     page at a time in order, `list_scenes` to verify, audio checked
      before it counts as done;
    - after the lesson is built, `list_folder_stages` and check the stage is in
      the series folder. If it shows no folder (the `folderId` was dropped), call
@@ -164,7 +164,7 @@ Once you have the go:
      covering, and what the next one starts from. Three or four sentences.
 3. Before starting a stage that builds on an earlier one, `read_stage_outline`
    on that earlier stage. Read what was actually built, not what you planned to
-   build — the outline generator's plan is never exactly your proposal, and
+   build — the finished stage is never exactly your proposal, and
    continuity has to be against reality.
 4. `list_folder_stages` when you need to know where the series stands — which
    stages exist, in what order.

@@ -3,6 +3,7 @@ import { act, createElement, useCallback, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import enUS from '@/lib/i18n/locales/en-US.json';
+import { DOCUMENT_MIME_TYPES } from '@/lib/document/mime';
 import { useCourseMaterialCapabilities } from '@/lib/generation-run-client/use-course-material-capabilities';
 import type { CourseMaterialEntry } from '@/lib/generation-run-client/use-course-materials';
 import { modelSettingsClient } from '@/lib/model-settings/client';
@@ -53,6 +54,7 @@ const files = [
   ),
   material('notes.txt', 'text/plain'),
   material('slides.pdf', 'application/pdf'),
+  material('slides.pptx', DOCUMENT_MIME_TYPES.pptx),
 ];
 const changeProvider = (provider: string) =>
   modelSettingsClient.adopt(modelSettingsViewFor({ document: { registryId: provider } }));
@@ -84,9 +86,9 @@ it('removes only incompatible attachments after a provider switch with no toolba
   expect(page.removed).not.toHaveBeenCalled();
   await act(async () => changeProvider('unpdf'));
   expect(page.removed).toHaveBeenCalledExactlyOnceWith('lesson.docx');
-  expect(page.host.textContent).toBe('notes.txt,slides.pdf');
+  expect(page.host.textContent).toBe('notes.txt,slides.pdf,slides.pptx');
   expect(page.onError).toHaveBeenCalledExactlyOnceWith(
-    "unpdf can't read this file type. Supported: PDF, TXT, MD",
+    "unpdf can't read this file type. Supported: PDF, TXT, MD, PPTX",
   );
   await page.render(false);
   expect(page.onError).toHaveBeenCalledTimes(1);

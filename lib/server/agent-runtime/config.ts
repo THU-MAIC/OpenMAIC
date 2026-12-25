@@ -1,6 +1,19 @@
 /** Server-only agent runtime configuration. */
 const numberFromEnv = (value: string | undefined, fallback: number) =>
   value ? Number(value) : fallback;
+/** Whole milliseconds; any other value (e.g. "25s", "0x10" or a blank) keeps the default. */
+const durationFromEnv = (value: string | undefined, fallback: number) =>
+  value && /^\s*\d+\s*$/.test(value) ? Number(value) : fallback;
+
+function positiveIntegerFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`${name} must be a positive integer, got ${JSON.stringify(raw)}`);
+  }
+  return value;
+}
 
 export const agentRuntimeConfig = {
   /** How often the runner scans for claimable sessions. */
@@ -18,14 +31,29 @@ export const agentRuntimeConfig = {
   /** Maximum consecutive unattended starts or resumptions. */
   maxAttempts: numberFromEnv(process.env.OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS, 5),
   /**
-   * Native conversation compaction is opt-in at this layer: it runs only when
-   * OPENMAIC_AGENT_COMPACTION_ENABLED=true. This is a deliberate inversion of
-   * the reference runtime's opt-out default — the reusable compaction runtime
-   * lands in a later slice, and until then the runner runs without context
-   * transformation.
+   * Total budget stop() waits for running sessions on shutdown: first a drain
+   * window in which in-flight turns finish and settle normally, then a
+   * force-abort with the last 5 s (STOP_SETTLE_MARGIN_MS) reserved for the
+   * handoff writes (interrupted receipts, lease release). The platform's
+   * SIGTERM grace should be longer: k8s terminationGracePeriodSeconds defaults
+   * to 30 s, while docker stop_grace_period defaults to 10 s, which this
+   * default fills. `next dev` kills the server 100 ms after Ctrl+C, so there
+   * the default is the handoff margin alone: sessions are handed off at once.
+   */
+  stopTimeoutMs: durationFromEnv(
+    process.env.OPENMAIC_AGENT_RUNTIME_STOP_TIMEOUT_MS,
+    process.env.NODE_ENV === 'development' ? 5_000 : 10_000,
+  ),
+  /**
+   * Native conversation compaction is on by default; set
+   * OPENMAIC_AGENT_COMPACTION_ENABLED=false to turn it off. The context budget
+   * check runs either way: with compaction off, a request over the model's
+   * budget is blocked instead of being summarized. Reserve/keep are present
+   * only when explicitly set; otherwise the runtime scales them to the driver
+   * model's context window.
    */
   compaction: {
-    enabled: process.env.OPENMAIC_AGENT_COMPACTION_ENABLED === 'true',
+    enabled: process.env.OPENMAIC_AGENT_COMPACTION_ENABLED !== 'false',
     ...(process.env.OPENMAIC_AGENT_COMPACTION_RESERVE_TOKENS
       ? {
           reserveTokens: numberFromEnv(process.env.OPENMAIC_AGENT_COMPACTION_RESERVE_TOKENS, 0),
@@ -46,9 +74,9 @@ export const agentRuntimeConfig = {
   classroomSkillsDir:
     process.env.OPENMAIC_CLASSROOM_SKILLS_DIR ?? `${process.cwd()}/skills/classroom`,
   /** Audio/video upload safety ceiling; defaults to the same 50 MiB cap as documents/images. */
-  maxUploadBytes: numberFromEnv(process.env.OPENMAIC_AGENT_MAX_UPLOAD_BYTES, 50 * 1024 * 1024),
+  maxUploadBytes: positiveIntegerFromEnv('OPENMAIC_AGENT_MAX_UPLOAD_BYTES', 50 * 1024 * 1024),
   /** Document/image cap, aligned with the course material cap of generation runs. */
-  maxDocumentBytes: numberFromEnv(process.env.MATERIALS_MAX_DOCUMENT_BYTES, 50 * 1024 * 1024),
+  maxDocumentBytes: positiveIntegerFromEnv('MATERIALS_MAX_DOCUMENT_BYTES', 50 * 1024 * 1024),
   /** Maximum number of active material records retained by one owner. */
   maxMaterialsPerOwner: numberFromEnv(process.env.MATERIALS_MAX_COUNT_PER_OWNER, 100),
   /** Maximum aggregate bytes across one owner's active material records. */

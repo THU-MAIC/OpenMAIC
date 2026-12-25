@@ -1029,6 +1029,41 @@ describe('server-backed media retry', () => {
     expect(mocks.removeAsset).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['no aspect ratio', {}],
+    ['an aspect ratio', { aspectRatio: '4:3' }],
+  ] as const)(
+    'lets the video route resolve the default when the task names %s',
+    async (_case, params) => {
+      serveVideo();
+      mocks.stageState.mockReturnValue({
+        stage: { id: stageId },
+        scenes: [sceneWithImage(1, videoRef)],
+        generationComplete: false,
+      });
+      noteStageGenerationOwnership(stageId, 'owner');
+      useMediaGenerationStore.setState({
+        tasks: {
+          [videoRef]: {
+            ...failedTask(),
+            elementId: videoRef,
+            type: 'video',
+            prompt: 'A clip',
+            params,
+          },
+        },
+      });
+      await retryMediaTask(videoRef);
+
+      const call = fetchMock.mock.calls.find(([input]) => String(input) === '/api/generate/video');
+      expect(JSON.parse(String((call![1] as RequestInit).body))).toEqual({
+        prompt: 'A clip',
+        fromOutline: true,
+        ...params,
+      });
+    },
+  );
+
   it('records a specific media type rather than a generic transfer type', async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       if (String(input) === '/api/generate/image') {

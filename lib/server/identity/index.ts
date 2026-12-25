@@ -2,8 +2,8 @@
  * Owner identity seam: the host-facing surface.
  *
  * A host with its own identity writes an {@link OwnerAuthMethod} per
- * credential it accepts and registers them, in order, once from
- * `instrumentation.ts`:
+ * credential it accepts and registers them in order at startup in
+ * `host/server.ts`.
  *
  * ```ts
  * const { configureOwnerAuthentication } = await import('@/lib/server/identity');
@@ -30,7 +30,11 @@ export type {
 } from './types';
 export { OWNER_ROLES, principalHasRole } from './types';
 export type { OwnerAuthenticationOptions } from './registry';
-export { configureOwnerAuthentication, isPersonalInstallationOwner } from './registry';
+export {
+  configureOwnerAuthentication,
+  isPersonalInstallation,
+  isPersonalInstallationOwner,
+} from './registry';
 export { sharedTeamAuthMethod } from './shared-team';
 export { singleUserAuthMethod } from './single-user';
 export { principalFromStoredOwner } from './stored-owner';

@@ -315,6 +315,35 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
     });
   });
 
+  it('gives a floating host live insert actions and the full canvas viewport', () => {
+    const { container } = renderEditor({
+      insertItems: ['text'],
+      renderInsertToolbar: ([text]) => (
+        <button onClick={text.onInvoke} aria-pressed={text.active}>
+          {text.label}
+        </button>
+      ),
+    });
+    expect(screen.queryByTestId('renderer-insert-toolbar')).toBeNull();
+    const viewport = container.querySelector<HTMLElement>('[data-editing-ui-canvas-viewport]');
+    expect(viewport?.style.width).toBe('100%');
+    expect(viewport?.style.height).toBe('100%');
+    const button = screen.getByRole('button', { name: 'Insert text box' });
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(canvasMock.latestProps?.creatingText).toBe(true);
+  });
+
+  it('consumes Escape once to cancel creation with an empty selection', () => {
+    renderEditor({ insertItems: ['text'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Insert text box' }));
+    expect(canvasMock.latestProps?.creatingText).toBe(true);
+
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false);
+    expect(canvasMock.latestProps?.creatingText).toBe(false);
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+  });
+
   it('uses insertItems as the visibility filter and display order', () => {
     renderEditor({ insertItems: ['audio', 'text', 'image'] });
     const toolbar = screen.getByRole('toolbar', { name: 'Insert toolbar' });
@@ -387,6 +416,22 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
     );
   });
 
+  it('routes a host format control to the active text controller', async () => {
+    const { onTransaction } = renderEditor({
+      initialSelection: { elementIds: ['text-1'], editingId: 'text-1' },
+      renderTextToolbar: ({ elementId, onCommand }) => (
+        <button onClick={() => onCommand({ command: 'bold' })}>Format {elementId}</button>
+      ),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Format text-1' }));
+    expect(screen.queryByRole('button', { name: 'Bold' })).toBeNull();
+    expect(onTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operations: [expect.objectContaining({ type: 'text.updateContent', elementId: 'text-1' })],
+      }),
+    );
+  });
+
   it('discards a buffered text draft before toolbar deletion', async () => {
     const { onTransaction } = renderEditor({
       initialSelection: { elementIds: ['text-1'], primaryId: 'text-1', editingId: 'text-1' },
@@ -402,6 +447,17 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
         operations: [{ type: 'element.deleteMany', elementIds: ['text-1'] }],
       }),
     );
+  });
+
+  it('keeps the image replacement picker outside the toolbar visible without host styles', async () => {
+    renderEditor({
+      initialSelection: { elementIds: ['image-1'], primaryId: 'image-1' },
+    });
+
+    const toolbar = await screen.findByRole('toolbar', { name: 'Image toolbar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Replace image' }));
+    expect(toolbar.contains(screen.getByRole('dialog', { name: 'Replace image' }))).toBe(true);
+    expect(getComputedStyle(toolbar).overflow).toBe('visible');
   });
 
   it('keeps geometry handles editable and routes canvas changes through transactions', () => {

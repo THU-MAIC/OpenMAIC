@@ -37,11 +37,12 @@
 
 ### Evidence
 
-<!-- Attach at least one: logs, screenshots, recordings, or before/after comparisons. -->
+<!-- Attach full-page or contextual before/after screenshots (not isolated crops) covering affected states, themes, and viewports, plus short recordings for interaction changes; do not commit review images to the repo. For prompt or orchestration changes, attach real-model run results (with a baseline when claiming an improvement). -->
 
 - [ ] CI passes (`pnpm check && pnpm lint && npx tsc --noEmit`)
-- [ ] Manually tested locally
-- [ ] Screenshots / recordings attached (if UI changes)
+- [ ] Manually verified locally (or against a real model for prompt/orchestration changes)
+- [ ] Full contextual screenshots / recordings attached in PR description (if UI changes)
+- [ ] All Codex / review threads replied to and resolved before requesting maintainer review
 
 ## Checklist
 

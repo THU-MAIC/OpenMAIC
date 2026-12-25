@@ -4,7 +4,7 @@
  * Where the agent's open question is answered.
  *
  * The conversation owns the ONE answer path (`WorkbenchChat`'s send: the
- * answer is an ordinary user message, the whole `ask_user` protocol). It
+ * answer becomes an ordinary user message). It
  * publishes that path here, and the request preview, which shows the question
  * as its primary surface while a request has no classroom yet, answers through
  * it. The preview also says which question it is hosting, so the conversation
@@ -15,8 +15,9 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import type { QuestionAnswerHandler } from '@/lib/workbench/question-answer';
 
-export type QuestionAnswerer = (text: string) => Promise<boolean>;
+export type QuestionAnswerer = QuestionAnswerHandler;
 
 interface QuestionHostState {
   /** The conversation's answer path, while a conversation is mounted. */
@@ -59,6 +60,12 @@ export const EMPTY_QUESTION_DRAFT: QuestionDraft = {
   otherText: '',
   openText: '',
 };
+
+/** What the user wrote in a draft, if it would be sent. */
+export function writtenAnswer(draft: QuestionDraft | undefined): string {
+  if (!draft) return '';
+  return draft.openText.trim() || (draft.otherPicked ? draft.otherText.trim() : '');
+}
 
 const MAX_DRAFTS = 50;
 

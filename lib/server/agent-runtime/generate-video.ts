@@ -1,21 +1,30 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { AssetStore } from '@openmaic/storage';
 import { nanoid } from 'nanoid';
-import { Type, type Static } from 'typebox';
+import { Type, type Static, type TSchema } from 'typebox';
 
-import { generateVideo, normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-providers';
+import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import {
-  managedMediaDownloadFetch,
-  managedMediaProviderFetch,
-  mediaDownloadFetch,
-  mediaProviderFetch,
-} from '@/lib/server/media-provider-fetch';
+  describeVideoOptionChoice,
+  describeVideoOptions,
+  formatVideoOptionsIssues,
+  UnsupportedVideoOptionsError,
+  validateVideoOptions,
+  videoOptionChoices,
+  type VideoOptionChoices,
+  type VideoOptionField,
+} from '@/lib/media/video-capabilities';
+import { mediaFailure } from '@/lib/server/generation/run/media';
+import { generateVideo, videoConfigForSlot } from '@/lib/server/media/video-registry';
+import { callMediaProvider } from '@/lib/server/media-provider-fetch';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import type {
+  VideoAspectRatio,
   VideoGenerationConfig,
   VideoGenerationOptions,
   VideoGenerationResult,
   VideoProviderId,
+  VideoResolution,
 } from '@/lib/media/types';
 import { enabledProviderIds, isServerProviderDisabled } from '@/lib/server/provider-config';
 import { createLogger } from '@/lib/logger';
@@ -41,7 +50,12 @@ import type { CourseStore, CourseToolDeps } from './course-tools';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import { errorResult, MEDIA_TOOL_ERROR_REASONS } from './media-tool-result';
 import { runStageMutation } from './mutation-fence';
-import { registerPendingMedia, setPendingMediaStage, settlePendingMedia } from './pending-media';
+import {
+  getPendingMediaTask,
+  registerPendingMedia,
+  setPendingMediaStage,
+  settlePendingMedia,
+} from './pending-media';
 import { getAgentSessionStore } from './store';
 
 const log = createLogger('AgentGenerateVideo');
@@ -69,21 +83,140 @@ export const GenerateVideoParams = Type.Object({
         Type.Literal('3:4'),
         Type.Literal('21:9'),
       ],
-      { description: 'Requested output aspect ratio. Provider capabilities may normalize it.' },
+      { description: 'Requested output aspect ratio.' },
     ),
   ),
   durationSec: Type.Optional(
     Type.Number({
       minimum: 1,
-      description: 'Requested duration in seconds. Provider capabilities may normalize it.',
+      description: 'Requested duration in seconds.',
     }),
   ),
   resolution: Type.Optional(
     Type.Union([Type.Literal('480p'), Type.Literal('720p'), Type.Literal('1080p')], {
-      description: 'Requested output resolution. Provider capabilities may normalize it.',
+      description: 'Requested output resolution.',
     }),
   ),
 });
+
+/**
+ * The parameters execute reads. The schema the agent sees is built for the
+ * configured model ({@link generateVideoParamsFor}), so values such as
+ * `adaptive` or `4k` arrive that the fallback schema above does not list.
+ */
+type GenerateVideoToolParams = Omit<
+  Static<typeof GenerateVideoParams>,
+  'aspectRatio' | 'resolution'
+> & {
+  aspectRatio?: VideoAspectRatio;
+  resolution?: VideoResolution;
+};
+
+const FIELD_NAMES: Record<VideoOptionField, string> = {
+  aspectRatio: 'aspect ratio',
+  duration: 'duration',
+  resolution: 'resolution',
+};
+
+function acceptedValues(field: VideoOptionField, choices: VideoOptionChoices): string {
+  return `The configured video model accepts: ${describeVideoOptionChoice(field, choices)}.`;
+}
+
+function omittedValue(value: string | number | undefined): string {
+  return value === undefined ? '' : ` Omit for ${value}.`;
+}
+
+/**
+ * The parameter schema for a model that declares its capabilities: only the
+ * values it accepts. Durations are whole seconds as `multipleOf: 1` rather
+ * than an integer type, because the tool runtime converts arguments to the
+ * schema before checking them, and an integer type would turn 7.5 into 7.
+ */
+function durationParam(choices: VideoOptionChoices) {
+  const { durations, defaults } = choices;
+  if (!durations) {
+    const seconds = Type.Number({
+      minimum: 1,
+      multipleOf: 1,
+      description: 'Requested duration in seconds.',
+    });
+    return Type.Optional(
+      choices.source === 'unavailable'
+        ? Type.Union([seconds, Type.Literal(-1)], {
+            description: 'Requested duration in seconds, or -1 for automatic length if supported.',
+          })
+        : seconds,
+    );
+  }
+  const description = `Requested duration in seconds. ${acceptedValues('duration', choices)}${omittedValue(defaults.duration)}`;
+  if ('values' in durations) {
+    return Type.Optional(
+      Type.Union(
+        durations.values.map((value) => Type.Literal(value)),
+        { description },
+      ),
+    );
+  }
+  const range = { minimum: durations.min, maximum: durations.max, multipleOf: 1 };
+  return Type.Optional(
+    durations.extra?.length
+      ? Type.Union([Type.Number(range), ...durations.extra.map((value) => Type.Literal(value))], {
+          description,
+        })
+      : Type.Number({ ...range, description }),
+  );
+}
+
+function modelVideoParams(choices: VideoOptionChoices): TSchema {
+  const { aspectRatios, resolutions, defaults } = choices;
+  const generic = GenerateVideoParams.properties;
+  return Type.Object({
+    stageId: generic.stageId,
+    prompt: generic.prompt,
+    aspectRatio: aspectRatios
+      ? Type.Optional(
+          Type.Union(
+            aspectRatios.map((ratio) => Type.Literal(ratio)),
+            {
+              description: `Requested output aspect ratio. ${acceptedValues('aspectRatio', choices)}${omittedValue(defaults.aspectRatio)}`,
+            },
+          ),
+        )
+      : Type.Optional(Type.String({ minLength: 1, description: 'Requested output aspect ratio.' })),
+    durationSec: durationParam(choices),
+    resolution: resolutions
+      ? Type.Optional(
+          Type.Union(
+            resolutions.map((resolution) => Type.Literal(resolution)),
+            {
+              description: `Requested output resolution. ${acceptedValues('resolution', choices)}${omittedValue(defaults.resolution)}`,
+            },
+          ),
+        )
+      : Type.Optional(Type.String({ minLength: 1, description: 'Requested output resolution.' })),
+  });
+}
+
+/** Describe only fields for which the catalog supplied choices. */
+export function generateVideoParamsFor(
+  providerId: VideoProviderId | undefined,
+  model: string | undefined,
+  live?: VideoOptionChoices,
+): { parameters: TSchema; summary?: string } {
+  if (!providerId) return { parameters: GenerateVideoParams };
+  const choices = live ?? videoOptionChoices(providerId, model ?? '');
+  if (choices.source === 'legacy') return { parameters: GenerateVideoParams };
+  const fields = (['aspectRatio', 'duration', 'resolution'] as const)
+    .flatMap((field) => {
+      const values = describeVideoOptionChoice(field, choices);
+      return values ? [`${FIELD_NAMES[field]} ${values}`] : [];
+    })
+    .join('; ');
+  return {
+    parameters: modelVideoParams(choices),
+    summary: fields ? `The configured video model accepts ${fields}.` : undefined,
+  };
+}
 
 type GenerateConfiguredVideo = (
   config: VideoGenerationConfig,
@@ -135,6 +268,8 @@ export interface GenerateVideoToolDeps extends Pick<
    * it, and without it there is no video generation.
    */
   videoConnection?: MediaConnection | 'off' | null;
+  /** The runner's catalog lookup for this slot, shared by the schema and execution. */
+  videoOptions?: VideoOptionChoices;
   getConfiguredVideoProviders?: () => Record<string, { models?: string[]; disabled?: boolean }>;
   resolveVideoProviderConfig?: (providerId: VideoProviderId) => VideoGenerationConfig;
   generateConfiguredVideo?: GenerateConfiguredVideo;
@@ -307,15 +442,7 @@ function slotVideoConfig(
   if (!connection || connection === 'off' || connection.providerId !== providerId) {
     throw new Error('the video slot does not resolve to this provider');
   }
-  return {
-    providerId,
-    apiKey: connection.apiKey ?? '',
-    ...(connection.baseUrl ? { baseUrl: connection.baseUrl } : {}),
-    // A slot without a model uses the provider's first catalogue model.
-    model: connection.modelId ?? VIDEO_PROVIDERS[providerId]?.models?.[0]?.id,
-    fetchImpl: connection.managed ? managedMediaProviderFetch : mediaProviderFetch,
-    downloadFetchImpl: connection.managed ? managedMediaDownloadFetch : mediaDownloadFetch,
-  };
+  return videoConfigForSlot(connection);
 }
 
 function videoProviderSource(deps: Partial<GenerateVideoToolDeps>) {
@@ -326,6 +453,17 @@ function videoProviderSource(deps: Partial<GenerateVideoToolDeps>) {
       deps.resolveVideoProviderConfig ??
       ((providerId: VideoProviderId) => slotVideoConfig(deps.videoConnection, providerId)),
   };
+}
+
+/** The provider a call goes to: the first configured one that has its required key. */
+function selectVideoProvider(
+  getConfigured: () => Record<string, { models?: string[]; disabled?: boolean }>,
+  resolveConfig: (providerId: VideoProviderId) => VideoGenerationConfig,
+): VideoProviderId | undefined {
+  return configuredProviderIds(getConfigured()).find((id) => {
+    const provider = VIDEO_PROVIDERS[id];
+    return !provider.requiresApiKey || !!resolveConfig(id).apiKey;
+  });
 }
 
 /** Capability gate used before the tool enters a session's registered toolset. */
@@ -470,15 +608,17 @@ async function emitMediaReadyFrame(
  * rather than the candidate-list snapshot. The residual read→write window
  * matches the stage edit API's own read-modify-write discipline.
  */
-export async function patchStageVideoPlaceholder(
-  store: CourseStore,
+function rewriteVideoElementPlaceholder<
+  T extends { type: string; src?: string; mediaRef?: string; poster?: string },
+>(
   stageId: string,
+  element: T,
   ref: string,
   media: PersistedMedia,
-  signal?: AbortSignal,
-): Promise<number> {
-  const doc = await store.loadDocument(stageId);
-  if (!doc) return 0;
+): { element: T; changed: boolean } {
+  if (element.type !== 'video') return { element, changed: false };
+  if (element.mediaRef !== ref && element.src !== ref) return { element, changed: false };
+
   // A `src` this patch may overwrite: the placeholder itself, nothing at all,
   // or a previously generated src of THIS stage (regeneration through the
   // legacy local-disk shape, in both the relative form that flow wrote and the
@@ -510,6 +650,92 @@ export async function patchStageVideoPlaceholder(
     if (value === undefined || value === '' || value === ref) return true;
     return typeof value === 'string' && isGeneratedMediaPlaceholder(value);
   };
+
+  // RULE 1 — every replaceable slot takes the new id (see the two
+  // policies above for what that means per slot). The `mediaRef` rewrite
+  // is safe even when the user has swapped in their own concrete `src`: a
+  // concrete src still wins in `resolveVideoMediaForElement`, so their
+  // pick renders and `mediaRef` merely stops being a dangling placeholder.
+  let nextMediaRef = element.mediaRef === ref ? media.src : element.mediaRef;
+  const nextSrc = isReplaceableSrc(element.src) ? media.src : element.src;
+  const nextPoster =
+    media.poster && isReplaceablePoster(element.poster) ? media.poster : element.poster;
+
+  // RULE 2 — nothing may shadow the id we just wrote into `src`. Once
+  // `src` holds this job's allocated id, `mediaRef` holds that same id or
+  // nothing at all: whatever else sits there wins in `sourceRef` and would
+  // render the previous video, another job's skeleton, or an imported URL
+  // forever. It applies whether or not that value is a generated
+  // reference — a concrete URL reaches `mediaRef` through the importer and
+  // through `patch_stage`, and hid the finished job just as effectively.
+  // The element was bound to THIS job on purpose, so its result is what
+  // has to resolve. This is the classic chain's
+  // `normalizeGeneratedVideoRefs`
+  // (`packages/@openmaic/generation/src/scene-generator.ts:437-440`, which
+  // deletes `mediaRef` whenever a non-generated `src` is set) expressed for
+  // the one transition this patch performs; that function is private to the
+  // generation package and keyed on outline vocabulary, so the rule is
+  // mirrored rather than imported.
+  if (nextSrc === media.src && nextMediaRef !== media.src) {
+    nextMediaRef = undefined;
+  }
+
+  if (
+    nextMediaRef === element.mediaRef &&
+    nextSrc === element.src &&
+    nextPoster === element.poster
+  ) {
+    return { element, changed: false };
+  }
+  const next = { ...element } as Record<string, unknown>;
+  if (nextMediaRef === undefined) delete next.mediaRef;
+  else next.mediaRef = nextMediaRef;
+  if (nextSrc !== undefined) next.src = nextSrc;
+  if (nextPoster !== undefined) next.poster = nextPoster;
+  return { element: next as unknown as T, changed: true };
+}
+
+/**
+ * Reconcile any video elements on a newly authored or patched slide canvas
+ * against background `generate_video` tasks that already settled for `stageId`
+ * before the element was written to the document.
+ */
+export function reconcileSettledSlideVideoPlaceholders<
+  TCanvas extends {
+    elements: Array<{ type: string; src?: string; mediaRef?: string; poster?: string }>;
+  },
+>(stageId: string, canvas: TCanvas): TCanvas {
+  let touched = false;
+  const elements = canvas.elements.map((element) => {
+    if (element.type !== 'video') return element;
+    let current = element;
+    for (const candidateRef of [element.mediaRef, element.src]) {
+      if (typeof candidateRef !== 'string' || !isGeneratedMediaPlaceholder(candidateRef)) continue;
+      const task = getPendingMediaTask(candidateRef);
+      if (!task || task.status !== 'done' || task.stageId !== stageId || !task.src) continue;
+      const rewritten = rewriteVideoElementPlaceholder(stageId, current, candidateRef, {
+        src: task.src,
+        ...(task.poster ? { poster: task.poster } : {}),
+      });
+      if (rewritten.changed) {
+        current = rewritten.element;
+        touched = true;
+      }
+    }
+    return current;
+  });
+  return touched ? { ...canvas, elements } : canvas;
+}
+
+export async function patchStageVideoPlaceholder(
+  store: CourseStore,
+  stageId: string,
+  ref: string,
+  media: PersistedMedia,
+  signal?: AbortSignal,
+): Promise<number> {
+  const doc = await store.loadDocument(stageId);
+  if (!doc) return 0;
   let patched = 0;
   for (const candidate of doc.scenes) {
     if (candidate.type !== 'slide') continue;
@@ -518,55 +744,12 @@ export async function patchStageVideoPlaceholder(
     const canvas = scene.content.canvas;
     let touched = false;
     const elements = canvas.elements.map((element) => {
-      if (element.type !== 'video') return element;
-      if (element.mediaRef !== ref && element.src !== ref) return element;
-
-      // RULE 1 — every replaceable slot takes the new id (see the two
-      // policies above for what that means per slot). The `mediaRef` rewrite
-      // is safe even when the user has swapped in their own concrete `src`: a
-      // concrete src still wins in `resolveVideoMediaForElement`, so their
-      // pick renders and `mediaRef` merely stops being a dangling placeholder.
-      let nextMediaRef = element.mediaRef === ref ? media.src : element.mediaRef;
-      const nextSrc = isReplaceableSrc(element.src) ? media.src : element.src;
-      const nextPoster =
-        media.poster && isReplaceablePoster(element.poster) ? media.poster : element.poster;
-
-      // RULE 2 — nothing may shadow the id we just wrote into `src`. Once
-      // `src` holds this job's allocated id, `mediaRef` holds that same id or
-      // nothing at all: whatever else sits there wins in `sourceRef` and would
-      // render the previous video, another job's skeleton, or an imported URL
-      // forever. It applies whether or not that value is a generated
-      // reference — a concrete URL reaches `mediaRef` through the importer and
-      // through `patch_stage`, and hid the finished job just as effectively.
-      // The element was bound to THIS job on purpose, so its result is what
-      // has to resolve. This is the classic chain's
-      // `normalizeGeneratedVideoRefs`
-      // (`packages/@openmaic/generation/src/scene-generator.ts:437-440`, which
-      // deletes `mediaRef` whenever a non-generated `src` is set) expressed for
-      // the one transition this patch performs; that function is private to the
-      // generation package and keyed on outline vocabulary, so the rule is
-      // mirrored rather than imported.
-      if (nextSrc === media.src && nextMediaRef !== media.src) {
-        nextMediaRef = undefined;
-      }
-
-      if (
-        nextMediaRef === element.mediaRef &&
-        nextSrc === element.src &&
-        nextPoster === element.poster
-      ) {
-        return element;
-      }
-      touched = true;
       // Every id lands in the one write: `putScene` is what commits a freshly
       // allocated entry, so an id named by a second write would be a second
       // chance to lose it.
-      const next = { ...element } as Record<string, unknown>;
-      if (nextMediaRef === undefined) delete next.mediaRef;
-      else next.mediaRef = nextMediaRef;
-      if (nextSrc !== undefined) next.src = nextSrc;
-      if (nextPoster !== undefined) next.poster = nextPoster;
-      return next as unknown as typeof element;
+      const rewritten = rewriteVideoElementPlaceholder(stageId, element, ref, media);
+      if (rewritten.changed) touched = true;
+      return rewritten.element;
     });
     if (!touched) continue;
     const next = {
@@ -657,7 +840,12 @@ async function runVideoGenerationJob(input: VideoJobInput): Promise<void> {
       }
     }
 
-    settlePendingMedia(ref, { status: 'done', src: stored.src, mime: stored.mime });
+    settlePendingMedia(ref, {
+      status: 'done',
+      src: stored.src,
+      mime: stored.mime,
+      ...(stored.poster ? { poster: stored.poster } : {}),
+    });
     await emit({
       ref,
       stageId,
@@ -693,8 +881,13 @@ async function runVideoGenerationJob(input: VideoJobInput): Promise<void> {
         error,
       );
     }
-    settlePendingMedia(ref, { status: 'failed', errorCode: reason });
-    await emit({ ref, stageId, status: 'failed', errorCode: reason });
+    // The code the slide says why by, where the failure has one.
+    const errorCode =
+      reason === MEDIA_TOOL_ERROR_REASONS.generationFailed
+        ? (mediaFailure(error, 'video').errorCode ?? reason)
+        : reason;
+    settlePendingMedia(ref, { status: 'failed', errorCode });
+    await emit({ ref, stageId, status: 'failed', errorCode });
   }
 }
 
@@ -702,38 +895,56 @@ export function generateVideoPromptBlock(): string {
   return 'generate_video is asynchronous: it returns a `gen_vid_...` placeholder immediately and the video completes in the background. Patch the placeholder onto a video element with patch_stage right away; the page updates itself when the video is ready.';
 }
 
-export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<
-  typeof GenerateVideoParams,
-  unknown
-> & {
+const GENERATE_VIDEO_DESCRIPTION =
+  'Start creating a new video from a prompt for the explicitly targeted course. Returns IMMEDIATELY with a placeholder ref (gen_vid_...): the video generates in the background (this can take minutes) and the page updates itself when it is ready. Right after this call, put the returned ref on a video element — patch_stage set mediaRef (or src) of an existing element, or add a new video element carrying it. Video elements also support autoplay and poster. Do not wait for the video and do not retry while a ref is pending. This tool never edits a page itself.';
+
+/** The schema for the provider and model a call would use (see execute). */
+function configuredVideoParams(
+  getConfigured: () => Record<string, { models?: string[]; disabled?: boolean }>,
+  resolveConfig: (providerId: VideoProviderId) => VideoGenerationConfig,
+  live?: VideoOptionChoices,
+): { parameters: TSchema; summary?: string } {
+  try {
+    const providerId = selectVideoProvider(getConfigured, resolveConfig);
+    return generateVideoParamsFor(
+      providerId,
+      providerId ? resolveConfig(providerId).model : undefined,
+      live,
+    );
+  } catch (error) {
+    log.warn('Video tool schema falls back to the generic one:', error);
+    return { parameters: GenerateVideoParams };
+  }
+}
+
+export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<TSchema, unknown> & {
   capability: 'video';
   promptBlock: string;
 } {
   const { getConfigured, resolveConfig } = videoProviderSource(deps);
-  const callProvider = deps.generateConfiguredVideo ?? generateVideo;
+  const callProvider: GenerateConfiguredVideo =
+    deps.generateConfiguredVideo ??
+    ((config, options) => callMediaProvider(config, (watched) => generateVideo(watched, options)));
   const persist = deps.persistGeneratedVideo ?? defaultPersistGeneratedVideo;
+  const { videoOptions } = deps;
+  const { parameters, summary } = configuredVideoParams(getConfigured, resolveConfig, videoOptions);
 
   return {
     name: GENERATE_VIDEO_TOOL_NAME,
     label: 'Generate video',
-    description:
-      'Start creating a new video from a prompt for the explicitly targeted course. Returns IMMEDIATELY with a placeholder ref (gen_vid_...): the video generates in the background (this can take minutes) and the page updates itself when it is ready. Right after this call, put the returned ref on a video element — patch_stage set mediaRef (or src) of an existing element, or add a new video element carrying it. Video elements also support autoplay and poster. Do not wait for the video and do not retry while a ref is pending. This tool never edits a page itself.',
-    parameters: GenerateVideoParams,
+    description: summary ? `${GENERATE_VIDEO_DESCRIPTION} ${summary}` : GENERATE_VIDEO_DESCRIPTION,
+    parameters,
     capability: 'video',
     promptBlock: generateVideoPromptBlock(),
-    async execute(toolCallId, params: Static<typeof GenerateVideoParams>, signal) {
-      const callerSignal = signal ?? deps.abortSignal;
-      throwIfAborted(callerSignal);
+    async execute(toolCallId, rawParams, signal) {
+      const params = rawParams as GenerateVideoToolParams;
+      throwIfAborted(signal ?? deps.abortSignal);
 
       const prompt = params.prompt.trim();
       if (!prompt) return errorResult('Video generation failed: prompt must not be empty.');
       const stageId = params.stageId;
 
-      const configured = getConfigured();
-      const providerId = configuredProviderIds(configured).find((id) => {
-        const provider = VIDEO_PROVIDERS[id];
-        return !provider.requiresApiKey || !!resolveConfig(id).apiKey;
-      });
+      const providerId = selectVideoProvider(getConfigured, resolveConfig);
       if (!providerId) {
         log.warn(`[${toolCallId}] Video generation unavailable: no enabled server video provider`);
         return errorResult(
@@ -776,13 +987,30 @@ export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<
           },
         );
       }
-      const normalized = normalizeVideoOptions(providerId, {
+      const requested: VideoGenerationOptions = {
         prompt,
         ...(params.aspectRatio ? { aspectRatio: params.aspectRatio } : {}),
-        ...(params.durationSec ? { duration: params.durationSec } : {}),
+        ...(params.durationSec != null ? { duration: params.durationSec } : {}),
         ...(params.resolution ? { resolution: params.resolution } : {}),
         stageId,
-      });
+      };
+      let normalized: VideoGenerationOptions;
+      try {
+        normalized = validateVideoOptions(providerId, model ?? '', requested, videoOptions).options;
+      } catch (error) {
+        if (!(error instanceof UnsupportedVideoOptionsError)) throw error;
+        // The provider and model stay in the server log; the agent gets the
+        // fields and supported values, and can call again with valid ones.
+        log.warn(`[${toolCallId}] Video generation rejected: ${error.message}`);
+        return errorResult(formatVideoOptionsIssues(error.issues), {
+          stageId,
+          reason: MEDIA_TOOL_ERROR_REASONS.invalidOptions,
+        });
+      }
+      log.info(
+        `[${toolCallId}] Generating video: provider=${providerId}, model=${model ?? 'default'}, ` +
+          `requested={${describeVideoOptions(requested)}}, resolved={${describeVideoOptions(normalized)}}`,
+      );
 
       // All validation passed: mint the placeholder (same `gen_vid_<id>`
       // scheme the outline flow uses), register the job, detach it, and

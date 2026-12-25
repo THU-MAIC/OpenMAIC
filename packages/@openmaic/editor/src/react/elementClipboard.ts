@@ -1,4 +1,4 @@
-import type { PPTElement } from '@openmaic/dsl';
+import { stripImportedSizing, type PPTElement } from '@openmaic/dsl';
 import { isValidEditorElement } from '../core';
 
 const CLIPBOARD_KIND = 'openmaic/editor-elements';
@@ -36,7 +36,7 @@ export function parseElementClipboardPayload(value: string): PPTElement[] | null
     ) {
       return null;
     }
-    return cloneElements(payload.elements as PPTElement[]);
+    return payload.elements.map(stripImportedSizing);
   } catch {
     return null;
   }

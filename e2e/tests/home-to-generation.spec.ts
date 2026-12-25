@@ -136,7 +136,7 @@ test.describe('Course materials in the composer', () => {
   }) => {
     const library = await mockApi.mockMaterials({
       pollsUntilReady: 1,
-      failWith: 'document extraction failed (unpdf: no text)',
+      failWith: 'file_unreadable',
     });
     await mockApi.setupGenerationMocks();
     const home = new HomePage(page);
@@ -145,7 +145,7 @@ test.describe('Course materials in the composer', () => {
     await attach(page, 'broken.txt', 'x');
     const chip = page.getByTestId('course-material-chip');
     await expect(chip).toHaveAttribute('data-status', 'failed', { timeout: 10_000 });
-    await expect(chip).toContainText('document extraction failed (unpdf: no text)');
+    await expect(chip).toContainText('File damaged or protected. Upload another copy');
     await expect(chip.getByRole('button', { name: 'Retry' })).toBeVisible();
     await expect(home.enterButton).toBeDisabled();
 
@@ -157,11 +157,11 @@ test.describe('Course materials in the composer', () => {
     // Check the stored upload after removal and a completed browser request,
     // rather than merely checking that its chip disappeared.
     const retained = await page.evaluate(async (materialId) => {
-      const response = await fetch(`/api/materials/${materialId}`);
+      const response = await fetch(`/api/v1/materials/${materialId}/snapshot`);
       return { status: response.status, body: await response.json() };
     }, id);
     expect(retained.status).toBe(200);
-    expect(retained.body.material.materialId).toBe(id);
+    expect(retained.body.id).toBe(id);
     expect(library.materials.has(id)).toBe(true);
     expect(library.deleted).toEqual([]);
   });

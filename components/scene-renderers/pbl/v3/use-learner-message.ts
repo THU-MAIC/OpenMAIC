@@ -20,8 +20,9 @@ export function useLearnerMessage(
   onStorageError: () => void,
   savedMessage: { id: string } | undefined,
 ) {
-  const [pending, setPending] = useState<Submission | null>(null);
+  const [pending, setPending] = useState<(Submission & { stageKey: string }) | null>(null);
   const current = useRef<Submission | null>(null);
+  const stageKey = view && `${view.state.position.milestoneId}:${view.state.position.stageIndex}`;
   const observe = useCallback(
     (observed: LearningView | null) => {
       if (!observed) return;
@@ -42,15 +43,18 @@ export function useLearnerMessage(
     }
   }, [view, observe, onStorageError]);
   const begin = useCallback(
-    (view: LearningView, id: string, text: string) => {
+    (view: LearningView, id: string, text: string, fromSuggestion = false) => {
       const submission = {
         id,
         studyId: view.id,
         text,
       };
       current.current = submission;
-      setPending(submission);
-      if (!beginPendingMessage(view.id, id, text)) onStorageError();
+      setPending({
+        ...submission,
+        stageKey: `${view.state.position.milestoneId}:${view.state.position.stageIndex}`,
+      });
+      if (!beginPendingMessage(view.id, id, text, fromSuggestion)) onStorageError();
     },
     [onStorageError],
   );
@@ -72,6 +76,7 @@ export function useLearnerMessage(
     pending &&
     savedMessage?.id === pending.id &&
     view?.id === pending.studyId &&
+    pending.stageKey === stageKey &&
     !confirmed(pending, view)
       ? {
           id: `sending-${pending.id}`,

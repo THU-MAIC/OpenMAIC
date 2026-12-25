@@ -32,6 +32,7 @@ import type { Locale } from '@/lib/i18n';
 import { useStageStore } from '@/lib/store/stage';
 import { observeExportChanges } from '@/lib/video-export-app/observe-export-changes';
 import { resolveExportStageName } from '@/lib/video-export-app/resolve-stage-name';
+import { warnAboutExportGaps } from '@/lib/video-export-app/export-warnings';
 
 type BuildExportZipResult = import('@/lib/video-export-app/build-export-zip').BuildExportZipResult;
 
@@ -50,7 +51,14 @@ const ETA_MIN_PERCENT = 3;
  */
 const SPEED_SMOOTHING = 0.3;
 
-export type VideoRenderStatus = 'idle' | 'compiling' | 'rendering' | 'succeeded' | 'failed';
+export type VideoRenderStatus =
+  | 'idle'
+  | 'compiling'
+  | 'uploading'
+  | 'queued'
+  | 'rendering'
+  | 'succeeded'
+  | 'failed';
 
 /** Minimal i18n surface the store needs, injected by callers. */
 type Translate = (key: string, options?: Record<string, unknown>) => string;
@@ -78,6 +86,7 @@ interface JobStatusResponse {
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   progress?: number;
   currentStage?: string;
+  queuePosition?: number;
   error?: string;
   done?: boolean;
 }
@@ -88,6 +97,8 @@ interface VideoRenderState {
   percent: number;
   /** Estimated milliseconds remaining, or null while unknown. */
   etaMs: number | null;
+  /** Position in the render queue (0 = next), or null when not queued. */
+  queuePosition: number | null;
   filename: string | null;
   error: string | null;
   /**
@@ -106,7 +117,12 @@ interface VideoRenderState {
 
 /** Whether a status means a render is still in flight. */
 function inFlight(status: VideoRenderStatus): boolean {
-  return status === 'compiling' || status === 'rendering';
+  return (
+    status === 'compiling' ||
+    status === 'uploading' ||
+    status === 'queued' ||
+    status === 'rendering'
+  );
 }
 
 // One in-memory retry slot; the active request and the slot share the same Blob.
@@ -146,6 +162,7 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
   status: 'idle',
   percent: 0,
   etaMs: null,
+  queuePosition: null,
   filename: null,
   error: null,
   options: DEFAULT_OPTIONS,
@@ -165,7 +182,14 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
 
   reset: () => {
     invalidateCachedZip();
-    set({ status: 'idle', percent: 0, etaMs: null, filename: null, error: null });
+    set({
+      status: 'idle',
+      percent: 0,
+      etaMs: null,
+      queuePosition: null,
+      filename: null,
+      error: null,
+    });
   },
 
   startRender: async (t, locale) => {
@@ -196,12 +220,8 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
     });
     const toastId = toast.loading(t(cached ? 'export.videoRendering' : 'export.videoCompiling'));
 
-    let zipBlob: Blob;
-    let stageName: string;
-    let missingCount = 0;
-    let errorCount = 0;
+    let built = cached;
     try {
-      let built = cached;
       if (built && stage) {
         const currentName = await resolveExportStageName(stage);
         // The async name read can overlap an edit/reset. Never reuse a slot
@@ -220,7 +240,10 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
         built = await buildExportZip({ resolution, burnInSubtitles, locale });
         // Changes during compilation (including reset or switching away and
         // back) cannot repopulate the retry slot with an obsolete snapshot.
-        if (compileStageId && revision === exportRevision) {
+        // Neither may an archive that skipped a video: the video can finish or
+        // become fetchable with nothing here to observe it, and the retry has to
+        // pick it up.
+        if (compileStageId && revision === exportRevision && built.skippedVideoCount === 0) {
           cachedZip = {
             stageId: compileStageId,
             resolution,
@@ -230,7 +253,6 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
           };
         }
       }
-      ({ zipBlob, stageName, missingCount, errorCount } = built);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       set({ status: 'failed', error: message });
@@ -245,8 +267,12 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
       return;
     }
 
+    const { zipBlob, stageName } = built;
     const filename = `${sanitizeFilename(stageName)}.mp4`;
-    set({ status: 'rendering', filename });
+    // The upload to the render service starts now. Distinguishing uploading from
+    // rendering lets the UI show "Uploading..." instead of a flat 0% while the
+    // ZIP is in transit and the server hasn't started the render yet.
+    set({ status: 'uploading', filename, queuePosition: null });
 
     // ETA via recent speed: track the previous (percent, timestamp) sample,
     // derive an instantaneous percent-per-ms rate, EMA-smooth it, and project
@@ -272,7 +298,7 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
       form.append('quality', quality);
       form.append('format', 'mp4');
 
-      toast.loading(t('export.videoRendering'), { id: toastId });
+      toast.loading(t('export.videoUploading'), { id: toastId });
 
       const mp4 = await runPolledTask<Blob>({
         label: 'render-video',
@@ -322,7 +348,26 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
             lastPercent = percent;
             lastTs = now;
           }
-          set({ percent, etaMs });
+
+          const jobQueuePosition =
+            typeof data.queuePosition === 'number' ? data.queuePosition : null;
+          if (data.status === 'queued') {
+            set({ status: 'queued', queuePosition: jobQueuePosition, percent: 0, etaMs: null });
+            toast.loading(
+              jobQueuePosition != null
+                ? t('export.videoQueuePosition', { position: jobQueuePosition + 1 })
+                : t('export.videoQueued'),
+              { id: toastId },
+            );
+          } else if (data.status === 'running') {
+            if (get().status === 'queued' || get().status === 'uploading') {
+              set({ status: 'rendering', queuePosition: null });
+              toast.loading(t('export.videoRendering'), { id: toastId });
+            }
+            set({ percent, etaMs });
+          } else {
+            set({ percent, etaMs });
+          }
 
           if (data.status === 'succeeded') {
             const dl = await fetch(`/api/export-video/render/${jobId}/download`);
@@ -340,9 +385,7 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
       invalidateCachedZip();
       set({ status: 'succeeded', percent: 100, etaMs: 0 });
       toast.success(t('export.videoMp4Success'), { id: toastId });
-      if (missingCount > 0 || errorCount > 0) {
-        toast.warning(t('export.videoWarnings', { assets: missingCount, diagnostics: errorCount }));
-      }
+      warnAboutExportGaps(t, built);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (submittedJobId == null) {
@@ -357,9 +400,10 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
           invalidateCachedZip();
           set({ status: 'idle', percent: 0, etaMs: null });
           toast.info(t('export.videoServiceUnavailable'), { id: toastId });
+          warnAboutExportGaps(t, built);
         } else {
           if (submitStatus === 400 || submitStatus === 413) invalidateCachedZip();
-          set({ status: 'failed', error: message });
+          set({ status: 'failed', error: message, queuePosition: null });
           const key = rejectionMessageKey(submitStatus, submitReason);
           toast.error(t(key ?? 'export.videoFailed'), { id: toastId });
         }
@@ -370,7 +414,7 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
           () => {},
         );
         log.error('Video render failed:', error);
-        set({ status: 'failed', error: message });
+        set({ status: 'failed', error: message, queuePosition: null });
         toast.error(t('export.videoFailed'), { id: toastId });
       }
     } finally {

@@ -11,9 +11,9 @@ description: Модели и провайдеры (openmaic.yml и настро�
 | Настройки моделей в веб-приложении | Пользователи рабочего пространства | Их собственные провайдеры и назначения для всех слотов, которые `openmaic.yml` не закрепляет; хранятся в базе данных | Сразу |
 | Переменные окружения (`.env.local`, секрет контейнера) | Администратор | Секреты, на которые ссылается `openmaic.yml`, и все остальные серверные опции | При запуске |
 
-`DATABASE_URL` is required; other environment variables are optional (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
+Environment variables are optional on your own computer; a deployment needs `DATABASE_URL` (see [Deployment](./deployment.mdx)). Providers that use server credentials for model selection also need authorized model lists, as described below. See [`.env.example`](https://github.com/THU-MAIC/OpenMAIC/blob/main/.env.example) for environment variables, [`openmaic.example.yml`](https://github.com/THU-MAIC/OpenMAIC/blob/main/openmaic.example.yml) for a sample model configuration, and [Supported models](./supported-models.mdx) for preset and model IDs.
 
-В прежних версиях модели настраивались только через переменные окружения провайдеров, `server-providers.yml`, `DEFAULT_MODEL` и `MODEL_ROUTES`. Кроме `MODEL_ROUTES`, всё это пока работает, но устарело; см. [Миграция со старой конфигурации](#миграция-со-старой-конфигурации).
+С версии 1.6.0 настройте провайдеров и слоты в настройках моделей или в `openmaic.yml`. [Миграция со старой конфигурации](#миграция-со-старой-конфигурации)
 
 ## Модели и провайдеры
 
@@ -27,7 +27,7 @@ description: Модели и провайдеры (openmaic.yml и настро�
 
 ### openmaic.yml
 
-Сервер читает `openmaic.yml` из каталога, в котором он запущен (корень репозитория; `/app` в Docker-образе). Чтобы использовать другой путь, задайте `OPENMAIC_CONFIG`; относительный путь разрешается от того же каталога, и файл в этом случае обязан существовать. Без файла сервер использует настройки веб-приложения и, пока они заданы, [устаревшие переменные](#миграция-со-старой-конфигурации).
+Сервер читает `openmaic.yml` из каталога, в котором он запущен (корень репозитория; `/app` в Docker-образе). Чтобы использовать другой путь, задайте `OPENMAIC_CONFIG`; относительный путь разрешается от того же каталога, и файл в этом случае обязан существовать. Без файла используются настройки моделей веб-приложения.
 
 Файл читается один раз при запуске: после изменения перезапустите сервер. Перед запуском файл проверяется целиком. Незаданная `${VAR}`, неизвестный пресет или слот, ссылка на необъявленного провайдера или провайдер без нужной слоту возможности останавливают сервер, и каждая проблема выводится с указанием места:
 
@@ -106,7 +106,7 @@ allowUserKeys: false               # пользователи выбирают �
 
 Большинство пресетов покрывают одну возможность и соответствуют встроенным реестрам: пресет `openai` — только чат, а изображения, синтез и распознавание речи OpenAI — это пресеты `openai-image`, `openai-tts` и `openai-whisper`. Объявляйте по одному провайдеру на возможность и ссылайтесь на одну и ту же `${VAR}`, если один ключ покрывает несколько возможностей. **Пресеты Token Plan** (`minimax`, `tokendance`, `volcengine-ark`, `kimi-coding-plan`) покрывают несколько возможностей одним ключом, каждую — по собственному адресу тарифа. `baseUrl` у провайдера заменяет адрес для всех возможностей, которые он покрывает, поэтому задавайте `baseUrl` для Token Plan, только если вместе с ним переезжают все его возможности.
 
-Amazon Bedrock (`preset: bedrock`) подписывает запросы цепочкой учётных данных AWS на сервере (окружение, профиль или роль) и берёт регион из `BEDROCK_REGION`, `AWS_REGION` или `AWS_DEFAULT_REGION`; `apiKey` — необязательный bearer-токен.
+Amazon Bedrock (`preset: bedrock`) подписывает запросы цепочкой учётных данных AWS на сервере (окружение, профиль или роль) и берёт регион из `BEDROCK_REGION`, `AWS_REGION` или `AWS_DEFAULT_REGION`; для объявленного провайдера Bedrock используйте `AWS_BEARER_TOKEN_BEDROCK` или явно задайте его `apiKey`. В запросе нельзя выбрать `bedrock:<model>`. Назначьте Bedrock через слот.
 
 ### Слоты
 
@@ -125,13 +125,14 @@ Amazon Bedrock (`preset: bedrock`) подписывает запросы цеп�
 | `classroom` | chat | `llm` | Чат на занятии, проверка тестов и среда выполнения PBL |
 | `agent` | chat | `llm` | Агент workbench. **Требует вызова инструментов.** Также принимает `api` и `contextWindow` |
 | `agent.title` | chat | `agent` | Заголовки сессий workbench. Настраивается только в `openmaic.yml`; в настройках моделей не отображается |
+| `material.chapters` | chat | `llm` | Необязательное распознавание глав после разбора длинных материалов локальным MinerU |
 | `tts` | tts | — | Синтез речи |
 | `asr` | asr | — | Распознавание речи (голосовой ввод, расшифровка аудио и видео) |
 | `image` | image | — | Генерация изображений |
 | `video` | video | — | Генерация видео |
 | `webFetch` | webFetch | — | Извлечение веб-страниц (по умолчанию `builtin`) |
 | `webSearch` | webSearch | — | Веб-поиск |
-| `document` | document | — | Сервис разбора документов (MinerU, MinerU Cloud, AliDocMind). Встроенному извлечению текста из PDF сервис не нужен |
+| `document` | document | — | Сервис разбора документов (MinerU, MinerU Cloud, AliDocMind, DeepSeek OCR). Встроенному извлечению текста из PDF сервис не нужен |
 
 Как разрешается слот:
 
@@ -186,6 +187,25 @@ slots:
 
 Запишите `null` в её слот. `video: null` выключает генерацию видео по умолчанию, но пользователи могут включить её в настройках моделей; добавьте `lock: [video]`, чтобы она оставалась выключенной для всех. `course.content.pbl: null` выключает генерацию сцен PBL, а остальная часть `course.content` продолжает работать. Вызов выключенного слота сразу завершается ошибкой, а медиа-маршруты отвечают `403`, не переключаясь на другого вендора.
 
+### Как выключить провайдера
+
+`openmaic.yml` выключает возможности, а не отдельных вендоров. Чтобы сделать один встроенный провайдер недоступным во всём развёртывании, а возможность продолжала работать с другими провайдерами, задайте его переменной значение `false` (в Docker Compose — в `.env.local`):
+
+```bash
+TTS_AZURE_ENABLED=false
+IMAGE_COMFYUI_ENABLED=false
+```
+
+После этого провайдер остаётся выключенным, кто бы его ни назначил: настройки моделей его больше не предлагают, а слот, назначенный на него в `openmaic.yml` или в рабочем пространстве, завершается ошибкой, как выключенный слот (медиа-маршруты отвечают `403`). Незаданная или пустая переменная сама по себе ничего не выключает; запись `enabled: false`, оставшаяся в устаревшем `server-providers.yml`, продолжает действовать. При миграции с этого файла сначала перенесите в переменные все его записи и только потом удалите файл. Переменные читаются при запуске. У провайдеров чата и документов такого переключателя нет.
+
+| Возможность | Переменная (id в `server-providers.yml`) |
+| --- | --- |
+| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
+| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
+| Изображения | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| Видео | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| Веб-поиск | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (те же id в нижнем регистре), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+
 ### Значения по умолчанию, закрепления и настройки моделей
 
 То, что `openmaic.yml` записывает в `slots`, — **значение сервера по умолчанию**: пользователи могут изменить его в настройках моделей, где на карточке написано **По умолчанию сервера**, а **Сбросить к значению сервера по умолчанию** отменяет их изменение. То, что перечислено в `lock`, **закреплено администратором** для всех вместе со всем поддеревом:
@@ -212,7 +232,7 @@ lock: [llm, video]   # эти слоты и все слоты под ними
 
 Настройки моделей в веб-приложении читают и изменяют то же дерево для текущего рабочего пространства:
 
-- **Token Plan**: подключение тарифа добавляет его провайдера с ключом и заполняет ещё не назначенные слоты, которые тариф рекомендует. Отключение удаляет провайдера; слоты, которые его использовали, снова следуют родителям.
+- **Token Plan**: подключение тарифа добавляет его провайдера с ключом и заполняет ещё не назначенные слоты, которые тариф рекомендует. Тариф с аккаунтом, например Olive, подключается входом, а не ключом. Отключение удаляет провайдера; слоты, которые его использовали, снова следуют родителям.
 - **Сервисы моделей**: по вкладке на возможность (языковые модели, изображения, видео, синтез речи, распознавание речи, разбор документов, веб-поиск) со списком сервисов. Провайдеры из `openmaic.yml` показаны только для чтения и без сведений о ключах. Сервис, настроенный рабочим пространством, становится его провайдером: ключ только записывается и отображается лишь маской вида `…abcd`, собственный адрес возможен только для языковых моделей (Azure Speech использует официальный адрес своего региона, например `https://<region>.tts.speech.microsoft.com`), а самостоятельно размещённые сервисы и пары ключей настраиваются в `openmaic.yml`. Кнопки проверки проверяют сохранённого провайдера на сервере.
 - **Настройка моделей курса**: основная модель — это слот `llm`, каждый этап конвейера — свой слот (следовать основной модели значит не иметь своего назначения); переключатели изображений, видео, речи, поиска и расшифровки ставят слот в `null`. Закреплённый слот — одна строка только для чтения, а слот со значением сервера по умолчанию после изменения пользователем предлагает **Сбросить к значению сервера по умолчанию**.
 
@@ -226,7 +246,7 @@ lock: [llm, video]   # эти слоты и все слоты под ними
 allowUserKeys: false
 ```
 
-`allowUserKeys` (по умолчанию `true`) определяет, могут ли пользователи добавлять собственных провайдеров, ключи и тарифы Token Plan. При `false` пользователи выбирают только среди провайдеров, объявленных в `openmaic.yml`, и только для незакреплённых слотов: Token Plan и добавление сервисов не показываются, а провайдеры, добавленные рабочими пространствами ранее, больше не используются. Запросы, которые всё ещё указывают свою модель, ключ или адрес (устаревшие заголовки `x-model`, `x-api-key` и `x-base-url` и поля провайдера в медиа-маршрутах), тогда игнорируются, а форма с заголовками у кнопок проверки провайдеров отклоняется. Многопользовательское развёртывание, которое оплачивает всё использование, обычно задаёт его и закрепляет нужные слоты.
+`allowUserKeys` (по умолчанию `true`) определяет, могут ли пользователи добавлять собственных провайдеров, ключи и тарифы Token Plan. При `false` пользователи выбирают только среди провайдеров, объявленных в `openmaic.yml`, и только для незакреплённых слотов: Token Plan и добавление сервисов не показываются, а провайдеры, добавленные рабочими пространствами ранее, больше не используются. Устаревшие заголовки и поля подключения возвращают HTTP 400 независимо от этой настройки. Многопользовательское развёртывание, которое оплачивает всё использование, обычно задаёт его и закрепляет нужные слоты.
 
 ### Секреты и OPENMAIC_SECRET_KEY
 
@@ -252,32 +272,47 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # необязательно: др�
 - Собственный `baseUrl` разрешён только пресетам с чатом, и такой провайдер обслуживает только чат-слоты. URL не должен содержать учётных данных, строки запроса или фрагмента и должен разрешаться в публичный адрес, если на сервере не задано `ALLOW_LOCAL_NETWORKS=true`. Запросы к нему не следуют перенаправлениям.
 - Локальные серверы моделей (Ollama, Lemonade) должны указывать собственный адрес, а не `localhost` по умолчанию из пресета.
 - Собственные медиа-, поисковые и документные сервисы (VoxCPM2, FunASR, речь и изображения Lemonade, ComfyUI, SearXNG, собственный MinerU) работают в сети самого сервера и доступны только развёртыванию.
-- Провайдеры, выключенные администратором через устаревшую переменную `<CAP>_<VENDOR>_ENABLED=false`, не предлагаются.
+- Провайдеры, выключенные администратором через `<CAP>_<VENDOR>_ENABLED=false` (см. [Как выключить провайдера](#как-выключить-провайдера)), не предлагаются.
 - Рабочее пространство не может объявить id провайдера, уже объявленный в `openmaic.yml`.
 
 Чтобы дать пользователям доступ к внутренним сервисам, объявите этих провайдеров в `openmaic.yml`.
 
 ### API-клиенты и устаревшие поля запросов
 
+Начиная с 1.7.0 перечисленные поля подключения возвращают HTTP 400 с инструкцией по миграции независимо от `allowUserKeys`. Для обычных вызовов используйте слоты, для проверки сохранённого провайдера — `provider`, для предпросмотра — `previewProvider` / `previewModel`. В запросе PDF по-прежнему можно выбрать локальный парсер, например `unpdf`. Настройки рассуждения и источников Baidu в запросе игнорируются.
+
+| Маршрут | Устаревшие поля |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (без сохранённого провайдера) |
+| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (только удалённый) |
+| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
+| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
+| `POST /api/azure-voices` | весь эндпоинт POST |
+
 Запросам на генерацию больше не нужно передавать ключи или выбор модели: безбраузерные вызовы API, например `/api/generate-classroom`, разрешаются через те же слоты, что и веб-приложение, для рабочего пространства вызывающего.
 
-Старые заголовки `x-model`, `x-api-key`, `x-base-url`, `x-provider-type`, `x-model-routes`, `x-image-provider`, `x-image-model`, `x-video-provider` и `x-video-model`, а также соответствующие поля тела запроса у маршрутов речи, поиска и документов устарели. Они учитываются, только пока у затрагиваемого слота нет назначения или, на сервере, всё ещё настроенном через устаревшие переменные, есть лишь значение по умолчанию, полученное из них (`DEFAULT_MODEL` всегда уступал модели, указанной в запросе); значение по умолчанию из `openmaic.yml`, собственный выбор рабочего пространства и закреплённый слот побеждают, а слот со значением `null` отклоняет запрос, что бы в нём ни было указано. При `allowUserKeys: false` они не учитываются вовсе. При первом таком запросе сервер пишет предупреждение в журнал. Их удалят через две минорные версии после выхода описанных выше настроек моделей.
+Запросы с устаревшими заголовками, например `x-model` или `x-api-key`, получают HTTP 400 с инструкциями по миграции. Удалите эти заголовки. Эндпоинт `/api/health` игнорирует устаревшие заголовки провайдера, чтобы проверки работоспособности продолжали работать.
 
 ### Миграция со старой конфигурации
 
-Если `openmaic.yml` нет, сервер при запуске преобразует старую конфигурацию и пишет в журнал уведомление об устаревании, а также уведомление по каждой записи, которую не удалось перенести:
+При запуске сервер выводит имена обнаруженных устаревших настроек и ссылку на инструкцию, затем продолжает запуск. В рабочем пространстве без настроенной модели доступна первоначальная настройка.
 
-| Старая настройка | Становится |
+| Старая настройка | `openmaic.yml` |
 | --- | --- |
 | Переменные провайдеров (`OPENAI_API_KEY`, `TTS_MINIMAX_API_KEY`, …) и `server-providers.yml` | Провайдерами развёртывания (только для чтения в настройках моделей). Id провайдера — это id пресета, который совпадает со старым id провайдера, кроме веб-поиска MiniMax (`minimax-search`), веб-поиска Doubao (`doubao-search`) и изображений Lemonade (`lemonade-image`) |
 | `<PREFIX>_MODELS` | `models` провайдера |
-| `DEFAULT_MODEL` | Назначением `llm` в виде значения по умолчанию, которое рабочее пространство может переопределить (не блокируется). Слот `agent`, как и раньше, остаётся выключенным |
-| `MODEL_FALLBACK` | Резервной моделью `DEFAULT_MODEL`. Без `DEFAULT_MODEL` отбрасывается с уведомлением |
-| Первый настроенный провайдер TTS, ASR, изображений, видео и документов, а также веб-поиск в прежнем порядке приоритета | Назначением этой возможности по умолчанию (провайдера изображений выбирает `DEFAULT_IMAGE_PROVIDER`) |
-| `MODEL_ROUTES` | **Не преобразуется.** Сервер отказывается запускаться (см. ниже) |
-| `<CAP>_<VENDOR>_ENABLED=false` | По-прежнему действует: провайдер остаётся выключенным, кто бы его ни назначил |
+| `DEFAULT_MODEL` | Укажите модель по умолчанию в `slots.llm`. Рабочие пространства могут её переопределить. Чтобы оставить агента выключенным, задайте `slots.agent: null`. |
+| `MODEL_FALLBACK` | Укажите основную модель в `slots.llm.model` и резервную модель в `slots.llm.fallback`. |
+| Первый настроенный провайдер TTS, ASR, изображений, видео и документов, а также веб-поиск в прежнем порядке приоритета | Назначьте провайдеров явно в `slots`. Используйте `slots.image` для провайдера, ранее выбранного через `DEFAULT_IMAGE_PROVIDER`. |
+| `MODEL_ROUTES` | Назначьте модели этапов соответствующим слотам. |
+| `<CAP>_<VENDOR>_ENABLED=false` | Без изменений: это поддерживаемый переключатель, см. [Как выключить провайдера](#как-выключить-провайдера) |
+| `<section>.<id>.enabled: false` в `server-providers.yml` | Устарело в 1.7.0. Задайте переменную каждого провайдера из раздела [Как выключить провайдера](#как-выключить-провайдера), например `tts.azure-tts.enabled: false` → `TTS_AZURE_ENABLED=false`. Сначала перенесите все записи файла, затем удалите его. Оставшаяся запись продолжает действовать и при запуске записывается в журнал с уровнем error. Пока файл на месте, выключенный им провайдер включается снова только явным `…_ENABLED=true` |
 
-Если `openmaic.yml` существует, переменные провайдеров, `server-providers.yml`, `DEFAULT_MODEL`, `MODEL_FALLBACK` и `MODEL_ROUTES` не участвуют в разрешении моделей, о чём выводится уведомление. `<CAP>_<VENDOR>_ENABLED=false` продолжает действовать; чтобы выключить возможность, лучше задайте её слоту `null`.
+С версии 1.6.0 настройте провайдеров и слоты в настройках моделей или в `openmaic.yml`.
 
 **Переменные окружения.** До:
 
@@ -286,7 +321,13 @@ OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=sk-ant-...
 DEFAULT_MODEL=openai:gpt-5.5
 MODEL_FALLBACK=anthropic:claude-sonnet-4-6
+IMAGE_OPENAI_MODELS=gpt-image-2
 TTS_MINIMAX_API_KEY=...
+TTS_MINIMAX_MODELS=speech-2.8-turbo
+ASR_OPENAI_API_KEY=sk-...
+ASR_OPENAI_MODELS=whisper-1
+VIDEO_SEEDANCE_API_KEY=...
+VIDEO_SEEDANCE_MODELS=doubao-seedance-2-0-mini-260615
 TAVILY_API_KEY=tvly-...
 ```
 
@@ -300,9 +341,22 @@ providers:
   anthropic:
     preset: anthropic
     apiKey: ${ANTHROPIC_API_KEY}
+  openai-image:
+    preset: openai-image
+    apiKey: ${OPENAI_API_KEY}
+    models: [gpt-image-2]
   minimax-tts:
     preset: minimax-tts
     apiKey: ${TTS_MINIMAX_API_KEY}
+    models: [speech-2.8-turbo]
+  openai-whisper:
+    preset: openai-whisper
+    apiKey: ${ASR_OPENAI_API_KEY}
+    models: [whisper-1]
+  seedance:
+    preset: seedance
+    apiKey: ${VIDEO_SEEDANCE_API_KEY}
+    models: [doubao-seedance-2-0-mini-260615]
   tavily:
     preset: tavily
     apiKey: ${TAVILY_API_KEY}
@@ -311,11 +365,17 @@ slots:
   llm:
     model: openai:gpt-5.5
     fallback: anthropic:claude-sonnet-4-6
-  tts: minimax-tts
+  agent: null
+  image: openai-image:gpt-image-2
+  tts: minimax-tts:speech-2.8-turbo
+  asr: openai-whisper:whisper-1
+  video: seedance:doubao-seedance-2-0-mini-260615
   webSearch: tavily
 ```
 
-Затем удалите `DEFAULT_MODEL` и `MODEL_FALLBACK`. Переменные провайдеров можно оставить как источник ссылок `${VAR}`. `<PREFIX>_BASE_URL` становится `baseUrl` провайдера (`OPENAI_BASE_URL` → `baseUrl` у `openai`; укажите URL или `${OPENAI_BASE_URL}`, пока переменная задана), а `<PREFIX>_MODELS` — его списком `models`. Как и преобразованный `DEFAULT_MODEL`, записанный здесь `llm` — значение сервера по умолчанию, которое рабочие пространства могут изменить; добавьте `lock: [llm]`, чтобы закрепить его для всех. В отличие от преобразования, `agent` теперь следует за `llm`: чтобы агент workbench оставался выключенным, запишите `agent: null`.
+В примере чат и генерация изображений используют общий `OPENAI_API_KEY`, как и в старой конфигурации OpenAI. Если для изображений использовался отдельный ключ или адрес, укажите их в `openai-image` через `IMAGE_OPENAI_API_KEY` или `IMAGE_OPENAI_BASE_URL`. В каждом медиаслоте с выбором модели укажите модель, которую использовало старое развёртывание.
+
+После переноса списков моделей в YAML удалите старые переменные окружения `*_MODELS`, а также `DEFAULT_MODEL` и `MODEL_FALLBACK`. Переменные провайдеров можно оставить как источник ссылок `${VAR}`. `<PREFIX>_BASE_URL` становится `baseUrl` провайдера (`OPENAI_BASE_URL` → `baseUrl` у `openai`; укажите URL или `${OPENAI_BASE_URL}`, пока переменная задана), а `<PREFIX>_MODELS` — его списком `models`. Как и преобразованный `DEFAULT_MODEL`, записанный здесь `llm` — значение сервера по умолчанию, которое рабочие пространства могут изменить; добавьте `lock: [llm]`, чтобы закрепить его для всех. В отличие от преобразования, `agent` теперь следует за `llm`: чтобы агент workbench оставался выключенным, запишите `agent: null`.
 
 **server-providers.yml.** До:
 
@@ -360,12 +420,6 @@ slots:
 
 Каждый раздел `server-providers.yml` превращается в провайдеров с соответствующим пресетом (`providers` → чат-пресеты, `tts`, `asr`, `pdf` → документы, `image`, `video`, `web-search`), а `accessKeyId`/`accessKeySecret` переходят в `credentials`.
 
-**MODEL_ROUTES.** Сервер, в котором задан `MODEL_ROUTES` без `openmaic.yml`, не запускается:
-
-```text
-MODEL_ROUTES does not carry over to the model configuration: write the per-stage models as slots in openmaic.yml (or the file named by OPENMAIC_CONFIG) and remove MODEL_ROUTES
-```
-
 Маршруты по этапам не соответствуют слотам один к одному, поэтому не преобразуются. Перепишите каждый маршрут как слот, к которому относится его этап:
 
 | Этап `MODEL_ROUTES` | Слот |
@@ -380,6 +434,7 @@ MODEL_ROUTES does not carry over to the model configuration: write the per-stage
 | `generate-classroom` | `llm` |
 | `maic-agent-driver` | `agent` |
 | `conversation-title` | `agent.title` |
+| `material-chapters` | `material.chapters` |
 | `pbl-chat`, `maic-agent` | Нет: эти этапы удалены. Уберите их |
 
 Если несколько этапов делят один слот, назначьте ему одну модель, которую они должны использовать. `thinking` маршрута переходит в `thinking` слота, а `api` и `contextWindow` маршрута `maic-agent-driver` — в слот `agent`. До:
@@ -489,7 +544,7 @@ LLM_THINKING_DISABLED=false
 
 ## Устаревшие переменные окружения провайдеров
 
-Эти переменные и `server-providers.yml` — конфигурация прежних версий. Они продолжают работать без `openmaic.yml` (см. [Миграция со старой конфигурации](#миграция-со-старой-конфигурации)), но устарели и будут удалены через две минорные версии после выхода настроек моделей. С `openmaic.yml` используйте их только как источник ссылок `${VAR}`. `DEFAULT_MODEL` и `MODEL_FALLBACK` описаны в разделе о миграции; `MODEL_ROUTES` больше не читается.
+Примеры конфигурации до обновления приведены для миграции. С версии 1.6.0 настройте провайдеров и слоты в настройках моделей или в `openmaic.yml`.
 
 ### LLM провайдеры
 
@@ -565,6 +620,10 @@ TTS_QWEN_BASE_URL=         # опциональное переопределен
 TTS_XIAOMI_API_KEY=
 TTS_XIAOMI_BASE_URL=https://api.xiaomimimo.com/v1
 
+# DeepSeek TTS
+TTS_DEEPSEEK_API_KEY=
+TTS_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+
 # Любой OpenAI-совместимый TTS endpoint
 TTS_OPENAI_API_KEY=
 TTS_OPENAI_BASE_URL=
@@ -573,7 +632,7 @@ TTS_OPENAI_BASE_URL=
 TTS_VOXCPM_BASE_URL=http://localhost:8000
 ```
 
-Поддерживаемые TTS префиксы: `TTS_OPENAI_`, `TTS_AZURE_`, `TTS_GLM_`, `TTS_QWEN_`, `TTS_MINIMAX_`, `TTS_DOUBAO_`, `TTS_ELEVENLABS_`, `TTS_GOOGLE_`, `TTS_VOXCPM_`, `TTS_XIAOMI_` и `TTS_LEMONADE_`. Локальные Lemonade TTS и VoxCPM2 не требуют API key. Встроенный в браузер TTS не требует серверной настройки.
+Поддерживаемые TTS префиксы: `TTS_OPENAI_`, `TTS_AZURE_`, `TTS_GLM_`, `TTS_QWEN_`, `TTS_MINIMAX_`, `TTS_DOUBAO_`, `TTS_ELEVENLABS_`, `TTS_GOOGLE_`, `TTS_VOXCPM_`, `TTS_XIAOMI_`, `TTS_DEEPSEEK_` и `TTS_LEMONADE_`. Локальные Lemonade TTS и VoxCPM2 не требуют API key. Встроенный в браузер TTS не требует серверной настройки.
 
 Администратор может принудительно отключить TTS провайдер на сервере, установив `TTS_<PROVIDER>_ENABLED=false`. VoxCPM2 (self-hosted TTS + клонирование голоса) описан на отдельной странице [VoxCPM2](./voxcpm.mdx).
 
@@ -593,6 +652,10 @@ ASR_QWEN_BASE_URL=         # опциональное переопределен
 # Xiaomi MiMo ASR
 ASR_XIAOMI_API_KEY=
 ASR_XIAOMI_BASE_URL=https://api.xiaomimimo.com/v1
+
+# DeepSeek ASR
+ASR_DEEPSEEK_API_KEY=
+ASR_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
 
 # Azure ASR
 ASR_AZURE_API_KEY=
@@ -668,7 +731,7 @@ slots:
   image: comfyui
 ```
 
-Поместите JSON рабочего процесса, экспортированный в формате API, в каталог `public/` OpenMAIC. Имена файлов должны соответствовать `comfyui-*.json` или содержать `workflow`; OpenMAIC автоматически находит эти файлы и предлагает их как рабочие процессы. В Docker добавьте рабочий процесс до сборки образа или смонтируйте отдельный файл в `/app/public/` контейнера. Поскольку провайдер объявлен развёртыванием, серверу ComfyUI на хосте или в частной сети не нужен `ALLOW_LOCAL_NETWORKS`.
+Поместите JSON рабочего процесса, экспортированный в формате API, в каталог `public/` OpenMAIC. Имена файлов должны соответствовать `comfyui-*.json` или содержать `workflow`; OpenMAIC автоматически находит эти файлы и предлагает их как рабочие процессы. В Docker добавьте рабочий процесс до сборки образа или смонтируйте отдельный файл в `/app/public/` контейнера. Поскольку провайдер объявлен развёртыванием, серверу ComfyUI на хосте или в частной сети не нужен `ALLOW_LOCAL_NETWORKS`. Требуемые названия узлов и экспорт в формате API описаны в [ComfyUI Image](./comfyui.mdx).
 
 ### Провайдеры генерации видео
 
@@ -687,6 +750,13 @@ PDF_MINERU_BASE_URL=http://localhost:8888
 # MinerU self-hosted опциональный backend
 PDF_MINERU_BACKEND=pipeline
 
+# Необязательно, читается во время выполнения: предел страниц PDF / страниц в части / параллельных запросов.
+# Значения по умолчанию: 1000 / 50 / 4; только положительные целые числа. Для локального разбора PDF.
+# CHUNK_PAGES также задаёт порог длины для распознавания глав в PDF, Word и PPT.
+PDF_MINERU_MAX_PAGES=1000
+PDF_MINERU_CHUNK_PAGES=50
+PDF_MINERU_CHUNK_CONCURRENCY=4
+
 # MinerU Cloud
 PDF_MINERU_CLOUD_API_KEY=
 PDF_MINERU_CLOUD_BASE_URL=https://mineru.net/api/v4
@@ -695,15 +765,21 @@ PDF_MINERU_CLOUD_BASE_URL=https://mineru.net/api/v4
 ALIDOCMIND_ACCESS_KEY_ID=
 ALIDOCMIND_ACCESS_KEY_SECRET=
 ALIDOCMIND_BASE_URL=       # опциональное переопределение
+
+# DeepSeek OCR (использует API key DeepSeek)
+PDF_DEEPSEEK_OCR_API_KEY=
+PDF_DEEPSEEK_OCR_BASE_URL=https://api.deepseek.com/v1
 ```
 
-`unpdf` встроен в OpenMAIC и подходит для базового разбора PDF. Для Office-документов, изображений и материалов с OCR, таблицами, формулами или сложной версткой рекомендуется MinerU или AliDocMind.
+`unpdf` встроен в OpenMAIC и подходит для базового разбора PDF. Для Office-документов, изображений и материалов с OCR, таблицами, формулами или сложной версткой рекомендуется MinerU, AliDocMind или DeepSeek OCR.
+
+DeepSeek OCR (`deepseek-ocr`) поддерживает PDF, DOC, DOCX, PPT, PPTX, PNG, JPEG, WebP, GIF и BMP, до 100 MiB и 1000 страниц на файл; сервис ограничивает запрос 180 секундами. Результат — Markdown с заголовками, HTML-таблицами и формулами LaTeX. Иллюстрации вырезаются из PDF и изображений; из файлов Word и PowerPoint извлекается только текст.
 
 AliDocMind поддерживает PDF, DOCX, PPTX, XLSX, а также PNG, JPG/JPEG, BMP, GIF. Текущая поддержка аудио/видео через AliDocMind: видео форматы MP4, MOV, AVI, MKV, WMV; аудио MP3, WAV, AAC. M4A не поддерживается.
 
 ### Поисковые провайдеры
 
-Настройте Tavily, Exa, Firecrawl, Bocha, Brave, Baidu, SearXNG или MiniMax:
+Настройте Tavily, Exa, Firecrawl, Jina AI, Bocha, Brave, Baidu, SearXNG или MiniMax:
 
 ```bash
 TAVILY_API_KEY=
@@ -714,6 +790,9 @@ EXA_BASE_URL=https://api.exa.ai  # опциональное переопреде
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # опциональное переопределение
+
+JINA_API_KEY=
+JINA_BASE_URL=https://s.jina.ai  # опциональное переопределение
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # опциональное переопределение
@@ -732,9 +811,8 @@ Brave и SearXNG не требуют API key. У веб-поиска нет пе
 
 ### server-providers.yml
 
-Устарело, используйте `openmaic.yml`. Если есть оба файла, модели настраивает только `openmaic.yml`.
+Устарело. Провайдеры перешли в `openmaic.yml` в 1.6.0, а в 1.7.0 устарели и записи `enabled: false`: замените каждую из них переменной из раздела [Как выключить провайдера](#как-выключить-провайдера), затем удалите файл. До этого записи продолжают действовать, и при запуске каждая записывается в журнал с уровнем error. Ниже показан старый формат для миграции.
 
-Кроме env vars, можно положить конфигурацию зарегистрированных провайдеров в `server-providers.yml` в корне проекта. Файл загружается при старте сервера, структура соответствует категориям env vars:
 
 ```yaml title="server-providers.yml"
 providers:
@@ -776,17 +854,18 @@ web-search:
     apiKey: ...
   firecrawl:
     apiKey: fc-...
+  jina:
+    apiKey: jina_...
   searxng:
     baseUrl: http://localhost:8080
 ```
 
-Переменные окружения по отдельным полям переопределяют соответствующие настройки в YAML. Ключи должны совпадать с зарегистрированными в коде ID провайдеров, например `openai`, `doubao-tts`, `openai-whisper`, `mineru`, `alidocmind`, `seedream`, `seedance`, `exa`, `tavily` или `searxng`. Неизвестные ID нельзя использовать для регистрации кастомных LLM провайдеров.
 
 ## Авторизация моделей для провайдеров с серверными ключами
 
-Для провайдеров, которые отправляют выбранную модель вверх по цепочке с учётными данными развертывания, задайте явный список `models` в `openmaic.yml` (`providers.<id>.models`) или соответствующую переменную окружения `*_MODELS` / список `models` в разделе `server-providers.yml`. Это относится к чату, изображениям, видео, синтезу речи, распознаванию речи и веб-поиску на основе моделей. Идентификаторы моделей сравниваются точно, с учётом регистра, после удаления окружающих пробелов при загрузке конфигурации. Детерминированные псевдонимы адаптеров авторизуются по объявленному идентификатору модели. Запросы к моделям вне списка возвращают HTTP 403 с `PROVIDER_DISABLED` и сообщением «This model is not authorized for server-managed credentials».
+Для провайдеров, которые отправляют выбранную модель вверх по цепочке с учётными данными развертывания, задайте явный список `models` в `openmaic.yml` (`providers.<id>.models`). Это относится к чату, изображениям, видео, синтезу речи, распознаванию речи и веб-поиску на основе моделей. Идентификаторы моделей сравниваются точно, с учётом регистра, после удаления окружающих пробелов при загрузке конфигурации. Детерминированные псевдонимы адаптеров авторизуются по объявленному идентификатору модели. Запросы к моделям вне списка возвращают HTTP 403 с `PROVIDER_DISABLED` и сообщением «This model is not authorized for server-managed credentials».
 
-**Несовместимое изменение:** без явного списка доступны только модели развертывания по умолчанию и резервные модели, а также основные и резервные модели, на которые ссылаются слоты этой возможности. В устаревшей конфигурации `DEFAULT_MODEL` и `MODEL_FALLBACK` разрешают модели чата. Медиаслот, указывающий только провайдера, разрешает одну модель адаптера по умолчанию, а не весь каталог пресета. Назначения в рабочем пространстве не расширяют набор, разрешённый развертыванием. Регистрация и синтез голосов также должны разрешать модель, выбранную для совместимости голоса.
+**Несовместимое изменение:** без явного списка доступны только модели развертывания по умолчанию и резервные модели, а также основные и резервные модели, на которые ссылаются слоты этой возможности. Медиаслот, указывающий только провайдера, разрешает одну модель адаптера по умолчанию, а не весь каталог пресета. Назначения в рабочем пространстве не расширяют набор, разрешённый развертыванием. Регистрация и синтез голосов также должны разрешать модель, выбранную для совместимости голоса.
 
 Для миграции перечислите все модели, которые пользователи должны иметь возможность выбрать, перезапустите сервер и обновите выборы в рабочих пространствах, которые больше не разрешены. Для каждого провайдера с учётными данными, но без списка, журнал запуска называет параметр, который нужно добавить. Собственные учётные данные пользователей и локальные провайдеры без ключа, такие как Ollama и Lemonade, не затрагиваются. Провайдер без учётных данных не ограничивается, поэтому не направляйте его на шлюз, который сам добавляет учётные данные вышестоящего сервиса (например, внутренний OpenAI-совместимый прокси): выдайте шлюзу ключ и настройте его как провайдер с учётными данными и списком `models` или ограничьте модели в самом шлюзе. Парсерам документов и сервисам поиска без выбора модели (например, Tavily) список моделей не нужен.
 
@@ -800,13 +879,11 @@ slots:
   llm: openai:gpt-5.4-mini
 ```
 
-Эквивалент в устаревшей конфигурации: `OPENAI_API_KEY=...` и `OPENAI_MODELS=gpt-5.4-mini`. Для медиа используйте префикс возможности, например `IMAGE_SEEDREAM_MODELS`, `VIDEO_SEEDANCE_MODELS`, `TTS_OPENAI_MODELS`, `ASR_OPENAI_MODELS` и `WEB_SEARCH_CLAUDE_MODELS`.
-
 ### Веб-поиск и загрузка DeepSeek
 
 Пресет `deepseek` использует общие `DEEPSEEK_API_KEY` и базовый URL API для чата, веб-поиска и размещённого извлечения Markdown. Поиск вызывает `POST /v1/tools/search`, возвращает до 50 результатов и обрезает запрос до 128 кодовых точек Unicode. Текст берётся из `summary`, а при его отсутствии — из `snippet`. Загрузка вызывает `POST /v1/tools/fetch` и читает `content` и необязательный непустой `title`.
 
-В старой конфигурации включите `WEB_SEARCH_DEEPSEEK_ENABLED=true` или явно добавьте `web-search.deepseek` в `server-providers.yml`. Одни учётные данные чата не включают поиск и не заменяют текущий поисковый сервис по умолчанию. `WEB_SEARCH_DEEPSEEK_ENABLED=false` принудительно отключает поиск. При наличии `openmaic.yml` старая переменная не назначает слот: явно объявите провайдера и назначьте `webSearch` и/или `webFetch`.
+В `openmaic.yml` объявите провайдера и назначьте его слотам `webSearch` / `webFetch`. `WEB_SEARCH_DEEPSEEK_ENABLED=false` по-прежнему отключает поиск.
 
 The default API base is `https://api.deepseek.com/v1`. On `api.deepseek.com`, every base path (including `/beta`) is normalized to `/v1` before appending `/tools/search` or `/tools/fetch`. Custom gateway bases preserve their configured path prefix; a bare root gets `/v1` first. Custom endpoints belong in deployment configuration, while client and workspace overrides remain restricted to official endpoints. The default fetch reader remains `builtin`. See [DeepSeek official pricing](https://api-docs.deepseek.com/quick_start/pricing) for current request charges. Failed requests and searches with no results are not billed.
 
@@ -837,12 +914,12 @@ slots:
   webSearch: kimi
 ```
 
-Для ключа Coding Plan укажите `preset: kimi-coding-plan` и `llm: kimi:kimi-for-coding`; базовый URL по умолчанию — `https://api.kimi.com/coding/v1`. Ключи Open Platform и Coding Plan должны использовать соответствующие им базовые URL. В устаревшей конфигурации `KIMI_API_KEY` и необязательная `KIMI_BASE_URL` предоставляют учётные данные для поиска только после явного включения: задайте `WEB_SEARCH_KIMI_ENABLED=true` или добавьте `web-search.kimi` в `server-providers.yml` (например, с `enabled: true`). Одни лишь учётные данные чата не включают поиск и не меняют поискового провайдера по умолчанию. `WEB_SEARCH_KIMI_ENABLED=false` отключает поиск Kimi даже при назначенном слоте. `WEB_SEARCH_KIMI_ENABLED` — единственный переключатель поиска Kimi. `KIMI_MODELS` применяется только к чату. При конфликте устаревших учётных записей чата и поиска выводится предупреждение, а запись поиска пропускается; для разных учётных записей объявите отдельные ID провайдеров в `openmaic.yml`. Если существует `openmaic.yml`, явно объявите провайдера и назначьте слоты. Настройки и мастер первого запуска позволяют использовать обе возможности через одну учётную запись.
+Для ключа Coding Plan укажите `preset: kimi-coding-plan` и `llm: kimi:kimi-for-coding`; базовый URL по умолчанию — `https://api.kimi.com/coding/v1`. В `openmaic.yml` объявите провайдера и назначьте его слотам `llm` / `webSearch`. `WEB_SEARCH_KIMI_ENABLED=false` по-прежнему отключает поиск.
 
 
 Конечная точка выбирается по базовому пути: после удаления завершающих косых черт путь, оканчивающийся на `/coding/v1`, использует `/search`, а остальные — `/tools/search_pro`. Пользовательские прокси, настроенные в развертывании, должны сохранять эту структуру путей. Мастер рекомендует поиск только для официальных базовых URL учётных записей, поэтому пользовательский прокси чата рабочего пространства не получает назначение поиска автоматически.
 
-Если существует `openmaic.yml`, объявите `providers.<id>: { preset: kimi }` и назначьте `slots.webSearch: <id>`; устаревшая переменная `WEB_SEARCH_KIMI_ENABLED` не может назначить этот слот.
+Чтобы настроить поиск Kimi для развёртывания, объявите `providers.<id>: { preset: kimi }` в `openmaic.yml` и задайте `slots.webSearch: <id>`.
 
 ## Слот провайдера загрузки веб-страниц
 
@@ -854,6 +931,7 @@ slots:
 | `kimi` | Ключ и базовый URL существующего провайдера Kimi | Размещённый сервис извлечения Markdown, включая URL файлов PDF |
 | `deepseek` | Ключ чата DeepSeek и базовый URL API | Размещённое извлечение Markdown |
 | `firecrawl` | Ключ API Firecrawl (`preset: firecrawl`) | Размещённый сервис извлечения основного содержимого страницы в Markdown, включая URL файлов PDF |
+| `jina` | Ключ API Jina AI (`preset: jina`) | Размещённое извлечение Markdown через Jina Reader (`https://r.jina.ai`), включая URL файлов PDF |
 
 ```yaml
 providers:
@@ -874,6 +952,8 @@ DeepSeek также предоставляет размещённое извле
 В отличие от `kimi`, у `firecrawl` собственный ключ: объявите провайдера с `preset: firecrawl` и `apiKey` (например, `${FIRECRAWL_API_KEY}`) или введите ключ в **Настройки → Сервисы моделей → Загрузка веб-страниц**. Он отправляет `POST /v2/scrape` с аутентификацией Bearer и получает основное содержимое страницы в Markdown. Базовый URL по умолчанию — `https://api.firecrawl.dev`; базовый URL самостоятельно размещённого Firecrawl должен объявить администратор в `openmaic.yml`.
 
 Тот же провайдер `firecrawl` обслуживает и веб-поиск (`POST /v2/search`): один ключ и один базовый URL подходят для обоих, поэтому одного провайдера можно назначить и в `slots.webSearch`, и в `slots.webFetch`. Устаревшие переменные `FIRECRAWL_API_KEY` и `FIRECRAWL_BASE_URL` настраивают именно этого провайдера; загрузка веб-страниц остаётся на `builtin`, пока `webFetch` не назначен ему.
+
+Аналогично, `jina` использует один ключ API Jina AI для веб-поиска (`POST https://s.jina.ai/` с заголовком `X-Respond-With: no-content`) и загрузки веб-страниц (`POST https://r.jina.ai/` с аутентификацией Bearer). Начиная с версии 1.6.0 рекомендуется объявлять провайдера с `preset: jina` и явным `apiKey: ${JINA_API_KEY}` в `openmaic.yml` (или ввести ключ в **Настройки → Сервисы моделей → Загрузка веб-страниц**); одного провайдера можно назначить в `slots.webSearch` и `slots.webFetch`, а загрузка веб-страниц остаётся на `builtin` до явного назначения. Автоматическое сопоставление между хостами действует только для официальных адресов `https://s.jina.ai` и `https://r.jina.ai`: собственный `baseUrl` шлюза, объявленный администратором в `openmaic.yml`, сохраняет заданный хост и путь без автоматической перезаписи между хостами (если поиск и чтение используют разные адреса шлюза, объявите отдельных провайдеров).
 
 До передачи URL размещённому сервису выполняются проверка разрешённых URL сеанса, строгая нормализация URL и проверка всех адресов локального DNS. Те же проверки применяются к возвращённому конечному URL до принятия содержимого. Размещённый сервис управляет собственным DNS и промежуточными перенаправлениями, поэтому локальные проверки не могут закрепить его сетевые подключения. Текст остаётся недоверенными данными: применяются обнаружение страниц проверки доступа, ограничения размера в байтах, отметка об усечении, прежнее сохранение веб-материалов и формат результата `{trusted, untrusted}`.
 

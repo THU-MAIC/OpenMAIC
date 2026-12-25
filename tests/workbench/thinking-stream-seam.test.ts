@@ -44,7 +44,6 @@ const blankFold: WorkbenchFold = {
   pages: {},
   chat: [],
   libraryRevision: 0,
-  materialLibraryRevision: 0,
   stageLinkStageIds: [],
   touchedStageIds: [],
   runCourseStageIds: [],
@@ -58,6 +57,7 @@ const blankFold: WorkbenchFold = {
   waitingKey: null,
   waitingArmed: false,
   stageId: null,
+  contextBlocked: false,
 };
 
 function event(id: number, type: string, data: unknown): WorkbenchEvent {
@@ -91,6 +91,24 @@ describe('reasoning stream through the workbench seams', () => {
     const html = renderToStaticMarkup(createElement(ChatTimeline, { chat: state.chat, plan: [] }));
     expect(html).toContain('data-testid="workbench-thinking-bar"');
     expect(html).toContain('data-streaming="true"');
+    expect(html).toContain('Check the source first');
+  });
+
+  it('ends thinking immediately and forwards the first teaching delta verbatim', () => {
+    const partial = emptyPartial();
+    const events: AssistantMessageEvent[] = [];
+    const mapper = createPartMapper(partial, (e) => events.push(e));
+    mapper.handle({ type: 'reasoning-delta', text: 'Review the example' });
+    mapper.handle({ type: 'reasoning-end' });
+    expect(events.at(-1)?.type).toBe('thinking_end');
+    const first = '[[topic:An unfinished example ' + 'a'.repeat(120) + ' Keep this sentence.';
+    mapper.handle({ type: 'text-delta', text: first });
+    expect(events.at(-1)).toMatchObject({ type: 'text_delta', delta: first });
+    mapper.finalize();
+    expect(partial.content).toEqual([
+      { type: 'thinking', thinking: 'Review the example' },
+      { type: 'text', text: first },
+    ]);
   });
 
   it('does not let an empty thinking_start consume the runner throttle slot', () => {

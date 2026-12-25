@@ -26,7 +26,11 @@ export {
   TEXT_TOOLBAR_FONT_SIZE_MAX,
   TEXT_TOOLBAR_FONT_SIZE_MIN,
 } from './text/FontSizeControl';
-export { DefaultColorPicker, normalizeToolbarColor } from './text/DefaultColorPicker';
+export {
+  DefaultColorPicker,
+  normalizeToolbarColor,
+  sampledColorToHex,
+} from './text/DefaultColorPicker';
 export { TextFormatToolbar } from './text/TextFormatToolbar';
 export { LineFormatToolbar } from './line/LineFormatToolbar';
 export { LineToolbarOverlay } from './line/LineToolbarOverlay';
@@ -36,7 +40,7 @@ export { ChartInsertPicker } from './insert/ChartInsertPicker';
 export { LineInsertPicker } from './insert/LineInsertPicker';
 export { BackgroundInsertPicker } from './insert/BackgroundInsertPicker';
 export { computeToolbarPosition, TextToolbarOverlay } from './text/TextToolbarOverlay';
-export { useToolbarAnchor } from './text/useToolbarAnchor';
+export { measureEditorToolbarAnchor, useToolbarAnchor } from './text/useToolbarAnchor';
 export { LatexEditorDialog } from './latex/LatexEditorDialog';
 export { LatexToolbarOverlay } from './latex/LatexToolbarOverlay';
 export { VideoToolbarOverlay } from './video/VideoToolbarOverlay';

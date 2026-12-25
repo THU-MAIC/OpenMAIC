@@ -19,6 +19,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils/cn';
 import { WorkbenchChat } from '@/components/workbench/WorkbenchChat';
 import type { MaterialSeed } from '@/components/workbench/compose-extras';
+import type { AgentFixDraftSeed } from '@/lib/workbench/agent-fix-handoff';
 import { PaneFoldButton } from './PaneFoldButton';
 
 /** The split's timing: a gentle ease-out, a little slow on purpose. */
@@ -36,6 +37,7 @@ import {
 
 export function WorkspaceChatPane({
   width,
+  listedPrompt,
   fill,
   hidden,
   covered,
@@ -46,8 +48,11 @@ export function WorkspaceChatPane({
   resizeHandle,
   materialSeed,
   onMaterialSeedConsumed,
+  agentFixSeed,
+  onAgentFixSeedConsumed,
   newConversation,
   conversation,
+  onStartNewChat,
 }: {
   /**
    * The pane's width in px. The conversation keeps ITS OWN column in every
@@ -56,6 +61,8 @@ export function WorkspaceChatPane({
    * its right is filled by the classroom or by a quiet placeholder.
    */
   readonly width: number;
+  /** What the list names an untitled conversation by: its files, when it began without words. */
+  readonly listedPrompt?: string;
   /**
    * The classroom was put away (its tab is on the right), so the conversation
    * takes its column too. Off by default: with no classroom in play the slot
@@ -95,10 +102,15 @@ export function WorkspaceChatPane({
   /** A knowledge base hand-over, passed through to the chat's composer. */
   readonly materialSeed?: MaterialSeed | null;
   readonly onMaterialSeedConsumed?: (key: number) => void;
+  /** A "Fix with agent" hand-off, passed through to the chat's composer. */
+  readonly agentFixSeed?: AgentFixDraftSeed | null;
+  readonly onAgentFixSeedConsumed?: (key: number) => void;
   /** Bumped each time a new chat is asked for, passed through to the composer. */
   readonly newConversation?: number;
   /** The conversation this pane was navigated to, passed through to the composer. */
   readonly conversation?: string | null;
+  /** The workspace's new-chat exit for the context-limit notice, passed through to the chat. */
+  readonly onStartNewChat?: () => void;
 }) {
   const { t } = useI18n();
   const sessionPrompt = useWorkbenchStore((s) => s.sessionPrompt);
@@ -125,7 +137,10 @@ export function WorkspaceChatPane({
    * removed, restated in the header. A conversation with nothing asked in it yet
    * is simply a new one.
    */
-  const named = workbenchSessionTitle({ title: sessionTitle, prompt: sessionPrompt });
+  const named = workbenchSessionTitle({
+    title: sessionTitle,
+    prompt: sessionPrompt || listedPrompt,
+  });
   const title = named ?? t(draftConversation ? 'workspace.newSession' : 'workspace.currentSession');
   const canRename = !!onRename && !draftConversation;
 
@@ -278,8 +293,11 @@ export function WorkspaceChatPane({
               covered={covered}
               materialSeed={materialSeed}
               onMaterialSeedConsumed={onMaterialSeedConsumed}
+              agentFixSeed={agentFixSeed}
+              onAgentFixSeedConsumed={onAgentFixSeedConsumed}
               newConversation={newConversation}
               conversation={conversation}
+              onStartNewChat={onStartNewChat}
             />
           </WorkbenchDraftConversationProvider>
         </WorkbenchCourseNavigationProvider>

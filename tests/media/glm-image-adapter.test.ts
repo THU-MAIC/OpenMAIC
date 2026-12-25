@@ -15,26 +15,16 @@ describe('glm-image-adapter', () => {
   });
 
   describe('resolveCogViewSize', () => {
-    it('snaps 1:1 aspect ratio to 1024x1024', () => {
-      expect(resolveCogViewSize({ prompt: 'test', width: 1024, height: 1024 })).toBe('1024x1024');
-      expect(resolveCogViewSize({ prompt: 'test', width: 512, height: 512 })).toBe('1024x1024');
+    // Sizes are checked against CogView's limits before the adapter is called
+    // (lib/media/image-size-rules.ts); the adapter sends the size it is given.
+    it('sends the size it is given, without snapping to a recommended size', () => {
+      expect(resolveCogViewSize({ prompt: 'test', width: 1280, height: 720 })).toBe('1280x720');
+      expect(resolveCogViewSize({ prompt: 'test', width: 1344, height: 768 })).toBe('1344x768');
+      expect(resolveCogViewSize({ prompt: 'test', width: 512, height: 512 })).toBe('512x512');
     });
 
-    it('snaps landscape 16:9 to 1344x768', () => {
-      expect(resolveCogViewSize({ prompt: 'test', width: 1920, height: 1080 })).toBe('1344x768');
-      expect(resolveCogViewSize({ prompt: 'test', width: 1280, height: 720 })).toBe('1344x768');
-    });
-
-    it('snaps landscape 4:3 to 1152x864', () => {
-      expect(resolveCogViewSize({ prompt: 'test', width: 1024, height: 768 })).toBe('1152x864');
-    });
-
-    it('snaps portrait 9:16 to 768x1344', () => {
-      expect(resolveCogViewSize({ prompt: 'test', width: 1080, height: 1920 })).toBe('768x1344');
-    });
-
-    it('snaps portrait 3:4 to 864x1152', () => {
-      expect(resolveCogViewSize({ prompt: 'test', width: 768, height: 1024 })).toBe('864x1152');
+    it('sends the documented default 1024x1024 when the request names no size', () => {
+      expect(resolveCogViewSize({ prompt: 'test' })).toBe('1024x1024');
     });
   });
 
@@ -52,7 +42,7 @@ describe('glm-image-adapter', () => {
           baseUrl: 'https://open.bigmodel.cn/api/paas/v4/',
           model: 'cogview-3-flash',
         },
-        { prompt: 'a beautiful sunset', width: 1920, height: 1080 },
+        { prompt: 'a beautiful sunset', width: 1344, height: 768 },
       );
 
       expect(mockFetch).toHaveBeenCalledWith(

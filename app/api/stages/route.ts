@@ -4,10 +4,11 @@
  *
  * Every handler is owner-scoped exactly like the agent tools: the owner
  * resolves through the owner identity seam (`withRequestOwner`) and is never
- * a request parameter, and all reads and writes go through the owner-bound
- * document store (`getOwnerScopedDocumentStore`), the same seam the runner
- * binds for the stage tools. A stage created here is visible to this owner
- * (with the default anonymous owner, this browser) and to nobody else.
+ * a request parameter, the listing goes through the owner-bound document
+ * store (`getOwnerScopedDocumentStore`), and a create is the shared course
+ * command (`lib/server/courses/commands.ts`). A stage created here is visible
+ * to this owner (with the default anonymous owner, this browser) and to
+ * nobody else.
  *
  * Server persistence gates the whole family (`isServerPersistenceConfigured`,
  * a non-empty DATABASE_URL): these routes need the database and nothing else,
@@ -16,7 +17,6 @@
  * that cannot connect.
  */
 import type { NextRequest } from 'next/server';
-import { randomBytes } from 'node:crypto';
 
 import { isDocumentWriteRefusedError } from '@openmaic/storage';
 
@@ -24,22 +24,17 @@ import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import type { Queryable } from '@openmaic/storage/document/pg';
 
 import { isServerPersistenceConfigured } from '@/lib/config/feature-flags';
-import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
 import { listLibraryStages } from '@/lib/persistence/library';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { apiError } from '@/lib/server/api-response';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { ownerApiError, ownerJson } from '@/lib/server/agent-runtime/route-response';
+import { createCourse } from '@/lib/server/courses/commands';
 import { getPersistenceHooks } from '@/lib/server/persistence-hooks/registry';
 import { STAGE_NAME_MAX_LENGTH } from '@/lib/server/agent-runtime/stage-limits';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 
 export const runtime = 'nodejs';
-
-/** Mint a fresh, collision-free course id in the same `stage-` family as the agent tools. */
-function createStageId(): string {
-  return `stage-${randomBytes(9).toString('base64url')}`;
-}
 
 // GET /api/stages — the caller's course library: by default every stage
 // document the caller owns; a host library provider may choose a different
@@ -98,28 +93,12 @@ export async function POST(req: NextRequest) {
   const trimmedDescription = description?.trim();
 
   return withRequestOwner(req, async (principal, responseHeaders) => {
-    const id = createStageId();
-    const now = Date.now();
-    const outline: AppDocumentOutline = {
-      outlines: [],
-      requirement: trimmedName,
-      generationComplete: false,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const store = await getOwnerScopedDocumentStore(principal);
     try {
-      await store.saveDocument({
-        stage: {
-          id,
-          name: trimmedName,
-          ...(trimmedDescription ? { description: trimmedDescription } : {}),
-          createdAt: now,
-          updatedAt: now,
-        },
-        scenes: [],
-        outline,
+      const stage = await createCourse(principal, {
+        name: trimmedName,
+        ...(trimmedDescription ? { description: trimmedDescription } : {}),
       });
+      return ownerJson({ stage }, 201, responseHeaders);
     } catch (error) {
       // A retired identity (claimed into an account), or a host's
       // authorizeCreate refusal; nothing was written either way.
@@ -130,19 +109,5 @@ export async function POST(req: NextRequest) {
       }
       throw error;
     }
-    return ownerJson(
-      {
-        stage: {
-          id,
-          name: trimmedName,
-          ...(trimmedDescription ? { description: trimmedDescription } : {}),
-          createdAt: now,
-          updatedAt: now,
-          sceneCount: 0,
-        },
-      },
-      201,
-      responseHeaders,
-    );
   });
 }

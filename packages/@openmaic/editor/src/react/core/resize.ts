@@ -1,3 +1,4 @@
+import { elementMinSize } from '@openmaic/dsl';
 import type { PPTElement, PPTLineElement, PPTShapeElement } from '@openmaic/dsl';
 import type { SnappingOptions } from '../types';
 import type { ShapePathFormulaMap } from '../shape/types';
@@ -62,24 +63,6 @@ export const OPPOSITE_HANDLE: Record<ResizeHandle, ResizeHandle> = {
   bottom: 'top',
   'right-bottom': 'left-top',
 };
-
-/**
- * Minimum size (canvas units) an element may be resized down to, per type.
- * Mirrors the app's element config so the package clamps identically.
- */
-export const ELEMENT_MIN_SIZE: Record<string, number> = {
-  text: 40,
-  image: 20,
-  shape: 20,
-  chart: 200,
-  table: 30,
-  video: 250,
-  audio: 20,
-  latex: 20,
-};
-
-/** Fallback minimum size for element types missing from {@link ELEMENT_MIN_SIZE}. */
-const DEFAULT_MIN_SIZE = 20;
 
 interface Box {
   left: number;
@@ -322,7 +305,7 @@ function normalizeResizeProps(
  * recomputed from the horizontal one at the origin's aspect ratio. Edge
  * handles ignore it.
  *
- * Min-size clamping uses the per-type {@link ELEMENT_MIN_SIZE}; under aspect
+ * Min-size clamping uses the per-type minimum from the DSL edit rules ({@link elementMinSize}); under aspect
  * lock the limit is scaled so both axes reach their minimum together.
  */
 export function computeResize(input: ResizeInput): ResizeResult {
@@ -351,7 +334,7 @@ export function computeResize(input: ResizeInput): ResizeResult {
     ('fixedRatio' in element && Boolean(element.fixedRatio));
   const aspectRatio = originWidth / originHeight;
 
-  const minSize = ELEMENT_MIN_SIZE[element.type] ?? DEFAULT_MIN_SIZE;
+  const minSize = elementMinSize(element.type);
   // Clamp a candidate size to the per-type minimum. Under aspect lock the
   // shorter axis governs: scale the limits so width and height hit their
   // minimums at the same aspect-locked step (app parity).

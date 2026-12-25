@@ -50,25 +50,8 @@ import {
   resolverScenario,
   textAcrossClaimScenario,
   type LibraryHarness,
-  type ExtractionScenarioPool,
 } from './_material-library-scenarios';
-
-class PGlitePool implements ExtractionScenarioPool {
-  constructor(readonly db: PGlite) {}
-
-  async query<TRow>(text: string, params?: unknown[]) {
-    return (await this.db.query(text, params)) as { rows: TRow[] };
-  }
-
-  async connect() {
-    return {
-      query: (text: string, params?: unknown[]) => this.db.query(text, params),
-      release() {},
-    };
-  }
-
-  async end() {}
-}
+import { PGlitePool } from './_pglite-pool';
 
 // Real databases, real extraction and real pools: generous under a loaded machine.
 describe('material library (PGlite)', { timeout: 20_000 }, () => {

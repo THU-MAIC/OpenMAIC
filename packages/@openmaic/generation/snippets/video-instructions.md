@@ -4,7 +4,8 @@ Use video generation only for slide scenes where motion is essential to understa
 
 - Add a `mediaGenerations` entry only when a generated video genuinely enhances the content
 - Use `type: "video"`
-- Each video request specifies: `prompt` (description for the generation model), `elementId` (unique placeholder), and optionally `aspectRatio` (default "16:9") and `style`
+- Each video request needs a `prompt` (description for the generation model) and an `elementId` (unique placeholder). Both `style` and `aspectRatio` are optional.
+- Allowed `aspectRatio` values: [{{videoAspectRatios}}]. If the list is empty, omit `aspectRatio`.
 - **Video IDs**: use `"gen_vid_1"`, `"gen_vid_2"`, etc. IDs are globally unique across the entire course, not reset per scene
 - The prompt should describe the desired motion clearly and specifically
 - Video generation is slow (1-2 minutes each), so request videos sparingly
@@ -19,8 +20,7 @@ Video example:
   {
     "type": "video",
     "prompt": "A smooth animation showing water molecules evaporating from the ocean surface, rising into the atmosphere, and forming clouds",
-    "elementId": "gen_vid_1",
-    "aspectRatio": "16:9"
+    "elementId": "gen_vid_1"
   }
 ]
 ```

@@ -61,8 +61,12 @@ describe('independently authored minimal course archive', () => {
     expect(Object.keys(project.files).sort()).toEqual(['PLAN.md', 'src/main.py']);
     const stage = project.definition.milestones[0].stages[3];
     const skill = packagedStageSkill(project, stage, 'message:3', 'coder');
-    expect(skill.content['A-implement.md']).toContain('src/main.py');
-    expect(skill.content['A-implement.md']).toContain(bundle.files['skills/SKILL.md']);
+    // The shared Skill is bound once, apart from the section this step declares.
+    expect(skill.root).toBe(bundle.files['skills/SKILL.md']);
+    expect(skill.sections).toEqual([
+      { name: 'A-implement.md', text: bundle.files['skills/A-implement.md'] },
+    ]);
+    expect(skill.sections[0].text).toContain('src/main.py');
     expect(skill.documents).toEqual([
       { path: 'docs/brief.md', text: bundle.files['docs/brief.md'] },
     ]);

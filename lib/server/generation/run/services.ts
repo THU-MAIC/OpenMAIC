@@ -14,6 +14,7 @@ import type { MediaGenerationRequest } from '@/lib/media/types';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { resolveOwnedAsset } from '@/lib/persistence/resolve-server-asset';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import { extractionFinished } from '@/lib/persistence/material-extraction-format';
 import { getReadyOwnerMaterials } from '@/lib/persistence/owner-materials';
 import {
   DownloadByteBudget,
@@ -29,7 +30,11 @@ import type { PdfImage } from '@/lib/types/generation';
 
 import { TTS_PROVIDERS } from '@/lib/audio/constants';
 import type { BuiltInTTSProviderId, TTSProviderId } from '@/lib/audio/types';
-import { buildDocumentBundle, type ParsedDocumentPart } from '@/lib/document/bundle';
+import {
+  buildDocumentBundle,
+  bundleTruncation,
+  type ParsedDocumentPart,
+} from '@/lib/document/bundle';
 import { normalizeDocumentMimeType } from '@/lib/document/mime';
 import { resolveAgentsForOwner } from '@/lib/server/agents/registry';
 import { resolveClassroomMaterials } from '@/lib/server/classroom-materials';
@@ -63,13 +68,9 @@ import {
   type SceneContentInput,
   type SceneContentResult,
 } from '@/lib/server/generation/steps/scene-content';
-import { getMaterialByteStore } from '@/lib/server/materials/bytes';
+import { readCourseMaterial } from '@/lib/server/materials/course-materials';
 import { imagesAreInline, inlineRemoteImages } from '@/lib/server/materials/inline-images';
-import {
-  awaitOwnerMaterialExtractions,
-  bundleTruncation,
-  readMaterialExtractionResult,
-} from '@/lib/server/materials/extraction';
+import { awaitOwnerMaterialExtractions } from '@/lib/server/materials/await-extraction';
 import {
   resolveMediaSlot,
   WorkspaceEndpointError,
@@ -83,9 +84,10 @@ import {
 } from '@/lib/server/model-config/runtime';
 import { LLM_STAGES, type LlmStage } from '@/lib/server/model-routes';
 import { getParallelSceneConcurrency } from '@/lib/server/provider-config';
-import { resolveModel, type ResolvedModel } from '@/lib/server/resolve-model';
+import type { SlotResolvedModel } from '@/lib/server/model-config/llm';
+import { resolveModel } from '@/lib/server/resolve-model';
+import { addressed, connectionsOf, hidingConnections } from '@/lib/server/connection-text';
 import { storeGeneratedAsset } from '@/lib/server/store-generated-asset';
-import { DEFAULT_WEB_SEARCH_PROVIDER_ID } from '@/lib/web-search/constants';
 import { resolveWebSearchConnection } from '@/lib/server/web-search-config';
 
 import { STEP_DEADLINES_MS } from './deadline';
@@ -246,7 +248,7 @@ function narrationMimeType(format: string): string | undefined {
 }
 
 /** The model of `stage` for the owner the run works for now (a claim may have moved it). */
-async function stageModel(ownerId: string, stage: LlmStage): Promise<ResolvedModel> {
+async function stageModel(ownerId: string, stage: LlmStage): Promise<SlotResolvedModel> {
   return resolveModel({ stage, workspaceId: await backgroundWorkspaceId(ownerId) });
 }
 
@@ -362,24 +364,20 @@ export const defaultRunStepServices: RunStepServices = {
   async materialsReady(ownerId, materialIds) {
     const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
     const records = await getReadyOwnerMaterials(pool, ownerId, materialIds);
-    return (
-      records.length === materialIds.length &&
-      records.every((record) => record.extraction?.status === 'ready')
-    );
+    return records.length === materialIds.length && records.every(extractionFinished);
   },
 
   async analyzeMaterials(ownerId, materialIds, ctx) {
-    // Extracted in the background since their upload (lib/server/materials/
-    // extraction.ts): the step waits for what is still extracting, and reads
+    // Extracted in the background since their upload
+    // (lib/server/material-extraction/owner-extraction.ts): the step waits for what is still extracting, and reads
     // the stored results.
     const records = await awaitOwnerMaterialExtractions(
       await resolveClassroomMaterials(ownerId, materialIds),
       ctx.signal,
     );
-    const byteStore = getMaterialByteStore();
     const parts: ParsedDocumentPart[] = [];
     // The run gives this step no deadline of its own: the downloads of
-    // linked images below (all materials together) get the extraction's
+    // images an older result only links to (all materials together) get this
     // budget, past which the images not downloaded are left out.
     const linkedImagesDeadline = new AbortController();
     const linkedImagesTimer = setTimeout(
@@ -390,7 +388,10 @@ export const defaultRunStepServices: RunStepServices = {
     try {
       for (const [order, record] of records.entries()) {
         const fileName = record.originalName ?? record.id;
-        const result = await readMaterialExtractionResult(record, byteStore);
+        const result = await readCourseMaterial(record, {
+          signal: ctx.signal,
+          warn: (message) => ctx.log.warn(message),
+        });
         // A result stored before extraction downloaded an extractor's image
         // URLs: its images are downloaded now (or left out), never decoded.
         if (!imagesAreInline(result.images)) {
@@ -458,16 +459,8 @@ export const defaultRunStepServices: RunStepServices = {
     const workspaceId = await backgroundWorkspaceId(ownerId);
     const capabilities = await resolveServerGenerationCapabilities(workspaceId);
     if (!capabilities.webSearch) return null;
-    const config = await resolveWebSearchConnection(
-      workspaceId,
-      {},
-      {
-        refuseDisabled: true,
-        preferServerProvider: true,
-        fallbackProviderId: DEFAULT_WEB_SEARCH_PROVIDER_ID,
-      },
-    );
-    let rewriteModel: ResolvedModel | undefined;
+    const config = await resolveWebSearchConnection(workspaceId);
+    let rewriteModel: SlotResolvedModel | undefined;
     try {
       rewriteModel = await stageModel(ownerId, 'web-search-query-rewrite');
     } catch (error) {
@@ -476,24 +469,27 @@ export const defaultRunStepServices: RunStepServices = {
         error,
       );
     }
-    return research({ ...input, config, rewriteModel }, ctx);
+    // A rewrite that fails is only logged: what this throws is the search's.
+    return hidingConnections([addressed('webSearch', config.providerId, config)], () =>
+      research({ ...input, config, rewriteModel }, ctx),
+    );
   },
 
   async outline(ownerId, input, ctx) {
-    return generateOutlines(
-      { ...input, model: await stageModel(ownerId, 'scene-outlines-stream') },
-      {
-        ...ctx,
-        workspaceId: await backgroundWorkspaceId(ownerId),
-        resolveVisionImages: ownerVisionImages(ownerId, ctx.log),
-      },
+    const model = await stageModel(ownerId, 'scene-outlines-stream');
+    const workspaceId = await backgroundWorkspaceId(ownerId);
+    return hidingConnections(connectionsOf(model), () =>
+      generateOutlines(
+        { ...input, model },
+        { ...ctx, workspaceId, resolveVisionImages: ownerVisionImages(ownerId, ctx.log) },
+      ),
     );
   },
 
   async agentProfiles(ownerId, input, ctx) {
-    return generateAgentProfiles(
-      { ...input, model: await stageModel(ownerId, 'agent-profiles') },
-      ctx,
+    const model = await stageModel(ownerId, 'agent-profiles');
+    return hidingConnections(connectionsOf(model), () =>
+      generateAgentProfiles({ ...input, model }, ctx),
     );
   },
 
@@ -507,22 +503,21 @@ export const defaultRunStepServices: RunStepServices = {
     const stage = (LLM_STAGES as readonly string[]).includes(typed)
       ? (typed as LlmStage)
       : 'scene-content';
-    return generateSceneContent(
-      {
-        ...input,
-        ...(input.imageMapping
-          ? { imageMapping: await storedImageMapping(ownerId, input.outline, input.imageMapping) }
-          : {}),
-        model: await stageModel(ownerId, stage),
-      },
-      { ...ctx, resolveVisionImages: ownerVisionImages(ownerId, ctx.log) },
+    const imageMapping =
+      input.imageMapping && (await storedImageMapping(ownerId, input.outline, input.imageMapping));
+    const model = await stageModel(ownerId, stage);
+    return hidingConnections(connectionsOf(model), () =>
+      generateSceneContent(
+        { ...input, ...(imageMapping ? { imageMapping } : {}), model },
+        { ...ctx, resolveVisionImages: ownerVisionImages(ownerId, ctx.log) },
+      ),
     );
   },
 
   async sceneActions(ownerId, input, ctx) {
-    return generateSceneActions(
-      { ...input, model: await stageModel(ownerId, 'scene-actions') },
-      ctx,
+    const model = await stageModel(ownerId, 'scene-actions');
+    return hidingConnections(connectionsOf(model), () =>
+      generateSceneActions({ ...input, model }, ctx),
     );
   },
 
@@ -546,16 +541,20 @@ export const defaultRunStepServices: RunStepServices = {
   },
 
   async narrateClip(ownerId, input, ctx) {
-    const narration = await synthesizeNarration(
-      {
-        text: input.text,
-        audioId: input.audioId,
-        connection: input.target.connection,
-        requestedVoice: input.voice,
-        speed: input.speed,
-        ...(input.providerOptions ? { providerOptions: input.providerOptions } : {}),
-      },
-      ctx,
+    const { connection } = input.target;
+    const connections = [addressed('tts', connection.providerId, connection)];
+    const narration = await hidingConnections(connections, () =>
+      synthesizeNarration(
+        {
+          text: input.text,
+          audioId: input.audioId,
+          connection,
+          requestedVoice: input.voice,
+          speed: input.speed,
+          ...(input.providerOptions ? { providerOptions: input.providerOptions } : {}),
+        },
+        ctx,
+      ),
     );
     // The clip's real media type (mp3 is audio/mpeg), so it is served inline.
     const mimeType = narrationMimeType(narration.format);
@@ -617,70 +616,77 @@ export const defaultRunStepServices: RunStepServices = {
   },
 
   async generateImage(_ownerId, input, ctx) {
-    // What a media Retry sends POST /api/generate/image.
-    const result = await generateImageStep(
-      {
-        options: {
-          prompt: input.request.prompt,
-          ...(input.request.aspectRatio ? { aspectRatio: input.request.aspectRatio } : {}),
-          ...(input.request.style ? { style: input.request.style } : {}),
-          stageId: input.stageId,
-          ...(ctx.signal ? { signal: ctx.signal } : {}),
+    const connections = [addressed('image', input.connection.providerId, input.connection)];
+    return hidingConnections(connections, async () => {
+      // What a media Retry sends POST /api/generate/image.
+      const result = await generateImageStep(
+        {
+          options: {
+            prompt: input.request.prompt,
+            ...(input.request.aspectRatio ? { aspectRatio: input.request.aspectRatio } : {}),
+            ...(input.request.style ? { style: input.request.style } : {}),
+            stageId: input.stageId,
+            ...(ctx.signal ? { signal: ctx.signal } : {}),
+          },
+          connection: input.connection,
         },
-        connection: input.connection,
-      },
-      ctx,
-    );
-    if (result.base64) {
-      const bytes = Buffer.from(result.base64, 'base64');
-      if (bytes.byteLength === 0) throw new Error('The image provider returned empty image data');
-      if (bytes.byteLength > MAX_REMOTE_IMAGE_BYTES) {
-        throw new Error(`The generated image exceeds the ${MAX_REMOTE_IMAGE_BYTES}-byte limit`);
+        ctx,
+      );
+      if (result.base64) {
+        const bytes = Buffer.from(result.base64, 'base64');
+        if (bytes.byteLength === 0) throw new Error('The image provider returned empty image data');
+        if (bytes.byteLength > MAX_REMOTE_IMAGE_BYTES) {
+          throw new Error(`The generated image exceeds the ${MAX_REMOTE_IMAGE_BYTES}-byte limit`);
+        }
+        return { bytes, mimeType: result.mimeType || 'image/png' };
       }
-      return { bytes, mimeType: result.mimeType || 'image/png' };
-    }
-    if (!result.url) throw new Error('No image URL in response');
-    return downloadResult(result.url, {
-      maxBytes: MAX_REMOTE_IMAGE_BYTES,
-      fallbackType: 'image/png',
-      ...(ctx.signal ? { signal: ctx.signal } : {}),
+      if (!result.url) throw new Error('No image URL in response');
+      return downloadResult(result.url, {
+        maxBytes: MAX_REMOTE_IMAGE_BYTES,
+        fallbackType: 'image/png',
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      });
     });
   },
 
   async generateVideo(_ownerId, input, ctx) {
-    // What a media Retry sends POST /api/generate/video.
-    const result = await generateVideoStep(
-      {
-        options: {
-          prompt: input.request.prompt,
-          ...(input.request.aspectRatio ? { aspectRatio: input.request.aspectRatio } : {}),
-          ...(ctx.signal ? { signal: ctx.signal } : {}),
+    const connections = [addressed('video', input.connection.providerId, input.connection)];
+    return hidingConnections(connections, async () => {
+      // What a media Retry sends POST /api/generate/video.
+      const result = await generateVideoStep(
+        {
+          fromOutline: true,
+          options: {
+            prompt: input.request.prompt,
+            aspectRatio: input.request.aspectRatio,
+            ...(ctx.signal ? { signal: ctx.signal } : {}),
+          },
+          connection: input.connection,
+          onProviderTask: input.onProviderTask,
+          ...(input.resume ? { resume: input.resume } : {}),
         },
-        connection: input.connection,
-        onProviderTask: input.onProviderTask,
-        ...(input.resume ? { resume: input.resume } : {}),
-      },
-      ctx,
-    );
-    if (!result.url) throw new Error('No video URL in response');
-    const video = await downloadResult(result.url, {
-      maxBytes: MAX_GENERATED_VIDEO_BYTES,
-      fallbackType: 'video/mp4',
-      ...(ctx.signal ? { signal: ctx.signal } : {}),
+        ctx,
+      );
+      if (!result.url) throw new Error('No video URL in response');
+      const video = await downloadResult(result.url, {
+        maxBytes: MAX_GENERATED_VIDEO_BYTES,
+        fallbackType: 'video/mp4',
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      });
+      // A poster that cannot be fetched costs the poster only.
+      const poster = result.poster
+        ? await downloadResult(result.poster, {
+            maxBytes: MAX_REMOTE_IMAGE_BYTES,
+            fallbackType: 'image/jpeg',
+            budget: new DownloadByteBudget(MAX_REMOTE_IMAGE_BATCH_BYTES),
+            ...(ctx.signal ? { signal: ctx.signal } : {}),
+          }).catch((error) => {
+            ctx.log.warn('The video poster could not be downloaded:', error);
+            return undefined;
+          })
+        : undefined;
+      return { video, ...(poster ? { poster } : {}) };
     });
-    // A poster that cannot be fetched costs the poster only.
-    const poster = result.poster
-      ? await downloadResult(result.poster, {
-          maxBytes: MAX_REMOTE_IMAGE_BYTES,
-          fallbackType: 'image/jpeg',
-          budget: new DownloadByteBudget(MAX_REMOTE_IMAGE_BATCH_BYTES),
-          ...(ctx.signal ? { signal: ctx.signal } : {}),
-        }).catch((error) => {
-          ctx.log.warn('The video poster could not be downloaded:', error);
-          return undefined;
-        })
-      : undefined;
-    return { video, ...(poster ? { poster } : {}) };
   },
 
   parallelSceneConcurrency: getParallelSceneConcurrency,

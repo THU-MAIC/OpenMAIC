@@ -7,6 +7,14 @@ import { sanitizeSessionTitleText } from '@/lib/workbench/session-title';
 const log = createLogger('conversation-title');
 const STAGE = 'conversation-title' as const;
 const DISABLED_THINKING = { mode: 'disabled' } as const;
+/** The longest one title request may take; it is never retried. */
+export const CONVERSATION_TITLE_TIMEOUT_MS = 10_000;
+/**
+ * Room for a model that thinks although it was asked not to: the thinking
+ * counts here, and a limit made for the title alone cut it off before the
+ * title. The title itself is capped below.
+ */
+const MAX_OUTPUT_TOKENS = 1_024;
 const MAX_INPUT_CHARACTERS = 4_000;
 const MAX_TITLE_CHARACTERS = 80;
 const SYSTEM_PROMPT =
@@ -70,9 +78,9 @@ export async function generateConversationTitle(
         model: connection.model,
         system: SYSTEM_PROMPT,
         prompt: input,
-        maxOutputTokens: 64,
+        maxOutputTokens: MAX_OUTPUT_TOKENS,
         maxRetries: 0,
-        timeout: 10_000,
+        timeout: CONVERSATION_TITLE_TIMEOUT_MS,
       },
       STAGE,
       undefined,

@@ -21,6 +21,7 @@ let current: ReturnType<typeof useLearnerMessage> & {
 const view = (ids: string[] = [], id = study) =>
   ({
     id,
+    state: { position: { milestoneId: 'first', stageIndex: 0 } },
     messages: [],
     conversation: ids.map((id) => ({
       id,
@@ -60,6 +61,17 @@ it('clears the submitted draft and shows its bubble immediately, ignoring an ear
   expect(current.entry).not.toBeNull();
 });
 
+it('removes a pending bubble on a step change and still accepts its late receipt', async () => {
+  await act(async () => current.begin(view(), 'command', 'Ready'));
+  expect(current.entry).not.toBeNull();
+  const next = view();
+  next.state.position.stageIndex++;
+  await act(async () => root.render(createElement(Hook, { value: next })));
+  expect(current.entry).toBeNull();
+  await act(async () => current.finish('command', true, next));
+  expect(current.text).toBe('');
+});
+
 it('replaces the temporary bubble when SSE arrives before HTTP and does not restore accepted text on a lost acknowledgement', async () => {
   await act(async () => current.begin(view(['earlier']), 'command', 'Ready'));
   const accepted = view(['earlier', 'command']);
@@ -68,6 +80,28 @@ it('replaces the temporary bubble when SSE arrives before HTTP and does not rest
   await act(async () => current.finish('command', false, accepted));
   expect(current.text).toBe('');
   expect(current.entry).toBeNull();
+});
+
+it.each([true, false])(
+  'keeps even identical drafts separate from a suggested reply (success: %s)',
+  async (succeeded) => {
+    await act(async () => current.begin(view(), 'suggestion', 'Ready', true));
+    expect(current.text).toBe('Ready');
+    await act(async () => current.finish('suggestion', succeeded, view()));
+    expect(current.text).toBe('Ready');
+    await remount(view(), true);
+    expect(current.text).toBe('Ready');
+  },
+);
+
+it('keeps a draft edited during a suggested reply after remount and late acknowledgement', async () => {
+  await act(async () => current.setText(''));
+  await act(async () => current.begin(view(), 'suggestion', 'Ready', true));
+  await act(async () => current.setText('My unfinished question'));
+  await remount(view(), true);
+  expect(current.text).toBe('My unfinished question');
+  await act(async () => current.observe(view(['suggestion'])));
+  expect(current.text).toBe('My unfinished question');
 });
 
 it('restores rejected text, then allows an idempotent retry to acknowledge immediately', async () => {

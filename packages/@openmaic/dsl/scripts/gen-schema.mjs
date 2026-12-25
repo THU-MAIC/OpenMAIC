@@ -49,6 +49,21 @@ export function generateSchema(typeName) {
   for (const name of OPEN_PBL_DEFINITIONS) {
     if (schema.definitions?.[name]) schema.definitions[name].additionalProperties = true;
   }
+  const text = schema.definitions?.PPTTextElement;
+  if (text) {
+    text.if = { required: ['autoHeight'] };
+    text.then = {
+      properties: { rotate: { const: 0 }, vertical: { const: false }, groupId: { const: '' } },
+    };
+  }
+  const shape = schema.definitions?.PPTShapeElement;
+  if (shape) {
+    shape.if = { required: ['textOverflow'] };
+    shape.then = {
+      required: ['text'],
+      properties: { text: { required: ['content'], properties: { content: { pattern: '\\S' } } } },
+    };
+  }
   return schema;
 }
 

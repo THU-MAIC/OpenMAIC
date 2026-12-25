@@ -5,39 +5,6 @@ export function canAcceptMaterialFiles(occupied: number, selected: number): bool
   return occupied + selected <= MAX_COMPOSER_MATERIALS;
 }
 
-/** Synchronous slot accounting shared by completed, queued, and active uploads. */
-export class MaterialSlotLedger {
-  occupied: number;
-  pending = 0;
-
-  constructor(initialOccupied = 0) {
-    this.occupied = Math.max(0, Math.min(MAX_COMPOSER_MATERIALS, initialOccupied));
-  }
-
-  canAccept(selected: number): boolean {
-    return canAcceptMaterialFiles(this.occupied, selected);
-  }
-
-  reserve(selected: number): void {
-    this.occupied += selected;
-    this.pending += selected;
-  }
-
-  settle(succeeded: boolean): void {
-    this.pending = Math.max(0, this.pending - 1);
-    if (!succeeded) this.occupied = Math.max(0, this.occupied - 1);
-  }
-
-  removeCompleted(): void {
-    this.occupied = Math.max(0, this.occupied - 1);
-  }
-
-  clearCompleted(): void {
-    // Queued/in-flight uploads are not cancelled and retain their reservation.
-    this.occupied = this.pending;
-  }
-}
-
 export interface MaterialUploadIdentityGate {
   identityEstablished: boolean;
   bootstrapTail: Promise<void>;
@@ -87,25 +54,6 @@ async function mapWithConcurrency<T>(
       }
     }),
   );
-}
-
-export async function retryMaterialUpload<T>(
-  upload: () => Promise<T>,
-  sleep: (milliseconds: number) => Promise<void> = (milliseconds) =>
-    new Promise((resolve) => setTimeout(resolve, milliseconds)),
-): Promise<T> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return await upload();
-    } catch (error) {
-      const status =
-        error && typeof error === 'object' && 'status' in error
-          ? Number((error as { status: unknown }).status)
-          : 0;
-      if (status !== 503 || attempt >= 2) throw error;
-      await sleep(250 * 2 ** attempt);
-    }
-  }
 }
 
 /**
