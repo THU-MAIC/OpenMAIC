@@ -37,6 +37,18 @@ export function normalizeToolbarColor(value: string): string | null {
   return null;
 }
 
+/**
+ * The color an eyedropper sampled, as `#rrggbb`. What is on the screen is
+ * opaque, but Chrome on Linux can report an alpha of zero, and then writes the
+ * color as `rgba(r, g, b, 0)`.
+ */
+export function sampledColorToHex(sampled: string): string {
+  const channels = /^rgba?\((\d+), *(\d+), *(\d+)/.exec(sampled);
+  if (!channels) return sampled.slice(0, 7);
+  const hex = channels.slice(1).map((channel) => Number(channel).toString(16).padStart(2, '0'));
+  return `#${hex.join('')}`;
+}
+
 function getPickerColor(value: string): string {
   return normalizeToolbarColor(value) ?? '#000000';
 }
@@ -83,7 +95,7 @@ export function DefaultColorPicker({
     if (!EyeDropper) return;
     try {
       const result = await new EyeDropper().open();
-      handleCommit(result.sRGBHex);
+      handleCommit(sampledColorToHex(result.sRGBHex));
     } catch {
       // Dismissing the system picker should leave the current color unchanged.
     }
