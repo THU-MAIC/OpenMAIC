@@ -159,7 +159,7 @@ describe('Token Plan → connecting applies the plan’s recommended configurati
           'course.content.interactive': 'tokendance:cogevol-interactive-0828',
           agent: 'tokendance:deepseek-v4.1-flash',
           tts: 'tokendance:minimax-speech-2.8-turbo',
-          image: 'tokendance:seedream-5.0-lite',
+          image: 'tokendance:seedream-5.0-flash',
           video: 'tokendance:minimax-h3',
           webSearch: 'tokendance',
         },
@@ -213,7 +213,7 @@ describe('Token Plan → connecting applies the plan’s recommended configurati
     expect(set).not.toHaveProperty('course.content.slide');
     expect(set).toMatchObject({
       'course.content.interactive': 'tokendance:cogevol-interactive-0828',
-      image: 'tokendance:seedream-5.0-lite',
+      image: 'tokendance:seedream-5.0-flash',
     });
     expect(panel.config()?.slots).toMatchObject({
       llm: 'ds:deepseek-v4-pro',
