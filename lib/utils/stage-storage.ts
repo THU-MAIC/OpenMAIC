@@ -935,7 +935,7 @@ async function performStageDeletion(stageId: string): Promise<void> {
 
             // Sweep quiz persistence keys for each deleted scene.
             for (const sceneId of sceneIds) {
-              clearAllForScene(sceneId);
+              clearAllForScene(stageId, sceneId);
             }
 
             // Learner-runtime data is a separate store, so it is cascaded after

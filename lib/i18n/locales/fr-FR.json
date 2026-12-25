@@ -904,7 +904,13 @@
     "aiGrading": "Correction par l’IA…",
     "aiGradingWait": "Veuillez patienter, analyse de vos réponses en cours",
     "quizReport": "Bilan du quiz",
-    "retry": "Recommencer"
+    "retry": "Recommencer",
+    "ungraded": "Non noté",
+    "ungradedCount": "Non notées : {{count}}",
+    "gradingFailed": "L’IA n’a pas pu noter.",
+    "gradeAgain": "Noter à nouveau",
+    "submitFailed": "Les réponses n’ont pas pu être envoyées. Elles sont enregistrées sur cet appareil.",
+    "changed": "Le quiz a été modifié. Rechargez la page."
   },
   "roundtable": {
     "teacher": "PROFESSEUR",

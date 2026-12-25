@@ -1,16 +1,13 @@
-import type { QuestionResult } from '@/lib/quiz/grading';
-import type { QuizAnswers } from '@/lib/quiz/persistence';
-import { loadQuizAttemptState, type QuizAttemptState } from '@/lib/quiz/runtime';
+import { loadQuizAttempts, type QuizAttempt } from '@/lib/quiz/attempts';
+import type { StatelessChatRequest } from '@/lib/types/chat';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('ChatQuizContext');
 const QUIZ_CONTEXT_TIMEOUT_MS = 1500;
 
-export interface QuizResultsForStoreState {
-  sceneId: string;
-  answers: QuizAnswers;
-  results: QuestionResult[];
-}
+export type QuizResultsForStoreState = NonNullable<
+  StatelessChatRequest['storeState']['quizResults']
+>;
 
 export function didActiveSceneRemainUnchanged(
   scenesBefore: readonly { id: string }[],
@@ -41,33 +38,24 @@ export async function buildQuizResultsForStoreState(
   if (!currentSceneId) return undefined;
   const scene = scenes.find((candidate) => candidate.id === currentSceneId);
   if (!scene || scene.type !== 'quiz' || !scene.stageId) return undefined;
-  let state: QuizAttemptState | undefined;
-  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let attempt: QuizAttempt | undefined;
   try {
-    ({ state } = await Promise.race([
-      loadQuizAttemptState({
-        stageId: scene.stageId,
-        sceneId: currentSceneId,
-      }),
-      new Promise<never>((_, reject) => {
-        timeout = setTimeout(
-          () => reject(new Error('Timed out loading quiz context from RuntimeStore')),
-          QUIZ_CONTEXT_TIMEOUT_MS,
-        );
-      }),
-    ]));
+    const signal = AbortSignal.timeout(QUIZ_CONTEXT_TIMEOUT_MS);
+    attempt = (await loadQuizAttempts(scene.stageId, signal)).get(currentSceneId);
   } catch (error) {
     log.warn('Failed to load quiz context:', error);
     return undefined;
-  } finally {
-    clearTimeout(timeout);
   }
-  if (state?.phase !== 'reviewed' || !state.results || state.results.length === 0) {
-    return undefined;
-  }
+  if (attempt?.phase !== 'graded' || !attempt.results?.length) return undefined;
   return {
     sceneId: currentSceneId,
-    answers: state.answers,
-    results: state.results,
+    answers: attempt.answers,
+    results: attempt.results.map(({ questionId, status, earned, comment }) => ({
+      questionId,
+      correct: status === 'ungraded' ? null : status === 'correct',
+      status,
+      earned,
+      ...(comment === undefined ? {} : { aiComment: comment }),
+    })),
   };
 }

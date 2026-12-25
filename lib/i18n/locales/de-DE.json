@@ -904,7 +904,13 @@
     "aiGrading": "Die KI wertet aus...",
     "aiGradingWait": "Bitte warten, deine Antworten werden ausgewertet",
     "quizReport": "Quizbericht",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "ungraded": "Nicht bewertet",
+    "ungradedCount": "Nicht bewertet: {{count}}",
+    "gradingFailed": "Die KI konnte das nicht bewerten.",
+    "gradeAgain": "Erneut bewerten",
+    "submitFailed": "Die Antworten konnten nicht abgegeben werden. Sie sind auf diesem Gerät gespeichert.",
+    "changed": "Das Quiz wurde geändert. Laden Sie die Seite neu."
   },
   "roundtable": {
     "teacher": "LEHRKRAFT",

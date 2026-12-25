@@ -904,7 +904,13 @@
     "aiGrading": "AI 正在批改中...",
     "aiGradingWait": "请稍候，正在分析你的答案",
     "quizReport": "答题报告",
-    "retry": "重新答题"
+    "retry": "重新答题",
+    "ungraded": "未批改",
+    "ungradedCount": "{{count}} 道题未批改",
+    "gradingFailed": "AI 批改失败。",
+    "gradeAgain": "重新批改",
+    "submitFailed": "提交失败，答案已保存在本机。",
+    "changed": "测验有更新，请刷新页面。"
   },
   "roundtable": {
     "teacher": "教师",

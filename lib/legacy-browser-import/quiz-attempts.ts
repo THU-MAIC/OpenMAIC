@@ -1,3 +1,8 @@
+/**
+ * Writes the quiz state that browsers kept before the server did into the
+ * learner's runtime records, for the one-way import. A quiz taken now goes
+ * through `lib/quiz/session.ts`.
+ */
 import type {
   QuizAttemptPhase,
   QuizAttemptSkeleton,
@@ -6,13 +11,7 @@ import type {
 } from '@openmaic/dsl';
 import { RuntimeAppendConflictError, type RuntimeStore } from '@openmaic/storage';
 import type { QuestionResult } from '@/lib/quiz/grading';
-import {
-  clearDraftRecovery,
-  clearLegacyQuizStateSnapshot,
-  readLegacyQuizStateSnapshot,
-  type LegacyQuizStateSnapshot,
-  type QuizAnswers,
-} from '@/lib/quiz/persistence';
+import { type LegacyQuizStateSnapshot, type QuizAnswers } from '@/lib/quiz/persistence';
 import { getLearnerKey } from '@/lib/runtime/learner-key';
 import { getRuntimeStore } from '@/lib/runtime/store';
 
@@ -30,8 +29,6 @@ export interface QuizAttemptRecordInput {
   phase: QuizAttemptPhase;
   answers: QuizAnswers;
   results?: QuestionResult[];
-  /** Begin a distinct retry even when the prior attempt has the same payload. */
-  startNewAttempt?: boolean;
 }
 
 export interface LegacyQuizAttemptInput {
@@ -50,13 +47,6 @@ export interface QuizAttemptRuntimeDeps {
   mintRecordId?: () => string;
 }
 
-export class QuizRetryProgressedError extends Error {
-  constructor(sessionId: string) {
-    super(`Quiz retry ${JSON.stringify(sessionId)} already progressed in another tab`);
-    this.name = 'QuizRetryProgressedError';
-  }
-}
-
 export interface QuizAttemptState {
   sessionId: string;
   status: RuntimeSession['status'];
@@ -65,30 +55,9 @@ export interface QuizAttemptState {
   results?: QuestionResult[];
 }
 
-export interface LoadedQuizAttemptState {
-  /** Learner-scoped deterministic root id used by every new write/retry. */
-  attemptId: string;
-  state?: QuizAttemptState;
-}
-
 export interface QuizAttemptStateInput {
   stageId: string;
   sceneId: string;
-}
-
-export type QuizDraftInput = Omit<QuizAttemptRecordInput, 'phase' | 'results'>;
-
-export interface QuizAttemptWriter {
-  scheduleDraft(input: QuizDraftInput): void;
-  flushDraft(): Promise<void>;
-  recordPhase(input: QuizAttemptRecordInput): Promise<void>;
-  cancelDraft(): void;
-}
-
-export interface QuizAttemptWriterOptions {
-  debounceMs?: number;
-  write?: (input: QuizAttemptRecordInput) => Promise<void>;
-  onError?: (error: unknown) => void;
 }
 
 const PHASE_ORDER: Record<QuizAttemptPhase, number> = {
@@ -98,105 +67,6 @@ const PHASE_ORDER: Record<QuizAttemptPhase, number> = {
 };
 
 const queues = new WeakMap<RuntimeStore, Map<string, Promise<void>>>();
-const writerTails = new Map<string, Set<Promise<void>>>();
-
-async function awaitQueuedWriterLineage(attemptId: string): Promise<void> {
-  let queueKey = attemptId;
-  while (true) {
-    while (true) {
-      const pending = writerTails.get(queueKey);
-      if (!pending?.size) break;
-      await Promise.all(pending);
-    }
-    const parent = queueKey.replace(/:retry:\d+$/, '');
-    if (parent === queueKey) return;
-    queueKey = parent;
-  }
-}
-
-async function awaitQueuedAttemptLineage(store: RuntimeStore, attemptId: string): Promise<void> {
-  let queueKey = attemptId;
-  while (true) {
-    const queued = queues.get(store)?.get(queueKey);
-    if (queued) await queued;
-    const parent = queueKey.replace(/:retry:\d+$/, '');
-    if (parent === queueKey) return;
-    queueKey = parent;
-  }
-}
-
-/**
- * Coalesce draft snapshots and serialize every phase through one local chain.
- * `recordPhase` synchronously queues a pending draft first, so submitted and
- * reviewed can never overtake the latest answers even though UI callers remain
- * fire-and-forget.
- */
-export function createQuizAttemptWriter(options: QuizAttemptWriterOptions = {}): QuizAttemptWriter {
-  const debounceMs = options.debounceMs ?? 500;
-  const write =
-    options.write ??
-    (async (input) => {
-      await recordQuizAttempt(input);
-      clearDraftRecovery(input.sceneId, input.attemptId, input.answers);
-    });
-  const onError = options.onError ?? (() => {});
-  let pendingDraft: QuizDraftInput | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let tail: Promise<void> = Promise.resolve();
-
-  const clearTimer = () => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-  };
-
-  const run = (input: QuizAttemptRecordInput): Promise<void> => {
-    const operation = tail.then(() => write(input));
-    void operation.catch(onError);
-    const settled = operation.catch(() => {});
-    tail = settled;
-    let attemptTails = writerTails.get(input.attemptId);
-    if (!attemptTails) {
-      attemptTails = new Set();
-      writerTails.set(input.attemptId, attemptTails);
-    }
-    attemptTails.add(settled);
-    void settled.finally(() => {
-      attemptTails.delete(settled);
-      if (attemptTails.size === 0 && writerTails.get(input.attemptId) === attemptTails) {
-        writerTails.delete(input.attemptId);
-      }
-    });
-    return operation;
-  };
-
-  const flushDraft = (): Promise<void> => {
-    clearTimer();
-    if (!pendingDraft) return tail;
-    const input = pendingDraft;
-    pendingDraft = undefined;
-    return run({ ...input, phase: 'draft' });
-  };
-
-  return {
-    scheduleDraft(input) {
-      pendingDraft = input;
-      clearTimer();
-      timer = setTimeout(() => {
-        void flushDraft();
-      }, debounceMs);
-    },
-    flushDraft,
-    recordPhase(input) {
-      void flushDraft();
-      return run(input);
-    },
-    cancelDraft() {
-      clearTimer();
-      pendingDraft = undefined;
-    },
-  };
-}
-
 function enqueue<T>(store: RuntimeStore, attemptId: string, work: () => Promise<T>): Promise<T> {
   let storeQueues = queues.get(store);
   if (!storeQueues) {
@@ -284,31 +154,10 @@ async function readLatestQuizAttemptState(
   return undefined;
 }
 
-async function migrateLegacyQuizState(
-  input: QuizAttemptStateInput,
-  store: RuntimeStore,
-  learnerKey: string,
-  deps: QuizAttemptRuntimeDeps,
-): Promise<void> {
-  const legacySnapshot = readLegacyQuizStateSnapshot(input.sceneId);
-  if (!legacySnapshot.hasState) return;
-
-  await commitLegacyQuizSnapshot(input, legacySnapshot, store, learnerKey, deps);
-
-  // Legacy state is deleted only after every required runtime write succeeds.
-  // Delete only the values this migration read; a newer recovery journal may
-  // have arrived while its RuntimeStore writes were in flight.
-  clearLegacyQuizStateSnapshot(input.sceneId, legacySnapshot);
-}
-
 /**
  * Commit the strongest state of one legacy snapshot to the learner's runtime
  * partition, leaving the localStorage keys it came from alone. Idempotent: a
  * snapshot whose state the partition already holds writes nothing.
- *
- * The regular load path (above) deletes the keys afterwards; the one-way
- * importer (`lib/legacy-browser-import/`) calls this directly, because it
- * never deletes legacy data.
  */
 export async function importLegacyQuizSnapshot(
   input: QuizAttemptStateInput,
@@ -395,56 +244,6 @@ async function commitLegacyQuizSnapshot(
   }
 }
 
-/** Load the learner's latest quiz state, migrating legacy localStorage once. */
-export async function loadQuizAttemptState(
-  input: QuizAttemptStateInput,
-  deps: QuizAttemptRuntimeDeps = {},
-): Promise<LoadedQuizAttemptState> {
-  const store = deps.store ?? getRuntimeStore();
-  const learnerKey = deps.learnerKey ?? (await getLearnerKey());
-  const attemptId = quizAttemptId(input.stageId, input.sceneId, learnerKey);
-  // A UI transition can expose the next consumer while its fire-and-forget
-  // writer is still queued. Wait for both its private phase tail and the
-  // RuntimeStore queue before opening a read.
-  await awaitQueuedWriterLineage(attemptId);
-  await awaitQueuedAttemptLineage(store, attemptId);
-  await migrateLegacyQuizState(input, store, learnerKey, deps);
-  let state = await withAttemptLock(attemptId, () =>
-    readLatestQuizAttemptState(input, store, learnerKey),
-  );
-  if (state && state.sessionId !== attemptId) {
-    // A shadow-written or rolled-over attempt can queue its next write under
-    // this non-root session id, even after the session itself is completed.
-    // Drain that lineage before choosing the authoritative latest attempt.
-    await awaitQueuedWriterLineage(state.sessionId);
-    await awaitQueuedAttemptLineage(store, state.sessionId);
-    state = await withAttemptLock(rootAttemptId(state.sessionId), () =>
-      readLatestQuizAttemptState(input, store, learnerKey),
-    );
-  }
-
-  // Older shadow writers could append reviewed and crash before completing
-  // the session. Replaying the same fact invokes the atomic tail-CAS repair.
-  if (state?.phase === 'reviewed' && state.status === 'active') {
-    await recordQuizAttempt(
-      {
-        ...input,
-        attemptId: state.sessionId,
-        phase: 'reviewed',
-        answers: state.answers,
-        results: state.results ?? [],
-      },
-      { ...deps, store, learnerKey },
-    );
-    state = await readLatestQuizAttemptState(input, store, learnerKey);
-  }
-
-  return {
-    attemptId: state?.status === 'active' ? state.sessionId : attemptId,
-    state,
-  };
-}
-
 function samePayload(left: QuizAttemptPayload, right: QuizAttemptPayload): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
@@ -504,13 +303,6 @@ export async function recordQuizAttempt(
   return enqueue(store, rootId, () =>
     withAttemptLock(rootId, async () => {
       const timestamp = now();
-      const latestState = input.startNewAttempt
-        ? await readLatestQuizAttemptState(input, store, learnerKey)
-        : undefined;
-      const authoritativeCompletedSession =
-        latestState?.status === 'completed'
-          ? await store.getSession(latestState.sessionId)
-          : undefined;
       const payload: QuizAttemptPayload = {
         payloadVersion: 1,
         phase: input.phase,
@@ -573,33 +365,6 @@ export async function recordQuizAttempt(
 
         const lastRecord = records.at(-1);
         const last = asQuizPayload(lastRecord);
-
-        if (input.startNewAttempt && !created) {
-          // A concurrent retry may already have created the first active child.
-          // Reuse it instead of minting a second active branch whose newer
-          // session ordering would hide writes that still resolve to this one.
-          if (sessionId !== input.attemptId && session.status === 'active') {
-            // A child with a durable fact already represents the retry. An
-            // empty child can remain after create succeeds but append fails;
-            // fall through so this call writes the missing draft marker.
-            if (last?.phase === 'draft' && Object.keys(last.answers).length === 0) return;
-            if (
-              last &&
-              authoritativeCompletedSession &&
-              authoritativeCompletedSession.id !== sessionId &&
-              compareSessionCreationOrder(session, authoritativeCompletedSession) < 0
-            ) {
-              rolloverIndex += 1;
-              sessionId = rolloverAttemptId(rootId, rolloverIndex);
-              continue;
-            }
-            if (last) throw new QuizRetryProgressedError(sessionId);
-          } else {
-            rolloverIndex += 1;
-            sessionId = rolloverAttemptId(rootId, rolloverIndex);
-            continue;
-          }
-        }
 
         if (session.status === 'active') {
           if (last && PHASE_ORDER[payload.phase] < PHASE_ORDER[last.phase]) return;

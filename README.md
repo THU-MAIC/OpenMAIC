@@ -1047,7 +1047,7 @@ OpenMAIC/
 │   │   ├── chat/               #     Multi-agent discussion (SSE streaming)
 │   │   ├── pbl/                #     Project-Based Learning endpoints
 │   │   ├── persistence/        #     Embedded persistence service (Runtime/Document Store HTTP contracts)
-│   │   └── ...                 #     generation-runs, materials, quiz-grade, parse-pdf, transcription, etc.
+│   │   └── ...                 #     generation-runs, materials, parse-pdf, transcription, etc.
 │   ├── classroom/[id]/         #   Classroom playback page
 │   └── page.tsx                #   Home page (generation input)
 │

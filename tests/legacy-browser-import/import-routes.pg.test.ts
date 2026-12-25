@@ -206,13 +206,12 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
     const audioId = docs.scenes[1]!.actions![0]!.audioId!;
     expect(await assetText(audioId)).toBe(Buffer.from(await NARRATION.arrayBuffer()).toString());
 
-    // Runtime, as the runtime contract serves it to this learner.
-    const sessions = (await (
-      await call(
-        `/api/persistence/runtime/stages/${DOCS_COURSE}/learners/${encodeURIComponent(OWNER_A)}/sessions`,
-      )
-    ).json()) as { kind: string }[];
-    expect(sessions.map((session) => session.kind).sort()).toEqual(['quizAttempt', 'whiteboard']);
+    // The learner's records. Quiz attempts are served by the Runtime only.
+    const sessions = await pool.query<{ kind: string }>(
+      'SELECT kind FROM runtime_sessions WHERE stage_id = $1 AND learner_key = $2 ORDER BY kind',
+      [DOCS_COURSE, OWNER_A],
+    );
+    expect(sessions.rows.map((row) => row.kind)).toEqual(['quizAttempt', 'whiteboard']);
 
     // Folders and membership, as the library lists them.
     const folders = (await (await call('/api/v1/folders')).json()) as {

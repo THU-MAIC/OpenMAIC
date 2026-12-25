@@ -1,13 +1,14 @@
 'use client';
 
 import { emitQuizReviewed } from '@/lib/classroom/quiz-reviewed';
-import { memo, useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { memo, useState, useMemo, useEffect, useRef, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { answerIncludesOption } from '@/lib/quiz/grading';
 import {
   PieChart,
   CheckCircle2,
   XCircle,
+  CircleDashed,
   RotateCcw,
   ChevronRight,
   Check,
@@ -17,37 +18,16 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { courseHeader } from '@/lib/service-course';
-import { useStageStore } from '@/lib/store/stage';
-import { createLogger } from '@/lib/logger';
-
-const log = createLogger('QuizView');
 import type { QuizQuestion } from '@/lib/types/stage';
 import { SpeechButton } from '@/components/audio/speech-button';
-import { gradeChoiceQuestions, isShortAnswer, type QuestionResult } from '@/lib/quiz/grading';
+import type { QuizResult } from '@/lib/quiz/attempts';
+import { quizScore } from '@/lib/quiz/attempts';
 import { renderQuizMathText } from '@/lib/quiz/math-text';
-import { writeDraftRecovery } from '@/lib/quiz/persistence';
-import {
-  createQuizAttemptWriter,
-  loadQuizAttemptState,
-  QuizRetryProgressedError,
-  type QuizAttemptWriter,
-} from '@/lib/quiz/runtime';
-import {
-  createQuizViewLifetime,
-  isQuizRuntimeReady,
-  persistQuizReview,
-  persistQuizRetry,
-  persistQuizSubmission,
-  quizViewStateFromAttempt,
-  runQuizPersistenceTransition,
-  type QuizRuntimeGate,
-  type QuizViewLifetime,
-} from '@/lib/quiz/view-state';
+import { QuizSession } from '@/lib/quiz/session';
+import { errorText } from '@/lib/i18n/error-text';
+import { MAX_ANSWER_CHARS } from '@/lib/quiz/limits';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
-
-type Phase = 'not_started' | 'answering' | 'submitting' | 'grading' | 'reviewing';
 
 interface QuizViewProps {
   readonly questions: QuizQuestion[];
@@ -91,58 +71,6 @@ const QuizMathText = memo(function QuizMathText({
     </span>
   );
 });
-
-/** Call /api/quiz-grade for a single short-answer question. */
-async function gradeShortAnswerQuestion(
-  q: QuizQuestion,
-  userAnswer: string,
-  language: string,
-): Promise<QuestionResult> {
-  const pts = q.points ?? 1;
-  try {
-    // The server grades with the workspace's classroom model.
-    const headers = {
-      'Content-Type': 'application/json',
-      ...courseHeader(useStageStore.getState().stage?.id),
-    };
-
-    const res = await fetch('/api/quiz-grade', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        question: q.question,
-        userAnswer,
-        points: pts,
-        commentPrompt: q.commentPrompt,
-        language,
-      }),
-    });
-
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as { score: number; comment: string };
-    const earned = Math.max(0, Math.min(pts, data.score));
-    return {
-      questionId: q.id,
-      correct: earned >= pts * 0.8,
-      status: earned >= pts * 0.8 ? 'correct' : 'incorrect',
-      earned,
-      aiComment: data.comment,
-    };
-  } catch (err) {
-    log.error('[quiz-view] AI grading failed for', q.id, err);
-    // Fallback: give half credit
-    return {
-      questionId: q.id,
-      correct: null,
-      status: 'incorrect',
-      earned: Math.round(pts * 0.5),
-      aiComment:
-        language === 'zh-CN'
-          ? '评分服务暂时不可用，已给予基础分。'
-          : 'Grading service unavailable. Base score given.',
-    };
-  }
-}
 
 // ─── Sub-components ─────────────────────────────────────────────────────────
 
@@ -239,7 +167,7 @@ function SingleChoiceQuestion({
   value?: string;
   onChange: (value: string) => void;
   disabled?: boolean;
-  result?: QuestionResult;
+  result?: QuizResult;
 }) {
   const isReview = !!result;
 
@@ -332,7 +260,7 @@ function MultipleChoiceQuestion({
   value?: string[];
   onChange: (value: string[]) => void;
   disabled?: boolean;
-  result?: QuestionResult;
+  result?: QuizResult;
 }) {
   const isReview = !!result;
   const selected = value ?? [];
@@ -435,7 +363,7 @@ function ShortAnswerQuestion({
   value?: string;
   onChange: (value: string) => void;
   disabled?: boolean;
-  result?: QuestionResult;
+  result?: QuizResult;
 }) {
   const isReview = !!result;
   const { t } = useI18n();
@@ -452,6 +380,7 @@ function ShortAnswerQuestion({
           <textarea
             value={value ?? ''}
             onChange={(e) => onChange(e.target.value)}
+            maxLength={MAX_ANSWER_CHARS}
             disabled={disabled}
             placeholder={t('quiz.inputPlaceholder')}
             className="w-full min-h-[100px] p-3 pb-10 rounded-xl border border-gray-200 dark:border-gray-600 text-sm resize-none focus:outline-none focus:border-violet-300 dark:focus:border-violet-600 focus:ring-2 focus:ring-violet-100 dark:focus:ring-violet-900/50 transition-all disabled:bg-gray-50 dark:disabled:bg-gray-800 disabled:text-gray-500 dark:bg-gray-800/50 dark:text-gray-200 dark:placeholder:text-gray-500"
@@ -463,7 +392,7 @@ function ShortAnswerQuestion({
             className="absolute bottom-3 left-3"
             onTranscription={(text) => {
               const cur = valueRef.current ?? '';
-              onChange(cur + (cur ? ' ' : '') + text);
+              onChange((cur + (cur ? ' ' : '') + text).slice(0, MAX_ANSWER_CHARS));
             }}
           />
           <span className="absolute bottom-3 right-3 text-xs text-gray-300 dark:text-gray-600">
@@ -482,7 +411,7 @@ function ShortAnswerQuestion({
               </span>
             )}
           </div>
-          {result.aiComment && (
+          {result.comment && (
             <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-violet-50 dark:bg-violet-900/30 border border-violet-100 dark:border-violet-800">
               <Sparkles className="w-4 h-4 text-violet-500 shrink-0 mt-0.5" />
               <div>
@@ -490,7 +419,7 @@ function ShortAnswerQuestion({
                   {t('quiz.aiComment')}
                 </p>
                 <p className="text-xs text-violet-600/80 dark:text-violet-400/80">
-                  <QuizMathText text={result.aiComment} />
+                  <QuizMathText text={result.comment} />
                 </p>
               </div>
               <span className="ml-auto text-xs font-bold text-violet-600 dark:text-violet-400 shrink-0">
@@ -513,7 +442,7 @@ function QuestionCard({
 }: {
   question: QuizQuestion;
   index: number;
-  result?: QuestionResult;
+  result?: QuizResult;
   children: React.ReactNode;
 }) {
   const { t } = useI18n();
@@ -534,6 +463,7 @@ function QuestionCard({
         isReview &&
           result.status === 'incorrect' &&
           'border-red-200 dark:border-red-800 shadow-sm shadow-red-50 dark:shadow-red-900/20',
+        isReview && result.status === 'ungraded' && 'border-gray-200 dark:border-gray-700',
       )}
     >
       {/* Left accent */}
@@ -543,6 +473,7 @@ function QuestionCard({
           !isReview && 'bg-violet-400',
           isReview && result.status === 'correct' && 'bg-emerald-400',
           isReview && result.status === 'incorrect' && 'bg-red-400',
+          isReview && result.status === 'ungraded' && 'bg-gray-300 dark:bg-gray-600',
         )}
       />
 
@@ -560,6 +491,9 @@ function QuestionCard({
               isReview &&
                 result.status === 'incorrect' &&
                 'bg-red-100 dark:bg-red-900/50 text-red-600 dark:text-red-400',
+              isReview &&
+                result.status === 'ungraded' &&
+                'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400',
             )}
           >
             {index + 1}
@@ -583,6 +517,9 @@ function QuestionCard({
           <div className="shrink-0 ml-2">
             {result.status === 'correct' && <CheckCircle2 className="w-6 h-6 text-emerald-500" />}
             {result.status === 'incorrect' && <XCircle className="w-6 h-6 text-red-400" />}
+            {result.status === 'ungraded' && (
+              <span className="text-xs text-gray-500 dark:text-gray-400">{t('quiz.ungraded')}</span>
+            )}
           </div>
         )}
       </div>
@@ -608,10 +545,12 @@ function ScoreBanner({
 }: {
   score: number;
   total: number;
-  results: QuestionResult[];
+  results: readonly QuizResult[];
 }) {
   const { t } = useI18n();
-  const pct = total > 0 ? Math.round((score / total) * 100) : 0;
+  // Nothing was graded: there is no score to show, only what is left to grade.
+  if (total === 0) return null;
+  const pct = Math.round((score / total) * 100);
   const correctCount = results.filter((r) => r.status === 'correct').length;
   const incorrectCount = results.filter((r) => r.status === 'incorrect').length;
 
@@ -697,205 +636,127 @@ function ScoreBanner({
 
 // ─── Main Component ─────────────────────────────────────────────────────────
 
-export function QuizView({ questions, sceneId, stageId }: QuizViewProps) {
+/** The model did not grade everything: how much is left, why, and another try. */
+function UngradedNotice({
+  results,
+  failure,
+  onGradeAgain,
+}: {
+  results: readonly QuizResult[];
+  failure: string | null;
+  onGradeAgain: () => void;
+}) {
+  const { t } = useI18n();
+  const ungraded = results.filter((result) => result.status === 'ungraded');
+  if (ungraded.length === 0) return null;
+  const code = failure || ungraded.find((result) => result.errorCode)?.errorCode;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4 text-sm dark:border-gray-700 dark:bg-gray-800">
+      <div role="status" className="min-w-0 flex-1 basis-56">
+        <p className="font-medium text-gray-800 dark:text-gray-100">
+          {t('quiz.ungradedCount', { count: ungraded.length })}
+        </p>
+        <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+          {errorText(t, code, 'quiz.gradingFailed')}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onGradeAgain}
+        className="shrink-0 rounded-lg bg-violet-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-violet-700"
+      >
+        {t('quiz.gradeAgain')}
+      </button>
+    </div>
+  );
+}
+
+/** The quiz of one page. The page is keyed by its course and scene, so a session serves one quiz. */
+function useQuizSession({ questions, sceneId, stageId }: QuizViewProps) {
+  const questionsRef = useRef(questions);
+  useEffect(() => {
+    questionsRef.current = questions;
+  }, [questions]);
+  const [session] = useState(
+    () =>
+      new QuizSession({
+        stageId,
+        sceneId,
+        questions: () => questionsRef.current,
+        onReviewed: () => emitQuizReviewed(sceneId),
+      }),
+  );
+  const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
+
+  useEffect(() => {
+    const reload = () => void session.load();
+    reload();
+    const leave = () => void session.sendDraft({ leaving: true });
+    const back = () => void session.refresh();
+    const change = () => (document.visibilityState === 'hidden' ? leave() : back());
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('online', back);
+    window.addEventListener('auth-change', reload);
+    document.addEventListener('visibilitychange', change);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('online', back);
+      window.removeEventListener('auth-change', reload);
+      document.removeEventListener('visibilitychange', change);
+      session.close();
+    };
+  }, [session]);
+
+  return [session, state] as const;
+}
+
+export function QuizView(props: QuizViewProps) {
+  return <QuizPage key={`${props.stageId}:${props.sceneId}`} {...props} />;
+}
+
+function QuizPage(props: QuizViewProps) {
   const { t, locale } = useI18n();
-
-  const [phase, setPhase] = useState<Phase>('not_started');
-  const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
-  const [results, setResults] = useState<QuestionResult[]>([]);
-  const [runtimeGate, setRuntimeGate] = useState<QuizRuntimeGate>({ status: 'loading' });
-  const [hydrationVersion, setHydrationVersion] = useState(0);
-  const [retrying, setRetrying] = useState(false);
-  const viewLifetimeRef = useRef<QuizViewLifetime | null>(null);
-  viewLifetimeRef.current ??= createQuizViewLifetime();
-  const viewLifetime = viewLifetimeRef.current;
-  const runtimeWriterRef = useRef<QuizAttemptWriter | null>(null);
-  runtimeWriterRef.current ??= createQuizAttemptWriter({
-    onError: (error) => log.warn('Failed to persist quiz runtime:', error),
-  });
-  const runtimeWriter = runtimeWriterRef.current;
-
-  useEffect(() => {
-    return () => {
-      void runtimeWriter.flushDraft();
-    };
-  }, [runtimeWriter]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setRuntimeGate({ status: 'loading' });
-    setRetrying(false);
-    void loadQuizAttemptState({ stageId, sceneId })
-      .then(({ attemptId: nextAttemptId, state }) => {
-        if (cancelled) return;
-        const next = quizViewStateFromAttempt(state);
-        setPhase(next.phase);
-        setAnswers(next.answers);
-        setResults(next.results);
-        setRuntimeGate({ status: 'ready', attemptId: nextAttemptId });
-      })
-      .catch((error) => {
-        log.warn('Failed to hydrate quiz runtime:', error);
-        if (!cancelled) setRuntimeGate({ status: 'error' });
-      });
-    return () => {
-      cancelled = true;
-      viewLifetime.invalidate();
-      void runtimeWriter.flushDraft();
-    };
-  }, [hydrationVersion, runtimeWriter, sceneId, stageId, viewLifetime]);
-
-  const attemptId = isQuizRuntimeReady(runtimeGate) ? runtimeGate.attemptId : null;
+  const [session, state] = useQuizSession(props);
+  const { phase, answers, results, failure } = state;
+  // The report shows the questions as they were answered; the page may have been edited since.
+  const questions =
+    phase === 'reviewing' && state.questions.length > 0 ? state.questions : props.questions;
 
   const totalPoints = useMemo(
     () => questions.reduce((sum, q) => sum + (q.points ?? 1), 0),
     [questions],
   );
-
-  const allAnswered = useMemo(() => {
-    return questions.every((q) => {
-      const a = answers[q.id];
-      if (!a) return false;
-      if (Array.isArray(a)) return a.length > 0;
-      return (a as string).trim().length > 0;
-    });
-  }, [questions, answers]);
-
-  const handleSetAnswer = useCallback(
-    (questionId: string, value: string | string[]) => {
-      setAnswers((prev) => {
-        const next = { ...prev, [questionId]: value };
-        if (attemptId) {
-          writeDraftRecovery(sceneId, attemptId, next);
-          runtimeWriter.scheduleDraft({
-            stageId,
-            sceneId,
-            attemptId,
-            answers: next,
-          });
-        }
-        return next;
-      });
-    },
-    [attemptId, runtimeWriter, sceneId, stageId],
+  const answered = useMemo(
+    () =>
+      questions.filter((q) => {
+        const answer = answers[q.id];
+        return Array.isArray(answer) ? answer.length > 0 : !!answer?.trim();
+      }).length,
+    [questions, answers],
+  );
+  const allAnswered = answered === questions.length;
+  const score = useMemo(() => quizScore(questions, results), [questions, results]);
+  const resultMap = useMemo(
+    () => Object.fromEntries(results.map((result) => [result.questionId, result])),
+    [results],
   );
 
-  const handleSubmit = useCallback(async () => {
-    if (!attemptId) return;
-    setPhase('submitting');
-    await runQuizPersistenceTransition(
-      () => persistQuizSubmission({ stageId, sceneId, attemptId, answers }, runtimeWriter),
-      viewLifetime,
-      () => setPhase('grading'),
-      (error) => {
-        log.warn('Failed to persist quiz submission:', error);
-        setRuntimeGate({ status: 'error' });
-      },
-    );
-  }, [attemptId, answers, runtimeWriter, sceneId, stageId, viewLifetime]);
-
-  // When entering grading phase, grade choice questions locally + call API for short-answer
-  useEffect(() => {
-    if (phase !== 'grading') return;
-    let cancelled = false;
-
-    (async () => {
-      // 1. Grade choice questions locally (instant)
-      const choiceResults = gradeChoiceQuestions(questions, answers);
-
-      // 2. Grade short-answer questions via AI API (parallel)
-      const shortAnswerQs = questions.filter(isShortAnswer);
-      const aiResults = await Promise.all(
-        shortAnswerQs.map((q) =>
-          gradeShortAnswerQuestion(q, (answers[q.id] as string) ?? '', locale),
-        ),
-      );
-
-      if (cancelled) return;
-
-      // 3. Merge results in original question order
-      const allResultsMap = new Map<string, QuestionResult>();
-      for (const r of [...choiceResults, ...aiResults]) {
-        allResultsMap.set(r.questionId, r);
-      }
-      const ordered = questions.map((q) => allResultsMap.get(q.id)!).filter(Boolean);
-
-      if (!attemptId) {
-        setRuntimeGate({ status: 'error' });
-        return;
-      }
-      try {
-        await persistQuizReview(
-          { stageId, sceneId, attemptId, answers, results: ordered },
-          runtimeWriter,
-        );
-      } catch (error) {
-        log.warn('Failed to persist quiz review:', error);
-        if (!cancelled) setRuntimeGate({ status: 'error' });
-        return;
-      }
-      if (cancelled) return;
-      setResults(ordered);
-      setPhase('reviewing');
-      emitQuizReviewed(sceneId);
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [phase, questions, answers, locale, sceneId, stageId, attemptId, runtimeWriter]);
-
-  const handleRetry = useCallback(async () => {
-    if (!attemptId || retrying) return;
-    setRetrying(true);
-    runtimeWriter.cancelDraft();
-    await runQuizPersistenceTransition(
-      () => persistQuizRetry({ stageId, sceneId, attemptId }, runtimeWriter),
-      viewLifetime,
-      () => {
-        setPhase('not_started');
-        setAnswers({});
-        setResults([]);
-        setRetrying(false);
-      },
-      (error) => {
-        log.warn('Failed to persist quiz retry:', error);
-        setRetrying(false);
-        if (error instanceof QuizRetryProgressedError) {
-          setHydrationVersion((version) => version + 1);
-          return;
-        }
-        setRuntimeGate({ status: 'error' });
-      },
-    );
-  }, [attemptId, retrying, runtimeWriter, sceneId, stageId, viewLifetime]);
-
-  const earnedScore = useMemo(() => results.reduce((sum, r) => sum + r.earned, 0), [results]);
-
-  const resultMap = useMemo(() => {
-    const map: Record<string, QuestionResult> = {};
-    results.forEach((r) => {
-      map[r.questionId] = r;
-    });
-    return map;
-  }, [results]);
-
-  if (runtimeGate.status === 'error') {
+  if (state.status === 'error') {
     return (
       <div className="flex h-full w-full items-center justify-center bg-gray-50 dark:bg-gray-900">
         <button
           type="button"
-          onClick={() => setHydrationVersion((version) => version + 1)}
+          onClick={() => void session.load()}
           className="flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-violet-700"
         >
           <RotateCcw className="h-4 w-4" />
-          {t('quiz.retry')}
+          {t('common.retry')}
         </button>
       </div>
     );
   }
 
-  if (!isQuizRuntimeReady(runtimeGate)) {
+  if (state.status === 'loading') {
     return (
       <div className="flex h-full w-full items-center justify-center bg-gray-50 dark:bg-gray-900">
         <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
@@ -917,7 +778,7 @@ export function QuizView({ questions, sceneId, stageId }: QuizViewProps) {
             <QuizCover
               questionCount={questions.length}
               totalPoints={totalPoints}
-              onStart={() => setPhase('answering')}
+              onStart={() => session.start()}
             />
           </motion.div>
         )}
@@ -938,19 +799,12 @@ export function QuizView({ questions, sceneId, stageId }: QuizViewProps) {
                   {t('quiz.answering')}
                 </span>
                 <span className="text-xs text-gray-400 ml-1">
-                  {
-                    Object.keys(answers).filter((k) => {
-                      const a = answers[k];
-                      if (Array.isArray(a)) return a.length > 0;
-                      return typeof a === 'string' && a.trim().length > 0;
-                    }).length
-                  }{' '}
-                  / {questions.length}
+                  {answered} / {questions.length}
                 </span>
               </div>
               <button
                 type="button"
-                onClick={() => void handleSubmit()}
+                onClick={() => void session.submit(locale)}
                 disabled={!allAnswered}
                 className={cn(
                   'px-4 py-1.5 rounded-lg text-xs font-medium transition-all',
@@ -963,6 +817,17 @@ export function QuizView({ questions, sceneId, stageId }: QuizViewProps) {
               </button>
             </div>
 
+            {failure !== null && (
+              <p
+                role="alert"
+                className="shrink-0 border-b border-red-100 bg-red-50 px-6 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300"
+              >
+                {failure === 'QUIZ_CHANGED'
+                  ? t('quiz.changed')
+                  : errorText(t, failure, 'quiz.submitFailed')}
+              </p>
+            )}
+
             {/* Questions */}
             <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
               {questions.map((q, i) => {
@@ -973,7 +838,7 @@ export function QuizView({ questions, sceneId, stageId }: QuizViewProps) {
                       question={q}
                       index={i}
                       value={answers[q.id] as string | undefined}
-                      onChange={(v) => handleSetAnswer(q.id, v)}
+                      onChange={(v) => session.setAnswer(q.id, v)}
                     />
                   );
                 }
@@ -984,7 +849,7 @@ export function QuizView({ questions, sceneId, stageId }: QuizViewProps) {
                       question={q}
                       index={i}
                       value={answers[q.id] as string[] | undefined}
-                      onChange={(v) => handleSetAnswer(q.id, v)}
+                      onChange={(v) => session.setAnswer(q.id, v)}
                     />
                   );
                 }
@@ -994,7 +859,7 @@ export function QuizView({ questions, sceneId, stageId }: QuizViewProps) {
                     question={q}
                     index={i}
                     value={answers[q.id] as string | undefined}
-                    onChange={(v) => handleSetAnswer(q.id, v)}
+                    onChange={(v) => session.setAnswer(q.id, v)}
                   />
                 );
               })}
@@ -1056,9 +921,8 @@ export function QuizView({ questions, sceneId, stageId }: QuizViewProps) {
               </div>
               <button
                 type="button"
-                onClick={() => void handleRetry()}
-                disabled={retrying}
-                className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-violet-600 dark:hover:text-violet-400 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => session.startOver()}
+                className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 {t('quiz.retry')}
@@ -1067,7 +931,12 @@ export function QuizView({ questions, sceneId, stageId }: QuizViewProps) {
 
             {/* Results */}
             <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
-              <ScoreBanner score={earnedScore} total={totalPoints} results={results} />
+              <ScoreBanner score={score.earned} total={score.total} results={results} />
+              <UngradedNotice
+                results={results}
+                failure={failure}
+                onGradeAgain={() => void session.gradeAgain()}
+              />
 
               {questions.map((q, i) => {
                 const r = resultMap[q.id];

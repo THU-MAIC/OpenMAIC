@@ -14,7 +14,9 @@ import { guardedServerRuntimeStore, isQueryableStageId } from './runtime-tombsto
 export const NATIVE_CHAT_KIND = 'nativeConversation';
 export const NATIVE_CHAT_PREFIX = 'native-conversation:';
 
-function reserved(session: Pick<RuntimeSession, 'id' | 'kind'>): boolean {
+const QUIZ_ATTEMPT_KIND = 'quizAttempt';
+
+function isNativeChat(session: Pick<RuntimeSession, 'id' | 'kind'>): boolean {
   return session.kind === NATIVE_CHAT_KIND || session.id.startsWith(NATIVE_CHAT_PREFIX);
 }
 
@@ -22,8 +24,19 @@ function reserved(session: Pick<RuntimeSession, 'id' | 'kind'>): boolean {
  * Only for createStorageHttpHandler. Its single-session operations, including
  * writes and record reads, resolve getSession first. Reserve the whole ID
  * space even before a log exists so ordinary sessions cannot occupy it.
+ *
+ * Quiz attempts are taken and graded through `/v1/courses/{id}/quizzes`. Here
+ * they are out of reach, so that a page of an earlier version that is still
+ * open cannot write a grade of its own; only the one-time import of what
+ * browsers kept before the server did (`importing`) still writes them.
  */
-export function runtimeForPersistenceHttp(inner: RuntimeStore, db: Queryable): RuntimeStore {
+export function runtimeForPersistenceHttp(
+  inner: RuntimeStore,
+  db: Queryable,
+  { importing = false } = {},
+): RuntimeStore {
+  const reserved = (session: Pick<RuntimeSession, 'id' | 'kind'>) =>
+    isNativeChat(session) || (session.kind === QUIZ_ATTEMPT_KIND && !importing);
   const store = guardedServerRuntimeStore(inner, db);
   return {
     ...store,
