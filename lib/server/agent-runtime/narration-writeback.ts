@@ -17,7 +17,10 @@ export async function persistStampedNarration(
 ): Promise<Scene> {
   return runStageMutation(signal, async () => {
     const latest = await store.loadDocument(stageId);
-    const live = latest?.scenes.find((item) => item.id === synthesized.id) ?? synthesized;
+    // If the document is gone, or the scene was deleted while synthesis was
+    // in flight, skip the write rather than resurrecting a deleted page.
+    const live = latest?.scenes.find((item) => item.id === synthesized.id);
+    if (!live) return synthesized;
     const merged = stampNarrationOntoScene(live, synthesized);
     await putSceneBringingCurrent(store, stageId, merged);
     return merged;

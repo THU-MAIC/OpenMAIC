@@ -15,7 +15,7 @@ import { ModelAuthorizationError } from '@/lib/server/model-config/model-authori
 import { getVoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
 import { audioFailureKind } from '@/lib/audio/provider-error';
 import { DEFAULT_TTS_MODELS, DEFAULT_TTS_VOICES, TTS_PROVIDERS } from '@/lib/audio/constants';
-import { generateTTS, TTSRateLimitError, TTSRequestTimeoutError } from '@/lib/audio/tts-providers';
+import { generateTTS, TTSRateLimitError } from '@/lib/audio/tts-providers';
 import { runFailureCode, type RunFailureErrorCode } from '@/lib/server/generation/run/failure-code';
 import { SCENE_MAX_RETRIES, withRouteRetry } from '@/lib/server/generation/run/retry';
 import { isUpstreamQuotaExhausted } from '@/lib/server/llm-error-response';
@@ -368,14 +368,13 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
       }
       if (input.signal?.aborted) throw new Error('aborted');
       // Same retry as a classroom narration clip: a retryable failure, including
-      // 429, sleeps before the next attempt, and never longer than that clip's
-      // backoff cap. The in-flight slot covers the provider call only; the retry
-      // sleep and the connection cooldown wait do not hold it. A retryable rate
-      // limit stores Retry-After on the connection, so the last attempt and a
-      // parallel call still wait before the next acquire. A quota refusal does
-      // not. A wait the remaining tool budget cannot cover fails this line
-      // instead of sleeping. A timeout still aborts the tool instead of being
-      // retried.
+      // 429 and a per-request timeout, sleeps before the next attempt, and
+      // never longer than that clip's backoff cap. The in-flight slot covers
+      // the provider call only; the retry sleep and the connection cooldown
+      // wait do not hold it. A retryable rate limit stores Retry-After on the
+      // connection, so the last attempt and a parallel call still wait before
+      // the next acquire. A quota refusal does not. A wait the remaining tool
+      // budget cannot cover fails this line instead of sleeping.
       let retryAfterMs = 0;
       let lastError: unknown;
       try {
@@ -463,7 +462,6 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
               consumeConnectionCooldown(held.entry, coveredUntil);
             },
             rethrow: (error) =>
-              error instanceof TTSRequestTimeoutError ||
               audioFailureKind(error) === 'voice-incompatible' ||
               audioFailureKind(error) === 'timeout' ||
               input.signal?.aborted === true ||
@@ -491,14 +489,13 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
         generated += 1;
       } catch (error) {
         if (input.signal?.aborted) throw error;
-        // A hung provider must fail the tool call with the retryable timeout
-        // error instead of degrading into a per-action failure: the remaining
-        // actions would hit the same hung upstream and the session would wedge.
-        if (
-          error instanceof TTSRequestTimeoutError ||
-          error instanceof ModelAuthorizationError ||
-          audioFailureKind(error) === 'timeout'
-        )
+        // An adapter-level timeout the bounded retries above did not clear
+        // still fails the whole tool call: the remaining lines would hit the
+        // same stuck upstream and the session would wedge. A per-request
+        // timeout (`TTSRequestTimeoutError`) degrades into this line's
+        // failure instead, leaving the course publishable with that line
+        // silent and the classroom reporting the unvoiced count.
+        if (error instanceof ModelAuthorizationError || audioFailureKind(error) === 'timeout')
           throw error;
         failed.push({
           id: action.id,
