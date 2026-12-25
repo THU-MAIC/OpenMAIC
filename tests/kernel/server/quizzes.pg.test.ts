@@ -11,6 +11,7 @@ import { RuntimeApiError, type QuizAttempt } from '@/runtime/contract/generated/
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { SlotUnassignedError } from '@/lib/server/model-config/runtime';
+import { callerScope } from '@/lib/server/service-calls/scope';
 
 import { bootKernel, type Kernel } from './_kernel';
 
@@ -180,6 +181,19 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('quizzes over the Runtime entry', 
     expect(model.resolve).not.toHaveBeenCalled();
     // Another learner of the course, its author, has attempts of its own.
     expect(await kernel.as(author).listQuizAttempts({ id })).toEqual({ attempts: [] });
+  });
+
+  it('tells the hook for paid services whose grade it is, and for which course', async () => {
+    const { id } = await course([WRITTEN]);
+    const { submit, graded, ownerId } = learner(id);
+    const callers: unknown[] = [];
+    model.call.mockImplementation(async () => {
+      callers.push(callerScope()?.caller);
+      return grade(5);
+    });
+    await submit(attempt(), null, { why: 'Chlorophyll' });
+    await graded();
+    expect(callers).toEqual([{ ownerId, courseId: id }]);
   });
 
   it('grades written answers after answering, as what the student wrote', async () => {

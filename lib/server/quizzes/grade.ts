@@ -11,6 +11,7 @@ import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import type { SlotResolvedModel } from '@/lib/server/model-config/llm';
 import { backgroundWorkspaceId } from '@/lib/server/model-config/runtime';
 import { resolveModel } from '@/lib/server/resolve-model';
+import { withServiceCaller } from '@/lib/server/service-calls/scope';
 
 import { finishGrading, GRADING_MS, type GradingWork, type StoredResult } from './store';
 
@@ -119,9 +120,14 @@ async function grade(ownerId: string, work: GradingWork): Promise<StoredResult[]
 }
 
 /** Grade in the background. Never rejects: what fails can be asked for again. */
-export async function gradeInBackground(ownerId: string, work: GradingWork): Promise<void> {
+export async function gradeInBackground(
+  ownerId: string,
+  courseId: string,
+  work: GradingWork,
+): Promise<void> {
   try {
-    await finishGrading(work, await grade(ownerId, work));
+    const results = await withServiceCaller({ ownerId, courseId }, () => grade(ownerId, work));
+    await finishGrading(work, results);
   } catch (error) {
     log.error(`The results of attempt ${work.attemptId} could not be kept:`, error);
   }

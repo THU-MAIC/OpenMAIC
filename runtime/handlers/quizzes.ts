@@ -46,10 +46,10 @@ function refusalOf(error: unknown): ErrorResult {
 }
 
 /** Answer how the attempt stands; the model starts on what is left of it. */
-async function handled(principal: OwnerPrincipal, change: Promise<Handled>) {
+async function handled(principal: OwnerPrincipal, courseId: string, change: Promise<Handled>) {
   try {
     const { attempt, work } = await change;
-    if (work) void gradeInBackground(principal.ownerId, work);
+    if (work) void gradeInBackground(principal.ownerId, courseId, work);
     return shown(attempt);
   } catch (error) {
     return refusalOf(error);
@@ -86,7 +86,11 @@ export const putQuizSubmission: OperationHandler<'putQuizSubmission'> = async ({
   body,
 }) =>
   unstorableAnswers(params.sceneId!, body.answers) ??
-  handled(caller.principal, submitQuiz(caller.principal, params.id!, params.sceneId!, body));
+  handled(
+    caller.principal,
+    params.id!,
+    submitQuiz(caller.principal, params.id!, params.sceneId!, body),
+  );
 
 export const putQuizGrading: OperationHandler<'putQuizGrading'> = async ({
   caller,
@@ -96,5 +100,6 @@ export const putQuizGrading: OperationHandler<'putQuizGrading'> = async ({
   unstorableAnswers(params.sceneId!) ??
   handled(
     caller.principal,
+    params.id!,
     regradeQuiz(caller.principal, params.id!, params.sceneId!, body.attemptId),
   );
