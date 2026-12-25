@@ -8,7 +8,6 @@ import {
   PieChart,
   CheckCircle2,
   XCircle,
-  CircleDashed,
   RotateCcw,
   ChevronRight,
   Check,
@@ -672,17 +671,12 @@ function UngradedNotice({
 }
 
 /** The quiz of one page. The page is keyed by its course and scene, so a session serves one quiz. */
-function useQuizSession({ questions, sceneId, stageId }: QuizViewProps) {
-  const questionsRef = useRef(questions);
-  useEffect(() => {
-    questionsRef.current = questions;
-  }, [questions]);
+function useQuizSession({ sceneId, stageId }: QuizViewProps) {
   const [session] = useState(
     () =>
       new QuizSession({
         stageId,
         sceneId,
-        questions: () => questionsRef.current,
         onReviewed: () => emitQuizReviewed(sceneId),
       }),
   );
@@ -804,7 +798,7 @@ function QuizPage(props: QuizViewProps) {
               </div>
               <button
                 type="button"
-                onClick={() => void session.submit(locale)}
+                onClick={() => void session.submit(locale, questions)}
                 disabled={!allAnswered}
                 className={cn(
                   'px-4 py-1.5 rounded-lg text-xs font-medium transition-all',

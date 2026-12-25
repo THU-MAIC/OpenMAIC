@@ -76,6 +76,6 @@ describe('deleteStageData runtime cascade', () => {
     expect(vi.mocked(withRuntimeStorageExclusiveLockUntilSettled)).toHaveBeenCalledOnce();
     expect(deleteDocument).toHaveBeenCalledExactlyOnceWith('stage-7');
     expect(forgetPosition).toHaveBeenCalledExactlyOnceWith('stage-7');
-    expect(clearAllForScene).toHaveBeenCalledExactlyOnceWith('new-scene');
+    expect(clearAllForScene).toHaveBeenCalledExactlyOnceWith('stage-7', 'new-scene');
   });
 });

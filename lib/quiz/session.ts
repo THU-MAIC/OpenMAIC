@@ -46,8 +46,6 @@ export interface QuizState {
 export interface QuizSessionOptions {
   readonly stageId: string;
   readonly sceneId: string;
-  /** The questions on the page now. */
-  readonly questions: () => readonly QuizQuestion[];
   /** It was graded while the learner was here. */
   readonly onReviewed: () => void;
 }
@@ -127,7 +125,7 @@ export class QuizSession {
         loadQuizAttempts(this.options.stageId),
         currentLearnerKey().then(
           (key) => (this.learner = key),
-          () => undefined,
+          () => (this.learner = undefined),
         ),
       ]);
       if (turn === this.turn) this.show(attempts.get(this.options.sceneId), left);
@@ -285,11 +283,12 @@ export class QuizSession {
     await this.load();
   }
 
-  submit(language: string): Promise<void> {
+  /** Hand in the answers to the questions on the page now. */
+  submit(language: string, questions: readonly QuizQuestion[]): Promise<void> {
     if (this.state.phase !== 'answering') return Promise.resolve();
     this.stopTimer();
     this.turn += 1;
-    const answers = answersFor(this.options.questions(), this.state.answers);
+    const answers = answersFor(questions, this.state.answers);
     this.set({ phase: 'submitting', answers, failure: null });
     this.unsent = true;
     this.keep();

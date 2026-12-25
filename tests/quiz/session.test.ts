@@ -76,7 +76,6 @@ function session(): QuizSession {
   const created = new QuizSession({
     stageId: 'c1',
     sceneId: 's1',
-    questions: () => questions,
     onReviewed: () => (reviewed += 1),
   });
   open.push(created);
@@ -147,7 +146,7 @@ describe('a quiz on one page', () => {
     expect(wrote('draft')).toHaveLength(1);
     expect(storage.size).toBe(0);
 
-    await quiz.submit('zh-CN');
+    await quiz.submit('zh-CN', questions);
     const attemptId = server!.attemptId;
     expect(attemptId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
@@ -233,7 +232,7 @@ describe('a quiz on one page', () => {
     quiz.setAnswer('q1', 'A');
     quiz.setAnswer('q2', 'text');
     offline = true;
-    await quiz.submit('en-US');
+    await quiz.submit('en-US', questions);
     expect(quiz.getState()).toMatchObject({
       phase: 'answering',
       answers: { q1: 'A', q2: 'text' },
@@ -241,10 +240,10 @@ describe('a quiz on one page', () => {
     });
     offline = false;
     refusal = { status: 409, code: 'QUIZ_CHANGED' };
-    await quiz.submit('en-US');
+    await quiz.submit('en-US', questions);
     expect(quiz.getState()).toMatchObject({ phase: 'answering', failure: 'QUIZ_CHANGED' });
     refusal = null;
-    await quiz.submit('en-US');
+    await quiz.submit('en-US', questions);
     expect(quiz.getState()).toMatchObject({ phase: 'reviewing', failure: null });
     const ids = new Set(wrote('submission').map(({ body }) => body.attemptId));
     expect(ids.size).toBe(1);
@@ -255,7 +254,7 @@ describe('a quiz on one page', () => {
     one.start();
     one.setAnswer('q1', 'A');
     one.setAnswer('q2', 'text');
-    await one.submit('en-US');
+    await one.submit('en-US', questions);
     two.start();
     two.setAnswer('q1', 'B');
     await settle();
