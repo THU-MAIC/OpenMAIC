@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PPTAudioElement } from '@openmaic/dsl';
 import { BaseAudioElement } from '../../../src/elements/audio/BaseAudioElement';
 
@@ -19,37 +19,55 @@ const audio: PPTAudioElement = {
   src: 'https://cdn.example.com/lesson-intro.mp3',
 };
 
-class MockAudio {
-  onended: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  loop = false;
-  pause = vi.fn();
-  play = vi.fn().mockResolvedValue(undefined);
-}
+// jsdom plays nothing: stand in for the events a browser sends.
+beforeEach(() => {
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (
+    this: HTMLMediaElement,
+  ) {
+    fireEvent.play(this);
+  });
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    fireEvent.pause(this);
+  });
+});
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const isPressed = (name: string) =>
+  screen.getByRole('button', { name }).getAttribute('aria-pressed');
 
 describe('BaseAudioElement preview control', () => {
-  it('switches from the speaker to a pause control while previewing', async () => {
-    const instance = new MockAudio();
-    const AudioMock = vi.fn(function AudioMock() {
-      return instance;
-    });
-    vi.stubGlobal('Audio', AudioMock);
+  it('switches from the speaker to a pause control while previewing', () => {
     render(<BaseAudioElement elementInfo={audio} />);
 
-    const button = screen.getByRole('button', { name: 'Play audio' });
-    fireEvent.click(button);
-
-    expect(AudioMock).toHaveBeenCalledWith(audio.src);
-    expect(
-      (await screen.findByRole('button', { name: 'Pause audio' })).getAttribute('aria-pressed'),
-    ).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Play audio' }));
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+    expect(isPressed('Pause audio')).toBe('true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Pause audio' }));
-    expect(instance.pause).toHaveBeenCalledOnce();
-    expect(screen.getByRole('button', { name: 'Play audio' }).getAttribute('aria-pressed')).toBe(
-      'false',
-    );
+    expect(HTMLMediaElement.prototype.pause).toHaveBeenCalledOnce();
+    expect(isPressed('Play audio')).toBe('false');
+  });
+
+  it('can be paused by the page it is on, and the button follows', () => {
+    const { container } = render(<BaseAudioElement elementInfo={audio} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Play audio' }));
+
+    const element = container.querySelector('audio')!;
+    expect(element.src).toBe(audio.src);
+    act(() => element.pause());
+    expect(isPressed('Play audio')).toBe('false');
+  });
+
+  it('stops when the slide goes away', () => {
+    const { unmount } = render(<BaseAudioElement elementInfo={audio} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Play audio' }));
+    unmount();
+    expect(HTMLMediaElement.prototype.pause).toHaveBeenCalledOnce();
   });
 });

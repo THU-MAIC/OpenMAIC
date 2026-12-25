@@ -193,6 +193,18 @@ for (const surface of ['app', 'standalone'] as const) {
       });
     }
 
+    test('leaving the page stops its media', async ({ page }) => {
+      const frame = page.frames()[1];
+      await page.frameLocator('iframe').locator('#audio').click();
+      const paused = () =>
+        frame.evaluate(() => (document.querySelector('audio') as HTMLMediaElement).paused);
+      await expect.poll(paused).toBe(false);
+      await page.getByRole('button', { name: 'Navigate scene' }).click();
+      // The classroom keeps the frame of the page that was left; the exported file drops it.
+      if (surface === 'app') await expect.poll(paused).toBe(true);
+      else await expect(page.locator('iframe')).toHaveCount(0);
+    });
+
     test('retains the opaque sandbox and rejects a play signal from the parent window', async ({
       page,
     }) => {
