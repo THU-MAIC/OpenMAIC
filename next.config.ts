@@ -29,8 +29,7 @@ const nextConfig: NextConfig = {
       // 1.2.4, 0.35.4 direct -> libvips 1.3.3); tracing picked the wrong one
       // and the runtime dlopen of sharp 0.35.4 failed with
       // "libvips-cpp.so.8.18.6: No such file or directory" on self-hosted
-      // Docker (Alpine/musl) deployments. Force-include every sharp-libvips
-      // native lib dir.
+      // Docker deployments. Force-include every sharp-libvips native lib dir.
       'node_modules/.pnpm/@img+sharp-libvips-*/node_modules/@img/sharp-libvips-*/lib/**',
     ],
   },

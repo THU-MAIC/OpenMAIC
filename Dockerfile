@@ -1,15 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # ---- Stage 1: Base ----
-FROM node:24-alpine AS base
+FROM node:24-trixie-slim AS base
 
-ARG ALPINE_MIRROR=""
 ARG NPM_REGISTRY=""
-
-RUN if [ -n "$ALPINE_MIRROR" ]; then \
-      sed -i "s|dl-cdn.alpinelinux.org|$ALPINE_MIRROR|g" /etc/apk/repositories; \
-    fi && \
-    apk add --no-cache libc6-compat
 
 RUN npm_registry="$NPM_REGISTRY"; \
     while [ "${npm_registry%/}" != "$npm_registry" ]; do \
@@ -27,9 +21,6 @@ WORKDIR /app
 FROM base AS deps
 
 ARG NPM_REGISTRY
-
-# Native build tools for sharp, @napi-rs/canvas
-RUN apk add --no-cache python3 build-base g++ cairo-dev pango-dev jpeg-dev giflib-dev librsvg-dev
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/ ./packages/
@@ -90,28 +81,36 @@ RUN pnpm build
 # The Runtime (`node runtime/run.mjs`) and the launcher of both, in the same tree.
 RUN node scripts/collect-runtime.mjs .next/standalone
 
-# ---- Stage 4: Runner ----
-FROM node:24-alpine AS runner
+# pnpm installs the native packages for musl too; this image runs on glibc.
+RUN rm -rf .next/standalone/node_modules/.pnpm/*musl*
 
-ARG ALPINE_MIRROR=""
+# ---- Stage 4: Runner ----
+FROM node:24-trixie-slim AS runner
+
+ARG DEBIAN_MIRROR=""
 
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
+# Debian's default character set is ASCII.
+ENV LANG=C.UTF-8
 
-RUN if [ -n "$ALPINE_MIRROR" ]; then \
-      cp /etc/apk/repositories /tmp/apk.repositories; \
-      sed -i "s|dl-cdn.alpinelinux.org|$ALPINE_MIRROR|g" /etc/apk/repositories; \
+# The slim image has neither the system's CA certificates nor ps and pkill.
+RUN if [ -n "$DEBIAN_MIRROR" ]; then \
+      cp /etc/apt/sources.list.d/debian.sources /tmp/debian.sources; \
+      sed -i "s|deb.debian.org|$DEBIAN_MIRROR|g" /etc/apt/sources.list.d/debian.sources; \
     fi && \
-    apk add --no-cache libc6-compat cairo pango jpeg giflib librsvg && \
-    if [ -n "$ALPINE_MIRROR" ]; then \
-      mv /tmp/apk.repositories /etc/apk/repositories; \
+    apt-get update && \
+    apt-get install -y --no-install-recommends ca-certificates procps && \
+    rm -rf /var/lib/apt/lists/* && \
+    if [ -n "$DEBIAN_MIRROR" ]; then \
+      mv /tmp/debian.sources /etc/apt/sources.list.d/debian.sources; \
     fi
 
-RUN addgroup --system --gid 1001 nodejs && \
-    adduser --system --uid 1001 nextjs
+RUN groupadd --gid 1001 nodejs && \
+    useradd --uid 1001 --gid nodejs --create-home --shell /usr/sbin/nologin nextjs
 
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
