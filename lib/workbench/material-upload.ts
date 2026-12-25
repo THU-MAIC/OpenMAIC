@@ -16,12 +16,21 @@ import {
 import { newCommandId } from '@/lib/utils/command-id';
 import { isAnswerLost } from '@/lib/utils/runtime-command';
 
+import { UploadRefusedError } from './upload-refused';
+
 /** How long an upload keeps trying while the browser says it is online. */
 const GIVE_UP_AFTER_MS = 60_000;
 const RETRY_MS = 1_000;
 const MAX_RETRY_MS = 8_000;
 /** A part none of whose bytes move for so long was lost with its connection. */
 const STALLED_AFTER_MS = 30_000;
+
+/** What the server itself refuses a file for: the app says these in the reader's language. */
+const OWN_REFUSALS: ReadonlySet<string> = new Set([
+  'INVALID_SIZE',
+  'UNSUPPORTED_TYPE',
+  'MATERIAL_QUOTA_EXCEEDED',
+]);
 
 const aborted = () => new DOMException('The upload was cancelled', 'AbortError');
 
@@ -101,10 +110,21 @@ function fetchReporting(onSent: (bytes: number) => void): typeof fetch {
     });
 }
 
+function asRefusal(error: unknown): never {
+  if (!(error instanceof RuntimeApiError)) throw error;
+  const { status, code, message } = error;
+  // `HTTP_413` and the like: not an answer of the server, but of what is in front of it.
+  const unnamed = code === `HTTP_${status}`;
+  if (status >= 500 || unnamed || OWN_REFUSALS.has(code)) throw error;
+  console.warn(`[materials] the upload was refused: ${code}: ${message}`);
+  throw new UploadRefusedError(status, code, message);
+}
+
 /**
  * The material `file` became, as the server knows it. `onProgress` hears the
- * share of its bytes sent, 0 to 1. Rejects with the `RuntimeApiError` of a
- * refusal, or an `AbortError` when `signal` cancels it.
+ * share of its bytes sent, 0 to 1. Rejects with an {@link UploadRefusedError},
+ * the `RuntimeApiError` of another failure, or an `AbortError` when `signal`
+ * cancels it.
  */
 export async function uploadMaterialFile(
   file: File,
@@ -124,8 +144,8 @@ export async function uploadMaterialFile(
     idempotencyKey: newCommandId('upload-material'),
     body: { name: file.name, bytes: file.size, ...(mimeType ? { mimeType } : {}) },
   };
-  const { id } = (await untilAnswered(() => runtime.registerMaterial(register, request), signal))
-    .resource;
+  const registered = untilAnswered(() => runtime.registerMaterial(register, request), signal);
+  const { id } = (await registered.catch(asRefusal)).resource;
   try {
     const read = () => runtime.getMaterialSnapshot({ id }, request);
     const { partBytes } = (await untilAnswered(read, signal)).upload!;

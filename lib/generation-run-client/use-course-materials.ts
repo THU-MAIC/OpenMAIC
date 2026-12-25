@@ -27,6 +27,7 @@ import {
   parseLibraryMaterial,
 } from '@/lib/workbench/material-library-client';
 import { uploadMaterialFile } from '@/lib/workbench/material-upload';
+import { UploadRefusedError } from '@/lib/workbench/upload-refused';
 import { useFollowedMaterials } from '@/lib/workbench/use-followed-materials';
 import { RuntimeApiError, type MaterialSnapshot } from '@/runtime/contract/generated/sdk';
 
@@ -85,6 +86,9 @@ const UPLOAD_REFUSALS: Readonly<Record<number, string>> = {
 };
 
 function uploadFailure(error: unknown, name: string): CourseMaterialMessage {
+  if (error instanceof UploadRefusedError) {
+    return { code: error.code, key: 'upload.materialUploadFailed', values: { name } };
+  }
   const refusal = error instanceof RuntimeApiError ? UPLOAD_REFUSALS[error.status] : undefined;
   return { key: refusal ?? 'upload.materialUploadFailed', values: { name } };
 }

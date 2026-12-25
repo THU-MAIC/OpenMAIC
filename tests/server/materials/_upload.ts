@@ -16,10 +16,12 @@ export const as = (ownerId: string): OwnerPrincipal => ({
 export async function uploadMaterial(ownerId: string, name: string, text: string): Promise<string> {
   const owner = as(ownerId);
   const file = Buffer.from(text);
-  const { id } = await registerMaterialUploadOnce(owner, crypto.randomUUID(), {
-    name,
-    bytes: file.byteLength,
-  });
+  const { id } = await registerMaterialUploadOnce(
+    owner,
+    crypto.randomUUID(),
+    { name, bytes: file.byteLength },
+    new Headers(),
+  );
   await receiveMaterialPart(owner, id, 1, file);
   await completeMaterialUploadOnce(owner, crypto.randomUUID(), id);
   return id;

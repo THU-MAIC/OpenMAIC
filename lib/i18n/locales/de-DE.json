@@ -2567,6 +2567,10 @@
         "file_unreadable": {
           "label": "Datei beschädigt oder geschützt",
           "description": "Datei beschädigt oder geschützt. Bitte eine andere Kopie hochladen"
+        },
+        "refused": {
+          "label": "Nicht verfügbar",
+          "description": "Diese Datei kann nicht verwendet werden"
         }
       },
       "status": {

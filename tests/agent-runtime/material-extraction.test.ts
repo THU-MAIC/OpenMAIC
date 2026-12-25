@@ -660,6 +660,8 @@ describe('the host hooks around an extraction (session chain)', () => {
         origin: 'session',
         ownerId: 'owner-1',
         currentOwnerId: 'current-owner-1',
+        attributes: {},
+        attempt: 1,
       },
     ]);
     expect(service).toHaveBeenCalledOnce();
@@ -706,7 +708,7 @@ describe('the host hooks around an extraction (session chain)', () => {
     while (await turn());
     expect(await state()).toMatchObject({ status: 'failed' });
     expect(service).toHaveBeenCalledTimes(3);
-    expect(contexts).toHaveLength(3);
+    expect(contexts).toMatchObject([{ attempt: 1 }, { attempt: 2 }, { attempt: 3 }]);
   });
 
   it('keeps the built-in rule for a failure the host does not know', async () => {

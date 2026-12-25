@@ -7,10 +7,10 @@ import {
 } from '@/lib/server/generation-run-hooks';
 import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
 import {
-  admitSessionTurn,
+  HostRefusedError,
   MAX_REFUSAL_MESSAGE_LENGTH,
-  SessionTurnRefusedError,
-} from '@/lib/server/generation-run-hooks/session-turn';
+} from '@/lib/server/generation-run-hooks/admission';
+import { admitSessionTurn } from '@/lib/server/generation-run-hooks/session-turn';
 
 const CONTEXT: SessionTurnContext = {
   action: 'create',
@@ -39,10 +39,10 @@ function decide(answer: () => unknown, context = CONTEXT) {
   });
   return admitSessionTurn(context);
 }
-async function refused(answer: () => unknown): Promise<SessionTurnRefusedError> {
+async function refused(answer: () => unknown): Promise<HostRefusedError> {
   const error = await decide(answer).catch((caught: unknown) => caught);
-  expect(error).toBeInstanceOf(SessionTurnRefusedError);
-  return error as SessionTurnRefusedError;
+  expect(error).toBeInstanceOf(HostRefusedError);
+  return error as HostRefusedError;
 }
 
 describe('authorizeSessionTurn', () => {

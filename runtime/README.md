@@ -67,7 +67,8 @@ What the forwarder does:
   `x-openmaic-principal`, `x-openmaic-key-scope`, hop-by-hop headers and what
   describes the browser's own connection (`host`, `content-length`,
   `content-encoding`, `accept-encoding`, `expect`). For a message to the agent
-  it passes the same without `cookie`, for `authorizeSessionTurn`.
+  and the registration of an upload it passes the same without `cookie`, for
+  `authorizeSessionTurn` and `authorizeUpload`.
 - It answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the Runtime
   cannot be reached or refuses the key, and works again as soon as it is back.
 - Streams are passed on as they arrive, and closing the page closes the stream
@@ -175,7 +176,8 @@ The generation run hooks (`lib/server/generation-run-hooks`) keep working:
 `generation-runs`. Its `request` carries the caller's headers without
 `authorization` and `x-openmaic-principal`: the transport removes the
 runtime's own credentials before any handler sees the headers.
-`authorizeSessionTurn` is asked before each message to the agent. Hooks are
+`authorizeSessionTurn` is asked before each message to the agent,
+`authorizeUpload` before an upload is registered. Hooks are
 registered where both processes run them; [Hosting](../packages/docs/content/docs/hosting.mdx#registering-hooks-in-both-processes)
 says which process asks which hook.
 

@@ -42,6 +42,17 @@ export class MaterialSourceRefusedError extends MaterialExtractionError {
   }
 }
 
+/** The host's `authorizeMaterial` refused the file or its text; code and message are the host's own. */
+export class MaterialRefusedError extends MaterialExtractionError {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message, false, { reasonCode: 'refused' });
+    this.name = 'MaterialRefusedError';
+  }
+}
+
 /** The host's `wrapExecution` did not let an extraction run; its message is the host's own. */
 export class ExtractionRefusedError extends Error {
   constructor(cause: unknown) {

@@ -400,8 +400,9 @@ export function CourseMentionMenu({
                 const status = t(
                   extractionLabelKey(
                     candidate.extractionStatus,
-                    host ? undefined : candidate.reasonCode,
+                    candidate.reasonCode,
                     candidate.textless,
+                    host !== undefined,
                   ),
                 );
                 // The folder only when it is in one; nothing, and no separator, at the top level.

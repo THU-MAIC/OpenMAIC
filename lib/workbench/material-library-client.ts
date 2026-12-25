@@ -50,8 +50,10 @@ export function extractionLabelKey(
   status: MaterialExtractionStatus,
   reasonCode?: MaterialExtractionReasonCode,
   textless = false,
+  /** The host's own sentence is shown for the failure: only a refusal keeps its label beside it. */
+  hostSentence = false,
 ): string {
-  if (status === 'failed' && reasonCode)
+  if (status === 'failed' && reasonCode && (!hostSentence || reasonCode === 'refused'))
     return `workspace.knowledgeBase.failure.${reasonCode}.label`;
   switch (status) {
     case 'pending':
@@ -165,7 +167,19 @@ export interface MaterialExtractionState {
   readonly errorCode?: string;
 }
 
-export function extractionOf({ processing, failure }: MaterialListItem): MaterialExtractionState {
+/** The messages of a host already in the console: a material is read again and again. */
+const logged = new Set<string>();
+
+export function extractionOf({
+  id,
+  processing,
+  failure,
+}: MaterialListItem): MaterialExtractionState {
+  if (failure?.errorCode) {
+    const line = `[materials] ${id} failed: ${failure.errorCode}: ${failure.message}`;
+    if (!logged.has(line)) console.warn(line);
+    logged.add(line);
+  }
   const reasonCode = extractionReasonCodeOf(failure?.reasonCode);
   const reasonValues = extractionReasonValuesOf(reasonCode, failure?.reasonValues);
   return {

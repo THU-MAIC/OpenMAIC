@@ -44,35 +44,48 @@ export async function authorizeGenerationStart(
   const { authorizeStart, name } = getGenerationRunHooks();
   if (!authorizeStart) return undefined;
   const hook = `authorizeStart (${name})`;
-  const decision: unknown = await authorizeStart(context);
-  if (!isPlainObject(decision) || typeof decision.allow !== 'boolean') {
-    throw new Error(`${hook} answered something other than { allow: boolean }`);
-  }
+  const decision = decisionOf(await authorizeStart(context), hook);
   if (decision.allow) return validHostAttributes(decision.attributes, hook);
   const { status, code, message, headers } = refusalOf(decision, hook);
   throw new GenerationStartRefusedError(status, code, message, headers);
 }
 
+/** The answer of `hook`; throws when it is neither an allowance nor a refusal. */
+export function decisionOf(answer: unknown, hook: string): Record<string, unknown> {
+  if (!isPlainObject(answer) || typeof answer.allow !== 'boolean') {
+    throw new Error(`${hook} answered something other than { allow: boolean }`);
+  }
+  return answer;
+}
+
 /** The refusal `hook` answered; throws when it is not one a caller can be answered with. */
 export function refusalOf(
-  { status, code, message, headers }: Record<string, unknown>,
+  decision: Record<string, unknown>,
   hook: string,
 ): { status: number; code: string; message: string; headers: Headers } {
+  const { status, headers } = decision;
   if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status > 599) {
     throw new Error(`${hook} refused with a status that is not 400-599`);
   }
+  return {
+    status,
+    ...reasonOf(decision, hook),
+    headers: new Headers((headers as HeadersInit | undefined) ?? undefined),
+  };
+}
+
+/** The code and message of the refusal `hook` answered; throws when either is missing. */
+export function reasonOf(
+  { code, message }: Record<string, unknown>,
+  hook: string,
+): { code: string; message: string } {
   if (typeof code !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(code)) {
     throw new Error(`${hook} refused with a code that is not upper-case letters, digits and _`);
   }
   if (typeof message !== 'string' || !message) {
     throw new Error(`${hook} refused without a message`);
   }
-  return {
-    status,
-    code,
-    message,
-    headers: new Headers((headers as HeadersInit | undefined) ?? undefined),
-  };
+  return { code, message };
 }
 
 /** How {@link runGenerationExecution} ended. */

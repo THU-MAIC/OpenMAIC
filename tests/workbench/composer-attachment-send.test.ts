@@ -12,11 +12,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COMPOSER_INPUT, composerText, setComposerText } from './_composer-driver';
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
-  useI18n: () => ({ locale: 'en-US', t: (key: string) => key }),
+  useI18n: () => ({
+    locale: 'en-US',
+    t: (key: string) => {
+      if (key === 'hostErrors:FILE_NOT_ACCEPTED') return 'Choose another file.';
+      return key.startsWith('hostErrors:') ? '' : key;
+    },
+  }),
 }));
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: toastError, warning: vi.fn() } }));
 const upload = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/owner-notifications-client', () => ({
+  watchOwnerNotifications: (listen: { onCaughtUp: () => void }) => {
+    queueMicrotask(listen.onCaughtUp);
+    return { close() {} };
+  },
+}));
 vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }));
 vi.mock('@/lib/workbench/agent-skills', () => ({
   useAgentSkills: () => ({ skills: [], loading: false, error: null, reload: async () => {} }),
@@ -426,6 +438,40 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     expect(sendButton(container, mode).getAttribute('aria-disabled')).toBeNull();
     await act(async () => sendButton(container, mode).click());
     await until(() => expect(sends).toHaveLength(1));
+  });
+
+  it.each([
+    ['FILE_NOT_ACCEPTED', 'Choose another file.'],
+    ['OTHER', 'workspace.knowledgeBase.failure.refused.description'],
+  ])('holds the send for a file the host refused with %s', async (errorCode, sentence) => {
+    const stored = storedMaterial('mat_refused', 'notes.pdf', { processing: 'running' });
+    upload.mockResolvedValue(stored);
+    const others = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      String(url).endsWith('/materials/mat_refused/snapshot')
+        ? Response.json({
+            ...stored,
+            processing: 'failed',
+            failure: { message: 'Said by the host', reasonCode: 'refused', errorCode },
+          })
+        : others(url, init),
+    );
+    const container = await mount(mode);
+    await act(async () => setComposerText(input(container), 'explain this'));
+    await paste(container, [new File(['pdf'], 'notes.pdf', { type: 'application/pdf' })]);
+    await until(() =>
+      expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe('failed'),
+    );
+    const reason = await openFailure(container);
+    expect(reason.textContent).toContain(sentence);
+    expect(query(container, 'workbench-attachment')?.textContent).toContain(
+      'workspace.knowledgeBase.failure.refused.label',
+    );
+    expect(document.body.textContent).not.toContain('Said by the host');
+    expect(reason.querySelector('[data-testid="workbench-attachment-retry"]')).toBeNull();
+    expect(sendButton(container, mode).getAttribute('aria-disabled')).toBe('true');
+    await act(async () => sendButton(container, mode).click());
+    expect(sends).toEqual([]);
   });
 
   it('holds the send while an upload runs, and a removed upload never comes back', async () => {

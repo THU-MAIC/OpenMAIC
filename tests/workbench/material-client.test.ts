@@ -238,8 +238,10 @@ describe('workbench material client', () => {
     expect(error.userMessage(i18nextTranslator, 'de-DE')).toBe(expected);
   });
 
-  it.each([400, 500])('preserves status %s messages unchanged', (status) => {
+  it.each([400, 500])('never shows the message of a %s', (status) => {
+    const t = createWorkbenchTranslator('zh-CN');
     const error = new WorkbenchMaterialUploadError('slow down', status);
-    expect(error.userMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe('slow down');
+    expect(error.userMessage(t, 'zh-CN')).toBe('上传失败');
+    expect(error.briefMessage(t, 'zh-CN')).toBe('上传失败');
   });
 });

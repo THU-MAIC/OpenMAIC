@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { uploadMaterialFile } from '@/lib/workbench/material-upload';
+import { UploadRefusedError } from '@/lib/workbench/upload-refused';
 
 const PART = 4;
 const BYTES = 'abcdefghij';
@@ -208,6 +209,30 @@ describe('uploading a file', () => {
     expect(sentTo('/parts/2')).toHaveLength(1);
     expect(paths().at(-1)).toBe('POST /materials/m1/delete');
   });
+
+  it.each([
+    [402, 'NO_PLAN', true],
+    // The same status as a limit of the server, for a reason of the host's own.
+    [429, 'PLAN_LIMIT', true],
+    [413, 'INVALID_SIZE', false],
+    [415, 'UNSUPPORTED_TYPE', false],
+    [429, 'MATERIAL_QUOTA_EXCEEDED', false],
+    [500, 'UPLOAD_CHECK_FAILED', false],
+  ])(
+    'tells a refusal only its message explains from the others: %i %s',
+    async (status, code, host) => {
+      const logged = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      refusal = { path: '/materials', status, code };
+      const upload = start();
+      await pass(100);
+      expect(upload.error).toMatchObject({ status, code, message: 'x' });
+      expect(upload.error instanceof UploadRefusedError).toBe(host);
+      // What the host wrote is for whoever looks into it.
+      expect(logged).toHaveBeenCalledTimes(host ? 1 : 0);
+      logged.mockRestore();
+      expect(requests).toHaveLength(1);
+    },
+  );
 
   it('stops when it is cancelled, and gives it up', async () => {
     const abort = new AbortController();

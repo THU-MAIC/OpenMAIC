@@ -67,6 +67,8 @@ export interface OwnerMaterialExtraction {
   httpStatus?: number;
   /** Whether trying again may succeed. */
   retryable?: boolean;
+  /** The host allowed the file itself (`authorizeMaterial`) before its extraction failed. */
+  originalAllowed?: true;
   /** The object holding the result of a `ready` extraction (internal). */
   resultKey?: string;
   /** That object's size: it counts against the owner's byte quota. */
@@ -127,6 +129,8 @@ export interface RegisterOwnerMaterialInput {
   folderId?: string | null;
   /** Set for an upload sent in parts. */
   upload?: OwnerMaterialUpload;
+  /** What a host attached to it. */
+  hostAttributes?: Readonly<Record<string, string>>;
 }
 
 /** One part received: a pending entry of the owner's pool. */
@@ -344,6 +348,15 @@ UPDATE owner_material
  WHERE extraction->>'status' = 'extracting';
 `;
 
+/**
+ * Version 8: what a host attached to an upload when it admitted it
+ * (`authorizeUpload`, `lib/server/generation-run-hooks/types.ts`). For the host
+ * alone: no reader of materials selects it.
+ */
+const OWNER_MATERIAL_HOST_ATTRIBUTES = `
+ALTER TABLE owner_material ADD COLUMN IF NOT EXISTS host_attributes JSONB;
+`;
+
 // Historical v5 retention DDL remains unchanged for ledger compatibility;
 // the column has no runtime membership, processing or lifecycle semantics.
 export const OWNER_MATERIAL_MIGRATIONS: SchemaMigrationSet = {
@@ -356,6 +369,7 @@ export const OWNER_MATERIAL_MIGRATIONS: SchemaMigrationSet = {
     { version: 5, name: 'material_library', up: OWNER_MATERIAL_LIBRARY },
     { version: 6, name: 'revision', up: OWNER_MATERIAL_REVISION },
     { version: 7, name: 'requeue_unfinished', up: OWNER_MATERIAL_REQUEUE_UNFINISHED },
+    { version: 8, name: 'host_attributes', up: OWNER_MATERIAL_HOST_ATTRIBUTES },
   ],
 };
 
@@ -539,8 +553,9 @@ export async function registerOwnerMaterialIn(
   const inserted = await tx.query<RawOwnerMaterialRow>(
     `INSERT INTO owner_material
          (id, owner_id, kind, derived_from, mime, bytes, original_name,
-          oss_key, sha256, status, extraction, created_at, folder_id, upload)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, 'uploading', $9::jsonb, $10, $11, $12::jsonb)
+          oss_key, sha256, status, extraction, created_at, folder_id, upload, host_attributes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, 'uploading', $9::jsonb, $10, $11, $12::jsonb,
+               $13::jsonb)
        RETURNING ${OWNER_MATERIAL_COLUMNS}`,
     [
       input.id,
@@ -555,6 +570,9 @@ export async function registerOwnerMaterialIn(
       Date.now(),
       input.folderId ?? null,
       input.upload ? JSON.stringify(input.upload) : null,
+      Object.keys(input.hostAttributes ?? {}).length > 0
+        ? JSON.stringify(input.hostAttributes)
+        : null,
     ],
   );
   return ownerMaterialRowToRecord(inserted.rows[0]);

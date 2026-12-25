@@ -2567,6 +2567,10 @@
         "file_unreadable": {
           "label": "Arquivo danificado ou protegido",
           "description": "Arquivo danificado ou protegido. Envie outra cópia"
+        },
+        "refused": {
+          "label": "Indisponível",
+          "description": "Este arquivo não pode ser usado"
         }
       },
       "status": {

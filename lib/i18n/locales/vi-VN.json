@@ -2567,6 +2567,10 @@
         "file_unreadable": {
           "label": "Tệp bị hỏng hoặc được bảo vệ",
           "description": "Tệp bị hỏng hoặc được bảo vệ. Hãy tải lên bản khác"
+        },
+        "refused": {
+          "label": "Không khả dụng",
+          "description": "Không thể dùng tệp này"
         }
       },
       "status": {

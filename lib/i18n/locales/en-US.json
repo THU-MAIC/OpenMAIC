@@ -2567,6 +2567,10 @@
         "file_unreadable": {
           "label": "File damaged or protected",
           "description": "File damaged or protected. Upload another copy"
+        },
+        "refused": {
+          "label": "Unavailable",
+          "description": "This file cannot be used"
         }
       },
       "status": {

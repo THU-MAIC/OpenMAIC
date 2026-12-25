@@ -103,6 +103,8 @@ export interface OwnerExtractionClaim {
   assetId: string | null;
   sha256: string | null;
   bytes: number;
+  /** What a host attached to the upload; empty when nothing was. */
+  attributes: Readonly<Record<string, string>>;
 }
 
 /** A media derivative of a source: an owner material of its own. */
@@ -195,6 +197,7 @@ interface ClaimRow extends Record<string, unknown> {
   asset_id: string | null;
   sha256: string | null;
   bytes: number | string;
+  host_attributes: Record<string, string> | null;
 }
 
 /** What a failure tells a host besides its reason, as the public view answers it. */
@@ -204,6 +207,8 @@ export interface OwnerExtractionFailureDetails {
   retryable?: boolean;
   /** Only a host's own message; a parser's or a service's text stays private. */
   error?: string;
+  /** See {@link OwnerMaterialExtraction.originalAllowed}. */
+  originalAllowed?: true;
 }
 
 export function statusJson(
@@ -363,7 +368,7 @@ export async function claimNextOwnerMaterialExtraction(
         RETURNING material.id, material.owner_id, (material.extraction->>'status') AS status,
                   material.extraction_token, material.extraction_claims, material.mime,
                   material.original_name, material.oss_key, material.asset_id, material.sha256,
-                  material.bytes`,
+                  material.bytes, material.host_attributes`,
       [
         staleBefore,
         token,
@@ -388,6 +393,7 @@ export async function claimNextOwnerMaterialExtraction(
       assetId: row.asset_id,
       sha256: row.sha256,
       bytes: Number(row.bytes),
+      attributes: row.host_attributes ?? {},
     };
   }
 }

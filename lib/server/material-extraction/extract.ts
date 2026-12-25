@@ -509,7 +509,7 @@ async function defaultSessionOwner(sessionId: string): Promise<string | undefine
 
 /** Everything that parses or calls a service, as one execution of the host's. */
 async function runForHost<T>(
-  { materialId, ownerId }: { materialId: string; ownerId: string },
+  { materialId, ownerId, attempt }: { materialId: string; ownerId: string; attempt: number },
   extract: () => Promise<T>,
 ): Promise<T> {
   const wrapped = getGenerationRunHooks().wrapExecution !== undefined;
@@ -520,6 +520,8 @@ async function runForHost<T>(
       origin: 'session',
       ownerId,
       currentOwnerId: wrapped ? await canonicalizeStoredOwner(ownerId) : ownerId,
+      attributes: {},
+      attempt,
     },
     extract,
   );
@@ -546,7 +548,10 @@ export async function extractClaimedSessionMaterial(
   const outcome =
     ownerId === undefined
       ? await extract()
-      : await runForHost({ materialId: source.id, ownerId }, extract);
+      : await runForHost(
+          { materialId: source.id, ownerId, attempt: source.extraction.attempts + 1 },
+          extract,
+        );
   const { text } = outcome;
   const textAssetId = await (dependencies.putText ?? defaultPutText)(
     source.sessionId,

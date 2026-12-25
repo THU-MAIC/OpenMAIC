@@ -2567,6 +2567,10 @@
         "file_unreadable": {
           "label": "파일이 손상되었거나 보호됨",
           "description": "파일이 손상되었거나 보호되어 있습니다. 다른 사본을 업로드하세요"
+        },
+        "refused": {
+          "label": "사용 불가",
+          "description": "이 파일은 사용할 수 없습니다"
         }
       },
       "status": {

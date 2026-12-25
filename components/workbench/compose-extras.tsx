@@ -19,6 +19,7 @@ import { AtSign, Loader2, Paperclip, Sparkles } from 'lucide-react';
 import { SpeechButton } from '@/components/audio/speech-button';
 import { useASRAvailable } from '@/lib/hooks/use-asr-available';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { errorText } from '@/lib/i18n/error-text';
 import { cn } from '@/lib/utils/cn';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -37,6 +38,7 @@ import {
   resolveWorkbenchMaterialMime,
   WORKBENCH_MATERIAL_ACCEPT,
 } from '@/lib/workbench/material-upload-policy';
+import { UploadRefusedError } from '@/lib/workbench/upload-refused';
 import {
   attachmentRoom,
   attachmentSendBlock,
@@ -498,6 +500,10 @@ export function useComposerMaterials(
 
   /** Why an upload failed, and whether sending it again can help. */
   const failureOf = (err: unknown) => {
+    if (err instanceof UploadRefusedError) {
+      const reason = errorText(t, err.code, 'workbench.material.uploadFailedShort');
+      return { reason, brief: reason, retryable: false };
+    }
     const status = err instanceof WorkbenchMaterialUploadError ? err.status : undefined;
     const retryable = isRetryableUploadFailure(status);
     // The refusals the user can act on are said as such; anything else (a
@@ -664,7 +670,7 @@ export function useComposerMaterials(
     extraction,
     notice: list.notice,
     dismissNotice: () => setNotice(null),
-    sendBlock: attachmentSendBlock(attachments),
+    sendBlock: attachmentSendBlock(attachments, extraction),
     retryFailed,
     retryExtraction,
     addFiles,

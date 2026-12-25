@@ -39,9 +39,14 @@ import {
   MATERIAL_FOLDER_RESOURCE,
   readResourceRevisions,
 } from '@/lib/persistence/resource-revisions';
-import { acceptCommandIn, type AcceptedCommand } from '@/lib/persistence/runtime-commands';
+import {
+  acceptCommandIn,
+  findAcceptedCommand,
+  type AcceptedCommand,
+} from '@/lib/persistence/runtime-commands';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
+import { admitUpload, asksAboutUploads } from '@/lib/server/generation-run-hooks/upload';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { FolderNameError } from '@/lib/utils/folder-name-validation';
 import {
@@ -140,11 +145,15 @@ async function reclaimUploads(ownerId: string): Promise<void> {
   }
 }
 
-/** Reserve a material for a file that is then sent in parts (`./uploads.ts`). */
+/**
+ * Reserve a material for a file that is then sent in parts (`./uploads.ts`),
+ * once the host let it through: `headers` are the request's, for the host.
+ */
 export async function registerMaterialUploadOnce(
   principal: OwnerPrincipal,
   key: string,
   file: NewMaterialUpload,
+  headers: Headers,
 ): Promise<AcceptedCommand> {
   const { ownerId } = principal;
   const name = fileName(file.name);
@@ -162,8 +171,27 @@ export async function registerMaterialUploadOnce(
   const upload: OwnerMaterialUpload = { ...(sha256 ? { sha256 } : {}), parts: {} };
   const request = { name, mime, bytes: file.bytes, folderId, sha256: sha256 ?? null };
 
+  const command = { action: 'create', key, request };
+
+  let hostAttributes: Readonly<Record<string, string>> | undefined;
+  if (asksAboutUploads()) {
+    // The repeat of an accepted command is not asked about.
+    const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
+    const earlier = await findAcceptedCommand(pool, ownerId, { type: 'material', ...command });
+    if (earlier) return earlier;
+    // Before the transaction, which would otherwise hold the owner for as long as the host takes.
+    const { bytes } = file;
+    hostAttributes = await admitUpload({
+      principal,
+      ownerId,
+      name,
+      mimeType: mime,
+      bytes,
+      headers,
+    });
+  }
   await reclaimUploads(ownerId);
-  return once(principal, { action: 'create', key, request }, async ({ db }) => {
+  return once(principal, command, async ({ db }) => {
     if (folderId !== null) {
       // Held until the commit, so the folder cannot go while the material is filed in it.
       const { rows } = await db.query(
@@ -186,6 +214,7 @@ export async function registerMaterialUploadOnce(
         extraction: { status: 'idle' },
         folderId,
         upload,
+        hostAttributes,
       },
       {
         maxCount: agentRuntimeConfig.maxMaterialsPerOwner,

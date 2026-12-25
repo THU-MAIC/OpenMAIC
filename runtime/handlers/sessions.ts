@@ -19,7 +19,7 @@ import { supportedLocaleOf } from '@/lib/i18n/types';
 import { isStorableText } from '@/lib/persistence/owner-bound-document-store';
 import { SessionMaterialBindingError } from '@/lib/server/agent-runtime/session-materials';
 import { followFrames, RUN_EVENTS_POLL_INTERVAL_MS } from '@/lib/server/generation/run/stream';
-import { SessionTurnRefusedError } from '@/lib/server/generation-run-hooks/session-turn';
+import { HostRefusedError } from '@/lib/server/generation-run-hooks/admission';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import {
   InvalidAnswerError,
@@ -62,7 +62,7 @@ const served =
 /** The refusals only a command on a conversation has. */
 function refusalOf(error: unknown): ErrorResult | undefined {
   if (error instanceof SessionNotFoundError) return notFound();
-  if (error instanceof SessionTurnRefusedError) {
+  if (error instanceof HostRefusedError) {
     return refuse(error.status, hostErrorCode(error.code), error.message, headersOf(error.headers));
   }
   if (error instanceof SessionNotActiveError) {

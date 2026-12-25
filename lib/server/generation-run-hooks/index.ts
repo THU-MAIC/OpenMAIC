@@ -20,7 +20,10 @@ export type {
   GenerationStartContext,
   GenerationStartDecision,
   GenerationStartOrigin,
+  MaterialContext,
+  MaterialDecision,
   SessionTurnContext,
   SessionTurnDecision,
+  UploadContext,
 } from './types';
 export { configureGenerationRunHooks } from './registry';

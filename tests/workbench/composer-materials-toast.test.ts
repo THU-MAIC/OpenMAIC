@@ -205,6 +205,22 @@ describe('composer material upload failures, said on the card (no toast)', () =>
     },
   );
 
+  it('says in the language of the reader that the host refused a file, and offers no retry', async () => {
+    upload.mockImplementation(async () => {
+      const { UploadRefusedError } = await import('@/lib/workbench/upload-refused');
+      throw new UploadRefusedError(429, 'PLAN_LIMIT', 'Your plan allows 10 MB');
+    });
+    const mounted = await mountComposer('zh-CN', pageReads());
+    dispose = mounted.dispose;
+    await until(mounted.act, () => expect(mounted.sink.current?.enabled).toBe(true));
+    await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
+    await until(mounted.act, () => expect(inState(mounted.sink, 'failed')).toHaveLength(1));
+    expect(inState(mounted.sink, 'failed')[0]).toMatchObject({
+      reason: '上传失败',
+      retryable: false,
+    });
+  });
+
   it.each(['de-DE', 'zh-CN', 'en-US'] as const)(
     'says the localized effective limit on the card of a file over it (%s)',
     async (locale) => {
