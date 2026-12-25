@@ -11,6 +11,7 @@
 import { clearCurrentScene, loadCurrentScene } from '@/lib/document-store/current-scene';
 import { createLogger } from '@/lib/logger';
 import { clearCursor, loadCursor, saveCursor, type PlaybackCursor } from '@/lib/playback/cursor';
+import { getLearnerKey } from '@/lib/runtime/learner-key';
 import { PENDING_SCENE_ID } from '@/lib/store/pending-scene';
 import { createRuntimeClient, RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
@@ -39,6 +40,16 @@ interface Course {
   sending: Promise<void> | null;
   queued: Promise<void> | null;
 }
+
+/** Whose positions this page keeps, once the server has said. */
+let learner: string | undefined;
+
+/**
+ * A browser can be shared: what another account left unsent is not this one's.
+ * What an anonymous visitor left is, since signing in takes it along.
+ */
+const isMine = (learnerKey: string | undefined) =>
+  !learnerKey || learnerKey === learner || learnerKey.startsWith('anon:');
 
 const courses = new Map<string, Course>();
 
@@ -79,10 +90,15 @@ async function savedPosition(courseId: string) {
 export async function loadPosition(courseId: string): Promise<LearningPosition | null> {
   const course = courseOf(courseId);
   const before = course.position;
-  const [unsent, saved] = await Promise.all([
+  const [left, saved] = await Promise.all([
     unsentPosition(courseId).catch(() => null),
     savedPosition(courseId),
+    getLearnerKey().then(
+      (key) => (learner = key),
+      () => undefined,
+    ),
   ]);
+  const unsent = left && isMine(left.learnerKey) ? left : null;
   if (saved !== undefined) course.saved = saved;
   // The learner has moved while it was read.
   if (course.position !== before) return course.position;
@@ -112,16 +128,17 @@ export function moveToPage(courseId: string, sceneId: string | null): Promise<vo
   return Promise.resolve();
 }
 
-/** The lecture reached a step: saved soon, or with {@link flushPositions}. */
+/** The lecture reached a step: saved soon, or with {@link flushPositions}; at once on another page. */
 export function moveToStep(courseId: string, position: LearningPosition): void {
-  void note(courseId, position, false);
+  void note(courseId, position, courseOf(courseId).position?.sceneId !== position.sceneId);
 }
 
 async function note(courseId: string, position: LearningPosition, now: boolean): Promise<void> {
   const course = courseOf(courseId);
   if (same(course.position, position)) return;
   course.position = position;
-  await saveCursor(courseId, { ...position, updatedAt: new Date().toISOString() }).catch((error) =>
+  const unsent = { ...position, updatedAt: new Date().toISOString(), learnerKey: learner };
+  await saveCursor(courseId, unsent).catch((error) =>
     log.warn(`The position in course ${courseId} could not be kept:`, error),
   );
   if (now) void send(courseId);
