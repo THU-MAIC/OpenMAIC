@@ -6,6 +6,7 @@ import { Type, type Static } from 'typebox';
 import { createLogger } from '@/lib/logger';
 import type { Scene } from '@/lib/types/stage';
 import type { CourseStore } from './course-tools';
+import { courseUrl } from './course-stage';
 import { courseGenerationFields, type CourseGenerationLookup } from './course-generation';
 import { AgentSessionEntryStorage } from './entry-tree-storage';
 import { getOwnerScopedDocumentStore } from './owner-scoped-documents';
@@ -431,6 +432,7 @@ export function buildPersonalHistoryTools(
             return {
               id: row.id,
               title: clean(row.title, 200),
+              url: courseUrl(row.id),
               updatedAt: row.updatedAt,
               pageCount: row.pageCount,
               ...(generation ? courseGenerationFields(generation) : {}),
@@ -467,6 +469,7 @@ export function buildPersonalHistoryTools(
           return result({
             classroomId: classroom.id,
             title: clean(classroom.title, 200),
+            url: courseUrl(classroom.id),
             section: 'overview',
             description: clean(classroom.description),
             requirement: clean(record(classroom.outline).requirement),
@@ -482,6 +485,7 @@ export function buildPersonalHistoryTools(
           return result({
             classroomId: classroom.id,
             title: clean(classroom.title, 200),
+            url: courseUrl(classroom.id),
             section: 'outlines',
             ...found,
           });
@@ -497,6 +501,7 @@ export function buildPersonalHistoryTools(
         return result({
           classroomId: classroom.id,
           title: clean(classroom.title, 200),
+          url: courseUrl(classroom.id),
           section: 'scenes',
           ...found,
           items: found.items.map(sceneSummary),
