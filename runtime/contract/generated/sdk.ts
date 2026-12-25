@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.15.0';
+export const CONTRACT_VERSION = '0.16.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -1002,6 +1002,31 @@ export type ConnectionFile = {
   startedAt: string;
 };
 
+export type PblApplicationObservation = {
+  observedAt: string;
+  state: 'stopped' | 'starting' | 'running' | 'failed' | 'unknown';
+  commandState?: string;
+  exitCode?: number | null;
+  httpStatus?: number;
+  sourceChanged?: boolean;
+  runId?: string;
+  cancelledRunId?: string;
+  output?: string;
+  preview?: {
+    url: string;
+    expiresAt: number;
+  };
+};
+
+export type PblTerminalFrame =
+  | {
+      type: 'ready' | 'exit' | 'disconnected';
+    }
+  | {
+      type: 'output';
+      base64: string;
+    };
+
 export type PblScene = {
   courseId: string;
   sceneId: string;
@@ -1581,6 +1606,111 @@ export const OPERATIONS = {
     command: true,
     answer: 'json',
   },
+  getPblWorkspace: {
+    method: 'GET',
+    path: '/v1/pbl-studies/{id}/workspace',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  streamPblTerminal: {
+    method: 'GET',
+    path: '/v1/pbl-studies/{id}/workspace/terminal',
+    query: ['environmentId', 'terminalId'],
+    command: false,
+    answer: 'sse',
+  },
+  pblWorkspaceCreate: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/workspace/create',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblWorkspaceDelete: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/workspace/delete',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblWorkspaceRename: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/workspace/rename',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblWorkspaceRun: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/workspace/run',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblWorkspaceTerminal: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/workspace/terminal',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblWorkspaceInput: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/workspace/input',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblWorkspaceStop: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/workspace/stop',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblApplicationOpen: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/application/open',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblApplicationRestart: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/application/restart',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblApplicationStatus: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/application/status',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblApplicationStop: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/application/stop',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblApplicationFrontend: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/application/frontend',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  pblApplicationRenew: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/application/renew',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
   getCapabilities: {
     method: 'GET',
     path: '/v1/capabilities',
@@ -2150,6 +2280,184 @@ export type NextPblStudyInput = {
   };
 };
 
+export type GetPblWorkspaceInput = {
+  id: string;
+};
+
+export type StreamPblTerminalInput = {
+  id: string;
+  environmentId: string;
+  terminalId: string;
+};
+
+export type PblWorkspaceCreateInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch?: number;
+    path: string;
+    text?: string;
+  };
+};
+
+export type PblWorkspaceDeleteInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch?: number;
+    path: string;
+    expectedHash: string;
+  };
+};
+
+export type PblWorkspaceRenameInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch?: number;
+    path: string;
+    destination: string;
+    expectedHash: string;
+  };
+};
+
+export type PblWorkspaceRunInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch: number;
+    text: string;
+  };
+};
+
+export type PblWorkspaceTerminalInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch: number;
+  };
+};
+
+export type PblWorkspaceInputInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body:
+    | {
+        revision: number;
+        environmentId: string;
+        terminalId: string;
+        data: string;
+      }
+    | {
+        revision: number;
+        environmentId: string;
+        terminalId: string;
+        cols: number;
+        rows: number;
+      };
+};
+
+export type PblWorkspaceStopInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch: number;
+  };
+};
+
+export type PblApplicationOpenInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch: number;
+    sourceSequence?: string;
+  };
+};
+
+export type PblApplicationRestartInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch: number;
+    sourceSequence?: string;
+  };
+};
+
+export type PblApplicationStatusInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch: number;
+    sourceSequence?: string;
+  };
+};
+
+export type PblApplicationStopInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch: number;
+    sourceSequence?: string;
+    runId: string;
+  };
+};
+
+export type PblApplicationFrontendInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch: number;
+    sourceSequence?: string;
+  };
+};
+
+export type PblApplicationRenewInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    environmentId: string;
+    epoch: number;
+    sourceSequence: string;
+    runId: string;
+  };
+};
+
 export type GetCapabilitiesInput = Record<string, never>;
 
 export type ListGenerationsInput = Record<string, never>;
@@ -2526,6 +2834,241 @@ export interface RuntimeClient {
   repairPblStudy(input: RepairPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
   /** POST /v1/pbl-studies/{id}/next: Advance after learner confirmation. */
   nextPblStudy(input: NextPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** GET /v1/pbl-studies/{id}/workspace: Inspect the current workspace without extending its lifetime. */
+  getPblWorkspace(input: GetPblWorkspaceInput, options?: RequestOptions): Promise<PblWorkspace>;
+  /** GET /v1/pbl-studies/{id}/workspace/terminal: Follow live terminal output. Each frame's data is a PblTerminalFrame. */
+  streamPblTerminal(input: StreamPblTerminalInput, options?: RequestOptions): Promise<Response>;
+  /** POST /v1/pbl-studies/{id}/workspace/create: Create a project file. */
+  pblWorkspaceCreate(
+    input: PblWorkspaceCreateInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: {
+      changed: true;
+    };
+  }>;
+  /** POST /v1/pbl-studies/{id}/workspace/delete: Delete a project file at its observed hash. */
+  pblWorkspaceDelete(
+    input: PblWorkspaceDeleteInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: {
+      changed: true;
+    };
+  }>;
+  /** POST /v1/pbl-studies/{id}/workspace/rename: Rename a project file at its observed hash. */
+  pblWorkspaceRename(
+    input: PblWorkspaceRenameInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: {
+      changed: true;
+    };
+  }>;
+  /** POST /v1/pbl-studies/{id}/workspace/run: Run a workspace command. */
+  pblWorkspaceRun(
+    input: PblWorkspaceRunInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: PblCommandResult;
+  }>;
+  /** POST /v1/pbl-studies/{id}/workspace/terminal: Start a terminal. */
+  pblWorkspaceTerminal(
+    input: PblWorkspaceTerminalInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: PblTerminal;
+  }>;
+  /** POST /v1/pbl-studies/{id}/workspace/input: Send terminal input or resize the terminal. */
+  pblWorkspaceInput(
+    input: PblWorkspaceInputInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: {
+      accepted: true;
+    };
+  }>;
+  /** POST /v1/pbl-studies/{id}/workspace/stop: Stop processes in the observed workspace generation. */
+  pblWorkspaceStop(
+    input: PblWorkspaceStopInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: {
+      stopped: true;
+    };
+  }>;
+  /** POST /v1/pbl-studies/{id}/application/open: Open the project application. */
+  pblApplicationOpen(
+    input: PblApplicationOpenInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: PblApplicationObservation;
+  }>;
+  /** POST /v1/pbl-studies/{id}/application/restart: Restart the project application. */
+  pblApplicationRestart(
+    input: PblApplicationRestartInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: PblApplicationObservation;
+  }>;
+  /** POST /v1/pbl-studies/{id}/application/status: Probe the current project application. */
+  pblApplicationStatus(
+    input: PblApplicationStatusInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: PblApplicationObservation;
+  }>;
+  /** POST /v1/pbl-studies/{id}/application/stop: Stop the observed application run. */
+  pblApplicationStop(
+    input: PblApplicationStopInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: PblApplicationObservation;
+  }>;
+  /** POST /v1/pbl-studies/{id}/application/frontend: Open the standalone frontend. */
+  pblApplicationFrontend(
+    input: PblApplicationFrontendInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: PblApplicationObservation;
+  }>;
+  /** POST /v1/pbl-studies/{id}/application/renew: Renew the current preview grant. */
+  pblApplicationRenew(
+    input: PblApplicationRenewInput,
+    options?: RequestOptions,
+  ): Promise<{
+    /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+    idempotencyKey: string;
+    /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+    duplicate: boolean;
+    /** Which resource: its kind and id. */
+    resource: ResourceRef;
+    /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+    seq: number;
+    /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+    state?: string;
+    result?: PblApplicationObservation;
+  }>;
   /** GET /v1/capabilities: The runtime version, its enabled features, and who the caller is. */
   getCapabilities(input?: GetCapabilitiesInput, options?: RequestOptions): Promise<Capabilities>;
   /** GET /v1/generations: The owner's active generations. */
