@@ -47,6 +47,7 @@ import {
   sandboxConfigurationSchema,
   legacySandboxConfiguration,
 } from '@/lib/sandbox/config-schema';
+import { parseSchemaOrThrow } from '@/lib/utils/typebox';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { resetOwnerAuthenticationForTests } from '@/lib/server/identity/registry';
 import type { OwnerPrincipal } from '@/lib/server/identity';
@@ -108,7 +109,10 @@ describe('installation sandbox settings', () => {
       layer: {
         source: 'deployment',
         config: {
-          sandbox: sandboxConfigurationSchema.parse(legacySandboxConfiguration(process.env)),
+          sandbox: parseSchemaOrThrow(
+            sandboxConfigurationSchema,
+            legacySandboxConfiguration(process.env),
+          ),
         },
       },
       legacy: true,
@@ -228,7 +232,7 @@ function deploymentSettings(overrides = {}, lock?: 'all' | string[]) {
     layer: {
       source: 'deployment',
       config: {
-        sandbox: sandboxConfigurationSchema.parse({
+        sandbox: parseSchemaOrThrow(sandboxConfigurationSchema, {
           ...fields,
           apiKey: 'deployment-key',
           ...overrides,

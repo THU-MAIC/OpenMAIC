@@ -16,7 +16,8 @@ import { DEFAULT_WEB_FETCH_PROVIDER } from '@/lib/web-fetch/registry';
 import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
-import { z } from 'zod';
+import { Type, type Static, type StaticDecode, type TSchema } from 'typebox';
+import { Check } from 'typebox/value';
 import { sandboxConfigurationSchema } from '@/lib/sandbox/config-schema';
 import {
   getSlot,
@@ -30,6 +31,15 @@ import { deploymentAuthorizedModels } from './model-authorization';
 import { retiredPresetReason } from '@/lib/config/preset-ids';
 import { VALID_LEVELS, VALID_MODES } from '@/lib/server/model-routes';
 import { THINKING_EFFORTS } from '@/lib/types/provider';
+import {
+  integer,
+  list,
+  parseSchema,
+  record,
+  text,
+  withFieldIssues,
+  type SchemaResult,
+} from '@/lib/utils/typebox';
 
 export const DEFAULT_MODEL_CONFIG_FILE = 'openmaic.yml';
 
@@ -48,39 +58,62 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** A `${` with no closing brace, checked on the text as written. */
 const UNCLOSED_ENV_REF = /\$\{[^}]*$/;
 
-const thinkingSchema = z
-  .object({
-    mode: z.enum(VALID_MODES as [string, ...string[]]).optional(),
-    effort: z.enum(THINKING_EFFORTS).optional(),
-    level: z.enum(VALID_LEVELS as [string, ...string[]]).optional(),
-    enabled: z.boolean().optional(),
-    budgetTokens: z.number().int().positive().optional(),
-    excludeReasoningOutput: z.boolean().optional(),
-  })
-  .strict();
+const closed = { additionalProperties: false } as const;
+const nonEmptyText = text({ min: 1 });
+const positiveInteger = integer({ above: 0 });
 
-const modelRef = z
-  .string()
-  .regex(MODEL_REF, 'expected "providerId:modelId" (or "providerId" for its default model)')
-  .transform((ref) => {
-    const { providerId, modelId } = parseModelRef(ref);
-    return modelId === undefined ? providerId : `${providerId}:${modelId.trim()}`;
-  })
-  .refine((ref) => MODEL_REF.test(ref), 'model id must not be blank');
+const thinkingSchema = Type.Object(
+  {
+    mode: Type.Optional(Type.Enum(VALID_MODES)),
+    effort: Type.Optional(Type.Enum(THINKING_EFFORTS)),
+    level: Type.Optional(Type.Enum(VALID_LEVELS)),
+    enabled: Type.Optional(Type.Boolean()),
+    budgetTokens: Type.Optional(positiveInteger),
+    excludeReasoningOutput: Type.Optional(Type.Boolean()),
+  },
+  closed,
+);
 
-const assignmentObjectSchema = z
-  .object({
+const normalizeRef = (ref: string) => {
+  const { providerId, modelId } = parseModelRef(ref);
+  return modelId === undefined ? providerId : `${providerId}:${modelId.trim()}`;
+};
+const wellFormedRef = Type.Refine(
+  Type.String(),
+  (ref) => MODEL_REF.test(ref),
+  () => 'expected "providerId:modelId" (or "providerId" for its default model)',
+);
+const modelRef = Type.Decode(
+  Type.Refine(
+    wellFormedRef,
+    (ref) => !MODEL_REF.test(ref) || MODEL_REF.test(normalizeRef(ref)),
+    () => 'model id must not be blank',
+  ),
+  normalizeRef,
+);
+
+const assignmentObjectSchema = Type.Object(
+  {
     model: modelRef,
-    thinking: thinkingSchema.optional(),
-    fallback: modelRef.optional(),
+    thinking: Type.Optional(thinkingSchema),
+    fallback: Type.Optional(modelRef),
     /** Agent driver only: transport dialect (for example openai-completions). */
-    api: z.string().min(1).optional(),
+    api: Type.Optional(nonEmptyText),
     /** Agent driver only: context window to assume for compaction. */
-    contextWindow: z.number().int().positive().optional(),
-  })
-  .strict();
+    contextWindow: Type.Optional(positiveInteger),
+  },
+  closed,
+);
 
-export type SlotAssignment = null | string | z.infer<typeof assignmentObjectSchema>;
+export type SlotAssignment = null | string | StaticDecode<typeof assignmentObjectSchema>;
+
+function parseAssignment(value: unknown): SchemaResult<SlotAssignment> {
+  if (value === null) return { success: true, data: null };
+  if (typeof value === 'string') return parseSchema(modelRef, value);
+  if (isPlainMapping(value)) return parseSchema(assignmentObjectSchema, value);
+  const message = 'expected null, "providerId:modelId" or a mapping';
+  return { success: false, issues: [{ path: [], message }] };
+}
 
 /**
  * An assignment is `null`, a model reference, or an object. The shape is
@@ -88,38 +121,28 @@ export type SlotAssignment = null | string | z.infer<typeof assignmentObjectSche
  * a mistake inside the object is reported at its own path (for example
  * `slots.llm.thinking.mode`) instead of as "invalid input" on the slot.
  */
-const assignmentSchema = z.unknown().transform((value, ctx): SlotAssignment => {
-  if (value !== null && typeof value !== 'string' && !isPlainMapping(value)) {
-    ctx.addIssue({ code: 'custom', message: 'expected null, "providerId:modelId" or a mapping' });
-    return z.NEVER;
-  }
-  const schema =
-    value === null ? z.null() : typeof value === 'string' ? modelRef : assignmentObjectSchema;
-  const result = schema.safeParse(value);
-  if (result.success) return result.data;
-  for (const issue of result.error.issues) {
-    ctx.addIssue({ code: 'custom', message: issue.message, path: issue.path });
-  }
-  return z.NEVER;
-});
+const assignmentSchema = Type.Decode(
+  withFieldIssues(Type.Unknown(), (value) => {
+    const result = parseAssignment(value);
+    return result.success ? [] : result.issues;
+  }),
+  (value) => {
+    const result = parseAssignment(value);
+    return result.success ? result.data : null;
+  },
+);
 
 /**
  * A provider's non-secret options: short names, scalar values. They are shown
  * in the settings view, so a name that sounds like a credential is refused:
  * credentials belong in `apiKey` or `credentials`.
  */
-export const providerOptionsSchema = z.record(
-  z
-    .string()
-    .regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/, 'invalid option name')
-    .refine(
-      (name) => !/key|secret|token|password/i.test(name),
-      'options are shown in the settings; put credentials in apiKey or credentials',
-    ),
-  z.union([z.string().max(1024), z.number().finite(), z.boolean()]),
+const providerOptionsSchema = record(
+  Type.Union([text({ max: 1024 }), Type.Number(), Type.Boolean()]),
+  (name) => /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name) && !/key|secret|token|password/i.test(name),
 );
 
-export type ProviderOptions = z.infer<typeof providerOptionsSchema>;
+export type ProviderOptions = Static<typeof providerOptionsSchema>;
 
 const SLOT_CAPABILITIES = [
   'chat',
@@ -132,48 +155,65 @@ const SLOT_CAPABILITIES = [
   'document',
 ] as const satisfies readonly SlotCapability[];
 
-const providerVoicesSchema = z
-  .array(
-    z
-      .object({
-        id: z
-          .string()
-          .trim()
-          .min(1)
-          .max(256)
-          .refine(
-            (id) => !id.includes('::'),
-            'voice id must not contain the roster binding delimiter ::',
-          ),
-        name: z.string().trim().min(1).max(256),
-        language: z.string().trim().min(1).max(64).optional(),
-        gender: z.enum(['male', 'female', 'neutral']).optional(),
-      })
-      .strict(),
-  )
-  .min(1)
-  .max(1000)
-  .refine(
-    (voices) => new Set(voices.map((voice) => voice.id)).size === voices.length,
-    'voice ids must be unique',
-  );
+const providerVoicesSchema = Type.Refine(
+  list(
+    Type.Object(
+      {
+        id: Type.Refine(
+          text({ trim: true, min: 1, max: 256 }),
+          (id) => !id.includes('::'),
+          () => 'voice id must not contain the roster binding delimiter ::',
+        ),
+        name: text({ trim: true, min: 1, max: 256 }),
+        language: Type.Optional(text({ trim: true, min: 1, max: 64 })),
+        gender: Type.Optional(Type.Enum(['male', 'female', 'neutral'])),
+      },
+      closed,
+    ),
+    { min: 1, max: 1000 },
+  ),
+  (voices) => new Set(voices.map((voice) => voice.id.trim())).size === voices.length,
+  () => 'voice ids must be unique',
+);
 
-const modelEntrySchema = z.union([
-  z.string().trim().min(1),
-  z
-    .object({
-      id: z.string().trim().min(1),
-      vision: z.boolean().optional(),
-    })
-    .strict(),
+const modelEntrySchema = Type.Union([
+  text({ trim: true, min: 1 }),
+  Type.Object(
+    {
+      id: text({ trim: true, min: 1 }),
+      vision: Type.Optional(Type.Boolean()),
+    },
+    closed,
+  ),
 ]);
 
-const rawProviderSchema = z
-  .object({
-    preset: z.string().min(1),
-    apiKey: z.string().min(1).optional(),
-    baseUrl: z.url().optional(),
-    models: z.array(modelEntrySchema).min(1).optional(),
+const url = Type.Decode(
+  Type.Refine(
+    Type.String(),
+    (value) => URL.canParse(value.trim()),
+    () => 'Invalid URL',
+  ),
+  (value) => value.trim(),
+);
+
+/** A map whose keys are model ids: they are trimmed like the ids in `models`. */
+const byModel = <T extends TSchema>(values: T) =>
+  Type.Decode(
+    record(values, (id) => id.trim().length > 0),
+    (map) =>
+      Object.fromEntries(
+        Object.entries(map)
+          .map(([id, value]) => [id.trim(), value] as const)
+          .filter(([id]) => id !== '__proto__'),
+      ),
+  );
+
+const rawProviderSchema = Type.Object(
+  {
+    preset: nonEmptyText,
+    apiKey: Type.Optional(nonEmptyText),
+    baseUrl: Type.Optional(url),
+    models: Type.Optional(list(modelEntrySchema, { min: 1 })),
     /**
      * Context windows the configuration declares for chat models the built-in
      * catalogue does not describe (or, for a preset that distrusts the
@@ -181,7 +221,7 @@ const rawProviderSchema = z
      * wins for a provider the catalogue covers. Applied by compaction and the
      * context budget check, never sent on the wire.
      */
-    modelContextWindows: z.record(z.string().trim().min(1), z.number().int().positive()).optional(),
+    modelContextWindows: Type.Optional(byModel(positiveInteger)),
     /**
      * Opt-in vision capability flags declared for chat models the built-in
      * catalogue does not describe (or, for a preset that distrusts the
@@ -189,95 +229,100 @@ const rawProviderSchema = z
      * wins when the catalogue knows the model; unknown stays unsupported.
      * Also populated from `{ id, vision }` entries in `models`.
      */
-    modelVision: z.record(z.string().trim().min(1), z.boolean()).optional(),
+    modelVision: Type.Optional(byModel(Type.Boolean())),
     /** HTTP proxy for this provider's requests. */
-    proxy: z.url().optional(),
+    proxy: Type.Optional(url),
     /** Multi-part credentials for vendors that do not use a single key. */
-    credentials: z.record(z.string().min(1), z.string().min(1)).optional(),
+    credentials: Type.Optional(record(nonEmptyText, (name) => name.length > 0)),
     /**
      * Provider-specific settings that are not secret (a VoxCPM `backend`, for
      * example): passed to the provider's adapter as its options. Shown in the
      * settings view, so never a place for a key.
      */
-    options: providerOptionsSchema.optional(),
-    voices: providerVoicesSchema.optional(),
+    options: Type.Optional(providerOptionsSchema),
+    voices: Type.Optional(providerVoicesSchema),
     /**
      * Capabilities of its preset the account behind the key does not have,
      * as the plan's vendor reported when the key was saved (a token plan tier
      * without video, for example). The provider does not offer them.
      */
-    unsupportedCapabilities: z.array(z.enum(SLOT_CAPABILITIES)).min(1).optional(),
-  })
-  .strict();
+    unsupportedCapabilities: Type.Optional(list(Type.Enum(SLOT_CAPABILITIES), { min: 1 })),
+  },
+  closed,
+);
 
-export const providerSchema = rawProviderSchema.transform((provider, ctx) => {
-  const { models: rawModels, modelVision: rawVision, ...rest } = provider;
-  let models: string[] | undefined;
-  const visionEntries: [string, boolean][] = rawVision ? Object.entries(rawVision) : [];
-  const seenVision = new Map<string, boolean>(visionEntries);
+type RawProvider = StaticDecode<typeof rawProviderSchema>;
 
-  if (rawModels) {
-    models = [];
-    for (let i = 0; i < rawModels.length; i++) {
-      const entry = rawModels[i];
-      if (typeof entry === 'string') {
-        models.push(entry);
-      } else {
-        models.push(entry.id);
-        if (entry.vision !== undefined) {
-          const prev = seenVision.get(entry.id);
-          if (prev !== undefined && prev !== entry.vision) {
-            ctx.addIssue({
-              code: 'custom',
-              path: ['models', i, 'vision'],
-              message: 'conflicting vision declaration for this model',
-            });
-            return z.NEVER;
-          }
-          if (prev === undefined) {
-            seenVision.set(entry.id, entry.vision);
-            visionEntries.push([entry.id, entry.vision]);
-          }
-        }
-      }
-    }
+/** The vision flags of `modelVision` and of the `models` entries together, or the entry that disagrees. */
+function declaredVision({ models = [], modelVision = {} }: RawProvider): {
+  vision: Map<string, boolean>;
+  conflictAt?: number;
+} {
+  const vision = new Map(Object.entries(modelVision));
+  for (const [index, entry] of models.entries()) {
+    if (typeof entry === 'string' || entry.vision === undefined) continue;
+    const declared = vision.get(entry.id);
+    if (declared !== undefined && declared !== entry.vision) return { vision, conflictAt: index };
+    vision.set(entry.id, entry.vision);
   }
+  return { vision };
+}
 
-  const modelVision = visionEntries.length ? Object.fromEntries(visionEntries) : undefined;
-  return {
-    ...rest,
-    ...(models ? { models } : {}),
-    ...(modelVision ? { modelVision } : {}),
-  };
-});
+export const providerSchema = Type.Decode(
+  withFieldIssues(rawProviderSchema, (provider) => {
+    const { conflictAt } = declaredVision(provider);
+    if (conflictAt === undefined) return [];
+    return [
+      {
+        path: ['models', conflictAt, 'vision'],
+        message: 'conflicting vision declaration for this model',
+      },
+    ];
+  }),
+  (provider) => {
+    const { models, modelVision: _modelVision, ...rest } = provider;
+    const { vision } = declaredVision(provider);
+    return {
+      ...rest,
+      ...(models
+        ? { models: models.map((entry) => (typeof entry === 'string' ? entry : entry.id)) }
+        : {}),
+      ...(vision.size ? { modelVision: Object.fromEntries(vision) } : {}),
+    };
+  },
+);
 
 /** What `lock` names: the slots fixed for everyone with their subtrees, or every slot. */
-const lockSchema = z.union([z.literal('all'), z.array(z.string())], {
-  error: 'expected "all" or a list of slots',
-});
+const lockedSlots = Type.Union([Type.Literal('all'), Type.Array(Type.String())]);
+const lockSchema = Type.Refine(
+  Type.Unsafe<Static<typeof lockedSlots>>(Type.Unknown()),
+  (value) => Check(lockedSlots, value),
+  () => 'expected "all" or a list of slots',
+);
 
-const fileSchema = z
-  .object({
-    providers: z
-      .record(z.string().regex(PROVIDER_ID, 'invalid provider id'), providerSchema)
-      .optional(),
+const fileSchema = Type.Object(
+  {
+    providers: Type.Optional(record(providerSchema, (id) => PROVIDER_ID.test(id))),
     /** The server's defaults: users may change them unless `lock` names them. */
-    slots: z.record(z.string(), assignmentSchema).optional(),
-    sandbox: sandboxConfigurationSchema.optional(),
-    lock: lockSchema.optional(),
+    slots: Type.Optional(record(assignmentSchema)),
+    sandbox: Type.Optional(sandboxConfigurationSchema),
+    lock: Type.Optional(lockSchema),
     /** Whether users may add providers, keys and token plans of their own (default true). */
-    allowUserKeys: z.boolean().optional(),
+    allowUserKeys: Type.Optional(Type.Boolean()),
     // Never accepted: reported with the key that replaced it.
-    policy: z
-      .never({
-        error:
+    policy: Type.Optional(
+      Type.Refine(
+        Type.Unsafe<undefined>(Type.Unknown()),
+        () => false,
+        () =>
           'policy is not a setting; use the top-level allowUserKeys (allowUserKeys: false keeps users from adding providers)',
-      })
-      .optional(),
-  })
-  .strict();
+      ),
+    ),
+  },
+  closed,
+);
 
-export type ModelConfigFile = z.infer<typeof fileSchema>;
+export type ModelConfigFile = StaticDecode<typeof fileSchema>;
 
 export class ModelConfigError extends Error {
   constructor(
@@ -575,10 +620,9 @@ export function checkModelConfigShape(value: unknown): {
   if (!isPlainMapping(value)) return { issues: ['(root): expected a mapping'] };
   const issues: string[] = [];
   checkKeys(value, issues);
-  const parsed = fileSchema.safeParse(value);
+  const parsed = parseSchema(fileSchema, value);
   if (!parsed.success) {
-    for (const issue of parsed.error.issues)
-      issues.push(`${formatPath(issue.path)}: ${issue.message}`);
+    for (const issue of parsed.issues) issues.push(`${formatPath(issue.path)}: ${issue.message}`);
   }
   return parsed.success && !issues.length ? { config: parsed.data, issues } : { issues };
 }
@@ -607,12 +651,12 @@ export function parseModelConfig(
   const interpolated = interpolate(raw, env, [], issues, secretPaths);
   if (interpolated === undefined) throw new ModelConfigError(file, issues);
   if (isPlainMapping(interpolated)) checkKeys(interpolated, issues);
-  const parsed = fileSchema.safeParse(interpolated);
+  const parsed = parseSchema(fileSchema, interpolated);
   if (!parsed.success) {
     // A value whose placeholder already failed is reported once, not again
     // for being empty after substitution.
     const reported = new Set(issues.map((issue) => issue.slice(0, issue.indexOf(': '))));
-    for (const issue of parsed.error.issues) {
+    for (const issue of parsed.issues) {
       const at = formatPath(issue.path);
       if (!reported.has(at)) issues.push(`${at}: ${issue.message}`);
     }

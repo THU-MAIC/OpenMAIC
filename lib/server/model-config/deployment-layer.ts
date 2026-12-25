@@ -15,6 +15,7 @@ import { RETIRED_PRESETS, retiredPresetReason } from '@/lib/config/preset-ids';
 import { usesServerCredentials, selectsUpstreamModel } from './model-authorization';
 import { getProviderPreset } from '@/lib/config/provider-presets';
 import type { SlotCapability } from '@/lib/config/model-slots';
+import { parseSchema } from '@/lib/utils/typebox';
 import {
   retiredProviderIds,
   withoutAssignmentsNaming,
@@ -129,11 +130,11 @@ export function loadDeploymentLayer(): DeploymentLayer {
   }
   const legacySandbox = legacySandboxConfiguration(process.env);
   if (legacySandbox) {
-    const parsed = sandboxConfigurationSchema.safeParse(legacySandbox);
+    const parsed = parseSchema(sandboxConfigurationSchema, legacySandbox);
     if (!parsed.success)
       throw new ModelConfigError(
         'legacy environment',
-        parsed.error.issues.map((issue) => `sandbox.${issue.path.join('.')}: ${issue.message}`),
+        parsed.issues.map((issue) => `sandbox.${issue.path.join('.')}: ${issue.message}`),
       );
     validateSandboxSdkEnvironment(parsed.data.enabled);
     return {

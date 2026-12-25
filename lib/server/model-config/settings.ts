@@ -19,7 +19,7 @@ import { getVoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
 import { ModelAuthorizationError, providerModelAllowlist } from './model-authorization';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-import { z } from 'zod';
+import { Type, type Static } from 'typebox';
 
 import {
   MODEL_SLOTS,
@@ -40,6 +40,7 @@ import {
   type ProviderPreset,
 } from '@/lib/config/provider-presets';
 import { validateClientBaseUrl, validatePublicUrlForSSRF } from '@/lib/server/ssrf-guard';
+import { integer, parseSchema, record } from '@/lib/utils/typebox';
 import {
   presetOfficialRegionalEndpoint,
   presetRegionalEndpointTemplate,
@@ -1164,16 +1165,18 @@ export interface ModelSettingsImport {
 }
 
 /** One proposed provider: what an edit may set. */
-const importedProviderSchema = z
-  .object({
-    preset: z.string().min(1),
-    apiKey: z.string().min(1).optional(),
-    baseUrl: z.string().min(1).optional(),
-    models: z.array(z.string().min(1)).min(1).optional(),
-    modelContextWindows: z.record(z.string().min(1), z.number().int().positive()).optional(),
-    modelVision: z.record(z.string().min(1), z.boolean()).optional(),
-  })
-  .strict();
+const nonEmptyText = Type.String({ minLength: 1 });
+const importedProviderSchema = Type.Object(
+  {
+    preset: nonEmptyText,
+    apiKey: Type.Optional(nonEmptyText),
+    baseUrl: Type.Optional(nonEmptyText),
+    models: Type.Optional(Type.Array(nonEmptyText, { minItems: 1 })),
+    modelContextWindows: Type.Optional(record(integer({ min: 1 }), Boolean)),
+    modelVision: Type.Optional(record(Type.Boolean(), Boolean)),
+  },
+  { additionalProperties: false },
+);
 
 /** Equal secrets, compared in constant time (digests, so lengths do not show). */
 function sameSecret(a: string | undefined, b: string | undefined): boolean {
@@ -1189,7 +1192,7 @@ function sameSecret(a: string | undefined, b: string | undefined): boolean {
  */
 function storesProposedProvider(
   stored: Provider,
-  proposed: z.infer<typeof importedProviderSchema>,
+  proposed: Static<typeof importedProviderSchema>,
 ): boolean {
   const baseUrl =
     (proposed.baseUrl &&
@@ -1245,7 +1248,7 @@ export async function importModelSettings(
 
   for (const [id, provider] of Object.entries(proposal.providers ?? {})) {
     const item = { kind: 'provider', id } as const;
-    const parsed = importedProviderSchema.safeParse(provider);
+    const parsed = parseSchema(importedProviderSchema, provider);
     if (Object.hasOwn(config.providers ?? {}, id)) {
       const same = parsed.success && storesProposedProvider(config.providers![id], parsed.data);
       skipped.push(

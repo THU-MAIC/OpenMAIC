@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import { Type } from 'typebox';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { provisionSandboxEnvironmentSchema } from '@/lib/persistence/sandbox-environments';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
@@ -14,6 +14,7 @@ import type { SandboxSettingsFields, SandboxSettingsView } from '@/lib/sandbox/s
 import { sandboxConfigFromConfiguration } from './config';
 import { sandboxDefaults, sandboxFieldsSchema } from '@/lib/sandbox/config-schema';
 import { deploymentConfig } from '@/lib/server/model-config/runtime';
+import { integer, parseSchema, text } from '@/lib/utils/typebox';
 import { previewConfig } from './preview';
 import { CheckpointStorage } from './checkpoint-storage';
 
@@ -49,15 +50,19 @@ export function assertSandboxSettingsAdmin(principal: OwnerPrincipal) {
     'Only the installation administrator can configure sandboxes.',
   );
 }
-export const sandboxSettingsInput = z.union([
-  z
-    .object({
-      revision: z.number().int().nonnegative(),
-      fields: sandboxFieldsSchema.refine((f) => f.maxActivePerOwner <= f.maxActive),
-      apiKey: z.string().trim().min(1).max(4096).optional(),
-    })
-    .strict(),
-  z.object({ revision: z.number().int().nonnegative(), reset: z.literal(true) }).strict(),
+export const sandboxSettingsInput = Type.Union([
+  Type.Object(
+    {
+      revision: integer({ min: 0 }),
+      fields: Type.Refine(sandboxFieldsSchema, (f) => f.maxActivePerOwner <= f.maxActive),
+      apiKey: Type.Optional(text({ trim: true, min: 1, max: 4096 })),
+    },
+    { additionalProperties: false },
+  ),
+  Type.Object(
+    { revision: integer({ min: 0 }), reset: Type.Literal(true) },
+    { additionalProperties: false },
+  ),
 ]);
 interface Row {
   config: Partial<SandboxSettingsFields>;
@@ -186,7 +191,7 @@ export async function assertSandboxSettingsRevision(q: Queryable, revision: numb
 }
 export async function saveSandboxSettings(raw: unknown) {
   assertWritable();
-  const parsed = sandboxSettingsInput.safeParse(raw);
+  const parsed = parseSchema(sandboxSettingsInput, raw);
   if (!parsed.success) throw sandboxInvalid('Check the sandbox fields and limits.');
   const input = parsed.data,
     p = await persistence();

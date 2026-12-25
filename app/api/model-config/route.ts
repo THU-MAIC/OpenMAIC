@@ -11,7 +11,7 @@
 import { modelAuthorizationResponse } from '@/lib/server/api-response';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
+import { Type, type TSchema } from 'typebox';
 
 import { isServerPersistenceConfigured } from '@/lib/config/feature-flags';
 import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
@@ -33,6 +33,7 @@ import {
 import { fetchPlanStatus, reportsPlanCapabilities } from '@/lib/server/plan-status';
 import { revokeReplacedCredentials } from '@/lib/server/plan-accounts/save';
 import type { SlotCapability } from '@/lib/config/model-slots';
+import { integer, parseSchema, record, text } from '@/lib/utils/typebox';
 
 export const runtime = 'nodejs';
 
@@ -52,40 +53,42 @@ export async function GET(req: NextRequest) {
   });
 }
 
-const id = z.string().min(1).max(128);
+const id = text({ min: 1, max: 128 });
 /** An assignment's own shape is checked with the whole configuration it lands in. */
-const assignment = z.union([z.string().min(1), z.null(), z.record(z.string(), z.unknown())]);
+const assignment = Type.Union([Type.String({ minLength: 1 }), Type.Null(), record(Type.Unknown())]);
+const nullish = <T extends TSchema>(schema: T) => Type.Optional(Type.Union([schema, Type.Null()]));
+const closed = { additionalProperties: false } as const;
 
-const bodySchema = z
-  .object({
-    revision: z.number().int().nonnegative().nullable(),
-    change: z.discriminatedUnion('kind', [
-      z
-        .object({
-          kind: z.literal('slots'),
-          set: z.record(id, assignment).optional(),
-          clear: z.array(id).optional(),
-        })
-        .strict(),
-      z
-        .object({
-          kind: z.literal('provider'),
+const bodySchema = Type.Object(
+  {
+    revision: Type.Union([integer({ min: 0 }), Type.Null()]),
+    change: Type.Union([
+      Type.Object(
+        {
+          kind: Type.Literal('slots'),
+          set: Type.Optional(record(assignment, (slot) => slot.length >= 1 && slot.length <= 128)),
+          clear: Type.Optional(Type.Array(id)),
+        },
+        closed,
+      ),
+      Type.Object(
+        {
+          kind: Type.Literal('provider'),
           id,
           preset: id,
-          apiKey: z.string().optional(),
-          baseUrl: z.string().min(1).nullable().optional(),
-          models: z.array(z.string().min(1)).nullable().optional(),
-          modelContextWindows: z
-            .record(z.string().min(1), z.number().int().positive())
-            .nullable()
-            .optional(),
-          modelVision: z.record(z.string().min(1), z.boolean()).nullable().optional(),
-        })
-        .strict(),
-      z.object({ kind: z.literal('remove-provider'), id }).strict(),
+          apiKey: Type.Optional(Type.String()),
+          baseUrl: nullish(Type.String({ minLength: 1 })),
+          models: nullish(Type.Array(Type.String({ minLength: 1 }))),
+          modelContextWindows: nullish(record(integer({ min: 1 }), Boolean)),
+          modelVision: nullish(record(Type.Boolean(), Boolean)),
+        },
+        closed,
+      ),
+      Type.Object({ kind: Type.Literal('remove-provider'), id }, closed),
     ]),
-  })
-  .strict();
+  },
+  closed,
+);
 
 export async function PUT(req: NextRequest) {
   if (!isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
@@ -98,7 +101,7 @@ export async function PUT(req: NextRequest) {
       { status: 400 },
     );
   }
-  const parsed = bodySchema.safeParse(raw);
+  const parsed = parseSchema(bodySchema, raw);
   if (!parsed.success) {
     return NextResponse.json(
       { error: { code: 'INVALID_REQUEST', message: 'Expected { revision, change }' } },

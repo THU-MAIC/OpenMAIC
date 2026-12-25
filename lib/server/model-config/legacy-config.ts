@@ -23,6 +23,7 @@ import {
   type SlotAssignment,
 } from '@/lib/server/model-config/openmaic-yml';
 import type { ServerConfig, ServerProviderEntry } from '@/lib/server/provider-config';
+import { parseSchema, type SchemaIssue } from '@/lib/utils/typebox';
 
 export interface LegacyModelSettings {
   /** `DEFAULT_MODEL`. */
@@ -79,10 +80,8 @@ function translateProvider(entry: ServerProviderEntry, presetId: string) {
 }
 
 /** Field names a schema rejected, never their values. */
-function rejectedFields(error: { issues: readonly { path: readonly PropertyKey[] }[] }): string {
-  const fields = new Set(
-    error.issues.map((issue) => issue.path.map(String).join('.') || '(entry)'),
-  );
+function rejectedFields(issues: readonly SchemaIssue[]): string {
+  const fields = new Set(issues.map((issue) => issue.path.join('.') || '(entry)'));
   return [...fields].join(', ');
 }
 
@@ -155,10 +154,10 @@ export function translateLegacyConfig(
         continue;
       }
       const provider = translateProvider(entry, id);
-      const checked = providerSchema.safeParse(provider);
+      const checked = parseSchema(providerSchema, provider);
       if (!checked.success) {
         notices.push(
-          `${section}.${registryId} is not carried over: invalid ${rejectedFields(checked.error)}`,
+          `${section}.${registryId} is not carried over: invalid ${rejectedFields(checked.issues)}`,
         );
         continue;
       }

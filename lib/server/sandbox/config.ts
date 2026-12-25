@@ -7,6 +7,7 @@ import {
   legacySandboxConfiguration,
 } from '@/lib/sandbox/config-schema';
 import { SandboxError } from '@/lib/sandbox/errors';
+import { parseSchema } from '@/lib/utils/typebox';
 
 export interface SandboxConfig {
   /** Persisted settings revision; zero means deployment environment. */
@@ -25,7 +26,7 @@ export interface SandboxConfig {
 
 /** Validate the effective layer once more before handing it to the SDK. */
 export function sandboxConfigFromConfiguration(value: unknown): SandboxConfig {
-  const parsed = sandboxConfigurationSchema.safeParse(value);
+  const parsed = parseSchema(sandboxConfigurationSchema, value);
   if (!parsed.success)
     throw new SandboxError(
       'SANDBOX_CONFIG_INVALID',

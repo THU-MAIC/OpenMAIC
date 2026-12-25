@@ -1,10 +1,18 @@
-import { z } from 'zod';
+import { Type, type StaticDecode, type TSchema } from 'typebox';
 
-const endpoint = z
-  .string()
-  .trim()
-  .max(2048)
-  .refine((value) => {
+import { integer, text, withFieldIssues } from '@/lib/utils/typebox';
+
+/** A further rule for a trimmed text. */
+const rule = <T extends TSchema>(schema: T, holds: (value: string) => boolean, message: string) =>
+  Type.Refine(
+    schema,
+    (value: string) => holds(value.trim()),
+    () => message,
+  );
+
+const endpoint = rule(
+  text({ trim: true, max: 2048 }),
+  (value) => {
     if (!value) return true;
     try {
       const url = new URL(value);
@@ -19,38 +27,40 @@ const endpoint = z
     } catch {
       return false;
     }
-  }, 'expected an HTTPS origin without credentials, path, query or fragment');
-const template = z
-  .string()
-  .trim()
-  .max(256)
-  .regex(/^[^\s\x00-\x1f]*$/, 'invalid template ID');
+  },
+  'expected an HTTPS origin without credentials, path, query or fragment',
+);
+const template = rule(
+  text({ trim: true, max: 256 }),
+  (value) => /^[^\s\x00-\x1f]*$/.test(value),
+  'invalid template ID',
+);
 
 /** One shape for deployment defaults and installation web overrides. */
-export const sandboxFieldsSchema = z
-  .object({
-    enabled: z.boolean(),
-    provider: z.literal('e2b-compatible'),
-    connectionId: z
-      .string()
-      .trim()
-      .regex(/^[A-Za-z0-9._-]{1,128}$/, 'invalid connection ID'),
+export const sandboxFieldsSchema = Type.Object(
+  {
+    enabled: Type.Boolean(),
+    provider: Type.Literal('e2b-compatible'),
+    connectionId: rule(
+      text({ trim: true }),
+      (value) => /^[A-Za-z0-9._-]{1,128}$/.test(value),
+      'invalid connection ID',
+    ),
     apiUrl: endpoint,
-    domain: z
-      .string()
-      .trim()
-      .max(253)
-      .regex(
-        /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/,
-        'expected a runtime domain without a scheme or path',
-      ),
+    domain: rule(
+      text({ trim: true, max: 253 }),
+      (value) =>
+        /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(value),
+      'expected a runtime domain without a scheme or path',
+    ),
     template,
     desktopTemplate: template,
-    lifetimeMs: z.number().int().min(60_000).max(3_600_000),
-    maxActive: z.number().int().min(1).max(100),
-    maxActivePerOwner: z.number().int().min(1).max(20),
-  })
-  .strict();
+    lifetimeMs: integer({ min: 60_000, max: 3_600_000 }),
+    maxActive: integer({ min: 1, max: 100 }),
+    maxActivePerOwner: integer({ min: 1, max: 20 }),
+  },
+  { additionalProperties: false },
+);
 
 export const sandboxDefaults = {
   enabled: false,
@@ -65,36 +75,33 @@ export const sandboxDefaults = {
   maxActivePerOwner: 1,
 };
 
-export const sandboxConfigurationSchema = sandboxFieldsSchema
-  .partial()
-  .extend({
-    apiKey: z.string().trim().max(4096).optional(),
-  })
-  .transform((input) => ({
-    ...sandboxDefaults,
-    ...input,
-    apiUrl:
-      input.apiUrl ?? (input.domain && input.domain !== 'e2b.app' ? '' : sandboxDefaults.apiUrl),
-    apiKey: input.apiKey ?? '',
-  }))
-  .superRefine((config, ctx) => {
-    if (config.maxActivePerOwner > config.maxActive)
-      ctx.addIssue({
-        code: 'custom',
-        path: ['maxActivePerOwner'],
-        message: 'must not exceed maxActive',
-      });
-    if (config.enabled) {
-      for (const field of ['apiUrl', 'template', 'apiKey'] as const)
-        if (!config[field])
-          ctx.addIssue({
-            code: 'custom',
-            path: [field],
-            message: 'required when sandbox.enabled is true',
-          });
-    }
-  });
-export type SandboxConfiguration = z.output<typeof sandboxConfigurationSchema>;
+export const sandboxConfigurationSchema = withFieldIssues(
+  Type.Decode(
+    Type.Object(
+      {
+        ...Type.Partial(sandboxFieldsSchema).properties,
+        apiKey: Type.Optional(text({ trim: true, max: 4096 })),
+      },
+      { additionalProperties: false },
+    ),
+    (input) => ({
+      ...sandboxDefaults,
+      ...input,
+      apiUrl:
+        input.apiUrl ?? (input.domain && input.domain !== 'e2b.app' ? '' : sandboxDefaults.apiUrl),
+      apiKey: input.apiKey ?? '',
+    }),
+  ),
+  (config) => [
+    ...(config.maxActivePerOwner > config.maxActive
+      ? [{ path: ['maxActivePerOwner'], message: 'must not exceed maxActive' }]
+      : []),
+    ...(['apiUrl', 'template', 'apiKey'] as const)
+      .filter((field) => config.enabled && !config[field])
+      .map((field) => ({ path: [field], message: 'required when sandbox.enabled is true' })),
+  ],
+);
+export type SandboxConfiguration = StaticDecode<typeof sandboxConfigurationSchema>;
 
 /** No YAML means the existing variables feed the same deployment shape. */
 export function legacySandboxConfiguration(env: Readonly<Record<string, string | undefined>>) {

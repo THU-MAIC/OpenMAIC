@@ -8,7 +8,7 @@
  */
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
-import { z } from 'zod';
+import { Type } from 'typebox';
 
 import { isServerPersistenceConfigured } from '@/lib/config/feature-flags';
 import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
@@ -24,18 +24,18 @@ import {
   modelSettingsView,
   type ModelSettingsProposal,
 } from '@/lib/server/model-config/settings';
+import { parseSchema, record } from '@/lib/utils/typebox';
 
 export const runtime = 'nodejs';
 
-const proposalSchema = z
-  .object({
-    providers: z
-      // Each provider is checked on its own: a malformed one is skipped.
-      .record(z.string().min(1).max(64), z.unknown())
-      .optional(),
-    slots: z.record(z.string().min(1), z.unknown()).optional(),
-  })
-  .strict();
+const proposalSchema = Type.Object(
+  {
+    // Each provider is checked on its own: a malformed one is skipped.
+    providers: Type.Optional(record(Type.Unknown(), (id) => id.length >= 1 && id.length <= 64)),
+    slots: Type.Optional(record(Type.Unknown(), (id) => id.length >= 1)),
+  },
+  { additionalProperties: false },
+);
 
 /** Attempts against a settings write that raced this one. */
 const MAX_ATTEMPTS = 3;
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
   if (!isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
   let proposal: ModelSettingsProposal;
   try {
-    const parsed = proposalSchema.safeParse(await req.json());
+    const parsed = parseSchema(proposalSchema, await req.json());
     if (!parsed.success) throw new Error('invalid');
     proposal = parsed.data as ModelSettingsProposal;
   } catch {
