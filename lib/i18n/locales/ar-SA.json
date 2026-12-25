@@ -3298,7 +3298,7 @@
         "collecting": "انتهى التنفيذ. يتحقق الخادم من إصدار الملفات ويحفظ النتيجة.",
         "passed": "تم حفظ النتيجة. اختر «{{action}}» للمتابعة.",
         "failed": "راجع الفحوصات التي لم تنجح، ثم أعد تشغيل الاختبارات بعد الإصلاح.",
-        "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
+        "error": "لا تتوفر نتيجة موثوقة، ولا يؤكد ذلك وجود خطأ في الشيفرة. ما دامت مساحة العمل متاحة، يمكنك تعديل الشيفرة أو طلب المساعدة من مساعد البرمجة أو إعادة المحاولة. إذا استمرت المشكلة، فتواصل مع دعم الدورة أو المنصة.",
         "unavailable": "اختر «{{retry}}» لجلب نتيجة هذا التشغيل.",
         "repairing": "يعمل مساعد البرمجة على معالجة فشل الاختبار. ملفات المشروع للقراءة فقط مؤقتًا. بعد ردّه، يمكنك مراجعة التغييرات وإعادة تشغيل الاختبارات."
       },
@@ -3603,7 +3603,7 @@
       "facts": "مشروعك بالأرقام",
       "countNotice": "تصف هذه الأرقام المسار المسجّل؛ والأكثر لا يعني الأفضل.",
       "learnerTurns": "رسائلك",
-      "assistantTurns": "Assistant replies",
+      "assistantTurns": "ردود الذكاء الاصطناعي",
       "decisions": "القرارات المتخذة",
       "decisionChanges": "قرارات أُعيد النظر فيها",
       "testRuns": "مرات تشغيل الاختبارات",
@@ -3727,9 +3727,9 @@
       "failed": "تعذّر تحميل السجل. يرجى إعادة المحاولة.",
       "empty": "لا توجد رسائل محفوظة في هذه الصفحة."
     },
-    "decisionResponse": "Your decision",
+    "decisionResponse": "القرار",
     "decisionRationale": "لماذا اخترت هذا؟",
-    "decisionRationaleInput": "Why did you choose this?",
+    "decisionRationaleInput": "السبب",
     "submitDecision": "إرسال القرار",
     "taskStatus": {
       "decisionsDone": "تم إرسال القرارات",

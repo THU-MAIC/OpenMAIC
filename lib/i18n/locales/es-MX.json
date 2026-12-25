@@ -3298,7 +3298,7 @@
         "collecting": "La ejecución terminó. El servidor está comprobando la versión de los archivos y guardando el resultado.",
         "passed": "El resultado se guardó. Elige “{{action}}” para continuar.",
         "failed": "Revisa las comprobaciones que fallaron. Vuelve a ejecutar las pruebas después de corregir el problema.",
-        "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
+        "error": "No hay un veredicto confiable; esto no confirma un error en el código. Mientras el espacio de trabajo esté disponible, puedes editar, pedir ayuda al asistente de programación o reintentar. Si el problema continúa, contacta al soporte del curso o de la plataforma.",
         "unavailable": "Elige “{{retry}}” para obtener el resultado de esta ejecución.",
         "repairing": "El asistente de programación está revisando la prueba que falló. Por ahora, los archivos son de solo lectura. Después de su respuesta, podrás revisar los cambios y volver a ejecutar las pruebas."
       },
@@ -3603,7 +3603,7 @@
       "facts": "Tu proyecto en números",
       "countNotice": "Estos números describen el proceso registrado; más no significa mejor.",
       "learnerTurns": "Tus mensajes",
-      "assistantTurns": "Assistant replies",
+      "assistantTurns": "Respuestas de la IA",
       "decisions": "Decisiones tomadas",
       "decisionChanges": "Decisiones reconsideradas",
       "testRuns": "Ejecuciones de pruebas",
@@ -3727,9 +3727,9 @@
       "failed": "No se pudo cargar el historial. Vuelve a intentarlo.",
       "empty": "No hay mensajes guardados en esta página."
     },
-    "decisionResponse": "Your decision",
+    "decisionResponse": "Decisión",
     "decisionRationale": "¿Por qué elegiste esto?",
-    "decisionRationaleInput": "Why did you choose this?",
+    "decisionRationaleInput": "Motivo",
     "submitDecision": "Enviar decisión",
     "taskStatus": {
       "decisionsDone": "Decisiones enviadas",

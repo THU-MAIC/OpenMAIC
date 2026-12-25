@@ -3298,7 +3298,7 @@
         "collecting": "Đã chạy xong. Máy chủ đang kiểm tra phiên bản tệp và lưu kết quả.",
         "passed": "Đã lưu kết quả. Chọn “{{action}}” để tiếp tục.",
         "failed": "Xem lại các mục kiểm tra chưa đạt. Sau khi sửa, hãy chạy lại kiểm thử.",
-        "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
+        "error": "Chưa có kết luận đáng tin cậy; điều này không có nghĩa là mã bị lỗi. Khi không gian làm việc còn khả dụng, bạn có thể chỉnh sửa, nhờ trợ lý lập trình giúp hoặc thử lại. Nếu vấn đề vẫn tiếp diễn, hãy liên hệ bộ phận hỗ trợ của khóa học hoặc nền tảng.",
         "unavailable": "Chọn “{{retry}}” để lấy kết quả của lần chạy này.",
         "repairing": "Trợ lý lập trình đang xử lý lỗi kiểm thử. Các tệp tạm thời ở chế độ chỉ đọc. Sau khi trợ lý trả lời, bạn có thể xem lại các thay đổi và chạy lại kiểm thử."
       },
@@ -3603,7 +3603,7 @@
       "facts": "Dự án của bạn qua các con số",
       "countNotice": "Các con số này mô tả quá trình được ghi lại; nhiều hơn không có nghĩa là tốt hơn.",
       "learnerTurns": "Tin nhắn của bạn",
-      "assistantTurns": "Assistant replies",
+      "assistantTurns": "Số lượt AI trả lời",
       "decisions": "Quyết định đã đưa ra",
       "decisionChanges": "Quyết định đã cân nhắc lại",
       "testRuns": "Số lần chạy kiểm thử",
@@ -3727,9 +3727,9 @@
       "failed": "Không thể tải lịch sử. Vui lòng thử lại.",
       "empty": "Không có tin nhắn nào được lưu ở trang này."
     },
-    "decisionResponse": "Your decision",
+    "decisionResponse": "Quyết định",
     "decisionRationale": "Vì sao bạn chọn phương án này?",
-    "decisionRationaleInput": "Why did you choose this?",
+    "decisionRationaleInput": "Lý do",
     "submitDecision": "Gửi quyết định",
     "taskStatus": {
       "decisionsDone": "Đã nộp quyết định",

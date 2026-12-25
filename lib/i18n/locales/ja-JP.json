@@ -3298,7 +3298,7 @@
         "collecting": "実行が終わりました。ファイルのバージョンを確認し、結果を保存しています。",
         "passed": "結果を保存しました。「{{action}}」を選んで続けてください。",
         "failed": "失敗したチェックを確認してください。修正後にテストを再実行してください。",
-        "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
+        "error": "信頼できる判定がまだ得られていません。コードの誤りと確定したわけではありません。ワークスペースを利用できる間は、編集、コーディング担当のアシスタントへの相談、再テストができます。問題が続く場合は、コースまたはプラットフォームのサポートに連絡してください。",
         "unavailable": "「{{retry}}」を選ぶと、今回の実行結果を取得できます。",
         "repairing": "コーディングアシスタントがテストの失敗に対応しています。ファイルは一時的に読み取り専用です。返信後に変更内容を確認し、テストを再実行できます。"
       },
@@ -3603,7 +3603,7 @@
       "facts": "数字で見るプロジェクト",
       "countNotice": "これらは記録された過程を表すもので、多いほど良いわけではありません。",
       "learnerTurns": "あなたのメッセージ",
-      "assistantTurns": "Assistant replies",
+      "assistantTurns": "AI の返信回数",
       "decisions": "決めたこと",
       "decisionChanges": "考え直した決定",
       "testRuns": "テストの実行",
@@ -3727,9 +3727,9 @@
       "failed": "履歴を読み込めませんでした。もう一度お試しください。",
       "empty": "このページに保存されたメッセージはありません。"
     },
-    "decisionResponse": "Your decision",
+    "decisionResponse": "決定",
     "decisionRationale": "なぜこれを選びましたか？",
-    "decisionRationaleInput": "Why did you choose this?",
+    "decisionRationaleInput": "理由",
     "submitDecision": "決定を送信",
     "taskStatus": {
       "decisionsDone": "決定を提出済み",

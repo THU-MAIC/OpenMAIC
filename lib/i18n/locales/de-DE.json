@@ -3298,7 +3298,7 @@
         "collecting": "Ausführung beendet. Der Server prüft die Dateiversion und speichert das Ergebnis.",
         "passed": "Das Ergebnis ist gespeichert. Wähle „{{action}}“, um fortzufahren.",
         "failed": "Sieh dir die fehlgeschlagenen Prüfungen an. Führe die Tests nach der Korrektur erneut aus.",
-        "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
+        "error": "Es liegt kein verlässliches Ergebnis vor; ein Fehler im Code ist damit nicht bestätigt. Solange der Arbeitsbereich verfügbar ist, kannst du den Code bearbeiten, die Programmierassistenz um Hilfe bitten oder es erneut versuchen. Wende dich an den Support des Kurses oder der Plattform, wenn das Problem bestehen bleibt.",
         "unavailable": "Wähle „{{retry}}“, um das Ergebnis dieses Laufs abzurufen.",
         "repairing": "Der Programmierassistent kümmert sich um den fehlgeschlagenen Test. Die Dateien sind vorübergehend schreibgeschützt. Nach seiner Antwort kannst du die Änderungen prüfen und die Tests erneut ausführen."
       },
@@ -3603,7 +3603,7 @@
       "facts": "Dein Projekt in Zahlen",
       "countNotice": "Diese Zahlen beschreiben den aufgezeichneten Ablauf; mehr ist nicht besser.",
       "learnerTurns": "Deine Nachrichten",
-      "assistantTurns": "Assistant replies",
+      "assistantTurns": "Antworten der KI",
       "decisions": "Getroffene Entscheidungen",
       "decisionChanges": "Überdachte Entscheidungen",
       "testRuns": "Testläufe",
@@ -3727,9 +3727,9 @@
       "failed": "Der Verlauf konnte nicht geladen werden. Bitte versuche es erneut.",
       "empty": "Keine gespeicherten Nachrichten auf dieser Seite."
     },
-    "decisionResponse": "Your decision",
+    "decisionResponse": "Entscheidung",
     "decisionRationale": "Warum hast du dich dafür entschieden?",
-    "decisionRationaleInput": "Why did you choose this?",
+    "decisionRationaleInput": "Begründung",
     "submitDecision": "Entscheidung einreichen",
     "taskStatus": {
       "decisionsDone": "Entscheidungen abgegeben",

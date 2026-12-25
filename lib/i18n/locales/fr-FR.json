@@ -3298,7 +3298,7 @@
         "collecting": "Exécution terminée. Le serveur vérifie la version des fichiers et enregistre le résultat.",
         "passed": "Le résultat est enregistré. Choisissez « {{action}} » pour continuer.",
         "failed": "Consultez les vérifications qui ont échoué. Relancez les tests après la correction.",
-        "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
+        "error": "Aucun verdict fiable n’est disponible ; cela ne confirme pas une erreur dans le code. Tant que l’espace de travail est disponible, vous pouvez modifier le code, demander de l’aide à l’assistant de programmation ou réessayer. Si le problème persiste, contactez l’assistance du cours ou de la plateforme.",
         "unavailable": "Choisissez « {{retry}} » pour récupérer le résultat de cette exécution.",
         "repairing": "L’assistant de programmation examine l’échec du test. Les fichiers sont temporairement en lecture seule. Après sa réponse, vous pourrez vérifier les modifications et relancer les tests."
       },
@@ -3603,7 +3603,7 @@
       "facts": "Votre projet en chiffres",
       "countNotice": "Ces chiffres décrivent le déroulement enregistré ; un nombre plus élevé n’est pas un meilleur score.",
       "learnerTurns": "Vos messages",
-      "assistantTurns": "Assistant replies",
+      "assistantTurns": "Réponses de l’IA",
       "decisions": "Décisions prises",
       "decisionChanges": "Décisions reconsidérées",
       "testRuns": "Exécutions des tests",
@@ -3727,9 +3727,9 @@
       "failed": "Impossible de charger l’historique. Veuillez réessayer.",
       "empty": "Aucun message enregistré sur cette page."
     },
-    "decisionResponse": "Your decision",
+    "decisionResponse": "Décision",
     "decisionRationale": "Pourquoi avez-vous fait ce choix ?",
-    "decisionRationaleInput": "Why did you choose this?",
+    "decisionRationaleInput": "Justification",
     "submitDecision": "Envoyer la décision",
     "taskStatus": {
       "decisionsDone": "Décisions envoyées",

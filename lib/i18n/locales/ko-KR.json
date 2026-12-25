@@ -3298,7 +3298,7 @@
         "collecting": "실행이 끝났습니다. 서버가 파일 버전을 확인하고 결과를 저장하는 중입니다.",
         "passed": "결과가 저장되었습니다. “{{action}}”을(를) 선택해 계속하세요.",
         "failed": "실패한 검사 항목을 확인하세요. 수정한 뒤 테스트를 다시 실행하세요.",
-        "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
+        "error": "아직 신뢰할 수 있는 판정이 없으며, 코드 오류로 확인된 것은 아닙니다. 작업 공간을 사용할 수 있는 동안에는 코드를 편집하거나 코딩 도우미에게 도움을 요청하거나 다시 테스트할 수 있습니다. 문제가 계속되면 강의 또는 플랫폼 지원팀에 문의하세요.",
         "unavailable": "“{{retry}}”을(를) 선택해 이번 실행 결과를 가져오세요.",
         "repairing": "코딩 도우미가 테스트 실패 원인을 확인하고 있습니다. 파일은 잠시 읽기 전용입니다. 답변이 끝나면 변경 사항을 확인하고 테스트를 다시 실행할 수 있습니다."
       },
@@ -3603,7 +3603,7 @@
       "facts": "숫자로 보는 프로젝트",
       "countNotice": "기록된 과정을 나타낼 뿐, 많다고 더 좋은 점수는 아닙니다.",
       "learnerTurns": "내 메시지",
-      "assistantTurns": "Assistant replies",
+      "assistantTurns": "AI 답변 횟수",
       "decisions": "내린 결정",
       "decisionChanges": "다시 생각한 결정",
       "testRuns": "테스트 실행 횟수",
@@ -3727,9 +3727,9 @@
       "failed": "기록을 불러오지 못했습니다. 다시 시도하세요.",
       "empty": "이 페이지에 저장된 메시지가 없습니다."
     },
-    "decisionResponse": "Your decision",
+    "decisionResponse": "결정",
     "decisionRationale": "왜 이것을 선택했나요?",
-    "decisionRationaleInput": "Why did you choose this?",
+    "decisionRationaleInput": "이유",
     "submitDecision": "결정 제출",
     "taskStatus": {
       "decisionsDone": "결정 제출 완료",
