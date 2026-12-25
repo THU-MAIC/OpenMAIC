@@ -35,7 +35,7 @@ function refuse(status: number, code: ErrorCode, message: string, headers: Heade
 }
 
 /**
- * Whether a command can come from another site's page. A form cannot declare
+ * Whether a `POST` can come from another site's page. A form cannot declare
  * JSON, and a script of another origin needs a CORS preflight for it, which
  * this app does not grant; `Sec-Fetch-Site` says so where the browser sends it.
  * A `PUT` needs that preflight whatever it carries.
@@ -86,8 +86,8 @@ async function forward(req: Request): Promise<Response> {
         );
       }
     }
-    if (operation.command && isFromAnotherSite(req.headers)) {
-      return refuse(403, 'FORBIDDEN', 'Commands are accepted from this site only', ownerHeaders);
+    if (operation.method === 'POST' && isFromAnotherSite(req.headers)) {
+      return refuse(403, 'FORBIDDEN', 'Changes are accepted from this site only', ownerHeaders);
     }
     let body: ArrayBuffer | undefined;
     if (operation.body || operation.method === 'PUT') {

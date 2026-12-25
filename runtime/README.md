@@ -61,7 +61,7 @@ What the forwarder does:
   cookie the resolution mints or renews is on every answer.
 - It passes the contract's operations only, with their own parameters and
   headers (`accept`, `idempotency-key`, `last-event-id`), and the body up to the
-  operation's limit. A command from another site's page is refused (`403`).
+  operation's limit. A `POST` from another site's page is refused (`403`).
 - For a start it also passes the browser's other headers, which a host's
   `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
   `x-openmaic-principal`, `x-openmaic-key-scope`, hop-by-hop headers and what

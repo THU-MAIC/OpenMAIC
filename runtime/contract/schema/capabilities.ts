@@ -64,6 +64,14 @@ export const RUNTIME_FEATURES = [
   'materials',
   'notifications',
   'classroom-chats',
+  'profile',
+  'preferences',
+  'model-settings',
+  'plans',
+  'speech',
+  'skills',
+  'agents',
+  'usage',
 ] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 

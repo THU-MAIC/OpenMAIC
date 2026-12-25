@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.18.0",
+    "version": "0.19.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -5345,6 +5345,279 @@
         }
       }
     },
+    "/v1/courses/{id}/copy": {
+      "post": {
+        "operationId": "copyCourse",
+        "tags": ["courses"],
+        "summary": "Copy a course the owner can read into their library",
+        "description": "The receipt names the new course, which is private and in no folder. It has its own pages, agents and media; conversations, learning progress and materials are not copied. 409 COURSE_COPY_UNSUPPORTED for a course with projects, 409 COURSE_GENERATING, 429 COPY_LIMIT_REACHED, 507 ASSET_QUOTA_EXCEEDED.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CopyCourseBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; the receipt names the new course",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "507": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/publish": {
+      "post": {
+        "operationId": "publishCourse",
+        "tags": ["courses"],
+        "summary": "Make a course public",
+        "description": "Needs the `course:publish` role: 403 without it. An anonymous owner has to sign in first (401).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/unpublish": {
+      "post": {
+        "operationId": "unpublishCourse",
+        "tags": ["courses"],
+        "summary": "Make a course private",
+        "description": "Refused as publishing is.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/issues": {
+      "get": {
+        "operationId": "getCourseIssues",
+        "tags": ["courses"],
+        "summary": "What is wrong with a course as it is saved",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The problems",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CourseIssues" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
     "/v1/folders": {
       "get": {
         "operationId": "listFolders",
@@ -7190,7 +7463,7 @@
         "operationId": "streamNotifications",
         "tags": ["notifications"],
         "summary": "Which resources of the owner changed, and their latest sequence numbers",
-        "description": "Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials and material folders; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
+        "description": "Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials, material folders, profile, preferences, agents, skills and model settings; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
         "parameters": [
           {
             "name": "afterSeq",
@@ -7235,6 +7508,2411 @@
             }
           },
           "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/profile": {
+      "get": {
+        "operationId": "getProfile",
+        "tags": ["profile"],
+        "summary": "How the owner introduces themselves to their teachers",
+        "description": "404 for an owner that several people share (`shared`): each client keeps its own.",
+        "responses": {
+          "200": {
+            "description": "The profile; empty with `seq` 0 before it was first saved",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Profile" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/profile/update": {
+      "post": {
+        "operationId": "updateProfile",
+        "tags": ["profile"],
+        "summary": "Change the profile",
+        "description": "409 CONFLICT when it changed after `expectedSeq`: read it again. 404 as for reading it.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/UpdateProfileBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/preferences": {
+      "get": {
+        "operationId": "getPreferences",
+        "tags": ["profile"],
+        "summary": "How the owner likes courses made, spoken and played",
+        "description": "404 for an owner that several people share (`shared`): each client keeps its own.",
+        "responses": {
+          "200": {
+            "description": "The preferences; empty with `seq` 0 before any was saved",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Preferences" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/preferences/update": {
+      "post": {
+        "operationId": "updatePreferences",
+        "tags": ["profile"],
+        "summary": "Change preferences",
+        "description": "The last change of a preference stands. 409 CONFLICT when `expectedSeq` was given and does not match. 404 as for reading them.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdatePreferencesBody" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/model-settings": {
+      "get": {
+        "operationId": "getModelSettings",
+        "tags": ["model-settings"],
+        "summary": "The providers the owner can use, and which one serves which slot",
+        "responses": {
+          "200": {
+            "description": "The settings, without any key",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ModelSettings" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/model-settings/update": {
+      "post": {
+        "operationId": "updateModelSettings",
+        "tags": ["model-settings"],
+        "summary": "Assign slots, add or change a provider, or remove one",
+        "description": "409 CONFLICT when the settings changed after `expectedSeq`: read them again. 409 SLOT_LOCKED for a slot the deployment fixes. 400 with the code of what is wrong with the change.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateModelSettingsBody" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/providers/{id}/models": {
+      "get": {
+        "operationId": "listProviderModels",
+        "tags": ["model-settings"],
+        "summary": "The language models a provider of the owner says it has",
+        "description": "Asks the provider. 404 when it cannot list them: the user has to enter the names.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The models",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProviderModels" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/providers/{id}/check": {
+      "post": {
+        "operationId": "checkProvider",
+        "tags": ["model-settings"],
+        "summary": "Try a configured provider with its stored key",
+        "description": "A call to the provider that may cost a little. A provider that cannot be used answers with the code of its failure.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CheckProviderBody" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "It works",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProviderCheck" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/providers/{id}/quota": {
+      "get": {
+        "operationId": "getProviderQuota",
+        "tags": ["model-settings"],
+        "summary": "What is left of the plan behind a provider of the owner",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`unavailable` when the vendor does not say",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanQuota" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plans/{plan}": {
+      "get": {
+        "operationId": "getPlanConnection",
+        "tags": ["plans"],
+        "summary": "Whether an account is connected to a plan",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connection",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanConnection" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plans/{plan}/models": {
+      "get": {
+        "operationId": "listPlanModels",
+        "tags": ["plans"],
+        "summary": "The models the connected account offers",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "description": "true: ask the plan again.",
+            "schema": { "type": "boolean" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The models",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanModels" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plans/{plan}/sign-in": {
+      "post": {
+        "operationId": "startPlanSignIn",
+        "tags": ["plans"],
+        "summary": "Start signing in to the account of a plan",
+        "description": "Repeated, it starts another sign-in.",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/StartPlanSignInBody" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where to go on",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanSignIn" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plans/{plan}/sign-ins/{attemptId}/check": {
+      "post": {
+        "operationId": "checkPlanSignIn",
+        "tags": ["plans"],
+        "summary": "How a sign-in of the owner stands",
+        "description": "Asks the plan, for a `code` sign-in, and saves the connection once it is there.",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 256 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How it stands",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanSignInOutcome" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plans/{plan}/sign-ins/{attemptId}/cancel": {
+      "post": {
+        "operationId": "cancelPlanSignIn",
+        "tags": ["plans"],
+        "summary": "Give a sign-in of the owner up",
+        "description": "`pending` when it was approved already and is being saved.",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          },
+          {
+            "name": "attemptId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 256 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How it stands now",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanSignInOutcome" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plans/{plan}/complete-sign-in": {
+      "post": {
+        "operationId": "completePlanSignIn",
+        "tags": ["plans"],
+        "summary": "Finish a sign-in with the address the browser ended at",
+        "description": "With `attemptId`, the user pasted the address, and the sign-in has to be one of the owner. Without it, the browser came back by itself, perhaps without the cookies of the page it left: the single-use `state` in the address says which sign-in it is, whoever the caller is.",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CompletePlanSignInBody" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How the sign-in ended",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CompletedPlanSignIn" }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plans/{plan}/acknowledge-notice": {
+      "post": {
+        "operationId": "acknowledgePlanNotice",
+        "tags": ["plans"],
+        "summary": "The owner read the notice about how the plan is used",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connection",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanConnection" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plans/{plan}/forget-registration": {
+      "post": {
+        "operationId": "forgetPlanRegistration",
+        "tags": ["plans"],
+        "summary": "Forget the registration a disconnected plan left",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The connection",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanConnection" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plans/{plan}/disconnect": {
+      "post": {
+        "operationId": "disconnectPlan",
+        "tags": ["plans"],
+        "summary": "Revoke the connection and forget the account",
+        "parameters": [
+          {
+            "name": "plan",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "It is disconnected here",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanDisconnected" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/providers/{id}/shop": {
+      "get": {
+        "operationId": "getPlanShop",
+        "tags": ["plans"],
+        "summary": "What can be bought for the plan behind a provider, and the open orders",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The shop",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanShop" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/providers/{id}/orders": {
+      "post": {
+        "operationId": "orderFromPlan",
+        "tags": ["plans"],
+        "summary": "Create an order for a purchasable item",
+        "description": "Creates an order for an item offered through the provider and returns 409 when the item cannot be ordered.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/OrderFromPlanBody" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The order, to be paid",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanOrder" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/providers/{id}/orders/{orderId}/check": {
+      "post": {
+        "operationId": "checkPlanOrder",
+        "tags": ["plans"],
+        "summary": "Ask the vendor whether an order was paid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          },
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanOrder" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/providers/{id}/orders/{orderId}/cancel": {
+      "post": {
+        "operationId": "cancelPlanOrder",
+        "tags": ["plans"],
+        "summary": "Give an order up that was not paid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+          },
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order; it may have been paid meanwhile",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PlanOrder" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/speech": {
+      "post": {
+        "operationId": "synthesizeSpeech",
+        "tags": ["speech"],
+        "summary": "Speak a text",
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SynthesizeSpeechBody" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The audio",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SynthesizedSpeech" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "500": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/transcriptions": {
+      "post": {
+        "operationId": "transcribe",
+        "tags": ["speech"],
+        "summary": "Write down what a recording says",
+        "description": "413 also when the speech service takes only a shorter or smaller recording.",
+        "requestBody": {
+          "description": "At most 37748736 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/TranscribeBody" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The text",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Transcription" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "500": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/voices": {
+      "get": {
+        "operationId": "listVoices",
+        "tags": ["speech"],
+        "summary": "The voices of the speech service the model settings chose",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 128 }
+          },
+          {
+            "name": "service",
+            "in": "query",
+            "required": false,
+            "description": "The account, as the caller last saw it.",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "expectedSeq",
+            "in": "query",
+            "required": false,
+            "description": "The `seq` of the model settings it goes by.",
+            "schema": { "type": "integer", "minimum": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The voices",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/VoiceList" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "registerVoice",
+        "tags": ["speech"],
+        "summary": "Make sure the speech service has a voice: from a recording or from words",
+        "description": "A voice it has already is left as it is.",
+        "requestBody": {
+          "description": "At most 37748736 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RegisterVoiceBody" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The voice",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RegisteredVoice" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "500": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "504": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/voices/{id}/delete": {
+      "post": {
+        "operationId": "deleteVoice",
+        "tags": ["speech"],
+        "summary": "Delete a voice from the owner’s own account at the speech service",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 256 }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/DeleteVoiceBody" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "It is gone",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/DeletedVoice" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "502": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/skills": {
+      "get": {
+        "operationId": "listSkills",
+        "tags": ["skills"],
+        "summary": "The skills of the agent: the built-in ones and the owner’s own",
+        "responses": {
+          "200": {
+            "description": "The skills",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SkillList" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "addSkill",
+        "tags": ["skills"],
+        "summary": "Add a skill of the owner",
+        "description": "The receipt names it. 400 SKILL_INVALID, 409 SKILL_DUPLICATE for a name that is taken, 409 SKILL_LIMIT_REACHED.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1572864 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/AddSkillBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; the receipt names the new skill",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/skills/{id}": {
+      "get": {
+        "operationId": "getSkill",
+        "tags": ["skills"],
+        "summary": "The text of a skill of the owner",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The skill",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Skill" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/skills/{id}/content": {
+      "get": {
+        "operationId": "downloadSkill",
+        "tags": ["skills"],
+        "summary": "A skill as a zip file",
+        "description": "Also a built-in one, and `openmaic`, the skill that teaches an agent this app.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "The file", "content": { "*/*": {} } },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/skills/{id}/delete": {
+      "post": {
+        "operationId": "deleteSkill",
+        "tags": ["skills"],
+        "summary": "Delete a skill of the owner",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents": {
+      "get": {
+        "operationId": "listAgents",
+        "tags": ["agents"],
+        "summary": "The teachers and classmates the owner can put into a course",
+        "responses": {
+          "200": {
+            "description": "All of them",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/AgentList" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createAgent",
+        "tags": ["agents"],
+        "summary": "Add an agent of the owner, under an id the client chose",
+        "description": "409 AGENT_EXISTS or AGENT_LIMIT_REACHED. 403 BUILT_IN_AGENT_READ_ONLY for the id of a built-in one.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 263168 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateAgentBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/update": {
+      "post": {
+        "operationId": "updateAgent",
+        "tags": ["agents"],
+        "summary": "Replace an agent of the owner",
+        "description": "403 BUILT_IN_AGENT_READ_ONLY for a built-in one.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 263168 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/UpdateAgentBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/delete": {
+      "post": {
+        "operationId": "deleteAgent",
+        "tags": ["agents"],
+        "summary": "Delete an agent of the owner",
+        "description": "Courses keep the ones they have. 403 BUILT_IN_AGENT_READ_ONLY for a built-in one.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/usage": {
+      "get": {
+        "operationId": "getUsage",
+        "tags": ["usage"],
+        "summary": "What the model services were used for on this installation",
+        "parameters": [
+          {
+            "name": "months",
+            "in": "query",
+            "required": false,
+            "description": "Months as `YYYY-MM`, separated by commas. Left out: all of them.",
+            "schema": { "type": "string", "pattern": "^\\d{4}-\\d{2}(,\\d{4}-\\d{2}){0,119}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Counted by model, day (UTC) and kind; without prices",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Usage" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/generation-options": {
+      "get": {
+        "operationId": "getGenerationOptions",
+        "tags": ["generations"],
+        "summary": "What a generation of the owner can use, and which files it can read",
+        "responses": {
+          "200": {
+            "description": "The options",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/GenerationOptions" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sandbox-settings": {
+      "get": {
+        "operationId": "getSandboxSettings",
+        "tags": ["sandbox-settings"],
+        "summary": "The sandbox of this installation",
+        "description": "403 SANDBOX_SETTINGS_FORBIDDEN for anyone but its administrator.",
+        "responses": {
+          "200": {
+            "description": "The settings, without the key",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SandboxSettings" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sandbox-settings/update": {
+      "post": {
+        "operationId": "updateSandboxSettings",
+        "tags": ["sandbox-settings"],
+        "summary": "Set up the sandbox of this installation",
+        "description": "409 SANDBOX_CONFLICT when the settings changed after `revision`, or while a sandbox is in use.",
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateSandboxSettingsBody" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The settings as they are now",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SandboxSettings" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
             "description": "Refused",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
@@ -7793,7 +10471,7 @@
             "properties": {
               "code": {
                 "type": "string",
-                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR. A host may answer codes of its own."
+                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own."
               },
               "reason": {
                 "type": "string",
@@ -7802,6 +10480,10 @@
               "message": {
                 "type": "string",
                 "description": "English, for diagnosis; never parse it."
+              },
+              "messageKey": {
+                "type": "string",
+                "description": "Translation key of a recovery message."
               }
             }
           }
@@ -7821,7 +10503,12 @@
               { "type": "string", "const": "material" },
               { "type": "string", "const": "material-folder" },
               { "type": "string", "const": "pbl_study" },
-              { "type": "string", "const": "classroom_chat" }
+              { "type": "string", "const": "classroom_chat" },
+              { "type": "string", "const": "profile" },
+              { "type": "string", "const": "preferences" },
+              { "type": "string", "const": "model-settings" },
+              { "type": "string", "const": "skill" },
+              { "type": "string", "const": "agent" }
             ],
             "description": "The kind of resource a reference or notification names."
           },
@@ -7982,7 +10669,7 @@
           "features": {
             "type": "array",
             "items": { "type": "string" },
-            "description": "Enabled features. Known names: generations, courses, folders, sessions, materials, notifications, classroom-chats. Ignore unknown ones."
+            "description": "Enabled features. Known names: generations, courses, folders, sessions, materials, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones."
           },
           "principal": { "$ref": "#/components/schemas/CallerPrincipal" }
         }
@@ -8299,6 +10986,20 @@
             },
             "description": "Every generated image and video the job reached, by element id."
           },
+          "mediaSummary": {
+            "type": "object",
+            "required": ["total", "failed"],
+            "properties": {
+              "total": { "type": "integer", "minimum": 0 },
+              "failed": { "type": "integer", "minimum": 0 }
+            },
+            "description": "How many images and videos it had, once `media` no longer lists them."
+          },
+          "narrationUnvoiced": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many speeches have no audio."
+          },
           "materialKinds": {
             "type": "array",
             "items": {
@@ -8376,6 +11077,20 @@
           },
           "error": {
             "anyOf": [{ "$ref": "#/components/schemas/GenerationFailure" }, { "type": "null" }]
+          },
+          "mediaSummary": {
+            "type": "object",
+            "required": ["total", "failed"],
+            "properties": {
+              "total": { "type": "integer", "minimum": 0 },
+              "failed": { "type": "integer", "minimum": 0 }
+            },
+            "description": "How many images and videos it had, once `media` no longer lists them."
+          },
+          "narrationUnvoiced": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many speeches have no audio."
           },
           "outlineAutoConfirmAt": {
             "type": "string",
@@ -8612,6 +11327,20 @@
             "description": "False for a course the host adds to the library: it can be read, and every command on it answers 404."
           },
           "generationComplete": { "type": "boolean" },
+          "publishedAt": {
+            "anyOf": [{ "type": "number" }, { "type": "null" }],
+            "description": "Milliseconds since 1970 for a public course, null for a private one."
+          },
+          "agentIds": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Who teaches it, of the owner’s agents."
+          },
+          "generatedAgents": {
+            "type": "array",
+            "items": { "type": "object", "patternProperties": { "^.*$": {} } },
+            "description": "The teachers made for this course, as the course format defines them."
+          },
           "scenes": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/CourseSceneEntry" },
@@ -8680,6 +11409,58 @@
           "folderId": {
             "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
             "description": "null: in no folder."
+          }
+        }
+      },
+      "CopyCourseBody": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string",
+            "maxLength": 35,
+            "description": "The language of the “(copy)” in its name."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CourseIssues": {
+        "type": "object",
+        "required": ["issues"],
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "kind", "sceneId", "severity", "source"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The same for the same problem each time it is read."
+                },
+                "kind": { "type": "string" },
+                "sceneId": { "type": "string" },
+                "elementId": { "type": "string" },
+                "actionId": { "type": "string" },
+                "severity": {
+                  "anyOf": [
+                    { "type": "string", "const": "error" },
+                    { "type": "string", "const": "warning" }
+                  ]
+                },
+                "source": {
+                  "anyOf": [
+                    { "type": "string", "const": "document" },
+                    { "type": "string", "const": "run" },
+                    { "type": "string", "const": "runtime" }
+                  ]
+                },
+                "evidence": {
+                  "type": "string",
+                  "const": "local-audio-unchecked",
+                  "description": "The audio may be in the owner’s browser, where only it can look."
+                }
+              }
+            }
           }
         }
       },
@@ -10405,6 +13186,1706 @@
             }
           }
         }
+      },
+      "Profile": {
+        "type": "object",
+        "required": ["seq", "nickname", "avatar", "bio"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "0: the owner has not saved a profile yet."
+          },
+          "nickname": { "type": "string", "maxLength": 2000 },
+          "avatar": {
+            "type": "string",
+            "maxLength": 200000,
+            "description": "The path of a picture the web app ships, or a small picture as a data URL. Empty: none chosen."
+          },
+          "bio": { "type": "string", "maxLength": 2000 }
+        }
+      },
+      "UpdateProfileBody": {
+        "type": "object",
+        "required": ["expectedSeq"],
+        "properties": {
+          "expectedSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The `seq` of the profile that was changed."
+          },
+          "nickname": { "type": "string", "maxLength": 2000 },
+          "avatar": {
+            "type": "string",
+            "maxLength": 200000,
+            "description": "The path of a picture the web app ships, or a small picture as a data URL. Empty: none chosen."
+          },
+          "bio": { "type": "string", "maxLength": 2000 }
+        },
+        "additionalProperties": false,
+        "description": "What is left out stays as it is."
+      },
+      "Preferences": {
+        "type": "object",
+        "required": ["seq"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "0: the owner has not saved any yet."
+          },
+          "voice": {
+            "type": "object",
+            "required": ["providerId", "voiceId"],
+            "properties": {
+              "providerId": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "modelId": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "account": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The account a private voice was chosen from."
+              }
+            },
+            "description": "Who narrates, while the speech slot names this provider."
+          },
+          "speechSpeed": { "type": "number", "minimum": 0.25, "maximum": 4 },
+          "speechInputLanguage": {
+            "type": "string",
+            "maxLength": 35,
+            "description": "Empty: detected, or the language of the app."
+          },
+          "reviewOutline": {
+            "type": "boolean",
+            "description": "Stop at the outline of a new course."
+          },
+          "autoConfirmAnswer": {
+            "type": "boolean",
+            "description": "Take the answer the agent recommends after a countdown."
+          },
+          "autoPlayLecture": { "type": "boolean" },
+          "playbackSpeed": { "type": "number", "minimum": 0.25, "maximum": 4 },
+          "agentMode": {
+            "anyOf": [
+              { "type": "string", "const": "preset" },
+              { "type": "string", "const": "auto" }
+            ]
+          },
+          "agentIds": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "maxItems": 50,
+            "description": "Who teaches a new course in the `preset` mode."
+          },
+          "autoAgentCount": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "agentVoices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["agentId", "providerId", "voiceId"],
+              "properties": {
+                "agentId": { "type": "string", "minLength": 1, "maxLength": 256 },
+                "providerId": { "type": "string", "minLength": 1, "maxLength": 256 },
+                "modelId": { "type": "string", "minLength": 1, "maxLength": 256 },
+                "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 }
+              }
+            },
+            "maxItems": 500,
+            "description": "The voices the owner chose for agents, one per agent."
+          }
+        }
+      },
+      "UpdatePreferencesBody": {
+        "type": "object",
+        "properties": {
+          "expectedSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Refuse the change when the preferences are not at this `seq`."
+          },
+          "voice": {
+            "type": "object",
+            "required": ["providerId", "voiceId"],
+            "properties": {
+              "providerId": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "modelId": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "account": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The account a private voice was chosen from."
+              }
+            },
+            "description": "Who narrates, while the speech slot names this provider."
+          },
+          "speechSpeed": { "type": "number", "minimum": 0.25, "maximum": 4 },
+          "speechInputLanguage": {
+            "type": "string",
+            "maxLength": 35,
+            "description": "Empty: detected, or the language of the app."
+          },
+          "reviewOutline": {
+            "type": "boolean",
+            "description": "Stop at the outline of a new course."
+          },
+          "autoConfirmAnswer": {
+            "type": "boolean",
+            "description": "Take the answer the agent recommends after a countdown."
+          },
+          "autoPlayLecture": { "type": "boolean" },
+          "playbackSpeed": { "type": "number", "minimum": 0.25, "maximum": 4 },
+          "agentMode": {
+            "anyOf": [
+              { "type": "string", "const": "preset" },
+              { "type": "string", "const": "auto" }
+            ]
+          },
+          "agentIds": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "maxItems": 50,
+            "description": "Who teaches a new course in the `preset` mode."
+          },
+          "autoAgentCount": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "agentVoices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["agentId", "providerId", "voiceId"],
+              "properties": {
+                "agentId": { "type": "string", "minLength": 1, "maxLength": 256 },
+                "providerId": { "type": "string", "minLength": 1, "maxLength": 256 },
+                "modelId": { "type": "string", "minLength": 1, "maxLength": 256 },
+                "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 }
+              }
+            },
+            "maxItems": 500,
+            "description": "The voices the owner chose for agents, one per agent."
+          }
+        },
+        "additionalProperties": false,
+        "description": "What is left out stays as it is; a list replaces the whole list."
+      },
+      "ProviderCapability": {
+        "anyOf": [
+          { "type": "string", "const": "chat" },
+          { "type": "string", "const": "tts" },
+          { "type": "string", "const": "asr" },
+          { "type": "string", "const": "image" },
+          { "type": "string", "const": "video" },
+          { "type": "string", "const": "webSearch" },
+          { "type": "string", "const": "webFetch" },
+          { "type": "string", "const": "document" }
+        ]
+      },
+      "SlotAssignment": {
+        "anyOf": [
+          { "type": "string", "minLength": 1 },
+          { "type": "null" },
+          {
+            "type": "object",
+            "patternProperties": { "^.*$": {} },
+            "description": "With settings of its own, as `slots` of openmaic.yml has it."
+          }
+        ],
+        "description": "`provider:model`, a provider alone for its default model, or null for off."
+      },
+      "ConfiguredVoice": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "language": { "type": "string" },
+          "gender": {
+            "anyOf": [
+              { "type": "string", "const": "male" },
+              { "type": "string", "const": "female" },
+              { "type": "string", "const": "neutral" }
+            ]
+          }
+        }
+      },
+      "ProviderPresetView": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "capabilities",
+          "requiresBaseUrl",
+          "customEndpoint",
+          "recommended"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "kind": {
+            "anyOf": [
+              { "type": "string", "const": "single" },
+              { "type": "string", "const": "token-plan" }
+            ]
+          },
+          "capabilities": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {
+                "type": "object",
+                "required": ["models"],
+                "properties": {
+                  "models": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["id", "name"],
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string" },
+                        "capabilities": {
+                          "type": "object",
+                          "properties": {
+                            "streaming": { "type": "boolean" },
+                            "tools": { "type": "boolean" },
+                            "vision": { "type": "boolean" },
+                            "thinking": { "description": "Which thinking controls the model has." }
+                          }
+                        },
+                        "contextWindow": { "type": "number" },
+                        "outputWindow": { "type": "number" }
+                      }
+                    }
+                  },
+                  "registryId": { "type": "string" }
+                }
+              }
+            },
+            "description": "What it offers, by capability, with the models to pick from."
+          },
+          "requiresBaseUrl": { "type": "boolean" },
+          "customEndpoint": {
+            "type": "boolean",
+            "description": "Whether it can have a base URL of its own."
+          },
+          "regionalEndpoint": {
+            "type": "string",
+            "description": "The only endpoint it takes, with `<region>` for the region."
+          },
+          "recommended": {
+            "type": "object",
+            "patternProperties": { "^.*$": { "type": "string" } },
+            "description": "Assignments the preset recommends, by slot."
+          }
+        }
+      },
+      "ConfiguredProvider": {
+        "type": "object",
+        "required": ["id", "preset", "presetName", "presetKind", "source", "capabilities"],
+        "properties": {
+          "id": { "type": "string" },
+          "preset": { "type": "string" },
+          "presetName": { "type": "string" },
+          "presetKind": {
+            "anyOf": [
+              { "type": "string", "const": "single" },
+              { "type": "string", "const": "token-plan" }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              { "type": "string", "const": "deployment" },
+              { "type": "string", "const": "workspace" }
+            ],
+            "description": "Who declares it. A provider of the deployment is read-only."
+          },
+          "accountPlan": {
+            "type": "string",
+            "description": "The plan whose models `listPlanModels` answers."
+          },
+          "baseUrl": { "type": "string" },
+          "models": { "type": "array", "items": { "type": "string" } },
+          "modelContextWindows": {
+            "type": "object",
+            "patternProperties": { "^.*$": { "type": "number" } }
+          },
+          "modelVision": {
+            "type": "object",
+            "patternProperties": { "^.*$": { "type": "boolean" } }
+          },
+          "options": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {
+                "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "boolean" }]
+              }
+            }
+          },
+          "voices": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ConfiguredVoice" }
+          },
+          "cloneTarget": {
+            "type": "string",
+            "description": "The model its cloned voices have to be made for."
+          },
+          "capabilities": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {
+                "type": "object",
+                "required": ["models"],
+                "properties": {
+                  "models": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["id", "name"],
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string" },
+                        "capabilities": {
+                          "type": "object",
+                          "properties": {
+                            "streaming": { "type": "boolean" },
+                            "tools": { "type": "boolean" },
+                            "vision": { "type": "boolean" },
+                            "thinking": { "description": "Which thinking controls the model has." }
+                          }
+                        },
+                        "contextWindow": { "type": "number" },
+                        "outputWindow": { "type": "number" }
+                      }
+                    }
+                  },
+                  "registryId": { "type": "string" }
+                }
+              }
+            },
+            "description": "What it offers, by capability, with the models to pick from."
+          },
+          "unsupportedCapabilities": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProviderCapability" },
+            "description": "What the account behind the key does not have, as its vendor reported."
+          },
+          "key": {
+            "type": "object",
+            "required": ["set"],
+            "properties": {
+              "set": { "type": "boolean" },
+              "mask": { "type": "string" },
+              "unreadable": { "type": "boolean" }
+            },
+            "description": "Only on a provider of the owner. Never the key itself."
+          }
+        }
+      },
+      "ModelSlot": {
+        "type": "object",
+        "required": ["slot", "parent", "capability", "configOnly", "locked", "source", "effective"],
+        "properties": {
+          "slot": { "type": "string" },
+          "parent": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The slot it follows while it has no assignment."
+          },
+          "capability": { "$ref": "#/components/schemas/ProviderCapability" },
+          "configOnly": { "type": "boolean" },
+          "locked": { "type": "boolean", "description": "Fixed by the deployment." },
+          "source": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": ["kind"],
+                "properties": {
+                  "kind": {
+                    "anyOf": [
+                      { "type": "string", "const": "default" },
+                      { "type": "string", "const": "workspace" },
+                      { "type": "string", "const": "locked" },
+                      { "type": "string", "const": "unconfigured" }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["kind", "from"],
+                "properties": {
+                  "kind": { "type": "string", "const": "inherited" },
+                  "from": { "type": "string" }
+                }
+              }
+            ]
+          },
+          "assignment": { "$ref": "#/components/schemas/SlotAssignment" },
+          "serverDefault": { "$ref": "#/components/schemas/SlotAssignment" },
+          "effective": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "status",
+                  "resolvedAt",
+                  "source",
+                  "requirements",
+                  "providerId",
+                  "providerSource",
+                  "presetId",
+                  "registryId"
+                ],
+                "properties": {
+                  "status": { "type": "string", "const": "assigned" },
+                  "resolvedAt": { "type": "string" },
+                  "source": {
+                    "anyOf": [
+                      { "type": "string", "const": "default" },
+                      { "type": "string", "const": "workspace" },
+                      { "type": "string", "const": "locked" }
+                    ]
+                  },
+                  "requirements": {},
+                  "providerId": { "type": "string" },
+                  "providerSource": {
+                    "anyOf": [
+                      { "type": "string", "const": "deployment" },
+                      { "type": "string", "const": "workspace" }
+                    ],
+                    "description": "Who declares it. A provider of the deployment is read-only."
+                  },
+                  "catalogue": { "type": "boolean", "const": false },
+                  "presetId": { "type": "string" },
+                  "registryId": { "type": "string" },
+                  "baseUrl": { "type": "string" },
+                  "options": {
+                    "type": "object",
+                    "patternProperties": {
+                      "^.*$": {
+                        "anyOf": [{ "type": "string" }, { "type": "number" }, { "type": "boolean" }]
+                      }
+                    }
+                  },
+                  "voices": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/ConfiguredVoice" }
+                  },
+                  "modelId": { "type": "string" },
+                  "declaredContextWindow": { "type": "number" },
+                  "declaredVision": { "type": "boolean" },
+                  "fallback": {
+                    "type": "object",
+                    "required": ["providerId", "providerSource", "presetId", "registryId"],
+                    "properties": {
+                      "providerId": { "type": "string" },
+                      "providerSource": {
+                        "anyOf": [
+                          { "type": "string", "const": "deployment" },
+                          { "type": "string", "const": "workspace" }
+                        ],
+                        "description": "Who declares it. A provider of the deployment is read-only."
+                      },
+                      "catalogue": { "type": "boolean", "const": false },
+                      "presetId": { "type": "string" },
+                      "registryId": { "type": "string" },
+                      "baseUrl": { "type": "string" },
+                      "options": {
+                        "type": "object",
+                        "patternProperties": {
+                          "^.*$": {
+                            "anyOf": [
+                              { "type": "string" },
+                              { "type": "number" },
+                              { "type": "boolean" }
+                            ]
+                          }
+                        }
+                      },
+                      "voices": {
+                        "type": "array",
+                        "items": { "$ref": "#/components/schemas/ConfiguredVoice" }
+                      },
+                      "modelId": { "type": "string" },
+                      "declaredContextWindow": { "type": "number" },
+                      "declaredVision": { "type": "boolean" }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["status", "resolvedAt", "source"],
+                "properties": {
+                  "status": { "type": "string", "const": "disabled" },
+                  "resolvedAt": { "type": "string" },
+                  "source": {
+                    "anyOf": [
+                      { "type": "string", "const": "default" },
+                      { "type": "string", "const": "workspace" },
+                      { "type": "string", "const": "locked" }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": ["status"],
+                "properties": { "status": { "type": "string", "const": "unassigned" } }
+              },
+              {
+                "type": "object",
+                "required": ["status", "message"],
+                "properties": {
+                  "status": { "type": "string", "const": "invalid" },
+                  "message": { "type": "string" }
+                }
+              }
+            ],
+            "description": "What a call that needs the slot uses."
+          }
+        }
+      },
+      "ModelSettings": {
+        "type": "object",
+        "required": ["seq", "allowUserKeys", "presets", "providers", "slots"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "0: the owner has not saved any settings yet."
+          },
+          "allowUserKeys": {
+            "type": "boolean",
+            "description": "False: the owner chooses among the providers of the deployment."
+          },
+          "presets": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProviderPresetView" },
+            "description": "What a provider can be added from."
+          },
+          "providers": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ConfiguredProvider" }
+          },
+          "slots": { "type": "array", "items": { "$ref": "#/components/schemas/ModelSlot" } },
+          "webFetchProviders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "requiresApiKey"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "nameKey": { "type": "string" },
+                "icon": { "type": "string" },
+                "requiresApiKey": { "type": "boolean" },
+                "credentialPresets": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          }
+        }
+      },
+      "ModelSettingsChange": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": ["kind"],
+            "properties": {
+              "kind": { "type": "string", "const": "slots" },
+              "set": {
+                "type": "object",
+                "patternProperties": { "^.*$": { "$ref": "#/components/schemas/SlotAssignment" } }
+              },
+              "clear": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "description": "Slots that lose the assignment of the owner."
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["kind", "id", "preset"],
+            "properties": {
+              "kind": { "type": "string", "const": "provider" },
+              "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "preset": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "apiKey": {
+                "type": "string",
+                "writeOnly": true,
+                "description": "Left out: the stored key stays. Empty: it is removed."
+              },
+              "baseUrl": { "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
+              "models": {
+                "anyOf": [
+                  { "type": "array", "items": { "type": "string", "minLength": 1 } },
+                  { "type": "null" }
+                ]
+              },
+              "modelContextWindows": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "patternProperties": { "^.*$": { "type": "integer", "minimum": 1 } }
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "modelVision": {
+                "anyOf": [
+                  { "type": "object", "patternProperties": { "^.*$": { "type": "boolean" } } },
+                  { "type": "null" }
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "description": "Adds the provider or changes it. What is left out stays; null removes it."
+          },
+          {
+            "type": "object",
+            "required": ["kind", "id"],
+            "properties": {
+              "kind": { "type": "string", "const": "remove-provider" },
+              "id": { "type": "string", "minLength": 1, "maxLength": 128 }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "UpdateModelSettingsBody": {
+        "type": "object",
+        "required": ["expectedSeq", "change"],
+        "properties": {
+          "expectedSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The `seq` of the settings the change was worked out from."
+          },
+          "change": { "$ref": "#/components/schemas/ModelSettingsChange" }
+        },
+        "additionalProperties": false
+      },
+      "ProviderModels": {
+        "type": "object",
+        "required": ["models", "total", "filtered"],
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id"],
+              "properties": { "id": { "type": "string" }, "ownedBy": { "type": "string" } }
+            }
+          },
+          "total": { "type": "integer", "minimum": 0 },
+          "filtered": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many were left out because they are not language models."
+          }
+        }
+      },
+      "CheckProviderBody": {
+        "type": "object",
+        "required": ["capability"],
+        "properties": {
+          "capability": {
+            "anyOf": [
+              { "type": "string", "const": "chat" },
+              { "type": "string", "const": "image" },
+              { "type": "string", "const": "video" },
+              { "type": "string", "const": "document" }
+            ],
+            "description": "Speech is checked by using it: see `synthesizeSpeech` and `transcribe`."
+          },
+          "model": { "type": "string", "minLength": 1, "description": "Required for `chat`." }
+        },
+        "additionalProperties": false
+      },
+      "ProviderCheck": {
+        "type": "object",
+        "required": ["message"],
+        "properties": {
+          "message": { "type": "string", "description": "English, for diagnosis." },
+          "reply": { "type": "string", "description": "What a language model answered." }
+        }
+      },
+      "PlanQuota": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": ["status", "windows", "balances"],
+            "properties": {
+              "status": { "type": "string", "const": "available" },
+              "windows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["period"],
+                  "properties": {
+                    "category": { "type": "string" },
+                    "period": {
+                      "anyOf": [
+                        { "type": "string", "const": "hours" },
+                        { "type": "string", "const": "week" },
+                        { "type": "string", "const": "month" }
+                      ]
+                    },
+                    "hours": { "type": "number" },
+                    "remainingPercent": { "type": "number" },
+                    "used": { "type": "number" },
+                    "total": { "type": "number" },
+                    "unlimited": { "type": "boolean" },
+                    "resetsAt": { "type": "string", "description": "ISO 8601." }
+                  }
+                }
+              },
+              "balances": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["currency", "amount"],
+                  "properties": {
+                    "currency": { "type": "string" },
+                    "amount": {
+                      "type": "string",
+                      "description": "A decimal number, as the vendor writes it."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["status", "week"],
+            "properties": {
+              "status": { "type": "string", "const": "credits" },
+              "week": {
+                "type": "object",
+                "required": ["remaining", "limit"],
+                "properties": {
+                  "remaining": { "type": "string" },
+                  "limit": { "type": "string" },
+                  "resetsAt": { "type": "string", "description": "ISO 8601." }
+                }
+              },
+              "extra": { "type": "string" }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["status"],
+            "properties": {
+              "status": {
+                "anyOf": [
+                  { "type": "string", "const": "no-subscription" },
+                  { "type": "string", "const": "expired" },
+                  { "type": "string", "const": "unavailable" }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What is left of the plan behind a provider, as its vendor reports it."
+      },
+      "PlanConnection": {
+        "type": "object",
+        "required": ["available", "state", "noticeAcknowledged"],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether this owner can connect the plan here."
+          },
+          "reason": { "type": "string", "description": "Why it is not available." },
+          "state": {
+            "anyOf": [
+              { "type": "string", "const": "disconnected" },
+              { "type": "string", "const": "connected" },
+              { "type": "string", "const": "sharing-disabled" },
+              { "type": "string", "const": "reauth-required" }
+            ]
+          },
+          "email": { "type": "string" },
+          "noticeAcknowledged": { "type": "boolean" },
+          "canForgetRegistration": { "type": "boolean", "const": true }
+        }
+      },
+      "PlanModels": {
+        "type": "object",
+        "required": ["models"],
+        "properties": {
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "contextWindow": { "type": "number" },
+                "vision": { "type": "boolean" },
+                "thinking": { "description": "Which thinking controls the model has." }
+              }
+            }
+          }
+        }
+      },
+      "StartPlanSignInBody": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "The origin of the page that asks. It decides whether the browser can come back to it."
+          },
+          "locale": {
+            "type": "string",
+            "maxLength": 35,
+            "description": "The language of the page shown at the end."
+          },
+          "slots": {
+            "anyOf": [
+              { "type": "string", "const": "keep" },
+              { "type": "string", "const": "overwrite" }
+            ],
+            "description": "Whether the plan takes over slots that have an assignment already."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlanSignIn": {
+        "type": "object",
+        "required": ["attemptId", "url", "expiresAt", "flow"],
+        "properties": {
+          "attemptId": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "url": { "type": "string", "description": "The page to open." },
+          "expiresAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "flow": {
+            "anyOf": [
+              { "type": "string", "const": "browser" },
+              { "type": "string", "const": "paste" },
+              { "type": "string", "const": "code" }
+            ],
+            "description": "`browser`: the browser comes back by itself. `paste`: the user copies the address it ends at into complete-sign-in. `code`: the user enters `userCode` on the page."
+          },
+          "userCode": { "type": "string" },
+          "interval": {
+            "type": "number",
+            "description": "Seconds between two checks of a `code` sign-in."
+          }
+        }
+      },
+      "PlanSignInOutcome": {
+        "type": "object",
+        "required": ["outcome"],
+        "properties": {
+          "outcome": {
+            "anyOf": [
+              { "type": "string", "const": "pending" },
+              { "type": "string", "const": "connected" },
+              { "type": "string", "const": "sharing-disabled" },
+              { "type": "string", "const": "cancelled" },
+              { "type": "string", "const": "denied" },
+              { "type": "string", "const": "expired" },
+              { "type": "string", "const": "account-mismatch" },
+              { "type": "string", "const": "invalid-callback" },
+              { "type": "string", "const": "failed" }
+            ]
+          }
+        }
+      },
+      "CompletePlanSignInBody": {
+        "type": "object",
+        "required": ["address"],
+        "properties": {
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "writeOnly": true,
+            "description": "The whole address the browser ended at, with its query."
+          },
+          "attemptId": { "type": "string", "minLength": 1, "maxLength": 256 }
+        },
+        "additionalProperties": false
+      },
+      "CompletedPlanSignIn": {
+        "type": "object",
+        "required": ["outcome"],
+        "properties": {
+          "outcome": {
+            "anyOf": [
+              { "type": "string", "const": "pending" },
+              { "type": "string", "const": "connected" },
+              { "type": "string", "const": "sharing-disabled" },
+              { "type": "string", "const": "cancelled" },
+              { "type": "string", "const": "denied" },
+              { "type": "string", "const": "expired" },
+              { "type": "string", "const": "account-mismatch" },
+              { "type": "string", "const": "invalid-callback" },
+              { "type": "string", "const": "failed" }
+            ]
+          },
+          "locale": { "type": "string", "description": "As the sign-in was started with." },
+          "returnTo": {
+            "type": "string",
+            "description": "The origin of the page the sign-in was started from."
+          }
+        }
+      },
+      "PlanDisconnected": {
+        "type": "object",
+        "required": ["revoked"],
+        "properties": {
+          "revoked": {
+            "type": "boolean",
+            "description": "False: the plan did not confirm that it revoked the connection."
+          }
+        }
+      },
+      "PlanOrder": {
+        "type": "object",
+        "required": ["id", "product", "offerId", "method", "amount", "state"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+          "product": {
+            "anyOf": [
+              { "type": "string", "const": "subscription" },
+              { "type": "string", "const": "credits" }
+            ]
+          },
+          "offerId": { "type": "string" },
+          "method": {
+            "anyOf": [
+              { "type": "string", "const": "wechat" },
+              { "type": "string", "const": "alipay" }
+            ]
+          },
+          "amount": { "type": "number", "description": "In fen (1/100 CNY)." },
+          "state": {
+            "anyOf": [
+              { "type": "string", "const": "pending" },
+              { "type": "string", "const": "paid" },
+              { "type": "string", "const": "credited" },
+              { "type": "string", "const": "closed" }
+            ],
+            "description": "`paid`: the money arrived and what was bought is about to. `closed`: it can no longer be paid."
+          },
+          "paymentUrl": {
+            "type": "string",
+            "description": "While pending: what the payment code encodes."
+          }
+        }
+      },
+      "PlanShop": {
+        "type": "object",
+        "required": ["offers", "methods", "agreements", "orders"],
+        "properties": {
+          "offers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["product", "id", "credits", "price"],
+              "properties": {
+                "product": {
+                  "anyOf": [
+                    { "type": "string", "const": "subscription" },
+                    { "type": "string", "const": "credits" }
+                  ]
+                },
+                "id": { "type": "string" },
+                "credits": { "type": "number" },
+                "price": { "type": "number", "description": "In fen (1/100 CNY)." },
+                "laterPrice": {
+                  "type": "number",
+                  "description": "`price` is for the first month; the later ones cost this."
+                }
+              }
+            }
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                { "type": "string", "const": "wechat" },
+                { "type": "string", "const": "alipay" }
+              ]
+            }
+          },
+          "agreements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["type", "version", "title", "url"],
+              "properties": {
+                "type": { "type": "string" },
+                "version": { "type": "string" },
+                "title": { "type": "string" },
+                "url": { "type": "string" }
+              }
+            }
+          },
+          "orders": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/PlanOrder" },
+            "description": "The ones not finished yet."
+          }
+        }
+      },
+      "OrderFromPlanBody": {
+        "type": "object",
+        "required": ["product", "offerId", "method", "agreements"],
+        "properties": {
+          "product": {
+            "anyOf": [
+              { "type": "string", "const": "subscription" },
+              { "type": "string", "const": "credits" }
+            ]
+          },
+          "offerId": { "type": "string", "minLength": 1 },
+          "method": {
+            "anyOf": [
+              { "type": "string", "const": "wechat" },
+              { "type": "string", "const": "alipay" }
+            ]
+          },
+          "agreements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["type", "version"],
+              "properties": { "type": { "type": "string" }, "version": { "type": "string" } }
+            },
+            "description": "The agreements the user accepted, in the version the shop answered."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SynthesizeSpeechBody": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 100000 },
+          "voice": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "\\S" },
+          "speed": { "type": "number", "exclusiveMinimum": 0, "maximum": 4 },
+          "providerOptions": {
+            "type": "object",
+            "patternProperties": { "^.*$": {} },
+            "description": "Settings of the speech service, as its own module defines them."
+          },
+          "preview": {
+            "type": "object",
+            "required": ["provider"],
+            "properties": {
+              "provider": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+              "model": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": false,
+            "description": "Another configured provider than the one the model settings chose, to try it out."
+          },
+          "resumable": {
+            "type": "boolean",
+            "description": "true: a connection that times out is tried again, and the call ends when the caller goes away."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SynthesizedSpeech": {
+        "type": "object",
+        "required": ["audio", "format"],
+        "properties": {
+          "audio": { "type": "string", "description": "Base64." },
+          "format": { "type": "string", "description": "For example `mp3` or `wav`." }
+        }
+      },
+      "TranscribeBody": {
+        "type": "object",
+        "required": ["audio", "mimeType"],
+        "properties": {
+          "audio": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 34952536,
+            "description": "Base64."
+          },
+          "mimeType": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "fileName": { "type": "string", "maxLength": 255 },
+          "language": {
+            "type": "string",
+            "maxLength": 35,
+            "description": "Left out: the service tells it by itself."
+          },
+          "preview": {
+            "type": "object",
+            "required": ["provider"],
+            "properties": {
+              "provider": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+              "model": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": false,
+            "description": "Another configured provider than the one the model settings chose, to try it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Transcription": {
+        "type": "object",
+        "required": ["text"],
+        "properties": { "text": { "type": "string" } }
+      },
+      "VoiceList": {
+        "type": "object",
+        "required": ["voices", "canDelete"],
+        "properties": {
+          "voices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "kind"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "language": { "type": "string" },
+                "gender": {
+                  "anyOf": [
+                    { "type": "string", "const": "male" },
+                    { "type": "string", "const": "female" },
+                    { "type": "string", "const": "neutral" }
+                  ]
+                },
+                "kind": {
+                  "anyOf": [
+                    { "type": "string", "const": "system" },
+                    { "type": "string", "const": "clone" },
+                    { "type": "string", "const": "designed" }
+                  ]
+                },
+                "canDelete": { "type": "boolean" }
+              }
+            }
+          },
+          "canDelete": {
+            "type": "boolean",
+            "description": "Whether the owner’s own account can delete voices."
+          }
+        }
+      },
+      "RegisterVoiceBody": {
+        "type": "object",
+        "required": ["voiceId"],
+        "properties": {
+          "provider": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "service": { "type": "string", "description": "The account, as the caller last saw it." },
+          "expectedSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The `seq` of the model settings it goes by."
+          },
+          "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "design": { "description": "What the voice should sound like, to make it from words." },
+          "language": { "type": "string", "maxLength": 35 },
+          "referenceAudio": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 34952536,
+            "description": "A recording to clone, in base64."
+          },
+          "mimeType": { "type": "string", "maxLength": 128 },
+          "referenceText": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "What the recording says."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisteredVoice": {
+        "type": "object",
+        "required": ["voiceId", "registered"],
+        "properties": {
+          "voiceId": { "type": "string" },
+          "registered": { "type": "boolean" },
+          "requiresVerification": {
+            "type": "boolean",
+            "const": true,
+            "description": "The service wants the person to confirm the voice first."
+          },
+          "referenceAudio": {
+            "type": "string",
+            "description": "Base64: the recording a voice made from words was made with."
+          },
+          "mimeType": { "type": "string" }
+        }
+      },
+      "DeleteVoiceBody": {
+        "type": "object",
+        "required": ["provider", "kind"],
+        "properties": {
+          "provider": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "service": { "type": "string", "description": "The account, as the caller last saw it." },
+          "expectedSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The `seq` of the model settings it goes by."
+          },
+          "kind": {
+            "anyOf": [
+              { "type": "string", "const": "clone" },
+              { "type": "string", "const": "designed" }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeletedVoice": {
+        "type": "object",
+        "required": ["voiceId"],
+        "properties": { "voiceId": { "type": "string" } }
+      },
+      "SkillListItem": {
+        "type": "object",
+        "required": ["id", "name", "description", "hasConstraints", "source"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+          "name": {
+            "type": "string",
+            "description": "What a message calls it by, after the slash."
+          },
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "hasConstraints": { "type": "boolean" },
+          "source": {
+            "anyOf": [
+              { "type": "string", "const": "builtin" },
+              { "type": "string", "const": "user" }
+            ],
+            "description": "`user`: added by the owner, who can delete it."
+          }
+        }
+      },
+      "SkillList": {
+        "type": "object",
+        "required": ["skills"],
+        "properties": {
+          "skills": { "type": "array", "items": { "$ref": "#/components/schemas/SkillListItem" } }
+        }
+      },
+      "Skill": {
+        "type": "object",
+        "required": ["id", "content"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+          "content": {
+            "type": "string",
+            "description": "The text of the skill, without its front matter."
+          }
+        }
+      },
+      "AddSkillBody": {
+        "type": "object",
+        "required": ["fileName", "content"],
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "A name that ends in `.zip` is a packed skill; any other a SKILL.md."
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1398104,
+            "description": "The file in base64, at most 1 MiB of it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Agent": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "role",
+          "persona",
+          "avatar",
+          "color",
+          "allowedActions",
+          "priority",
+          "isDefault",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "role": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "persona": { "type": "string", "maxLength": 32000 },
+          "avatar": { "type": "string", "maxLength": 2048 },
+          "color": { "type": "string", "maxLength": 64 },
+          "allowedActions": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "maxItems": 64
+          },
+          "priority": { "type": "number", "minimum": 0, "maximum": 100 },
+          "voiceConfig": {
+            "type": "object",
+            "required": ["providerId", "voiceId"],
+            "properties": {
+              "providerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "modelId": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 }
+            },
+            "additionalProperties": false
+          },
+          "voiceDesign": {
+            "type": "object",
+            "required": ["identity", "texture", "delivery"],
+            "properties": {
+              "identity": { "type": "string", "maxLength": 500 },
+              "texture": { "type": "string", "maxLength": 500 },
+              "delivery": { "type": "string", "maxLength": 500 },
+              "gender": {
+                "anyOf": [
+                  { "type": "string", "const": "male" },
+                  { "type": "string", "const": "female" }
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "isDefault": {
+            "type": "boolean",
+            "description": "Built in: it cannot be changed or deleted."
+          },
+          "createdAt": { "type": "string", "description": "ISO 8601." },
+          "updatedAt": { "type": "string", "description": "ISO 8601." }
+        }
+      },
+      "AgentList": {
+        "type": "object",
+        "required": ["agents"],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Agent" },
+            "description": "The built-in ones first."
+          }
+        }
+      },
+      "CreateAgentBody": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "role",
+          "persona",
+          "avatar",
+          "color",
+          "allowedActions",
+          "priority"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "role": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "persona": { "type": "string", "maxLength": 32000 },
+          "avatar": { "type": "string", "maxLength": 2048 },
+          "color": { "type": "string", "maxLength": 64 },
+          "allowedActions": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "maxItems": 64
+          },
+          "priority": { "type": "number", "minimum": 0, "maximum": 100 },
+          "voiceConfig": {
+            "type": "object",
+            "required": ["providerId", "voiceId"],
+            "properties": {
+              "providerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "modelId": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 }
+            },
+            "additionalProperties": false
+          },
+          "voiceDesign": {
+            "type": "object",
+            "required": ["identity", "texture", "delivery"],
+            "properties": {
+              "identity": { "type": "string", "maxLength": 500 },
+              "texture": { "type": "string", "maxLength": 500 },
+              "delivery": { "type": "string", "maxLength": 500 },
+              "gender": {
+                "anyOf": [
+                  { "type": "string", "const": "male" },
+                  { "type": "string", "const": "female" }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateAgentBody": {
+        "type": "object",
+        "required": ["name", "role", "persona", "avatar", "color", "allowedActions", "priority"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "role": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "persona": { "type": "string", "maxLength": 32000 },
+          "avatar": { "type": "string", "maxLength": 2048 },
+          "color": { "type": "string", "maxLength": 64 },
+          "allowedActions": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "maxItems": 64
+          },
+          "priority": { "type": "number", "minimum": 0, "maximum": 100 },
+          "voiceConfig": {
+            "type": "object",
+            "required": ["providerId", "voiceId"],
+            "properties": {
+              "providerId": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "modelId": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 }
+            },
+            "additionalProperties": false
+          },
+          "voiceDesign": {
+            "type": "object",
+            "required": ["identity", "texture", "delivery"],
+            "properties": {
+              "identity": { "type": "string", "maxLength": 500 },
+              "texture": { "type": "string", "maxLength": 500 },
+              "delivery": { "type": "string", "maxLength": 500 },
+              "gender": {
+                "anyOf": [
+                  { "type": "string", "const": "male" },
+                  { "type": "string", "const": "female" }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "All of the agent: a field that is left out is removed."
+      },
+      "UsageBucket": {
+        "type": "object",
+        "required": [
+          "key",
+          "kind",
+          "unit",
+          "requests",
+          "inputTokens",
+          "outputTokens",
+          "cacheReadTokens",
+          "cacheCreationTokens",
+          "totalTokens",
+          "quantity"
+        ],
+        "properties": {
+          "key": { "type": "string" },
+          "kind": {
+            "anyOf": [
+              { "type": "string", "const": "llm" },
+              { "type": "string", "const": "image" },
+              { "type": "string", "const": "video" },
+              { "type": "string", "const": "tts" },
+              { "type": "string", "const": "asr" }
+            ]
+          },
+          "unit": {
+            "anyOf": [
+              { "type": "string", "const": "token" },
+              { "type": "string", "const": "image" },
+              { "type": "string", "const": "second" },
+              { "type": "string", "const": "character" }
+            ]
+          },
+          "requests": { "type": "number" },
+          "inputTokens": { "type": "number" },
+          "outputTokens": { "type": "number" },
+          "cacheReadTokens": { "type": "number" },
+          "cacheCreationTokens": { "type": "number" },
+          "totalTokens": { "type": "number" },
+          "quantity": {
+            "type": "number",
+            "description": "Images, seconds or characters; 0 for tokens."
+          }
+        }
+      },
+      "Usage": {
+        "type": "object",
+        "required": ["totals", "byModel", "byDay", "byKind"],
+        "properties": {
+          "totals": {
+            "type": "object",
+            "required": ["requests", "llmTokens"],
+            "properties": { "requests": { "type": "number" }, "llmTokens": { "type": "number" } }
+          },
+          "byModel": { "type": "array", "items": { "$ref": "#/components/schemas/UsageBucket" } },
+          "byDay": { "type": "array", "items": { "$ref": "#/components/schemas/UsageBucket" } },
+          "byKind": { "type": "array", "items": { "$ref": "#/components/schemas/UsageBucket" } }
+        }
+      },
+      "GenerationOptions": {
+        "type": "object",
+        "required": ["capabilities", "materials"],
+        "properties": {
+          "capabilities": {
+            "type": "object",
+            "required": ["webSearch", "imageGeneration", "videoGeneration", "tts"],
+            "properties": {
+              "webSearch": { "type": "boolean" },
+              "imageGeneration": { "type": "boolean" },
+              "videoGeneration": { "type": "boolean" },
+              "tts": { "type": "boolean" }
+            }
+          },
+          "materials": {
+            "type": "object",
+            "required": [
+              "formats",
+              "maxCount",
+              "maxTotalBytes",
+              "maxDocumentBytes",
+              "maxMediaBytes"
+            ],
+            "properties": {
+              "formats": {
+                "type": "array",
+                "items": { "type": "object", "patternProperties": { "^.*$": {} } },
+                "description": "The file formats that can be read, with `mime` and `extensions`."
+              },
+              "maxCount": { "type": "integer", "minimum": 0 },
+              "maxTotalBytes": { "type": "integer", "minimum": 0 },
+              "maxDocumentBytes": { "type": "integer", "minimum": 0 },
+              "maxMediaBytes": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      },
+      "SandboxSettings": {
+        "type": "object",
+        "required": [
+          "revision",
+          "source",
+          "locked",
+          "hasOverrides",
+          "fields",
+          "keySet",
+          "keyUnreadable",
+          "configured",
+          "activeEnvironments",
+          "previewConfigured",
+          "checkpointConfigured"
+        ],
+        "properties": {
+          "revision": { "type": "integer", "minimum": 0 },
+          "source": {
+            "anyOf": [
+              { "type": "string", "const": "deployment" },
+              { "type": "string", "const": "settings" }
+            ]
+          },
+          "locked": { "type": "boolean" },
+          "hasOverrides": { "type": "boolean" },
+          "fields": {
+            "type": "object",
+            "required": [
+              "enabled",
+              "provider",
+              "connectionId",
+              "apiUrl",
+              "domain",
+              "template",
+              "desktopTemplate",
+              "lifetimeMs",
+              "maxActive",
+              "maxActivePerOwner"
+            ],
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "provider": { "type": "string", "const": "e2b-compatible" },
+              "connectionId": { "type": "string" },
+              "apiUrl": { "type": "string" },
+              "domain": { "type": "string" },
+              "template": { "type": "string" },
+              "desktopTemplate": { "type": "string" },
+              "lifetimeMs": { "type": "number" },
+              "maxActive": { "type": "number" },
+              "maxActivePerOwner": { "type": "number" }
+            }
+          },
+          "keySet": { "type": "boolean" },
+          "keyUnreadable": { "type": "boolean" },
+          "configured": { "type": "boolean" },
+          "activeEnvironments": { "type": "number" },
+          "previewConfigured": { "type": "boolean" },
+          "checkpointConfigured": { "type": "boolean" }
+        }
+      },
+      "UpdateSandboxSettingsBody": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": ["revision", "fields"],
+            "properties": {
+              "revision": { "type": "integer", "minimum": 0 },
+              "fields": {
+                "type": "object",
+                "required": [
+                  "enabled",
+                  "provider",
+                  "connectionId",
+                  "apiUrl",
+                  "domain",
+                  "template",
+                  "desktopTemplate",
+                  "lifetimeMs",
+                  "maxActive",
+                  "maxActivePerOwner"
+                ],
+                "properties": {
+                  "enabled": { "type": "boolean" },
+                  "provider": { "type": "string", "const": "e2b-compatible" },
+                  "connectionId": { "type": "string" },
+                  "apiUrl": { "type": "string" },
+                  "domain": { "type": "string" },
+                  "template": { "type": "string" },
+                  "desktopTemplate": { "type": "string" },
+                  "lifetimeMs": { "type": "number" },
+                  "maxActive": { "type": "number" },
+                  "maxActivePerOwner": { "type": "number" }
+                },
+                "additionalProperties": false
+              },
+              "apiKey": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "writeOnly": true,
+                "description": "Left out: the stored key stays."
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["revision", "reset"],
+            "properties": {
+              "revision": { "type": "integer", "minimum": 0 },
+              "reset": { "type": "boolean", "const": true }
+            },
+            "additionalProperties": false
+          }
+        ],
+        "description": "The settings with the `revision` they were read at, or back to the defaults."
       }
     }
   }
