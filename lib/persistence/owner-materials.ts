@@ -438,7 +438,7 @@ export function ownerMaterialRowToRecord(row: RawOwnerMaterialRow): OwnerMateria
 
 function extractionOf(raw: unknown): OwnerMaterialExtraction | null {
   if (!raw || typeof raw !== 'object') return null;
-  const value = raw as Record<string, unknown>;
+  const { startedAt: _startedAt, ...value } = raw as Record<string, unknown>;
   if (!(OWNER_MATERIAL_EXTRACTION_STATUSES as readonly unknown[]).includes(value.status)) {
     return null;
   }

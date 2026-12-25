@@ -19,7 +19,12 @@ import {
   claimOwner,
   resetClaimParticipantsForTests,
 } from '@/lib/persistence/owner-claims';
-import { publishOwnerMaterialExtraction } from '@/lib/persistence/owner-material-extraction';
+import {
+  publishOwnerMaterialExtraction,
+  releaseOwnerMaterialExtractionClaim,
+  settleOwnerMaterialExtractionFailure,
+  stopOwnerMaterialExtraction,
+} from '@/lib/persistence/owner-material-extraction';
 import { runClaimedOwnerExtraction } from '@/lib/server/material-extraction/owner-extraction';
 
 import {
@@ -70,6 +75,7 @@ import {
   withdrawnDonorScenario,
   type ExtractionHarness,
 } from './_owner-extraction-scenarios';
+import { getOwnerMaterial } from './_owner-materials';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 /** Longer than any lock wait these races should see; a deadlock or a hang fails it. */
@@ -202,6 +208,73 @@ describe.skipIf(!contractUrl)('owner-level material extraction on PostgreSQL', (
 
   it('keeps public failure reasons on current terminal claims only', async () => {
     await failureReasonScenario(await boot());
+  });
+
+  it('keeps the first claim time private and stable until an explicit restart or stop', async () => {
+    const h = await boot();
+    const id = 'src-start';
+    const db = h.provider.pool;
+    const stored = async () => {
+      const { rows } = await db.query('SELECT extraction FROM owner_material WHERE id = $1', [id]);
+      return rows[0]!.extraction;
+    };
+    await seedSource(h, id);
+    await ensure(h, id);
+    h.clock.now++;
+    const startedAt = h.clock.now;
+    const first = (await claim(h))!;
+    expect(await stored()).toEqual({ status: 'running', startedAt });
+    expect((await getOwnerMaterial(db, ACCOUNT, id))!.extraction).toEqual({ status: 'running' });
+
+    await releaseOwnerMaterialExtractionClaim(db, first);
+    expect(await stored()).toEqual({ status: 'pending', startedAt });
+    h.clock.now++;
+    expect((await claim(h))!.claims).toBe(1);
+    expect(await stored()).toEqual({ status: 'running', startedAt });
+    expire(h);
+    const takeover = (await claim(h))!;
+    expect(takeover.claims).toBe(2);
+    expect(await stored()).toEqual({ status: 'running', startedAt });
+    const fail = (current: typeof first, retryable: boolean) =>
+      settleOwnerMaterialExtractionFailure(db, current, {
+        reason: 'failed',
+        retryable,
+        now: h.clock.now,
+      });
+    expect(await fail(takeover, true)).toBe('pending');
+    expect(await stored()).toEqual({ status: 'pending', startedAt });
+    h.clock.now += 60_000;
+    const retry = (await claim(h))!;
+    expect(await stored()).toEqual({ status: 'running', startedAt });
+    expect(await fail(retry, false)).toBe('failed');
+    expect(await stored()).toMatchObject({ status: 'failed', startedAt });
+
+    await ensure(h, id);
+    expect(await stored()).toEqual({ status: 'pending' });
+    await claim(h);
+    expect(await stored()).toEqual({ status: 'running', startedAt: h.clock.now });
+    await stopOwnerMaterialExtraction(db, ACCOUNT, id);
+    expect(await stored()).toEqual({ status: 'idle' });
+    h.clock.now++;
+    await ensure(h, id);
+    await claim(h);
+    expect(await stored()).toEqual({ status: 'running', startedAt: h.clock.now });
+  });
+
+  it('dates an older running extraction on its next claim', async () => {
+    const h = await boot();
+    await seedSource(h, 'legacy');
+    await ensure(h, 'legacy');
+    await claim(h);
+    await h.pool.query(
+      "UPDATE owner_material SET extraction = extraction - 'startedAt' WHERE id = 'legacy'",
+    );
+    expire(h);
+    await claim(h);
+    const { rows } = await h.pool.query(
+      "SELECT extraction FROM owner_material WHERE id = 'legacy'",
+    );
+    expect(rows[0]!.extraction).toEqual({ status: 'running', startedAt: h.clock.now });
   });
 
   it('spends the claim budget on takeovers and keeps a heartbeating lease', async () => {
