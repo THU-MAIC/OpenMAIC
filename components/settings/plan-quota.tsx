@@ -7,7 +7,7 @@
 // "unavailable": the page cannot tell which. Credits are shown as the vendor
 // wrote them, never converted or added up.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ExternalLink, Info, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -118,8 +118,9 @@ export function QuotaSummary({ entry }: { entry: QuotaEntry | undefined }) {
     return <span className="text-muted-foreground">{t(`${tp}.quotaNa`)}</span>;
   }
   // The selected plan's page says what to do about it.
-  if (quota.status === 'expired' || quota.status === 'no-subscription') {
-    return <span className="text-muted-foreground">—</span>;
+  if (quota.status === 'expired') return <span className="text-muted-foreground">—</span>;
+  if (quota.status === 'no-subscription') {
+    return <span className="text-muted-foreground">{t(`${tp}.notSubscribed`)}</span>;
   }
   if (quota.status === 'credits') {
     if (quota.week.remaining !== '0') {
@@ -153,11 +154,13 @@ function CreditCard({
   remaining,
   limit,
   note,
+  action,
 }: {
   label: string;
   remaining: string;
   limit?: string;
   note: string;
+  action?: ReactNode;
 }) {
   return (
     <div className="space-y-1 rounded-lg border border-border/70 bg-muted/40 p-3">
@@ -166,7 +169,10 @@ function CreditCard({
         {remaining}
         {limit && <span className="text-xs font-normal text-muted-foreground"> / {limit}</span>}
       </dd>
-      <dd className="text-[11px] leading-4 text-muted-foreground">{note}</dd>
+      <dd className="flex items-center justify-between gap-2 text-[11px] leading-4 text-muted-foreground">
+        {note}
+        {action}
+      </dd>
     </div>
   );
 }
@@ -181,12 +187,15 @@ export function PlanQuotaCard({
   entry,
   onRefresh,
   accountUrl,
+  onBuyExtra,
 }: {
   name: string;
   entry: QuotaEntry | undefined;
   onRefresh: () => void;
   /** The vendor page to check the balance or top up (none: no link). */
   accountUrl?: string;
+  /** Buy extra credits here (none: not offered). */
+  onBuyExtra?: () => void;
 }) {
   const { t, locale } = useI18n();
   const quota = entry?.quota;
@@ -296,6 +305,17 @@ export function PlanQuotaCard({
               label={t(`${tp}.creditsExtra`)}
               remaining={quota.extra}
               note={t(`${tp}.creditsExtraNote`)}
+              action={
+                onBuyExtra && (
+                  <button
+                    type="button"
+                    onClick={onBuyExtra}
+                    className="shrink-0 rounded text-xs font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {t('settings.planPurchase.buy')}
+                  </button>
+                )
+              }
             />
           )}
         </dl>
