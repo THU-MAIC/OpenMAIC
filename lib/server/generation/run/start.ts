@@ -125,6 +125,54 @@ export function assertNarratorVoiceCompatibility(
   }
 }
 
+type VoiceClipInput = Parameters<typeof clipVoice>[0];
+
+export function collectNarratorVoiceCandidates(input: {
+  mode: GenerationRunInput['agents']['mode'];
+  target: VoiceClipInput['target'];
+  preference?: GenerationRunInput['voice'];
+  narrator?: { name: string; voiceConfig?: VoiceClipInput['bound'] };
+}): NarratorVoiceCandidate[] {
+  const candidates: NarratorVoiceCandidate[] = [];
+  const seen = new Set<string>();
+  const addCandidate = (bound: VoiceClipInput['bound']) => {
+    const chosen = clipVoice({
+      target: input.target,
+      preference: input.preference,
+      bound,
+      unavailable: new Set(),
+    })?.voice;
+    if (!chosen) return;
+    const key = `${chosen.providerId}\0${chosen.voiceId}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const matchesPreference =
+      input.preference?.providerId === chosen.providerId &&
+      input.preference.voiceId === chosen.voiceId;
+    const matchesNarrator =
+      bound?.providerId === chosen.providerId && bound.voiceId === chosen.voiceId;
+    candidates.push({
+      providerId: chosen.providerId,
+      voiceId: chosen.voiceId,
+      name: matchesPreference ? input.preference?.name : undefined,
+      agentName: matchesNarrator ? input.narrator?.name : undefined,
+    });
+  };
+
+  if (input.mode === 'auto') {
+    // Successful auto profile generation pins the generated narrator to input.voice.
+    addCandidate(undefined);
+    if (input.narrator?.voiceConfig) {
+      // Fallback when auto profile generation fails uses the preset narrator binding.
+      addCandidate(input.narrator.voiceConfig);
+    }
+    return candidates;
+  }
+
+  addCandidate(input.narrator?.voiceConfig);
+  return candidates;
+}
+
 async function validateQwenNarratorVoices(
   ownerId: string,
   input: GenerationRunInput,
@@ -149,33 +197,18 @@ async function validateQwenNarratorVoices(
     if (error instanceof SlotDisabledError || error instanceof SlotUnassignedError) return;
     throw error;
   }
-  const chosen = clipVoice({
+  const candidates = collectNarratorVoiceCandidates({
+    mode: input.agents.mode,
     target: {
       connection,
       providerId: connection.providerId as TTSProviderId,
       modelId: connection.modelId,
     },
     preference: input.voice,
-    bound: narrator?.voiceConfig,
-    unavailable: new Set(),
-  })?.voice;
-  if (!chosen) return;
-  const matchesPreference =
-    input.voice?.providerId === chosen.providerId && input.voice.voiceId === chosen.voiceId;
-  const matchesNarrator =
-    narrator?.voiceConfig?.providerId === chosen.providerId &&
-    narrator.voiceConfig.voiceId === chosen.voiceId;
-  assertNarratorVoiceCompatibility(
-    [
-      {
-        providerId: chosen.providerId,
-        voiceId: chosen.voiceId,
-        name: matchesPreference ? input.voice?.name : undefined,
-        agentName: matchesNarrator ? narrator?.name : undefined,
-      },
-    ],
-    connection.voices,
-  );
+    narrator: narrator ? { name: narrator.name, voiceConfig: narrator.voiceConfig } : undefined,
+  });
+  if (candidates.length === 0) return;
+  assertNarratorVoiceCompatibility(candidates, connection.voices);
 }
 
 /** The refusal `error` (thrown by {@link startGenerationRun}) answers with, or null for a fault. */
