@@ -2529,6 +2529,10 @@
         "file_unreadable": {
           "label": "文件损坏或已加密",
           "description": "文件损坏或已加密，请换一份上传"
+        },
+        "refused": {
+          "label": "不可用",
+          "description": "这个文件无法使用"
         }
       },
       "status": {

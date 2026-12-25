@@ -106,6 +106,7 @@ export const ERROR_CODES = {
   UNSUPPORTED_TYPE: 'generic',
   INVALID_SIZE: 'generic',
   INVALID_PART: 'generic',
+  UPLOAD_CHECK_FAILED: 'generic',
   UPLOAD_INCOMPLETE: 'generic',
   CONTENT_MISMATCH: 'generic',
   ALREADY_PROCESSING: 'generic',

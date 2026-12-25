@@ -786,7 +786,7 @@ export const operations = {
     tag: 'materials',
     summary: 'Register a file to upload',
     description:
-      'The receipt names the new material, which counts towards the limits from now on. Then send the parts and complete it; its snapshot has the size of a part and the time the upload is given up. 413 INVALID_SIZE for a file larger than its type may be; 415 UNSUPPORTED_TYPE; 429 MATERIAL_QUOTA_EXCEEDED; 404 FOLDER_NOT_FOUND.',
+      'The receipt names the new material, which counts towards the limits from now on. Then send the parts and complete it; its snapshot has the size of a part and the time the upload is given up. 413 INVALID_SIZE for a file larger than its type may be; 415 UNSUPPORTED_TYPE; 429 MATERIAL_QUOTA_EXCEEDED; 404 FOLDER_NOT_FOUND. A host may refuse a file with a 4xx status and a code of its own, and `message` is then for the user. 500 UPLOAD_CHECK_FAILED when the host could not be asked. There is no material in either case, and the key can be used again.',
     body: RegisterMaterialBody,
     maxBodyBytes: SMALL_BODY_BYTES,
     command: true,

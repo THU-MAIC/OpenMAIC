@@ -265,6 +265,19 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       ).toMatchObject({ status: 400, code: 'INVALID_REQUEST' });
     });
 
+    it('starts no course from a file the host refused', async () => {
+      const account = owner();
+      const materialId = await uploadMaterial(account, 'notes.md', '# Notes');
+      await kernel.pool.query('UPDATE owner_material SET extraction = $2 WHERE id = $1', [
+        materialId,
+        { status: 'failed', reasonCode: 'refused', retryable: false },
+      ]);
+      const start = { idempotencyKey: 'k', body: { ...body, materialIds: [materialId] } };
+      const refused = await refusal(kernel.as(account).startGeneration(start));
+      expect(refused).toMatchObject({ status: 400, code: 'INVALID_REQUEST' });
+      expect(refused.message).toContain('cannot be used');
+    });
+
     it('does not use a key up on a refused start', async () => {
       const client = kernel.as(owner());
       vi.stubEnv('OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER', '1');

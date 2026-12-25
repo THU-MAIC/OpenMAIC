@@ -363,6 +363,23 @@ describe('the composer materials', () => {
     expect(probe.current!.allReady).toBe(true);
   });
 
+  it('passes on the code of an upload the host refused, not its words', async () => {
+    const { UploadRefusedError } = await import('@/lib/workbench/upload-refused');
+    api.uploadMaterialFile.mockRejectedValueOnce(
+      new UploadRefusedError(429, 'PLAN_LIMIT', 'Your plan allows 10 MB'),
+    );
+    await act(async () => {
+      await probe.current!.add([pdf()]);
+    });
+    await flush();
+    expect(only().failure).toEqual({
+      stage: 'upload',
+      code: 'PLAN_LIMIT',
+      key: 'upload.materialUploadFailed',
+      values: { name: 'notes.pdf' },
+    });
+  });
+
   it.each([
     [413, 'upload.fileTooLarge'],
     [415, 'upload.unsupportedMaterialFormat'],

@@ -4,6 +4,7 @@
  * pass before it exists, the create under the owner's limits, and the
  * runner's wake-up.
  */
+import { extractionRefused } from '@/lib/persistence/material-extraction-format';
 import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { MODEL_SLOTS, type SlotId } from '@/lib/config/model-slots';
@@ -25,6 +26,7 @@ import {
 import type { GenerationStartOrigin } from '@/lib/server/generation-run-hooks/types';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { WorkspaceEndpointError } from '@/lib/server/model-config/media';
+import { extractionFailureMessage } from '@/lib/types/material-extraction-failure';
 
 import { generationRunConfig } from './config';
 import { wakeGenerationRunner } from './runner';
@@ -139,7 +141,12 @@ async function admitStart(
 ): Promise<CreateRunOptions> {
   await assertWorkspaceModelsAuthorized(ownerId, GENERATION_MODEL_SLOTS);
   if (input.materialIds.length > 0) {
-    await resolveClassroomMaterials(ownerId, input.materialIds, { forward: false });
+    const materials = await resolveClassroomMaterials(ownerId, input.materialIds, {
+      forward: false,
+    });
+    if (materials.some(extractionRefused)) {
+      throw new ClassroomMaterialsRejectedError(extractionFailureMessage('refused'));
+    }
   }
   const agentIds =
     input.agents.mode === 'preset' ? input.agents.agentIds : (input.agents.presetAgentIds ?? []);

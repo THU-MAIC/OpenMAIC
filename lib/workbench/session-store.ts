@@ -46,6 +46,7 @@ import {
 } from './material-upload-policy';
 import { fetchMaterialPolicy, type MaterialPolicy } from '@/lib/generation-run-client/api';
 import { uploadMaterialFile } from '@/lib/workbench/material-upload';
+import { UploadRefusedError } from '@/lib/workbench/upload-refused';
 import { RuntimeApiError, type MaterialSnapshot } from '@/runtime/contract/generated/sdk';
 
 export type ChatNodeKind =
@@ -2296,7 +2297,7 @@ export class WorkbenchMaterialUploadError extends Error {
     // The owner's asset pool is full (`ASSET_QUOTA_EXCEEDED`): not the
     // per-owner material limits of a 429.
     if (this.status === 507) return t('workbench.material.storageFull');
-    if (this.status !== 413) return this.message;
+    if (this.status !== 413) return t('workbench.material.uploadFailedShort');
     const limit = formatMaterialUploadLimit(this.maxBytes, locale);
     return limit === undefined
       ? t('workbench.material.fileTooLarge')
@@ -2308,7 +2309,7 @@ export class WorkbenchMaterialUploadError extends Error {
     if (this.status === 415) return t('workbench.material.briefUnsupportedType');
     if (this.status === 429) return t('workbench.material.briefQuotaExceeded');
     if (this.status === 507) return t('workbench.material.briefStorageFull');
-    if (this.status !== 413) return this.message;
+    if (this.status !== 413) return t('workbench.material.uploadFailedShort');
     const limit = formatMaterialUploadLimit(this.maxBytes, locale);
     return limit === undefined
       ? t('workbench.material.briefTooLarge')
@@ -2392,7 +2393,7 @@ export async function uploadWorkbenchMaterial(
   try {
     stored = await uploadMaterialFile(file, { mimeType, onProgress });
   } catch (error) {
-    if (!(error instanceof RuntimeApiError)) throw error;
+    if (!(error instanceof RuntimeApiError) || error instanceof UploadRefusedError) throw error;
     throw new WorkbenchMaterialUploadError(error.message, error.status);
   }
   return {

@@ -138,6 +138,13 @@ const SHIPPED: readonly (readonly [
     '967130042f86e29681bca56a01923141af82f5391950bf1b93ee48071f25c3dd',
   ],
   [
+    'owner-material',
+    8,
+    'host_attributes',
+    true,
+    '9c0f5a41c8d0180121aadba1b0d2ad37063ed5f0a1e7dbeae6bf7a4e63e6d314',
+  ],
+  [
     'asset',
     1,
     'baseline',

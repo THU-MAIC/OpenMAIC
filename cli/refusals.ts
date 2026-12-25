@@ -78,6 +78,10 @@ const EXPLANATIONS: Record<string, Explanation> = {
     'The runtime could not check whether this message may be sent, so nothing was sent',
     'Send it again. If it keeps failing, the log of the runtime says why.',
   ],
+  UPLOAD_CHECK_FAILED: [
+    'The runtime could not check whether this file may be uploaded, so nothing was uploaded',
+    'Upload it again. If it keeps failing, the log of the runtime says why.',
+  ],
   OWNER_RETIRED: [
     'This anonymous identity was merged into an account, which has its work now',
     'Nothing more can be done as this identity. Continue signed in to that account.',

@@ -2529,6 +2529,10 @@
         "file_unreadable": {
           "label": "الملف تالف أو محمي",
           "description": "الملف تالف أو محمي. ارفع نسخة أخرى"
+        },
+        "refused": {
+          "label": "غير متاح",
+          "description": "لا يمكن استخدام هذا الملف"
         }
       },
       "status": {

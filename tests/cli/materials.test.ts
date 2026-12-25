@@ -142,6 +142,17 @@ it.each([
   expect(JSON.parse(last.body)).toMatchObject({ materialIds: ['old', 'm1', 'm2'] });
 });
 
+it.each([
+  [429, 'PLAN_LIMIT', '(PLAN_LIMIT)\nDetails: Said by the runtime'],
+  [500, 'UPLOAD_CHECK_FAILED', 'Upload it again'],
+])('explains an upload the host did not let through: %i %s', async (status, code, text) => {
+  const requests = await runtime({ 'POST /v1/materials': refusal(status, code) });
+  const refused = await openmaic(['materials', 'upload', file]);
+  expect(refused).toMatchObject({ code: EXIT.refused, stdout: '' });
+  expect(refused.stderr).toContain(text);
+  expect(requests).toHaveLength(1);
+});
+
 it('sends nothing when one of the files cannot be uploaded', async () => {
   const requests = await runtime();
   const empty = path.join(directory, 'empty.pdf');

@@ -15,7 +15,7 @@
  * conversation; `SessionMaterialBindingError`; {@link UnknownSkillError};
  * {@link InvalidAnswerError}; `AgentSessionQuestionClosedError`;
  * {@link SessionNotActiveError}; `ModelAuthorizationError`;
- * `SessionTurnRefusedError`; and those of the
+ * `HostRefusedError`; and those of the
  * owner's transaction (`ownerWriteErrorResponse`).
  */
 import {

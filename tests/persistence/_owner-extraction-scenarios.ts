@@ -21,6 +21,11 @@ import {
   configureGenerationRunHooks,
   resetGenerationRunHooksForTests,
 } from '@/lib/server/generation-run-hooks/registry';
+import type {
+  GenerationExecutionContext,
+  MaterialContext,
+  MaterialDecision,
+} from '@/lib/server/generation-run-hooks/types';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { createLogger } from '@/lib/logger';
 import { createHash, randomUUID } from 'node:crypto';
@@ -38,7 +43,10 @@ import sharp from 'sharp';
 import type { DocumentExtractorProvider, MediaExtractorProvider } from '@/lib/document';
 import { getDocumentExtractorManifestEntry } from '@/lib/document/extractors/manifest';
 import { resolveConfiguredAssetByteStore } from '@/lib/persistence/asset-byte-store';
-import { assetReferencePrincipalsForOwner } from '@/lib/persistence/owner-assets';
+import {
+  assetPrincipalForOwner,
+  assetReferencePrincipalsForOwner,
+} from '@/lib/persistence/owner-assets';
 import { claimOwner, resetClaimParticipantsForTests } from '@/lib/persistence/owner-claims';
 import {
   checkOwnerExtractionClaim,
@@ -2118,6 +2126,8 @@ export async function hostExecutionScenario(h: ExtractionHarness): Promise<void>
       origin: 'library',
       ownerId: ACCOUNT,
       currentOwnerId: ACCOUNT,
+      attributes: {},
+      attempt: 1,
     });
 
     // The service failed and the built-in parser stood in: one execution.
@@ -2163,6 +2173,165 @@ export async function hostExecutionScenario(h: ExtractionHarness): Promise<void>
       httpStatus: 403,
       error: unauthorized.message,
       retryable: false,
+    });
+  } finally {
+    resetGenerationRunHooksForTests();
+    vi.restoreAllMocks();
+  }
+}
+
+/**
+ * A host is asked about every upload: the file before anything reads it, and its text
+ * before it is kept or taken from an earlier upload of the same file.
+ */
+export async function hostMaterialScenario(h: ExtractionHarness): Promise<void> {
+  const asked: MaterialContext[] = [];
+  const executions: GenerationExecutionContext[] = [];
+  let answer: (context: MaterialContext) => unknown = () => ({ allow: true });
+  resetGenerationRunHooksForTests();
+  configureGenerationRunHooks({
+    name: 'test-host',
+    authorizeMaterial: async (context) => {
+      asked.push(context);
+      return answer(context) as MaterialDecision;
+    },
+    wrapExecution: async (context, execute) => {
+      executions.push(context);
+      return execute();
+    },
+  });
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const stages = () => asked.splice(0).map(({ stage }) => stage);
+  const extraction = async (id: string) =>
+    (await getOwnerMaterial(h.pool as never, ACCOUNT, id))!.extraction;
+  const process = async (id: string, bytes: string) => {
+    await seedSource(h, id, { bytes: Buffer.from(bytes) });
+    await h.pool.query(
+      `UPDATE owner_material SET host_attributes = '{"plan":"full"}' WHERE id = $1`,
+      [id],
+    );
+    await ensure(h, id);
+    await drain(h);
+  };
+  const refusal = { allow: false, code: 'NOT_HERE', message: 'Said by\nthe host' };
+  const refused = {
+    status: 'failed',
+    reasonCode: 'refused',
+    errorCode: 'NOT_HERE',
+    error: 'Said by the host',
+    retryable: false,
+  };
+  try {
+    await process('allowed', 'a');
+    expect(asked).toEqual([
+      {
+        materialId: 'allowed',
+        ownerId: ACCOUNT,
+        currentOwnerId: ACCOUNT,
+        attributes: { plan: 'full' },
+        mimeType: 'application/pdf',
+        bytes: 1,
+        stage: 'original',
+        read: expect.any(Function),
+      },
+      expect.objectContaining({ stage: 'text', attributes: { plan: 'full' } }),
+    ]);
+    const [original, text] = asked.splice(0);
+    if (original?.stage !== 'original' || text?.stage !== 'text') throw new Error('wrong stages');
+    expect(Buffer.from(await original.read()).toString()).toBe('a');
+    const { extraction_result: kept } = await stateOf(h, 'allowed');
+    const stored = await h.provider.assetStore.resolve(
+      assetPrincipalForOwner(ACCOUNT),
+      kept!.text.assetId,
+    );
+    expect(Buffer.from(stored!.bytes).toString()).toBe(text.text);
+    expect(executions).toMatchObject([{ attributes: { plan: 'full' }, attempt: 1 }]);
+
+    // A refused file is never read.
+    answer = () => refusal;
+    await process('file-refused', 'b');
+    expect(stages()).toEqual(['original']);
+    expect(await extraction('file-refused')).toMatchObject(refused);
+    expect(await extraction('file-refused')).not.toHaveProperty('originalAllowed');
+    expect(h.documentExtract).toHaveBeenCalledTimes(1);
+
+    // Nothing of a refused text is kept.
+    answer = ({ stage }) => (stage === 'original' ? { allow: true } : refusal);
+    const entries = async () => (await h.pool.query('SELECT 1 FROM asset_entries')).rows.length;
+    const before = await entries();
+    await process('text-refused', 'c');
+    expect(stages()).toEqual(['original', 'text']);
+    expect(await extraction('text-refused')).toMatchObject(refused);
+    expect(await extraction('text-refused')).not.toHaveProperty('originalAllowed');
+    expect((await stateOf(h, 'text-refused')).extraction_result).toBeNull();
+    expect(await entries()).toBe(before + 1);
+
+    // The text of an earlier upload is asked about again, and refused as any other.
+    const parsed = h.documentExtract.mock.calls.length;
+    await process('reuse-refused', 'a');
+    expect(asked.at(-1)).toMatchObject({
+      materialId: 'reuse-refused',
+      stage: 'text',
+      text: text.text,
+    });
+    expect(stages()).toEqual(['original', 'text']);
+    expect(await extraction('reuse-refused')).toMatchObject(refused);
+    expect((await stateOf(h, 'reuse-refused')).extraction_result).toBeNull();
+    answer = () => ({ allow: true });
+    await process('reuse-allowed', 'a');
+    expect(stages()).toEqual(['original', 'text']);
+    expect((await stateOf(h, 'reuse-allowed')).extraction_result!.reusedFrom).toBe('allowed');
+    expect(h.documentExtract).toHaveBeenCalledTimes(parsed);
+
+    // The owner has it processed again: the host is asked again.
+    await ensure(h, 'file-refused');
+    await drain(h);
+    expect(stages()).toEqual(['original', 'text']);
+    expect((await stateOf(h, 'file-refused')).status).toBe('done');
+
+    // A host that does not say yes or no is asked again, and after three tries it failed.
+    for (const [id, broken] of [
+      ['host-throws', () => Promise.reject(new Error('the check is down'))],
+      ['host-mumbles', () => ({ allow: 'yes' })],
+      ['host-nameless', () => ({ allow: false })],
+    ] as const) {
+      answer = broken;
+      const calls = h.documentExtract.mock.calls.length;
+      await process(id, id);
+      expect((await stateOf(h, id)).status).toBe('pending');
+      for (const delay of OWNER_EXTRACTION_RETRY_DELAYS_MS) {
+        h.clock.now += delay;
+        expect(await drain(h)).toBe(1);
+      }
+      expect(stages()).toEqual(['original', 'original', 'original']);
+      const failure = await extraction(id);
+      expect(failure).toMatchObject({ status: 'failed' });
+      expect(failure).not.toMatchObject({ reasonCode: 'refused' });
+      expect(JSON.stringify(failure)).not.toContain('check is down');
+      expect(h.documentExtract).toHaveBeenCalledTimes(calls);
+    }
+
+    // The next try carries its number, and what the host attached.
+    answer = () => ({ allow: true });
+    executions.length = 0;
+    h.documentExtract.mockRejectedValueOnce(new MaterialExtractionError('connection reset', true));
+    await process('second-try', 'd');
+    h.clock.now += OWNER_EXTRACTION_RETRY_DELAYS_MS[0];
+    await drain(h);
+    expect(executions).toMatchObject([
+      { attributes: { plan: 'full' }, attempt: 1 },
+      { attributes: { plan: 'full' }, attempt: 2 },
+    ]);
+    asked.length = 0;
+
+    // Allowed, and then not extracted: the file itself may be used.
+    h.documentExtract.mockRejectedValueOnce(
+      new MaterialExtractionError('no text', false, { reasonCode: 'no_text_extracted' }),
+    );
+    await process('allowed-unread', 'e');
+    expect(await extraction('allowed-unread')).toMatchObject({
+      status: 'failed',
+      originalAllowed: true,
     });
   } finally {
     resetGenerationRunHooksForTests();

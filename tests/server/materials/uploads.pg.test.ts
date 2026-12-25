@@ -109,7 +109,9 @@ describe.skipIf(!contractUrl)(
       await boot();
       const upload = { name: 'tides.pdf', bytes: 5 };
       const answers = await Promise.all(
-        Array.from({ length: 5 }, () => registerMaterialUploadOnce(account, 'same', upload)),
+        Array.from({ length: 5 }, () =>
+          registerMaterialUploadOnce(account, 'same', upload, new Headers()),
+        ),
       );
       expect(new Set(answers.map(({ id }) => id)).size).toBe(1);
       expect(answers.filter(({ duplicate }) => !duplicate)).toHaveLength(1);

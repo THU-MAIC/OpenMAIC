@@ -29,6 +29,7 @@ import {
   listLinkedOwnerMaterials,
   type OwnerMaterialEntry,
 } from '@/lib/persistence/session-material-links';
+import { assertOriginalAllowed } from '@/lib/server/material-extraction/authorize';
 import {
   OwnerMaterialBytesUnavailableError,
   readOwnerMaterialBytes,
@@ -133,7 +134,11 @@ export function isImageMaterial(material: ResolvedMaterial): boolean {
   return rawAssetId !== null && rawObjectMime(rawAssetId).startsWith('image/');
 }
 
-/** A material's original bytes and their media type, or `null` when unreadable. */
+/**
+ * A material's original bytes and their media type, or `null` when unreadable.
+ * Every tool that takes the bytes of a library file reads them here, so here a
+ * file the host did not allow is refused (`MaterialWithheldError`).
+ */
 export async function readResolvedMaterialRaw(
   sessionId: string,
   material: ResolvedMaterial,
@@ -143,6 +148,7 @@ export async function readResolvedMaterialRaw(
     return rawAssetId ? resolveSessionMaterialRawAsset(sessionId, rawAssetId) : null;
   }
   const { entry } = material;
+  assertOriginalAllowed(entry);
   try {
     const bytes = await readOwnerMaterialBytes({
       id: entry.id,

@@ -36,6 +36,8 @@ const NO_HOOKS: GenerationRunHooks = Object.freeze({ name: 'default' });
 const FUNCTION_HOOKS = [
   'authorizeStart',
   'authorizeSessionTurn',
+  'authorizeUpload',
+  'authorizeMaterial',
   'wrapExecution',
   'classifyFailure',
   'onRunEvent',

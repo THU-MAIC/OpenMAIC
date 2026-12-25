@@ -63,6 +63,7 @@ import {
   fetchMaterialLibraryFolders,
   formatMaterialBytes,
 } from '@/lib/workbench/material-library-client';
+import { UploadRefusedError } from '@/lib/workbench/upload-refused';
 
 const LIMITS = {
   documentMaxBytes: 50 * 1024 * 1024,
@@ -838,11 +839,29 @@ describe('uploading from the page', () => {
     await page.dispose();
   });
 
+  it.each([
+    ['the host refused', new UploadRefusedError(429, 'PLAN_LIMIT', 'the raw words')],
+    [
+      'the host did not answer for',
+      new RuntimeApiError(500, 'UPLOAD_CHECK_FAILED', 'the raw words'),
+    ],
+    ['lost its connection', new TypeError('the raw words')],
+  ])('says that an upload that %s has failed, in its own words', async (_, error) => {
+    uploadMaterial = () => Promise.reject(error);
+    const page = await openPage();
+    await chooseFiles(page, [file('plan.pdf')]);
+    await settle(60);
+    const row = page.query('kb-upload-1')?.textContent ?? '';
+    expect(row).toContain('workbench.material.uploadFailedShort');
+    expect(row).not.toContain('the raw words');
+    await page.dispose();
+  });
+
   it('shows a file the server stored even though its answer failed', async () => {
     let kept = false;
     uploadMaterial = async () => {
       kept = true;
-      throw new RuntimeApiError(500, 'INTERNAL_ERROR', 'upload failed');
+      throw new RuntimeApiError(500, 'INTERNAL_ERROR', 'the words of the server');
     };
     library = () =>
       json({ materials: kept ? [source('kept', { name: 'kept.pdf' })] : [], limits: LIMITS });
@@ -850,7 +869,9 @@ describe('uploading from the page', () => {
     await chooseFiles(page, [file('kept.pdf')]);
     await settle(60);
     expect(page.query('kb-material-kept')).not.toBeNull();
-    expect(page.query('kb-upload-1')?.textContent).toContain('upload failed');
+    expect(page.query('kb-upload-1')?.textContent).toContain(
+      'workbench.material.uploadFailedShort',
+    );
     await page.dispose();
   });
 });
@@ -1991,6 +2012,9 @@ describe('public extraction failure explanations', () => {
         materials: [
           source('refused', { extraction: { status: 'failed', errorCode: 'NO_BALANCE' } }),
           source('unknown', { extraction: { status: 'failed', errorCode: 'OTHER' } }),
+          source('kept-out', {
+            extraction: { status: 'failed', reasonCode: 'refused', errorCode: 'NO_BALANCE' },
+          }),
         ],
         limits: LIMITS,
       });
@@ -2001,6 +2025,10 @@ describe('public extraction failure explanations', () => {
     await settle();
     expect(document.querySelector('[role="dialog"]')!.textContent).toBe('Top up to continue.');
     expect(page.query('kb-status-unknown')!.querySelector('button')).toBeNull();
+    // A file the host refused says so beside the sentence.
+    expect(page.query('kb-status-kept-out')!.textContent).toBe(
+      'workspace.knowledgeBase.failure.refused.label',
+    );
     await page.dispose();
   });
 

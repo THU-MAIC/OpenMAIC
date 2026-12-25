@@ -32,6 +32,7 @@ import {
   documentFallbackScenario,
   serviceFallbackScenario,
   hostExecutionScenario,
+  hostMaterialScenario,
   courseMaterialScenario,
   documentServiceUnavailableScenario,
   tooManyPagesScenario,
@@ -180,6 +181,10 @@ describe.skipIf(!contractUrl)('owner-level material extraction on PostgreSQL', (
 
   it("runs each extraction once in the host's context, and a reused result in none", async () => {
     await hostExecutionScenario(await boot());
+  });
+
+  it('keeps nothing of an upload the host did not allow', async () => {
+    await hostMaterialScenario(await boot());
   });
 
   it('gives a course the text and images of any source of the library', async () => {

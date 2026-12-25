@@ -2529,6 +2529,10 @@
         "file_unreadable": {
           "label": "Fichier endommagé ou protégé",
           "description": "Fichier endommagé ou protégé. Importez une autre copie"
+        },
+        "refused": {
+          "label": "Indisponible",
+          "description": "Ce fichier ne peut pas être utilisé"
         }
       },
       "status": {

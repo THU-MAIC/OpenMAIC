@@ -104,6 +104,7 @@ import {
   ExtractionRefusedError,
   isTransientExtractionError,
   MaterialExtractionError,
+  MaterialRefusedError,
   MaterialSourceRefusedError,
   serviceFailureReason,
 } from './errors';
@@ -119,6 +120,7 @@ import {
   type SourceExtractionOutcome,
   type SourceExtractionPlan,
 } from './extract';
+import { admitMaterial, asksAboutMaterials } from './authorize';
 
 /**
  * How long a claim's lease lasts without a heartbeat. Longer than the session
@@ -141,7 +143,10 @@ class ExtractionResultTooLargeError extends Error {
   }
 }
 
-type Persistence = Pick<ServerPersistenceProvider, 'pool' | 'withTransaction' | 'assetStoreIn'>;
+type Persistence = Pick<
+  ServerPersistenceProvider,
+  'pool' | 'withTransaction' | 'assetStore' | 'assetStoreIn'
+>;
 
 export interface OwnerExtractionDependencies extends ExtractorRegistryDependencies {
   persistence: Persistence;
@@ -162,6 +167,8 @@ export interface OwnerExtractionRunState {
    * can be stopped (image downloads) stops.
    */
   signal?: AbortSignal;
+  /** The host allowed the file, and all that was found in it so far. */
+  allowed?: boolean;
 }
 
 export type OwnerExtractionRunOutcome = PublishOutcome | 'reused';
@@ -360,6 +367,12 @@ export async function runClaimedOwnerExtraction(
   const bytes = await (dependencies.readSource ?? defaultReadSource)(claim);
   const mime = claim.mime ?? 'application/octet-stream';
   const source = { sha256: claim.sha256, mime };
+  const admit = async (asked: Parameters<typeof admitMaterial>[1]) => {
+    state.allowed = false;
+    await admitMaterial(claim, asked, state.signal);
+    state.allowed = asksAboutMaterials();
+  };
+  await admit({ stage: 'original', read: async () => bytes });
   const plan = await planSourceExtraction({ bytes, mime }, claim.originalName, {
     ...dependencies,
     services,
@@ -377,6 +390,14 @@ export async function runClaimedOwnerExtraction(
     const hit = key
       ? await findOwnerExtractionCacheHit(persistence.pool, claim.materialId, key)
       : null;
+    if (hit && asksAboutMaterials()) {
+      const text = await persistence.assetStore.resolve(
+        assetPrincipalForOwner(claim.ownerId),
+        hit.result.text.assetId,
+      );
+      if (!text) return undefined;
+      await admit({ stage: 'text', text: Buffer.from(text.bytes).toString('utf8') });
+    }
     const reused =
       key && hit
         ? await publishReused(persistence, claim, key, hit, fallback, createId, now())
@@ -396,6 +417,8 @@ export async function runClaimedOwnerExtraction(
       origin: 'library',
       ownerId: claim.ownerId,
       currentOwnerId: claim.ownerId,
+      attributes: claim.attributes,
+      attempt: claim.claims,
     },
     async () => {
       const extracted = await extractPlanned(plan, claim, services, reuse, state.signal);
@@ -424,6 +447,8 @@ export async function runClaimedOwnerExtraction(
   const maxBytes = maxExtractionResultBytes();
   const resultBytes = imagesBytes.reduce((sum, bytes) => sum + bytes.byteLength, textBytes.length);
   if (resultBytes > maxBytes) throw new ExtractionResultTooLargeError(resultBytes, maxBytes);
+  await admit({ stage: 'text', text: outcome.text });
+  if (state.lost) return 'not-authorized';
   // Every entry this run allocates, so a run that is refused for certain can
   // remove what nothing will ever name.
   const allocated: string[] = [];
@@ -780,7 +805,7 @@ export async function runNextOwnerExtraction(
       await settleOwnerMaterialExtractionFailure(pool, claim, {
         reason,
         now: now(),
-        ...settlementOf(error),
+        ...settlementOf(error, state),
       });
     }
   } finally {
@@ -793,8 +818,10 @@ export async function runNextOwnerExtraction(
 /** How a failure settles: whether to try again, its public reason, and what a host reads of it. */
 function settlementOf(
   error: unknown,
+  { allowed }: OwnerExtractionRunState,
 ): Omit<Parameters<typeof settleOwnerMaterialExtractionFailure>[2], 'reason' | 'now'> {
-  const host = classifyHostFailure(error);
+  const refusal = error instanceof MaterialRefusedError ? error : undefined;
+  const host = refusal ? undefined : classifyHostFailure(error);
   const refused = error instanceof ExtractionRefusedError;
   const authorization = error instanceof ModelAuthorizationError ? error : undefined;
   // A host that refused is not asked again until the owner tries again.
@@ -810,11 +837,12 @@ function settlementOf(
           ? { reasonCode: error.reasonCode, reasonValues: error.reasonValues }
           : {}),
     details: {
-      errorCode: authorization?.code ?? host?.errorCode ?? 'EXTRACTION_FAILED',
+      errorCode: refusal?.code ?? authorization?.code ?? host?.errorCode ?? 'EXTRACTION_FAILED',
       ...(authorization ? { httpStatus: authorization.httpStatus } : {}),
       ...(host?.statusCode ? { httpStatus: host.statusCode } : {}),
       retryable: refused ? (host?.retryable ?? false) : retryable,
-      ...(refused || authorization ? { error: (error as Error).message } : {}),
+      ...(refusal || refused || authorization ? { error: (error as Error).message } : {}),
+      ...(allowed ? { originalAllowed: true as const } : {}),
     },
   };
 }
