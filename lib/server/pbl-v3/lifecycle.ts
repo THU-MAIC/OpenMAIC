@@ -243,7 +243,7 @@ function maintenanceDiagnostic(error: unknown) {
   return { errorClass, reason: checkpointFailure(error).reason, ...(httpStatus && { httpStatus }) };
 }
 
-type MaintenanceOutcome = 'local-admission-deferred' | void;
+type MaintenanceOutcome = 'local-admission-deferred' | 'execution-pending' | void;
 
 function localMaintenanceAdmissionBusy(error: unknown) {
   return (
@@ -261,6 +261,7 @@ export async function maintainStudy(
   id: string,
   ownerId: string,
   pendingEnvironmentId?: string,
+  executionsOnly = false,
 ): Promise<MaintenanceOutcome> {
   let periodic: Study | undefined;
   let periodicBesideApplication = false;
@@ -312,6 +313,10 @@ export async function maintainStudy(
     const environmentId =
       pendingEnvironmentId ?? row.environment_id ?? row.environment_recovery?.requestId;
     if (!environmentId) return;
+    if (executionsOnly && (!row.evaluation || row.environment_id !== environmentId)) return;
+    // Claiming this environment also consumes its ordinary maintenance turn.
+    // A withdrawn course still needs lease renewal and idle cleanup, never grading.
+    const polling = executionsOnly && !withdrawn;
     const service = await SandboxService.forLearningMaintenance(id, ownerId, environmentId);
     return withLearningWorkspaceAccess(
       {
@@ -332,7 +337,16 @@ export async function maintainStudy(
           if (sandboxAdmissionBusy(error)) return 'local-admission-deferred';
         };
         try {
-          const env = await service.reconcile(environmentId, false);
+          // A command observation does not need a provider inspection and
+          // lease extension every second. Keep the ordinary renewal cadence.
+          const recent =
+            polling &&
+            row.environment_checked_at &&
+            (await store.now()).getTime() - row.environment_checked_at.getTime() <
+              PBL_LIFECYCLE_INTERVAL_MS;
+          const env = recent
+            ? await service.get(environmentId)
+            : await service.reconcile(environmentId, false);
           operation = 'release';
           if (env.state === 'destroyed') {
             if (environmentId === row.environment_id)
@@ -357,7 +371,7 @@ export async function maintainStudy(
           }
           // Cover collection/export with a fresh provider lease, even after the last tab closes.
           operation = 'renew';
-          if (!archiveGraceExpired(row, await store.now()))
+          if (!recent && !archiveGraceExpired(row, await store.now()))
             await renewForMaintenance(store, service, id, environmentId);
           // A course the worker cannot read still protects its writers until the inactivity
           // deadline. Renew their provider lease before skipping package-dependent work.
@@ -392,6 +406,7 @@ export async function maintainStudy(
             [environmentId],
           );
           let applicationsBusy = false;
+          let executionPending = false;
           let commandsBusy = 0,
             overdueCommands = 0;
           const commandNow = await store.now();
@@ -421,13 +436,19 @@ export async function maintainStudy(
                 overdueCommands++;
                 // Failure to acknowledge cancellation is still an unresolved writer, not a terminal result.
                 await service.cancelCommand(environmentId, command.id).catch(() => {});
-              }
+              } else if (
+                !withdrawn &&
+                command.id === row.evaluation?.id &&
+                observed.state !== 'unknown'
+              )
+                executionPending = true;
             }
           }
           if (agents.rows.length) return;
           if (commandsBusy) {
             if (overdueCommands === commandsBusy)
               await handleUnsettledWriter(store, row, 'execution', releaseAfterFailure);
+            if (executionPending) return 'execution-pending';
             return;
           }
           // Inactivity counts from the learner's last real input. Settled writers and finished
@@ -604,6 +625,14 @@ export async function maintainStudy(
     .exclusive(id, maintain, 'maintenance')
     .catch(async (error: unknown) => {
       if (error instanceof SandboxError && error.reason === 'STUDY_BUSY' && currentEnvironmentId) {
+        // Dispatch can still hold the lock, or another study can be using the
+        // local slot. Keep the execution eligible for the next shared wake.
+        if (
+          initial.evaluation &&
+          initial.environment_id === currentEnvironmentId &&
+          (error.status === 409 || localMaintenanceAdmissionBusy(error))
+        )
+          return 'execution-pending' as const;
         try {
           await renewDeferredStudy(store, id, ownerId, currentEnvironmentId);
         } catch (renewalError) {
@@ -746,33 +775,35 @@ async function maintainClaim(
   store: LearningStore,
   row: MaintenanceClaim,
   maintain: typeof maintainStudy,
-) {
-  let localAdmissionDeferred: boolean;
+  executionsOnly: boolean,
+): Promise<MaintenanceOutcome> {
+  let outcome: MaintenanceOutcome = undefined;
   try {
-    localAdmissionDeferred =
-      (await maintain(store, row.id, row.owner_id, row.environment_id)) ===
-      'local-admission-deferred';
+    outcome = await maintain(store, row.id, row.owner_id, row.environment_id, executionsOnly);
   } catch (error) {
-    localAdmissionDeferred = localMaintenanceAdmissionBusy(error);
-    if (
-      !localAdmissionDeferred &&
-      !(error instanceof SandboxError && [409, 429].includes(error.status))
-    )
+    if (localMaintenanceAdmissionBusy(error)) outcome = 'local-admission-deferred';
+    else if (!(error instanceof SandboxError && [409, 429].includes(error.status)))
       console.warn('[pbl-lifecycle] Study reconciliation deferred', { studyId: row.id });
   }
-  if (!localAdmissionDeferred) return false;
-  // A late refusal cannot release a newer replica's claim.
+  if (!outcome) return;
+  // The shared wakeup sets the cadence. A running command must already be
+  // eligible when it fires, even if another command scheduled it earlier.
+  // Never release a newer replica's claim.
   const released = await store.pool.query(
     `UPDATE sandbox_environments
      SET maintenance_checked_at=statement_timestamp() - $3 * interval '1 millisecond'
      WHERE id=$1 AND maintenance_checked_at=$2::timestamptz`,
     [row.environment_id, row.claimed_at, PBL_LIFECYCLE_INTERVAL_MS],
   );
-  return !!released.rowCount;
+  if (released.rowCount) return outcome;
 }
 
 /** Two local worker slots survive timer ticks. Each tick has its own scan budget. */
-export function createLearningLifecyclePass(maintain = maintainStudy, shutdown?: AbortSignal) {
+export function createLearningLifecyclePass(
+  maintain = maintainStudy,
+  shutdown?: AbortSignal,
+  wake?: () => void,
+) {
   const inFlight = new Set<string>();
   let occupied = 0;
   let claimTail = Promise.resolve();
@@ -784,8 +815,14 @@ export function createLearningLifecyclePass(maintain = maintainStudy, shutdown?:
   });
   let pass = nextPass([]);
 
-  async function claimDue(store: LearningStore, capacity: number) {
-    const limit = Math.min(capacity, pass.remaining);
+  async function claimDue(store: LearningStore, capacity: number, executionsOnly: boolean) {
+    // A small pool may only admit one maintenance worker. Let that worker
+    // drain the next execution instead of claiming it just to hand it off.
+    const limit = Math.min(
+      capacity,
+      pass.remaining,
+      executionsOnly ? store.admissionLimit('maintenance') : capacity,
+    );
     // This also runs for claims waiting on claimTail. Work already submitted
     // to PostgreSQL can finish, so each stamped row is actually maintained.
     if (!limit || shutdown?.aborted) return [];
@@ -796,6 +833,7 @@ export function createLearningLifecyclePass(maintain = maintainStudy, shutdown?:
          JOIN pbl_v3_studies s ON s.id=substr(e.workspace_id,5) AND s.owner_id=e.owner_id
          WHERE e.workspace_id LIKE 'pbl-%' AND e.state<>'destroyed'
          AND (e.id=s.environment_id OR e.id=s.environment_recovery->>'requestId')
+         AND (NOT $5::boolean OR (e.id=s.environment_id AND s.evaluation->>'id' IS NOT NULL))
          AND (e.maintenance_checked_at IS NULL
            OR e.maintenance_checked_at <= statement_timestamp() - $1 * interval '1 millisecond')
          AND e.id <> ALL($2::text[])
@@ -806,7 +844,7 @@ export function createLearningLifecyclePass(maintain = maintainStudy, shutdown?:
        UPDATE sandbox_environments e SET maintenance_checked_at=clock_timestamp()
          FROM candidates c WHERE e.id=c.environment_id
          RETURNING c.id,c.owner_id,e.id AS environment_id,e.maintenance_checked_at::text AS claimed_at`,
-      [PBL_LIFECYCLE_INTERVAL_MS, [...pass.visited], limit, pass.previousHandoffs],
+      [PBL_LIFECYCLE_INTERVAL_MS, [...pass.visited], limit, pass.previousHandoffs, executionsOnly],
     );
     for (const row of rows) {
       inFlight.add(row.environment_id);
@@ -815,10 +853,10 @@ export function createLearningLifecyclePass(maintain = maintainStudy, shutdown?:
     return rows;
   }
 
-  function claim(store: LearningStore, capacity: number) {
+  function claim(store: LearningStore, capacity: number, executionsOnly: boolean) {
     // Submit each claim after the preceding result has populated the local
     // exclusion set. Only the short database claim is serialized.
-    const result = claimTail.then(() => claimDue(store, capacity));
+    const result = claimTail.then(() => claimDue(store, capacity, executionsOnly));
     claimTail = result.then(
       () => {},
       () => {},
@@ -826,17 +864,19 @@ export function createLearningLifecyclePass(maintain = maintainStudy, shutdown?:
     return result;
   }
 
-  return async () => {
+  return async (executionsOnly = false) => {
     if (shutdown?.aborted) return;
-    pass = nextPass(pass.handedOff);
     const capacity = 2 - occupied;
+    if (!capacity && executionsOnly) return wake?.();
+    pass = nextPass(pass.handedOff);
     if (!capacity) return;
     occupied += capacity;
     // Reserve before opening the store or claiming rows. A tick during either
     // operation can only use genuinely vacant slots.
     const initial = maintenanceStore().then(async (store) =>
-      store ? { store, rows: await claim(store, capacity) } : undefined,
+      store ? { store, rows: await claim(store, capacity, executionsOnly) } : undefined,
     );
+    let executionPending = false;
     const workers = await Promise.allSettled(
       Array.from({ length: capacity }, async (_, slot) => {
         try {
@@ -846,18 +886,20 @@ export function createLearningLifecyclePass(maintain = maintainStudy, shutdown?:
           let row = rows[slot];
           while (row) {
             try {
-              if (await maintainClaim(store, row, maintain))
-                pass.handedOff.push(row.environment_id);
+              const outcome = await maintainClaim(store, row, maintain, executionsOnly);
+              if (outcome === 'execution-pending') executionPending = true;
+              if (outcome === 'local-admission-deferred') pass.handedOff.push(row.environment_id);
             } finally {
               inFlight.delete(row.environment_id);
             }
-            [row] = await claim(store, 1);
+            [row] = await claim(store, 1, executionsOnly);
           }
         } finally {
           occupied--;
         }
       }),
     );
+    if (executionPending) wake?.();
     for (const worker of workers) if (worker.status === 'rejected') throw worker.reason;
   };
 }

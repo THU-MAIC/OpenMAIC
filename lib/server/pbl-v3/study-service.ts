@@ -33,6 +33,7 @@ import { studyExplainBoard } from './whiteboard';
 import { installedProject } from './catalog';
 import { applyStudyCommand, type StudyAdmission } from './commands';
 import { authorizeProjectCourse, authorizeStudy } from './study-access';
+import { wakeLearningExecution } from './lifecycle-schedule';
 
 async function requireStudyScene(principal: OwnerPrincipal, stageId: string, sceneId: string) {
   const store = await LearningStore.open(principal);
@@ -221,7 +222,10 @@ export async function submitStudyAction(
   const accepted = await applyStudyCommand(store, admission, () =>
     commandStudy(principal, id, command, admission),
   );
-  if (!accepted.receipt.duplicate) return accepted;
+  if (!accepted.receipt.duplicate) {
+    if (action === 'evaluate' || action === 'compile') wakeLearningExecution();
+    return accepted;
+  }
   const { rows } = await store.pool.query<{ result: unknown }>(
     `SELECT c.result FROM pbl_v3_commands c JOIN pbl_v3_studies s ON s.id=c.study_id
       WHERE c.study_id=$1 AND c.id=$2 AND s.owner_id=$3 AND NOT s.is_reset`,

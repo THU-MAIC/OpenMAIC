@@ -711,16 +711,19 @@ export class LearningStore {
     );
   }
 
+  admissionLimit(mode: 'interactive' | 'maintenance') {
+    const limit = Math.max(1, Math.floor((this.pool.options.max ?? 10) / 4));
+    // Leave one slot for interactive work whenever the pool supports multiple slots.
+    return mode === 'maintenance' ? Math.max(1, limit - 1) : limit;
+  }
+
   private async admitted<T>(
     key: string,
     fn: () => Promise<T>,
     mode: 'interactive' | 'maintenance',
   ) {
     const active = admitted.get(this.pool) ?? 0;
-    const limit = Math.max(1, Math.floor((this.pool.options.max ?? 10) / 4));
-    // Leave one slot for interactive work whenever the pool supports multiple slots.
-    const capacity = mode === 'maintenance' ? Math.max(1, limit - 1) : limit;
-    if (active >= capacity)
+    if (active >= this.admissionLimit(mode))
       throw new SandboxError(
         'PBL_BUSY',
         429,

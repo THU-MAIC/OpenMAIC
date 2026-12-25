@@ -1,8 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/server/pbl-v3/lifecycle', () => ({ createLearningLifecyclePass: vi.fn() }));
+vi.mock('@/lib/server/pbl-v3/report', () => ({ recoverLearningReport: vi.fn(async () => {}) }));
 import { createLearningLifecyclePass } from '@/lib/server/pbl-v3/lifecycle';
-import { startLearningLifecycle } from '@/lib/server/pbl-v3/lifecycle-schedule';
+import { recoverLearningReport } from '@/lib/server/pbl-v3/report';
+import {
+  startLearningLifecycle,
+  wakeLearningExecution,
+} from '@/lib/server/pbl-v3/lifecycle-schedule';
 import { pblIdleTimeoutMs } from '@/lib/server/pbl-v3/lifecycle-config';
 
 afterEach(() => {
@@ -80,6 +85,51 @@ it('ticks the same worker pool during slow work, drains all ticks and creates a 
   } finally {
     await restarted.stop();
   }
+});
+
+it('recovers reports on startup and later ticks without blocking sandbox maintenance', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('DATABASE_URL', 'fixture');
+  const first = Promise.withResolvers<void>();
+  vi.mocked(recoverLearningReport).mockClear().mockReturnValueOnce(first.promise);
+  const maintain = vi.fn(async () => {});
+  vi.mocked(createLearningLifecyclePass).mockReturnValueOnce(maintain);
+  const schedule = startLearningLifecycle()!;
+  try {
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(maintain).toHaveBeenCalledTimes(2);
+    expect(recoverLearningReport).toHaveBeenCalledOnce();
+    first.resolve();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(recoverLearningReport).toHaveBeenCalledTimes(2);
+  } finally {
+    first.resolve();
+    await schedule.stop();
+  }
+});
+
+it('coalesces execution hints, preserves ordinary ticks and drops a wake on shutdown', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('DATABASE_URL', 'fixture');
+  vi.mocked(recoverLearningReport).mockClear();
+  const maintain = vi.fn(async (_executionsOnly?: boolean) => {});
+  vi.mocked(createLearningLifecyclePass).mockReturnValueOnce(maintain);
+  const schedule = startLearningLifecycle()!;
+  try {
+    wakeLearningExecution();
+    wakeLearningExecution();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(maintain.mock.calls).toEqual([[false], [true]]);
+    expect(recoverLearningReport).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(maintain.mock.calls).toEqual([[false], [true], [false]]);
+    wakeLearningExecution();
+  } finally {
+    await schedule.stop();
+  }
+  wakeLearningExecution();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(maintain).toHaveBeenCalledTimes(3);
 });
 
 it('has one bounded, configurable inactivity threshold', async () => {

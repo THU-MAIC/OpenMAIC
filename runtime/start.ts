@@ -54,6 +54,7 @@ import {
   renameMaterialFolder,
   stopMaterialProcessing,
 } from '@/runtime/handlers/materials';
+import { pblReportHandlers } from '@/runtime/handlers/pbl-report';
 import { pblStudyHandlers } from '@/runtime/handlers/pbl-studies';
 import { streamNotifications } from '@/runtime/handlers/notifications';
 import {
@@ -129,6 +130,7 @@ export interface RuntimeExtensions {
 }
 
 const handlers: HandlerTable = {
+  ...pblReportHandlers,
   ...pblStudyHandlers,
   getCapabilities,
   listGenerations,
