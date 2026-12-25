@@ -146,7 +146,8 @@ export function openNotifiedRunEvents(
   runId: string,
   after: number,
   deps: NotifiedRunEventsDeps = {
-    openStream: (url) => new FetchEventSource(url),
+    // Read to its end and closed: nothing to let go of in a hidden page.
+    openStream: (url) => new FetchEventSource(url, { keepWhenHidden: () => true }),
     watch: watchOwnerNotifications,
   },
 ): RunEventSource {

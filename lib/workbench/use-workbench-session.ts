@@ -71,6 +71,7 @@ import {
   didRegisterVoiceToolSucceed,
 } from '@/lib/workbench/tts-stage-sync';
 import { workbenchSessions } from '@/lib/workbench/session-client';
+import { isConversationAtWork } from '@/lib/workbench/conversation-activity';
 import { followSessionEvents } from '@/lib/workbench/session-events';
 import { useQuestionAutoConfirm } from '@/lib/workbench/question-auto-confirm';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
@@ -330,6 +331,7 @@ export function useWorkbenchStream(
       setAttached(false);
     };
     const stop = followSessionEvents(sessionId, from, WORKBENCH_EVENT_TYPES, {
+      keepWhenHidden: () => isCurrent() && isConversationAtWork(sessionId),
       onOpen: () => {
         if (!isCurrent()) return;
         armReplayWatchdog();

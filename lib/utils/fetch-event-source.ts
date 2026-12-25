@@ -17,6 +17,12 @@
  * where the spec leaves a choice (the last event id survives a reconnect).
  * Same-origin only, so `withCredentials` is not supported. Browsers that do not
  * implement `priority` ignore it and behave the same otherwise.
+ *
+ * One thing it does that a native one does not: a page in the background lets
+ * its connection go and picks the stream up where it left off when it is shown
+ * again. Over HTTP/1.1 a browser opens about six connections to one site, for
+ * all its tabs together, so the streams of tabs nobody looks at would leave a
+ * new tab none to load with (`keepWhenHidden` is for a stream that must go on).
  */
 
 const DEFAULT_RECONNECT_MS = 3_000;
@@ -24,6 +30,8 @@ const DEFAULT_RECONNECT_MS = 3_000;
 const MAX_BUSY_MS = 50;
 /** Native has no floor; this one stops `retry: 0` over an empty 200 from spinning. */
 const MIN_RECONNECT_MS = 1_000;
+/** How long a page may be hidden before its stream is let go: a glance at another tab costs nothing. */
+const HIDDEN_GRACE_MS = 2_000;
 /** A longer delay overflows `setTimeout`, which then fires at once. */
 const MAX_RECONNECT_MS = 2_147_483_647;
 
@@ -124,6 +132,16 @@ async function refusalCodeOf(response: Response, mime: string | undefined): Prom
 
 type Handler = ((event: Event) => void) | null;
 
+export interface FetchEventSourceOptions {
+  /**
+   * Whether the stream must go on although its page is hidden. Asked once the
+   * page has been hidden for a moment, and again as data comes in.
+   */
+  readonly keepWhenHidden?: () => boolean;
+}
+
+const pageHidden = (): boolean => globalThis.document?.visibilityState === 'hidden';
+
 export class FetchEventSource extends EventTarget {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
@@ -143,14 +161,48 @@ export class FetchEventSource extends EventTarget {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private reconnectMs = DEFAULT_RECONNECT_MS;
   private lastEventId = '';
+  /** Let go of while the page is hidden or cached, to be resumed. */
   private suspended = false;
+  private hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly keepWhenHidden: () => boolean;
 
-  constructor(url: string) {
+  constructor(url: string, { keepWhenHidden = () => false }: FetchEventSourceOptions = {}) {
     super();
     this.url = new URL(url, location.href).href;
+    this.keepWhenHidden = keepWhenHidden;
     globalThis.addEventListener?.('pagehide', this.onPageHide);
     globalThis.addEventListener?.('pageshow', this.onPageShow);
+    globalThis.document?.addEventListener('visibilitychange', this.onVisibilityChange);
     void this.connect();
+    // A tab opened in the background never tells that it was hidden.
+    this.letGoIfHidden();
+  }
+
+  private readonly onVisibilityChange = () => {
+    if (pageHidden()) {
+      this.letGoIfHidden();
+      return;
+    }
+    this.clearHiddenTimer();
+    if (!this.suspended) return;
+    this.suspended = false;
+    this.scheduleReconnect(0);
+  };
+
+  /** Suspend after the grace period, unless the page is shown or the stream is needed by then. */
+  private letGoIfHidden(): void {
+    if (!pageHidden() || this.suspended || this.hiddenTimer !== null) return;
+    this.hiddenTimer = setTimeout(() => {
+      this.hiddenTimer = null;
+      if (!pageHidden() || this.suspended || this.keepWhenHidden()) return;
+      this.suspended = true;
+      this.stopConnection();
+    }, HIDDEN_GRACE_MS);
+  }
+
+  private clearHiddenTimer(): void {
+    if (this.hiddenTimer !== null) clearTimeout(this.hiddenTimer);
+    this.hiddenTimer = null;
   }
 
   /**
@@ -193,6 +245,8 @@ export class FetchEventSource extends EventTarget {
     this.readyState = FetchEventSource.CLOSED;
     globalThis.removeEventListener?.('pagehide', this.onPageHide);
     globalThis.removeEventListener?.('pageshow', this.onPageShow);
+    globalThis.document?.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.clearHiddenTimer();
     this.stopConnection();
   }
 
@@ -295,6 +349,8 @@ export class FetchEventSource extends EventTarget {
         if (done || controller.signal.aborted) break;
         parser.feed(decoder.decode(value, { stream: true }));
         this.lastEventId = parser.lastEventId;
+        // What came in may have been the last thing the stream was kept for.
+        this.letGoIfHidden();
         if (performance.now() - busySince > MAX_BUSY_MS) {
           await new Promise((resolve) => setTimeout(resolve));
           busySince = performance.now();
@@ -350,13 +406,12 @@ export class FetchEventSource extends EventTarget {
     );
   }
 
-  private scheduleReconnect(): void {
+  private scheduleReconnect(delayMs = Math.max(this.reconnectMs, MIN_RECONNECT_MS)): void {
     this.parser = null;
     this.readyState = FetchEventSource.CONNECTING;
     this.dispatchEvent(new Event('error'));
     // A listener may have closed the stream.
     if (this.readyState !== FetchEventSource.CONNECTING) return;
-    const delay = Math.min(Math.max(this.reconnectMs, MIN_RECONNECT_MS), MAX_RECONNECT_MS);
-    this.timer = setTimeout(() => void this.connect(), delay);
+    this.timer = setTimeout(() => void this.connect(), Math.min(delayMs, MAX_RECONNECT_MS));
   }
 }

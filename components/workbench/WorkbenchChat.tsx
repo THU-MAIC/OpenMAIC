@@ -129,6 +129,7 @@ import {
   shouldShowWorkbenchEmptyState,
   WorkbenchChatEmptyState,
 } from './chat/empty-state';
+import { whileSending } from '@/lib/workbench/conversation-activity';
 import { invalidateAgentSkills } from '@/lib/workbench/agent-skills';
 import type { AgentFixDraftSeed } from '@/lib/workbench/agent-fix-handoff';
 import { settleSentElementRefs } from '@/lib/workbench/element-ref-send-result';
@@ -143,9 +144,12 @@ async function deliver(
   answer: QuestionAnswer | undefined,
 ): Promise<{ accepted: true; elementRefsAccepted: true; settled: boolean }> {
   const bare = ![message.materials, message.elementRefs, message.courseRefs].some((l) => l?.length);
-  const receipt = await (answer && bare
-    ? workbenchSessions.answerQuestion(sessionId, answer)
-    : workbenchSessions.sendMessage(sessionId, message));
+  const receipt = await whileSending(
+    sessionId,
+    answer && bare
+      ? workbenchSessions.answerQuestion(sessionId, answer)
+      : workbenchSessions.sendMessage(sessionId, message),
+  );
   return {
     accepted: true,
     elementRefsAccepted: true,
