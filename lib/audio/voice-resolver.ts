@@ -5,6 +5,7 @@ import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import {
   QWEN_VOICE_CLONE_GROUP_ID,
   isProviderCloneVoice,
+  isKnownTTSProviderId,
   isQwenCatalogVoice,
   isQwenCloneVoice,
   isQwenVoiceCloneModel,
@@ -45,6 +46,27 @@ type ProviderConfigMap = Record<
   (TTSEnablementConfig & { modelId?: string; voices?: ConfiguredTTSVoice[] }) | undefined
 >;
 
+/**
+ * A roster can outlive its provider. Only transfer an exact ID offered by an
+ * enabled provider, never the old model or a guessed voice from another account.
+ * The active slot wins ties, followed by the order of the configured providers.
+ */
+export function replacementRosterVoice(
+  bound: AgentConfig['voiceConfig'],
+  providers: ProviderWithVoices[],
+  preferred?: string,
+): ResolvedVoice | undefined {
+  if (!bound?.voiceId.trim() || providers.some((p) => p.providerId === bound.providerId)) return;
+  const offers = (p: ProviderWithVoices) => p.voices.some((v) => v.id === bound.voiceId);
+  const match =
+    providers.find((p) => p.providerId === preferred && offers(p)) ?? providers.find(offers);
+  if (!match) return;
+  const modelId = match.modelGroups.find((group) =>
+    group.voices.some((v) => v.id === bound.voiceId),
+  )?.modelId;
+  return { providerId: match.providerId, voiceId: bound.voiceId, ...(modelId ? { modelId } : {}) };
+}
+
 /** Prefer a persisted narrator binding, retaining the global fallback when it is unusable. */
 export function resolveNarratorVoiceBinding(
   bound: AgentConfig['voiceConfig'] | undefined,
@@ -53,6 +75,7 @@ export function resolveNarratorVoiceBinding(
 ): ResolvedVoice {
   if (
     bound &&
+    isKnownTTSProviderId(bound.providerId) &&
     bound.voiceId.trim() &&
     isTTSProviderEnabled(bound.providerId, providerConfigs[bound.providerId]) &&
     // A voice the provider's model in use cannot speak is not usable.
@@ -79,6 +102,11 @@ export function resolveNarratorVoiceBinding(
       voiceId: bound.voiceId,
     };
   }
+  if (bound && bound.providerId !== globalVoice.providerId) {
+    const providers = getEnabledProvidersWithVoices(providerConfigs);
+    const replacement = replacementRosterVoice(bound, providers, globalVoice.providerId);
+    if (replacement) return replacement;
+  }
   return {
     ...globalVoice,
     modelId: resolveTTSModelForVoice(
@@ -99,6 +127,7 @@ export function resolveNarratorVoiceBinding(
  *    agent id) whose provider is in `enabledProviders` (and the voiceId is
  *    known), use it. Next try the saved roster voice, including a registered
  *    clone or a custom voice whose personal catalogue is temporarily unavailable.
+ *    If the roster provider is gone, keep its voice ID where offered or use the slot default.
  * 2. Otherwise, deterministically pick the first provider in the given list.
  *    When the agent's gender is male or female and the catalogue lists that
  *    gender, the index is taken inside that subset. A catalogue with no
@@ -117,6 +146,7 @@ export function resolveAgentVoice(
   enabledProviders: ProviderWithVoices[],
   overrides?: AgentVoiceOverrides,
   unverifiedProviderId?: string,
+  fallback?: ResolvedVoice,
 ): ResolvedVoice | null {
   // Candidates in priority order: the user's persisted per-agent override
   // (settings store — survives reloads; registry records for default/generated
@@ -124,16 +154,22 @@ export function resolveAgentVoice(
   const candidates = [overrides?.[agent.id], agent.voiceConfig];
   for (const choice of candidates) {
     if (!choice) continue;
-    // Browser-native voices are dynamic (not in static registry); it is a
-    // first-class provider only when present in the enabled list.
-    if (choice.providerId === 'browser-native-tts') {
-      if (enabledProviders.some((p) => p.providerId === 'browser-native-tts')) {
-        return { providerId: choice.providerId, modelId: choice.modelId, voiceId: choice.voiceId };
+    const fromEnabled = enabledProviders.find((p) => p.providerId === choice.providerId);
+    if (!fromEnabled) {
+      if (choice === agent.voiceConfig) {
+        const replacement = replacementRosterVoice(choice, enabledProviders, fallback?.providerId);
+        if (replacement) return replacement;
+        if (fallback && enabledProviders.some((p) => p.providerId === fallback.providerId))
+          return fallback;
       }
       continue;
     }
-    const fromEnabled = enabledProviders.find((p) => p.providerId === choice.providerId);
-    if (!fromEnabled) continue;
+    if (!isKnownTTSProviderId(choice.providerId)) continue;
+    // Browser-native voices are dynamic (not in static registry); it is a
+    // first-class provider only when present in the enabled list.
+    if (choice.providerId === 'browser-native-tts') {
+      return { providerId: choice.providerId, modelId: choice.modelId, voiceId: choice.voiceId };
+    }
     if (choice.providerId === 'qwen-tts') {
       const catalogVoice = isQwenCatalogVoice(choice.voiceId, fromEnabled.configuredVoices);
       if (catalogVoice || choice.voiceId.trim()) {
@@ -271,9 +307,7 @@ export function deterministicNarratorVoice(
   providerConfigs: ProviderConfigMap,
   isUnavailable: (voice: ResolvedVoice) => boolean,
 ): ResolvedVoice | null {
-  const providers = getEnabledProvidersWithVoices(
-    providerConfigs as Parameters<typeof getEnabledProvidersWithVoices>[0],
-  );
+  const providers = getEnabledProvidersWithVoices(providerConfigs);
   for (const provider of providers) {
     provider.voices = provider.voices.filter(
       (voice) => !isUnavailable({ providerId: provider.providerId, voiceId: voice.id }),
@@ -414,13 +448,14 @@ export interface UserVoiceProfile {
 export function getEnabledProvidersWithVoices(
   ttsProvidersConfig: Record<
     string,
-    TTSEnablementConfig & {
-      modelId?: string;
-      providerOptions?: Record<string, unknown>;
-      customName?: string;
-      voices?: ConfiguredTTSVoice[];
-      accountVoices?: AccountVoice[];
-    }
+    | (TTSEnablementConfig & {
+        modelId?: string;
+        providerOptions?: Record<string, unknown>;
+        customName?: string;
+        voices?: ConfiguredTTSVoice[];
+        accountVoices?: AccountVoice[];
+      })
+    | undefined
   >,
   voiceProfiles: UserVoiceProfile[] = [],
 ): ProviderWithVoices[] {
@@ -430,9 +465,8 @@ export function getEnabledProvidersWithVoices(
   for (const [id, config] of Object.entries(TTS_PROVIDERS)) {
     const providerId = id as TTSProviderId;
     if (providerId === 'browser-native-tts') continue;
-    if (config.voices.length === 0) continue;
-
     const providerConfig = ttsProvidersConfig[providerId];
+    if (config.voices.length === 0 && !providerConfig?.voices?.length) continue;
     if (!isTTSProviderEnabled(providerId, providerConfig)) continue;
     const providerProfiles = voiceProfiles.filter(
       (profile) =>
@@ -584,6 +618,7 @@ export function getEnabledProvidersWithVoices(
   // Custom providers
   for (const [id, providerConfig] of Object.entries(ttsProvidersConfig)) {
     if (!isCustomTTSProvider(id)) continue;
+    if (!providerConfig) continue;
     const customVoices = providerConfig.customVoices || [];
     if (customVoices.length === 0) continue;
     if (!isTTSProviderEnabled(id as TTSProviderId, providerConfig)) continue;
@@ -600,7 +635,10 @@ export function getEnabledProvidersWithVoices(
     });
   }
 
-  return result;
+  // The catalogue registry has its own order. Preserve the configuration's
+  // order for voices offered by more than one enabled service.
+  const order = Object.keys(ttsProvidersConfig);
+  return result.sort((a, b) => order.indexOf(a.providerId) - order.indexOf(b.providerId));
 }
 
 /** A browser SpeechSynthesisVoice, narrowed to what the picker needs. */

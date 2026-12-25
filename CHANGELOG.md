@@ -52,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Bug Fixes
 
+- Courses keep their narration and classroom voices after a change of speech provider when the new provider offers the same voice IDs.
 - Command line: `generate`, `sessions new` and `sessions send` with several `--file` options register all files before sending the content of any. When the server refuses one, none of them stays in the library.
 - Workbench: importing a PowerPoint now keeps its formulas. A formula of its own became an empty picture, and one within a line of text became plain characters.
 - Classroom ZIP: a course with a media file between 32 and 50 MB, which a PowerPoint import can bring in, can be imported again from its exported ZIP. A larger file is still refused, and the message now says that a media file is too large instead of calling the ZIP invalid. A proxy in front of the server has to let requests of 51 MB through.

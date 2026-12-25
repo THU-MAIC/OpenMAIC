@@ -48,6 +48,20 @@ describe('run narration voices', () => {
     ).toBe('Cherry');
   });
 
+  it('keeps a teacher voice advertised by the new provider without carrying the old model', () => {
+    const result = clipVoice({
+      target: qwen,
+      preference: undefined,
+      bound: { providerId: 'previous', modelId: 'previous-model', voiceId: 'Ethan' },
+      unavailable: new Set(),
+    });
+    expect(result?.voice).toEqual({
+      providerId: qwen.providerId,
+      modelId: qwen.modelId,
+      voiceId: 'Ethan',
+    });
+  });
+
   it('prefers the bound teacher voice until this run found it unusable', () => {
     const bound = clipVoice({
       target: qwen,

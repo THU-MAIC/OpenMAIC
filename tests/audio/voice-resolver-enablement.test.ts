@@ -12,6 +12,7 @@ import {
   getEnabledProvidersWithVoices,
   getSelectableProvidersWithVoices,
   resolveAgentVoice,
+  resolveNarratorVoiceBinding,
   type ProviderWithVoices,
 } from '@/lib/audio/voice-resolver';
 
@@ -32,6 +33,61 @@ describe('getEnabledProvidersWithVoices', () => {
     expect(ids).not.toContain('glm-tts');
     expect(ids).not.toContain('lemonade-tts');
     expect(ids).not.toContain('browser-native-tts');
+  });
+});
+
+describe('portable roster voices', () => {
+  const bound = { providerId: 'previous', voiceId: 'warm', modelId: 'old-model' };
+  const fallback = { providerId: 'openai-tts' as const, voiceId: 'default', modelId: 'current' };
+  const configured = {
+    isServerConfigured: true,
+    modelId: 'current',
+    voices: [
+      { id: 'default', name: 'Default' },
+      { id: 'warm', name: 'Warm' },
+    ],
+  };
+  const providers = { 'qwen-tts': configured, 'openai-tts': configured };
+
+  it('prefers the active provider and selects its voice and model for narration and discussion', () => {
+    const expected = { ...fallback, voiceId: 'warm' };
+    expect(resolveNarratorVoiceBinding(bound, fallback, providers)).toEqual(expected);
+    const choices = getEnabledProvidersWithVoices(providers);
+    expect(resolveAgentVoice(agent(bound), 0, choices, undefined, undefined, fallback)).toEqual(
+      expected,
+    );
+  });
+
+  it('uses configuration order when the active provider lacks the voice', () => {
+    expect(
+      resolveAgentVoice(agent(bound), 0, getEnabledProvidersWithVoices(providers)),
+    ).toMatchObject({ providerId: 'qwen-tts', voiceId: 'warm' });
+    expect(
+      resolveNarratorVoiceBinding(bound, { providerId: 'glm-tts', voiceId: 'other' }, providers),
+    ).toMatchObject({ providerId: 'qwen-tts', voiceId: 'warm' });
+  });
+
+  it('keeps the original provider while enabled', () => {
+    const original = { providerId: 'qwen-tts' as const, voiceId: 'warm' };
+    expect(resolveNarratorVoiceBinding(original, fallback, providers)).toMatchObject(original);
+    expect(
+      resolveAgentVoice(agent(original), 0, getEnabledProvidersWithVoices(providers)),
+    ).toMatchObject(original);
+  });
+
+  it('uses the default when no enabled catalogue offers that exact ID', () => {
+    const missing = { ...bound, voiceId: 'Warm' };
+    expect(resolveNarratorVoiceBinding(missing, fallback, providers)).toEqual(fallback);
+    expect(
+      resolveAgentVoice(
+        agent(missing),
+        1,
+        getEnabledProvidersWithVoices(providers),
+        undefined,
+        undefined,
+        fallback,
+      ),
+    ).toEqual(fallback);
   });
 });
 

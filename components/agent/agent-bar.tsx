@@ -84,12 +84,16 @@ function AgentVoicePill({
   const { unverifiedProviderId } = useAccountVoices();
   const agentVoiceOverrides = useSettingsStore((s) => s.agentVoiceOverrides);
   const setAgentVoiceOverride = useSettingsStore((s) => s.setAgentVoiceOverride);
+  const selection = useTTSSelection();
   const resolved = resolveAgentVoice(
     agent,
     agentIndex,
     availableProviders,
     agentVoiceOverrides,
     unverifiedProviderId,
+    selection
+      ? { providerId: selection.providerId, voiceId: selection.voice, modelId: selection.modelId }
+      : undefined,
   );
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [voiceQuery, setVoiceQuery] = useState('');
