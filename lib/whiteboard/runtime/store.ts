@@ -56,6 +56,11 @@ export interface WhiteboardRuntimeServiceDeps {
 }
 
 export interface WhiteboardRuntimeService {
+  /**
+   * Set by a private per-execution rehearsal. Its sequences are local to that execution and
+   * nothing it accepts is on the shared board until playback publishes it.
+   */
+  readonly rehearsal?: true;
   read(stageId: string): Promise<FoldedWhiteboardRuntimeState>;
   append(input: AppendWhiteboardRecordInput): Promise<AppendWhiteboardRecordResult>;
   /** Internal read-only recovery seam; never appends or retries a mutation. */
