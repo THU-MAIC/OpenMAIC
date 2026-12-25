@@ -243,6 +243,12 @@ function PooledIframe({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const mediaSession = useRef<ReturnType<typeof createInteractiveMediaSession> | null>(null);
   const mediaId = mediaDocumentId(entry.srcDoc);
+  // The frame of a page that was left stays mounted: silence it. Declared
+  // before the session's effect, whose cleanup ends the session.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    return () => mediaSession.current?.pause();
+  }, [visible]);
   useLayoutEffect(() => {
     if (!iframeRef.current || !mediaId || !visible) return;
     const session = createInteractiveMediaSession(iframeRef.current, mediaId, () =>

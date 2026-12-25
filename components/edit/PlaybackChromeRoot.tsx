@@ -377,8 +377,8 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const pendingCursorRef = useRef<{ stageId: string; cursor: PlaybackCursor } | null>(null);
     const stageRef = useRef<HTMLDivElement>(null);
     const pauseEmbeddedMedia = useCallback(() => {
-      stageRef.current?.querySelectorAll('video').forEach((video) => {
-        if (!video.paused) video.pause();
+      stageRef.current?.querySelectorAll<HTMLMediaElement>('audio, video').forEach((media) => {
+        if (!media.paused) media.pause();
       });
       pauseInteractiveMedia();
     }, [pauseInteractiveMedia]);

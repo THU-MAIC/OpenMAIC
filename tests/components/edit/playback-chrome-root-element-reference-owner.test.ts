@@ -488,23 +488,26 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
     expect(mocks.enginePause).toHaveBeenCalledOnce();
   });
 
-  it('pauses manual slide video and the active frame on classroom pause', async () => {
-    mocks.engineMode = 'playing';
-    await renderOwner();
-    const video = document.createElement('video');
-    Object.defineProperty(video, 'paused', { value: false });
-    video.pause = vi.fn();
-    container.querySelector('[data-playback-stage]')!.append(video);
+  it.each(['video', 'audio'] as const)(
+    'pauses manual slide %s and the active frame on classroom pause',
+    async (tag) => {
+      mocks.engineMode = 'playing';
+      await renderOwner();
+      const media = document.createElement(tag);
+      Object.defineProperty(media, 'paused', { value: false });
+      media.pause = vi.fn();
+      container.querySelector('[data-playback-stage]')!.append(media);
 
-    await act(async () => {
-      await (mocks.roundtableProps!.onPlayPause as () => Promise<void>)();
-    });
+      await act(async () => {
+        await (mocks.roundtableProps!.onPlayPause as () => Promise<void>)();
+      });
 
-    expect(mocks.enginePause).toHaveBeenCalledOnce();
-    expect(video.pause).toHaveBeenCalledOnce();
-    expect(mocks.sendFrameMessage).toHaveBeenCalledWith('maic:media:control:v1', {});
-    expect(mocks.hiddenFrameMessage).not.toHaveBeenCalled();
-  });
+      expect(mocks.enginePause).toHaveBeenCalledOnce();
+      expect(media.pause).toHaveBeenCalledOnce();
+      expect(mocks.sendFrameMessage).toHaveBeenCalledWith('maic:media:control:v1', {});
+      expect(mocks.hiddenFrameMessage).not.toHaveBeenCalled();
+    },
+  );
 
   it('notifies only the current frame before speech without awaiting a reply', async () => {
     mocks.sendFrameMessage.mockReturnValue(new Promise(() => {}));

@@ -1,7 +1,7 @@
 'use client';
 
 import { Pause, Volume2 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PPTAudioElement } from '@openmaic/dsl';
 
 export interface BaseAudioElementProps {
@@ -12,40 +12,30 @@ export interface BaseAudioElementProps {
  * The audio affordance belongs to the renderer rather than the editor UI so
  * read-only slide previews can play it directly. Editing mode layers its hit
  * targets above this button, keeping selection and transform gestures intact.
+ *
+ * The sound plays from an element of the page, so a host can pause it with the
+ * other media of a slide; the button follows the state of that element.
  */
 export function BaseAudioElement({ elementInfo }: BaseAudioElementProps) {
   const available = Boolean(elementInfo.src);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
 
-  const stop = useCallback(() => {
-    audioRef.current?.pause();
-    audioRef.current = null;
-    setPlaying(false);
-  }, []);
+  useEffect(() => {
+    const audio = audioRef.current;
+    return () => audio?.pause();
+  }, [elementInfo.id, elementInfo.src]);
 
-  useEffect(() => stop, [elementInfo.id, elementInfo.src, stop]);
-
-  const togglePlayback = useCallback(async () => {
-    if (!elementInfo.src) return;
-
+  const togglePlayback = () => {
+    const audio = audioRef.current;
+    if (!audio || !elementInfo.src) return;
     if (playing) {
-      stop();
+      audio.pause();
       return;
     }
-
-    const audio = new Audio(elementInfo.src);
-    audio.loop = elementInfo.loop;
-    audio.onended = stop;
-    audio.onerror = stop;
-    audioRef.current = audio;
-    try {
-      await audio.play();
-      setPlaying(true);
-    } catch {
-      stop();
-    }
-  }, [elementInfo.loop, elementInfo.src, playing, stop]);
+    audio.src = elementInfo.src;
+    audio.play().catch(() => setPlaying(false));
+  };
 
   return (
     <div
@@ -60,12 +50,19 @@ export function BaseAudioElement({ elementInfo }: BaseAudioElementProps) {
         width: `${elementInfo.width}px`,
       }}
     >
+      <audio
+        ref={audioRef}
+        loop={elementInfo.loop}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onError={() => setPlaying(false)}
+      />
       <button
         type="button"
         aria-label={playing ? 'Pause audio' : 'Play audio'}
         aria-pressed={playing}
         disabled={!available}
-        onClick={() => void togglePlayback()}
+        onClick={togglePlayback}
         style={{
           alignItems: 'center',
           background: playing ? elementInfo.color : 'transparent',
