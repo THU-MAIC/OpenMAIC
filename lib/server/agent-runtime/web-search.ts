@@ -37,6 +37,17 @@ const SEARCH_SCHEMA = Type.Object({
   query: Type.String({ description: 'The search query, in the language of the course.' }),
 });
 
+/** Every adapter puts the provider's HTTP status in its error text. */
+const isRateLimited = (error: unknown): error is Error =>
+  error instanceof Error && /\b429\b/.test(error.message);
+
+/** "Retry later" alone was read as "retry now", again and again. */
+const rateLimitedSearch = (error: Error): Error =>
+  new Error(
+    `${error.message}\nDo not call web_search again before the user's next message: another query would be refused as well. Go on with what you have, and tell the user what you could not look up.`,
+    { cause: error },
+  );
+
 export function buildWebSearchTool(
   capability: WebSearchCapability | null | undefined,
   onUrlsObserved?: (urls: string[]) => Promise<void>,
@@ -61,7 +72,9 @@ export function buildWebSearchTool(
       const result = await hidingConnections(
         [addressed('webSearch', capability.providerId, capability)],
         () => searchWeb({ ...capability, query: params.query, ...(signal ? { signal } : {}) }),
-      );
+      ).catch((error: unknown) => {
+        throw isRateLimited(error) ? rateLimitedSearch(error) : error;
+      });
       if (signal?.aborted) throw new Error('aborted');
       // Every result URL is registered with the session's durable session-urls
       // store before the tool result is returned (reference semantics): the

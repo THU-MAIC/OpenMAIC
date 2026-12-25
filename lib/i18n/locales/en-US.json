@@ -837,7 +837,7 @@
         "emptyDiscussion": "Discussion has no topic"
       },
       "fixWithAgent": "Fix with AI",
-      "fixPrefill": "Please fix the issues in this course.",
+      "fixPrefill": "Please fix the issues in this course's issues list. Start with the list, fix everything on it, and do not look for other problems.",
       "loadFailed": "Couldn't check this course for issues."
     }
   },
