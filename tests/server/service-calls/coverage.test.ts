@@ -50,7 +50,8 @@ const OTHER_PACKAGES = new Set([
 function packagesOf({ modules }: SourceFile): string[] {
   return [...modules]
     .filter(
-      (name) => !name.includes('#') && !/^(app|lib|runtime|scripts|package\.json)\b/.test(name),
+      (name) =>
+        !name.includes('#') && !/^(app|host|lib|runtime|scripts|package\.json)\b/.test(name),
     )
     .map((name) => name.split('/', name.startsWith('@') ? 2 : 1).join('/'))
     .filter((name) => !name.startsWith('node:') && !builtinModules.includes(name));
@@ -141,9 +142,6 @@ const RENDERER = { reason: "the deployment's own render service" };
 
 /** Files that send through a transport: the file whose service call they run in, or why in none. */
 const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }> = {
-  'app/api/export-video/render/[jobId]/download/route.ts': RENDERER,
-  'app/api/export-video/render/[jobId]/route.ts': RENDERER,
-  'app/api/export-video/render/route.ts': RENDERER,
   'app/api/verify-image-provider/route.ts': { calledBy: 'lib/server/media/image-registry.ts' },
   'app/api/verify-pdf-provider/route.ts': { calledBy: 'app/api/verify-pdf-provider/route.ts' },
   'app/api/verify-video-provider/route.ts': { calledBy: 'lib/server/media/video-registry.ts' },
