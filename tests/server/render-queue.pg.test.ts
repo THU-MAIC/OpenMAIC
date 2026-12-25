@@ -769,7 +769,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('video exports on PostgreSQL', () 
         await client.streamNotifications(afterSeq === undefined ? { tail: true } : { afterSeq }),
         (frame) => frame.type === 'caught_up',
       );
-    const before = (await notified()).at(-1)!.seq;
+    const caughtUp = (await notified()).at(-1)!;
+    if (caughtUp.type !== 'caught_up') throw new Error(`Not caught up: ${caughtUp.type}`);
+    const before = caughtUp.seq;
     const input = { idempotencyKey: newKey(), body: { ...BODY, bytes: 10 } };
     const first = await client.registerRender(input);
     const again = await client.registerRender(input);
