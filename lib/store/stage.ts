@@ -652,7 +652,8 @@ interface StageState {
   /**
    * Replace the roster. `fromServer`: the server already holds it (the
    * freshness sync read it back), so the classroom follows it without the
-   * write a local edit makes; `agentIds` then comes along with it.
+   * write a local edit makes; `agentIds` then comes along with it. After a
+   * local edit `agentIds` are the ids of `configs`.
    */
   setStageAgents: (
     configs: GeneratedAgentConfig[],
@@ -1071,11 +1072,12 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
   setStageAgents: (configs, options) => {
     const stage = get().stage;
     if (!stage) return;
+    const agentIds = options?.fromServer ? options.agentIds : configs.map((agent) => agent.id);
     set({
       stage: {
         ...stage,
         generatedAgentConfigs: configs,
-        ...(options?.agentIds ? { agentIds: options.agentIds } : {}),
+        ...(agentIds ? { agentIds } : {}),
       },
     });
     // The roster is part of the stage document — persistence rides the shared
