@@ -966,6 +966,41 @@ describe('generation and deck tools', () => {
     expect(current.get()?.scenes[0]?.content).toEqual(source.content);
   });
 
+  it('copies the actions with duplicate_scene only when asked, without the narration audio', async () => {
+    const source = slide('source', 1);
+    source.actions = [
+      {
+        id: 's1',
+        type: 'speech',
+        text: 'Look here.',
+        audioId: 'ast_1',
+        audioUrl: 'ast_1',
+      } as never,
+      { id: 'f1', type: 'spotlight', elementId: 'title' },
+    ];
+    const current = state(document([source]));
+    const duplicate = find(buildGenerationTools(deps(current.store)), 'duplicate_scene');
+    const params = { stageId: 'stage-test', templateSceneId: 'source' };
+    await duplicate.execute('plain', { ...params, targetOrder: 2 } as never);
+    const answer = await duplicate.execute('full', {
+      ...params,
+      targetOrder: 3,
+      includeActions: true,
+    } as never);
+
+    const [first, plain, full] = current.get()!.scenes;
+    expect(first!.actions).toEqual(source.actions);
+    expect(plain!.actions).toEqual([]);
+    expect(full!.actions).toEqual([
+      { id: expect.any(String), type: 'speech', text: 'Look here.' },
+      { id: expect.any(String), type: 'spotlight', elementId: 'title' },
+    ]);
+    const ids = full!.actions!.map((action) => action.id);
+    expect(new Set([...ids, 's1', 'f1']).size).toBe(4);
+    expect(answer.details).toMatchObject({ actions: 2 });
+    expect(answer.content[0]).toMatchObject({ text: expect.stringContaining('generate_tts') });
+  });
+
   it('renumbers scenes and outline entries together for reorder and delete', async () => {
     const a = slide('a', 1, 'A');
     a.outlineId = 'oa';

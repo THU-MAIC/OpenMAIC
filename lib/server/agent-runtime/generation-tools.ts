@@ -133,6 +133,12 @@ const DuplicateParams = Type.Object({
   templateOrder: Type.Optional(Type.Integer({ minimum: 1 })),
   targetOrder: Type.Integer({ minimum: 1 }),
   title: Type.Optional(Type.String()),
+  includeActions: Type.Optional(
+    Type.Boolean({
+      description:
+        'Also copy the narration, spotlights and other actions. Only for a complete copy; leave out when the copy gets new content.',
+    }),
+  ),
 });
 
 type ActionGenerator = typeof generateSceneActions;
@@ -140,6 +146,19 @@ type ActionGenerator = typeof generateSceneActions;
 export interface GenerationToolDeps extends CourseToolDeps {
   aiCall?: AICallFn;
   generateActions?: ActionGenerator;
+}
+
+/** A page's actions under ids of the copy, and without the audio of the original's narration. */
+function copiedActions(actions: readonly Action[], pageId: string): Action[] {
+  return actions.map((action, index) => {
+    const copy: Record<string, unknown> = {
+      ...structuredClone(action),
+      id: `${pageId}-a${index + 1}`,
+    };
+    delete copy.audioId;
+    delete copy.audioUrl;
+    return copy as unknown as Action;
+  });
 }
 
 function sceneIdFor(scenes: readonly Scene[], order: number) {
@@ -675,7 +694,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     name: 'duplicate_scene',
     label: 'Duplicate page',
     description:
-      'Copy an existing page to a new position without actions. Replaying the same tool call is idempotent.',
+      'Copy an existing page to a new position, without its actions unless includeActions is set. Replaying the same tool call is idempotent.',
     parameters: DuplicateParams,
     async execute(callId, params, signal) {
       const doc = await deps.store.loadDocument(params.stageId);
@@ -695,6 +714,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       if (!template) return result('Template page not found.', {}, true);
       const at = Math.min(params.targetOrder, scenes.length + 1);
       const now = Date.now();
+      const actions = params.includeActions ? copiedActions(template.actions ?? [], id) : [];
       const created = {
         ...withoutImportedSizing(structuredClone(template)),
         id,
@@ -702,7 +722,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         stageId: params.stageId,
         order: at,
         title: params.title?.trim() || template.title,
-        actions: [],
+        actions,
         createdAt: now,
         updatedAt: now,
       } as Scene;
@@ -728,7 +748,18 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         order: at,
         detail: `duplicated ${template.id}`,
       });
-      return result(`Duplicated "${template.title}" at order ${at}.`, { sceneId: id, order: at });
+      const copied = params.includeActions
+        ? ` Copied ${actions.length} actions.${
+            actions.some((action) => action.type === 'speech')
+              ? ' The copied narration has no audio yet; call generate_tts for this page.'
+              : ''
+          }`
+        : '';
+      return result(`Duplicated "${template.title}" at order ${at}.${copied}`, {
+        sceneId: id,
+        order: at,
+        ...(params.includeActions ? { actions: actions.length } : {}),
+      });
     },
   };
 
