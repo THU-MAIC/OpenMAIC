@@ -41,6 +41,7 @@ import {
 } from '@/lib/pbl/v2/agents/evaluator';
 import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { connectionsOf } from '@/lib/server/connection-text';
+import { withRequestServiceCaller } from '@/lib/server/service-calls/request';
 
 const log = createLogger('PBL v2 Evaluate API');
 
@@ -54,7 +55,11 @@ interface EvaluateRequest {
   recentChatSummary?: string;
 }
 
-export async function POST(req: NextRequest) {
+export function POST(req: NextRequest) {
+  return withRequestServiceCaller(req, () => handle(req));
+}
+
+async function handle(req: NextRequest): Promise<Response> {
   let body: EvaluateRequest;
   try {
     body = (await req.json()) as EvaluateRequest;

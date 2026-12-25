@@ -122,6 +122,7 @@ import type { GenerationExecutionContext } from '@/lib/server/generation-run-hoo
 import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
 import {
   classifyHostFailure,
+  hostNeedsCurrentOwner,
   runGenerationExecution,
 } from '@/lib/server/generation-run-hooks/runtime';
 import { connectionsOf } from '@/lib/server/connection-text';
@@ -1230,7 +1231,9 @@ async function agentRunContext(meta: ClaimedAgentSession): Promise<GenerationExe
     kind: 'agent-session',
     sessionId: meta.id,
     ownerId: meta.ownerId,
-    currentOwnerId: wrapped ? await canonicalizeStoredOwner(meta.ownerId) : meta.ownerId,
+    currentOwnerId: hostNeedsCurrentOwner()
+      ? await canonicalizeStoredOwner(meta.ownerId)
+      : meta.ownerId,
     stageId: meta.stageId,
     attributes: wrapped ? await readSessionTurnAttributes(meta.id) : {},
     attempt: meta.attempt,

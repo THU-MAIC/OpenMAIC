@@ -29,6 +29,7 @@ import { commitToPool } from '@/lib/media/commit-to-pool';
 import { createLogger } from '@/lib/logger';
 import { toast } from 'sonner';
 import { getClientTranslation } from '@/lib/i18n';
+import { courseHeader } from '@/lib/service-course';
 import { withGenerationRetry, type GenerationRetryOptions } from '@openmaic/generation/browser';
 
 const log = createLogger('NarrationTTS');
@@ -149,7 +150,7 @@ export async function generateAndStoreTTS(
       async () => {
         const response = await fetch('/api/generate/tts', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...courseHeader(stageId) },
           // The tts slot names the provider and model; the voice decides a
           // voice-clone model on the server.
           body: JSON.stringify({

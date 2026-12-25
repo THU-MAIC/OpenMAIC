@@ -131,6 +131,7 @@ import {
   DEEPSEEK_TOOLS_DEFAULT_BASE_URL,
   deepseekToolsEndpoint,
 } from '@/lib/web-search/deepseek-endpoint';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 
 const log = createLogger('TTSProviders');
 
@@ -314,10 +315,11 @@ export function throwIfTtsRateLimited(
  * cancel aborts the in-flight fetch within seconds and a hung provider fails
  * with {@link TTSRequestTimeoutError} instead of hanging forever.
  */
-export async function generateTTS(
-  config: TTSModelConfig,
-  text: string,
-): Promise<TTSGenerationResult> {
+export function generateTTS(config: TTSModelConfig, text: string): Promise<TTSGenerationResult> {
+  return runServiceCall({ kind: 'tts', purpose: 'speech' }, () => synthesize(config, text));
+}
+
+async function synthesize(config: TTSModelConfig, text: string): Promise<TTSGenerationResult> {
   const provider = TTS_PROVIDERS[config.providerId as keyof typeof TTS_PROVIDERS];
 
   // Validate API key if required (only for built-in providers with known config)

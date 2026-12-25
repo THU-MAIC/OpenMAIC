@@ -15,8 +15,19 @@ import { RuntimeOptions } from '@alicloud/tea-util';
 import { createLogger } from '@/lib/logger';
 import { ALIDOCMIND_DEFAULT_BASE } from '@/lib/pdf/constants';
 import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
+import { serviceSdkCall } from '@/lib/server/service-calls/fetch';
+import { isServiceCallHostError } from '@/lib/server/service-calls/refusal';
 
 const log = createLogger('AliDocMind');
+
+/** One call of the SDK, which signs and sends it itself, past the host's service call hook. */
+function sdkCall<T extends { body?: unknown }>(
+  { endpoint }: AliDocMindCredentials,
+  action: string,
+  call: () => Promise<T>,
+): Promise<T> {
+  return serviceSdkCall(`https://${endpoint}/?Action=${action}`, call, ({ body }) => body);
+}
 
 const POLL_INTERVAL_MS = 3_000;
 const POLL_MAX_MS = 15 * 60 * 1_000;
@@ -165,11 +176,12 @@ export async function parseWithAliDocMindClient(
   });
   options.signal?.throwIfAborted();
   log.info(`Submitting ${options.fileName} (${options.buffer.byteLength} bytes)`);
-  const submitRes = await client
-    .submitDocParserJobAdvance(request, runtime)
-    .catch((error: Error & { code?: unknown }) => {
-      throw withReason(error, error?.code);
-    });
+  const submitRes = await sdkCall(resolved, 'SubmitDocParserJob', () =>
+    client.submitDocParserJobAdvance(request, runtime),
+  ).catch((error: Error & { code?: unknown }) => {
+    if (isServiceCallHostError(error)) throw error;
+    throw withReason(error, error?.code);
+  });
   // The SDK cannot abort a call: a caller that stopped waiting meanwhile gets
   // no further request (the submitted job expires on its own).
   options.signal?.throwIfAborted();
@@ -186,8 +198,8 @@ export async function parseWithAliDocMindClient(
   let lastStatus = '';
   while (Date.now() < deadline) {
     options.signal?.throwIfAborted();
-    const statusRes = await client.queryDocParserStatus(
-      new $Docmind.QueryDocParserStatusRequest({ id: jobId }),
+    const statusRes = await sdkCall(resolved, 'QueryDocParserStatus', () =>
+      client.queryDocParserStatus(new $Docmind.QueryDocParserStatusRequest({ id: jobId })),
     );
     // A body-level error (NoPermission, throttling, expired job, …) carries a
     // non-benign code and often no status — surface it now instead of polling
@@ -217,7 +229,7 @@ export async function parseWithAliDocMindClient(
       throw new Error(`AliDocMind job ${jobId} failed: ${statusRes.body?.message ?? 'unknown'}`);
     }
     if (status === 'success') {
-      const result = await fetchResult(client, jobId, options.signal);
+      const result = await fetchResult(client, resolved, jobId, options.signal);
       return {
         jobId,
         data: result,
@@ -239,6 +251,7 @@ export async function parseWithAliDocMindClient(
  */
 async function fetchResult(
   client: Client,
+  creds: AliDocMindCredentials,
   jobId: string,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
@@ -253,12 +266,14 @@ async function fetchResult(
 
   while (true) {
     signal?.throwIfAborted();
-    const res = await client.getDocParserResult(
-      new $Docmind.GetDocParserResultRequest({
-        id: jobId,
-        layoutNum,
-        layoutStepSize: STEP,
-      }),
+    const res = await sdkCall(creds, 'GetDocParserResult', () =>
+      client.getDocParserResult(
+        new $Docmind.GetDocParserResultRequest({
+          id: jobId,
+          layoutNum,
+          layoutStepSize: STEP,
+        }),
+      ),
     );
 
     // Surface a real API error instead of silently returning empty text.
@@ -328,8 +343,10 @@ export async function verifyAliDocMindCredentials(
   const resolved = resolveCredentials(creds);
   const client = createClient(resolved);
   try {
-    const res = await client.queryDocParserStatus(
-      new $Docmind.QueryDocParserStatusRequest({ id: 'verify-connection-probe' }),
+    const res = await sdkCall(resolved, 'QueryDocParserStatus', () =>
+      client.queryDocParserStatus(
+        new $Docmind.QueryDocParserStatusRequest({ id: 'verify-connection-probe' }),
+      ),
     );
     // No throw = authenticated, but the body may still carry a permission or
     // business error. Only an explicit positive signal proves DocMind is usable

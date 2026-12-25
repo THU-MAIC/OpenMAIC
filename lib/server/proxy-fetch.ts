@@ -24,6 +24,7 @@
 
 import { ProxyAgent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from 'undici';
 import { createLogger } from '@/lib/logger';
+import { serviceFetch } from '@/lib/server/service-calls/fetch';
 
 const log = createLogger('ProxyFetch');
 
@@ -142,11 +143,20 @@ function getProxyAgent(options?: ProxyFetchOptions): ProxyAgent | undefined {
  * Drop-in replacement for fetch() that respects proxy env vars.
  * Falls back to global fetch when no proxy is configured, when the target
  * is a loopback address, or when the target matches no_proxy / NO_PROXY.
+ * Inside a service call the request passes the host's hook first.
  */
-export async function proxyFetch(
+export function proxyFetch(
   input: string | URL,
   init?: RequestInit,
   options?: ProxyFetchOptions,
+): Promise<Response> {
+  return serviceFetch(input, init, (url, sent) => sendThroughProxy(url, sent, options));
+}
+
+async function sendThroughProxy(
+  input: string | URL,
+  init: RequestInit | undefined,
+  options: ProxyFetchOptions | undefined,
 ): Promise<Response> {
   const agent = getProxyAgent(options);
   const url = typeof input === 'string' ? input : input.toString();

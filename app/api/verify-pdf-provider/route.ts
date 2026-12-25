@@ -19,6 +19,8 @@ import {
   savedProviderRef,
   savedProviderResponse,
 } from '@/lib/server/model-config/saved-provider';
+import { withRequestServiceCaller } from '@/lib/server/service-calls/request';
+import { runServiceCall } from '@/lib/server/service-calls/scope';
 
 const log = createLogger('Verify PDF Provider');
 
@@ -169,7 +171,11 @@ async function verifySavedProvider(req: NextRequest, ref: string): Promise<Respo
   return probeSelfHosted(endpoint, apiKey, managed);
 }
 
-export async function POST(req: NextRequest) {
+export function POST(req: NextRequest) {
+  return withRequestServiceCaller(req, () => handle(req));
+}
+
+async function handle(req: NextRequest): Promise<Response> {
   let providerId: string | undefined;
   try {
     const body = await req.json();
@@ -185,7 +191,9 @@ export async function POST(req: NextRequest) {
       const ref = savedProviderRef(body.provider);
       if (!ref) return apiError('MISSING_REQUIRED_FIELD', 400, 'Provider ID is required');
       providerId = ref;
-      return await verifySavedProvider(req, ref);
+      return await runServiceCall({ kind: 'document', purpose: 'connection-test' }, () =>
+        verifySavedProvider(req, ref),
+      );
     }
     return apiError('MISSING_REQUIRED_FIELD', 400, 'Provider ID is required');
   } catch (error) {

@@ -5,6 +5,7 @@ import { loadModelCapabilities } from '@/lib/model-settings/capabilities';
 import { createLogger } from '@/lib/logger';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { errorText } from '@/lib/i18n/error-text';
+import { courseHeader } from '@/lib/service-course';
 
 const log = createLogger('AudioRecorder');
 
@@ -81,6 +82,8 @@ export interface UseAudioRecorderOptions {
   onError?: (error: string) => void;
   /** When true and using browser-native ASR, recognition stays active until explicitly stopped. */
   continuous?: boolean;
+  /** The recorder is part of an open course, which its transcriptions belong to. */
+  inCourse?: boolean;
   /**
    * Extra fields for the server transcription request, for example to relate
    * it to the caller's context. The latest value is read when a recording is
@@ -91,7 +94,13 @@ export interface UseAudioRecorderOptions {
 }
 
 export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
-  const { onTranscription, onError, continuous = false, transcriptionFields } = options;
+  const {
+    onTranscription,
+    onError,
+    continuous = false,
+    inCourse = false,
+    transcriptionFields,
+  } = options;
   const { locale, t } = useI18n();
   const localeRef = useRef(locale);
   const tRef = useRef(t);
@@ -212,9 +221,13 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
           formData.append(name, value);
         }
 
+        const courseId = inCourse
+          ? (await import('@/lib/store/stage')).useStageStore.getState().stage?.id
+          : undefined;
         if (!isCurrentSession(session)) return;
         const response = await fetch('/api/transcription', {
           method: 'POST',
+          headers: courseHeader(courseId),
           body: formData,
           signal: controller.signal,
         });

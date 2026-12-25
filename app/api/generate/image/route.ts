@@ -24,6 +24,7 @@ import { requestWorkspaceId } from '@/lib/server/model-config/runtime';
 import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { generateImageStep, type ImageRefusal } from '@/lib/server/generation/steps/image';
+import { withRequestServiceCaller } from '@/lib/server/service-calls/request';
 
 const log = createLogger('ImageGeneration API');
 
@@ -33,7 +34,11 @@ const REFUSAL_RESPONSES: Record<ImageRefusal, [ApiErrorCode, number]> = {
   'invalid-options': ['INVALID_REQUEST', 400],
 };
 
-export async function POST(request: NextRequest) {
+export function POST(request: NextRequest) {
+  return withRequestServiceCaller(request, () => handle(request));
+}
+
+async function handle(request: NextRequest): Promise<Response> {
   try {
     const body = (await request.json()) as ImageGenerationOptions;
 

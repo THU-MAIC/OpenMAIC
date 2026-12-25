@@ -7,6 +7,10 @@ import { createLogger } from '@/lib/logger';
 import { withinAdmissionTimeout } from '@/lib/server/host-hook-admission';
 import { isPlainObject, validHostAttributes } from '@/lib/server/host-hook-attributes';
 import { isUpstreamQuotaExhausted } from '@/lib/server/llm-error-response';
+import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
+import { getServiceCallHooks } from '@/lib/server/service-calls/registry';
+import { withServiceCaller } from '@/lib/server/service-calls/scope';
+import type { ServiceCaller } from '@/lib/server/service-calls/types';
 
 import { getGenerationRunHooks } from './registry';
 import type {
@@ -106,19 +110,45 @@ export type GenerationExecutionResult<T> =
   /** The host's `wrapExecution` threw (or settled) without running the execution. */
   | { readonly ran: false; readonly error: unknown };
 
+/** Whether a hook is told `currentOwnerId`; without one, resolving it is a wasted lookup. */
+export function hostNeedsCurrentOwner(): boolean {
+  return getGenerationRunHooks().wrapExecution !== undefined || getServiceCallHooks() !== undefined;
+}
+
+/** Whom the service calls of an execution are for. */
+function serviceCallerOf(context: GenerationExecutionContext): ServiceCaller {
+  const ownerId = context.currentOwnerId;
+  switch (context.kind) {
+    case 'generation-run':
+      return {
+        ownerId,
+        runId: context.runId,
+        ...(context.stageId ? { courseId: context.stageId } : {}),
+      };
+    case 'material-extraction':
+      return { ownerId, materialId: context.materialId };
+    case 'agent-session':
+      return { ownerId, sessionId: context.sessionId, courseId: context.stageId };
+    case 'session-title':
+      return { ownerId, sessionId: context.sessionId };
+  }
+}
+
 /**
  * Run one claimed execution inside the host's `wrapExecution`, or directly
  * without it. The execution's own outcome is authoritative: its value is
  * answered and its failure thrown whatever the wrapper does around it. A
  * wrapper that never ran it answers `{ ran: false }` for the caller to
- * refuse the execution with.
+ * refuse the execution with. The service calls made on the way are attributed
+ * to the execution (`lib/server/service-calls`).
  */
 export async function runGenerationExecution<T>(
   context: GenerationExecutionContext,
   execute: () => Promise<T>,
 ): Promise<GenerationExecutionResult<T>> {
   const { wrapExecution, name } = getGenerationRunHooks();
-  if (!wrapExecution) return { ran: true, value: await execute() };
+  const attributed = () => withServiceCaller(serviceCallerOf(context), execute);
+  if (!wrapExecution) return { ran: true, value: await attributed() };
   let running: Promise<T> | undefined;
   let wrapperFailure: { error: unknown } | undefined;
   try {
@@ -126,7 +156,7 @@ export async function runGenerationExecution<T>(
       if (running) {
         return Promise.reject(new Error(`wrapExecution (${name}) ran the execution twice`));
       }
-      running = execute();
+      running = attributed();
       return running;
     });
   } catch (error) {
@@ -178,12 +208,17 @@ function wrapped(error: unknown): unknown[] {
 }
 
 /**
- * The host's classification of a failure, or `undefined` when there is no
- * `classifyFailure` or it does not know the failure. The errors the failure
+ * The host's classification of a failure, or `undefined` when there is none:
+ * a service call the host refused is what the refusal says, and anything else
+ * is for `classifyFailure`, when registered, to know. The errors the failure
  * wraps are asked too, outermost first (a provider SDK wraps what a fetch
  * threw). A classifier that throws or answers malformed is logged and ignored.
  */
 export function classifyHostFailure(error: unknown): GenerationFailureClassification | undefined {
+  const refusal = serviceCallRefusal(error);
+  if (refusal) {
+    return { errorCode: refusal.code, retryable: false, statusCode: refusal.status };
+  }
   const { classifyFailure, name } = getGenerationRunHooks();
   if (!classifyFailure) return undefined;
   const seen = new Set<unknown>();

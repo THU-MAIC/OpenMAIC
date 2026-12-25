@@ -17,6 +17,8 @@ interface SpeechButtonProps {
   size?: 'sm' | 'md';
   /** Keep browser-native ASR active until the user manually stops it. */
   continuous?: boolean;
+  /** It is part of an open course, which its transcriptions belong to. */
+  inCourse?: boolean;
   /** Hide the idle control without unmounting an active recorder. */
   hiddenWhenIdle?: boolean;
 }
@@ -36,6 +38,7 @@ export function SpeechButton({
   disabled,
   size = 'sm',
   continuous,
+  inCourse,
   hiddenWhenIdle = false,
 }: SpeechButtonProps) {
   const { t } = useI18n();
@@ -59,6 +62,7 @@ export function SpeechButton({
       onTranscription: stableOnTranscription,
       onError: handleError,
       continuous,
+      inCourse,
     });
 
   useEffect(() => {

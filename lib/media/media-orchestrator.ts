@@ -33,6 +33,7 @@ import {
 } from '@/lib/media/pending-media-allocations';
 import { fetchProxiedMediaUrl } from '@/lib/media/proxy-media-cache';
 import { createLogger } from '@/lib/logger';
+import { courseHeader } from '@/lib/service-course';
 import { runMediaRetryFor } from '@/lib/generation-run-client/run-media';
 
 const log = createLogger('MediaOrchestrator');
@@ -651,7 +652,7 @@ async function generateSingleMedia(
       });
       return true;
     }
-    const result = await callVideoApi(req);
+    const result = await callVideoApi(req, stageId);
     const blob = await fetchAsBlob(result.ossUrl || result.url);
     const posterSource = result.posterOssUrl || result.poster;
     const posterBlob = posterSource
@@ -719,7 +720,7 @@ async function callImageApi(
   // The image slot names the provider and model on the server.
   const response = await fetch('/api/generate/image', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...courseHeader(stageId) },
     body: JSON.stringify({
       prompt: req.prompt,
       aspectRatio: req.aspectRatio,
@@ -749,7 +750,10 @@ async function callImageApi(
   return { url, ossUrl };
 }
 
-async function callVideoApi(req: MediaGenerationRequest): Promise<{
+async function callVideoApi(
+  req: MediaGenerationRequest,
+  stageId: string,
+): Promise<{
   url: string;
   poster?: string;
   ossUrl?: string;
@@ -761,7 +765,7 @@ async function callVideoApi(req: MediaGenerationRequest): Promise<{
   // The video slot names the provider and model on the server.
   const response = await fetch('/api/generate/video', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...courseHeader(stageId) },
     body: JSON.stringify({
       prompt: req.prompt,
       fromOutline: true,

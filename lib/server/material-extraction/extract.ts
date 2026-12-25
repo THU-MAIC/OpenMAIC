@@ -28,8 +28,10 @@ import {
 import { checkClientDocumentExtractorBaseUrl } from '@/lib/server/client-extractor-endpoint';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { canonicalizeStoredOwner } from '@/lib/persistence/owner-merges';
-import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
-import { runGenerationExecution } from '@/lib/server/generation-run-hooks/runtime';
+import {
+  hostNeedsCurrentOwner,
+  runGenerationExecution,
+} from '@/lib/server/generation-run-hooks/runtime';
 import {
   getAgentSessionMaterialStore,
   resolveSessionMaterialRawAsset,
@@ -44,6 +46,7 @@ import {
   MaterialSourceRefusedError,
   serviceFailureReason,
 } from './errors';
+import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
 import type { MaterialExtractionReasonCode } from '@/lib/types/material-extraction-failure';
 
 /** Which extractors a source's bytes go to: the registry seams both extraction paths share. */
@@ -365,8 +368,7 @@ export async function runSourceExtraction(
     } catch (error) {
       errors.push(documentFailureLine(provider, error));
       failures.push(error);
-      // The source itself was refused: no other provider is tried for it.
-      if (error instanceof MaterialSourceRefusedError) break;
+      if (endsProviderWalk(error)) break;
       continue;
     }
     return documentOutcome(artifact, provider);
@@ -406,6 +408,11 @@ export async function extractWithDocumentProvider(
   });
 }
 
+/** The service refused the source itself, or the host the request: no other provider is tried. */
+export function endsProviderWalk(error: unknown): boolean {
+  return error instanceof MaterialSourceRefusedError || serviceCallRefusal(error) !== undefined;
+}
+
 /** One line of the combined failure message, for a provider that failed. */
 export function documentFailureLine(provider: DocumentExtractorProvider, error: unknown): string {
   return `${provider.id}: ${error instanceof Error ? error.message : String(error)}`;
@@ -427,6 +434,12 @@ export function documentExtractionFailure(
   noServiceConfigured = false,
   service?: unknown,
 ): MaterialExtractionError {
+  const hostRefusal = failures.find((failure) => serviceCallRefusal(failure));
+  if (hostRefusal) {
+    return new MaterialExtractionError(`document extraction failed (${errors.join('; ')})`, false, {
+      cause: hostRefusal,
+    });
+  }
   const refusal = failures.find((failure) => failure instanceof MaterialSourceRefusedError);
   if (refusal) {
     return new MaterialExtractionError(`document extraction failed (${errors.join('; ')})`, false, {
@@ -512,14 +525,13 @@ async function runForHost<T>(
   { materialId, ownerId, attempt }: { materialId: string; ownerId: string; attempt: number },
   extract: () => Promise<T>,
 ): Promise<T> {
-  const wrapped = getGenerationRunHooks().wrapExecution !== undefined;
   const run = await runGenerationExecution(
     {
       kind: 'material-extraction',
       materialId,
       origin: 'session',
       ownerId,
-      currentOwnerId: wrapped ? await canonicalizeStoredOwner(ownerId) : ownerId,
+      currentOwnerId: hostNeedsCurrentOwner() ? await canonicalizeStoredOwner(ownerId) : ownerId,
       attributes: {},
       attempt,
     },

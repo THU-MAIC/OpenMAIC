@@ -78,6 +78,8 @@ import {
   taskEvaluationCanComplete,
 } from '@/lib/pbl/v2/operations/kernel/task-completion';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { courseHeader } from '@/lib/service-course';
+import { useStageStore } from '@/lib/store/stage';
 import i18n from '@/lib/i18n/config';
 import {
   assertNotStreamError,
@@ -451,7 +453,10 @@ export function PBLV2SubmissionPanel({
           draft,
         });
         // The server runs the workspace's classroom model.
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          ...courseHeader(useStageStore.getState().stage?.id),
+        };
         try {
           const stored = localStorage.getItem('locale');
           if (stored) headers['x-user-locale'] = stored;
@@ -1038,7 +1043,12 @@ function SubmissionModal({
       try {
         const fd = new FormData();
         fd.append('pdf', file);
-        const res = await fetch('/api/parse-pdf', { method: 'POST', body: fd, signal: ac.signal });
+        const res = await fetch('/api/parse-pdf', {
+          method: 'POST',
+          headers: courseHeader(useStageStore.getState().stage?.id),
+          body: fd,
+          signal: ac.signal,
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         if (ac.signal.aborted) return;

@@ -419,6 +419,7 @@ export function Roundtable({
   const { isStarting, isRecording, isProcessing, startRecording, stopRecording, cancelRecording } =
     useAudioRecorder({
       transcriptionFields,
+      inCourse: true,
       onTranscription: (text, attribution) => {
         if (!text.trim()) {
           toast.info(t('roundtable.noSpeechDetected'));

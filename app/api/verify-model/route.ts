@@ -17,12 +17,14 @@ import {
 } from '@/lib/server/model-config/saved-provider';
 import { callLLM } from '@/lib/ai/llm';
 import { upstreamHttpStatus } from '@/lib/server/llm-error-response';
+import { answerForOwner } from '@/lib/server/service-calls/request';
 const log = createLogger('Verify Model');
 
 export async function POST(req: NextRequest) {
   const owner = await resolveRequestOwner(req);
   if (!owner.ok) return invalidOwnerCredentialResponse();
-  return attachOwnerCookies(await verify(req), owner.setCookies);
+  const answer = await answerForOwner(req, owner.principal.ownerId, () => verify(req));
+  return attachOwnerCookies(answer, owner.setCookies);
 }
 
 async function verify(req: NextRequest) {

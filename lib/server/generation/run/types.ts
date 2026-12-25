@@ -174,6 +174,8 @@ export interface GenerationRunVideoTask {
   providerId: string;
   model: string;
   endpoint: string;
+  /** The service call that submitted it (`VideoProviderTask`). */
+  callId?: string;
 }
 
 /**

@@ -8,6 +8,7 @@ import { LLM_FETCH_TIMEOUT_MS, llmFetchTimeoutMs } from '@/lib/ai/providers';
 import { createLogger } from '@/lib/logger';
 import { DownloadSizeLimitError } from '@/lib/media/bounded-download';
 import { providerFetch, type ProviderFetchPolicy } from '@/lib/server/provider-fetch';
+import { isServiceCallHostError } from '@/lib/server/service-calls/refusal';
 import { findUnsafeNetworkTargetError } from '@/lib/server/ssrf-guard';
 import { isRejectedRedirectError } from '@/lib/utils/rejected-redirect';
 
@@ -77,11 +78,13 @@ function isAbortError(error: unknown): boolean {
  * `TypeError('fetch failed')` with a cause so the SDK still classifies it as a
  * retryable connection failure. Address-policy refusals (fixed guard text),
  * response size refusals (fixed text, and not a connection failure to retry)
- * and caller aborts pass through unchanged.
+ * and caller aborts pass through unchanged, and so does what the host's service
+ * call hook failed the request with.
  */
 export function toCallerSafeTransportError(error: unknown): unknown {
   if (
     isAbortError(error) ||
+    isServiceCallHostError(error) ||
     error instanceof DownloadSizeLimitError ||
     findUnsafeNetworkTargetError(error)
   )

@@ -48,6 +48,7 @@ import type { CleanupSource } from '@/lib/playback/auto-resume';
 import { nanoid } from 'nanoid';
 import { isWhiteboardReferenceAvailable } from '@/lib/whiteboard/element-reference';
 import { refreshWhiteboardRuntimeProjection } from '@/lib/whiteboard/runtime/browser-projection';
+import { courseHeader } from '@/lib/service-course';
 import { withAbort } from '@/lib/web-fetch/abort';
 
 const log = createLogger('ChatSessions');
@@ -462,7 +463,10 @@ export async function runPiSingleRequest(
   }
   const response = await fetch('/api/chat/pi', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...courseHeader((requestTemplate.storeState.stage as Stage | null)?.id),
+    },
     body: JSON.stringify({ ...requestTemplate, ...(interactiveState ? { interactiveState } : {}) }),
     signal: controller.signal,
   });

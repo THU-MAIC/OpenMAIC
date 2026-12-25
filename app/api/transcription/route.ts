@@ -15,9 +15,14 @@ import type { ASRProviderId } from '@/lib/audio/types';
 import { createLogger } from '@/lib/logger';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
 import { findUnsafeNetworkTargetError } from '@/lib/server/ssrf-guard';
+import { withRequestServiceCaller } from '@/lib/server/service-calls/request';
 const log = createLogger('Transcription');
 
-export async function POST(req: NextRequest) {
+export function POST(req: NextRequest) {
+  return withRequestServiceCaller(req, () => handle(req));
+}
+
+async function handle(req: NextRequest): Promise<Response> {
   let resolvedProviderId: string | undefined;
   let resolvedModelId: string | undefined;
   try {

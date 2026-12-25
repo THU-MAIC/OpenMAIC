@@ -13,6 +13,7 @@ import { responseLanguage } from './communication';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { SandboxError, sandboxConflict } from '@/lib/sandbox/errors';
+import { withServiceCaller } from '@/lib/server/service-calls/scope';
 import { analyzeLearningReport } from './report-analysis';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import type { OrchestrationEvent } from '@/lib/pbl/v3/domain/orchestration/events';
@@ -699,6 +700,7 @@ export async function generateLearningReport(
     return report;
   const store = await LearningStore.open(principal);
   const attempt = randomUUID();
+  let courseId = '';
   const claimed = await studyTransaction(store, admission, async (db) => {
     // Serialize only the short claim. No database lock is held during the model call.
     await db.query('SELECT id FROM pbl_v3_studies WHERE id=$1 AND owner_id=$2 FOR UPDATE', [
@@ -711,6 +713,7 @@ export async function generateLearningReport(
         'Progress changed. Refresh before requesting a report.',
         'PROGRESS_CHANGED',
       );
+    courseId = current.stage_id;
     const claim = await db.query(
       `INSERT INTO pbl_v3_reports(study_id,completion_revision,attempt,status,document) VALUES($1,$2,$3,'generating',$5)
      ON CONFLICT(study_id) DO UPDATE SET completion_revision=$2,attempt=$3,status='generating',document=$5,updated_at=now()
@@ -734,7 +737,13 @@ export async function generateLearningReport(
   });
   if (!claimed) return learningReport(principal, id);
   const run = () =>
-    runAnalysis(store, principal.ownerId, attempt, report, schedule ? undefined : signal);
+    runAnalysis(
+      store,
+      { ownerId: principal.ownerId, courseId },
+      attempt,
+      report,
+      schedule ? undefined : signal,
+    );
   if (!schedule) {
     await run();
     return learningReport(principal, id);
@@ -758,7 +767,7 @@ export async function generateLearningReport(
  * checkpoint may have advanced its revision without changing the evidence. */
 async function runAnalysis(
   store: LearningStore,
-  ownerId: string,
+  { ownerId, courseId }: { ownerId: string; courseId: string },
   attempt: string,
   report: LearningReport,
   signal?: AbortSignal,
@@ -768,7 +777,12 @@ async function runAnalysis(
   let document: LearningReport | undefined;
   try {
     // One budget covers model resolution and fallback, below the two-minute lease.
-    const analysis = await abortable(analyzeLearningReport(ownerId, report, budget), budget);
+    const analysis = await abortable(
+      withServiceCaller({ ownerId, courseId }, () =>
+        analyzeLearningReport(ownerId, report, budget),
+      ),
+      budget,
+    );
     document = {
       ...report,
       analysis: {
@@ -833,8 +847,9 @@ export async function recoverLearningReport() {
   if (!claim) return;
   const store = await LearningStore.open();
   const principal = principalFromStoredOwner(claim.owner_id);
+  let courseId: string;
   try {
-    await authorizeStudy(principal, claim.study_id);
+    ({ stageId: courseId } = await authorizeStudy(principal, claim.study_id));
   } catch (error) {
     // Leave transient failures recoverable. A revoked course cannot be analyzed.
     if (!(error instanceof SandboxError && error.status === 404)) throw error;
@@ -844,5 +859,5 @@ export async function recoverLearningReport() {
     );
     return;
   }
-  await runAnalysis(store, claim.owner_id, attempt, claim.document);
+  await runAnalysis(store, { ownerId: claim.owner_id, courseId }, attempt, claim.document);
 }
