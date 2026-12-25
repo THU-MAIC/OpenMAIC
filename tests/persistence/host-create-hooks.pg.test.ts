@@ -1,17 +1,17 @@
 /**
- * The document creation hooks on a real PostgreSQL, where transactions run on
- * separate connections: a host write is atomic with the course, a
- * transaction-scoped host lock is released with it, and concurrent creates of
- * one id by one owner run the hooks exactly once.
+ * The course hooks on a real PostgreSQL, where transactions run on separate
+ * connections: the host's attributes are atomic with the course, no lock is
+ * left behind, and concurrent creates of one id by one owner run the hooks
+ * exactly once.
  */
 import { Pool } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import { SCHEMA_BOOTSTRAP_LOCK_KEY } from '@/lib/persistence/schema-bootstrap-lock';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
-import type { PersistenceHooks } from '@/lib/server/persistence-hooks/types';
+import type { CourseHooks } from '@/lib/server/persistence-hooks/types';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_host_create_hooks_test';
@@ -56,11 +56,6 @@ describe.skipIf(!contractUrl)('host create hooks on PostgreSQL', () => {
     process.env.DATABASE_URL = databaseUrl;
     process.env.ASSET_S3_BUCKET = '';
     await getServerPersistenceProvider(databaseUrl, () => pool);
-    await pool.query('CREATE TABLE host_library (owner_id TEXT NOT NULL, stage_id TEXT NOT NULL)');
-  });
-
-  beforeEach(async () => {
-    await pool.query('TRUNCATE host_library');
   });
 
   afterAll(async () => {
@@ -73,13 +68,13 @@ describe.skipIf(!contractUrl)('host create hooks on PostgreSQL', () => {
     await admin.end();
   });
 
-  function store(createHooks: Pick<PersistenceHooks, 'name' | 'authorizeCreate' | 'onCreate'>) {
+  function store(courses: CourseHooks) {
     return createOwnerBoundDocumentStore({
       pool,
       ownerId: OWNER,
       validateScene: validateAppScene,
       validateStage: validateAppStage,
-      createHooks,
+      createHooks: { name: 'host', courses },
     });
   }
 
@@ -89,47 +84,36 @@ describe.skipIf(!contractUrl)('host create hooks on PostgreSQL', () => {
     return {
       stages: await one('SELECT COUNT(*) AS n FROM document_stages WHERE id = $1'),
       meta: await one('SELECT COUNT(*) AS n FROM stage_meta WHERE stage_id = $1'),
-      host: await one('SELECT COUNT(*) AS n FROM host_library WHERE stage_id = $1'),
+      attributes: await one('SELECT COUNT(*) AS n FROM course_host_attributes WHERE stage_id = $1'),
     };
   }
 
-  const recordHostRow: PersistenceHooks['onCreate'] = async (tx, actor, stageId) => {
-    await tx.query('INSERT INTO host_library (owner_id, stage_id) VALUES ($1, $2)', [
-      actor.ownerId,
-      stageId,
-    ]);
-  };
+  const admitting = () =>
+    vi.fn<NonNullable<CourseHooks['authorizeCreate']>>(async () => ({
+      allow: true,
+      attributes: { plan: 'pro' },
+    }));
 
-  it('commits the host row with the course, and rolls both back when onCreate throws', async () => {
-    await store({ name: 'host', onCreate: recordHostRow }).saveDocument(
-      courseDocument('stage-pg-ok'),
-    );
-    await expect(counts('stage-pg-ok')).resolves.toEqual({ stages: 1, meta: 1, host: 1 });
+  it('commits the attributes with the course, and rolls both back when the create fails', async () => {
+    const authorizeCreate = admitting();
+    await store({ authorizeCreate }).saveDocument(courseDocument('stage-pg-ok'));
+    await expect(counts('stage-pg-ok')).resolves.toEqual({ stages: 1, meta: 1, attributes: 1 });
 
-    const failing = store({
-      name: 'host',
-      onCreate: async (tx, actor, stageId) => {
-        await recordHostRow!(tx, actor, stageId);
-        throw new Error('host write failed');
-      },
-    });
-    await expect(failing.saveDocument(courseDocument('stage-pg-fail'))).rejects.toThrow(
-      'host write failed',
-    );
-    await expect(counts('stage-pg-fail')).resolves.toEqual({ stages: 0, meta: 0, host: 0 });
+    await expect(
+      store({ authorizeCreate }).createDocument(courseDocument('stage-pg-fail'), {
+        inTransaction: async () => {
+          throw new Error('checkpoint failed');
+        },
+      }),
+    ).rejects.toThrow('checkpoint failed');
+    expect(authorizeCreate).toHaveBeenCalledTimes(2);
+    await expect(counts('stage-pg-fail')).resolves.toEqual({ stages: 0, meta: 0, attributes: 0 });
   });
 
-  it('runs the hooks once for concurrent creates of one id, under a per-owner host lock', async () => {
-    const onCreate = vi.fn(recordHostRow!);
-    const hooks: Pick<PersistenceHooks, 'name' | 'authorizeCreate' | 'onCreate'> = {
-      name: 'host',
-      // A host-level per-owner lock, released with the create transaction.
-      authorizeCreate: async (tx, actor) => {
-        await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [actor.ownerId]);
-        return { allow: true };
-      },
-      onCreate,
-    };
+  it('runs the hooks once for concurrent creates of one id, and leaves no lock held', async () => {
+    const authorizeCreate = admitting();
+    const onCreated = vi.fn();
+    const hooks = { authorizeCreate, onCreated };
 
     const results = await Promise.allSettled(
       Array.from({ length: 4 }, (_, index) =>
@@ -143,10 +127,11 @@ describe.skipIf(!contractUrl)('host create hooks on PostgreSQL', () => {
       'fulfilled',
       'fulfilled',
     ]);
-    expect(onCreate).toHaveBeenCalledTimes(1);
-    await expect(counts('stage-pg-race')).resolves.toEqual({ stages: 1, meta: 1, host: 1 });
+    expect(authorizeCreate).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    await expect(counts('stage-pg-race')).resolves.toEqual({ stages: 1, meta: 1, attributes: 1 });
 
-    // The lock is transaction-scoped: nothing is left held by this suite's
+    // The create's locks are transaction-scoped: nothing is left held by this suite's
     // connections. (Other suites may hold advisory locks of their own against
     // this database at the same moment -- a schema bootstrap, or the owner
     // identity locks the claim suite parks on -- so only this pool counts.)
@@ -172,16 +157,12 @@ describe.skipIf(!contractUrl)('host create hooks on PostgreSQL', () => {
     const released = new Promise<void>((resolve) => (releaseFirst = resolve));
     let firstCommitted!: () => void;
     const committed = new Promise<void>((resolve) => (firstCommitted = resolve));
-    const onCreate = vi.fn(
-      async (...args: Parameters<NonNullable<PersistenceHooks['onCreate']>>) => {
-        if (onCreate.mock.calls.length === 1) {
-          firstParked();
-          await released;
-        }
-        await recordHostRow!(...args);
-      },
-    );
-    const first = store({ name: 'host', onCreate }).saveDocument(
+    const authorizeCreate = admitting().mockImplementationOnce(async () => {
+      firstParked();
+      await released;
+      return { allow: true, attributes: { plan: 'pro' } };
+    });
+    const first = store({ authorizeCreate }).saveDocument(
       courseDocument('stage-pg-probe', 'First'),
     );
     await parked;
@@ -203,7 +184,7 @@ describe.skipIf(!contractUrl)('host create hooks on PostgreSQL', () => {
       ownerId: OWNER,
       validateScene: validateAppScene,
       validateStage: validateAppStage,
-      createHooks: { name: 'host', onCreate },
+      createHooks: { name: 'host', courses: { authorizeCreate } },
     }).saveDocument(courseDocument('stage-pg-probe', 'Second'));
 
     // Let the second create reach whatever it waits on, then commit the first.
@@ -214,8 +195,8 @@ describe.skipIf(!contractUrl)('host create hooks on PostgreSQL', () => {
 
     await expect(second).resolves.toBeUndefined();
     // One create, one update: the hooks ran once, and the second save won.
-    expect(onCreate).toHaveBeenCalledTimes(1);
-    await expect(counts('stage-pg-probe')).resolves.toEqual({ stages: 1, meta: 1, host: 1 });
+    expect(authorizeCreate).toHaveBeenCalledTimes(1);
+    await expect(counts('stage-pg-probe')).resolves.toEqual({ stages: 1, meta: 1, attributes: 1 });
     const name = await pool.query<{ name: string }>(
       'SELECT name FROM document_stages WHERE id = $1',
       ['stage-pg-probe'],
@@ -224,12 +205,12 @@ describe.skipIf(!contractUrl)('host create hooks on PostgreSQL', () => {
   });
 
   it('gates concurrent operations on one shared store instance by their own operation', async () => {
-    const onCreate = vi.fn(recordHostRow!);
+    const authorizeCreate = admitting();
     // One instance for every call, as an agent run shares one store with all
     // of its tools; each call runs on its own pooled connection.
-    const shared = store({ name: 'host', onCreate });
+    const shared = store({ authorizeCreate });
     await shared.saveDocument(courseDocument('stage-pg-shared-read'));
-    onCreate.mockClear();
+    authorizeCreate.mockClear();
 
     const results = await Promise.allSettled([
       shared.saveDocument(courseDocument('stage-pg-shared-a')),
@@ -241,9 +222,9 @@ describe.skipIf(!contractUrl)('host create hooks on PostgreSQL', () => {
 
     expect(results.map((result) => result.status)).toEqual(Array(5).fill('fulfilled'));
     for (const id of ['stage-pg-shared-a', 'stage-pg-shared-b', 'stage-pg-shared-c']) {
-      await expect(counts(id)).resolves.toEqual({ stages: 1, meta: 1, host: 1 });
+      await expect(counts(id)).resolves.toEqual({ stages: 1, meta: 1, attributes: 1 });
     }
-    expect(onCreate.mock.calls.map((call) => call[2]).sort()).toEqual([
+    expect(authorizeCreate.mock.calls.map(([{ courseId }]) => courseId).sort()).toEqual([
       'stage-pg-shared-a',
       'stage-pg-shared-b',
       'stage-pg-shared-c',

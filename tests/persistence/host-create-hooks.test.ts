@@ -7,16 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
 import { PGlitePool } from './_pglite-pool';
-import type {
-  DocumentActor,
-  PersistenceHooks,
-  Queryable,
-} from '@/lib/server/persistence-hooks/types';
+import type { CourseHooks, DocumentActor } from '@/lib/server/persistence-hooks/types';
 
 /**
- * The document creation hooks, end to end: the real persistence and
- * `/api/stages` routes, the real owner-bound store on an in-memory PostgreSQL,
- * and the built-in anonymous cookie method.
+ * When the course hooks are asked, and about whom, end to end: the real
+ * persistence and `/api/stages` routes, the real owner-bound store on an
+ * in-memory PostgreSQL, and the built-in anonymous cookie method.
  */
 
 const COOKIE = '11111111-1111-4111-8111-111111111111';
@@ -37,8 +33,6 @@ function courseDocument(stageId: string, name = stageId) {
   };
 }
 
-const HOST_TABLE = 'CREATE TABLE host_library (owner_id TEXT NOT NULL, stage_id TEXT NOT NULL)';
-
 describe('host document creation hooks', () => {
   let pool: PGlitePool;
 
@@ -57,7 +51,6 @@ describe('host document creation hooks', () => {
     pool = new PGlitePool(db);
     const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
     await getServerPersistenceProvider(process.env.DATABASE_URL!, () => pool as never);
-    await pool.query(HOST_TABLE);
   });
 
   afterEach(async () => {
@@ -68,9 +61,9 @@ describe('host document creation hooks', () => {
     vi.unstubAllEnvs();
   });
 
-  async function configure(hooks: Omit<PersistenceHooks, 'name'>) {
+  async function configure(courses: CourseHooks) {
     const { configurePersistenceHooks } = await import('@/lib/server/persistence-hooks');
-    configurePersistenceHooks({ name: 'test-host', ...hooks });
+    configurePersistenceHooks({ name: 'test-host', courses });
   }
 
   async function putDocument(stageId: string, name?: string): Promise<Response> {
@@ -102,59 +95,61 @@ describe('host document creation hooks', () => {
     return {
       stages: await count('SELECT COUNT(*) AS n FROM document_stages WHERE id = $1'),
       meta: await count('SELECT COUNT(*) AS n FROM stage_meta WHERE stage_id = $1'),
-      host: await count('SELECT COUNT(*) AS n FROM host_library WHERE stage_id = $1'),
+      attributes: await count(
+        'SELECT COUNT(*) AS n FROM course_host_attributes WHERE stage_id = $1',
+      ),
     };
   }
 
   it('creates exactly as before when no hook is registered', async () => {
     const response = await putDocument('stage-default');
     expect(response.status).toBe(204);
-    await expect(rowCounts('stage-default')).resolves.toEqual({ stages: 1, meta: 1, host: 0 });
+    await expect(rowCounts('stage-default')).resolves.toEqual({
+      stages: 1,
+      meta: 1,
+      attributes: 0,
+    });
   });
 
-  it('runs authorizeCreate then onCreate once, inside the create transaction, with the request principal', async () => {
-    const calls: Array<{ hook: string; actor: DocumentActor; stageId: string }> = [];
+  it('runs authorizeCreate then onCreated once, with the request principal', async () => {
+    const calls: Array<{ hook: string; actor: DocumentActor; courseId: string }> = [];
     await configure({
-      authorizeCreate: async (tx, actor, stageId) => {
-        calls.push({ hook: 'authorizeCreate', actor, stageId });
-        // Inside the transaction: the course rows written by it are visible.
-        const own = await tx.query<{ owner_id: string }>(
-          'SELECT owner_id FROM stage_meta WHERE stage_id = $1',
-          [stageId],
-        );
-        expect(own.rows[0]?.owner_id).toBe(actor.ownerId);
-        return { allow: true };
+      authorizeCreate: async ({ actor, courseId }) => {
+        calls.push({ hook: 'authorizeCreate', actor, courseId });
+        return { allow: true, attributes: { plan: 'pro' } };
       },
-      onCreate: async (tx, actor, stageId) => {
-        calls.push({ hook: 'onCreate', actor, stageId });
-        await tx.query('INSERT INTO host_library (owner_id, stage_id) VALUES ($1, $2)', [
-          actor.ownerId,
-          stageId,
-        ]);
+      onCreated: ({ actor, courseId }) => {
+        calls.push({ hook: 'onCreated', actor, courseId });
       },
     });
 
     expect((await putDocument('stage-hooked')).status).toBe(204);
-    expect(calls.map((call) => call.hook)).toEqual(['authorizeCreate', 'onCreate']);
+    await vi.waitFor(() =>
+      expect(calls.map((call) => call.hook)).toEqual(['authorizeCreate', 'onCreated']),
+    );
     for (const call of calls) {
-      expect(call.stageId).toBe('stage-hooked');
+      expect(call.courseId).toBe('stage-hooked');
       expect(call.actor.ownerId).toBe(OWNER);
       expect(call.actor.source).toBe('request');
       const principal = call.actor.principal as OwnerPrincipal;
       expect(principal.ownerId).toBe(OWNER);
       expect(principal.kind).toBe('anonymous');
     }
-    await expect(rowCounts('stage-hooked')).resolves.toEqual({ stages: 1, meta: 1, host: 1 });
+    await expect(rowCounts('stage-hooked')).resolves.toEqual({
+      stages: 1,
+      meta: 1,
+      attributes: 1,
+    });
   });
 
   it('does not call the create hooks when an existing course is saved again or edited', async () => {
     const hook = vi.fn(async () => ({ allow: true as const }));
-    const onCreate = vi.fn(async () => {});
-    await configure({ authorizeCreate: hook, onCreate });
+    const onCreated = vi.fn(async () => {});
+    await configure({ authorizeCreate: hook, onCreated });
     expect((await putDocument('stage-existing')).status).toBe(204);
-    expect(onCreate).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     hook.mockClear();
-    onCreate.mockClear();
+    onCreated.mockClear();
 
     expect((await putDocument('stage-existing', 'Renamed')).status).toBe(204);
     const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
@@ -173,16 +168,12 @@ describe('host document creation hooks', () => {
     );
     expect(stagePut.status).toBe(204);
     expect(hook).not.toHaveBeenCalled();
-    expect(onCreate).not.toHaveBeenCalled();
+    expect(onCreated).not.toHaveBeenCalled();
   });
 
-  it('rolls the whole create back when onCreate throws: no course, no ownership row, no host row', async () => {
+  it('rolls the whole create back when authorizeCreate throws: no course, no ownership row', async () => {
     await configure({
-      onCreate: async (tx, actor, stageId) => {
-        await tx.query('INSERT INTO host_library (owner_id, stage_id) VALUES ($1, $2)', [
-          actor.ownerId,
-          stageId,
-        ]);
+      authorizeCreate: async () => {
         throw new Error('host library unavailable');
       },
     });
@@ -190,14 +181,14 @@ describe('host document creation hooks', () => {
 
     const response = await putDocument('stage-atomic');
     expect(response.status).toBe(500);
-    await expect(rowCounts('stage-atomic')).resolves.toEqual({ stages: 0, meta: 0, host: 0 });
+    await expect(rowCounts('stage-atomic')).resolves.toEqual({ stages: 0, meta: 0, attributes: 0 });
   });
 
   it('answers 403 CREATE_REFUSED on the persistence route and writes nothing', async () => {
-    const onCreate = vi.fn(async () => {});
+    const onCreated = vi.fn(async () => {});
     await configure({
       authorizeCreate: async () => ({ allow: false, message: 'this account was merged' }),
-      onCreate,
+      onCreated,
     });
 
     const response = await putDocument('stage-refused');
@@ -205,8 +196,12 @@ describe('host document creation hooks', () => {
     await expect(response.json()).resolves.toMatchObject({
       error: { code: 'CREATE_REFUSED', message: 'this account was merged' },
     });
-    expect(onCreate).not.toHaveBeenCalled();
-    await expect(rowCounts('stage-refused')).resolves.toEqual({ stages: 0, meta: 0, host: 0 });
+    expect(onCreated).not.toHaveBeenCalled();
+    await expect(rowCounts('stage-refused')).resolves.toEqual({
+      stages: 0,
+      meta: 0,
+      attributes: 0,
+    });
   });
 
   it('answers 403 CREATE_REFUSED on POST /api/stages and writes nothing', async () => {
@@ -222,8 +217,9 @@ describe('host document creation hooks', () => {
   it('passes the request principal to the hooks from POST /api/stages', async () => {
     const actors: DocumentActor[] = [];
     await configure({
-      onCreate: async (_tx, actor) => {
+      authorizeCreate: async ({ actor }) => {
         actors.push(actor);
+        return { allow: true };
       },
     });
 
@@ -239,14 +235,19 @@ describe('host document creation hooks', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     expect((await putDocument('stage-malformed')).status).toBe(500);
-    await expect(rowCounts('stage-malformed')).resolves.toEqual({ stages: 0, meta: 0, host: 0 });
+    await expect(rowCounts('stage-malformed')).resolves.toEqual({
+      stages: 0,
+      meta: 0,
+      attributes: 0,
+    });
   });
 
   it('gives a background run (owner id only) an actor without a principal', async () => {
     const actors: DocumentActor[] = [];
     await configure({
-      onCreate: async (_tx, actor) => {
+      authorizeCreate: async ({ actor }) => {
         actors.push(actor);
+        return { allow: true };
       },
     });
     const { getOwnerScopedDocumentStore } =
@@ -276,7 +277,7 @@ describe('host document creation hooks', () => {
     await expect(rowCounts('stage-agent-refused')).resolves.toEqual({
       stages: 0,
       meta: 0,
-      host: 0,
+      attributes: 0,
     });
   });
 
@@ -300,12 +301,12 @@ describe('host document creation hooks', () => {
   });
 
   it('runs the create hooks once when the same new id is saved twice', async () => {
-    const onCreate = vi.fn(async (_tx: Queryable) => {});
-    await configure({ onCreate });
+    const onCreated = vi.fn(async () => {});
+    await configure({ onCreated });
     const first = await putDocument('stage-once');
     const second = await putDocument('stage-once');
     expect([first.status, second.status]).toEqual([204, 204]);
-    expect(onCreate).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
   });
 
   it('gates concurrent operations on one shared store by their own operation', async () => {
@@ -315,16 +316,18 @@ describe('host document creation hooks', () => {
     const { createOwnerBoundDocumentStore } =
       await import('@/lib/persistence/owner-bound-document-store');
     const { validateAppScene, validateAppStage } = await import('@/lib/document-store/validators');
-    const onCreate = vi.fn(async (_tx: Queryable, _actor: DocumentActor, _stageId: string) => {});
+    const authorizeCreate = vi.fn<NonNullable<CourseHooks['authorizeCreate']>>(async () => ({
+      allow: true,
+    }));
     const shared = createOwnerBoundDocumentStore({
       pool,
       ownerId: OWNER,
       validateScene: validateAppScene,
       validateStage: validateAppStage,
-      createHooks: { name: 'host', onCreate },
+      createHooks: { name: 'host', courses: { authorizeCreate } },
     });
     await shared.saveDocument(courseDocument('stage-read') as never);
-    onCreate.mockClear();
+    authorizeCreate.mockClear();
 
     await Promise.all([
       shared.saveDocument(courseDocument('stage-a') as never),
@@ -335,7 +338,10 @@ describe('host document creation hooks', () => {
 
     await expect(rowCounts('stage-a')).resolves.toMatchObject({ stages: 1, meta: 1 });
     await expect(rowCounts('stage-b')).resolves.toMatchObject({ stages: 1, meta: 1 });
-    expect(onCreate.mock.calls.map((call) => call[2]).sort()).toEqual(['stage-a', 'stage-b']);
+    expect(authorizeCreate.mock.calls.map(([{ courseId }]) => courseId).sort()).toEqual([
+      'stage-a',
+      'stage-b',
+    ]);
   });
 
   it('warns, with a count, when the boot backfill adopts owned courses without hooks', async () => {

@@ -494,8 +494,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
       const client = kernel.as(ownerId);
       let allow = false;
       host({
-        authorizeCreate: async () =>
-          allow ? { allow: true } : { allow: false, message: 'No more courses' },
+        courses: {
+          authorizeCreate: async () =>
+            allow ? { allow: true } : { allow: false, message: 'No more courses' },
+        },
       });
       const command = { idempotencyKey: 'retry', body: { name: 'Later' } };
       expect(await refusal(client.createCourse(command))).toEqual({

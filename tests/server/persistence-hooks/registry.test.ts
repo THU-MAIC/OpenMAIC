@@ -54,17 +54,16 @@ afterEach(() => {
 describe('configurePersistenceHooks', () => {
   it('has no hooks by default', () => {
     const hooks = getPersistenceHooks();
-    expect(hooks.authorizeCreate).toBeUndefined();
-    expect(hooks.onCreate).toBeUndefined();
+    expect(hooks.courses).toBeUndefined();
     expect(hooks.library).toBeUndefined();
     expect(hooks.beforeAssetAllocate).toBeUndefined();
   });
 
   it('registers once and is read back', () => {
-    const onCreate = vi.fn(async () => {});
-    configurePersistenceHooks({ name: 'host', onCreate });
-    void getPersistenceHooks().onCreate!({} as never, {} as never, 'stage-1');
-    expect(onCreate).toHaveBeenCalledWith({}, {}, 'stage-1');
+    const onCreated = vi.fn(async () => {});
+    configurePersistenceHooks({ name: 'host', courses: { onCreated } });
+    void getPersistenceHooks().courses!.onCreated!({ courseId: 'course-1' } as never);
+    expect(onCreated).toHaveBeenCalledWith({ courseId: 'course-1' });
     expect(() => configurePersistenceHooks({ name: 'again' })).toThrow(/already configured/);
   });
 
@@ -72,10 +71,6 @@ describe('configurePersistenceHooks', () => {
     class HostHooks {
       readonly name = 'class-host';
       readonly denied = 'retired';
-      async authorizeCreate() {
-        return { allow: false as const, message: this.denied };
-      }
-      async onCreate() {}
       async beforeAssetAllocate() {
         return new Response(this.denied, { status: 429 });
       }
@@ -91,13 +86,9 @@ describe('configurePersistenceHooks', () => {
     configurePersistenceHooks(host as never);
 
     const stored = getPersistenceHooks();
-    expect(typeof stored.authorizeCreate).toBe('function');
-    expect(typeof stored.onCreate).toBe('function');
-    expect(typeof stored.beforeAssetAllocate).toBe('function');
-    await expect(stored.authorizeCreate!({} as never, {} as never, 's')).resolves.toEqual({
-      allow: false,
-      message: 'retired',
-    });
+    const refusal = await stored.beforeAssetAllocate!({} as never, {} as never);
+    expect(refusal!.status).toBe(429);
+    await expect(refusal!.text()).resolves.toBe('retired');
     await expect(stored.library!.list({} as never)).resolves.toEqual(['stage-a']);
     expect(stored.library!.name).toBe('class-library');
   });
@@ -105,12 +96,12 @@ describe('configurePersistenceHooks', () => {
   it('refuses a class instance with a misspelled hook, and suggests the hook', () => {
     class TypoHost {
       readonly name = 'typo-host';
-      async authorizeCreat() {
-        return { allow: false as const };
+      async beforeAssetAlocate() {
+        return new Response(null, { status: 429 });
       }
     }
     expect(() => configurePersistenceHooks(new TypoHost() as never)).toThrow(
-      /does not know the hook "authorizeCreat" \(did you mean "authorizeCreate"\?\)/,
+      /does not know the hook "beforeAssetAlocate" \(did you mean "beforeAssetAllocate"\?\)/,
     );
     // Nothing was registered: the slot is still free.
     configurePersistenceHooks({ name: 'valid' });
@@ -119,7 +110,7 @@ describe('configurePersistenceHooks', () => {
   it('refuses a public helper method on a host class, with the guidance', () => {
     class HelperHost {
       readonly name = 'helper-host';
-      async onCreate() {}
+      async beforeAssetAllocate() {}
       lookupAccount() {
         return 'account';
       }
@@ -131,34 +122,34 @@ describe('configurePersistenceHooks', () => {
 
   it('accepts a host class whose helpers are private, inherited hooks included', async () => {
     class BaseHost {
-      async onCreate() {}
-    }
-    class PrivateHelperHost extends BaseHost {
-      readonly name = 'private-host';
       readonly retiredOwners = new Set(['user:gone']);
-      async authorizeCreate(_tx: unknown, actor: { ownerId: string }) {
-        return this.#isRetired(actor.ownerId)
-          ? { allow: false as const }
-          : { allow: true as const };
+      async beforeAssetAllocate({ ownerId }: { ownerId: string }) {
+        return this.#isRetired(ownerId) ? new Response(null, { status: 403 }) : undefined;
       }
       #isRetired(ownerId: string) {
         return this.retiredOwners.has(ownerId);
       }
     }
+    class PrivateHelperHost extends BaseHost {
+      readonly name = 'private-host';
+    }
     configurePersistenceHooks(new PrivateHelperHost() as never);
-    const stored = getPersistenceHooks();
-    expect(typeof stored.onCreate).toBe('function');
-    await expect(
-      stored.authorizeCreate!({} as never, { ownerId: 'user:gone' } as never, 's'),
-    ).resolves.toEqual({ allow: false });
+    const refusal = await getPersistenceHooks().beforeAssetAllocate!(
+      { ownerId: 'user:gone' } as never,
+      {} as never,
+    );
+    expect(refusal!.status).toBe(403);
   });
 
   it('keeps a non-enumerable hook', () => {
-    const hooks = { name: 'host' };
+    const courses = {};
     const authorizeCreate = async () => ({ allow: true as const });
-    Object.defineProperty(hooks, 'authorizeCreate', { value: authorizeCreate, enumerable: false });
-    configurePersistenceHooks(hooks);
-    expect(typeof getPersistenceHooks().authorizeCreate).toBe('function');
+    Object.defineProperty(courses, 'authorizeCreate', {
+      value: authorizeCreate,
+      enumerable: false,
+    });
+    configurePersistenceHooks({ name: 'host', courses });
+    expect(typeof getPersistenceHooks().courses!.authorizeCreate).toBe('function');
   });
 
   it('is sealed by the first read', () => {
@@ -167,14 +158,37 @@ describe('configurePersistenceHooks', () => {
   });
 
   it.each([
-    ['no name', { onCreate: async () => {} }, /non-empty name/],
+    ['no name', { beforeAssetAllocate: async () => {} }, /non-empty name/],
     ['a misspelled hook', { name: 'h', onCreated: async () => {} }, /"onCreated"/],
-    ['a non-function hook', { name: 'h', authorizeCreate: true }, /authorizeCreate/],
     ['a non-function upload hook', { name: 'h', beforeAssetAllocate: 1 }, /beforeAssetAllocate/],
     ['a library without list', { name: 'h', library: { name: 'l' } }, /library/],
   ])('refuses %s', (_label, hooks, message) => {
     expect(() => configurePersistenceHooks(hooks as never)).toThrow(message);
     // A refused registration leaves the slot free.
+    configurePersistenceHooks({ name: 'valid' });
+  });
+
+  it.each([
+    ['authorizeCreate', 'courses.authorizeCreate'],
+    ['onCreate', 'courses.onCreated'],
+  ])('refuses the removed %s however it is defined, and names %s', (removed, replacement) => {
+    const hook = async () => ({ allow: true });
+    class ClassHost {
+      readonly name = 'class-host';
+    }
+    Object.defineProperty(ClassHost.prototype, removed, { get: () => hook });
+    for (const hooks of [
+      { name: 'h', [removed]: hook },
+      { name: 'h', [removed]: hook, courses: { onCreated: () => {} } },
+      Object.defineProperty({ name: 'h' }, removed, { value: hook, enumerable: false }),
+      new ClassHost(),
+    ]) {
+      expect(() => configurePersistenceHooks(hooks as never)).toThrow(
+        `configurePersistenceHooks no longer accepts ${removed}, which was removed in v1.8.0: ` +
+          `use ${replacement} instead`,
+      );
+    }
+    // Nothing was registered: the slot is still free.
     configurePersistenceHooks({ name: 'valid' });
   });
 });
@@ -264,38 +278,16 @@ describe('course hooks', () => {
     expect(register({ onCreated: 'yes' })).toThrow(/courses.onCreated to be a function/);
     expect(register({ authorizeCreate: 1 })).toThrow(/courses.authorizeCreate to be a function/);
     expect(register({ onCreate: () => {} })).toThrow(/did you mean "onCreated"/);
-  });
-
-  it('refuses to be combined with either deprecated create hook', () => {
-    for (const deprecated of [
-      { authorizeCreate: async () => ({ allow: true as const }) },
-      { onCreate: async () => {} },
-    ]) {
-      expect(() =>
-        configurePersistenceHooks({
-          name: 'my-host',
-          courses: { onCreated: () => {} },
-          ...deprecated,
-        }),
-      ).toThrow(/cannot combine courses with the deprecated/);
+    class TypoCourses {
+      async authorizeCreat() {
+        return { allow: false as const };
+      }
     }
+    expect(register(new TypoCourses())).toThrow(/did you mean "authorizeCreate"/);
   });
 });
 
 describe('boot validation', () => {
-  it('warns about a deprecated create hook, and not about the ones that replace it', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    configurePersistenceHooks({ name: 'new-host', courses: { onCreated: () => {} } });
-    validatePersistenceHooksConfiguration();
-    expect(warn).not.toHaveBeenCalled();
-
-    resetPersistenceHooksForTests();
-    configurePersistenceHooks({ name: 'old-host', onCreate: async () => {} });
-    validatePersistenceHooksConfiguration();
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]!.join(' ')).toMatch(/old-host.*deprecated.*courses\.onCreated/);
-  });
-
   it('accepts the built-in layers under redirect egress, as before', () => {
     vi.stubEnv('ASSET_BYTE_EGRESS', 'redirect');
     expect(() => validatePersistenceHooksConfiguration()).not.toThrow();

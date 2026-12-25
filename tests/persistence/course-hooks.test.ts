@@ -8,8 +8,8 @@ import type { CourseHooks } from '@/lib/server/persistence-hooks/types';
 
 /**
  * `courses.authorizeCreate` and `courses.onCreated`, end to end: the real
- * routes and owner-bound store on an in-memory PostgreSQL. The deprecated
- * hooks have their own suite (`host-create-hooks.test.ts`).
+ * routes and owner-bound store on an in-memory PostgreSQL. When they are asked
+ * and about whom has its own suite (`host-create-hooks.test.ts`).
  */
 
 class PGlitePool {

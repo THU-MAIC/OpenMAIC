@@ -64,6 +64,8 @@ export interface GenerationStartContext {
   /**
    * The transaction that creates the run. Statements on it commit or roll
    * back with the run; the owner's starts are serialized on it.
+   *
+   * @deprecated It will be removed in a later version. Do not come to rely on it.
    */
   readonly tx: Queryable;
 }

@@ -501,15 +501,16 @@ describe('folder tool cross-owner isolation through the bound PostgreSQL store',
       allow: false as const,
       message: 'internal policy note: account 42 is frozen',
     }));
-    const alice = ownerTools('anon:alice', 'session-alice', { name: 'host', authorizeCreate });
+    const alice = ownerTools('anon:alice', 'session-alice', {
+      name: 'host',
+      courses: { authorizeCreate },
+    });
 
     const result = await execute(alice.tools, 'create_stage', 'stage-refused', { title: 'Nope' });
 
     expect(authorizeCreate).toHaveBeenCalledOnce();
     expect(authorizeCreate.mock.calls[0]).toEqual([
-      expect.anything(),
-      { source: 'background', ownerId: 'anon:alice' },
-      expect.any(String),
+      { actor: { source: 'background', ownerId: 'anon:alice' }, courseId: expect.any(String) },
     ]);
     expect(result).toMatchObject({
       isError: true,

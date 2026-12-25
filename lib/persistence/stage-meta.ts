@@ -114,9 +114,9 @@ export async function adoptLegacyDocumentOwners(
  * written before `stage_meta` existed, and must run before anything serves a
  * course: nothing else reads the owner recorded on a document row. It runs
  * once per database, at provider startup and outside any request, so it
- * records ownership **without** the host create hooks (`authorizeCreate` /
- * `onCreate`): there is no request, principal, or create transaction to run
- * them in. Releases from 1.1.x on record every course they create in
+ * records ownership **without** the host create hooks (`courses.authorizeCreate`
+ * / `courses.onCreated`): there is no request, principal, or create transaction
+ * to run them in. Releases from 1.1.x on record every course they create in
  * `stage_meta` as well, and adopt column-only owners on their own starts, so
  * nothing written after this ran needs it again. When it does adopt, it says
  * how many so an operator can reconcile any host rows those courses lack.

@@ -4,9 +4,7 @@
  * Four points where a host adds product behavior without forking a route:
  *
  * - {@link CourseHooks}: admit or refuse the creation of a course and attach
- *   attributes to it, and hear of it once it is created. The earlier
- *   {@link PersistenceHooks.authorizeCreate} / {@link PersistenceHooks.onCreate}
- *   run inside the transaction that creates the course and are deprecated.
+ *   attributes to it, and hear of it once it is created.
  * - {@link LibraryProvider}: which courses `GET /api/stages` lists.
  * - {@link BeforeAssetAllocate}: refuse an asset upload before anything is
  *   stored or counted against a quota.
@@ -50,15 +48,6 @@ export type DocumentActor =
       readonly principal?: undefined;
     };
 
-/** The answer of {@link PersistenceHooks.authorizeCreate}. */
-export type CreateDecision =
-  | { readonly allow: true }
-  | {
-      readonly allow: false;
-      /** Shown to the client in the `403 CREATE_REFUSED` error body. */
-      readonly message?: string;
-    };
-
 /**
  * String key/value pairs a host attaches to a course when it admits it, kept
  * in `course_host_attributes`. Never shown to the course's owner.
@@ -78,7 +67,11 @@ export type CourseCreateDecision =
       /** Stored with the course (at most 8 KiB as JSON). */
       readonly attributes?: CourseAttributes;
     }
-  | Extract<CreateDecision, { allow: false }>;
+  | {
+      readonly allow: false;
+      /** Shown to the client in the `403 CREATE_REFUSED` error body. */
+      readonly message?: string;
+    };
 
 /**
  * A host's say in the creation of courses. It never receives core's database
@@ -114,18 +107,6 @@ export interface CourseHooks {
     event: CourseCreateContext & { readonly attributes: CourseAttributes },
   ): void | Promise<void>;
 }
-
-/**
- * Called inside the transaction that creates a course. `tx` is that
- * transaction: statements on it commit or roll back with the course.
- *
- * @deprecated Use {@link CourseHooks}.
- */
-export type DocumentCreateHook<T> = (
-  tx: Queryable,
-  actor: DocumentActor,
-  stageId: string,
-) => Promise<T>;
 
 /** What {@link LibraryProvider.list} is given. */
 export interface LibraryListContext {
@@ -203,29 +184,8 @@ export type BeforeAssetAllocate = (
 export interface PersistenceHooks {
   /** Short label for logs and boot errors. */
   readonly name: string;
-  /**
-   * The creation of courses. Cannot be combined with the deprecated
-   * {@link authorizeCreate} and {@link onCreate}.
-   */
+  /** The creation of courses. */
   readonly courses?: CourseHooks;
-  /**
-   * May this actor create this course? Called once per created course, inside
-   * the create transaction, after the course rows are written and before
-   * {@link onCreate}. A refusal rolls the transaction back and answers
-   * `403 CREATE_REFUSED`.
-   *
-   * @deprecated Use {@link CourseHooks.authorizeCreate}.
-   */
-  readonly authorizeCreate?: DocumentCreateHook<CreateDecision>;
-  /**
-   * Side effects that must exist exactly when the course does. Called once per
-   * created course, inside the create transaction, after
-   * {@link authorizeCreate} allowed it. A throw rolls the whole create back.
-   *
-   * @deprecated Return attributes from {@link CourseHooks.authorizeCreate}
-   * and write the host's own rows in {@link CourseHooks.onCreated}.
-   */
-  readonly onCreate?: DocumentCreateHook<void>;
   readonly library?: LibraryProvider;
   readonly beforeAssetAllocate?: BeforeAssetAllocate;
 }

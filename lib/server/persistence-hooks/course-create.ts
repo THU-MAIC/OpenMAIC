@@ -11,14 +11,11 @@ import type { OwnerTransaction } from '@/lib/persistence/owner-transaction';
 import { withinAdmissionTimeout } from '@/lib/server/host-hook-admission';
 import { validHostAttributes } from '@/lib/server/host-hook-attributes';
 
-import type { CreateDecision, PersistenceHooks } from './types';
+import type { CourseCreateDecision, PersistenceHooks } from './types';
 
 const log = createLogger('PersistenceHooks');
 
-export type CreateHooks = Pick<
-  PersistenceHooks,
-  'name' | 'authorizeCreate' | 'onCreate' | 'courses'
->;
+export type CreateHooks = Pick<PersistenceHooks, 'name' | 'courses'>;
 
 /** The code a refused course creation answers with, as `403`. */
 export const CREATE_REFUSED = 'CREATE_REFUSED';
@@ -30,7 +27,7 @@ export const CREATE_REFUSED = 'CREATE_REFUSED';
  */
 export const BACKGROUND_CREATE_REFUSED_MESSAGE = 'course creation was refused by this deployment';
 
-function isCreateDecision(value: unknown): value is CreateDecision {
+function isCreateDecision(value: unknown): value is CourseCreateDecision {
   if (!value || typeof value !== 'object') return false;
   const decision = value as { allow?: unknown; message?: unknown };
   if (decision.allow === true) return true;
@@ -46,7 +43,7 @@ function assertAllowed(
   hook: string,
   tx: OwnerTransaction,
   courseId: string,
-): asserts decision is Extract<CreateDecision, { allow: true }> {
+): asserts decision is Extract<CourseCreateDecision, { allow: true }> {
   if (!isCreateDecision(decision)) {
     // A host bug, not a refusal: surfaces as a 500 and still rolls back.
     throw new Error(
@@ -71,12 +68,6 @@ export async function runCreateHooks(
   courseId: string,
 ): Promise<void> {
   const { actor } = tx;
-  if (hooks.authorizeCreate) {
-    const decision: unknown = await hooks.authorizeCreate(tx.db, actor, courseId);
-    assertAllowed(decision, `${hooks.name}: authorizeCreate`, tx, courseId);
-  }
-  if (hooks.onCreate) await hooks.onCreate(tx.db, actor, courseId);
-
   const { authorizeCreate, onCreated } = hooks.courses ?? {};
   let attributes: Readonly<Record<string, string>> = {};
   if (authorizeCreate) {
@@ -88,7 +79,7 @@ export async function runCreateHooks(
       `Persistence hooks ${hook}`,
     );
     assertAllowed(decision, hook, tx, courseId);
-    attributes = validHostAttributes((decision as { attributes?: unknown }).attributes, hook);
+    attributes = validHostAttributes(decision.attributes, hook);
     if (Object.keys(attributes).length > 0) {
       await insertCourseHostAttributes(tx.db, courseId, attributes);
     }
