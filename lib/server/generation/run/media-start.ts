@@ -15,13 +15,14 @@ import { courseCarriesMediaReference } from '@/lib/media/generated-media-referen
 import type { MediaGenerationRequest } from '@/lib/media/types';
 import { withOwnerDocuments } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { authorizeCourseWriteIn } from '@/lib/server/courses/access';
+import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 import type { SceneOutline } from '@/lib/types/generation';
 
 import { reportCommittedRunEvents } from './hook-events';
 import { mediaEvent } from './media';
 import { MEDIA_ELEMENT_REMOVED, mediaItemsOf } from './plan';
 import { wakeGenerationRunner } from './runner';
-import { admitStart, checkStart, type StartRequest } from './start';
+import { admitStart, type StartRequest } from './start';
 import {
   currentOwnerOf,
   findStartedGenerationRun,
@@ -85,8 +86,20 @@ function outlinesAsking(stored: unknown, elementIds: ReadonlySet<string>): Scene
   });
 }
 
-/** The start needs a new run, which the limits and the host admit outside the transaction. */
-class NeedsAdmission extends Error {}
+type MediaType = GenerationRunMediaCheckpoint['mediaType'];
+
+/**
+ * What must be checked outside the transaction before it may commit: the models
+ * of the media it generates and, for a new run, the limits and the host.
+ */
+class NeedsAdmission extends Error {
+  constructor(
+    readonly mediaTypes: MediaType[],
+    readonly newRun: boolean,
+  ) {
+    super();
+  }
+}
 
 /**
  * Generate images and videos of a course the principal owns, once per
@@ -111,10 +124,12 @@ export async function startMediaGenerationOnce(
   const input = mediaRunInput(command);
   const seen = await findStartedGenerationRun(ownerId, input, commandId);
   if (seen) return seen;
-  await checkStart(ownerId, input);
 
+  // Only the models this command uses: a course's image does not wait for its video model.
+  const authorized = new Set<MediaType>();
+  let options: CreateRunOptions | undefined;
   let created: { run: StoredRun; events: NewGenerationRunEvent[] } | undefined;
-  const attempt = (options?: CreateRunOptions) =>
+  const attempt = () =>
     withOwnerDocuments(principal, async (documents, transaction) => {
       const tx = transaction.db;
       await lockOwnerRunsIn(tx, ownerId);
@@ -142,6 +157,7 @@ export async function startMediaGenerationOnce(
       );
       let existing: Omit<StartResult, 'duplicate'> | undefined;
       const open = new Set<string>();
+      const generates = new Set<MediaType>();
       for (const elementId of wanted) {
         const holder = runs.find((run) => checkpoints.get(run.id)?.has(elementId));
         const checkpoint = holder && checkpoints.get(holder.id)!.get(elementId)!;
@@ -154,13 +170,22 @@ export async function startMediaGenerationOnce(
           open.add(elementId);
           continue;
         }
-        const { state, seq } =
-          checkpoint!.status === 'failed' || checkpoint!.status === 'skipped'
-            ? await retryMediaIn(tx, holder, elementId)
-            : holder;
+        const retried = checkpoint!.status === 'failed' || checkpoint!.status === 'skipped';
+        if (retried) generates.add(checkpoint!.mediaType);
+        const { state, seq } = retried ? await retryMediaIn(tx, holder, elementId) : holder;
         existing = { runId: holder.id, state, seq };
       }
-      if (open.size === 0) return recordStartIn(tx, input, commandId, existing!);
+      // Undoes the retries above; the attempt after the checks makes them again.
+      const requireAdmission = (newRun: boolean) => {
+        const unchecked = [...generates].filter((type) => !authorized.has(type));
+        if (unchecked.length > 0 || (newRun && !options)) {
+          throw new NeedsAdmission(unchecked, newRun);
+        }
+      };
+      if (open.size === 0) {
+        requireAdmission(false);
+        return recordStartIn(tx, input, commandId, existing!);
+      }
 
       if (producing) {
         throw new RunCommandConflictError(
@@ -179,8 +204,8 @@ export async function startMediaGenerationOnce(
           `The course's outline does not ask for the media element ${unknown}`,
         );
       }
-      // Undoes the retries above; the attempt with the admission makes them again.
-      if (!options) throw new NeedsAdmission();
+      for (const mediaType of requested.values()) generates.add(mediaType);
+      requireAdmission(true);
       const media = Object.fromEntries(
         [...requested].map(([elementId, mediaType]): [string, GenerationRunMediaCheckpoint] => [
           elementId,
@@ -194,7 +219,7 @@ export async function startMediaGenerationOnce(
         { type: 'completed', data: { stageId: courseId } },
         { type: 'state', data: { state: 'completed', step: null } },
       ];
-      const run = await insertRunIn(tx, ownerId, input, options, {
+      const run = await insertRunIn(tx, ownerId, input, options!, {
         state: 'completed',
         stageId: courseId,
         outline: { outlines, languageDirective: '', taskEngineMode: false },
@@ -204,21 +229,23 @@ export async function startMediaGenerationOnce(
       created = { run, events };
       return recordStartIn(tx, input, commandId, { runId: run.id, state: run.state, seq: run.seq });
     });
-  let result: StartResult;
-  try {
-    result = await attempt();
-  } catch (error) {
-    if (!(error instanceof NeedsAdmission)) throw error;
-    let options: CreateRunOptions;
+  let result: StartResult | undefined;
+  while (!result) {
     try {
-      options = await admitStart(ownerId, input, start);
-    } catch (refusal) {
-      // Neither the limits nor the host refuse the repeat of a start accepted meanwhile.
-      const accepted = await findStartedGenerationRun(ownerId, input, commandId);
-      if (accepted) return accepted;
-      throw refusal;
+      result = await attempt();
+    } catch (error) {
+      if (!(error instanceof NeedsAdmission)) throw error;
+      try {
+        await assertWorkspaceModelsAuthorized(ownerId, error.mediaTypes);
+        for (const type of error.mediaTypes) authorized.add(type);
+        if (error.newRun) options ??= await admitStart(ownerId, input, start);
+      } catch (refusal) {
+        // None of these refuses the repeat of a start accepted meanwhile.
+        const accepted = await findStartedGenerationRun(ownerId, input, commandId);
+        if (accepted) return accepted;
+        throw refusal;
+      }
     }
-    result = await attempt(options);
   }
   if (created) {
     reportStartedRun(created.run);

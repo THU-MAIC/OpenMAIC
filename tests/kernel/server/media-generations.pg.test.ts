@@ -27,6 +27,8 @@ import {
   generateRunId,
 } from '@/lib/server/generation/run/store';
 import type { MediaConnection } from '@/lib/server/model-config/media';
+import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
+import * as modelConfig from '@/lib/server/model-config/runtime';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 
 import { bootKernel, drive, fakeServices, MODEL_CONFIG, type Kernel } from './_kernel';
@@ -597,6 +599,43 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('media-only generations', () => {
 
     await drive(resource.id, media().services);
     expect((await client.listGenerations({ courseId: id })).generations).toEqual([]);
+  });
+
+  it('asks only for the models of the media it generates', async () => {
+    const refusing = (...slots: string[]) =>
+      vi
+        .spyOn(modelConfig, 'assertWorkspaceModelsAuthorized')
+        .mockImplementation(async (_owner, asked) => {
+          if (asked.some((slot) => slots.includes(slot))) throw new ModelAuthorizationError();
+        });
+    const user = owner();
+    const id = await course(user);
+    try {
+      refusing('video', 'tts', 'course.outline', 'course.content');
+      const image = await start(user, id, ['gen_img_1']);
+      expect(await refusal(start(user, id, ['gen_img_2', 'gen_vid_1']))).toEqual({
+        status: 403,
+        code: 'PROVIDER_DISABLED',
+      });
+      expect(await runCount(user)).toBe(1);
+
+      // Trying again in the generation that failed the element asks as well.
+      const failing = media({
+        generateImage: async () => {
+          throw new Error('provider down');
+        },
+      });
+      await drive(image.resource.id, failing.services);
+      refusing('image');
+      expect(await refusal(start(user, id, ['gen_img_1']))).toMatchObject({ status: 403 });
+      expect((await mediaOf(user, image.resource.id)).gen_img_1).toMatchObject({
+        status: 'failed',
+      });
+      refusing('video');
+      expect((await start(user, id, ['gen_img_1'])).resource).toEqual(image.resource);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('counts against the limit until its media is settled', async () => {
