@@ -252,7 +252,8 @@
       "parserUnavailable": "Không dùng được chức năng nhập PPTX: chưa triển khai gói bộ đọc. Hãy chạy lại install/sync.",
       "invalidManifest": "Tệp lớp học không hợp lệ: thiếu hoặc hỏng manifest.json.",
       "missingData": "Tệp lớp học không hợp lệ: thiếu dữ liệu bài học bắt buộc.",
-      "storageFull": "Nhập không thành công: bộ nhớ trình duyệt đã đầy. Hãy xóa bớt lớp học cũ."
+      "storageFull": "Nhập không thành công: bộ nhớ trình duyệt đã đầy. Hãy xóa bớt lớp học cũ.",
+      "mediaTooLarge": "Nhập không thành công: một tệp phương tiện trong lớp học này quá lớn đối với máy chủ. Hãy dùng tệp nhỏ hơn trong lớp học gốc rồi xuất lại."
     }
   },
   "chat": {

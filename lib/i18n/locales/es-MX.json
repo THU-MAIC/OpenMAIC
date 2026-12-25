@@ -252,7 +252,8 @@
       "parserUnavailable": "La importación de PPTX no está disponible: el paquete del analizador no está desplegado. Vuelve a ejecutar install/sync.",
       "invalidManifest": "Archivo de aula no válido: falta manifest.json o está dañado.",
       "missingData": "Archivo de aula no válido: faltan datos requeridos del curso.",
-      "storageFull": "La importación falló: el almacenamiento del navegador está lleno. Intenta eliminar aulas antiguas."
+      "storageFull": "La importación falló: el almacenamiento del navegador está lleno. Intenta eliminar aulas antiguas.",
+      "mediaTooLarge": "La importación falló: un archivo multimedia de esta aula es demasiado grande para el servidor. Usa un archivo más pequeño en el aula original y vuelve a exportarla."
     }
   },
   "chat": {

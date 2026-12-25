@@ -252,7 +252,8 @@
       "parserUnavailable": "L’import PPTX est indisponible : le module d’analyse n’est pas déployé. Relancez l’installation ou la synchronisation.",
       "invalidManifest": "Fichier de classe invalide : manifest.json est absent ou corrompu.",
       "missingData": "Fichier de classe invalide : données de cours requises manquantes.",
-      "storageFull": "Échec de l’import : le stockage du navigateur est saturé. Essayez de supprimer d’anciennes classes."
+      "storageFull": "Échec de l’import : le stockage du navigateur est saturé. Essayez de supprimer d’anciennes classes.",
+      "mediaTooLarge": "Échec de l’import : un fichier multimédia de cette classe est trop volumineux pour le serveur. Utilisez un fichier plus petit dans la classe d’origine, puis exportez-la à nouveau."
     }
   },
   "chat": {
