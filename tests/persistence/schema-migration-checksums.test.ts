@@ -54,6 +54,13 @@ const SHIPPED: readonly (readonly [
     'd53921614f5337fb5f300e788e037968aa10c6d303a52d1e0b5a493468354834',
   ],
   [
+    'stage-meta',
+    3,
+    'backfill_generation_complete_from_outline',
+    true,
+    'e18d1e887fd0c900a9ed05f5f13ceec088be1b2bc8b9470bfb4cf988443e19bc',
+  ],
+  [
     'owner-merges',
     1,
     'baseline',

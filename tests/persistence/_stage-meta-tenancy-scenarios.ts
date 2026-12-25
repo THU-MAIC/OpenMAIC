@@ -223,6 +223,10 @@ export async function provisionPreviousRelease(pool: ScenarioPool): Promise<void
        data JSONB NOT NULL,
        PRIMARY KEY (stage_id, id)
      )`,
+    `CREATE TABLE document_outlines (
+       stage_id TEXT PRIMARY KEY REFERENCES document_stages(id) ON DELETE CASCADE,
+       data JSONB NOT NULL
+     )`,
     `CREATE TABLE stage_meta (
        stage_id TEXT PRIMARY KEY REFERENCES document_stages(id) ON DELETE CASCADE,
        owner_id TEXT NOT NULL,
@@ -238,6 +242,7 @@ async function insertLegacyCourse(
   stageId: string,
   ownerId: string | null,
   folderId: string | null = null,
+  generationComplete = false,
 ): Promise<void> {
   const doc = courseDocument(stageId);
   await pool.query(
@@ -256,6 +261,18 @@ async function insertLegacyCourse(
     `INSERT INTO document_scenes (stage_id, id, scene_order, data) VALUES ($1, $2, 0, $3::jsonb)`,
     [stageId, doc.scenes[0]!.id, JSON.stringify(doc.scenes[0])],
   );
+  if (generationComplete) {
+    await pool.query(`INSERT INTO document_outlines (stage_id, data) VALUES ($1, $2::jsonb)`, [
+      stageId,
+      JSON.stringify({
+        outlines: [],
+        requirement: stageId,
+        generationComplete: true,
+        createdAt: NOW,
+        updatedAt: NOW,
+      }),
+    ]);
+  }
 }
 
 /**
@@ -276,7 +293,7 @@ export async function upgradeScenario(pool: ScenarioPool): Promise<void> {
      VALUES ($1, 'alice-folder', 'Series', 'series', 1, 1)`,
     [ALICE],
   );
-  await insertLegacyCourse(pool, 'alice-column', ALICE, 'alice-folder');
+  await insertLegacyCourse(pool, 'alice-column', ALICE, 'alice-folder', true);
   await insertLegacyCourse(pool, 'bob-column', BOB);
   await insertLegacyCourse(pool, 'bob-tombstoned', BOB);
   await pool.query(
@@ -296,6 +313,16 @@ export async function upgradeScenario(pool: ScenarioPool): Promise<void> {
     await boot(pool);
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/adopted 2 owned course\(s\)/));
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^\[stage-meta\] 1 course\(s\)/));
+    const generationFlags = await pool.query<{ stage_id: string; generation_complete: boolean }>(
+      `SELECT stage_id, generation_complete
+         FROM stage_meta
+        WHERE stage_id IN ('alice-column', 'bob-column')
+        ORDER BY stage_id`,
+    );
+    expect(generationFlags.rows).toEqual([
+      { stage_id: 'alice-column', generation_complete: true },
+      { stage_id: 'bob-column', generation_complete: false },
+    ]);
     const expectedMeta = [
       { stage_id: 'alice-column', owner_id: ALICE, deleted: false },
       { stage_id: 'alice-meta', owner_id: ALICE, deleted: false },

@@ -376,6 +376,8 @@
     "openInWorkspaceHint": "在工作台中打开，可以继续对话修改这门课",
     "makeOwnCourse": "做一节自己的课",
     "makeOwnCourseHint": "去工作台做一节自己的课",
+    "createNewCourse": "创建新课程",
+    "createNewCourseDesc": "打开工作台，从零开始制作一节新课程",
     "dock": {
       "collapse": "收起底栏",
       "expand": "展开底栏",
@@ -1137,6 +1139,15 @@
     "notReady": "生成完成后可分享"
   },
   "classroom": {
+    "copyToMyCourses": "复制到我的课程",
+    "copyToMyCoursesDesc": "将本课程复制到你的课程库中以便直接编辑",
+    "copying": "正在复制...",
+    "copySuccess": "课程已复制到我的课程",
+    "copyFailed": "复制课程失败",
+    "copyQuotaRefused": "存储配额已满",
+    "copyPblV3Unsupported": "包含 PBL 项目的课程无法复制",
+    "copyRateLimited": "复制请求过于频繁，请稍后再试。",
+    "copyGenerating": "该课程仍在生成中，请在生成完成后再试。",
     "recentClassrooms": "最近学习",
     "today": "今天",
     "yesterday": "昨天",

@@ -376,6 +376,8 @@
     "openInWorkspaceHint": "Mở trong không gian làm việc để tiếp tục khóa học này qua trò chuyện",
     "makeOwnCourse": "Tạo bài học của bạn",
     "makeOwnCourseHint": "Tạo bài học của riêng bạn trong không gian làm việc",
+    "createNewCourse": "Tạo khóa học mới",
+    "createNewCourseDesc": "Mở không gian làm việc để xây dựng khóa học mới từ đầu",
     "dock": {
       "collapse": "Thu gọn thanh dưới",
       "expand": "Mở rộng thanh dưới",
@@ -1137,6 +1139,15 @@
     "notReady": "Có thể dùng sau khi tạo xong"
   },
   "classroom": {
+    "copyToMyCourses": "Sao chép vào khóa học của tôi",
+    "copyToMyCoursesDesc": "Nhân bản khóa học này vào thư viện của bạn để chỉnh sửa trực tiếp",
+    "copying": "Đang sao chép...",
+    "copySuccess": "Đã sao chép khóa học vào khóa học của bạn",
+    "copyFailed": "Không thể sao chép khóa học",
+    "copyQuotaRefused": "Đã vượt quá dung lượng lưu trữ",
+    "copyPblV3Unsupported": "Không thể sao chép khóa học chứa dự án PBL",
+    "copyRateLimited": "Quá nhiều yêu cầu sao chép. Vui lòng đợi một chút rồi thử lại.",
+    "copyGenerating": "Khóa học này vẫn đang được tạo. Hãy thử lại khi hoàn tất.",
     "recentClassrooms": "Gần đây",
     "today": "Hôm nay",
     "yesterday": "Hôm qua",

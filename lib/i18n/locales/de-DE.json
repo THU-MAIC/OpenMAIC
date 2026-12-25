@@ -376,6 +376,8 @@
     "openInWorkspaceHint": "Im Arbeitsbereich öffnen, um im Gespräch an diesem Kurs weiterzuarbeiten",
     "makeOwnCourse": "Eigenen Kurs erstellen",
     "makeOwnCourseHint": "Im Arbeitsbereich einen eigenen Kurs erstellen",
+    "createNewCourse": "Neuen Kurs erstellen",
+    "createNewCourseDesc": "Workbench öffnen, um einen neuen Kurs von Grund auf zu erstellen",
     "dock": {
       "collapse": "Leiste einklappen",
       "expand": "Leiste ausklappen",
@@ -1137,6 +1139,15 @@
     "notReady": "Verfügbar, sobald die Generierung abgeschlossen ist"
   },
   "classroom": {
+    "copyToMyCourses": "In meine Kurse kopieren",
+    "copyToMyCoursesDesc": "Diesen Kurs in deine Bibliothek kopieren, um ihn direkt zu bearbeiten",
+    "copying": "Kopieren...",
+    "copySuccess": "Kurs in Ihre Kurse kopiert",
+    "copyFailed": "Fehler beim Kopieren des Kurses",
+    "copyQuotaRefused": "Speicherkontingent überschritten",
+    "copyPblV3Unsupported": "Kurse mit PBL-Projekten können nicht kopiert werden",
+    "copyRateLimited": "Zu viele Kopieranfragen. Bitte warte einen Moment und versuche es erneut.",
+    "copyGenerating": "Dieser Kurs wird noch erstellt. Versuche es erneut, sobald er fertig ist.",
     "recentClassrooms": "Zuletzt verwendet",
     "today": "Heute",
     "yesterday": "Gestern",

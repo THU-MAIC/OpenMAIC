@@ -376,6 +376,8 @@
     "openInWorkspaceHint": "在工作台中開啟，可以繼續對話修改這門課",
     "makeOwnCourse": "做一堂自己的課",
     "makeOwnCourseHint": "到工作台做一堂自己的課",
+    "createNewCourse": "建立新課程",
+    "createNewCourseDesc": "開啟工作台，從零開始製作一節新課程",
     "dock": {
       "collapse": "收合底欄",
       "expand": "展開底欄",
@@ -1137,6 +1139,15 @@
     "notReady": "生成完成後可分享"
   },
   "classroom": {
+    "copyToMyCourses": "複製到我的課程",
+    "copyToMyCoursesDesc": "將本課程複製到你的課程庫中以便直接編輯",
+    "copying": "正在複製...",
+    "copySuccess": "課程已複製到我的課程",
+    "copyFailed": "複製課程失敗",
+    "copyQuotaRefused": "儲存配額已滿",
+    "copyPblV3Unsupported": "包含 PBL 專案的課程無法複製",
+    "copyRateLimited": "複製請求過於頻繁，請稍後再試。",
+    "copyGenerating": "此課程仍在產生中，請在產生完成後再試。",
     "recentClassrooms": "近期教室",
     "today": "今天",
     "yesterday": "昨天",

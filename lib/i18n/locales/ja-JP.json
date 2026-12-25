@@ -376,6 +376,8 @@
     "openInWorkspaceHint": "ワークスペースで開き、会話しながらこのコースの作業を続ける",
     "makeOwnCourse": "自分のコースを作る",
     "makeOwnCourseHint": "ワークベンチで自分のコースを作る",
+    "createNewCourse": "新しいコースを作成",
+    "createNewCourseDesc": "ワークベンチを開いて最初から新しいコースを作成します",
     "dock": {
       "collapse": "下部バーを折りたたむ",
       "expand": "下部バーを展開",
@@ -1137,6 +1139,15 @@
     "notReady": "生成完了後に利用できます"
   },
   "classroom": {
+    "copyToMyCourses": "マイコースにコピー",
+    "copyToMyCoursesDesc": "このコースをライブラリに複製して直接編集します",
+    "copying": "コピー中...",
+    "copySuccess": "コースをマイコースにコピーしました",
+    "copyFailed": "コースのコピーに失敗しました",
+    "copyQuotaRefused": "ストレージ容量が上限に達しました",
+    "copyPblV3Unsupported": "PBLプロジェクトを含むコースはコピーできません",
+    "copyRateLimited": "コピー要求が多すぎます。しばらくしてから再試行してください。",
+    "copyGenerating": "このコースはまだ生成中です。生成完了後にもう一度お試しください。",
     "recentClassrooms": "最近の教室",
     "today": "今日",
     "yesterday": "昨日",

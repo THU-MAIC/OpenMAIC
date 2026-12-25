@@ -126,6 +126,7 @@ jobs:
             tests/agent-runtime/session-commands.pg.test.ts \
             tests/agent-runtime/session-summary.pg.test.ts \
             tests/agent-runtime/prior-run-record.pg.test.ts \
+            tests/agent-runtime/stage-copy-route.pg.test.ts \
             tests/legacy-browser-import/import-routes.pg.test.ts \
             tests/server/classroom-persistence.pg.test.ts \
             tests/server/course-rename.pg.test.ts \

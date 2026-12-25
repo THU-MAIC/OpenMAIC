@@ -76,22 +76,7 @@ export function Stage({
   const [proRuntime, setProRuntime] = useState<'pending' | 'on' | 'off'>(
     proWorkbenchFlag ? 'pending' : 'off',
   );
-  useEffect(() => {
-    if (!proWorkbenchFlag) return;
-    let cancelled = false;
-    fetch('/api/agent/runtime')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body) => {
-        if (!cancelled) setProRuntime(body?.enabled === true ? 'on' : 'off');
-      })
-      .catch(() => {
-        if (!cancelled) setProRuntime('off');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [proWorkbenchFlag]);
-  const proWorkbenchEntry = proWorkbenchFlag && proRuntime === 'on';
+  const [serverPersistence, setServerPersistence] = useState(false);
   const currentScene = useStageStore((s) => s.getCurrentScene());
   // The reference implementation makes editing owner-only. `isOwner` is true for the stage creator,
   // so this gate hides Pro mode from visitors / bookmarked viewers — their saves
@@ -116,6 +101,26 @@ export function Stage({
   const workbenchPanel = useWorkbenchPanelState();
   const inWorkspacePane = workbenchPanel.hosted;
   const hosted = proWorkbenchFlag && inWorkspacePane;
+  useEffect(() => {
+    if (!proWorkbenchFlag && (hosted || isOwner)) return;
+    let cancelled = false;
+    fetch('/api/agent/runtime')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (cancelled) return;
+        if (proWorkbenchFlag) setProRuntime(body?.enabled === true ? 'on' : 'off');
+        setServerPersistence(body?.persistence === true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        if (proWorkbenchFlag) setProRuntime('off');
+        setServerPersistence(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [proWorkbenchFlag, hosted, isOwner]);
+  const proWorkbenchEntry = proWorkbenchFlag && proRuntime === 'on';
   // Pane view state comes from the pane boundary, not from the attached-chat
   // fold. `attach()` intentionally rebuilds that fold when Chat changes; using
   // its panelOpen bit here made the keyed edit/playback roots swap for one
@@ -366,6 +371,8 @@ export function Stage({
   const openInWorkspace =
     !hosted && proWorkbenchEntry && isOwner ? handleEnterWorkbench : undefined;
   const makeOwnCourseHref = !hosted && proWorkbenchEntry && !isOwner ? '/' : undefined;
+  const hasPblScene = scenes.some((scene) => scene.content?.type === 'pbl');
+  const canCopyCourse = !hosted && !isOwner && !hasPblScene && serverPersistence;
 
   // "Fix with agent" (issue #2329): where a course's problems can be handed to
   // a conversation. Hosted, the pane already resolved it from the workspace's
@@ -464,6 +471,7 @@ export function Stage({
             workbenchControls={workbenchControls}
             onOpenInWorkspace={openInWorkspace}
             makeOwnCourseHref={makeOwnCourseHref}
+            canCopyCourse={canCopyCourse}
             hideHeader={hosted}
           />
         </motion.div>

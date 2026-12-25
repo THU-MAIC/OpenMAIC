@@ -376,6 +376,8 @@
     "openInWorkspaceHint": "Open in the workspace, to keep working on this course in a conversation",
     "makeOwnCourse": "Make your own course",
     "makeOwnCourseHint": "Start your own course in the workbench",
+    "createNewCourse": "Create a new course",
+    "createNewCourseDesc": "Open the workbench to build a new course from scratch",
     "dock": {
       "collapse": "Collapse the dock",
       "expand": "Expand the dock",
@@ -1137,6 +1139,15 @@
     "notReady": "Available after generation completes"
   },
   "classroom": {
+    "copyToMyCourses": "Copy to my courses",
+    "copyToMyCoursesDesc": "Duplicate this course into your library to edit it directly",
+    "copying": "Copying...",
+    "copySuccess": "Course copied to your courses",
+    "copyFailed": "Failed to copy course",
+    "copyQuotaRefused": "Storage quota exceeded",
+    "copyPblV3Unsupported": "Courses containing PBL projects cannot be copied",
+    "copyRateLimited": "Too many copy requests. Please wait a moment and try again.",
+    "copyGenerating": "This course is still generating. Try again when it's ready.",
     "recentClassrooms": "Recent",
     "today": "Today",
     "yesterday": "Yesterday",

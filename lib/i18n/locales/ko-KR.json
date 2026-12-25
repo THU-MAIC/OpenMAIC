@@ -376,6 +376,8 @@
     "openInWorkspaceHint": "작업 공간에서 열어 대화로 이 코스 작업을 이어가기",
     "makeOwnCourse": "내 수업 만들기",
     "makeOwnCourseHint": "워크벤치에서 내 수업 만들기",
+    "createNewCourse": "새 코스 만들기",
+    "createNewCourseDesc": "워크벤치를 열어 처음부터 새 코스를 만듭니다",
     "dock": {
       "collapse": "하단 막대 접기",
       "expand": "하단 막대 펼치기",
@@ -1137,6 +1139,15 @@
     "notReady": "생성이 완료된 후 이용 가능합니다"
   },
   "classroom": {
+    "copyToMyCourses": "내 강좌로 복사",
+    "copyToMyCoursesDesc": "이 코스를 라이브러리에 복제해 바로 편집합니다",
+    "copying": "복사 중...",
+    "copySuccess": "강좌를 내 강좌로 복사했습니다",
+    "copyFailed": "강좌 복사 실패",
+    "copyQuotaRefused": "저장 공간 할당량 초과",
+    "copyPblV3Unsupported": "PBL 프로젝트가 포함된 강좌는 복사할 수 없습니다",
+    "copyRateLimited": "복사 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+    "copyGenerating": "이 강좌는 아직 생성 중입니다. 생성이 완료된 후 다시 시도해 주세요.",
     "recentClassrooms": "최근",
     "today": "오늘",
     "yesterday": "어제",

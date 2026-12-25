@@ -1,8 +1,12 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import {
   Archive,
+  ChevronDown,
+  Copy,
   Download,
   FileCode,
   FileDown,
@@ -48,6 +52,14 @@ import {
 import { cn } from '@/lib/utils';
 import type { StageMode } from '@/lib/types/stage';
 import { ClassroomModeSwitch } from '@/components/workbench/ClassroomModeSwitch';
+
+function useSafeRouter() {
+  try {
+    return useRouter();
+  } catch {
+    return null;
+  }
+}
 
 interface ExportMenuItemProps {
   readonly icon: ReactNode;
@@ -107,6 +119,13 @@ interface HeaderControlsProps {
    * icon alone on a narrow screen, so the course title keeps its room.
    */
   readonly makeOwnCourseHref?: string;
+  /**
+   * Whether the viewer can copy this course via `POST /api/stages/[id]/copy`.
+   * Separate from `makeOwnCourseHref` because PBL courses still offer
+   * "Make your own course" and local-only deployments without server
+   * persistence cannot serve the copy route.
+   */
+  readonly canCopyCourse?: boolean;
   readonly showGlobalControls?: boolean;
   readonly showCourseActions?: boolean;
   /**
@@ -138,14 +157,77 @@ export function HeaderControls({
   workbenchControls = false,
   onOpenInWorkspace,
   makeOwnCourseHref,
+  canCopyCourse = false,
   showGlobalControls = true,
   showCourseActions = true,
   variant = 'default',
 }: HeaderControlsProps) {
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
+  const router = useSafeRouter();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [videoDialogOpen, setVideoDialogOpen] = useState(false);
+  const [copying, setCopying] = useState(false);
+
+  const stage = useStageStore((s) => s.stage);
+  const showCopyAction = Boolean(
+    canCopyCourse && stage?.id && showCourseActions && mode !== 'edit',
+  );
+
+  const handleCopyCourse = async () => {
+    if (copying || !stage?.id) return;
+    setCopying(true);
+    try {
+      const res = await fetch(`/api/stages/${encodeURIComponent(stage.id)}/copy`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+      if (!res.ok) {
+        let data:
+          | {
+              error?: string | { code?: string; message?: string };
+              errorCode?: string;
+              details?: string;
+            }
+          | undefined;
+        try {
+          data = await res.json();
+        } catch {
+          // ignore
+        }
+        const nested =
+          typeof data?.error === 'object' && data.error !== null ? data.error : undefined;
+        const errorCode = data?.errorCode ?? nested?.code;
+        const serverMessage =
+          typeof data?.error === 'string' ? data.error : (nested?.message ?? data?.details);
+        const message =
+          errorCode === 'ASSET_QUOTA_EXCEEDED'
+            ? t('classroom.copyQuotaRefused')
+            : errorCode === 'PBL_COPY_UNSUPPORTED'
+              ? t('classroom.copyPblV3Unsupported')
+              : errorCode === 'RATE_LIMITED'
+                ? t('classroom.copyRateLimited')
+                : errorCode === 'COURSE_GENERATING'
+                  ? t('classroom.copyGenerating')
+                  : serverMessage || t('classroom.copyFailed');
+        toast.error(message);
+        return;
+      }
+      const data = (await res.json()) as { id: string };
+      toast.success(t('classroom.copySuccess'));
+      if (router) {
+        router.push(`/classroom/${data.id}`);
+      } else if (typeof window !== 'undefined') {
+        window.location.assign(`/classroom/${data.id}`);
+      }
+    } catch {
+      toast.error(t('classroom.copyFailed'));
+    } finally {
+      setCopying(false);
+    }
+  };
 
   // Export plumbing — uses the stage / media task stores to check
   // readiness, then hands off to the export hooks. Available in both
@@ -410,7 +492,8 @@ export function HeaderControls({
             description={t('export.videoDesc')}
           />
         )}
-        {showViewerCopyHint({ isOwner, workbench: isWorkbenchEnabled(), scenes }) ? (
+        {!canCopyCourse &&
+        showViewerCopyHint({ isOwner, workbench: isWorkbenchEnabled(), scenes }) ? (
           // Someone else's course: how to make an editable copy of their own.
           <p
             data-testid="export-viewer-copy-hint"
@@ -527,15 +610,95 @@ export function HeaderControls({
         </div>
       ) : null}
 
-      {/* Edit Switch — toggle property: on/off both clickable, not a
-          one-way "Done" button. Disabled only when the current scene
-          can't be entered (pending/generating/etc.). Fades in with its
-          host bar on the mode swap (no cross-bar layoutId morph: the
-          playback Header and edit CommandBar have different left-side
-          widths, so morphing made the pill visibly drift). Where the
-          workbench is part of the build, the control is its Learn | Edit
-          switch instead, followed by the way into the workspace. */}
-      {makeOwnCourseHref ? (
+      {/* Viewer course creation / copy actions:
+          - Both `makeOwnCourseHref` and `showCopyAction`: single "Make your own course"
+            dropdown offering "Copy to my courses" and "Create a new course".
+          - Only `makeOwnCourseHref` (e.g., PBL or local-only without server persistence):
+            direct Link with no dropdown.
+          - Only `showCopyAction` (server persistence without workbench): standalone Copy button. */}
+      {makeOwnCourseHref && showCopyAction ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              data-testid="classroom-make-own-course"
+              disabled={copying}
+              title={copying ? t('classroom.copying') : t('stage.makeOwnCourseHint')}
+              aria-label={copying ? t('classroom.copying') : t('stage.makeOwnCourse')}
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1.5 rounded-lg border text-[13px] font-medium transition-colors',
+                'border-violet-300/70 dark:border-violet-500/40 text-violet-600 dark:text-violet-300',
+                copying
+                  ? 'opacity-60 cursor-not-allowed'
+                  : 'hover:bg-violet-50 dark:hover:bg-violet-500/10 hover:border-violet-400 dark:hover:border-violet-400/70',
+                compact ? 'h-8 px-2 sm:px-2.5' : 'h-9 px-2 sm:px-3',
+              )}
+            >
+              {copying ? (
+                <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="size-4 shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline whitespace-nowrap">
+                {copying ? t('classroom.copying') : t('stage.makeOwnCourse')}
+              </span>
+              <ChevronDown className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            className="w-72 p-1.5 rounded-xl border border-gray-200/80 dark:border-gray-700/80 bg-white/95 dark:bg-gray-900/95 backdrop-blur-xl shadow-lg"
+          >
+            <DropdownMenuItem
+              data-testid="classroom-copy-course"
+              disabled={copying}
+              onSelect={() => {
+                void handleCopyCourse();
+              }}
+              className="cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2"
+            >
+              {copying ? (
+                <Loader2
+                  className="mt-0.5 size-4 shrink-0 animate-spin text-violet-500"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Copy
+                  className="mt-0.5 size-4 shrink-0 text-violet-600 dark:text-violet-400"
+                  aria-hidden="true"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-medium leading-snug text-gray-900 dark:text-gray-100">
+                  {copying ? t('classroom.copying') : t('classroom.copyToMyCourses')}
+                </div>
+                <div className="mt-0.5 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+                  {t('classroom.copyToMyCoursesDesc')}
+                </div>
+              </div>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              asChild
+              className="cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2"
+            >
+              <Link href={makeOwnCourseHref} data-testid="classroom-create-new-course">
+                <Sparkles
+                  className="mt-0.5 size-4 shrink-0 text-violet-600 dark:text-violet-400"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium leading-snug text-gray-900 dark:text-gray-100">
+                    {t('stage.createNewCourse')}
+                  </div>
+                  <div className="mt-0.5 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+                    {t('stage.createNewCourseDesc')}
+                  </div>
+                </div>
+              </Link>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : makeOwnCourseHref ? (
         <Link
           href={makeOwnCourseHref}
           data-testid="classroom-make-own-course"
@@ -551,6 +714,32 @@ export function HeaderControls({
           <Sparkles className="size-4 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline whitespace-nowrap">{t('stage.makeOwnCourse')}</span>
         </Link>
+      ) : showCopyAction ? (
+        <button
+          type="button"
+          data-testid="classroom-copy-course"
+          onClick={handleCopyCourse}
+          disabled={copying}
+          className={cn(
+            'inline-flex shrink-0 items-center gap-1.5 rounded-lg border text-[13px] font-medium transition-colors',
+            'bg-white/60 dark:bg-gray-800/60 backdrop-blur-md',
+            compact ? 'h-8 px-2 sm:px-2.5' : 'h-9 px-2 sm:px-3',
+            copying
+              ? 'opacity-60 cursor-not-allowed border-gray-200 dark:border-gray-700 text-gray-400'
+              : 'border-gray-200/80 dark:border-gray-700/80 text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-gray-700 hover:border-gray-300 dark:hover:border-gray-600',
+          )}
+          title={copying ? t('classroom.copying') : t('classroom.copyToMyCourses')}
+          aria-label={copying ? t('classroom.copying') : t('classroom.copyToMyCourses')}
+        >
+          {copying ? (
+            <Loader2 className="size-4 animate-spin text-violet-500 shrink-0" aria-hidden="true" />
+          ) : (
+            <Copy className="size-4 text-gray-500 dark:text-gray-400 shrink-0" aria-hidden="true" />
+          )}
+          <span className="hidden sm:inline whitespace-nowrap">
+            {copying ? t('classroom.copying') : t('classroom.copyToMyCourses')}
+          </span>
+        </button>
       ) : null}
       {workbenchControls ? exportMenu : null}
       {workbenchCluster}

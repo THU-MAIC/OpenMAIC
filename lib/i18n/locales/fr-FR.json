@@ -376,6 +376,8 @@
     "openInWorkspaceHint": "Ouvrir dans l’espace de travail pour continuer ce cours en conversation",
     "makeOwnCourse": "Créer mon cours",
     "makeOwnCourseHint": "Créer votre propre cours dans l’espace de travail",
+    "createNewCourse": "Créer un nouveau cours",
+    "createNewCourseDesc": "Ouvrir l'espace de travail pour créer un cours de zéro",
     "dock": {
       "collapse": "Replier la barre",
       "expand": "Déplier la barre",
@@ -1137,6 +1139,15 @@
     "notReady": "Disponible une fois la génération terminée"
   },
   "classroom": {
+    "copyToMyCourses": "Copier dans mes cours",
+    "copyToMyCoursesDesc": "Dupliquer ce cours dans votre bibliothèque pour le modifier directement",
+    "copying": "Copie en cours...",
+    "copySuccess": "Cours copié dans vos cours",
+    "copyFailed": "Échec de la copie du cours",
+    "copyQuotaRefused": "Quota de stockage dépassé",
+    "copyPblV3Unsupported": "Les cours contenant des projets PBL ne peuvent pas être copiés",
+    "copyRateLimited": "Trop de demandes de copie. Veuillez patienter un instant puis réessayer.",
+    "copyGenerating": "Ce cours est encore en cours de génération. Réessayez lorsqu'il sera prêt.",
     "recentClassrooms": "Récents",
     "today": "Aujourd’hui",
     "yesterday": "Hier",

@@ -61,8 +61,11 @@ async function render(hosted = false) {
   });
 }
 
-function runtime(enabled: boolean) {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ enabled }) }));
+function runtime(enabled: boolean, persistence = enabled) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({ ok: true, json: async () => ({ enabled, persistence }) }),
+  );
 }
 
 beforeEach(() => {
@@ -125,8 +128,30 @@ describe('the standalone classroom with the workbench', () => {
     // …without Learn | Edit or the way into this course in the workspace…
     expect(props.onEnterProMode).toBeUndefined();
     expect(props.onOpenInWorkspace).toBeUndefined();
-    // …and with the way into a workbench of their own.
+    // …and with the way into a workbench of their own and server copy.
     expect(props.makeOwnCourseHref).toBe('/');
+    expect(props.canCopyCourse).toBe(true);
+  });
+
+  it('keeps Make your own course on PBL courses while hiding Copy', async () => {
+    useStageStore.setState({
+      isOwner: false,
+      readOnly: true,
+      scenes: [{ id: 'scene-pbl', type: 'pbl', content: { type: 'pbl' } }] as never,
+    });
+    await render();
+    const props = probe.playbackProps!;
+    expect(props.makeOwnCourseHref).toBe('/');
+    expect(props.canCopyCourse).toBe(false);
+  });
+
+  it('hides Copy when server persistence is disabled (local-only deployment)', async () => {
+    runtime(true, false);
+    useStageStore.setState({ isOwner: false, readOnly: true });
+    await render();
+    const props = probe.playbackProps!;
+    expect(props.makeOwnCourseHref).toBe('/');
+    expect(props.canCopyCourse).toBe(false);
   });
 
   it('does not offer the owner a course of their own: they are in it', async () => {

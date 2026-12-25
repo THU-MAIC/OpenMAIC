@@ -137,11 +137,31 @@ async function adoptLegacyDocumentOwnersOnce(queryable: Queryable): Promise<void
   }
 }
 
+/**
+ * Version 3: backfill legacy courses adopted at boot whose document outline
+ * already records completion. `adoptLegacyDocumentOwners` records ownership
+ * without the host write fence, so it could not set this mirror; set it here
+ * for every course whose outline says generation finished.
+ */
+const BACKFILL_GENERATION_COMPLETE_FROM_OUTLINE = `
+UPDATE stage_meta AS meta
+   SET generation_complete = true
+  FROM document_outlines AS outline
+ WHERE outline.stage_id = meta.stage_id
+   AND meta.generation_complete = false
+   AND outline.data->>'generationComplete' = 'true';
+`;
+
 export const STAGE_META_MIGRATIONS: SchemaMigrationSet = {
   store: 'stage-meta',
   migrations: [
     { version: 1, name: 'baseline', up: STAGE_META_SCHEMA, transaction: false },
     { version: 2, name: 'adopt_legacy_document_owners', up: adoptLegacyDocumentOwnersOnce },
+    {
+      version: 3,
+      name: 'backfill_generation_complete_from_outline',
+      up: BACKFILL_GENERATION_COMPLETE_FROM_OUTLINE,
+    },
   ],
 };
 
