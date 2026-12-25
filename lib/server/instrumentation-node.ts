@@ -274,6 +274,8 @@ async function validateBootConfiguration(role: 'next' | 'standalone'): Promise<v
   // `docker compose up` for a deployment).
   const { requireDatabaseUrl } = await import('@/lib/server/database-requirement');
   runConfigurationCheck(() => requireDatabaseUrl());
+  const { resolvePersistencePoolMax } = await import('@/lib/persistence/pool-size');
+  runConfigurationCheck(resolvePersistencePoolMax);
   if (role === 'next') {
     const { runtimeEndpoint } = await import('@/lib/server/runtime-forward/endpoint');
     runConfigurationCheck(() => runtimeEndpoint());
