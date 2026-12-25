@@ -20,6 +20,7 @@
     "INVALID_URL": "L’adresse de l’API dans les paramètres n’est pas valide. Vérifiez-la, puis réessayez.",
     "PROVIDER_DISABLED": "Le modèle actuel n’est pas disponible. Choisissez-en un autre dans les paramètres.",
     "PROVIDER_AUTH_FAILED": "Le service de modèles a refusé la clé API actuelle. Vérifiez-la dans les paramètres.",
+    "PLAN_CONNECTION_EXPIRED": "La connexion à votre forfait a expiré. Reconnectez-le dans les paramètres.",
     "PROVIDER_NOT_FOUND": "Le service de modèles n’a pas trouvé ce modèle ou cette adresse d’API. Vérifiez-les dans les paramètres.",
     "PROVIDER_UNREACHABLE": "Impossible de se connecter au service de modèles. Vérifiez votre réseau et l’adresse de l’API dans les paramètres, ou réessayez plus tard.",
     "PROVIDER_QUOTA_EXHAUSTED": "Le quota de génération est épuisé. Vérifiez le quota de votre forfait ou le solde de votre compte, ou contactez l’administrateur avant de réessayer.",
@@ -355,7 +356,17 @@
   },
   "voice": {
     "startListening": "Saisie vocale",
-    "stopListening": "Arrêter l’enregistrement"
+    "stopListening": "Arrêter l’enregistrement",
+    "error": {
+      "failed": "La reconnaissance vocale a échoué. Réessayez.",
+      "notConfigured": "La reconnaissance vocale n’est pas configurée. Ajoutez un service dans les paramètres.",
+      "unsupported": "Ce navigateur ne prend pas en charge la reconnaissance vocale.",
+      "noSpeech": "Aucune parole n’a été détectée. Réessayez.",
+      "noMicrophone": "Impossible d’accéder au microphone. Vérifiez qu’il est branché et qu’il n’est pas déjà utilisé.",
+      "microphoneDenied": "L’accès au microphone est bloqué. Autorisez-le dans les paramètres du navigateur.",
+      "network": "Impossible de se connecter au service de reconnaissance vocale. Vérifiez votre réseau et réessayez.",
+      "tooLarge": "L’enregistrement est trop long. Faites-en un plus court."
+    }
   },
   "stage": {
     "currentScene": "Scène actuelle",
@@ -838,9 +849,9 @@
     "ready": "Le tableau blanc est prêt",
     "readyHint": "Les éléments ajoutés par l’IA apparaîtront ici",
     "clearSuccess": "Tableau blanc effacé",
-    "clearError": "Échec de l’effacement du tableau blanc : ",
+    "clearError": "Impossible d’effacer le tableau blanc. Réessayez.",
     "resetView": "Réinitialiser la vue",
-    "restoreError": "Échec de la restauration du tableau blanc : ",
+    "restoreError": "Impossible de restaurer le tableau blanc. Réessayez.",
     "history": "Historique",
     "restore": "Restaurer",
     "noHistory": "Aucun historique pour l’instant",
@@ -984,7 +995,7 @@
         "milestoneFeedbackPending": "Le retour de jalon apparaîtra dès qu’il sera prêt.",
         "emptyChat": "Aucun message pour l’instant.",
         "emptyChatHint": "Votre parcours de projet avec {{name}} commencera ici.",
-        "continueError": "Impossible de continuer : {{error}}",
+        "continueError": "Impossible de passer à l’étape suivante. Réessayez plus tard.",
         "stillTyping": "Toujours en train d’écrire",
         "handoverHint": "Cliquez sur « Passer à l’étape suivante » pour poursuivre.",
         "emptyOutput": "Aucune nouvelle réponse n'est arrivée cette fois. Veuillez réessayer."
@@ -1026,11 +1037,11 @@
         "textSubmission": "Rendu texte",
         "fileTooLarge": "Le fichier dépasse la limite de 5 Mo. Essayez de le scinder ou de le compresser.",
         "contentRequired": "Le contenu ne peut pas être vide",
-        "readFileFailed": "Échec de la lecture du fichier : {{error}}",
+        "readFileFailed": "Impossible de lire le fichier. Réessayez.",
         "parsingPdf": "Analyse du PDF…",
-        "parsePdfFailed": "Échec de l’analyse du PDF : {{error}}",
+        "parsePdfFailed": "Impossible d’analyser le PDF. Réessayez plus tard ou collez son texte.",
         "pdfNoText": "Aucun texte exploitable trouvé dans ce PDF.",
-        "imageUploadFailed": "Échec de l’envoi de l’image : {{error}}",
+        "imageUploadFailed": "Impossible d’envoyer l’image. Réessayez plus tard.",
         "imageTooLargeNoStorage": "Image trop volumineuse pour être jointe sans stockage configuré (2 Mo maximum en local).",
         "imageNeedsCaptionNoVision": "Le modèle actuel ne peut pas lire les images. Ajoutez une description textuelle de l’image avant de rendre votre travail, ou choisissez un modèle capable d’analyser les images dans les paramètres.",
         "unsupportedFileType": "Type de fichier non pris en charge. Seuls les fichiers texte (.txt, .md, .csv, .json, .py, …) et les PDF sont acceptés.",
@@ -1048,7 +1059,7 @@
         "submitOutput": "Rendre",
         "evaluating": "Évaluation du rendu…",
         "lockedWhileStreaming": "L’enseignant est en train de répondre, veuillez patienter avant de rendre votre travail.",
-        "evalFailed": "Échec de l’évaluation : {{error}}",
+        "evalFailed": "L’évaluation a échoué. Soumettez à nouveau votre travail plus tard.",
         "submittedCount": "{{count}} rendus",
         "submissionHistory": "Historique des rendus",
         "fromTask": "Tâche : {{title}}",
@@ -1063,7 +1074,8 @@
         "fileRead": "Lu : {{filename}} · {{size}} Ko",
         "submittedBadge": "Rendu ({{count}})",
         "receiptFile": "Fichier : {{filename}}",
-        "receiptTemplate": "Travail rendu pour cette tâche ({{label}})."
+        "receiptTemplate": "Travail rendu pour cette tâche ({{label}}).",
+        "submitFailed": "Impossible de soumettre votre travail. Réessayez."
       },
       "agentTabs": {
         "noAgent": "Aucun agent IA configuré pour ce projet."
@@ -3128,7 +3140,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",

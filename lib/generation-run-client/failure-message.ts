@@ -33,8 +33,11 @@ export function providerFailureText(failure: {
       ? { key: failure.messageKey, fallback: failure.message }
       : { text: failure.message };
   }
-  if (failure.errorCode === 'PROVIDER_QUOTA_EXHAUSTED')
-    return { key: 'errors.PROVIDER_QUOTA_EXHAUSTED' };
+  if (
+    failure.errorCode === 'PROVIDER_QUOTA_EXHAUSTED' ||
+    failure.errorCode === 'PLAN_CONNECTION_EXPIRED'
+  )
+    return { key: `errors.${failure.errorCode}` };
 }
 
 /**

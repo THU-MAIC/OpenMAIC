@@ -13,6 +13,7 @@
  *
  * POST /api/generate/voice
  */
+import { addressed, hideConnections, type CallConnection } from '@/lib/server/connection-text';
 import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
 import { modelAuthorizationResponse } from '@/lib/server/api-response';
@@ -156,6 +157,7 @@ function childSignal(
 export async function POST(req: NextRequest) {
   let providerId: string | undefined;
   let voiceId: string | undefined;
+  let service: CallConnection | undefined;
   const deadline = new AbortController();
   const abortFromRequest = () => deadline.abort(req.signal.reason);
   if (req.signal.aborted) abortFromRequest();
@@ -226,6 +228,7 @@ export async function POST(req: NextRequest) {
       return apiError('INVALID_REQUEST', 409, 'The active speech service has changed.');
     }
     providerId = connection.providerId;
+    service = addressed('tts', providerId, connection);
 
     const adapter = getVoiceRegistrationAdapter(providerId);
     if (!adapter) {
@@ -351,7 +354,8 @@ export async function POST(req: NextRequest) {
       referenceAudioBase64: clip.referenceAudioBase64,
       mimeType: clip.mimeType,
     });
-  } catch (error) {
+  } catch (caught) {
+    const error = hideConnections(caught, service ? [service] : []);
     const authorization = modelAuthorizationResponse(error);
     if (authorization) return authorization;
     if (error instanceof VoiceVerificationRequiredError) {

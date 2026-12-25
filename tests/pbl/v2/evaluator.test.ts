@@ -193,7 +193,7 @@ describe('Evaluator agent — task JSON-only output', () => {
       }),
     );
 
-    expect(events).toEqual([
+    expect(events).toMatchObject([
       { type: 'error', code: 'LLM_ERROR', message: 'Model disconnected' },
       { type: 'done' },
     ]);

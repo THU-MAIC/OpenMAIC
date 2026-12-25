@@ -20,6 +20,7 @@
     "INVALID_URL": "Địa chỉ API trong phần cài đặt không hợp lệ. Vui lòng kiểm tra rồi thử lại.",
     "PROVIDER_DISABLED": "Mô hình hiện tại không khả dụng. Vui lòng chọn mô hình khác trong phần cài đặt.",
     "PROVIDER_AUTH_FAILED": "Dịch vụ mô hình đã từ chối khóa API hiện tại. Vui lòng kiểm tra trong phần cài đặt.",
+    "PLAN_CONNECTION_EXPIRED": "Kết nối gói đã hết hạn. Hãy kết nối lại trong phần cài đặt.",
     "PROVIDER_NOT_FOUND": "Dịch vụ mô hình không tìm thấy mô hình hoặc địa chỉ API này. Vui lòng kiểm tra trong phần cài đặt.",
     "PROVIDER_UNREACHABLE": "Không thể kết nối với dịch vụ mô hình. Vui lòng kiểm tra mạng và địa chỉ API trong phần cài đặt, hoặc thử lại sau.",
     "PROVIDER_QUOTA_EXHAUSTED": "Đã dùng hết hạn mức tạo nội dung. Hãy kiểm tra hạn mức gói hoặc số dư tài khoản, hoặc liên hệ quản trị viên để xử lý trước khi thử lại.",
@@ -355,7 +356,17 @@
   },
   "voice": {
     "startListening": "Nhập bằng giọng nói",
-    "stopListening": "Dừng ghi âm"
+    "stopListening": "Dừng ghi âm",
+    "error": {
+      "failed": "Nhận dạng giọng nói không thành công. Vui lòng thử lại.",
+      "notConfigured": "Chưa thiết lập nhận dạng giọng nói. Vui lòng thêm dịch vụ trong phần cài đặt.",
+      "unsupported": "Trình duyệt này không hỗ trợ nhận dạng giọng nói.",
+      "noSpeech": "Không phát hiện giọng nói. Vui lòng thử lại.",
+      "noMicrophone": "Không thể truy cập micrô. Vui lòng kiểm tra micrô đã được kết nối và không bị ứng dụng khác sử dụng.",
+      "microphoneDenied": "Quyền truy cập micrô đã bị chặn. Vui lòng cho phép trong phần cài đặt trình duyệt.",
+      "network": "Không thể kết nối với dịch vụ nhận dạng giọng nói. Vui lòng kiểm tra mạng và thử lại.",
+      "tooLarge": "Bản ghi âm quá dài. Vui lòng ghi âm ngắn hơn."
+    }
   },
   "stage": {
     "currentScene": "Cảnh hiện tại",
@@ -838,9 +849,9 @@
     "ready": "Bảng đã sẵn sàng",
     "readyHint": "Các phần tử sẽ hiện ở đây khi AI thêm vào",
     "clearSuccess": "Đã xóa bảng",
-    "clearError": "Không xóa được bảng: ",
+    "clearError": "Không thể xóa bảng. Vui lòng thử lại.",
     "resetView": "Đặt lại khung nhìn",
-    "restoreError": "Không phục hồi được bảng: ",
+    "restoreError": "Không thể khôi phục bảng. Vui lòng thử lại.",
     "history": "Lịch sử",
     "restore": "Phục hồi",
     "noHistory": "Chưa có lịch sử",
@@ -984,7 +995,7 @@
         "milestoneFeedbackPending": "Nhận xét chặng sẽ hiện ra khi sẵn sàng.",
         "emptyChat": "Chưa có tin nhắn nào.",
         "emptyChatHint": "Hành trình đi qua dự án cùng {{name}} sẽ bắt đầu tại đây.",
-        "continueError": "Không tiếp tục được: {{error}}",
+        "continueError": "Không thể tiếp tục sang giai đoạn sau. Vui lòng thử lại sau.",
         "stillTyping": "Vẫn đang nhập",
         "handoverHint": "Bấm \"Sang giai đoạn tiếp theo\" để đi tiếp.",
         "emptyOutput": "Lần này không có phản hồi mới. Vui lòng thử lại."
@@ -1026,11 +1037,11 @@
         "textSubmission": "Nộp bằng chữ",
         "fileTooLarge": "Tệp vượt quá 5 MB. Hãy chia nhỏ hoặc nén lại.",
         "contentRequired": "Nội dung không được để trống",
-        "readFileFailed": "Không đọc được tệp: {{error}}",
+        "readFileFailed": "Không thể đọc tệp. Vui lòng thử lại.",
         "parsingPdf": "Đang bóc tách PDF…",
-        "parsePdfFailed": "Không bóc tách được PDF: {{error}}",
+        "parsePdfFailed": "Không thể phân tích tệp PDF. Vui lòng thử lại sau hoặc dán nội dung văn bản.",
         "pdfNoText": "Không tìm thấy văn bản nào lấy ra được trong PDF này.",
-        "imageUploadFailed": "Không tải ảnh lên được: {{error}}",
+        "imageUploadFailed": "Không thể tải ảnh lên. Vui lòng thử lại sau.",
         "imageTooLargeNoStorage": "Ảnh quá lớn để gửi kèm khi chưa thiết lập nơi lưu trữ (tối đa 2 MB khi lưu tại máy).",
         "imageNeedsCaptionNoVision": "Model hiện tại không đọc được ảnh. Hãy thêm phần mô tả bằng chữ cho ảnh trước khi nộp, hoặc chuyển sang một model đọc được ảnh trong Cài đặt.",
         "unsupportedFileType": "Loại tệp không được hỗ trợ. Chỉ nhận tệp văn bản (.txt, .md, .csv, .json, .py, …) và PDF.",
@@ -1048,7 +1059,7 @@
         "submitOutput": "Nộp",
         "evaluating": "Đang đánh giá bài nộp…",
         "lockedWhileStreaming": "Giảng viên đang trả lời — vui lòng đợi rồi hãy nộp.",
-        "evalFailed": "Đánh giá không thành công: {{error}}",
+        "evalFailed": "Đánh giá không thành công. Vui lòng nộp lại sau.",
         "submittedCount": "Đã nộp {{count}}",
         "submissionHistory": "Các bài đã nộp",
         "fromTask": "Nhiệm vụ: {{title}}",
@@ -1063,7 +1074,8 @@
         "fileRead": "Đã đọc: {{filename}} · {{size}} KB",
         "submittedBadge": "Đã nộp ({{count}})",
         "receiptFile": "Tệp: {{filename}}",
-        "receiptTemplate": "Đã nộp bài cho nhiệm vụ này ({{label}})."
+        "receiptTemplate": "Đã nộp bài cho nhiệm vụ này ({{label}}).",
+        "submitFailed": "Không thể nộp bài. Vui lòng thử lại."
       },
       "agentTabs": {
         "noAgent": "Dự án này chưa thiết lập trợ lý AI nào."
@@ -3128,7 +3140,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",

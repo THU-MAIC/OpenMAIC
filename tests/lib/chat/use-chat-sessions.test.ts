@@ -13,6 +13,7 @@ import {
   resumeSoftClosingSessionForFollowUp,
   resumeSoftClosingSessionWithoutMessage,
   runPiSingleRequest,
+  chatFailureText,
   isVisibleAgentOutput,
   doneHadAgentContent,
   shouldAwaitPresentationAction,
@@ -414,6 +415,12 @@ describe('lectureActionPersistParams', () => {
   });
 });
 
+/** Answers with the key; the only code with a sentence is a refused key. */
+const translate = (key: string) => {
+  if (key === 'errors.PROVIDER_AUTH_FAILED') return 'sentence of PROVIDER_AUTH_FAILED';
+  return /^(errors\.|hostErrors:)/.test(key) ? '' : key;
+};
+
 describe('runPiSingleRequest', () => {
   it('waits for a drawing before presenting later narration', async () => {
     let finishProjection!: () => void;
@@ -477,7 +484,11 @@ describe('runPiSingleRequest', () => {
   });
 
   it.each([
-    { error: { message: 'Provider failed mid-turn' }, displayed: 'Provider failed mid-turn' },
+    { error: { message: 'Provider failed mid-turn' }, displayed: 'chat.error.streamInterrupted' },
+    {
+      error: { message: 'HTTP 401', errorCode: 'PROVIDER_AUTH_FAILED' },
+      displayed: 'sentence of PROVIDER_AUTH_FAILED',
+    },
     {
       error: {
         message: 'Check your plan usage.',
@@ -534,7 +545,7 @@ describe('runPiSingleRequest', () => {
             vi.fn(),
             vi.fn(),
             {},
-            (key) => key,
+            translate,
           ),
         ).rejects.toThrow(displayed);
         // Narration queued behind the drawing is not presented.
@@ -1132,6 +1143,12 @@ describe('runPiSingleRequest fixed notices', () => {
     data: { messageId: 'm1', agentId: 'teacher-1', agentName: 'Teacher' },
   };
 
+  it('says a failed request by its code, and any other failure by the general sentence', () => {
+    expect(chatFailureText(new TypeError('Failed to fetch'), translate)).toBe(
+      'chat.error.teacherNoResponse',
+    );
+  });
+
   it('replaces a server error before any classroom output with the fixed notice', async () => {
     const onEvent = vi.fn();
     const { clearAfterError } = await request(
@@ -1180,9 +1197,12 @@ describe('runPiSingleRequest fixed notices', () => {
         vi.fn(),
         vi.fn(),
         { current: onStop },
-        (key) => (key === 'settings.chatgptPlan.usageLimit' ? '请查看套餐用量。' : key),
+        (key) =>
+          key === 'settings.chatgptPlan.usageLimit'
+            ? 'Check the usage of your plan.'
+            : translate(key),
       );
-      expect(clearAfterError).toHaveBeenCalledWith('session-1', '请查看套餐用量。');
+      expect(clearAfterError).toHaveBeenCalledWith('session-1', 'Check the usage of your plan.');
       expect(onStop).toHaveBeenCalledWith({ sessionId: 'session-1', source: 'error' });
     },
   );
@@ -1200,7 +1220,7 @@ describe('runPiSingleRequest fixed notices', () => {
         ],
         { onEvent, onIterationEnd: vi.fn(async () => null) },
       ),
-    ).rejects.toThrow('raw provider failure');
+    ).rejects.toThrow('chat.error.streamInterrupted');
   });
 
   it.each([

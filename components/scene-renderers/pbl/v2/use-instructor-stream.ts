@@ -48,6 +48,7 @@ import type { PBLSSEEvent } from '@/lib/pbl/v2/api/sse';
 import { trackSubmissionScore } from '@/lib/pbl/v2/operations/runtime/dynamic-signals';
 import { normalizeProjectRuntime } from '@/lib/pbl/v2/operations/kernel/progress';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { errorText } from '@/lib/i18n/error-text';
 import { createLogger } from '@/lib/logger';
 import { applyInstructorEvent } from './apply-instructor-event';
 
@@ -312,11 +313,8 @@ export async function runOneStream(args: OneStreamArgs): Promise<PBLProjectV2> {
     headers,
     body: JSON.stringify(body),
   });
+  if (!res.ok) throw await refusedStream(res);
   if (!res.body) throw new Error('Response has no readable body.');
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`HTTP ${res.status}: ${text.slice(0, 400)}`);
-  }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -365,23 +363,27 @@ export class PBLStreamError extends Error {
   }
 }
 
+/** The error of a request that was refused before it streamed anything. */
+export async function refusedStream(res: Response): Promise<PBLStreamError> {
+  const body = await res.json().catch(() => null);
+  const code = typeof body?.errorCode === 'string' ? body.errorCode : 'STREAM_ERROR';
+  return new PBLStreamError(code, `HTTP ${res.status}: ${code}: ${body?.error ?? ''}`);
+}
+
 export function assertNotStreamError(event: PBLSSEEvent): void {
   if (event.type === 'error') {
     throw new PBLStreamError(event.code, `${event.code}: ${event.message}`);
   }
 }
 
-/** Turn a stream failure into what the learner reads. Codes the UI knows are
- *  translated (the server message is locale-neutral diagnostic text); anything
- *  else keeps its original message. */
+/** Turn a stream failure into what the learner reads: the sentence of its
+ *  code, or `fallbackKey`. Its message is diagnostic text for the console. */
 export function localizeStreamError(
   error: unknown,
   t: (key: string, options?: Record<string, unknown>) => string,
+  fallbackKey = 'pbl.v2.chat.emptyOutput',
 ): string {
-  if (error instanceof PBLStreamError && error.code === 'EMPTY_LLM_OUTPUT') {
-    return t('pbl.v2.chat.emptyOutput');
-  }
-  return error instanceof Error ? error.message : String(error);
+  return errorText(t, error instanceof PBLStreamError ? error.code : undefined, fallbackKey);
 }
 
 /**

@@ -75,6 +75,7 @@ import {
   stripEvaluationTail,
 } from '../operations/runtime/eval-tail-parser';
 import { normalizeActGoals } from '../operations/runtime/completion-stats';
+import { modelFailureEvent } from '../api/model-failure';
 
 const log = createLogger('PBL v2 Evaluator');
 
@@ -210,11 +211,7 @@ async function* runShared(args: RunSharedArgs): AsyncGenerator<PBLSSEEvent, void
     }
   } catch (err) {
     log.warn(`Evaluator turn threw: ${err instanceof Error ? err.message : String(err)}`);
-    yield {
-      type: 'error',
-      code: 'STREAM_ERROR',
-      message: err instanceof Error ? err.message : String(err),
-    };
+    yield modelFailureEvent(err, 'STREAM_ERROR');
     yield { type: 'done' };
     return;
   }

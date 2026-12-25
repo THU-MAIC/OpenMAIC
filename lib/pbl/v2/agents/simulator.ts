@@ -47,6 +47,7 @@ import {
   normalizeProjectRuntime,
   PBL_SIMULATOR_AGENT_ID,
 } from '../operations/kernel/progress';
+import { modelFailureEvent } from '../api/model-failure';
 
 const log = createLogger('PBL v2 Simulator');
 
@@ -586,11 +587,7 @@ export async function* runSimulatorTurn(
     }
   } catch (err) {
     log.warn(`Simulator stream failed: ${err instanceof Error ? err.message : String(err)}`);
-    yield {
-      type: 'error',
-      code: 'STREAM_ERROR',
-      message: err instanceof Error ? err.message : String(err),
-    };
+    yield modelFailureEvent(err, 'STREAM_ERROR');
     yield { type: 'done' };
     return;
   }

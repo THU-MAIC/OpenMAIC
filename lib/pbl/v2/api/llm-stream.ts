@@ -1,6 +1,7 @@
 import type { TextStreamPart, ToolSet } from 'ai';
 
 import { mapStreamPart } from '@/lib/ai/stream-parts';
+import { modelFailureEvent } from './model-failure';
 import type { SSEErrorEvent, SSETokenEvent, SSEToolCallEvent } from './sse';
 
 type PBLStreamPart = SSETokenEvent | SSEToolCallEvent | SSEErrorEvent | { type: 'tool-result' };
@@ -33,14 +34,7 @@ export async function* streamPBLParts<Tools extends ToolSet>(
       case 'error':
         // The simulator reads only text and handles an empty attempt itself.
         if (errorFallback !== undefined) {
-          yield {
-            type: 'error',
-            code: 'LLM_ERROR',
-            message:
-              part.error instanceof Error
-                ? part.error.message
-                : String(part.error ?? errorFallback),
-          };
+          yield modelFailureEvent(part.error ?? errorFallback, 'LLM_ERROR');
         }
         break;
     }

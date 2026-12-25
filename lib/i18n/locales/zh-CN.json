@@ -20,6 +20,7 @@
     "INVALID_URL": "设置中的接口地址无效，请检查后重试。",
     "PROVIDER_DISABLED": "当前模型不可用，请前往设置更换其他模型。",
     "PROVIDER_AUTH_FAILED": "模型服务拒绝了当前 API 密钥，请前往设置检查。",
+    "PLAN_CONNECTION_EXPIRED": "套餐连接已失效，请前往设置重新连接。",
     "PROVIDER_NOT_FOUND": "模型服务未找到该模型或接口地址，请前往设置核对。",
     "PROVIDER_UNREACHABLE": "无法连接模型服务，请检查网络及设置中的接口地址，或稍后重试。",
     "PROVIDER_QUOTA_EXHAUSTED": "生成额度已用尽。请检查套餐额度或账户余额，或联系管理员处理后重试。",
@@ -355,7 +356,17 @@
   },
   "voice": {
     "startListening": "语音输入",
-    "stopListening": "停止录音"
+    "stopListening": "停止录音",
+    "error": {
+      "failed": "语音识别失败，请重试。",
+      "notConfigured": "尚未配置语音识别，请到设置中添加服务。",
+      "unsupported": "当前浏览器不支持语音识别。",
+      "noSpeech": "未检测到语音，请重试。",
+      "noMicrophone": "无法使用麦克风，请检查是否已连接或被其他程序占用。",
+      "microphoneDenied": "麦克风权限已被禁止，请在浏览器设置中允许使用。",
+      "network": "无法连接语音识别服务，请检查网络后重试。",
+      "tooLarge": "录音过长，请缩短后重新录制。"
+    }
   },
   "stage": {
     "currentScene": "当前场景",
@@ -838,9 +849,9 @@
     "ready": "白板已就绪",
     "readyHint": "AI 添加元素后将在此显示",
     "clearSuccess": "白板已清空",
-    "clearError": "清空白板失败：",
+    "clearError": "清空白板失败，请重试。",
     "resetView": "重置视图",
-    "restoreError": "恢复白板失败：",
+    "restoreError": "恢复白板失败，请重试。",
     "history": "历史记录",
     "restore": "恢复",
     "noHistory": "暂无历史记录",
@@ -984,7 +995,7 @@
         "milestoneFeedbackPending": "阶段反馈完成后会显示继续按钮。",
         "emptyChat": "还没有对话。",
         "emptyChatHint": "你和 {{name}} 的项目导学会从这里开始。",
-        "continueError": "无法继续到下一阶段：{{error}}",
+        "continueError": "无法继续到下一阶段，请稍后重试。",
         "stillTyping": "仍在输入中",
         "handoverHint": "请先点击「继续到下一阶段」。",
         "emptyOutput": "这一轮没有新的回复，请再试一次。"
@@ -1026,11 +1037,11 @@
         "textSubmission": "文本提交",
         "fileTooLarge": "文件最大 5 MB；超过的话请分段粘贴或精简后再上传。",
         "contentRequired": "内容不能为空",
-        "readFileFailed": "读取文件失败：{{error}}",
+        "readFileFailed": "读取文件失败，请重试。",
         "parsingPdf": "正在解析 PDF…",
-        "parsePdfFailed": "PDF 解析失败：{{error}}",
+        "parsePdfFailed": "PDF 解析失败，请稍后重试，或粘贴其中的文字。",
         "pdfNoText": "未能从该 PDF 中提取到文本。",
-        "imageUploadFailed": "图片上传失败：{{error}}",
+        "imageUploadFailed": "图片上传失败，请稍后重试。",
         "imageTooLargeNoStorage": "未配置存储时图片过大，本地最大 2 MB。",
         "imageNeedsCaptionNoVision": "当前模型无法识别图片，请用文字补充图片内容后再提交，或在设置中切换支持视觉的模型。",
         "unsupportedFileType": "不支持的文件类型。仅接受文本文件（.txt, .md, .csv, .json, .py 等）与 PDF。",
@@ -1048,7 +1059,7 @@
         "submitOutput": "提交产出",
         "evaluating": "正在评估提交内容...",
         "lockedWhileStreaming": "导师正在回复，请稍候再提交。",
-        "evalFailed": "评测失败：{{error}}",
+        "evalFailed": "评测失败，请稍后重新提交。",
         "submittedCount": "已提交 {{count}} 份",
         "submissionHistory": "已提交记录",
         "fromTask": "任务：{{title}}",
@@ -1063,7 +1074,8 @@
         "fileRead": "已读取：{{filename}} · {{size}} KB",
         "submittedBadge": "已提交（{{count}}）",
         "receiptFile": "文件：{{filename}}",
-        "receiptTemplate": "已提交本任务产出（{{label}}）。"
+        "receiptTemplate": "已提交本任务产出（{{label}}）。",
+        "submitFailed": "提交失败，请重试。"
       },
       "agentTabs": {
         "noAgent": "这个项目还没有配置 AI 角色。"
@@ -3128,7 +3140,6 @@
     "terminalDisconnected": "终端已断开。",
     "inputUnconfirmed": "终端输入未确认。请重新连接并检查 Shell 状态，再决定是否重复输入。",
     "inputFull": "输入队列已满，请重新连接后继续。",
-    "sandboxRequestFailed": "沙盒请求失败。",
     "terminalConnectionFailed": "终端连接失败。",
     "terminalReconnect": "终端已断开，请重新连接后继续。",
     "lab": "沙盒开发实验台",

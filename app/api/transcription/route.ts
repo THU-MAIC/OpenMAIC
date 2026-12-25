@@ -1,3 +1,4 @@
+import { addressed, hidingConnections } from '@/lib/server/connection-text';
 import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
 import { modelAuthorizationResponse } from '@/lib/server/api-response';
@@ -73,7 +74,10 @@ export async function POST(req: NextRequest) {
     resolvedModelId = config.modelId;
 
     // Transcribe using the provider system
-    const result = await transcribeAudio(config, audioFile);
+    const result = await hidingConnections(
+      [addressed('asr', connection.providerId, connection)],
+      () => transcribeAudio(config, audioFile),
+    );
 
     return apiSuccess({ text: result.text });
   } catch (error) {

@@ -20,6 +20,7 @@
     "INVALID_URL": "Die API-Adresse in den Einstellungen ist ungültig. Prüfen Sie sie und versuchen Sie es erneut.",
     "PROVIDER_DISABLED": "Das aktuelle Modell ist nicht verfügbar. Wählen Sie in den Einstellungen ein anderes Modell.",
     "PROVIDER_AUTH_FAILED": "Der Modelldienst hat den aktuellen API-Schlüssel abgelehnt. Prüfen Sie ihn in den Einstellungen.",
+    "PLAN_CONNECTION_EXPIRED": "Die Verbindung zu Ihrem Tarif ist abgelaufen. Verbinden Sie ihn in den Einstellungen erneut.",
     "PROVIDER_NOT_FOUND": "Der Modelldienst hat dieses Modell oder diese API-Adresse nicht gefunden. Prüfen Sie beides in den Einstellungen.",
     "PROVIDER_UNREACHABLE": "Keine Verbindung zum Modelldienst. Prüfen Sie Ihr Netzwerk und die API-Adresse in den Einstellungen oder versuchen Sie es später erneut.",
     "PROVIDER_QUOTA_EXHAUSTED": "Das Generierungskontingent ist aufgebraucht. Prüfen Sie Ihr Tarifkontingent oder Kontoguthaben, oder wenden Sie sich an den Administrator, bevor Sie es erneut versuchen.",
@@ -355,7 +356,17 @@
   },
   "voice": {
     "startListening": "Spracheingabe",
-    "stopListening": "Aufnahme beenden"
+    "stopListening": "Aufnahme beenden",
+    "error": {
+      "failed": "Die Spracherkennung ist fehlgeschlagen. Versuchen Sie es erneut.",
+      "notConfigured": "Die Spracherkennung ist nicht eingerichtet. Fügen Sie in den Einstellungen einen Dienst hinzu.",
+      "unsupported": "Dieser Browser unterstützt keine Spracherkennung.",
+      "noSpeech": "Es wurde keine Sprache erkannt. Versuchen Sie es erneut.",
+      "noMicrophone": "Das Mikrofon ist nicht verfügbar. Prüfen Sie, ob es angeschlossen ist und nicht anderweitig verwendet wird.",
+      "microphoneDenied": "Der Zugriff auf das Mikrofon ist blockiert. Erlauben Sie ihn in den Browsereinstellungen.",
+      "network": "Keine Verbindung zum Spracherkennungsdienst. Prüfen Sie Ihr Netzwerk und versuchen Sie es erneut.",
+      "tooLarge": "Die Aufnahme ist zu lang. Nehmen Sie eine kürzere auf."
+    }
   },
   "stage": {
     "currentScene": "Aktuelle Szene",
@@ -838,9 +849,9 @@
     "ready": "Das Whiteboard ist bereit",
     "readyHint": "Elemente erscheinen hier, wenn die KI sie hinzufügt",
     "clearSuccess": "Whiteboard erfolgreich geleert",
-    "clearError": "Whiteboard konnte nicht geleert werden: ",
+    "clearError": "Das Whiteboard konnte nicht geleert werden. Versuchen Sie es erneut.",
     "resetView": "Ansicht zurücksetzen",
-    "restoreError": "Whiteboard konnte nicht wiederhergestellt werden: ",
+    "restoreError": "Das Whiteboard konnte nicht wiederhergestellt werden. Versuchen Sie es erneut.",
     "history": "Verlauf",
     "restore": "Wiederherstellen",
     "noHistory": "Noch kein Verlauf",
@@ -984,7 +995,7 @@
         "milestoneFeedbackPending": "Das Meilenstein-Feedback erscheint, sobald es bereit ist.",
         "emptyChat": "Noch keine Nachrichten.",
         "emptyChatHint": "Hier beginnt deine Projektbegleitung mit {{name}}.",
-        "continueError": "Fortsetzen nicht möglich: {{error}}",
+        "continueError": "Die nächste Phase konnte nicht gestartet werden. Versuchen Sie es später erneut.",
         "stillTyping": "Schreibt noch",
         "handoverHint": "Klicke auf „Weiter zur nächsten Phase“, um fortzufahren.",
         "emptyOutput": "In diesem Durchgang kam keine neue Antwort. Bitte versuche es erneut."
@@ -1026,11 +1037,11 @@
         "textSubmission": "Texteinreichung",
         "fileTooLarge": "Die Datei überschreitet das Größenlimit von 5 MB. Teile oder komprimiere sie.",
         "contentRequired": "Der Inhalt darf nicht leer sein",
-        "readFileFailed": "Datei konnte nicht gelesen werden: {{error}}",
+        "readFileFailed": "Die Datei konnte nicht gelesen werden. Versuchen Sie es erneut.",
         "parsingPdf": "PDF wird verarbeitet …",
-        "parsePdfFailed": "PDF konnte nicht verarbeitet werden: {{error}}",
+        "parsePdfFailed": "Das PDF konnte nicht verarbeitet werden. Versuchen Sie es später erneut oder fügen Sie den Text ein.",
         "pdfNoText": "In dieser PDF wurde kein extrahierbarer Text gefunden.",
-        "imageUploadFailed": "Bild konnte nicht hochgeladen werden: {{error}}",
+        "imageUploadFailed": "Das Bild konnte nicht hochgeladen werden. Versuchen Sie es später erneut.",
         "imageTooLargeNoStorage": "Das Bild ist zu groß, um es ohne konfigurierten Speicher anzuhängen (lokal max. 2 MB).",
         "imageNeedsCaptionNoVision": "Das aktuelle Modell kann keine Bilder lesen. Füge vor dem Einreichen eine Textbeschreibung des Bildes hinzu oder wechsle in den Einstellungen zu einem bildfähigen Modell.",
         "unsupportedFileType": "Nicht unterstützter Dateityp. Akzeptiert werden nur Textdateien (.txt, .md, .csv, .json, .py, …) und PDF.",
@@ -1048,7 +1059,7 @@
         "submitOutput": "Einreichen",
         "evaluating": "Einreichung wird ausgewertet …",
         "lockedWhileStreaming": "Die Lernbegleitung antwortet gerade — warte bitte mit dem Einreichen.",
-        "evalFailed": "Auswertung fehlgeschlagen: {{error}}",
+        "evalFailed": "Die Auswertung ist fehlgeschlagen. Reichen Sie Ihre Arbeit später erneut ein.",
         "submittedCount": "{{count}} eingereicht",
         "submissionHistory": "Einreichungsverlauf",
         "fromTask": "Aufgabe: {{title}}",
@@ -1063,7 +1074,8 @@
         "fileRead": "Gelesen: {{filename}} · {{size}} KB",
         "submittedBadge": "Eingereicht ({{count}})",
         "receiptFile": "Datei: {{filename}}",
-        "receiptTemplate": "Für diese Aufgabe eingereichte Arbeit ({{label}})."
+        "receiptTemplate": "Für diese Aufgabe eingereichte Arbeit ({{label}}).",
+        "submitFailed": "Ihre Arbeit konnte nicht eingereicht werden. Versuchen Sie es erneut."
       },
       "agentTabs": {
         "noAgent": "Für dieses Projekt ist kein KI-Agent konfiguriert."
@@ -3128,7 +3140,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",

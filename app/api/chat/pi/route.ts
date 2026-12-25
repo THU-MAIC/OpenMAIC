@@ -4,6 +4,8 @@
  * POST /api/chat/pi - runs the in-class multi-agent chain as a single
  * server-side Pi agent loop.
  */
+import { connectionsOf, hideConnections } from '@/lib/server/connection-text';
+import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { attachInteractiveState } from '@/lib/chat/pi/interactive-state-evidence';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
@@ -170,6 +172,7 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       providerId,
       modelInfo,
       thinkingConfig: resolvedThinkingConfig,
+      resolution,
     } = await resolveModel({
       stage: 'chat-adapter',
       requireToolCalling: true,
@@ -353,6 +356,8 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
         log.error('Pi chat stream error:', error);
         try {
           const failure = providerActionRequired(error);
+          const told = hideConnections(error, connectionsOf({ resolution }));
+          const { errorCode } = runFailureCode(told);
           await send({
             type: 'error',
             data: failure
@@ -362,7 +367,7 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
                   messageKey: failure.messageKey,
                   message: failure.message,
                 }
-              : { message: error instanceof Error ? error.message : String(error) },
+              : { errorCode, message: told instanceof Error ? told.message : String(told) },
           });
           await writer.close();
         } catch {

@@ -489,7 +489,7 @@ export type StatelessEvent =
       type: 'error';
       data: {
         message: string;
-        errorCode?: 'PROVIDER_ACTION_REQUIRED';
+        errorCode?: string;
         reason?: string;
         messageKey?: string;
       };

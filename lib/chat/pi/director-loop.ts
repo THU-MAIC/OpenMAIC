@@ -159,7 +159,7 @@ export async function runPiDirectorLoop(opts: {
     includeUserImages: opts.childRuntimeMode === 'native' && opts.supportsToolImages === true,
     abortSignal: signal,
     onError: (error) => {
-      directorError = providerActionRequired(error) ? error : undefined;
+      directorError = error;
     },
   });
   const compactionRuntime = createDirectorCompactionRuntime({

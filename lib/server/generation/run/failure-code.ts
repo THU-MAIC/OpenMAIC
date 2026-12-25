@@ -3,6 +3,7 @@
  * agent: what the call behind it answered, by its HTTP status and the type of
  * the error, never by its text.
  */
+import { isPlanConnectionExpired } from '@/lib/server/connection-text';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { audioFailureKind, AudioProviderError } from '@/lib/audio/provider-error';
 import {
@@ -101,6 +102,8 @@ export function runFailureCode(error: unknown): RunFailureCode {
       ...(status !== undefined ? { statusCode: status } : {}),
     };
   }
+  if (isPlanConnectionExpired(error))
+    return { errorCode: 'PLAN_CONNECTION_EXPIRED', statusCode: status };
   if (status !== undefined) {
     return { errorCode: PROVIDER_REFUSALS[status] ?? 'UPSTREAM_ERROR', statusCode: status };
   }

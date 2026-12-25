@@ -20,6 +20,7 @@
     "INVALID_URL": "عنوان API في الإعدادات غير صالح. تحقق منه ثم أعد المحاولة.",
     "PROVIDER_DISABLED": "النموذج الحالي غير متاح. اختر نموذجًا آخر في الإعدادات.",
     "PROVIDER_AUTH_FAILED": "رفضت خدمة النموذج مفتاح API الحالي. تحقق منه في الإعدادات.",
+    "PLAN_CONNECTION_EXPIRED": "انتهت صلاحية الاتصال بخطتك. أعد الاتصال من الإعدادات.",
     "PROVIDER_NOT_FOUND": "لم تعثر خدمة النموذج على هذا النموذج أو عنوان API. تحقق منهما في الإعدادات.",
     "PROVIDER_UNREACHABLE": "تعذّر الاتصال بخدمة النموذج. تحقق من الشبكة وعنوان API في الإعدادات، أو أعد المحاولة لاحقًا.",
     "PROVIDER_QUOTA_EXHAUSTED": "لقد نفدت حصة التوليد. يُرجى التحقق من حصة خطتك أو رصيد حسابك، أو التواصل مع المسؤول لحل المشكلة قبل إعادة المحاولة.",
@@ -355,7 +356,17 @@
   },
   "voice": {
     "startListening": "إدخال صوتي",
-    "stopListening": "إيقاف التسجيل"
+    "stopListening": "إيقاف التسجيل",
+    "error": {
+      "failed": "تعذّر التعرّف على الكلام. أعد المحاولة.",
+      "notConfigured": "لم يتم إعداد التعرّف على الكلام. أضف خدمة من الإعدادات.",
+      "unsupported": "لا يدعم هذا المتصفح التعرّف على الكلام.",
+      "noSpeech": "لم يُكتشف أي كلام. أعد المحاولة.",
+      "noMicrophone": "تعذّر الوصول إلى الميكروفون. تحقق من توصيله وعدم استخدامه من تطبيق آخر.",
+      "microphoneDenied": "الوصول إلى الميكروفون محظور. اسمح به من إعدادات المتصفح.",
+      "network": "تعذّر الاتصال بخدمة التعرّف على الكلام. تحقق من الشبكة وأعد المحاولة.",
+      "tooLarge": "التسجيل طويل جدًا. سجّل مقطعًا أقصر."
+    }
   },
   "stage": {
     "currentScene": "المشهد الحالي",
@@ -838,9 +849,9 @@
     "ready": "السبورة جاهزة",
     "readyHint": "ستظهر العناصر هنا عند إضافتها بواسطة الذكاء الاصطناعي",
     "clearSuccess": "تم مسح السبورة بنجاح",
-    "clearError": "فشل مسح السبورة: ",
+    "clearError": "تعذّر مسح السبورة. أعد المحاولة.",
     "resetView": "إعادة تعيين العرض",
-    "restoreError": "فشل استعادة السبورة: ",
+    "restoreError": "تعذّرت استعادة السبورة. أعد المحاولة.",
     "history": "السجل",
     "restore": "استعادة",
     "noHistory": "لا يوجد سجل بعد",
@@ -984,7 +995,7 @@
         "milestoneFeedbackPending": "سيظهر تقييم المرحلة هنا عندما يكون جاهزًا.",
         "emptyChat": "لا توجد رسائل بعد.",
         "emptyChatHint": "جولتك التعريفية مع {{name}} ستبدأ من هنا.",
-        "continueError": "تعذر المتابعة: {{error}}",
+        "continueError": "تعذّر الانتقال إلى المرحلة التالية. أعد المحاولة لاحقًا.",
         "stillTyping": "ما زال يكتب",
         "handoverHint": "اضغط على \"الانتقال إلى المرحلة التالية\" للمتابعة.",
         "emptyOutput": "لم تصل استجابة جديدة هذه المرة. يُرجى المحاولة مرة أخرى."
@@ -1026,11 +1037,11 @@
         "textSubmission": "تسليم نصي",
         "fileTooLarge": "حجم الملف يتجاوز 5 ميجابايت. جرب تقسيمه أو ضغطه.",
         "contentRequired": "لا يمكن أن يكون المحتوى فارغًا",
-        "readFileFailed": "فشل قراءة الملف: {{error}}",
+        "readFileFailed": "تعذّرت قراءة الملف. أعد المحاولة.",
         "parsingPdf": "جارٍ تحليل ملف PDF…",
-        "parsePdfFailed": "فشل تحليل ملف PDF: {{error}}",
+        "parsePdfFailed": "تعذّر تحليل ملف PDF. أعد المحاولة لاحقًا أو الصق نصه.",
         "pdfNoText": "لم يُعثر على نص قابل للاستخراج في ملف PDF هذا.",
-        "imageUploadFailed": "فشل رفع الصورة: {{error}}",
+        "imageUploadFailed": "تعذّر رفع الصورة. أعد المحاولة لاحقًا.",
         "imageTooLargeNoStorage": "الصورة كبيرة جدًا بدون تخزين مُهيأ (الحد الأقصى محليًا 2 ميجابايت).",
         "imageNeedsCaptionNoVision": "النموذج الحالي لا يستطيع قراءة الصور. أضف وصفًا نصيًا للصورة قبل الإرسال، أو بدّل إلى نموذج يدعم الرؤية من الإعدادات.",
         "unsupportedFileType": "نوع الملف غير مدعوم. يُقبل فقط الملفات النصية (.txt, .md, .csv, .json, .py إلخ) وملفات PDF.",
@@ -1048,7 +1059,7 @@
         "submitOutput": "تسليم",
         "evaluating": "جاري تقييم التسليم...",
         "lockedWhileStreaming": "المعلم يرد الآن — يرجى الانتظار قبل الإرسال.",
-        "evalFailed": "فشل التقييم: {{error}}",
+        "evalFailed": "تعذّر إكمال التقييم. أعد تقديم عملك لاحقًا.",
         "submittedCount": "تم تسليم {{count}}",
         "submissionHistory": "سجل التسليمات",
         "fromTask": "المهمة: {{title}}",
@@ -1063,7 +1074,8 @@
         "fileRead": "تمت القراءة: {{filename}} · {{size}} ك.ب",
         "submittedBadge": "تم التسليم ({{count}})",
         "receiptFile": "ملف: {{filename}}",
-        "receiptTemplate": "تم تسليم عمل هذه المهمة ({{label}})."
+        "receiptTemplate": "تم تسليم عمل هذه المهمة ({{label}}).",
+        "submitFailed": "تعذّر تقديم عملك. أعد المحاولة."
       },
       "agentTabs": {
         "noAgent": "لم يتم تكوين وكيل ذكاء اصطناعي لهذا المشروع."
@@ -3128,7 +3140,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",
