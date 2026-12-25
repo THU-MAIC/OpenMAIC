@@ -147,7 +147,8 @@ host of its own ([sandbox README](../lib/server/sandbox/README.md#isolated-brows
 `http.ts` looks at the `Host` header before authentication: a preview host only ever
 reaches `preview.ts`, which asks for the preview's own token, and any other host only the
 API. A repeated `Host`, or a preview host in another spelling, reaches neither (`403`).
-Only previews have WebSockets; an `Upgrade` for any other host is refused (`403`).
+Only previews have WebSockets. The API ignores an `Upgrade` and answers the request
+(before Node 24.9, which cannot do that, it refuses it with `403`).
 
 **Local token.** At startup the runtime generates a fresh token and writes it,
 with its address, to the connection file (mode 0600, replaced atomically,

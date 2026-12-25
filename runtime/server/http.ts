@@ -227,10 +227,16 @@ export function listen(
   const streams = new Set<AbortController>();
   const listener = createRuntimeRequestListener(options, streams);
   const server = createServer(
-    { maxHeaderSize: MAX_HEADER_BYTES, headersTimeout: HEADERS_TIMEOUT_MS },
+    {
+      maxHeaderSize: MAX_HEADER_BYTES,
+      headersTimeout: HEADERS_TIMEOUT_MS,
+      // Only previews have WebSockets. The API ignores an offer to upgrade, which some
+      // clients make with every request (`h2c`), and answers the request. Node ignores
+      // this option before 24.9: there such a request gets the refusal below.
+      shouldUpgradeCallback: (req) => !!options.previews && previewHost(req) !== undefined,
+    },
     (req, res) => void listener(req, res),
   );
-  // Only previews have WebSockets.
   server.on('upgrade', (req, socket, head) => {
     // The client can reset at any time. Unhandled, that ends the process.
     socket.on('error', () => socket.destroy());

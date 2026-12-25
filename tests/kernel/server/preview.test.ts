@@ -155,7 +155,15 @@ beforeEach(async () => {
         }),
         identity: serviceKeyIdentity(SERVICE_KEY),
       },
-      handlers: { getCapabilities },
+      handlers: {
+        getCapabilities,
+        // Shows that the body arrived.
+        createFolder: async (request) => ({
+          kind: 'error',
+          status: 409,
+          error: { code: 'CONFLICT', message: JSON.stringify(request.body) },
+        }),
+      },
       previews,
     },
     '127.0.0.1',
@@ -501,7 +509,9 @@ describe('a preview on the port of the Runtime', () => {
     waiting.resume();
     const refused = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true });
     refused.on('error', () => {});
-    refused.write('GET / HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+    refused.write(
+      `GET / HTTP/1.1\r\nHost: ${headers.host.toUpperCase()}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`,
+    );
     await once(refused, 'data');
     await expect.poll(() => previews.previewTarget.mock.calls.length).toBe(3);
 
@@ -542,12 +552,49 @@ describe('which host a request is for', () => {
       expect((await ask(path, api)).status).toBe(401);
       expect((await ask(path, { ...api, ...API_HEADERS })).status).toBe(404);
     }
-    expect((await connectSocket(api)).status).toBe(403);
-    expect((await connectSocket({ ...api, ...API_HEADERS }, '/v1/capabilities')).status).toBe(403);
+    // Nor does a WebSocket: the API answers what it would answer without the offer.
+    expect((await connectSocket(api)).status).toBe(401);
+    expect((await connectSocket({ ...api, ...API_HEADERS })).status).toBe(404);
+    expect((await connectSocket({ ...api, ...API_HEADERS }, '/v1/capabilities')).status).toBe(200);
     expect(previews.previewTarget).not.toHaveBeenCalled();
     // Nor does a header that a proxy would set.
     const forwarded = { ...api, 'x-forwarded-host': host, forwarded: `host="${host}"` };
     expect((await ask(`/?${ticket}`, forwarded)).status).toBe(401);
+  });
+
+  it('ignores an offer to upgrade a request for the API', async () => {
+    const offer = {
+      connection: 'Upgrade, HTTP2-Settings',
+      upgrade: 'h2c',
+      'http2-settings': 'AAEAAEAAAAIAAAABAAMAAABkAAQBAAAAAAUAAEAA',
+    };
+    const same = async (path: string, headers: Record<string, string>, body?: string) => {
+      const init = { method: body ? 'POST' : 'GET' };
+      const [plain, offered] = [
+        await ask(path, headers, init, body),
+        await ask(path, { ...headers, ...offer }, init, body),
+      ];
+      for (const response of [plain, offered]) {
+        delete response.headers.date;
+        delete response.headers.connection;
+        delete response.headers['keep-alive'];
+      }
+      expect(offered).toEqual(plain);
+      return offered;
+    };
+    expect((await same('/v1/capabilities', API_HEADERS)).status).toBe(200);
+    expect((await same('/v1/capabilities', {})).status).toBe(401);
+    const command = {
+      ...API_HEADERS,
+      'content-type': 'application/json',
+      'idempotency-key': 'upgrade-offer',
+    };
+    const body = JSON.stringify({ name: 'x'.repeat(100) });
+    const created = await same('/v1/folders', command, body);
+    expect(created.status).toBe(409);
+    expect(JSON.parse(created.body).error.message).toBe(body);
+    // A preview has the connection to itself, and still takes a WebSocket only.
+    expect((await ask('/', { ...open().headers, ...offer })).status).toBe(403);
   });
 
   it('refuses another spelling of the host of a preview, for either', async () => {
