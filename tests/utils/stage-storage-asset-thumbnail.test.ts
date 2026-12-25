@@ -11,12 +11,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/document-store', () => ({
   accessDocument: mocks.accessDocument,
-  clearCurrentScene: vi.fn(),
   getDocumentStore: vi.fn(),
   getLegacyDocumentStore: vi.fn(),
-  loadCurrentScene: vi.fn(),
   mutateDocument: vi.fn(),
-  saveCurrentScene: vi.fn(),
 }));
 vi.mock('@/lib/device-storage/database', () => ({
   db: {
@@ -41,7 +38,11 @@ vi.mock('@/lib/utils/chat-storage-lock', () => ({
   withRuntimeStorageSharedLock: (work: () => unknown) => work(),
   withRuntimeStorageExclusiveLockUntilSettled: (work: () => unknown) => work(),
 }));
-vi.mock('@/lib/playback/cursor', () => ({ clearCursor: vi.fn() }));
+vi.mock('@/lib/playback/position', () => ({
+  forgetPosition: vi.fn().mockResolvedValue(undefined),
+  loadPosition: vi.fn().mockResolvedValue(null),
+  moveToPage: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/lib/quiz/persistence', () => ({ clearAllForScene: vi.fn() }));
 vi.mock('@/lib/runtime/store', () => ({ beginStageRuntimeDeletionSafely: vi.fn() }));
 vi.mock('@/lib/pbl/v2/runtime/drain', () => ({ clearStageDrainWatermarks: vi.fn() }));

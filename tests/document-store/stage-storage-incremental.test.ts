@@ -9,7 +9,7 @@ const {
   prepareScenes,
   putScene,
   putStage,
-  saveCurrentScene,
+  moveToPage,
   saveChatSessions,
   saveDocument,
 } = vi.hoisted(() => {
@@ -29,7 +29,7 @@ const {
     prepareScenes: vi.fn(async (_stageId: string, scenes: unknown[]) => scenes),
     putScene: store.putScene,
     putStage: store.putStage,
-    saveCurrentScene: vi.fn().mockResolvedValue(undefined),
+    moveToPage: vi.fn().mockResolvedValue(undefined),
     saveChatSessions: vi.fn().mockResolvedValue(undefined),
     saveDocument: store.saveDocument,
   };
@@ -37,8 +37,8 @@ const {
 
 vi.mock('@/lib/document-store', () => ({
   mutateDocument,
-  saveCurrentScene,
 }));
+vi.mock('@/lib/playback/position', () => ({ moveToPage }));
 vi.mock('@/lib/pbl/v2/runtime/document-persistence', () => ({
   preparePBLScenesForDocumentPersistence: prepareScenes,
 }));
@@ -128,7 +128,7 @@ beforeEach(() => {
   putScene.mockReset().mockResolvedValue(undefined);
   putStage.mockReset().mockResolvedValue(undefined);
   saveDocument.mockReset().mockResolvedValue(undefined);
-  saveCurrentScene.mockReset().mockResolvedValue(undefined);
+  moveToPage.mockReset().mockResolvedValue(undefined);
   saveChatSessions.mockReset().mockResolvedValue(undefined);
 });
 
@@ -168,7 +168,7 @@ describe('saveStageDataIncremental', () => {
   it('does not enter the document store for current-scene-only changes', async () => {
     await saveStageDataIncremental('stage-1', [{ kind: 'currentScene' }], data, 0);
     expect(mutateDocument).not.toHaveBeenCalled();
-    expect(saveCurrentScene).toHaveBeenCalledWith('stage-1', 'scene-1');
+    expect(moveToPage).toHaveBeenCalledWith('stage-1', 'scene-1');
   });
 
   it('falls back to a full save when an incremental destination is not current', async () => {
@@ -212,7 +212,7 @@ describe('saveStageData', () => {
       failedChanges: [{ kind: 'chats' }],
     });
     expect(saveDocument).toHaveBeenCalledOnce();
-    expect(saveCurrentScene).toHaveBeenCalledWith('stage-1', 'scene-1');
+    expect(moveToPage).toHaveBeenCalledWith('stage-1', 'scene-1');
   });
 });
 
@@ -284,7 +284,7 @@ it('reports a stale chat separately from a successful document and cursor or a r
   saveChatSessions.mockRejectedValueOnce(new InvalidChatSaveScopeError());
   await expect(saveStageData('stage-1', data, 0)).resolves.toBe('chats-dropped');
   expect(saveDocument).toHaveBeenCalledOnce();
-  expect(saveCurrentScene).toHaveBeenCalledOnce();
+  expect(moveToPage).toHaveBeenCalledOnce();
   saveChatSessions.mockRejectedValueOnce(new InvalidChatSaveScopeError());
   await expect(saveStageDataIncremental('stage-1', [{ kind: 'chats' }], data, 0)).resolves.toBe(
     'chats-dropped',

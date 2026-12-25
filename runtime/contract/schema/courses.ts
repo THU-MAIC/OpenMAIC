@@ -126,3 +126,32 @@ export const CourseScenesQuery = Type.Object({
       'Page ids separated by commas, each percent-encoded where it holds a comma or a percent sign.',
   }),
 });
+
+export const LearningPosition = Type.Object(
+  {
+    sceneId: Type.String({
+      description: 'The page. It may have been deleted since: then start from the first one.',
+    }),
+    actionIndex: Type.Integer({
+      minimum: 0,
+      description:
+        'The step of the page’s lecture, from 0. It may be past the end of an edited page.',
+    }),
+    updatedAt: Type.Number({ description: 'Milliseconds since 1970.' }),
+  },
+  { description: 'Where a learner left a course.' },
+);
+export type LearningPosition = Static<typeof LearningPosition>;
+
+export const CourseProgress = Type.Object({
+  position: Type.Union([LearningPosition, Type.Null()], {
+    description: 'null: nothing was saved yet.',
+  }),
+});
+export type CourseProgress = Static<typeof CourseProgress>;
+
+export const PutCourseProgressBody = Type.Object({
+  sceneId: Type.String({ minLength: 1 }),
+  actionIndex: Type.Integer({ minimum: 0, maximum: 1_000_000 }),
+});
+export type PutCourseProgressBody = Static<typeof PutCourseProgressBody>;

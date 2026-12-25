@@ -21,11 +21,11 @@ export interface RuntimeRequestContext<Id extends OperationId = OperationId> {
   readonly caller: AuthenticatedCaller;
   /** Path parameters, decoded and checked against the operation's schema. */
   readonly params: Readonly<Record<string, string>>;
-  /** Checked against the operation's schema, or the bytes of a `PUT`; undefined for one without a body. */
-  readonly body: Operation<Id> extends { method: 'PUT' }
-    ? Buffer
-    : Operation<Id> extends { body: infer Schema extends TSchema }
-      ? Static<Schema>
+  /** Checked against the operation's schema; the bytes of a `PUT` without one; else undefined. */
+  readonly body: Operation<Id> extends { body: infer Schema extends TSchema }
+    ? Static<Schema>
+    : Operation<Id> extends { method: 'PUT' }
+      ? Buffer
       : undefined;
   /** The operation's query parameters, converted and checked against its schema. */
   readonly query: Operation<Id> extends { query: infer Schema extends TSchema }

@@ -22,14 +22,11 @@ import {
 } from './chat-storage';
 import { chatSavingUnavailable, InvalidChatSaveScopeError } from './chat-storage-core';
 import isEqual from 'lodash/isEqual';
-import { clearCursor } from '@/lib/playback/cursor';
+import { forgetPosition, loadPosition, moveToPage } from '@/lib/playback/position';
 import {
   accessDocument,
-  clearCurrentScene,
   getDocumentStore,
-  loadCurrentScene,
   mutateDocument,
-  saveCurrentScene,
   type AppDocument,
   type AppDocumentOutline,
 } from '@/lib/document-store';
@@ -273,8 +270,8 @@ async function saveStageChats(
  * A save that was dropped by the deletion-epoch fence. Distinguishable from
  * every success shape on purpose: nothing durable survives — at most some of
  * the writes landed before the fence tripped, and those are removed by the
- * deletion cascade or ignored by the load path (a tail `saveCurrentScene` can
- * land after the cascade's `clearCurrentScene`, but the orphaned cursor row
+ * deletion cascade or ignored by the load path (a tail `moveToPage` can
+ * land after the cascade's `forgetPosition`, but the orphaned position
  * is never exposed: `loadStageData` bails before reading it while the
  * document is missing, and validates it against the document's scenes once
  * one exists again). Callers must not perform success bookkeeping — no
@@ -364,7 +361,7 @@ export async function saveStageData(
             dropped = true;
             return;
           }
-          await saveCurrentScene(stageId, data.currentSceneId);
+          await moveToPage(stageId, data.currentSceneId);
 
           // Chat sessions live in the learner RuntimeStore, outside the document DB.
           if (isStageWriteStale(stageId, capturedEpoch)) {
@@ -548,8 +545,8 @@ export async function saveStageDataIncremental(
     log.info(`Dropping incremental save tail for deleted/stale stage: ${stageId}`);
     return 'stale-dropped';
   }
-  if (has('currentScene')) await saveCurrentScene(stageId, data.currentSceneId);
-  // `saveCurrentScene` awaited: re-check immediately before the chat write.
+  if (has('currentScene')) await moveToPage(stageId, data.currentSceneId);
+  // `moveToPage` awaited: re-check immediately before the chat write.
   if (isStageWriteStale(stageId, capturedEpoch)) {
     log.info(`Dropping incremental chat tail for deleted/stale stage: ${stageId}`);
     return 'stale-dropped';
@@ -655,9 +652,9 @@ export function writeStageChangesForUnload(
     }
     switch (change.kind) {
       case 'currentScene':
-        // Device-local: the write completes without the network.
+        // Kept on the device first, so it is not lost without the network.
         requests.push(
-          saveCurrentScene(stageId, data.currentSceneId).then(
+          moveToPage(stageId, data.currentSceneId).then(
             () => true,
             () => false,
           ),
@@ -758,6 +755,7 @@ export async function loadStageData(
         return null;
       });
     const chatsLoad = readChats();
+    const positionLoad = loadPosition(stageId);
 
     const access = await accessDocument(stageId);
     const document = access.document;
@@ -766,7 +764,7 @@ export async function loadStageData(
       return null;
     }
     if (!access.readOnlyLegacy) storedDocuments.add(stageId);
-    const currentScene = await loadCurrentScene(stageId);
+    const position = await positionLoad;
     // Retry once before mounting, so the UI and the deletion baseline see
     // the same history. Never adopt another learner during a history retry.
     let chats = await chatsLoad;
@@ -785,7 +783,7 @@ export async function loadStageData(
 
     // Deliberate defense-in-depth: persisted cursors can outlive scene deletion
     // or come from legacy storage, so never expose one absent from the document.
-    const storedCursor = currentScene?.sceneId ?? access.legacyCurrentSceneId;
+    const storedCursor = position?.sceneId ?? access.legacyCurrentSceneId;
     const currentSceneId =
       storedCursor && document.scenes.some((scene) => scene.id === storedCursor)
         ? storedCursor
@@ -925,17 +923,12 @@ async function performStageDeletion(stageId: string): Promise<void> {
             // released by the server's own pass once the grace elapses.
             await clearStageMediaCache(stageId);
 
-            // Clear the device-scoped playback cursor. Runtime rows of every
-            // kind are removed by the all-kind cascade below.
+            // What this device keeps of the learner's position. Runtime rows of
+            // every kind are removed by the all-kind cascade below.
             try {
-              await clearCursor(stageId);
+              await forgetPosition(stageId);
             } catch (error) {
-              log.warn(`Failed to clear playback cursor for stage ${stageId}:`, error);
-            }
-            try {
-              await clearCurrentScene(stageId);
-            } catch (error) {
-              log.warn(`Failed to clear editor current scene for stage ${stageId}:`, error);
+              log.warn(`Failed to clear the position in stage ${stageId}:`, error);
             }
 
             // Sweep quiz persistence keys for each deleted scene.

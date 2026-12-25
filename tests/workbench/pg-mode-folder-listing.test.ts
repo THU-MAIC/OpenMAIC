@@ -48,9 +48,6 @@ vi.mock('@/lib/document-store', () => ({
   getDocumentStore: () => ({ listDocuments: mocks.listDocuments }),
   mutateDocument: mocks.mutateDocument,
   accessDocument: vi.fn(),
-  clearCurrentScene: vi.fn().mockResolvedValue(undefined),
-  loadCurrentScene: vi.fn().mockResolvedValue(null),
-  saveCurrentScene: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/lib/device-storage/database', () => ({ db: {} }));
 vi.mock('@/lib/utils/chat-storage', () => ({
@@ -58,7 +55,11 @@ vi.mock('@/lib/utils/chat-storage', () => ({
   saveChatSessions: vi.fn(),
   loadChatSessions: vi.fn(),
 }));
-vi.mock('@/lib/playback/cursor', () => ({ clearCursor: vi.fn() }));
+vi.mock('@/lib/playback/position', () => ({
+  forgetPosition: vi.fn().mockResolvedValue(undefined),
+  loadPosition: vi.fn().mockResolvedValue(null),
+  moveToPage: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/lib/quiz/persistence', () => ({ clearAllForScene: vi.fn() }));
 vi.mock('@/lib/runtime/store', () => ({ beginStageRuntimeDeletionSafely: vi.fn() }));
 vi.mock('@/lib/pbl/v2/runtime/drain', () => ({ clearStageDrainWatermarks: vi.fn() }));

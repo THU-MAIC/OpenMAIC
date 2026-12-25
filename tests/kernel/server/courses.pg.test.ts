@@ -456,6 +456,78 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
     });
   });
 
+  describe('where a learner left a course', () => {
+    const rows = (stageId: string) =>
+      kernel.pool
+        .query(
+          `SELECT s.learner_key, r.scene_id FROM runtime_sessions s
+             JOIN runtime_records r ON r.session_id = s.id
+            WHERE s.stage_id = $1 AND s.kind = 'playback' ORDER BY 1`,
+          [stageId],
+        )
+        .then((result) => result.rows);
+    const at = (sceneId: string, actionIndex = 0) => ({ sceneId, actionIndex });
+
+    it('is one position each, the last saved, and wakes no notification stream', async () => {
+      const [author, reader] = [owner(), visitor()];
+      const [theirs, client] = [kernel.as(author), kernel.as(reader)];
+      const id = await create(theirs);
+      const seq = (await theirs.getCourseSnapshot({ id })).seq;
+      expect(await client.getCourseProgress({ id })).toEqual({ position: null });
+      const before = Date.now();
+      const { position } = await client.putCourseProgress({ id, body: at('p2', 3) });
+      expect(position).toEqual({ ...at('p2', 3), updatedAt: expect.any(Number) });
+      expect(position!.updatedAt).toBeGreaterThanOrEqual(before);
+      expect(await client.getCourseProgress({ id })).toEqual({ position });
+      expect(await theirs.getCourseProgress({ id })).toEqual({ position: null });
+      await Promise.all(
+        Array.from({ length: 8 }, (_, n) => client.putCourseProgress({ id, body: at(`t${n}`) })),
+      );
+      await client.putCourseProgress({ id, body: at('p1') });
+      await theirs.putCourseProgress({ id, body: at('p9') });
+      expect((await client.getCourseProgress({ id })).position).toMatchObject(at('p1'));
+      expect(await rows(id)).toEqual([
+        { learner_key: reader, scene_id: 'p1' },
+        { learner_key: author, scene_id: 'p9' },
+      ]);
+      expect((await theirs.getCourseSnapshot({ id })).seq).toBe(seq);
+      expect(await recorded(reader)).toEqual([]);
+    });
+
+    it('moves with a claim, the newer of two standing until the next one is saved', async () => {
+      const [anonymous, account] = [visitor(), owner()];
+      const [from, to] = [kernel.as(anonymous), kernel.as(account)];
+      const id = await create(kernel.as(owner()));
+      await to.putCourseProgress({ id, body: at('account') });
+      await from.putCourseProgress({ id, body: at('visitor', 4) });
+      await claimOwner(anonymous, account, { toKind: 'user' });
+      expect((await to.getCourseProgress({ id })).position).toMatchObject(at('visitor', 4));
+      expect(await refusal(from.putCourseProgress({ id, body: at('late') }))).toEqual({
+        status: 403,
+        code: 'OWNER_RETIRED',
+      });
+      await to.putCourseProgress({ id, body: at('next') });
+      expect(await rows(id)).toEqual([{ learner_key: account, scene_id: 'next' }]);
+    });
+
+    it('is refused for a course nobody can open, and for text that cannot be stored', async () => {
+      const client = kernel.as(owner());
+      const id = await create(client);
+      expect(await refusal(client.putCourseProgress({ id, body: at('nul \u0000') }))).toEqual({
+        status: 400,
+        code: 'INVALID_REQUEST',
+      });
+      await client.putCourseProgress({ id, body: at('p1') });
+      await client.deleteCourse({ id, idempotencyKey: newKey() });
+      for (const gone of [id, 'course-missing']) {
+        expect(await refusal(client.getCourseProgress({ id: gone }))).toEqual(NOT_FOUND);
+        expect(await refusal(client.putCourseProgress({ id: gone, body: at('p1') }))).toEqual(
+          NOT_FOUND,
+        );
+      }
+    });
+  });
+
   describe('an idempotency key', () => {
     it('applies ten commands at once only once', async () => {
       const ownerId = owner();

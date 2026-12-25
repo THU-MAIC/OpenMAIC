@@ -21,9 +21,10 @@ import {
   moveCourseOnce,
   renameCourseOnce,
 } from '@/lib/server/courses/keyed-commands';
+import { readLearningPosition, saveLearningPosition } from '@/lib/server/courses/progress';
 import { readCourseScenes, readCourseSnapshot } from '@/lib/server/courses/read';
 
-import { notFound, ownerCommand, unstorable } from './owner-command';
+import { commonRefusal, notFound, ownerCommand, unstorable } from './owner-command';
 
 async function database(): Promise<Queryable> {
   const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
@@ -104,6 +105,35 @@ export const getCourseScenes: OperationHandler<'getCourseScenes'> = async ({
       return refuse(413, 'COURSE_TOO_LARGE', message);
     }
     throw error;
+  }
+};
+
+export const getCourseProgress: OperationHandler<'getCourseProgress'> = async ({
+  caller,
+  params,
+}) => {
+  try {
+    const position = await readLearningPosition(await database(), caller.principal, params.id!);
+    return json(200, { position });
+  } catch (error) {
+    if (error instanceof DocumentNotFoundError) return notFound();
+    throw error;
+  }
+};
+
+export const putCourseProgress: OperationHandler<'putCourseProgress'> = async ({
+  caller,
+  params,
+  body,
+}) => {
+  const refused = unstorable(body.sceneId);
+  if (refused) return refused;
+  try {
+    return json(200, { position: await saveLearningPosition(caller.principal, params.id!, body) });
+  } catch (error) {
+    const refusal = commonRefusal(error);
+    if (!refusal) throw error;
+    return refusal;
   }
 };
 

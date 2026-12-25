@@ -12,6 +12,7 @@ import {
   operationUrl,
   PRINCIPAL_HEADER,
   type OperationId,
+  type OperationInfo,
 } from '@/runtime/contract/generated/sdk';
 import { KEY_SCOPE_HEADER, SERVICE_KEY_ENV } from '@/runtime/server/service-key';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
@@ -38,7 +39,7 @@ export interface RuntimeCall {
   readonly headers?: Readonly<Record<string, string | undefined>>;
   /** The browser's request headers. Used only for what a host's hook reads them for. */
   readonly caller?: Headers;
-  /** JSON, or the bytes of a `PUT`. */
+  /** JSON, or the bytes of a `PUT` that takes those. */
   readonly body?: BodyInit;
   /** Ends the call, and an open stream, when the browser goes away. */
   readonly signal?: AbortSignal;
@@ -133,14 +134,14 @@ export function answerHeaders(response: Response): Headers {
  */
 export async function callRuntime(call: RuntimeCall): Promise<Response> {
   const endpoint = runtimeEndpoint();
-  const { method } = OPERATIONS[call.operationId];
+  const { method, json }: OperationInfo = OPERATIONS[call.operationId];
   const headers = hookHeaders(call);
   for (const [name, value] of Object.entries(call.headers ?? {})) {
     if (value === undefined) headers.delete(name);
     else headers.set(name, value);
   }
   if (call.body !== undefined) {
-    const type = method === 'PUT' ? 'application/octet-stream' : 'application/json';
+    const type = method === 'PUT' && !json ? 'application/octet-stream' : 'application/json';
     headers.set('content-type', type);
   }
   const { ownerId, kind, roles, assurance } = call.principal;

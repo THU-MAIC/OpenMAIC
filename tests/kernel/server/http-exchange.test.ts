@@ -255,6 +255,20 @@ describe('raw bytes', () => {
     expect((await send(base, PART, { method: 'POST' })).headers.get('allow')).toBe('PUT');
   });
 
+  it('are not what a PUT with a schema takes: it is checked as any JSON body', async () => {
+    const put = vi.fn(async ({ body }: RuntimeRequestContext<'putCourseProgress'>) =>
+      json<'putCourseProgress'>(200, { position: { ...body, updatedAt: 1 } }),
+    );
+    const base = await serve({ putCourseProgress: put });
+    const save = (body: string) => send(base, '/v1/courses/c1/progress', { method: 'PUT', body });
+    expect((await save('{')).status).toBe(400);
+    expect((await save('{"sceneId":"p1","actionIndex":-1}')).status).toBe(400);
+    expect(put).not.toHaveBeenCalled();
+    expect(await (await save('{"sceneId":"p1","actionIndex":3}')).json()).toEqual({
+      position: { sceneId: 'p1', actionIndex: 3, updatedAt: 1 },
+    });
+  });
+
   it('are answered whole, with the headers of the handler', async () => {
     const bytes = new Uint8Array([0, 255, 13, 10]);
     const base = await serve({

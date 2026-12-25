@@ -200,6 +200,7 @@ Each business area is a resource: `generations`, `courses`, `folders`,
 | `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses, the conversations and the materials in pages, all folders |
 | `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder has none: the list holds all there is |
 | `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`, `sessions`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
+| `PUT /v1/{resource}/{id}/…` | Stores its body under its path: the part of a file, a learner's position. The same request again changes nothing, so it needs no key, and the last one sent stands |
 | `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials and material folders. With `tail=true` instead of a cursor it skips the backlog |
 
 Errors are `{ "error": { "code", "message" } }` with a stable `code`. The
@@ -219,8 +220,8 @@ is recorded in the transaction that applies the command: in `runtime_commands`,
 which every resource shares, or for generations in `generation_run_commands`.
 
 **Bodies.** At most 1 MiB for a command on a generation and for a message, 64 KiB
-for every other one; the limit applies while the body is read (`413`). A `PUT`
-carries raw bytes instead of JSON, at most 8 MiB. Any other body that is not JSON or does
+for every other one; the limit applies while the body is read (`413`). The part
+of a file is sent as raw bytes, at most 8 MiB. Any other body that is not JSON or does
 not match the schema answers `400` and says where, not what it held.
 
 **Streams.** `Last-Event-ID` (a reconnecting `EventSource`) wins over
@@ -341,6 +342,12 @@ commands.
   one page of that size, or a course in an older format, which is migrated whole.
 - **Ids** have no length limit: an imported or browser-created course may have
   any.
+- **`GET` and `PUT /v1/courses/{id}/progress`** hold where the caller left the
+  course, one position per learner and course, in `runtime_sessions` (kind
+  `playback`), so a claim moves it with everything else. The last write stands;
+  it is no command and no notification names it, since a lecture saves its
+  position again and again. The classroom keeps a position in the browser only
+  until the Runtime has it (`lib/playback/position.ts`).
 
 ### Conversations in the contract
 
