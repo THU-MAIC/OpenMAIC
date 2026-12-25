@@ -1367,8 +1367,8 @@
       "system": "Системная"
     },
     "apiKey": "API-ключ",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "Хранение в зашифрованном виде на сервере этого экземпляра",
+    "credentialStorageHintDetail": "Учётные данные хранятся в зашифрованном виде на сервере этого экземпляра. Сервер использует их для отправки запросов провайдеру от вашего имени. Администратор экземпляра может получить доступ к этим данным, поэтому вводите ключи только в тех экземплярах, которым доверяете.",
     "apiKeyDesc": "Настройте ваш API-ключ",
     "apiBaseUrl": "URL API-эндпоинта",
     "apiBaseUrlDesc": "Настройте URL API-эндпоинта",

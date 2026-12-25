@@ -1367,8 +1367,8 @@
       "system": "System"
     },
     "apiKey": "API-Schlüssel",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "Verschlüsselt auf dem Server dieser Instanz gespeichert",
+    "credentialStorageHintDetail": "Ihre Zugangsdaten werden verschlüsselt auf dem Server dieser Instanz gespeichert. Der Server verwendet sie, um in Ihrem Namen Anfragen an den Anbieter zu senden. Der Betreiber kann auf die Zugangsdaten zugreifen. Geben Sie Ihre Schlüssel daher nur auf Instanzen ein, denen Sie vertrauen.",
     "apiKeyDesc": "API-Schlüssel konfigurieren",
     "apiBaseUrl": "API-Endpunkt-URL",
     "apiBaseUrlDesc": "API-Endpunkt-URL konfigurieren",

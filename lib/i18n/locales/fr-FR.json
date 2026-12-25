@@ -1367,8 +1367,8 @@
       "system": "Système"
     },
     "apiKey": "Clé d’API",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "Stockage chiffré sur le serveur de cette instance",
+    "credentialStorageHintDetail": "Vos identifiants sont stockés sous forme chiffrée sur le serveur de cette instance. Le serveur les utilise pour envoyer des requêtes au fournisseur en votre nom. La personne qui gère cette instance peut y accéder. Ne saisissez vos clés que sur des instances de confiance.",
     "apiKeyDesc": "Configurez votre clé d’API",
     "apiBaseUrl": "URL du point d’accès de l’API",
     "apiBaseUrlDesc": "Configurez l’URL du point d’accès de votre API",

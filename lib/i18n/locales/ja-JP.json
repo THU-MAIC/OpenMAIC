@@ -1367,8 +1367,8 @@
       "system": "システム"
     },
     "apiKey": "APIキー",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "このインスタンスのサーバーに暗号化して保存",
+    "credentialStorageHintDetail": "認証情報はこのインスタンスのサーバーに暗号化して保存されます。サーバーはこの情報を使って、ユーザーに代わってプロバイダーにリクエストを送信します。インスタンスの運営者は認証情報にアクセスできるため、信頼できるインスタンスでのみキーを入力してください。",
     "apiKeyDesc": "APIキーの設定",
     "apiBaseUrl": "APIエンドポイントURL",
     "apiBaseUrlDesc": "APIエンドポイントURLの設定",

@@ -1367,8 +1367,8 @@
       "system": "النظام"
     },
     "apiKey": "مفتاح API",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "تُحفظ مشفّرة على خادم هذا المثيل",
+    "credentialStorageHintDetail": "تُحفظ بيانات الاعتماد مشفّرة على خادم هذا المثيل، ويستخدمها الخادم لإرسال طلبات إلى المزوّد نيابةً عنك. يمكن لمشغّل هذا المثيل الاطّلاع عليها، لذا لا تُدخل مفاتيحك إلا في المثيلات التي تثق بها.",
     "apiKeyDesc": "تكوين مفتاح API الخاص بك",
     "apiBaseUrl": "عنوان نقطة نهاية API",
     "apiBaseUrlDesc": "تكوين عنوان نقطة نهاية API",
@@ -2656,7 +2656,7 @@
       "folder": {
         "new": "مجلد جديد",
         "items": "العناصر: {{count}}",
-        "items_one": "عنصر واحد",
+        "items_one": "العناصر: {{count}}",
         "items_other": "{{count}} عنصر"
       },
       "dialog": {
@@ -2678,7 +2678,7 @@
     },
     "untitledCourse": "دورة بلا عنوان",
     "sceneCount": "الصفحات: {{count}}",
-    "sceneCount_one": "صفحة واحدة",
+    "sceneCount_one": "الصفحات: {{count}}",
     "sceneCount_other": "الصفحات: {{count}}",
     "courseLinkHint": "فتح {{name}} في اللوحة اليمنى",
     "courseLinkOpen": "فتح",
