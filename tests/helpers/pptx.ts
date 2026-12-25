@@ -81,3 +81,41 @@ export async function pptxWithBitmaps(count: number, bytes: number): Promise<Buf
     compressionOptions: { level: 1 },
   });
 }
+
+/** One slide with a formula of its own, and one within a line of text, as PowerPoint writes them. */
+export async function pptxWithFormulas(): Promise<Buffer> {
+  const deck = new PptxGenJS();
+  const slide = deck.addSlide();
+  slide.addText('ALONE', { x: 1, y: 1, w: 4, h: 1, isTextBox: true });
+  slide.addText('Ratio INLINE here', { x: 1, y: 3, w: 4, h: 1, isTextBox: true });
+  const zip = await JSZip.loadAsync((await deck.write({ outputType: 'nodebuffer' })) as Buffer);
+
+  const run = (text: string) => `<m:r><m:t>${text}</m:t></m:r>`;
+  const formula = (content: string) =>
+    `<a14:m><m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${content}</m:oMath></a14:m>`;
+  const fraction = (top: string, bottom: string) =>
+    formula(`<m:f><m:num>${run(top)}</m:num><m:den>${run(bottom)}</m:den></m:f>`);
+  const root = formula(
+    `${run('x=')}<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>${run('y')}</m:e></m:rad>`,
+  );
+  const path = 'ppt/slides/slide1.xml';
+  const xml = await zip.file(path)!.async('string');
+  // Only newer versions read formulas, so PowerPoint offers these shapes as a choice.
+  const choice = (shape: string) =>
+    `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main"><mc:Choice Requires="a14">${shape}</mc:Choice></mc:AlternateContent>`;
+  zip.file(
+    path,
+    xml.replace(/<p:sp>[\s\S]*?<\/p:sp>/g, (shape) =>
+      choice(
+        shape
+          .replace(/<a:r>(?:(?!<\/a:r>)[\s\S])*ALONE<\/a:t><\/a:r>/, root)
+          .replace(
+            /(<a:r>(?:(?!<a:t>)[\s\S])*<a:t>)Ratio INLINE here<\/a:t><\/a:r>/,
+            (_match, open: string) =>
+              `${open}Ratio </a:t></a:r>${fraction('c', 'd')}${open} here</a:t></a:r>`,
+          ),
+      ),
+    ),
+  );
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+}

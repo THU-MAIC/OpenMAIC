@@ -36,6 +36,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Editor: a course's problems are listed in one place, an issues list in the editor header grouped by page. The page name is itself a "Go to" button, issues appear as text lines beneath it, and one course-level "Fix with AI" in the list header opens an empty conversation beside the course with a short request pre-filled — the agent reads the course's current issues with its `list_course_issues` tool rather than receiving them in the message. The list is derived on the server from the saved course, by the same derivation as the agent's tool, so an entry disappears once its cause is fixed and saved. Narration whose audio may be cached on the owner's device is listed as possibly playing where the editor's list checks that device first. In-progress video generation is marked `generating` so the agent knows not to submit a duplicate. Per-page thumbnail issue markers are removed in favour of the course-level list. [#2329](https://github.com/THU-MAIC/OpenMAIC/issues/2329)
 
+### Bug Fixes
+
+- Workbench: importing a PowerPoint now keeps its formulas. A formula of its own became an empty picture, and one within a line of text became plain characters.
+
 ## [1.7.1] - 2026-12-22
 
 1.7.1 is a patch release on top of 1.7.0 with one fix to the shared provider transport. Every deployment should upgrade. There are no configuration, database or API changes. It was cut from `release/v1.7.1`, so none of the changes listed under **[Unreleased]** are included.
