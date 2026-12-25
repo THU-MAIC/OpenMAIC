@@ -782,7 +782,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
           discussionAbortRef.current = null;
         }
 
-        const sessionResumeCursor =
+        const sessionResume =
           currentScene && typeof window !== 'undefined'
             ? getActionResumeRestoreCursor(
                 readActionResumeState(window.sessionStorage, actionResumeStorageKey),
@@ -790,10 +790,18 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 currentScene.actions ?? [],
               )
             : { actionIndex: 0, position: null };
-        let savedResumeActionIndex = sessionResumeCursor.actionIndex;
         const playbackStageId = stage?.id ?? currentScene?.stageId;
-        if (currentScene && playbackStageId && !sessionResumeCursor.position) {
-          const saved = currentPosition(playbackStageId) ?? (await loadPosition(playbackStageId));
+        const saved = playbackStageId
+          ? (currentPosition(playbackStageId) ?? (await loadPosition(playbackStageId)))
+          : null;
+        // This tab remembers the place within a step, but another device may
+        // have gone on in the same page since.
+        const sessionResumeCursor =
+          saved?.sceneId === currentScene?.id && saved?.actionIndex !== sessionResume.actionIndex
+            ? { actionIndex: 0, position: null }
+            : sessionResume;
+        let savedResumeActionIndex = sessionResumeCursor.actionIndex;
+        if (currentScene && !sessionResumeCursor.position) {
           if (
             saved?.sceneId === currentScene.id &&
             currentScene.actions?.[saved.actionIndex] &&
@@ -804,6 +812,12 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         }
 
         if (cancelled) return;
+        if (currentScene && playbackStageId && savedResumeActionIndex > 0) {
+          moveToStep(playbackStageId, {
+            sceneId: currentScene.id,
+            actionIndex: savedResumeActionIndex,
+          });
+        }
 
         const savedResumeAction = currentScene?.actions?.[savedResumeActionIndex];
 

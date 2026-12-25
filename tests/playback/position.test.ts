@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const identity = vi.hoisted(() => ({ learnerKey: 'user-a' }));
+vi.mock('@/lib/runtime/learner-key', () => ({ getLearnerKey: async () => identity.learnerKey }));
+
 type Position = { sceneId: string; actionIndex: number; updatedAt: number };
 
 const course = 'stage-1';
@@ -30,6 +33,7 @@ beforeEach(() => {
   storage = new Map();
   server = null;
   failure = null;
+  identity.learnerKey = 'user-a';
   sent = [];
   listeners = {};
   const target = { addEventListener: (type: string, fn: () => void) => (listeners[type] = fn) };
@@ -124,6 +128,35 @@ describe('the position in a course', () => {
     await settle();
     expect(server).toMatchObject(at('p2', 5));
     expect(storage.size).toBe(0);
+  });
+
+  it.each([
+    ['user-b', null],
+    ['user-a', { sceneId: 'p2', actionIndex: 0 }],
+  ])('is not taken over by another account of the browser: %s', async (next, expected) => {
+    const before = await page();
+    await before.loadPosition(course);
+    failure = () => Promise.reject(new TypeError('fetch failed'));
+    await before.moveToPage(course, 'p2');
+    await settle();
+    failure = null;
+    sent = [];
+    identity.learnerKey = next;
+    expect(await (await page()).loadPosition(course)).toEqual(expected);
+    await settle();
+    expect(sent).toEqual(expected ? [expected] : []);
+  });
+
+  it('follows an anonymous visitor who signs in', async () => {
+    identity.learnerKey = 'anon:1';
+    const before = await page();
+    await before.loadPosition(course);
+    failure = () => Promise.reject(new TypeError('fetch failed'));
+    await before.moveToPage(course, 'p2');
+    await settle();
+    failure = null;
+    identity.learnerKey = 'user-a';
+    expect(await (await page()).loadPosition(course)).toEqual(at('p2'));
   });
 
   it('sends what is left when the network is back', async () => {
