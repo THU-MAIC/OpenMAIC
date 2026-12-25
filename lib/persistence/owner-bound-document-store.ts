@@ -633,6 +633,9 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         if (!next) return null;
         const document = sanitizedDocument(next);
         await pinned.saveDocument(document);
+        if (outlineCompletesGeneration(document.outline)) {
+          await markStageGenerationComplete(queryable, stageId);
+        }
         return document;
       }),
     );

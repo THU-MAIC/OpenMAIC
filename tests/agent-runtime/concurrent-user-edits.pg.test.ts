@@ -74,7 +74,7 @@ describe.skipIf(!contractUrl)('agent tools while the user edits the course', () 
     await store().saveDocument({
       stage: { id: STAGE, name: 'Plants', createdAt: 1, updatedAt: 1 },
       scenes: [slide('a', 1), slide('b', 2), slide('c', 3)],
-      outline: { outlines: [], generationComplete: true, createdAt: 1, updatedAt: 1 },
+      outline: { outlines: [], generationComplete: false, createdAt: 1, updatedAt: 1 },
     } as unknown as CourseDocument);
   });
   afterAll(async () => {
@@ -162,6 +162,12 @@ describe.skipIf(!contractUrl)('agent tools while the user edits the course', () 
     expect(course.ids.slice(0, 3)).toEqual(['a', 'c', 'new']);
     expect(course.ids).toHaveLength(6);
     expect(course.byId.a!.title).toBe('By the user');
+    // The import completes the course, also where the library reads it.
+    const meta = await pool.query(
+      'SELECT generation_complete FROM stage_meta WHERE stage_id = $1',
+      [STAGE],
+    );
+    expect(meta.rows).toEqual([{ generation_complete: true }]);
   }, 60_000);
 
   const generateActions = (meanwhile: () => Promise<unknown>) =>
