@@ -66,10 +66,10 @@ describe('CourseThumbnailLoader', () => {
     expect(h.loader.snapshot()).toEqual({ a: cover('a'), b: null, c: cover('c'), d: cover('d') });
   });
 
-  it('carries an interactive cover like a slide one', async () => {
+  it('carries a scene cover, like an interactive one, like a slide one', async () => {
     const h = harness(1);
     const interactive = {
-      kind: 'interactive' as const,
+      kind: 'scene' as const,
       scene: {
         id: 'scene-1',
         stageId: 'a',

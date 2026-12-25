@@ -198,10 +198,13 @@ test.describe('Mobile classroom with the shared playback surface', () => {
     await page.getByRole('button', { name: 'Start Quiz', exact: true }).click();
     const quiz = guide.scenes[6].content;
     if (quiz.type !== 'quiz' || !('questions' in quiz)) throw new Error('Guide quiz missing');
+    // Scoped to the canvas: a quiz's thumbnail in the page rail repeats its
+    // option labels, closed or open.
+    const canvas = page.getByTestId('classroom-canvas-region');
     for (const [index, question] of quiz.questions.entries()) {
       const value = index === 0 ? 'B' : question.answer[0];
       const option = question.options.find((option) => option.value === value)!;
-      await page.getByText(option.label, { exact: true }).click();
+      await canvas.getByText(option.label, { exact: true }).click();
     }
     await page.screenshot({ path: testInfo.outputPath('quiz-390.png') });
     await page.getByTestId('mobile-nav-chat').click();

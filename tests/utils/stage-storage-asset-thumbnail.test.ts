@@ -49,11 +49,19 @@ vi.mock('@/lib/pbl/v2/runtime/document-persistence', () => ({
   preparePBLScenesForDocumentPersistence: vi.fn(),
 }));
 
-import {
-  getFirstSlideForStage,
-  loadFirstSlideThumbnail,
-  revokeThumbnailSlideMediaUrls,
-} from '@/lib/utils/stage-storage';
+import { loadCourseCover, revokeThumbnailSlideMediaUrls } from '@/lib/utils/stage-storage';
+
+/** The slide of `stageId`'s cover when the cover is one. */
+async function coverSlide(stageId: string, signal?: AbortSignal) {
+  const { cover } = await loadCourseCover(stageId, signal);
+  return cover?.kind === 'slide' ? cover.slide : null;
+}
+
+/** {@link coverSlide}, also telling whether the slide's media all resolved. */
+async function loadCoverSlide(stageId: string, signal?: AbortSignal) {
+  const { cover, complete } = await loadCourseCover(stageId, signal);
+  return { slide: cover?.kind === 'slide' ? cover.slide : null, complete };
+}
 
 describe('stage thumbnail allocated assets', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -115,7 +123,7 @@ describe('stage thumbnail allocated assets', () => {
   });
 
   it('resolves an allocated ref through its same-key Dexie compatibility row', async () => {
-    const slide = (await getFirstSlideForStage('stage-1'))!;
+    const slide = (await coverSlide('stage-1'))!;
 
     expect(mocks.mediaToArray).toHaveBeenCalledOnce();
     expect(slide.elements[0]).toMatchObject({
@@ -124,7 +132,7 @@ describe('stage thumbnail allocated assets', () => {
   });
 
   it('reports a thumbnail whose media all resolved as complete', async () => {
-    const { slide, complete } = await loadFirstSlideThumbnail('stage-1');
+    const { slide, complete } = await loadCoverSlide('stage-1');
 
     expect(slide?.elements[0]).toMatchObject({ src: 'blob:thumbnail-asset' });
     expect(complete).toBe(true);
@@ -136,7 +144,7 @@ describe('stage thumbnail allocated assets', () => {
     });
     mocks.mediaToArray.mockResolvedValueOnce([]);
 
-    const { slide, complete } = await loadFirstSlideThumbnail('stage-1');
+    const { slide, complete } = await loadCoverSlide('stage-1');
 
     expect(slide).not.toBeNull();
     expect(complete).toBe(false);
@@ -183,7 +191,7 @@ describe('stage thumbnail allocated assets', () => {
       },
     ]);
 
-    const slide = (await getFirstSlideForStage('stage-1'))!;
+    const slide = (await coverSlide('stage-1'))!;
 
     expect(slide.background?.image?.src).toBe('blob:thumbnail-asset');
     revokeThumbnailSlideMediaUrls(slide);
@@ -199,7 +207,7 @@ describe('stage thumbnail allocated assets', () => {
       vi.fn(async () => new Response(new Blob(['pool-new'], { type: 'image/png' }))),
     );
 
-    const slide = (await getFirstSlideForStage('stage-1'))!;
+    const slide = (await coverSlide('stage-1'))!;
 
     expect(slide.elements[0]).toMatchObject({ src: 'blob:thumbnail-asset' });
     const hydrated = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
@@ -269,7 +277,7 @@ describe('stage thumbnail allocated assets', () => {
       },
     ]);
 
-    const slide = (await getFirstSlideForStage('stage-1'))!;
+    const slide = (await coverSlide('stage-1'))!;
 
     expect(slide.elements[0]).toMatchObject({
       src: 'blob:thumbnail-1',
@@ -329,7 +337,7 @@ describe('stage thumbnail allocated assets', () => {
       },
     ]);
 
-    const slide = (await getFirstSlideForStage('stage-1'))!;
+    const slide = (await coverSlide('stage-1'))!;
 
     expect(slide.elements[0]).toMatchObject({
       src: 'blob:thumbnail-asset',
@@ -389,7 +397,7 @@ describe('stage thumbnail allocated assets', () => {
       },
     ]);
 
-    const slide = (await getFirstSlideForStage('stage-1'))!;
+    const slide = (await coverSlide('stage-1'))!;
 
     expect(slide.elements).toMatchObject([
       { src: '', mediaRef: 'gen_vid_1' },
@@ -458,7 +466,7 @@ describe('stage thumbnail allocated assets', () => {
       },
     ]);
 
-    const slide = (await getFirstSlideForStage('stage-1'))!;
+    const slide = (await coverSlide('stage-1'))!;
 
     expect(slide.elements[0]).toMatchObject({
       src: '',
@@ -528,7 +536,7 @@ describe('stage thumbnail allocated assets', () => {
     mocks.captureVideoFirstFrame.mockResolvedValueOnce(frame);
     const controller = new AbortController();
 
-    const { slide, complete } = await loadFirstSlideThumbnail('stage-1', controller.signal);
+    const { slide, complete } = await loadCoverSlide('stage-1', controller.signal);
 
     expect(complete).toBe(true);
     expect(slide!.elements[0]).toMatchObject({
@@ -550,7 +558,7 @@ describe('stage thumbnail allocated assets', () => {
     mocks.accessDocument.mockResolvedValueOnce(videoOnlyDocument({}));
     mocks.mediaToArray.mockResolvedValueOnce([storedVideoRow]);
 
-    const slide = (await getFirstSlideForStage('stage-1'))!;
+    const slide = (await coverSlide('stage-1'))!;
 
     expect(mocks.captureVideoFirstFrame).toHaveBeenCalledTimes(1);
     expect(slide.elements[0]).toMatchObject({ src: 'blob:thumbnail-asset' });
@@ -562,12 +570,67 @@ describe('stage thumbnail allocated assets', () => {
       videoOnlyDocument({ poster: 'https://cdn.test/poster.jpg' }),
     );
     mocks.mediaToArray.mockResolvedValueOnce([storedVideoRow]);
-    await getFirstSlideForStage('stage-1');
+    await coverSlide('stage-1');
 
     mocks.accessDocument.mockResolvedValueOnce(videoOnlyDocument({}));
     mocks.mediaToArray.mockResolvedValueOnce([]);
-    await getFirstSlideForStage('stage-1');
+    await coverSlide('stage-1');
 
     expect(mocks.captureVideoFirstFrame).not.toHaveBeenCalled();
+  });
+
+  it('gives a course that opens on another scene type that scene for its cover, not a later slide', async () => {
+    const openingScene = {
+      id: 'quiz-1',
+      stageId: 'stage-1',
+      type: 'quiz',
+      title: 'Warm-up',
+      order: 1,
+      content: { type: 'quiz', questions: [{ id: 'q1', type: 'single', question: 'Ready?' }] },
+    };
+    const laterSlide = {
+      id: 'scene-1',
+      stageId: 'stage-1',
+      type: 'slide',
+      title: 'Slide',
+      order: 2,
+      content: {
+        type: 'slide',
+        canvas: {
+          id: 'slide-1',
+          viewportSize: 1000,
+          viewportRatio: 0.5625,
+          elements: [
+            {
+              id: 'image-1',
+              type: 'image',
+              src: 'ast_allocated_image',
+              left: 0,
+              top: 0,
+              width: 100,
+              height: 100,
+              rotate: 0,
+              fixedRatio: true,
+            },
+          ],
+        },
+      },
+    };
+    mocks.accessDocument.mockResolvedValueOnce({
+      document: { scenes: [openingScene, laterSlide] },
+    });
+
+    const { cover, complete } = await loadCourseCover('stage-1');
+
+    expect(complete).toBe(true);
+    expect(cover).toMatchObject({ kind: 'scene', scene: { id: 'quiz-1' } });
+    // The later slide is not the cover, so none of its media is read for one.
+    expect(mocks.mediaToArray).not.toHaveBeenCalled();
+  });
+
+  it('has no cover for a course without a scene', async () => {
+    mocks.accessDocument.mockResolvedValueOnce({ document: { scenes: [] } });
+
+    expect(await loadCourseCover('stage-1')).toEqual({ cover: null, complete: true });
   });
 });

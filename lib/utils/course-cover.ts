@@ -5,10 +5,10 @@ import type { Scene } from '@/lib/types/stage';
 /**
  * The static cover of an interactive page: its title and widget kind, read
  * from the scene record — a picture of the page, never the page itself (the
- * live cover renders the page in a sandboxed iframe, see
- * `components/discovery/live-interactive-cover.tsx`). This is the placeholder
- * shown while a live cover has not been granted a render slot (or the page
- * has no HTML to render).
+ * interactive scene type's thumbnail slot renders the page live in a sandboxed
+ * iframe, see `components/stage/scene-thumbnails/interactive.tsx`). This is
+ * what that slot draws instead whenever the page is not rendered live: off
+ * screen, as a still, or for a page with neither HTML nor a URL.
  */
 export interface InteractiveCoverData {
   /** The interactive scene's title, trimmed; may be empty. */
@@ -17,43 +17,49 @@ export interface InteractiveCoverData {
   readonly widgetType: WidgetType | null;
 }
 
-/** The scene shape {@link firstInteractiveCover} reads. */
+/** The scene shape {@link interactiveCoverOf} reads. */
 interface InteractiveCoverScene {
   readonly title?: string | null;
-  readonly content?: {
-    readonly type?: string;
+  readonly content: {
+    readonly type: 'interactive';
     readonly widgetType?: WidgetType | null;
     readonly widgetConfig?: { readonly type?: WidgetType | null } | null;
   } | null;
 }
 
 /**
- * The cover data of a course's first interactive scene, or null when the
- * course has no interactive scene.
+ * The static cover data of one interactive scene.
  *
  * Deliberately structural — an app `Scene` and a raw persisted scene record
- * both fit — so client loaders and server-side pickers can share one
- * selection rule instead of re-deriving "first interactive" per surface.
+ * both fit — so the thumbnail slot and its tests read a scene the same way.
  */
-export function firstInteractiveCover(
-  scenes: readonly InteractiveCoverScene[],
-): InteractiveCoverData | null {
-  for (const scene of scenes) {
-    if (scene.content?.type !== 'interactive') continue;
-    return {
-      title: (scene.title ?? '').trim(),
-      // A scene may declare its kind only through the widget's own config.
-      widgetType: scene.content.widgetType ?? scene.content.widgetConfig?.type ?? null,
-    };
-  }
-  return null;
+export function interactiveCoverOf(scene: InteractiveCoverScene): InteractiveCoverData {
+  return {
+    title: (scene.title ?? '').trim(),
+    // A scene may declare its kind only through the widget's own config.
+    widgetType: scene.content?.widgetType ?? scene.content?.widgetConfig?.type ?? null,
+  };
 }
 
 /**
- * A course's cover: the first slide's canvas, or — only when the course has
- * no slide at all — its first interactive scene, rendered live. `null` at a
- * loader boundary means the course has neither.
+ * The scene a course's cover is drawn from: its first scene, whatever its
+ * type — the one the classroom opens on when it holds no cursor. Scenes are
+ * listed in display order.
+ */
+export function coverScene(scenes: readonly Scene[]): Scene | null {
+  return scenes[0] ?? null;
+}
+
+/** A course's cover scene when it is not a slide: pictured through its scene type's thumbnail slot, from the scene itself. */
+export type CourseCoverScene = Exclude<Scene, { type: 'slide' }>;
+
+/**
+ * A course's cover: its first scene ({@link coverScene}). A slide reaches the
+ * surfaces as the prepared slide — `loadCourseCover` has resolved its media,
+ * and the library's thumbnail cache keeps it. Every other type reaches them as
+ * the scene, which its thumbnail slot pictures. `null` at a loader boundary
+ * means the course has no scene.
  */
 export type CourseThumbnail =
   | { readonly kind: 'slide'; readonly slide: Slide }
-  | { readonly kind: 'interactive'; readonly scene: Scene };
+  | { readonly kind: 'scene'; readonly scene: CourseCoverScene };
