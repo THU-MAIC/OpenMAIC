@@ -4,6 +4,7 @@
  */
 import { request as httpRequest } from 'node:http';
 import type { ServerResponse } from 'node:http';
+import { getDefaultHighWaterMark } from 'node:stream';
 
 import { Value } from 'typebox/value';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -350,6 +351,29 @@ describe('a stream request', () => {
     await vi.waitFor(() => expect(state.ended).toBe(true), UNTIL);
   });
 
+  it('sends a long backlog in any script to a client that starts to read late', async () => {
+    // A frame fills the response in bytes but not the socket in characters, the case
+    // in which Node may not drain. Together they are more than the system buffers.
+    const text = '潮'.repeat(getDefaultHighWaterMark(false) / 2);
+    const last = 200;
+    const base = await serve({
+      streamGenerationEvents: async () => ({
+        kind: 'stream',
+        frames: (async function* () {
+          for (let seq = 1; seq <= last; seq++) yield event(seq, text);
+        })(),
+      }),
+    });
+    const response = await send(base, `${RUN}/events`);
+    // Long enough to fill those buffers, so the rest needs `drain`.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    let read = 0;
+    for await (const frame of readFrames<GenerationStreamFrame>(response)) {
+      if ('seq' in frame) read = frame.seq;
+    }
+    expect(read).toBe(last);
+  });
+
   it('ends the open streams at once when the listener closes', async () => {
     const { state, handlers } = endless();
     const base = await serve(handlers);
@@ -392,11 +416,11 @@ describe('a stream request', () => {
   });
 
   it('follows a backlog with a comment, long before the next heartbeat', async () => {
-    const written: string[] = [];
+    const written: (string | Uint8Array)[] = [];
     const res = {
       writeHead: () => res,
       flushHeaders: () => undefined,
-      write: (chunk: string) => written.push(chunk) > 0,
+      write: (chunk: string | Uint8Array) => written.push(chunk) > 0,
       end: () => res,
     } as unknown as ServerResponse;
     const stop = new AbortController();
@@ -407,7 +431,9 @@ describe('a stream request', () => {
     })();
     const sent = sendSse(res, backlog, stop.signal);
     await vi.waitFor(() => expect(written).toHaveLength(3), UNTIL);
-    expect(written[1]).toContain('caught_up');
+    // Bytes: `drain` is not reliable after strings (see `encodeSse`).
+    expect(written[1]).toBeInstanceOf(Uint8Array);
+    expect(String(written[1])).toContain('caught_up');
     expect(written[2]).toBe(': ping\n\n');
     stop.abort();
     await sent;
