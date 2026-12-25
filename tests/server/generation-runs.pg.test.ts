@@ -53,6 +53,7 @@ import {
   confirmDueGenerationRunOutlines,
   confirmGenerationRunOutline,
   createGenerationRun,
+  generateRunId,
   discardGenerationRun,
   GenerationRunLeaseLostError,
   holdGenerationRunOutline,
@@ -378,6 +379,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
 
   async function start(input = runInput(), ownerId = OWNER) {
     return createGenerationRun(ownerId, input, {
+      id: generateRunId(),
       maxActiveRunsPerOwner: 50,
       maxWaitingRunsPerOwner: 50,
     });
@@ -1457,17 +1459,20 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     const owner = 'anon:6f5e4d3c-2b1a-4f9e-8d7c-6b5a4f3e2d1c';
     const { services } = fakeServices({ research: async () => null });
     const waiting = await createGenerationRun(owner, runInput(), {
+      id: generateRunId(),
       maxActiveRunsPerOwner: 1,
       maxWaitingRunsPerOwner: 50,
     });
     await expect(
       createGenerationRun(owner, runInput(), {
+        id: generateRunId(),
         maxActiveRunsPerOwner: 1,
         maxWaitingRunsPerOwner: 50,
       }),
     ).rejects.toThrow(/do not count/);
     expect(await drive(waiting.id, services)).toBe('waiting');
     const next = await createGenerationRun(owner, runInput(), {
+      id: generateRunId(),
       maxActiveRunsPerOwner: 1,
       maxWaitingRunsPerOwner: 50,
     });
@@ -1803,10 +1808,13 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     const ownerCookie = owner.slice('anon:'.length);
     const { services } = fakeServices({ research: async () => null });
     const limits = { maxActiveRunsPerOwner: 1, maxWaitingRunsPerOwner: 50 };
-    const waiting = await createGenerationRun(owner, runInput(), limits);
+    const waiting = await createGenerationRun(owner, runInput(), {
+      id: generateRunId(),
+      ...limits,
+    });
     expect(await drive(waiting.id, services)).toBe('waiting');
     // The waiting run does not count, so another one may start...
-    const busy = await createGenerationRun(owner, runInput(), limits);
+    const busy = await createGenerationRun(owner, runInput(), { id: generateRunId(), ...limits });
     expect(busy.state).toBe('preparing');
     // ...but confirming the first would make two in progress.
     await expect(
@@ -1838,11 +1846,14 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     const owner = 'anon:4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a';
     const { services } = fakeServices({ research: async () => null });
     const limits = { maxActiveRunsPerOwner: 50, maxWaitingRunsPerOwner: 1 };
-    const waiting = await createGenerationRun(owner, runInput(), limits);
+    const waiting = await createGenerationRun(owner, runInput(), {
+      id: generateRunId(),
+      ...limits,
+    });
     expect(await drive(waiting.id, services)).toBe('waiting');
-    await expect(createGenerationRun(owner, runInput(), limits)).rejects.toThrow(
-      /wait for an outline confirmation/,
-    );
+    await expect(
+      createGenerationRun(owner, runInput(), { id: generateRunId(), ...limits }),
+    ).rejects.toThrow(/wait for an outline confirmation/);
   });
 
   it('a generated outline with model-style nulls and extras confirms unchanged', async () => {
@@ -1962,6 +1973,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       },
     });
     const run = await createGenerationRun(anonymous, runInput({ outlineReview: 'auto' }), {
+      id: generateRunId(),
       maxActiveRunsPerOwner: 50,
       maxWaitingRunsPerOwner: 50,
     });
@@ -2127,7 +2139,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     const run = await createGenerationRun(
       owner,
       runInput({ agents: { mode: 'preset', agentIds: ['custom-teacher'] }, outlineReview: 'auto' }),
-      { maxActiveRunsPerOwner: 50, maxWaitingRunsPerOwner: 50 },
+      { id: generateRunId(), maxActiveRunsPerOwner: 50, maxWaitingRunsPerOwner: 50 },
     );
     expect(await drive(run.id, services)).toBe('completed');
     expect(calls.sceneContent[0]!.agents).toEqual([

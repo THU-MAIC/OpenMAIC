@@ -30,6 +30,7 @@ import {
   claimNextGenerationRun,
   confirmGenerationRunOutline,
   createGenerationRun,
+  generateRunId,
   readGenerationRun,
   readGenerationRunEvents,
   resetGenerationRunSchemaForTests,
@@ -309,8 +310,9 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     host({
       authorizeStart: async (context) => {
         calls.push(context);
-        // The create transaction: what the host writes here commits with the run.
-        await context.tx.query('SELECT 1');
+        // Before the create, and with nothing of core's to write with.
+        expect(await readGenerationRun(context.runId, OWNER)).toBeNull();
+        expect(context).not.toHaveProperty('tx');
         return { allow: true, attributes: { plan: 'gold-plan', origin: context.origin } };
       },
     });
@@ -383,6 +385,61 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     }
     expect(authorizeStart).toHaveBeenCalledTimes(2);
     expect(await runCount()).toBe(before);
+  });
+
+  it('creates no run when the host throws or does not answer in time', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const answers: (() => Promise<never>)[] = [
+      async () => {
+        throw new Error('postgres://host:secret@db');
+      },
+      () => {
+        queueMicrotask(() => vi.advanceTimersByTime(5_000));
+        return new Promise<never>(() => {});
+      },
+    ];
+    host({ authorizeStart: () => answers.shift()!() });
+    const before = await runCount();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      while (answers.length > 0) {
+        const failed = await post('/api/generate-classroom', { requirement: 'Unanswered' });
+        expect(failed.status).toBe(500);
+        expect(await failed.json()).toMatchObject({
+          errorCode: 'INTERNAL_ERROR',
+          error: expect.stringContaining('Nothing was started'),
+        });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await runCount()).toBe(before);
+  });
+
+  it('refuses a start whose limit was reached while the host was asked', async () => {
+    const active = await pool.query<{ n: string }>(
+      `SELECT count(*) AS n FROM generation_runs
+        WHERE owner_id = $1 AND state IN ('preparing', 'outlining', 'generating')`,
+      [OWNER],
+    );
+    process.env.OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER = String(Number(active.rows[0]!.n) + 1);
+    let announced: string | undefined;
+    host({
+      authorizeStart: async ({ runId }) => {
+        announced = runId;
+        // Another start of the owner takes the last place: nothing is locked meanwhile.
+        await createGenerationRun(OWNER, runInput(), {
+          id: generateRunId(),
+          maxActiveRunsPerOwner: 50,
+          maxWaitingRunsPerOwner: 50,
+        });
+        return { allow: true };
+      },
+    });
+    const refused = await post('/api/generation-runs', { requirement: 'Too late' });
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toMatchObject({ errorCode: 'ACTIVE_RUN_LIMIT' });
+    expect(await readGenerationRun(announced!, OWNER)).toBeNull();
   });
 
   it('hands the attributes to every execution, in its context, a takeover included', async () => {
@@ -458,6 +515,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
       },
     });
     const run = await createGenerationRun(OWNER, runInput(), {
+      id: generateRunId(),
       maxActiveRunsPerOwner: 50,
       maxWaitingRunsPerOwner: 50,
     });
@@ -512,6 +570,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     });
     const { services, seen } = fakeServices();
     const run = await createGenerationRun(OWNER, runInput(), {
+      id: generateRunId(),
       maxActiveRunsPerOwner: 50,
       maxWaitingRunsPerOwner: 50,
     });
@@ -597,6 +656,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
       },
     });
     const run = await createGenerationRun(OWNER, runInput(), {
+      id: generateRunId(),
       maxActiveRunsPerOwner: 50,
       maxWaitingRunsPerOwner: 50,
     });
@@ -621,6 +681,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     const events: GenerationRunHookEvent[] = [];
     const { executions } = host({ onRunEvent: (event) => void events.push(event) });
     const run = await createGenerationRun(anonymous, runInput(), {
+      id: generateRunId(),
       maxActiveRunsPerOwner: 50,
       maxWaitingRunsPerOwner: 50,
     });

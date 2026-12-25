@@ -27,6 +27,7 @@ import {
   claimNextGenerationRun,
   commitGenerationRunIn,
   createGenerationRun,
+  generateRunId,
   resetGenerationRunSchemaForTests,
 } from '@/lib/server/generation/run/store';
 import type { Scene, Stage } from '@/lib/types/stage';
@@ -265,7 +266,7 @@ describe.skipIf(!contractUrl)('owner write transactions on PostgreSQL', () => {
           agents: { mode: 'auto' },
           outlineReview: 'auto',
         },
-        { maxActiveRunsPerOwner: 50, maxWaitingRunsPerOwner: 50 },
+        { id: generateRunId(), maxActiveRunsPerOwner: 50, maxWaitingRunsPerOwner: 50 },
       );
       const { lease } = (await claimNextGenerationRun('worker', {
         leaseTtlMs: 60_000,
