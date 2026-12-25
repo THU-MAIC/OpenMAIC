@@ -101,6 +101,14 @@ import {
   MoveCourseBody,
   RenameCourseBody,
 } from './schema/courses';
+import {
+  PutQuizDraftBody,
+  PutQuizGradingBody,
+  PutQuizSubmissionBody,
+  QuizAttempt,
+  QuizAttempts,
+  QuizResult,
+} from './schema/quizzes';
 import { Folder, FolderId, FolderList, FolderNameBody } from './schema/folders';
 import {
   ListMaterialsQuery,
@@ -208,6 +216,12 @@ export const namedSchemas = {
   LearningPosition,
   CourseProgress,
   PutCourseProgressBody,
+  QuizResult,
+  QuizAttempt,
+  QuizAttempts,
+  PutQuizDraftBody,
+  PutQuizSubmissionBody,
+  PutQuizGradingBody,
   CreateCourseBody,
   RenameCourseBody,
   MoveCourseBody,
@@ -301,6 +315,10 @@ export interface OperationDefinition {
 const ClassroomChatParams = Type.Object({ id: ClassroomChatId });
 const GenerationParams = Type.Object({ id: GenerationId });
 const CourseParams = Type.Object({ id: CourseId });
+const QuizParams = Type.Object({
+  id: CourseId,
+  sceneId: Type.String({ minLength: 1, description: 'The page of the quiz.' }),
+});
 const FolderParams = Type.Object({ id: FolderId });
 const SessionParams = Type.Object({ id: SessionId });
 const MaterialParams = Type.Object({ id: MaterialId });
@@ -645,6 +663,56 @@ export const operations = {
     maxBodyBytes: SMALL_BODY_BYTES,
     response: { kind: 'json', status: 200, schema: CourseProgress, description: 'What was saved' },
     errors: [400, 403, 404, 413, 503],
+  },
+  listQuizAttempts: {
+    method: 'GET',
+    path: '/v1/courses/{id}/quizzes',
+    tag: 'courses',
+    summary: 'The caller’s attempts at the quizzes of a course',
+    description:
+      'The caller’s own, in any course it may read. Read it again every few seconds while one is `grading`; no notification names it. A grading that was cut off ends as `graded` with `ungraded` questions.',
+    params: CourseParams,
+    response: { kind: 'json', status: 200, schema: QuizAttempts, description: 'The attempts' },
+    errors: [404, 413],
+  },
+  putQuizDraft: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/draft',
+    tag: 'courses',
+    summary: 'Save the answers given so far, or begin an attempt',
+    description:
+      '409 QUIZ_ATTEMPT_MOVED when the attempt was handed in, or there is a later one than `previous`: read the attempts again.',
+    params: QuizParams,
+    body: PutQuizDraftBody,
+    maxBodyBytes: COMMAND_BODY_BYTES,
+    response: { kind: 'json', status: 200, schema: QuizAttempt, description: 'The attempt' },
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  putQuizSubmission: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/submission',
+    tag: 'courses',
+    summary: 'Hand a quiz in',
+    description:
+      'Every question needs an answer. Choices are graded at once; written answers by the model, meanwhile the attempt is `grading`. Handing in the same attempt again answers how it stands. 409 QUIZ_CHANGED when the course has other questions than were answered: load the page again. 409 QUIZ_ATTEMPT_MOVED as for a draft.',
+    params: QuizParams,
+    body: PutQuizSubmissionBody,
+    maxBodyBytes: COMMAND_BODY_BYTES,
+    response: { kind: 'json', status: 200, schema: QuizAttempt, description: 'The attempt' },
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  putQuizGrading: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/grading',
+    tag: 'courses',
+    summary: 'Have the ungraded questions of an attempt graded again',
+    description:
+      'Results there are stay. Nothing begins while a grading runs or when nothing is ungraded. 409 QUIZ_ATTEMPT_MOVED when it is not the latest attempt or was not handed in.',
+    params: QuizParams,
+    body: PutQuizGradingBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    response: { kind: 'json', status: 200, schema: QuizAttempt, description: 'The attempt' },
+    errors: [400, 403, 404, 409, 413, 503],
   },
   renameCourse: {
     method: 'POST',

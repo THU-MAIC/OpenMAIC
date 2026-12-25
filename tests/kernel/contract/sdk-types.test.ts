@@ -144,6 +144,12 @@ type SdkTypes = {
   LearningPosition: Sdk.LearningPosition;
   CourseProgress: Sdk.CourseProgress;
   PutCourseProgressBody: Sdk.PutCourseProgressBody;
+  QuizResult: Sdk.QuizResult;
+  QuizAttempt: Sdk.QuizAttempt;
+  QuizAttempts: Sdk.QuizAttempts;
+  PutQuizDraftBody: Sdk.PutQuizDraftBody;
+  PutQuizSubmissionBody: Sdk.PutQuizSubmissionBody;
+  PutQuizGradingBody: Sdk.PutQuizGradingBody;
   CreateCourseBody: Sdk.CreateCourseBody;
   RenameCourseBody: Sdk.RenameCourseBody;
   MoveCourseBody: Sdk.MoveCourseBody;
