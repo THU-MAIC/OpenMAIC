@@ -2196,6 +2196,7 @@
       "serverOnly": "Chỉ quản trị viên mới thiết lập được dịch vụ này, trong openmaic.yml của máy chủ.",
       "serverOnlyPolicy": "Quản trị viên thiết lập các dịch vụ; bạn không thể tự thêm.",
       "endpointChatOnly": "Khi dùng endpoint riêng, dịch vụ này chỉ dùng cho mô hình ngôn ngữ.",
+      "multiHostEndpoints": "Gói này dùng endpoint riêng cho từng khả năng, nên không thể đổi một API Host duy nhất.",
       "keyStoredPlaceholder": "Khóa đã lưu {{mask}} — nhập khóa mới để thay thế",
       "keyUnreadable": "Không còn đọc được khóa đã lưu. Hãy nhập lại.",
       "removeKey": "Xóa khóa",

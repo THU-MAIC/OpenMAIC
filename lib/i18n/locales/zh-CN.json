@@ -2196,6 +2196,7 @@
       "serverOnly": "这个服务只能由管理员在服务器的 openmaic.yml 里配置。",
       "serverOnlyPolicy": "服务由管理员统一配置，不能自己添加。",
       "endpointChatOnly": "使用自定义地址时，此服务仅用于语言模型。",
+      "multiHostEndpoints": "此方案的各项能力使用各自的接口地址，因此无法设置统一的 API Host。",
       "keyStoredPlaceholder": "已保存密钥 {{mask}}，输入新密钥即可替换",
       "keyUnreadable": "已保存的密钥无法再读取，请重新输入。",
       "removeKey": "删除密钥",

@@ -20,6 +20,7 @@ import { newProviderId, PROVIDER_ONLY_CAPABILITIES } from '@/lib/model-settings/
 import { listProviderModels, testProvider } from '@/lib/model-settings/provider-checks';
 import { assignService, type ServiceEntry } from '@/lib/model-settings/services';
 import { slotEditable } from '@/lib/model-settings/shape';
+import { hasMultipleEndpointHosts } from '@/lib/utils/endpoint-hosts';
 
 import { ASRSettings } from './asr-settings';
 import type { CapabilityGroup, CapabilityPart } from './capability-groups';
@@ -219,6 +220,7 @@ export function ProviderForm({
       ? regionalEndpointTemplate(capability, entry.registryId)
       : undefined;
   const address = entry && !custom ? defaultAddress(entry, capability) : undefined;
+  const multiHost = hasMultipleEndpointHosts(Object.values(preset?.capabilityBaseUrls ?? {}));
   const addressEditable =
     connection && (!!region || !!preset?.customEndpoint || !!preset?.requiresBaseUrl || custom);
   const addressNeeded = custom || !!preset?.requiresBaseUrl || !!region;
@@ -644,7 +646,10 @@ export function ProviderForm({
             </Field>
           ) : (
             address && (
-              <Field label="Base URL">
+              <Field
+                label="Base URL"
+                hint={multiHost ? t(`${SC}.multiHostEndpoints`) : undefined}
+              >
                 <p className="settings-readonly">{address}</p>
               </Field>
             )

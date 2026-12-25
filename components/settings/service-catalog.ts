@@ -85,12 +85,17 @@ export function defaultAddress(
   const registry = registries[capability] as Registry | undefined;
   const service =
     registry && Object.hasOwn(registry, entry.registryId) ? registry[entry.registryId] : undefined;
-  if (!service) return undefined;
-  if (service.displayEndpoint) return service.displayEndpoint;
-  const base = service.defaultBaseUrl?.replace(/\/$/, '');
+  // Prefer the current provider endpoint, then the preset's per-capability
+  // plan URL, then the registry default. Read-only fields follow these props
+  // so a cleared override updates without remounting the form.
+  const override = entry.provider?.baseUrl?.replace(/\/$/, '');
+  const plan = entry.preset?.capabilityBaseUrls?.[capability]?.replace(/\/$/, '');
+  const source = override || plan;
+  if (!source && service?.displayEndpoint) return service.displayEndpoint;
+  const base = (source || service?.defaultBaseUrl)?.replace(/\/$/, '');
   if (!base) return undefined;
-  const path = capability === 'chat' ? '' : (service.endpointPath ?? '');
-  return base.endsWith(path) ? base : `${base}${path}`;
+  const path = capability === 'chat' ? '' : (service?.endpointPath ?? '');
+  return path && !base.endsWith(path) ? `${base}${path}` : base;
 }
 
 /** Whether a service runs on the user's own machine. */

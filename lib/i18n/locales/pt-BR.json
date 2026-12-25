@@ -2175,6 +2175,7 @@
       "serverOnly": "Somente o administrador pode configurar este serviço, no openmaic.yml do servidor.",
       "serverOnlyPolicy": "O administrador configura os serviços; não é possível adicionar os seus.",
       "endpointChatOnly": "Com endpoint próprio, este serviço é usado apenas para modelos de linguagem.",
+      "multiHostEndpoints": "Este plano usa um endpoint diferente para cada capacidade, então um único API Host não pode ser alterado.",
       "keyStoredPlaceholder": "Chave salva {{mask}} — digite uma nova para substituir",
       "keyUnreadable": "Não é mais possível ler a chave salva. Digite-a novamente.",
       "removeKey": "Remover chave",

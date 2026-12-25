@@ -50,7 +50,7 @@ vi.mock('sonner', () => ({
 import { ChatGPTPlanAccount } from '@/components/settings/chatgpt-plan-account';
 import { ServerSettingsGate, applyErrorText } from '@/components/settings/server-settings';
 import { applyErrorText as slotErrorText } from '@/components/settings/models/slot-meta';
-import { groupOf } from '@/components/settings/capability-groups';
+import { groupOf, type CapabilityGroupId } from '@/components/settings/capability-groups';
 import { CapabilityView } from '@/components/settings/capability-view';
 import { ProviderForm } from '@/components/settings/provider-form';
 import {
@@ -58,6 +58,8 @@ import {
   type ApplyResult,
   type ModelSettingsChange,
   type ModelSettingsView,
+  type PresetView,
+  type ProviderView,
 } from '@/lib/model-settings/client';
 
 import {
@@ -439,5 +441,130 @@ describe('ChatGPTPlanAccount', () => {
     expect(byText('settings.quickAccess.confirmDisconnect')).toBeDefined();
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('multi-host token plan endpoints (#2750)', () => {
+  const arkPlanUrls = {
+    chat: 'https://ark.cn-beijing.volces.com/api/plan/v3',
+    image: 'https://ark.cn-beijing.volces.com/api/plan/v3',
+    video: 'https://ark.cn-beijing.volces.com/api/plan/v3',
+    webSearch: 'https://open.feedcoopapi.com',
+    tts: 'https://openspeech.bytedance.com/api/v3/plan/tts',
+  };
+
+  const arkPreset: PresetView = {
+    id: 'volcengine-ark',
+    name: '火山方舟 Agent Plan',
+    kind: 'token-plan',
+    capabilities: {
+      chat: {
+        registryId: 'doubao',
+        models: [{ id: 'doubao-seed-2.1-pro', name: 'doubao-seed-2.1-pro' }],
+      },
+      image: {
+        registryId: 'seedream',
+        models: [{ id: 'doubao-seedream-5.0-pro', name: 'doubao-seedream-5.0-pro' }],
+      },
+      video: {
+        registryId: 'seedance',
+        models: [{ id: 'doubao-seedance-2.0-mini', name: 'doubao-seedance-2.0-mini' }],
+      },
+      webSearch: { registryId: 'doubao', models: [] },
+      tts: { registryId: 'doubao-tts', models: [{ id: 'seed-tts-2.0', name: 'seed-tts-2.0' }] },
+    },
+    requiresBaseUrl: false,
+    customEndpoint: false,
+    recommended: {},
+    capabilityBaseUrls: arkPlanUrls,
+  };
+
+  function arkView(extra?: Partial<ProviderView>): ModelSettingsView {
+    return makeView({
+      presets: [arkPreset],
+      providers: [{ ...workspaceProvider('volcengine-ark', arkPreset), ...extra }],
+    });
+  }
+
+  function arkForm(
+    view: ModelSettingsView,
+    apply: Apply,
+    groupId: CapabilityGroupId,
+    partIndex = 0,
+  ) {
+    const group = groupOf(groupId);
+    return {
+      view,
+      apply,
+      group,
+      part: group.parts[partIndex],
+      entryId: 'volcengine-ark',
+      onBack: vi.fn(),
+      onMain: vi.fn(),
+    };
+  }
+
+  function unmount() {
+    for (const root of roots.splice(0)) act(() => root.unmount());
+  }
+
+  it('shows the plan chat endpoint and no global API Host override', () => {
+    const view = arkView();
+    const { apply, changes } = recordingApply(() => view);
+    mount(createElement(ProviderForm, arkForm(view, apply, 'chat')));
+
+    expect(document.body.textContent).toContain(arkPlanUrls.chat);
+    expect(document.body.textContent).not.toContain('https://ark.cn-beijing.volces.com/api/v3');
+    expect(document.body.querySelector('input[name="base-url"]')).toBeNull();
+    expect(document.body.textContent).toContain('settings.serverConfig.multiHostEndpoints');
+    expect(changes.filter((change) => change.kind === 'provider' && 'baseUrl' in change)).toEqual(
+      [],
+    );
+  });
+
+  it('shows the plan image and video endpoints instead of the registry host', () => {
+    const view = arkView();
+    const { apply } = recordingApply(() => view);
+    mount(createElement(ProviderForm, arkForm(view, apply, 'image')));
+    expect(document.body.textContent).toContain(arkPlanUrls.image);
+    expect(document.body.textContent).not.toContain('https://ark.cn-beijing.volces.com/api/v3');
+
+    unmount();
+    mount(createElement(ProviderForm, arkForm(view, apply, 'video')));
+    expect(document.body.textContent).toContain(arkPlanUrls.video);
+  });
+
+  it('shows the plan TTS and web-search endpoints', () => {
+    const view = arkView();
+    const { apply } = recordingApply(() => view);
+    mount(createElement(ProviderForm, arkForm(view, apply, 'voice')));
+    expect(document.body.textContent).toContain(arkPlanUrls.tts);
+    expect(document.body.textContent).not.toContain(
+      'https://openspeech.bytedance.com/api/v3/tts/unidirectional',
+    );
+
+    unmount();
+    mount(createElement(ProviderForm, arkForm(view, apply, 'web')));
+    expect(document.body.textContent).toContain(arkPlanUrls.webSearch);
+  });
+
+  it('keeps a single-host chat API Host field editable', () => {
+    const view = makeView({ providers: [workspaceProvider('acme')] });
+    const { apply } = recordingApply(() => view);
+    mount(createElement(ProviderForm, formProps(view, apply)));
+    expect(document.body.querySelector('input[name="base-url"]')).not.toBeNull();
+  });
+
+  it('refreshes the read-only URL after the server clears a stored override', () => {
+    const override = 'https://1.1.1.1/v1';
+    const withOverride = arkView({ baseUrl: override });
+    const cleared = arkView();
+    const { apply } = recordingApply(() => cleared);
+    const panel = mount(createElement(ProviderForm, arkForm(withOverride, apply, 'chat')));
+    expect(document.body.textContent).toContain(override);
+
+    panel.render(createElement(ProviderForm, arkForm(cleared, apply, 'chat')));
+    expect(document.body.textContent).toContain(arkPlanUrls.chat);
+    expect(document.body.textContent).not.toContain(override);
   });
 });
