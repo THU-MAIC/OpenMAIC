@@ -205,9 +205,11 @@ describe('the position in a course', () => {
     const { currentPosition, flushPositions, forgetPosition, moveToStep } = await page();
     moveToStep(course, at('p1', 1));
     await settle();
+    moveToStep(course, at('p1', 2));
+    await settle();
     await forgetPosition(course);
     flushPositions();
     await vi.advanceTimersByTimeAsync(20_000);
-    expect([sent, storage.size, currentPosition(course)]).toEqual([[], 0, null]);
+    expect([sent.length, storage.size, currentPosition(course)]).toEqual([1, 0, null]);
   });
 });
