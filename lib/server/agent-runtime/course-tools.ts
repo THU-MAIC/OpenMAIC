@@ -40,7 +40,7 @@ import type {
 import type { Scene } from '@/lib/types/stage';
 import { STAGE_WRITER_TOOL_NAMES } from '@/lib/agent-runtime/stage-writer-tools';
 import { buildDslCourseTools, DSL_COURSE_TOOL_NAMES } from './dsl-tools';
-import { CURRICULUM_ALLOWLIST } from './curriculum-tools';
+import { CURRICULUM_ALLOWLIST, refusedStage } from './curriculum-tools';
 import {
   buildGenerationTools,
   GENERATION_TOOL_NAMES,
@@ -186,11 +186,9 @@ export function markDocumentWritersSequential(
  * Wrap every tool that names a stage in the fail-closed owner probe.
  *
  * This is the single legality boundary of the open-domain stage toolsets: each
- * tool resolves its target stage ONCE, before any store IO. A probe that is
- * not `owned` (foreign, missing, or tombstoned) refuses with the same
- * not-yours message the curriculum toolset uses, and the tool text never
- * echoes which state it was. Tools without a `stageId` parameter pass through
- * untouched. The runner applies it to the course/DSL toolset and to the roster
+ * tool resolves its target stage ONCE, before any store IO. Tools without a
+ * `stageId` parameter pass through untouched.
+ * The runner applies it to the course/DSL toolset and to the roster
  * toolset — the reference wraps every stageId-bearing tool of its merged
  * course toolset the same way.
  */
@@ -209,18 +207,7 @@ export function withOwnerStageAuthorization(
         if (stageId) {
           const access = await deps.stageAccess(stageId);
           if (signal?.aborted) throw new Error('aborted');
-          if (access.kind !== 'owned') {
-            return {
-              content: [
-                {
-                  type: 'text' as const,
-                  text: 'The stage was not found, or does not belong to this session user. Use list_folder_stages to see the stages you can work on.',
-                },
-              ],
-              details: { refused: true, stageId },
-              isError: true,
-            };
-          }
+          if (access.kind !== 'owned') return refusedStage(access.kind, stageId);
         }
         return original(callId, rawParams, signal, onUpdate);
       },

@@ -162,6 +162,9 @@ describe('personal history tools', () => {
     const foreign = await read.execute('call', { classroomId: 'foreign', section: 'overview' });
     const missing = await read.execute('call', { classroomId: 'missing', section: 'overview' });
     expect(foreign).toEqual(missing);
+    expect(foreign).toMatchObject({
+      content: [{ text: expect.stringContaining('do not recreate') }],
+    });
     expect(foreign.isError).toBe(true);
   });
 

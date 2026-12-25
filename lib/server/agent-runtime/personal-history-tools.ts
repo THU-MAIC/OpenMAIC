@@ -270,6 +270,13 @@ function failure(action: string, recovery: string) {
   };
 }
 
+function unavailableClassroom() {
+  return failure(
+    'The classroom is unavailable. It may have been deleted. Stop working on it and do not recreate it unless the user asks.',
+    'Use search_classrooms to check the classroom id.',
+  );
+}
+
 function sceneSummary(row: SceneHistoryRow) {
   const data = record(row.data);
   const content = record(data.content);
@@ -459,10 +466,7 @@ export function buildPersonalHistoryTools(
       try {
         const classroom = await source.getClassroom(ownerId, params.classroomId);
         if (!classroom || classroom.ownerId !== ownerId) {
-          return failure(
-            'The classroom does not exist or is not accessible.',
-            'Use search_classrooms to obtain one of your classroom ids.',
-          );
+          return unavailableClassroom();
         }
         const { offset, limit } = boundedPage(params.offset, params.limit);
         if (params.section === 'overview') {
@@ -492,10 +496,7 @@ export function buildPersonalHistoryTools(
         }
         const scenes = await source.listScenes(ownerId, params.classroomId);
         if (!scenes) {
-          return failure(
-            'The classroom does not exist or is not accessible.',
-            'Use search_classrooms to obtain one of your classroom ids.',
-          );
+          return unavailableClassroom();
         }
         const found = page(scenes, offset, limit);
         return result({
