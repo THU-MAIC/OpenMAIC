@@ -2,6 +2,7 @@ import { parseJsonResponse } from '@openmaic/generation';
 import { PROMPT_IDS, buildPrompt } from '@/lib/prompts';
 import type { AICallFn } from '@openmaic/generation';
 import { createLogger } from '@/lib/logger';
+import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
 
 const log = createLogger('SearchQueryBuilder');
 const TAVILY_SOFT_MAX_QUERY_LENGTH = 350;
@@ -93,6 +94,8 @@ export async function buildSearchQuery(
       finalQueryLength: rewrittenQuery.length,
     };
   } catch (error) {
+    // What the host refuses ends the step: no search follows it.
+    if (serviceCallRefusal(error)) throw error;
     log.warn('Query rewrite failed, falling back to raw requirement:', error);
     return fallback;
   }

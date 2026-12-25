@@ -469,7 +469,8 @@ export const defaultRunStepServices: RunStepServices = {
         error,
       );
     }
-    // A rewrite that fails is only logged: what this throws is the search's.
+    // A rewrite that fails is only logged, unless the host refused it: anything
+    // else this throws is the search's.
     return hidingConnections([addressed('webSearch', config.providerId, config)], () =>
       research({ ...input, config, rewriteModel }, ctx),
     );
