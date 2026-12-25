@@ -20,6 +20,7 @@ import {
   MAX_IMPORT_BATCH_AGENTS,
   MAX_IMPORT_BODY_BYTES,
 } from '@/lib/orchestration/registry/schema';
+import { parseSchema } from '@/lib/utils/typebox';
 
 import { MemoryStorage } from './harness';
 
@@ -86,7 +87,7 @@ function ownerServer(capacity: number) {
     const imported: string[] = [];
     const skipped: { id: string; reason: string }[] = [];
     for (const agent of JSON.parse(init!.body as string).agents) {
-      const parsed = customAgentSchema.safeParse(agent);
+      const parsed = parseSchema(customAgentSchema, agent);
       if (!parsed.success) skipped.push({ id: agent.id, reason: 'invalid: x' });
       else if (held.has(agent.id)) skipped.push({ id: agent.id, reason: 'exists' });
       else if (held.size >= capacity) skipped.push({ id: agent.id, reason: 'limit' });

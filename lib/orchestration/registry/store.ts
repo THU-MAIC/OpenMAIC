@@ -39,6 +39,7 @@ import type { GeneratedAgentConfig } from '@/lib/types/stage';
 import { USER_AVATAR } from '@/lib/types/roundtable';
 import type { Participant, ParticipantRole } from '@/lib/types/roundtable';
 import { useUserProfileStore } from '@/lib/store/user-profile';
+import { parseSchemaOrThrow } from '@/lib/utils/typebox';
 
 export { getDefaultAgents } from './built-in';
 
@@ -117,7 +118,7 @@ export const useAgentRegistry = create<AgentRegistryState>()((set, get) => {
         return;
       }
       if (isBuiltInAgentId(agent.id)) throw readOnlyError(agent.id);
-      const custom = customAgentSchema.parse(customAgentFields(agent));
+      const custom = parseSchemaOrThrow(customAgentSchema, customAgentFields(agent));
       await enqueue(async () => put(usableCustomAgent(await createCustomAgent(custom))));
     },
 
@@ -133,7 +134,7 @@ export const useAgentRegistry = create<AgentRegistryState>()((set, get) => {
         const latest = own(get().agents, id);
         if (!latest) throw new Error(`Unknown agent ${id}`);
         const { id: _id, ...fields } = customAgentFields({ ...latest, ...updates, id });
-        const parsed = customAgentFieldsSchema.parse(fields);
+        const parsed = parseSchemaOrThrow(customAgentFieldsSchema, fields);
         put(usableCustomAgent(await updateCustomAgent(id, parsed)));
       });
     },

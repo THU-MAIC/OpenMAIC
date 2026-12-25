@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
+import { Check } from 'typebox/value';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OwnerAuthMethod } from '@/lib/server/identity/types';
@@ -308,7 +309,7 @@ describe('/api/agents', () => {
         delivery: '\u0001'.repeat(500),
       },
     };
-    expect(customAgentSchema.safeParse(worst).success).toBe(true);
+    expect(Check(customAgentSchema, worst)).toBe(true);
     expect(Buffer.byteLength(JSON.stringify(worst))).toBeLessThanOrEqual(MAX_AGENT_JSON_BYTES);
     expect((await create('alice', { agent: worst })).status).toBe(201);
 

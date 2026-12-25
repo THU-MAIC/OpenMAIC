@@ -6,8 +6,9 @@
  * `boundStageId`) belong to a course's roster, never to the registry, so none
  * of them is part of it.
  */
-import { z } from 'zod';
-import { voiceConfigSchema } from '@/lib/audio/voice-config-schema';
+import { Type, type Static } from 'typebox';
+import { voiceBindingSchema } from '@/lib/audio/voice-config-schema';
+import { describeIssue, list, number, text, type SchemaIssue } from '@/lib/utils/typebox';
 
 import type { AgentConfig } from './types';
 import { isBuiltInAgentId } from './built-in';
@@ -32,41 +33,49 @@ export const MAX_IMPORT_BATCH_AGENTS = MAX_CUSTOM_AGENTS * 2;
  */
 export const MAX_IMPORT_BODY_BYTES = 8 * 1024 * 1024;
 
-const voiceDesignSchema = z
-  .object({
-    identity: z.string().max(500),
-    texture: z.string().max(500),
-    delivery: z.string().max(500),
-    gender: z.enum(['male', 'female']).optional(),
-  })
-  .strict();
+const voiceDesignSchema = Type.Object(
+  {
+    identity: text({ max: 500 }),
+    texture: text({ max: 500 }),
+    delivery: text({ max: 500 }),
+    gender: Type.Optional(Type.Enum(['male', 'female'])),
+  },
+  { additionalProperties: false },
+);
 
 /** Everything of a custom agent but its id. */
-export const customAgentFieldsSchema = z
-  .object({
-    name: z.string().min(1).max(200),
-    role: z.string().min(1).max(64),
-    persona: z.string().max(32_000),
-    avatar: z.string().max(2_048),
-    color: z.string().max(64),
-    allowedActions: z.array(z.string().min(1).max(64)).max(64),
-    priority: z.number().finite().min(0).max(100),
-    voiceConfig: voiceConfigSchema.optional(),
-    voiceDesign: voiceDesignSchema.optional(),
-  })
-  .strict();
+export const customAgentFieldsSchema = Type.Object(
+  {
+    name: text({ min: 1, max: 200 }),
+    role: text({ min: 1, max: 64 }),
+    persona: text({ max: 32_000 }),
+    avatar: text({ max: 2_048 }),
+    color: text({ max: 64 }),
+    allowedActions: list(text({ min: 1, max: 64 }), { max: 64 }),
+    priority: number({ min: 0, max: 100 }),
+    voiceConfig: Type.Optional(voiceBindingSchema),
+    voiceDesign: Type.Optional(voiceDesignSchema),
+  },
+  { additionalProperties: false },
+);
 
-export const customAgentIdSchema = z
-  .string()
-  .regex(/^[A-Za-z0-9_-]{1,128}$/, 'an agent id is 1-128 letters, digits, "_" or "-"')
-  .refine((id) => !isBuiltInAgentId(id), 'ids starting with "default-" are for built-in agents');
+export const customAgentIdSchema = Type.Refine(
+  Type.Refine(
+    Type.String(),
+    (id) => /^[A-Za-z0-9_-]{1,128}$/.test(id),
+    () => 'an agent id is 1-128 letters, digits, "_" or "-"',
+  ),
+  (id) => !isBuiltInAgentId(id),
+  () => 'ids starting with "default-" are for built-in agents',
+);
 
-export const customAgentSchema = customAgentFieldsSchema
-  .extend({ id: customAgentIdSchema })
-  .strict();
+export const customAgentSchema = Type.Object(
+  { ...customAgentFieldsSchema.properties, id: customAgentIdSchema },
+  { additionalProperties: false },
+);
 
-export type CustomAgentFields = z.infer<typeof customAgentFieldsSchema>;
-export type CustomAgent = z.infer<typeof customAgentSchema>;
+export type CustomAgentFields = Static<typeof customAgentFieldsSchema>;
+export type CustomAgent = Static<typeof customAgentSchema>;
 
 const FIELDS = [
   'id',
@@ -110,9 +119,7 @@ export function customAgentFields(agent: Partial<AgentConfig> | Record<string, u
   return picked;
 }
 
-/** The first issue of a failed parse, as one line. */
-export function describeAgentIssue(error: z.ZodError): string {
-  const issue = error.issues[0];
-  if (!issue) return 'invalid agent';
-  return issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message;
+/** The first issue of a refused agent, as one line. */
+export function describeAgentIssue([issue]: readonly SchemaIssue[]): string {
+  return issue ? describeIssue(issue) : 'invalid agent';
 }

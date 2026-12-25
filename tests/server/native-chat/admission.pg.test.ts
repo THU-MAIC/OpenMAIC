@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { beforeAll, beforeEach, afterAll, describe, it, expect, vi } from 'vitest';
 import { DocumentNotFoundError } from '@openmaic/storage';
+import { parseSchemaOrThrow } from '@/lib/utils/typebox';
 import { customAgentSchema } from '@/lib/orchestration/registry/schema';
 import { CommandKeyReusedError } from '@/lib/persistence/runtime-commands';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
@@ -46,7 +47,7 @@ const principal = {
   assurance: 'verified' as const,
 };
 const agent = (persona: string) =>
-  customAgentSchema.parse({
+  parseSchemaOrThrow(customAgentSchema, {
     id: 'mine',
     name: 'Tutor',
     role: 'teacher',

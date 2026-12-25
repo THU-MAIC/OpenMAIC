@@ -33,6 +33,7 @@ import {
 } from '@/lib/server/agents/http';
 import { importOwnerAgents } from '@/lib/server/agents/store';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
+import { parseSchema } from '@/lib/utils/typebox';
 
 export const runtime = 'nodejs';
 
@@ -61,9 +62,9 @@ export async function POST(req: NextRequest) {
         skipped.push({ id, reason: 'built-in' });
         continue;
       }
-      const parsed = customAgentSchema.safeParse(candidate);
+      const parsed = parseSchema(customAgentSchema, candidate);
       if (parsed.success) valid.push(parsed.data);
-      else skipped.push({ id, reason: `invalid: ${describeAgentIssue(parsed.error)}` });
+      else skipped.push({ id, reason: `invalid: ${describeAgentIssue(parsed.issues)}` });
     }
 
     try {

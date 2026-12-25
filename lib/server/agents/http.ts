@@ -3,6 +3,7 @@
  * checks and the answers for the store's refusals.
  */
 import { NextResponse } from 'next/server';
+import { Check } from 'typebox/value';
 
 import { isBuiltInAgentId } from '@/lib/orchestration/registry/built-in';
 import {
@@ -16,6 +17,7 @@ import {
 import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { capBodyStream } from '@/lib/server/capped-stream';
+import { parseSchema } from '@/lib/utils/typebox';
 
 import { OwnerAgentExistsError, OwnerAgentLimitError, OwnerAgentNotFoundError } from './store';
 
@@ -105,17 +107,16 @@ export async function parseAgentBody(
   }
   const parsed =
     pathId === undefined
-      ? customAgentSchema.safeParse(raw)
-      : customAgentFieldsSchema.safeParse(fields);
+      ? parseSchema(customAgentSchema, raw)
+      : parseSchema(customAgentFieldsSchema, fields);
   if (!parsed.success) {
     return {
       ok: false,
-      response: agentsJsonError(400, 'INVALID_AGENT', describeAgentIssue(parsed.error), headers),
+      response: agentsJsonError(400, 'INVALID_AGENT', describeAgentIssue(parsed.issues), headers),
     };
   }
   if (pathId === undefined) return { ok: true, agent: parsed.data as CustomAgent };
-  const idCheck = customAgentIdSchema.safeParse(pathId);
-  if (!idCheck.success) {
+  if (!Check(customAgentIdSchema, pathId)) {
     return {
       ok: false,
       response: agentsJsonError(404, 'AGENT_NOT_FOUND', 'no such agent', headers),
