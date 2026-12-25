@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.19.0",
+    "version": "0.20.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -4377,6 +4377,77 @@
       }
     },
     "/v1/classroom-chats": {
+      "get": {
+        "operationId": "listClassroomChats",
+        "tags": ["classroom-chats"],
+        "summary": "The caller's classroom chats for one readable course",
+        "description": "Newest creation first, then descending chat id. Each summary describes the opening question or discussion. Read the snapshot for the current turn. Restart pagination after a change of identity. An invalid cursor answers 400, a retired identity 403, an inaccessible course 404 and an unavailable access check 503.",
+        "parameters": [
+          {
+            "name": "courseId",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque nextCursor from the preceding page for this course.",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 256 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of classroom chats",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ClassroomChatList" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "startClassroomChat",
         "tags": ["classroom-chats"],
@@ -9931,6 +10002,61 @@
       }
     },
     "schemas": {
+      "ClassroomChatList": {
+        "type": "object",
+        "required": ["chats"],
+        "properties": {
+          "chats": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": ["id", "courseId", "createdAt", "kind", "questionPreview"],
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "courseId": { "type": "string", "minLength": 1 },
+                    "createdAt": { "type": "integer", "description": "Milliseconds since 1970." },
+                    "kind": { "type": "string", "const": "question" },
+                    "questionPreview": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "description": "First question, up to 300 Unicode code points."
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "courseId",
+                    "createdAt",
+                    "kind",
+                    "sceneId",
+                    "discussionActionId"
+                  ],
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "courseId": { "type": "string", "minLength": 1 },
+                    "createdAt": { "type": "integer", "description": "Milliseconds since 1970." },
+                    "kind": { "type": "string", "const": "discussion" },
+                    "sceneId": { "type": "string", "minLength": 1 },
+                    "discussionActionId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A unique discussion action on this scene. The course supplies its topic, prompt and initiator. If the action specifies an initiator, the server rejects the request unless the selected agents include that agent."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "nextCursor": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
       "ClassroomChatPosition": {
         "type": "object",
         "required": ["seq", "event", "offset"],

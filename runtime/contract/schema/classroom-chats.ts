@@ -93,6 +93,51 @@ export type ClassroomChatSelection = Static<typeof ClassroomChatSelection>;
 const start = { courseId: CourseId, controllerToken };
 const learnerQuestion = { kind: Type.Literal('question'), question };
 const discussion = { kind: Type.Literal('discussion'), sceneId, discussionActionId };
+export const DEFAULT_CLASSROOM_CHAT_PAGE = 50;
+export const CLASSROOM_QUESTION_PREVIEW = 300;
+export const ListClassroomChatsQuery = Type.Object({
+  courseId: CourseId,
+  limit: Type.Optional(
+    Type.Integer({ minimum: 1, maximum: 200, default: DEFAULT_CLASSROOM_CHAT_PAGE }),
+  ),
+  cursor: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 256,
+      description: 'Opaque nextCursor from the preceding page for this course.',
+    }),
+  ),
+});
+
+const opening = {
+  id: ClassroomChatId,
+  courseId: CourseId,
+  createdAt: Type.Integer({ description: 'Milliseconds since 1970.' }),
+};
+export const ClassroomChatList = Type.Object(
+  {
+    chats: Type.Array(
+      Type.Union([
+        Type.Object(
+          {
+            ...opening,
+            kind: Type.Literal('question'),
+            questionPreview: Type.String({
+              maxLength: CLASSROOM_QUESTION_PREVIEW,
+              description: 'First question, up to 300 Unicode code points.',
+            }),
+          },
+          closed,
+        ),
+        Type.Object({ ...opening, ...discussion }, closed),
+      ]),
+    ),
+    nextCursor: Type.Optional(Type.String()),
+  },
+  closed,
+);
+export type ClassroomChatList = Static<typeof ClassroomChatList>;
+
 export const StartClassroomChatBody = Type.Union([
   Type.Object({ ...start, ...learnerQuestion, selection: ClassroomChatSelection }, closed),
   Type.Object(

@@ -37,6 +37,8 @@ import {
 } from './schema/pbl-studies';
 import {
   ClassroomChatId,
+  ClassroomChatList,
+  ListClassroomChatsQuery,
   ClassroomChatPosition,
   ClassroomChatControllerToken,
   ClassroomChatSelection,
@@ -140,6 +142,7 @@ import {
  * types. A nested schema equal to one of these is written as a reference.
  */
 export const namedSchemas = {
+  ClassroomChatList,
   ClassroomChatPosition,
   ClassroomChatControllerToken,
   ClassroomChatSelection,
@@ -424,6 +427,22 @@ export const operations = {
     query: AfterSeqQuery,
     response: { kind: 'sse', frame: GenerationStreamFrame, description: 'The event stream' },
     errors: [400, 404, 429],
+  },
+  listClassroomChats: {
+    method: 'GET',
+    path: '/v1/classroom-chats',
+    tag: 'classroom-chats',
+    summary: "The caller's classroom chats for one readable course",
+    description:
+      'Newest creation first, then descending chat id. Each summary describes the opening question or discussion. Read the snapshot for the current turn. Restart pagination after a change of identity. An invalid cursor answers 400, a retired identity 403, an inaccessible course 404 and an unavailable access check 503.',
+    query: ListClassroomChatsQuery,
+    response: {
+      kind: 'json',
+      status: 200,
+      schema: ClassroomChatList,
+      description: 'A page of classroom chats',
+    },
+    errors: [400, 403, 404, 503, 501],
   },
   startClassroomChat: {
     method: 'POST',
