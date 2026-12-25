@@ -237,6 +237,15 @@ export const GenerationSnapshot = Type.Object({
   media: Type.Record(Type.String(), GenerationMediaState, {
     description: 'Every generated image and video the job reached, by element id.',
   }),
+  mediaSummary: Type.Optional(
+    Type.Object(
+      { total: Type.Integer({ minimum: 0 }), failed: Type.Integer({ minimum: 0 }) },
+      { description: 'How many images and videos it had, once `media` no longer lists them.' },
+    ),
+  ),
+  narrationUnvoiced: Type.Optional(
+    Type.Integer({ minimum: 1, description: 'How many speeches have no audio.' }),
+  ),
   materialKinds: Type.Optional(
     Type.Array(Type.Union([Type.Literal('document'), Type.Literal('media')])),
   ),

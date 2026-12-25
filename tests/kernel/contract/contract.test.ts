@@ -241,11 +241,34 @@ describe('runtime contract', () => {
     for (const [, operation] of entries) {
       const parameters = doc.paths[operation.path]![operation.method.toLowerCase()]!.parameters;
       const hasKey = !!parameters?.some((p) => p.in === 'header' && p.name === 'Idempotency-Key');
-      expect(hasKey).toBe(operation.method === 'POST');
-      expect(!!operation.command).toBe(operation.method === 'POST');
+      expect(hasKey).toBe(!!operation.command);
       if (operation.command) {
+        expect(operation.method).toBe('POST');
         expect(operation.response).toMatchObject({ kind: 'json', status: 202 });
       }
+    }
+  });
+
+  it('takes a key of the owner in write-only fields and answers none', () => {
+    const secrets = /"(apiKey|key|token|secret)"/;
+    const answers = entries.map(([, operation]) => JSON.stringify(operation.response));
+    for (const answer of answers) expect(answer).not.toMatch(/"writeOnly"|"apiKey"/);
+    for (const name of ['updateModelSettings', 'updateSandboxSettings'] as const) {
+      const body = JSON.stringify(operations[name].body);
+      expect(body, name).toMatch(secrets);
+      expect(body, name).toContain('"writeOnly":true');
+    }
+  });
+
+  it('refuses a field it does not know in every change of the account', () => {
+    for (const [name, body] of [
+      ['updateProfile', { expectedSeq: 0, nickname: 'Ada' }],
+      ['updatePreferences', { speechSpeed: 1.25, agentIds: ['teacher'] }],
+      ['copyCourse', {}],
+      ['updateSandboxSettings', { revision: 0, reset: true }],
+    ] as const) {
+      expect(Value.Check(operations[name].body, body), name).toBe(true);
+      expect(Value.Check(operations[name].body, { ...body, ownerId: 'x' }), name).toBe(false);
     }
   });
 

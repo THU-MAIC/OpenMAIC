@@ -17,6 +17,11 @@ export const ResourceType = Type.Union(
     Type.Literal('material-folder'),
     Type.Literal('pbl_study'),
     Type.Literal('classroom_chat'),
+    Type.Literal('profile'),
+    Type.Literal('preferences'),
+    Type.Literal('model-settings'),
+    Type.Literal('skill'),
+    Type.Literal('agent'),
   ],
   { description: 'The kind of resource a reference or notification names.' },
 );
@@ -91,6 +96,9 @@ export const ErrorBody = Type.Object(
         }),
       ),
       message: Type.String({ description: 'English, for diagnosis; never parse it.' }),
+      messageKey: Type.Optional(
+        Type.String({ description: 'Translation key of a recovery message.' }),
+      ),
     }),
   },
   { description: 'Every non-2xx answer.' },
