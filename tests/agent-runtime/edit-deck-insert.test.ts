@@ -519,6 +519,8 @@ describe('edit_deck op="insert" with initial content and actions', () => {
         projectV2: {
           title: 'Design a Truss Bridge',
           description: 'Model load distribution',
+          submissions: [{ id: 'private-work' }],
+          evaluations: [{ id: 'private-grade' }],
           roles: [{ id: 'role-coach', type: 'instructor', name: 'Engineering Coach' }],
           milestones: [
             {
@@ -545,6 +547,8 @@ describe('edit_deck op="insert" with initial content and actions', () => {
     const pbl = (current.get().scenes[2]!.content as PBLContent).projectV2!;
     expect(pbl.title).toBe('Design a Truss Bridge');
     expect(pbl.threads).toEqual([{ agentId: 'role-coach', messages: [] }]);
+    expect(pbl.submissions).toEqual([]);
+    expect(pbl.evaluations).toEqual([]);
   });
 
   it('rejects invalid content or actions atomically before saveDocument', async () => {
@@ -629,6 +633,8 @@ describe('edit_deck op="insert" with initial content and actions', () => {
       { op: 'insert', type: 'interactive', content: { html: '__PLACEHOLDER__' } },
       // Empty PBL content
       { op: 'insert', type: 'pbl', content: {} },
+      { op: 'insert', type: 'pbl', content: { projectConfig: { title: 'legacy' } } },
+      { op: 'insert', type: 'pbl', content: { projectV2: { roles: [], milestones: [] } } },
       // Duplicate action ids
       {
         op: 'insert',

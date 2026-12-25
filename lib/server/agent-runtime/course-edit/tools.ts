@@ -4,7 +4,8 @@ import type { AgentTool } from '@earendil-works/pi-agent-core';
 
 import type { PPTElement } from '@openmaic/dsl';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
-import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
+import { isRunnablePBLProjectV2, type PBLProjectV2 } from '@/lib/pbl/v2/types';
+import { pblSceneAsPersisted } from '@/lib/pbl/v2/runtime/persisted-scene';
 import type { Action } from '@/lib/types/action';
 import type {
   InteractiveContent,
@@ -304,8 +305,7 @@ function buildInsertedScene(
         ) {
           return {
             ok: false,
-            error:
-              'edit_deck insert rejected: /content: pbl content requires projectV2 or projectConfig',
+            error: 'edit_deck insert rejected: /content: pbl content requires projectV2',
           };
         }
         const nextPbl = { ...structuredClone(rawContent), type: 'pbl' } as Record<string, unknown>;
@@ -622,6 +622,16 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
               { error: 'incomplete-page', gaps },
               true,
             );
+          }
+          if (params.content !== undefined && created.content.type === 'pbl') {
+            if (!isRunnablePBLProjectV2(created.content.projectV2)) {
+              return result(
+                'A project needs an instructor and runnable tasks.',
+                { error: 'invalid-insert-payload' },
+                true,
+              );
+            }
+            created = pblSceneAsPersisted(created);
           }
           addedElements = built.addedElements;
           const shouldCheckRuntime =

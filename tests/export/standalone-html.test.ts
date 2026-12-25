@@ -731,6 +731,10 @@ describe('standalone HTML export content safety', () => {
     expect(content.projectV2?.title).toBe('Community Garden Data Project');
     expect(content.projectV2?.milestones.length).toBeGreaterThan(0);
     expect(html).not.toContain('system_prompt');
+    expect(mocks.prepareScenes).not.toHaveBeenCalled();
+    expect(mocks.buildAssetManifest.mock.calls[0][1][0].content).toMatchObject({
+      projectV2: { uiPhase: 'hero', submissions: [], evaluations: [], threads: [{ messages: [] }] },
+    });
   });
 
   it('skips narration and video bytes but keeps captured video posters', async () => {

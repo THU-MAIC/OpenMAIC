@@ -53,8 +53,10 @@ vi.mock('@/lib/device-storage/database', () => ({
 }));
 
 import { useImportClassroom as createImportHarness } from '@/lib/import/use-import-classroom';
+import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
+import { resolvePBLContent, upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
 
-async function importArchive(onSuccess = vi.fn()) {
+async function importArchive(onSuccess = vi.fn(), extraScenes: unknown[] = []) {
   const zip = new JSZip();
   zip.file('audio/narration.mp3', 'audio');
   zip.file('media/image.png', 'image');
@@ -75,6 +77,7 @@ async function importArchive(onSuccess = vi.fn()) {
             { id: 'speech', type: 'speech', text: 'Test', audioRef: 'audio/narration.mp3' },
           ],
         },
+        ...extraScenes,
       ],
       mediaIndex: {
         'audio/narration.mp3': { type: 'audio', format: 'mp3' },
@@ -117,6 +120,33 @@ describe('server-backed import commit boundary', () => {
     expect(mocks.load).not.toHaveBeenCalled();
     expect(onSuccess).toHaveBeenCalledWith(document.stage.id);
     expect(mocks.remove).not.toHaveBeenCalled();
+  });
+
+  it('imports a hybrid project as a new design without copying either source of student work', async () => {
+    const source = legacyPBLSceneFixture;
+    if (source.content.type !== 'pbl') throw new Error('expected a project');
+    const resolved = resolvePBLContent(source.content);
+    if (resolved.kind !== 'legacy') throw new Error('expected legacy course');
+    const projectV2 = upgradeLegacyPBLConfigToProjectV2(resolved.projectConfig);
+    Object.assign(projectV2, {
+      submissions: [{ content: 'old work' }],
+      evaluations: [{ score: 95 }],
+      pendingTaskCompletion: { reason: 'ready' },
+      runtimeResetEpoch: 3,
+    });
+    await importArchive(vi.fn(), [{ ...source, content: { ...source.content, projectV2 } }]);
+    const imported = mocks.save.mock.calls[0][0].scenes[1];
+    expect(imported.id).not.toBe(source.id);
+    expect(imported.content).not.toHaveProperty('projectConfig');
+    expect(imported.content.projectV2).toMatchObject({
+      uiPhase: 'hero',
+      submissions: [],
+      evaluations: [],
+      threads: [{ messages: [] }],
+      milestones: [{ status: 'active', microtasks: [{ status: 'todo' }] }, { status: 'locked' }],
+    });
+    expect(imported.content.projectV2.pendingTaskCompletion).toBeUndefined();
+    expect(imported.content.projectV2.runtimeResetEpoch).toBeUndefined();
   });
 
   it('does not publish a document when a later upload fails', async () => {

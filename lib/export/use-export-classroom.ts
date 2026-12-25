@@ -38,7 +38,7 @@ import {
 import { createProxiedFetch } from './proxied-fetch';
 import { useExporterSdk } from './exporter-sdk-provider';
 import type { SceneContent, Scene, Stage } from '@/lib/types/stage';
-import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
+import { projectDesignForCopy } from '@/lib/pbl/v2/runtime/persisted-scene';
 import { accessDocument, type DocumentMigrationDeps } from '@/lib/document-store';
 import { attachClassroomProjects } from '@/lib/pbl/v3/package-client';
 
@@ -150,15 +150,13 @@ export async function buildClassroomExportSnapshot(
   const includeAudioElements = options.audioElements !== false;
   const inlineMedia = options.interactiveMedia !== false;
 
-  // 1. Access the authoritative document and prepare the working scenes.
-  const [freshDocument, documentScenes] = await Promise.all([
-    accessDocument(stage.id, deps),
-    preparePBLScenesForDocumentPersistence(stage.id, scenes),
-  ]);
+  // 1. Access the authoritative document.
+  const freshDocument = await accessDocument(stage.id, deps);
   const latestName = freshDocument.document?.stage.name || stage.name;
 
+  // 2. Export only project designs. Exporting must never synchronize a learner's work.
   const exportStage = stage;
-  const exportScenes = documentScenes;
+  const exportScenes = scenes.map(projectDesignForCopy);
 
   let missingAudioCount = 0;
   const aggregateReport: InlineReport = { inlined: [], failed: [] };

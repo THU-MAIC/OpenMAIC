@@ -592,6 +592,10 @@ export function validationError(scene: Scene, previous?: Scene): string | null {
     if (unknown.length) return `/content: unknown field(s) ${unknown.join(', ')}`;
   }
   if (scene.content.type === 'pbl') {
+    const legacy = previous?.content.type === 'pbl' ? previous.content.projectConfig : undefined;
+    if (!isDeepStrictEqual(scene.content.projectConfig, legacy)) {
+      return '/content/projectConfig: historical projects are read-only. Use projectV2 for new designs.';
+    }
     const unknown = Object.keys(scene.content).filter(
       (key) => !['type', 'projectConfig', 'projectV2', 'projectV3'].includes(key),
     );

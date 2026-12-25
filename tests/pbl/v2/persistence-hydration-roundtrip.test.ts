@@ -182,12 +182,55 @@ afterEach(() => {
 });
 
 describe('PBL persistence boundary roundtrip', () => {
+  it('never backfills on initial reads or overwrites a managed study on later saves', async () => {
+    const stageId = 'course-handoff';
+    const project = makeProject();
+    const scene = makePBLScene(stageId, 'scene', project);
+    const { runtimeStore } = await createHarness('handoff');
+    const { preparePBLScenesForDocumentPersistence: save } =
+      await import('@/lib/pbl/v2/runtime/document-persistence');
+    const { hydratePBLScenesFromRuntime: load } = await import('@/lib/pbl/v2/runtime/hydration');
+    const { markGuidedCourseManaged, markLegacyGuidedCourse } =
+      await import('@/lib/pbl/v2/runtime/managed-course');
+    const read = vi.spyOn(runtimeStore, 'listSessions');
+    expect(await load(stageId, [scene])).toEqual([scene]);
+    expect(await save(stageId, [scene])).toEqual([scene]);
+    markGuidedCourseManaged(stageId);
+    expect(markLegacyGuidedCourse(stageId)).toBe(false);
+    const saved = await save(stageId, [scene]);
+    expect(pblProject(saved[0])).toEqual(stripToDesignTemplate(project));
+    expect(await load(stageId, saved)).toEqual(saved);
+    expect(read).not.toHaveBeenCalled();
+
+    // An explicit one-way import must still transfer embedded progress.
+    await save(stageId, [scene], { store: runtimeStore, learnerKey: LEARNER_KEY });
+    expect(await runtimeStore.listSessions(stageId, LEARNER_KEY)).toHaveLength(1);
+  });
+
+  it('a pre-handoff fallback cannot overwrite an unopened sibling project with its design', async () => {
+    const stageId = 'fallback';
+    const project = makeProject();
+    const scene = makePBLScene(stageId, 'scene', project);
+    await createHarness('fallback');
+    const { preparePBLScenesForDocumentPersistence: save } =
+      await import('@/lib/pbl/v2/runtime/document-persistence');
+    const { hydratePBLScenesFromRuntime: load } = await import('@/lib/pbl/v2/runtime/hydration');
+    const { markLegacyGuidedCourse } = await import('@/lib/pbl/v2/runtime/managed-course');
+    expect(markLegacyGuidedCourse(stageId)).toBe(true);
+    const designs = await save(stageId, [scene]);
+    await save(stageId, designs);
+    const [restored] = await load(stageId, designs);
+    expect(pblProject(restored).submissions).toEqual(project.submissions);
+  });
+
   it('saves a design template and restores learner state from the real runtime store', async () => {
     const stageId = 'stage-full-roundtrip';
     const sceneId = 'scene-full-roundtrip';
     const project = makeProject();
     const scene = makePBLScene(stageId, sceneId, project);
     const { documentStore, runtimeStore } = await createHarness('full');
+    const { markLegacyGuidedCourse } = await import('@/lib/pbl/v2/runtime/managed-course');
+    markLegacyGuidedCourse(stageId);
     const { preparePBLScenesForDocumentPersistence } =
       await import('@/lib/pbl/v2/runtime/document-persistence');
     const { hydratePBLScenesFromRuntime } = await import('@/lib/pbl/v2/runtime/hydration');
@@ -229,6 +272,8 @@ describe('PBL persistence boundary roundtrip', () => {
       order: 1,
     } as Scene;
     const { documentStore } = await createHarness('incremental');
+    const { markLegacyGuidedCourse } = await import('@/lib/pbl/v2/runtime/managed-course');
+    markLegacyGuidedCourse(stageId);
     await documentStore.saveDocument({ stage, scenes: [designScene, untouchedLegacy] });
 
     const { saveStageDataIncremental } = await import('@/lib/utils/stage-storage');

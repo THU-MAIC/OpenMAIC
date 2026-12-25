@@ -1,6 +1,7 @@
 'use client';
 
 import { stripImportedSizing } from '@openmaic/dsl';
+import { projectDesignForCopy } from '@/lib/pbl/v2/runtime/persisted-scene';
 import { useState, useCallback, useRef } from 'react';
 import { nanoid } from 'nanoid';
 import { toast } from 'sonner';
@@ -544,20 +545,22 @@ export function useImportClassroom(onSuccess?: (importedStageId: string) => void
                     ),
                   }
                 : mScene.content;
-            return canonicalizeLegacyScene({
-              id: newSceneId,
-              stageId: newStageId,
-              title: mScene.title,
-              order: sceneOrders[index]!,
-              content,
-              actions,
-              whiteboards: mScene.whiteboards?.map((slide) =>
-                rewriteImportedSlideMediaRefs(slide, mediaMappings, audioMappings.sourceRefToId),
-              ),
-              multiAgent,
-              createdAt: now,
-              updatedAt: now,
-            });
+            return projectDesignForCopy(
+              canonicalizeLegacyScene({
+                id: newSceneId,
+                stageId: newStageId,
+                title: mScene.title,
+                order: sceneOrders[index]!,
+                content,
+                actions,
+                whiteboards: mScene.whiteboards?.map((slide) =>
+                  rewriteImportedSlideMediaRefs(slide, mediaMappings, audioMappings.sourceRefToId),
+                ),
+                multiAgent,
+                createdAt: now,
+                updatedAt: now,
+              }),
+            );
           }),
         };
 

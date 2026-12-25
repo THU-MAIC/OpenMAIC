@@ -167,9 +167,24 @@ function mintedLearnerKeys(): string[] {
 }
 
 describe('PBL v2 runtime under server persistence', () => {
+  it('does not open an old log before handoff or when managed by the Runtime', async () => {
+    const { synchronizePBLProjectRuntime, hydratePBLProjectFromRuntime } =
+      await import('@/lib/pbl/v2/runtime/hydration');
+    const { markGuidedCourseManaged } = await import('@/lib/pbl/v2/runtime/managed-course');
+    const args = { stageId: STAGE_ID, sceneId: SCENE_ID, project: makeProject() };
+    await expect(synchronizePBLProjectRuntime(args)).rejects.toThrow('no longer open');
+    markGuidedCourseManaged(STAGE_ID);
+    await expect(hydratePBLProjectFromRuntime(args)).rejects.toThrow('no longer open');
+    await expect(synchronizePBLProjectRuntime(args)).rejects.toThrow('no longer open');
+    expect(store.learnerKeysSeen.size).toBe(0);
+    expect(mintedLearnerKeys()).toEqual([]);
+  });
+
   it('saves (synchronizes) a PBL v2 scene under the server key and mints nothing', async () => {
     const { synchronizePBLProjectRuntime } = await import('@/lib/pbl/v2/runtime/hydration');
 
+    const { markLegacyGuidedCourse } = await import('@/lib/pbl/v2/runtime/managed-course');
+    expect(markLegacyGuidedCourse(STAGE_ID)).toBe(true);
     await expect(
       synchronizePBLProjectRuntime({
         stageId: STAGE_ID,
@@ -187,6 +202,8 @@ describe('PBL v2 runtime under server persistence', () => {
     const { hydratePBLProjectFromRuntime } = await import('@/lib/pbl/v2/runtime/hydration');
     const { drainProjectRuntime } = await import('@/lib/pbl/v2/runtime/drain');
 
+    const { markLegacyGuidedCourse } = await import('@/lib/pbl/v2/runtime/managed-course');
+    expect(markLegacyGuidedCourse(STAGE_ID)).toBe(true);
     await hydratePBLProjectFromRuntime({
       stageId: STAGE_ID,
       sceneId: SCENE_ID,
