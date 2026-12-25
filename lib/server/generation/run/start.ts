@@ -160,17 +160,18 @@ async function validateQwenNarratorVoices(
     unavailable: new Set(),
   })?.voice;
   if (!chosen) return;
+  const matchesPreference =
+    input.voice?.providerId === chosen.providerId && input.voice.voiceId === chosen.voiceId;
+  const matchesNarrator =
+    narrator?.voiceConfig?.providerId === chosen.providerId &&
+    narrator.voiceConfig.voiceId === chosen.voiceId;
   assertNarratorVoiceCompatibility(
     [
       {
         providerId: chosen.providerId,
         voiceId: chosen.voiceId,
-        name: narrator?.voiceConfig ? narrator.name : input.voice?.name,
-        agentName:
-          narrator?.voiceConfig?.providerId === chosen.providerId &&
-          narrator.voiceConfig.voiceId === chosen.voiceId
-            ? narrator.name
-            : undefined,
+        name: matchesPreference ? input.voice?.name : undefined,
+        agentName: matchesNarrator ? narrator?.name : undefined,
       },
     ],
     connection.voices,

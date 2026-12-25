@@ -74,4 +74,30 @@ describe('generation-start narrator voice validation', () => {
       ),
     ).not.toThrow();
   });
+
+  it('reports the voice id instead of the narrator name when no voice name matches', () => {
+    const refusal = startRefusal(
+      (() => {
+        try {
+          assertNarratorVoiceCompatibility(
+            [
+              {
+                providerId: 'qwen-tts',
+                voiceId: 'qwen-tts-vc-stale-clone',
+                agentName: 'Teacher',
+              },
+            ],
+            undefined,
+          );
+        } catch (error) {
+          return error;
+        }
+        throw new Error('expected voice validation to refuse');
+      })(),
+    );
+    expect(refusal?.code).toBe('QWEN_VC_RECLONE_REQUIRED');
+    expect(refusal?.message).toContain(
+      'Voice "qwen-tts-vc-stale-clone" bound to narrator "Teacher"',
+    );
+  });
 });
