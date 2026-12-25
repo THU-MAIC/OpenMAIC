@@ -250,7 +250,12 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     return registerRunMediaRetry(input.classroomId, async (elementId) => {
       const current = viewRef.current;
       if (!current) throw new Error('The generation run is not loaded');
-      await retryRunMedia(current, elementId);
+      try {
+        await retryRunMedia(current, elementId);
+      } catch (error) {
+        toast.error(runErrorText(error, getClientTranslation, 'generation.mediaGenerationFailed'));
+        throw error;
+      }
       // Follow the run again for the retried item.
       await refresh();
     });

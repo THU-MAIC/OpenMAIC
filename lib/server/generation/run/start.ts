@@ -18,12 +18,14 @@ import {
   ClassroomMaterialsRejectedError,
   resolveClassroomMaterials,
 } from '@/lib/server/classroom-materials';
-import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
 import {
   authorizeGenerationStart,
   GenerationStartRefusedError,
 } from '@/lib/server/generation-run-hooks/runtime';
-import type { GenerationStartOrigin } from '@/lib/server/generation-run-hooks/types';
+import type {
+  GenerationRunLimits,
+  GenerationStartOrigin,
+} from '@/lib/server/generation-run-hooks/types';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { WorkspaceEndpointError } from '@/lib/server/model-config/media';
 import { extractionFailureMessage } from '@/lib/types/material-extraction-failure';
@@ -36,9 +38,9 @@ import {
   createGenerationRunOnce,
   findStartedGenerationRun,
   generateRunId,
-  refuseOverRunLimits,
   WaitingRunLimitError,
   type CreateRunOptions,
+  type RunLimits,
   type StartResult,
   type StoredRun,
 } from './store';
@@ -163,24 +165,35 @@ async function checkStart(ownerId: string, input: GenerationRunInput): Promise<v
   if (agentIds.length > 0) await resolveAgentsForOwner(ownerId, agentIds);
 }
 
+/** The limits the host gave the owner, and the installation's own for those it did not. */
+export function ownerRunLimits({ maxActive, maxWaiting }: GenerationRunLimits = {}): RunLimits {
+  const config = generationRunConfig();
+  const limit = (given: number | null | undefined, own: number) =>
+    given === null ? Infinity : (given ?? own);
+  return {
+    maxActiveRunsPerOwner: limit(maxActive, config.maxActiveRunsPerOwner),
+    maxWaitingRunsPerOwner: limit(maxWaiting, config.maxWaitingRunsPerOwner),
+  };
+}
+
 /** The id and the limits of the run to create, with what the host attached when it admitted it. */
 export async function admitStart(
   ownerId: string,
   input: GenerationRunInput,
   start?: StartRequest,
 ): Promise<CreateRunOptions> {
-  const { maxActiveRunsPerOwner, maxWaitingRunsPerOwner } = generationRunConfig();
-  const options = { id: generateRunId(), maxActiveRunsPerOwner, maxWaitingRunsPerOwner };
-  // Only when a host registered it: a start is unchanged without.
-  if (!start || !getGenerationRunHooks().authorizeStart) return options;
-  await refuseOverRunLimits(ownerId, options);
-  const attributes = await authorizeGenerationStart({
-    runId: options.id,
-    principal: start.principal,
-    ownerId,
-    input,
-    request: start.request,
-    origin: start.origin,
-  });
-  return { ...options, attributes };
+  const id = generateRunId();
+  // Before the limits, which the host may set for this owner; the create decides them.
+  const admission =
+    start &&
+    (await authorizeGenerationStart({
+      action: 'start',
+      runId: id,
+      principal: start.principal,
+      ownerId,
+      input,
+      request: start.request,
+      origin: start.origin,
+    }));
+  return { id, ...ownerRunLimits(admission?.limits), attributes: admission?.attributes };
 }

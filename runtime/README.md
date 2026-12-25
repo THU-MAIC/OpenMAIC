@@ -62,7 +62,7 @@ What the forwarder does:
 - It passes the contract's operations only, with their own parameters and
   headers (`accept`, `idempotency-key`, `last-event-id`), and the body up to the
   operation's limit. A `POST` from another site's page is refused (`403`).
-- For a start it also passes the browser's other headers, which a host's
+- For a start, a confirmed outline and a Retry it also passes the browser's other headers, which a host's
   `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
   `x-openmaic-principal`, `x-openmaic-key-scope`, hop-by-hop headers and what
   describes the browser's own connection (`host`, `content-length`,
@@ -182,7 +182,8 @@ the service key. Everything else a host adds is a hook it registers at startup:
 The generation run hooks (`lib/server/generation-run-hooks`) keep working:
 `authorizeStart` is asked for a start through the kernel too, with the origin
 `generation-runs`, before the transaction that creates the run, which gets the
-`runId` the hook was told. Its `request` carries the caller's headers without
+`runId` the hook was told, and before a confirmed outline or a Retry puts a run
+back to work. Its `request` carries the caller's headers without
 `authorization` and `x-openmaic-principal`: the transport removes the
 runtime's own credentials before any handler sees the headers.
 `authorizeSessionTurn` is asked before each message to the agent,
