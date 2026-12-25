@@ -5,7 +5,7 @@ import { abortable } from '@/lib/server/agent-runtime/abortable';
 import { authorizeCourseRead } from '@/lib/server/courses/access';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
-/** How long one check may wait on the database and the host library. */
+/** How long one check may wait on a course access decision. */
 const CHECK_TIMEOUT_MS = 5_000;
 /** Maximum age of a successful check on this stream. */
 const RECHECK_MS = 5_000;

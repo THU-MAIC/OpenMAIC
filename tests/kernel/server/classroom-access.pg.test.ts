@@ -10,10 +10,7 @@ import { DocumentNotFoundError } from '@openmaic/storage';
 
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { followFrames } from '@/lib/server/generation/run/stream';
-import {
-  configurePersistenceHooks,
-  resetPersistenceHooksForTests,
-} from '@/lib/server/persistence-hooks/registry';
+import * as courses from '@/lib/server/courses/access';
 import { ClassroomAccessError, classroomAccess } from '@/runtime/handlers/classroom-access';
 import { courseDocument, storeFor } from '../../persistence/_stage-meta-tenancy-scenarios';
 
@@ -36,20 +33,19 @@ const FAST = { timeoutMs: 200, recheckMs: 50 };
 
 describe.skipIf(!url)('classroom access', () => {
   let admin: Pool, db: Pool;
-  // The host library: lists the course, unlists it, fails, or never answers.
-  let host: 'ok' | 'revoked' | 'down' | 'hang' = 'ok';
-  let listed = '';
+  let state: 'ok' | 'revoked' | 'down' | 'hang' = 'ok';
   let calls = 0;
-  const list = async () => {
-    calls++;
-    if (host === 'down') throw new Error('secret host detail');
-    if (host === 'hang') await new Promise(() => {});
-    return host === 'ok' ? [listed] : [];
-  };
 
   beforeAll(async () => {
     vi.stubEnv('ASSET_S3_BUCKET', '');
-    configurePersistenceHooks({ name: 'access', library: { name: 'shared', list } });
+    const authorize = courses.authorizeCourseRead;
+    vi.spyOn(courses, 'authorizeCourseRead').mockImplementation(async (...args) => {
+      calls++;
+      if (state === 'down') throw new Error('secret access detail');
+      if (state === 'hang') await new Promise(() => {});
+      if (state === 'revoked') throw new DocumentNotFoundError(args[2], 'no such course');
+      return authorize(...args);
+    });
     admin = new Pool({ connectionString: url });
     await admin.query('CREATE SCHEMA ' + schema);
     db = new Pool({ connectionString: url, options: '-c search_path=' + schema });
@@ -59,16 +55,16 @@ describe.skipIf(!url)('classroom access', () => {
     await db.end();
     await admin.query('DROP SCHEMA ' + schema + ' CASCADE');
     await admin.end();
-    resetPersistenceHooksForTests();
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
   });
 
   const course = async () => {
-    listed = randomUUID();
+    const id = randomUUID();
     calls = 0;
-    host = 'ok';
-    await storeFor(db, 'user:author').saveDocument(courseDocument(listed));
-    return listed;
+    state = 'ok';
+    await storeFor(db, 'user:author').saveDocument(courseDocument(id));
+    return id;
   };
 
   /** Numbered frames up to `total` over the real followFrames; counts its reads. */
@@ -91,13 +87,13 @@ describe.skipIf(!url)('classroom access', () => {
     const id = await course();
     const { check } = classroomAccess(db, student, id, new AbortController().signal, FAST);
     await expect(check()).resolves.toBeUndefined();
-    host = 'revoked';
+    state = 'revoked';
     await expect(check()).rejects.toBeInstanceOf(DocumentNotFoundError);
-    host = 'down';
+    state = 'down';
     const down = await check().catch((e: unknown) => e);
     expect(down).toMatchObject({ code: 'ACCESS_CHECK_FAILED' });
     expect(String((down as Error).message)).not.toContain('secret');
-    host = 'hang';
+    state = 'hang';
     const t = performance.now();
     await expect(check()).rejects.toMatchObject({ code: 'ACCESS_CHECK_TIMEOUT' });
     expect(performance.now() - t).toBeLessThan(1_000);
@@ -108,8 +104,8 @@ describe.skipIf(!url)('classroom access', () => {
       new AbortController().signal,
       FAST,
     );
-    host = 'ok';
-    listed = 'not-this-course';
+    state = 'ok';
+    await db.query('UPDATE stage_meta SET deleted_at=now() WHERE stage_id=$1', [id]);
     await expect(other.check()).rejects.toBeInstanceOf(DocumentNotFoundError);
   });
 
@@ -119,7 +115,7 @@ describe.skipIf(!url)('classroom access', () => {
     vi.useFakeTimers({ toFake: ['performance'] });
     try {
       await access.check();
-      host = 'revoked';
+      state = 'revoked';
       vi.advanceTimersByTime(4999);
       for (let i = 1; i <= 600; i++) {
         expect((await frames.next()).value).toBe(i);
@@ -143,13 +139,13 @@ describe.skipIf(!url)('classroom access', () => {
     ['revoked', DocumentNotFoundError],
     ['down', ClassroomAccessError],
     ['hang', ClassroomAccessError],
-  ] as const)('a silent stream ends when the host turns %s', async (state, kind) => {
+  ] as const)('a silent stream ends when access turns %s', async (outcome, kind) => {
     const id = await course();
     const { access, frames } = follow(id, 3);
     const seen: number[] = [];
     const t = { at: 0 };
     setTimeout(() => {
-      host = state;
+      state = outcome;
       t.at = performance.now();
     }, 150);
     const error = await (async () => {
@@ -157,7 +153,7 @@ describe.skipIf(!url)('classroom access', () => {
     })().catch((e: unknown) => e);
     expect(seen).toEqual([1, 2, 3]);
     expect(error).toBeInstanceOf(kind);
-    if (state === 'hang') expect(error).toMatchObject({ code: 'ACCESS_CHECK_TIMEOUT' });
+    if (outcome === 'hang') expect(error).toMatchObject({ code: 'ACCESS_CHECK_TIMEOUT' });
     expect(access.signal.aborted).toBe(true);
     expect(performance.now() - t.at).toBeLessThan(FAST.timeoutMs + FAST.recheckMs + 300);
   });

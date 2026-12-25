@@ -1,4 +1,5 @@
-import * as hooks from '@/lib/server/persistence-hooks/registry';
+import * as courses from '@/lib/server/courses/access';
+import { DocumentNotFoundError } from '@openmaic/storage';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as log from '@/lib/persistence/native-chat-log';
@@ -128,27 +129,17 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
     };
   }
 
-  it('ends a buffered shared-course stream on revocation and distinguishes a host outage', async () => {
+  it('ends a buffered shared-course stream on revocation and distinguishes an access check failure', async () => {
     const id = randomUUID();
-    let state: 'listed' | 'removed' | 'down' = 'listed';
-    let calls = 0;
-    const list = async () => {
-      calls++;
-      if (state === 'down') throw new Error('PRIVATE host error');
-      return state === 'listed' ? [id] : [];
-    };
-    const original = hooks.getPersistenceHooks();
-    const host = vi.spyOn(hooks, 'getPersistenceHooks').mockReturnValue({
-      ...original,
-      library: { name: 'shared', list },
-    });
+    const authorize = courses.authorizeCourseRead;
+    const access = vi.spyOn(courses, 'authorizeCourseRead').mockImplementation(authorize);
     const { sendSse } = sse;
     const paused = vi.spyOn(sse, 'sendSse').mockImplementationOnce((res, frames, signal) => {
       async function* revoke() {
         for await (const item of frames) {
           yield item;
           if (item.cursor !== 2) continue;
-          state = 'removed';
+          access.mockRejectedValue(new DocumentNotFoundError(id, 'no such course'));
           vi.advanceTimersByTime(5000);
         }
       }
@@ -164,25 +155,35 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
       await append(writer, open(), say('A'));
       await append(writer, say('PRIVATE', 1));
       await command({ ...(await control()), type: 'continue' });
-      calls = 0;
+      access.mockClear();
       expect((await snapshot()).fragments).toHaveLength(2);
-      expect(calls).toBe(2);
+      expect(access).toHaveBeenCalledTimes(2);
       vi.useFakeTimers({ toFake: ['performance'] });
-      calls = 0;
+      access.mockClear();
       expect(await throughEnd(await stream())).toMatchObject([
         { type: 'turn_started' },
         { seq: 2, fragments: [{ text: 'A' }] },
       ]);
       // Opening covers the handoff scan too. Only the expired window checks again.
-      expect(calls).toBe(2);
+      expect(access).toHaveBeenCalledTimes(2);
       await expect(snapshot()).rejects.toMatchObject({ status: 404 });
-      state = 'down';
+      access.mockRejectedValue(new Error('PRIVATE access error'));
+      await expect(snapshot()).rejects.toMatchObject({ status: 503 });
       await expect(stream()).rejects.toMatchObject({ status: 503 });
     } finally {
       vi.useRealTimers();
-      host.mockRestore();
+      access.mockRestore();
       paused.mockRestore();
     }
+  });
+
+  it('can reopen a chat on a linked course until the course is deleted', async () => {
+    const stageId = randomUUID();
+    const { writer, snapshot, stream } = await start(false, 600000, 'user:teacher', stageId);
+    expect((await snapshot()).id).toBe(writer.id);
+    await kernel.pool.query('UPDATE stage_meta SET deleted_at=now() WHERE stage_id=$1', [stageId]);
+    await expect(snapshot()).rejects.toMatchObject({ status: 404 });
+    await expect(stream()).rejects.toMatchObject({ status: 404 });
   });
 
   it('uses the receipt as the first public cursor and rejects a foreign or future read', async () => {
