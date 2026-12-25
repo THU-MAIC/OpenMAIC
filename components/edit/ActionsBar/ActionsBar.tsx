@@ -16,7 +16,7 @@
  * (setLaser → LaserPointerOverlay, setSpotlight → SpotlightOverlay).
  *
  * Editing (persisted via useStageStore.updateScene → actions-edit ops):
- * - speech clip text is editable inline (typing is one undoable burst);
+ * - speech clip text is editable inline (commit on blur);
  * - the header "Add action" pill opens ActionPicker to insert a new action;
  * - existing items drag to reorder; each card carries a delete button;
  * - clicking an element-bound cue arms canvas pick mode (useCanvasStore.pickTarget
@@ -25,7 +25,6 @@
  *
  * Reactive to the stage store; collapse and height belong to the dock.
  */
-import { useCourseTimeline } from '@/lib/edit/course-timeline';
 import { nanoid } from 'nanoid';
 import { commitCourseEdit, stampGeneratedAudio } from '@/lib/edit/course-edit';
 import {
@@ -641,6 +640,26 @@ function SpeechClip({
   onDragEnd: () => void;
 }) {
   const { t } = useI18n();
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const [val, setVal] = useState(text);
+  // Has the user typed since the last external sync? If not, external text
+  // changes (e.g. an agent regeneration mid-edit) are adopted even while
+  // focused — so a stale draft can't clobber regenerated narration on blur.
+  const dirtyRef = useRef(false);
+
+  useEffect(() => {
+    if (document.activeElement !== ref.current || !dirtyRef.current) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sync external text in only when not mid-edit
+      setVal(text);
+      dirtyRef.current = false;
+    }
+  }, [text]);
+
+  const commit = () => {
+    if (dirtyRef.current && val !== text) onCommit(val);
+    dirtyRef.current = false;
+  };
+
   const needsText = !text.trim();
 
   return (
@@ -669,7 +688,7 @@ function SpeechClip({
             audioInvalidated={audioInvalidated}
             sceneOrder={sceneOrder}
             language={language}
-            text={text}
+            text={val}
             refreshKey={ttsRefresh}
             regenerating={regenerating}
             onGenerated={onGenerated}
@@ -688,14 +707,16 @@ function SpeechClip({
         </span>
       </div>
       <QuietTextarea
+        ref={ref}
+        data-commit-on-unload=""
         lineHeightPx={SPEECH_LINE_PX}
         wrapperClassName="mt-1"
-        value={text}
-        onChange={(e) => onCommit(e.target.value)}
-        onBlur={() => {
-          const stageId = useStageStore.getState().stage?.id;
-          if (stageId) useCourseTimeline.getState().sealBurst(stageId);
+        value={val}
+        onChange={(e) => {
+          dirtyRef.current = true;
+          setVal(e.target.value);
         }}
+        onBlur={commit}
         placeholder={t('edit.timeline.speechPlaceholder')}
         className="px-3 text-[12.5px] leading-[19px] text-foreground/90 placeholder:text-muted-foreground/40"
       />
@@ -829,7 +850,7 @@ function DiscussionClip({
   const { t } = useI18n();
   const needsTopic = !topic.trim();
   // Local drafts committed on blur; synced from props when not mid-edit so a
-  // concurrent store update can't clobber an in-flight edit.
+  // concurrent store update can't clobber an in-flight edit (mirrors SpeechClip).
   const [topicVal, setTopicVal] = useState(topic);
   const [promptVal, setPromptVal] = useState(prompt);
   const topicDirty = useRef(false);
@@ -1519,9 +1540,8 @@ export function ActionsBar({ sceneId }: { sceneId: string }) {
                             // The new wording has no audio until regenerated. The old
                             // clip's local copy stays: an undo brings its reference
                             // back, and nothing resolves it while the line names no id.
-                            commitCourseEdit({ coalesceKey: `speech:${sceneId}:${key}` }, () =>
-                              writeActions((cur) => setSpeechTextClearAudioById(cur, key, text)),
-                            );
+                            commit((cur) => setSpeechTextClearAudioById(cur, key, text));
+                            setTtsRefresh((n) => n + 1);
                           }}
                           onGenerated={(assetId, sourceText) => {
                             stampGeneratedAudio(sceneId, key, sourceText, assetId);

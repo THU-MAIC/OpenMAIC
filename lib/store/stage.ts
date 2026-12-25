@@ -1745,12 +1745,22 @@ function kickPendingSave(): void {
   });
 }
 
+// Reloading need not blur the active editor. Finish its draft synchronously
+// before the unload write reads the course, leaving unrelated fields alone.
+function commitFocusedEdit(): void {
+  const field = typeof document !== 'undefined' && document.activeElement;
+  if (field && field instanceof HTMLElement && field.hasAttribute('data-commit-on-unload')) {
+    field.blur();
+  }
+}
+
 /**
  * The page's `beforeunload` handler: write what can be written now, and ask
  * the user to confirm leaving only when a document change would be lost.
  * Nothing pending, nothing asked.
  */
 export function handleBeforeUnload(event: Pick<BeforeUnloadEvent, 'preventDefault'>): void {
+  commitFocusedEdit();
   const wouldLoseChanges = writePendingChangesForUnload();
   // Whatever is left (chats, and anything that could not be sent above)
   // still gets the regular attempt, which completes if the user stays.
@@ -1769,6 +1779,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', handleBeforeUnload);
   // Mobile browsers often skip beforeunload; pagehide still fires on the way out.
   window.addEventListener('pagehide', () => {
+    commitFocusedEdit();
     writePendingChangesForUnload();
   });
 }
