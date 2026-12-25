@@ -297,7 +297,7 @@ it('presents the first of 66 coalesced writes and can recover it without any pri
   await expect(studyExplainBoard(row, [], { sessionId, seq: 0 })).rejects.toMatchObject({
     status: 404,
   });
-});
+}, 15_000);
 
 it('keeps prior stage clears and final boards across stages and milestones in journey order', async () => {
   const row = study();

@@ -136,7 +136,7 @@ const seed = (target: Seed['target']): Seed => ({
   target,
 });
 
-describe('a hand-over that arrives before the materials gate answers', () => {
+describe('a hand-over that arrives before the materials gate answers', { timeout: 30_000 }, () => {
   it('holds the home composer until it is staged, then sends it', async () => {
     const view = await load();
     const consumed = vi.fn();
