@@ -1163,7 +1163,9 @@ transaction that creates the run. A hook that used `tx` moves on like this:
 ```ts
 // At most 100 courses a day for the whole school. hostDb is host code; here its
 // tables are in core's database, so one statement can look for the runs.
-async authorizeStart({ runId, ownerId }) {
+async authorizeStart({ runId, ownerId, action }) {
+  // A confirmation or a Retry continues a course that was counted at its start.
+  if (action !== 'start') return { allow: true };
   return hostDb.transaction(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtext('my-host.starts'))");
     await db.query(
