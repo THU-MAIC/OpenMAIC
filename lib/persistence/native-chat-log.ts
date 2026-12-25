@@ -9,13 +9,30 @@ import {
 import { RuntimeSessionExistsError, type RuntimeStore } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/runtime/pg';
 
+import {
+  nodePostgresTransaction,
+  type ConnectableQueryable,
+} from '@openmaic/storage/server/reference';
+
+import {
+  GUIDED_KIND,
+  GUIDED_PREFIX,
+  guardLegacyProjectWrites,
+  lockProjectHistory,
+} from './guided-study-log';
+import { fenceOwnerWrite } from './owner-merges';
 import { guardedServerRuntimeStore, isQueryableStageId } from './runtime-tombstone-guard';
 
 export const NATIVE_CHAT_KIND = 'nativeConversation';
 export const NATIVE_CHAT_PREFIX = 'native-conversation:';
 
 function reserved(session: Pick<RuntimeSession, 'id' | 'kind'>): boolean {
-  return session.kind === NATIVE_CHAT_KIND || session.id.startsWith(NATIVE_CHAT_PREFIX);
+  return (
+    session.kind === NATIVE_CHAT_KIND ||
+    session.id.startsWith(NATIVE_CHAT_PREFIX) ||
+    session.kind === GUIDED_KIND ||
+    session.id.startsWith(GUIDED_PREFIX)
+  );
 }
 
 /**
@@ -23,8 +40,11 @@ function reserved(session: Pick<RuntimeSession, 'id' | 'kind'>): boolean {
  * writes and record reads, resolve getSession first. Reserve the whole ID
  * space even before a log exists so ordinary sessions cannot occupy it.
  */
-export function runtimeForPersistenceHttp(inner: RuntimeStore, db: Queryable): RuntimeStore {
-  const store = guardedServerRuntimeStore(inner, db);
+export function runtimeForPersistenceHttp(
+  inner: RuntimeStore,
+  db: ConnectableQueryable,
+): RuntimeStore {
+  const store = guardLegacyProjectWrites(guardedServerRuntimeStore(inner, db), db);
   return {
     ...store,
     async createSession(init) {
@@ -32,7 +52,7 @@ export function runtimeForPersistenceHttp(inner: RuntimeStore, db: Queryable): R
       return store.createSession(init);
     },
     async getSession(id) {
-      if (id.startsWith(NATIVE_CHAT_PREFIX)) return undefined;
+      if (id.startsWith(NATIVE_CHAT_PREFIX) || id.startsWith(GUIDED_PREFIX)) return undefined;
       const session = await store.getSession(id);
       return session && !reserved(session) ? session : undefined;
     },
@@ -44,12 +64,20 @@ export function runtimeForPersistenceHttp(inner: RuntimeStore, db: Queryable): R
       if (!isQueryableStageId(stageId) || !isQueryableStageId(learnerKey)) return;
       // The SDK bulk clear skips getSession. Keep the exclusion in the DELETE
       // itself so a concurrent private create cannot slip past a preflight.
-      await db.query(
-        `DELETE FROM runtime_sessions
-          WHERE stage_id = $1 AND learner_key = $2
-            AND kind <> $3 AND NOT starts_with(id, $4)`,
-        [stageId, learnerKey, NATIVE_CHAT_KIND, NATIVE_CHAT_PREFIX],
-      );
+      await nodePostgresTransaction(db)(async (tx) => {
+        await fenceOwnerWrite(tx, learnerKey, stageId);
+        await lockProjectHistory(tx, learnerKey, stageId);
+        await tx.query(
+          `DELETE FROM runtime_sessions
+            WHERE stage_id = $1 AND learner_key = $2
+              AND kind <> $3 AND NOT starts_with(id, $4)
+              AND kind <> $5 AND NOT starts_with(id, $6)
+              AND (kind <> 'pbl' OR NOT EXISTS (
+                SELECT 1 FROM runtime_sessions
+                 WHERE stage_id=$1 AND learner_key=$2 AND kind=$5))`,
+          [stageId, learnerKey, NATIVE_CHAT_KIND, NATIVE_CHAT_PREFIX, GUIDED_KIND, GUIDED_PREFIX],
+        );
+      });
     },
   };
 }
