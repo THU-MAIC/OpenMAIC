@@ -285,6 +285,7 @@ describe('a stream request', () => {
     });
     const response = await send(base, `${RUN}/events`);
     expect(response.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
+    expect(response.headers.get('x-accel-buffering')).toBe('no');
     expect(await response.text()).toBe(
       `id: 4\nevent: research_sources\ndata: ${JSON.stringify(event(4, 'two\nlines').frame)}\n\n` +
         'event: caught_up\ndata: {"type":"caught_up","from":3,"seq":4}\n\n',

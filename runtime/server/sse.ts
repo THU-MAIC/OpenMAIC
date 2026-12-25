@@ -55,6 +55,7 @@ export async function sendSse(
   res.writeHead(200, {
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-cache, no-transform',
+    'x-accel-buffering': 'no',
     'x-content-type-options': 'nosniff',
     // A stream is the last answer on its connection.
     connection: 'close',

@@ -402,6 +402,7 @@ describe('what comes back', () => {
         res.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-cache, no-transform',
+          'x-accel-buffering': 'no',
         });
         res.write('id: 1\nevent: a\ndata: {}\n\n');
       };
@@ -414,6 +415,7 @@ describe('what comes back', () => {
     expect(received[0]!.headers['last-event-id']).toBe('41');
     expect(response.headers.get('content-type')).toContain('text/event-stream');
     expect(response.headers.get('cache-control')).toContain('no-transform');
+    expect(response.headers.get('x-accel-buffering')).toBe('no');
     const reader = response.body!.getReader();
     const next = async () => new TextDecoder().decode((await reader.read()).value);
     // Each frame arrives while the stream is open, not when it ends.
