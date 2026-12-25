@@ -30,4 +30,9 @@ export type {
   PersistenceHooks,
   Queryable,
 } from './types';
-export { configureAssetByteStore, configurePersistenceHooks } from './registry';
+export type { MaterialByteStore } from '../materials/bytes';
+export {
+  configureAssetByteStore,
+  configureMaterialByteStore,
+  configurePersistenceHooks,
+} from './registry';

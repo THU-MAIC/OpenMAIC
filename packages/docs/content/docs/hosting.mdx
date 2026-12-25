@@ -1059,6 +1059,28 @@ configureAssetByteStore({
 | `beforeAssetAllocate(principal, req)` | Every upload over `/api/persistence/assets`: `POST /assets` (`req.operation: 'create'`) and `PUT /assets/{id}/content` (`'replace'`, with the decoded `req.assetId`), after the owner is resolved and before the body is read. Also every project package install over `POST /api/pbl/v3/packages` (`req.operation: 'create'`), once per request, after the body is read and validated and before any package is stored | Resolve `undefined` to proceed or a `Response` to answer with it; nothing is stored and no quota is counted. Refusing a package install fails the whole classroom import that sent it, because the import stops before it writes the course. Decide on `operation` / `assetId`, which are the storage handler's own routing; `url` is the request as received. Media an agent run generates on the server is not an HTTP upload and does not pass this hook; the per-owner quota still bounds it. |
 | `configureAssetByteStore({ name, create, signsReadUrls? })` | Lazily, by the persistence route and by the asset collector | `create({ queryable })` returns an `AssetByteStore` (`@openmaic/storage`) that keeps bytes outside the registry database and declares it with `writesOutsideRegistryDatabase: true`. The flag is trusted: a store that sets it but writes through the registry database can deadlock. Replaces the `ASSET_S3_BUCKET` switch; setting both stops the server. |
 
+#### Files of older materials
+
+Material files uploaded before OpenMAIC kept them with its other assets, their extraction
+results, and the web pages and files a conversation collects are in the data directory,
+under keys like `materials/<owner>/<id>`. If yours are in an object store, register it
+under the same keys. OpenMAIC then reads, writes and deletes them there, and the
+cleanup of deleted materials uses it too:
+
+```ts
+// host/server.ts, in registerHost()
+const { configureMaterialByteStore } = await import('@/lib/server/persistence-hooks');
+configureMaterialByteStore({
+  put: (key, body, mime) => bucket.upload(key, body, mime), // host code
+  get: (key) => bucket.download(key), // a Buffer; rejects when there is none
+  delete: (key) => bucket.remove(key), // resolves when there is none
+  deletePrefix: (prefix) => bucket.removeAll(prefix), // ends with `/`
+});
+```
+
+Nothing is copied: files already in the data directory have to be moved by you.
+`configureAssetByteStore` and `ASSET_S3_BUCKET` do not cover these files.
+
 #### Creating courses
 
 **What counts as a create.** A course is created by the transaction that
@@ -1157,6 +1179,7 @@ memory has one copy in each process; keep what both need in your own database.
 | `courses.authorizeCreate`, `courses.onCreated`, and the deprecated `authorizeCreate`, `onCreate` | A course that a page saves | A course that a generation, the agent or `/v1/courses` creates |
 | `library` | `GET /api/stages` | `/v1/courses`, which the web app lists its courses through |
 | `beforeAssetAllocate` | Every upload | |
+| `configureMaterialByteStore` | Reads, writes and deletes | Reads, writes, deletes and cleanup |
 | `configureAssetByteStore` | Uploads and downloads | Generated media, and the collector |
 | `authorizeStart` | `POST /api/generate-classroom` | Every other start |
 | `authorizeSessionTurn` | | Every message to the agent |
