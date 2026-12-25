@@ -7,7 +7,8 @@
  * suffix-strip fallback) and try each until one returns a model list.
  */
 
-import { z } from 'zod';
+import { Type, type Static } from 'typebox';
+import { Check } from 'typebox/value';
 
 import { appAttributionHeaders } from '@/lib/config/app-attribution';
 import { createLogger } from '@/lib/logger';
@@ -134,16 +135,17 @@ export function buildModelsUrlCandidates(
   return candidates.filter((url, i) => candidates.indexOf(url) === i);
 }
 
-const modelsApiResponse = z.object({
-  data: z.array(
-    z.object({
-      id: z.string().min(1),
-      owned_by: z.string().optional().catch(undefined),
+const modelsApiResponse = Type.Object({
+  data: Type.Array(
+    Type.Object({
+      id: Type.String({ minLength: 1 }),
+      // Informative only: an owner that is not text does not refuse the list.
+      owned_by: Type.Optional(Type.Unknown()),
     }),
   ),
 });
 
-type ModelsApiResponse = z.infer<typeof modelsApiResponse>;
+type ModelsApiResponse = Static<typeof modelsApiResponse>;
 
 /**
  * Fetches the model list by trying each candidate URL in order. A 404/405 means
@@ -196,7 +198,10 @@ export async function fetchModels(
     }
     if (body === null) continue;
     return body.data
-      .map((m) => ({ id: m.id, ownedBy: m.owned_by }))
+      .map((m) => ({
+        id: m.id,
+        ownedBy: typeof m.owned_by === 'string' ? m.owned_by : undefined,
+      }))
       .sort((a, b) => a.id.localeCompare(b.id));
   }
 
@@ -258,11 +263,10 @@ async function fetchModelsCandidate(
         // A SyntaxError quotes a snippet of the body; report the status only.
         throw new ModelFetchError(res.status, 'The model list response is not valid JSON');
       }
-      const parsed = modelsApiResponse.safeParse(json);
-      if (!parsed.success) {
+      if (!Check(modelsApiResponse, json)) {
         throw new ModelFetchError(res.status, 'The model list response is invalid');
       }
-      return parsed.data;
+      return json;
     }
     if (res.status === 404 || res.status === 405) return null;
     throw new ModelFetchError(res.status, `HTTP ${res.status}`);
