@@ -14,6 +14,7 @@ import {
 } from '@/lib/server/materials/keyed-commands';
 import { readMaterialSnapshot } from '@/lib/server/materials/read';
 import { receiveMaterialPart } from '@/lib/server/materials/uploads';
+import { putMaterialPart } from '@/runtime/handlers/materials';
 
 import {
   ACCOUNT,
@@ -137,6 +138,44 @@ describe.skipIf(!contractUrl)(
         'SELECT committed_at IS NULL AS pending FROM asset_entries',
       );
       expect(rows).toEqual([{ pending: false }]);
+    });
+
+    it('takes several uploads of the same file at once', async () => {
+      await boot();
+      const file = twoPartFile();
+      const upload = async (delay: number) => {
+        const id = await register(file);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        for (const number of [1, 2]) {
+          await receiveMaterialPart(account, id, number, partOf(file, number));
+        }
+        await completeMaterialUploadOnce(account, key(), id);
+      };
+      for (let round = 0; round < 5; round += 1) {
+        await Promise.all([0, 40, 80, 120].map(upload));
+      }
+      const { rows } = await pool.query('SELECT status FROM owner_material');
+      expect(rows).toEqual(Array.from({ length: 20 }, () => ({ status: 'ready' })));
+    });
+
+    it('answers 503 for a part that lost a deadlock, so that the client sends it again', async () => {
+      await boot();
+      const file = Buffer.from('%PDF-1.7 small');
+      const id = await register(file);
+      await pool.query(`
+        CREATE FUNCTION lose_deadlock() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END $$;
+        CREATE TRIGGER lose_deadlock BEFORE INSERT ON asset_entries
+          FOR EACH ROW EXECUTE FUNCTION lose_deadlock();`);
+      const send = () =>
+        putMaterialPart({
+          caller: { principal: account },
+          params: { id, number: '1' },
+          body: file,
+        } as never);
+      expect(await send()).toMatchObject({ status: 503, headers: { 'retry-after': '2' } });
+      await pool.query('DROP TRIGGER lose_deadlock ON asset_entries');
+      expect(await send()).toMatchObject({ status: 200 });
     });
 
     it('either completes an upload or gives it up, when both come at once', async () => {
