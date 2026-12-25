@@ -208,9 +208,9 @@ describe('a PDF that is sent in parts', () => {
     await parse();
     const [first, second] = [calls.slice(0, 3), calls.slice(3)];
     expect(first.map(({ document }) => document?.pages)).toEqual([
-      { first: 1, last: 2 },
-      { first: 3, last: 4 },
-      { first: 5, last: 5 },
+      { first: 1, last: 2, total: 5 },
+      { first: 3, last: 4, total: 5 },
+      { first: 5, last: 5, total: 5 },
     ]);
     expect(new Set(first.map(({ document }) => document?.id)).size).toBe(1);
     expect(new Set(first.map(({ callId }) => callId)).size).toBe(3);

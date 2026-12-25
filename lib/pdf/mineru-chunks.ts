@@ -264,7 +264,7 @@ export async function parseMinerUPdfChunks(
               {
                 kind: 'document',
                 purpose: 'document-parsing',
-                pages: { first: start + 1, last: end },
+                pages: { first: start + 1, last: end, total: pages },
               },
               () => parse(chunkBytes, `pages-${start + 1}-${end}.pdf`, signal),
             );

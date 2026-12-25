@@ -1472,7 +1472,7 @@ configureServiceCalls({
 | `ownerId` | Whose usage it is. In the background it is the account that a visitor's work was claimed into, once it was. |
 | `runId`, `sessionId`, `materialId`, `courseId` | The generation, the conversation, the uploaded file and the course it belongs to, when there is one. A call that a page makes by itself names its owner and, in a classroom, the course. That course is the one the page says it shows: look it up before you charge anybody but `ownerId` for it. |
 | `headers` | For a call that a page makes by itself: the headers of its request, without `authorization`, `cookie` and the Runtime's credentials, as for `authorizeSessionTurn`. Absent for everything else. |
-| `document` | For `document` only. `id` is the same for every request of one parsing of a document. A long PDF may be sent to a self-hosted MinerU in parts (`PDF_MINERU_CHUNK_PAGES`); `pages` then has the `first` and `last` page of the part, counted from 1. Without `pages` the document is sent whole. |
+| `document` | For `document` only. `id` is the same for every request of one parsing of a document. A long PDF may be sent to a self-hosted MinerU in parts (`PDF_MINERU_CHUNK_PAGES`); `pages` then has the `first` and `last` page of the part, counted from 1, and the `total` of the document. Several parts are sent at once and a failed one is sent again, so the document is done when the parts that succeeded cover all its pages, not when the last one does. Without `pages` the document is sent whole. |
 | `callId`, `followUp` | See [which requests are new work](#which-requests-are-new-work). |
 
 - **Changing a request.** Set headers on `request`, or call `next` with another

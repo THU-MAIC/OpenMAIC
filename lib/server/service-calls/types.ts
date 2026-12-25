@@ -43,8 +43,11 @@ export interface ServiceCaller {
 export interface ServiceCallDocument {
   /** The same for every request of one parsing of a document, those of its parts included. */
   readonly id: string;
-  /** The pages this part holds, counted from 1, of a PDF that is sent in parts. */
-  readonly pages?: { readonly first: number; readonly last: number };
+  /**
+   * The pages this part holds, counted from 1, and those of the whole document,
+   * for a PDF that is sent in parts. Parts are sent at once and end in any order.
+   */
+  readonly pages?: { readonly first: number; readonly last: number; readonly total: number };
 }
 
 /** What {@link ServiceCallHooks.fetch} is told of a request. */
