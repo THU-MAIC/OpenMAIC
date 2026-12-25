@@ -25,7 +25,8 @@
     "PROVIDER_UNREACHABLE": "Could not connect to the model service. Check your network and the API address in Settings, or try again later.",
     "PROVIDER_QUOTA_EXHAUSTED": "Generation quota has been exhausted. Check your plan allowance or account balance, or contact your administrator before retrying.",
     "RATE_LIMITED": "Too many requests. Try again later.",
-    "UPSTREAM_ERROR": "The model service returned an error. Try again later."
+    "UPSTREAM_ERROR": "The model service returned an error. Try again later.",
+    "QWEN_VC_RECLONE_REQUIRED": "A saved cloned voice is incompatible with the current voice target. Re-clone it in Settings, update any narrator agent using it, or contact your administrator if voice settings are unavailable."
   },
   "home": {
     "resumeGeneration": "Continue generation",
@@ -1240,7 +1241,6 @@
   },
   "generation": {
     "qwenCloneNewGenerationHint": "This saved voice must be cloned again. Re-clone it in voice settings, then start a new generation.",
-
     "pdfLoadFailed": "Failed to load PDF file, please try again",
     "pdfParseFailed": "PDF parsing failed",
     "courseMaterialLoadFailed": "Failed to load course material, please try again",

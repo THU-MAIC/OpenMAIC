@@ -25,7 +25,8 @@
     "PROVIDER_UNREACHABLE": "无法连接模型服务，请检查网络及设置中的接口地址，或稍后重试。",
     "PROVIDER_QUOTA_EXHAUSTED": "生成额度已用尽。请检查套餐额度或账户余额，或联系管理员处理后重试。",
     "RATE_LIMITED": "请求过于频繁，请稍后重试。",
-    "UPSTREAM_ERROR": "模型服务返回异常，请稍后重试。"
+    "UPSTREAM_ERROR": "模型服务返回异常，请稍后重试。",
+    "QWEN_VC_RECLONE_REQUIRED": "已保存的克隆音色与当前音色目标不兼容。请在设置中重新克隆、更新使用该音色的主讲智能体；如果音色设置不可用，请联系管理员。"
   },
   "home": {
     "resumeGeneration": "继续生成",
@@ -1240,7 +1241,6 @@
   },
   "generation": {
     "qwenCloneNewGenerationHint": "此已保存音色需要重新克隆。请在音色设置中上传合适的参考音频，选择新音色后重新发起生成。",
-
     "pdfLoadFailed": "无法加载 PDF 文件，请重试",
     "pdfParseFailed": "PDF 解析失败",
     "courseMaterialLoadFailed": "无法加载课程材料，请重试",

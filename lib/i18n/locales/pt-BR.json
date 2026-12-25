@@ -25,7 +25,8 @@
     "PROVIDER_UNREACHABLE": "Não foi possível conectar ao serviço do modelo. Verifique sua rede e o endereço da API nas configurações ou tente novamente mais tarde.",
     "PROVIDER_QUOTA_EXHAUSTED": "A cota de geração foi esgotada. Verifique a cota do seu plano ou o saldo da sua conta, ou entre em contato com o administrador antes de tentar novamente.",
     "RATE_LIMITED": "Muitas solicitações. Tente novamente mais tarde.",
-    "UPSTREAM_ERROR": "O serviço do modelo retornou um erro. Tente novamente mais tarde."
+    "UPSTREAM_ERROR": "O serviço do modelo retornou um erro. Tente novamente mais tarde.",
+    "QWEN_VC_RECLONE_REQUIRED": "Uma voz clonada salva é incompatível com o destino de voz atual. Clone-a novamente nas Configurações, atualize qualquer agente narrador que a utilize ou entre em contato com o administrador se as configurações de voz não estiverem disponíveis."
   },
   "home": {
     "resumeGeneration": "Continuar geração",
@@ -1240,7 +1241,6 @@
   },
   "generation": {
     "qwenCloneNewGenerationHint": "Esta voz salva precisa ser clonada novamente. Envie um áudio de referência adequado nas configurações de voz, selecione a nova voz e inicie uma nova geração.",
-
     "pdfLoadFailed": "Falha ao carregar o PDF, tente novamente",
     "pdfParseFailed": "Falha ao analisar o PDF",
     "courseMaterialLoadFailed": "Falha ao carregar o material do curso, tente novamente",

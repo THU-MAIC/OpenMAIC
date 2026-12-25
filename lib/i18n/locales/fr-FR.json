@@ -25,7 +25,8 @@
     "PROVIDER_UNREACHABLE": "Impossible de se connecter au service de modèles. Vérifiez votre réseau et l’adresse de l’API dans les paramètres, ou réessayez plus tard.",
     "PROVIDER_QUOTA_EXHAUSTED": "Le quota de génération est épuisé. Vérifiez le quota de votre forfait ou le solde de votre compte, ou contactez l’administrateur avant de réessayer.",
     "RATE_LIMITED": "Trop de requêtes. Réessayez plus tard.",
-    "UPSTREAM_ERROR": "Le service de modèles a renvoyé une erreur. Réessayez plus tard."
+    "UPSTREAM_ERROR": "Le service de modèles a renvoyé une erreur. Réessayez plus tard.",
+    "QWEN_VC_RECLONE_REQUIRED": "Une voix clonée enregistrée est incompatible avec la cible vocale actuelle. Clonez-la à nouveau dans les Paramètres, mettez à jour tout agent narrateur qui l’utilise, ou contactez votre administrateur si les paramètres vocaux ne sont pas disponibles."
   },
   "home": {
     "resumeGeneration": "Poursuivre la génération",
@@ -1240,7 +1241,6 @@
   },
   "generation": {
     "qwenCloneNewGenerationHint": "Cette voix enregistrée doit être clonée à nouveau. Importez un enregistrement de référence adapté dans les paramètres vocaux, sélectionnez la nouvelle voix, puis lancez une nouvelle génération.",
-
     "pdfLoadFailed": "Échec du chargement du fichier PDF, veuillez réessayer",
     "pdfParseFailed": "Échec de l’analyse du PDF",
     "courseMaterialLoadFailed": "Échec du chargement du support de cours, veuillez réessayer",

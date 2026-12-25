@@ -116,7 +116,7 @@ export const ERROR_CODES = {
   ACTIVE_RUN_LIMIT: 'copy',
   RUN_STATE_CONFLICT: 'generic',
   GENERATION_FAILED: 'generic',
-  QWEN_VC_RECLONE_REQUIRED: 'generic',
+  QWEN_VC_RECLONE_REQUIRED: 'copy',
   CONTENT_SENSITIVE: 'generic',
   MEDIA_PLACEMENT_FAILED: 'generic',
   TASK_CONNECTION_CHANGED: 'generic',
