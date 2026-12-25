@@ -370,6 +370,124 @@ describe('/api/model-config', () => {
     }
   });
 
+  it('checks the shape of a change before anything else', async () => {
+    const { PUT } = await import('@/app/api/model-config/route');
+    const answer = async (body: string) => {
+      const response = await PUT(
+        new Request('http://localhost/api/model-config', {
+          method: 'PUT',
+          headers: { 'x-test-session': 'alice', 'content-type': 'application/json' },
+          body,
+        }) as never,
+      );
+      return { status: response.status, error: (await response.json()).error };
+    };
+    const change = (fields: Record<string, unknown>) =>
+      JSON.stringify({ revision: null, change: fields });
+    const provider = (fields: Record<string, unknown>) =>
+      change({ kind: 'provider', id: 'mine', preset: 'openai', ...fields });
+    const refusals: Record<string, string> = {
+      'no revision': JSON.stringify({ change: { kind: 'slots' } }),
+      'negative revision': JSON.stringify({ revision: -1, change: { kind: 'slots' } }),
+      'unsafe revision': JSON.stringify({ revision: 2 ** 53, change: { kind: 'slots' } }),
+      'unknown key': JSON.stringify({ revision: null, change: { kind: 'slots' }, force: true }),
+      'unknown key of a change': change({ kind: 'slots', extra: 1 }),
+      'fields of another change': change({ kind: 'remove-provider', id: 'mine', preset: 'openai' }),
+      '__proto__ key': '{"revision":null,"change":{"kind":"slots"},"__proto__":{}}',
+      'empty assignment': change({ kind: 'slots', set: { llm: '' } }),
+      'numeric assignment': change({ kind: 'slots', set: { llm: 1 } }),
+      'list assignment': change({ kind: 'slots', set: { llm: [] } }),
+      'long slot id': change({ kind: 'slots', set: { ['x'.repeat(129)]: null } }),
+      'numeric assignment under a key with a line break': change({
+        kind: 'slots',
+        set: { 'a\nb': 1 },
+      }),
+      'empty slot id to clear': change({ kind: 'slots', clear: [''] }),
+      'empty id': provider({ id: '' }),
+      // 65 emoji are 130 UTF-16 units.
+      'long id': provider({ id: '😀'.repeat(65) }),
+      'null key': provider({ apiKey: null }),
+      'empty endpoint': provider({ baseUrl: '' }),
+      'empty model': provider({ models: ['a', ''] }),
+      'context window 0': provider({ modelContextWindows: { a: 0 } }),
+      'unsafe context window': provider({ modelContextWindows: { a: 2 ** 53 } }),
+      'empty model name': provider({ modelVision: { '': true } }),
+      'vision in words': provider({ modelVision: { a: 'yes' } }),
+    };
+    for (const [name, body] of Object.entries(refusals)) {
+      expect({ name, ...(await answer(body)) }).toEqual({
+        name,
+        status: 400,
+        error: { code: 'INVALID_REQUEST', message: 'Expected { revision, change }' },
+      });
+    }
+
+    // Shapes that pass, and what the checks after them say.
+    expect(
+      await answer('{"revision":null,"change":{"kind":"slots","set":{"__proto__":1}}}'),
+    ).toEqual({ status: 200, error: undefined });
+    expect((await answer(change({ kind: 'slots', set: { nope: null } }))).error?.code).not.toBe(
+      'INVALID_REQUEST',
+    );
+    const cleared = provider({
+      apiKey: '',
+      baseUrl: null,
+      models: null,
+      modelContextWindows: null,
+      modelVision: null,
+    }).replace('"revision":null', '"revision":1');
+    expect((await answer(cleared)).error?.code).not.toBe('INVALID_REQUEST');
+  });
+
+  it('checks the shape of an import, and leaves each item to its own check', async () => {
+    const { POST } = await import('@/app/api/model-config/import/route');
+    const post = async (body: string) => {
+      const response = await POST(
+        new Request('http://localhost/api/model-config/import', {
+          method: 'POST',
+          headers: { 'x-test-session': 'alice', 'content-type': 'application/json' },
+          body,
+        }) as never,
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    for (const body of [
+      'not json',
+      'null',
+      '[]',
+      '{"extra":1}',
+      '{"providers":null}',
+      '{"providers":[]}',
+      '{"providers":{"":{}}}',
+      JSON.stringify({ providers: { ['x'.repeat(65)]: {} } }),
+      '{"slots":"llm"}',
+      '{"slots":{"":null}}',
+      '{"__proto__":{}}',
+    ]) {
+      expect({ sent: body, ...(await post(body)) }).toEqual({
+        sent: body,
+        status: 400,
+        body: {
+          error: { code: 'INVALID_REQUEST', message: 'Expected { providers?, slots? }' },
+        },
+      });
+    }
+    const { status, body } = await post(
+      '{"providers":{"__proto__":{"preset":"openai"},"a":1,"line\\nbreak":null},"slots":{"__proto__":null}}',
+    );
+    expect(status).toBe(200);
+    expect(body.imported).toEqual([]);
+    expect(body.skipped).toEqual([
+      { kind: 'provider', id: 'a', code: 'MALFORMED', reason: 'Malformed provider settings' },
+      {
+        kind: 'provider',
+        id: 'line\nbreak',
+        code: 'MALFORMED',
+        reason: 'Malformed provider settings',
+      },
+    ]);
+  });
+
   it('imports the valid items of a batch and skips the malformed ones', async () => {
     const { POST } = await import('@/app/api/model-config/import/route');
     const response = await POST(

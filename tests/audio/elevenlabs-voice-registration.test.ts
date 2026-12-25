@@ -173,6 +173,64 @@ describe('ElevenLabs account voice adapter', () => {
     expect(transport).not.toHaveBeenCalled();
   });
 
+  it('trims voice ids and accepts null for whatever ElevenLabs leaves out', async () => {
+    transport.mockResolvedValueOnce(
+      Response.json({
+        voices: [
+          {
+            voice_id: ' v1 ',
+            name: null,
+            category: null,
+            is_owner: null,
+            voice_verification: null,
+            labels: { accent: 'x' },
+          },
+        ],
+        has_more: false,
+        total_count: 1,
+      }),
+    );
+    await expect(adapter.listVoices!(account)).resolves.toEqual([
+      { id: 'v1', name: 'v1', kind: 'system', canDeleteRemote: false },
+    ]);
+    transport.mockResolvedValueOnce(
+      Response.json({ voice_id: ' new ', requires_verification: false }),
+    );
+    await expect(adapter.registerVoice(account, reference)).resolves.toBe('new');
+  });
+
+  it.each<[string, unknown]>([
+    ['a blank voice id', { voices: [{ voice_id: ' ' }], has_more: false }],
+    ['no voice id', { voices: [{ name: 'x' }], has_more: false }],
+    ['a name that is not text', { voices: [{ voice_id: 'a', name: 1 }], has_more: false }],
+    ['an owner flag in words', { voices: [{ voice_id: 'a', is_owner: 'true' }], has_more: false }],
+    [
+      'half a verification',
+      {
+        voices: [{ voice_id: 'a', voice_verification: { requires_verification: true } }],
+        has_more: false,
+      },
+    ],
+    ['no list', { has_more: false }],
+    ['no end marker', { voices: [] }],
+    ['a numeric cursor', { voices: [], has_more: true, next_page_token: 1 }],
+    ['a list as the answer', []],
+  ])('refuses a voice list with %s', async (_name, body) => {
+    transport.mockResolvedValueOnce(Response.json(body));
+    await expect(adapter.listVoices!(account)).rejects.toThrow(
+      'Invalid ElevenLabs voice response.',
+    );
+  });
+
+  it('refuses a deletion ElevenLabs does not confirm with "ok"', async () => {
+    transport
+      .mockResolvedValueOnce(Response.json({ voices: [personalClone], has_more: false }))
+      .mockResolvedValueOnce(Response.json({ status: 'pending' }));
+    await expect(adapter.deleteVoice!(account, 'myVoice', undefined, 'clone')).rejects.toThrow(
+      'Invalid ElevenLabs voice response.',
+    );
+  });
+
   it('reports a failed provider operation without exposing its response body', async () => {
     transport.mockResolvedValueOnce(new Response('private account details', { status: 401 }));
     await expect(adapter.registerVoice(account, reference)).rejects.toThrow(

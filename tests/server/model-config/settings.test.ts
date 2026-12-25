@@ -1177,6 +1177,28 @@ describe('importModelSettings with declared context windows', () => {
     });
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ['no preset', { preset: undefined }],
+    ['an empty key', { apiKey: '' }],
+    ['a null endpoint', { baseUrl: null }],
+    ['no models', { models: [] }],
+    ['an empty model', { models: [''] }],
+    ['a window of 0', { modelContextWindows: { a: 0 } }],
+    ['a fractional window', { modelContextWindows: { a: 1.5 } }],
+    ['an unsafe window', { modelContextWindows: { a: 2 ** 53 } }],
+    ['a window without a model', { modelContextWindows: { '': 1 } }],
+    ['vision in words', { modelVision: { a: 'yes' } }],
+    ['a field an edit cannot set', { proxy: 'http://proxy.example' }],
+  ])('skips a provider with %s as malformed', async (_name, fields) => {
+    const { imported, skipped } = await importModelSettings(null, {
+      providers: { mine: { preset: 'openai', ...fields } },
+    });
+    expect(imported).toEqual([]);
+    expect(skipped).toEqual([
+      { kind: 'provider', id: 'mine', code: 'MALFORMED', reason: 'Malformed provider settings' },
+    ]);
+  });
+
   it('imports a provider with declared windows', async () => {
     const result = await importModelSettings(null, {
       providers: {

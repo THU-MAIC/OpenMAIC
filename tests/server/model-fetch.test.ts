@@ -96,6 +96,39 @@ describe('fetchModels', () => {
     );
   });
 
+  it('ignores an owner that is not text and fields it does not know', async () => {
+    const fetchImpl = async () =>
+      Response.json({
+        object: 'list',
+        data: [
+          { id: 'a', owned_by: 1, object: 'model' },
+          { id: 'b', owned_by: null },
+          { id: ' c ', owned_by: '' },
+        ],
+      });
+    await expect(fetchModels('https://api.example.com', '', { fetchImpl })).resolves.toEqual([
+      { id: ' c ', ownedBy: '' },
+      { id: 'a', ownedBy: undefined },
+      { id: 'b', ownedBy: undefined },
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ['no list', {}],
+    ['a list as the answer', [{ id: 'a' }]],
+    ['null', null],
+    ['a model without an id', { data: [{ id: 'a' }, { name: 'b' }] }],
+    ['an empty id', { data: [{ id: '' }] }],
+    ['a numeric id', { data: [{ id: 1 }] }],
+    ['a list of names', { data: ['a'] }],
+  ])('refuses a model list with %s', async (_name, body) => {
+    const fetchImpl = async () => Response.json(body);
+    await expect(fetchModels('https://api.example.com', '', { fetchImpl })).rejects.toMatchObject({
+      status: 200,
+      message: 'The model list response is invalid',
+    });
+  });
+
   it.each([301, 302, 307, 308])(
     'rejects upstream %i without reading its body or trying another candidate',
     async (status) => {
