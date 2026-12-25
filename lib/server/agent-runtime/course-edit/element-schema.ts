@@ -93,7 +93,9 @@ const Point = Type.Tuple([Type.Number(), Type.Number()]);
 const Link = Type.Object(
   {
     type: Type.Union([Type.Literal('web'), Type.Literal('slide')]),
-    target: Type.String(),
+    target: Type.String({
+      description: "A web address, or for type slide the canvas id of the page's slide.",
+    }),
   },
   { additionalProperties: false },
 );

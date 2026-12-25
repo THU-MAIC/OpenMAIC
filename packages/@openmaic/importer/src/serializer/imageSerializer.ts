@@ -9,7 +9,7 @@ import { resolveMediaToUrl } from '../utils/mediaWebConvert';
 import { lineStyleToBorder } from './borderMapper';
 import type { Image, Video, Audio } from '../adapter/types';
 import { getMimeType, resolveMediaPath, toDataUrl } from '../utils/media';
-import { isAllowedExternalUrl } from '../utils/urlSafety';
+import { resolveHyperlink } from './hyperlink';
 import { resolveColor } from './StyleResolver';
 import { hexToRgb } from '../utils/color';
 import { applyDuotoneToDataUrl } from './imageDuotone';
@@ -161,29 +161,6 @@ function resolveSoftEdgePx(node: PicNodeData): number | undefined {
   const rad = softEdge.numAttr('rad');
   if (rad === undefined || rad <= 0) return undefined;
   return Number((rad / EMU_PER_PX).toFixed(2));
-}
-
-/**
- * Resolve image-level hyperlink from hlinkClick on cNvPr.
- * Mirrors link resolution logic in ShapeRenderer / ImageRenderer.
- */
-function resolvePicLink(node: PicNodeData, ctx: RenderContext): string | undefined {
-  const h = node.hlinkClick;
-  if (!h) return undefined;
-  const { action, rId } = h;
-  if (action === 'ppaction://hlinksldjump' && rId) {
-    const rel = ctx.slide.rels.get(rId);
-    if (rel) {
-      const match = rel.target.match(/slide(\d+)\.xml/i);
-      if (match) return `#slide-${match[1]}`;
-    }
-  } else if (rId) {
-    const rel = ctx.slide.rels.get(rId);
-    if (rel && rel.targetMode === 'External' && isAllowedExternalUrl(rel.target)) {
-      return rel.target;
-    }
-  }
-  return undefined;
 }
 
 /**
@@ -613,7 +590,7 @@ function buildImage(
   }
 
   const geom = resolvePresetGeom(node);
-  const link = resolvePicLink(node, ctx);
+  const link = resolveHyperlink(node.hlinkClick, ctx);
   const softEdge = resolveSoftEdgePx(node);
 
   // Blip opacity (alphaModFix / alphaMod / alphaOff) — same as ImageRenderer.resolveBlipOpacity.

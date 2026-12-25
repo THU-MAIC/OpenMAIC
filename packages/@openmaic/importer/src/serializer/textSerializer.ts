@@ -13,7 +13,7 @@ import { SafeXmlNode } from '../parser/XmlParser';
 import { resolveColor, resolveColorToCss } from './StyleResolver';
 import { ommlToLatexJs } from '../utils/ommlToLatex';
 import { emuToPx, pctToDecimal, angleToDeg } from '../parser/units';
-import { isAllowedExternalUrl } from '../utils/urlSafety';
+import { resolveHyperlink } from './hyperlink';
 import { isSymbolFont, mapRunSymbols, symbolFontCharToUnicode } from '../utils/symbolFonts';
 
 // ---------------------------------------------------------------------------
@@ -490,12 +490,11 @@ function mergeRunProps(target: MergedRunStyle, rPr: SafeXmlNode, ctx: RenderCont
       ) ||
       hlinkClick.attr('id') ||
       hlinkClick.attr('r:id');
-    if (rId) {
-      const rel = ctx.slide.rels.get(rId);
-      if (rel && rel.targetMode === 'External' && isAllowedExternalUrl(rel.target)) {
-        target.hlinkClick = rel.target;
-      }
-    }
+    const href = resolveHyperlink(
+      { action: hlinkClick.attr('action') ?? undefined, rId: rId ?? undefined },
+      ctx,
+    );
+    if (href) target.hlinkClick = href;
   }
 
   // Character spacing (compact/tracking): rPr@spc in hundredths of a point

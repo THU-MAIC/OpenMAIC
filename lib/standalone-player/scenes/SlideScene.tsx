@@ -1,5 +1,5 @@
 import { SlideCanvas, type SlideEffects } from '@openmaic/renderer';
-import type { PPTVideoElement, Slide } from '@openmaic/dsl';
+import type { PPTElementLink, PPTVideoElement, Slide } from '@openmaic/dsl';
 import type { StandalonePlayerStrings } from '@/lib/export/standalone-html/contract';
 import type { MediaLibrary } from '../playback/media-library';
 import type { VideoRegistry } from '../playback/media-ports';
@@ -62,12 +62,14 @@ export function SlideScene({
   effects,
   media,
   videos,
+  onLinkClick,
 }: {
   slide: Slide;
   strings: StandalonePlayerStrings;
   effects?: SlideEffects;
   media: MediaLibrary;
   videos: VideoRegistry;
+  onLinkClick: (link: PPTElementLink) => void;
 }) {
   return (
     <div className="absolute inset-0 p-4">
@@ -75,6 +77,7 @@ export function SlideScene({
         slide={slide}
         effects={effects}
         videoInteractive
+        onLinkClick={onLinkClick}
         renderVideo={(element) => {
           const src = media.resolve(element.mediaRef);
           return src ? (

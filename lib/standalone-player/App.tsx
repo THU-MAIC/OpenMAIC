@@ -14,7 +14,9 @@ import {
   Play,
   Presentation,
 } from 'lucide-react';
+import type { PPTElementLink } from '@openmaic/dsl';
 import type { ManifestScene } from '@/lib/export/classroom-zip-types';
+import { followSlideLink } from '@/lib/slide-links';
 import type { PlayerData } from './read-data';
 import {
   applyNavigation,
@@ -53,10 +55,12 @@ function SceneView({
   scene,
   data,
   playback,
+  onLinkClick,
 }: {
   scene: ManifestScene;
   data: PlayerData;
   playback: Playback;
+  onLinkClick: (link: PPTElementLink) => void;
 }) {
   const { strings, classroomUrl } = data.config;
   const content = scene.content;
@@ -69,6 +73,7 @@ function SceneView({
           effects={playback.state.view.effects}
           media={playback.media}
           videos={playback.videos}
+          onLinkClick={onLinkClick}
         />
       );
     case 'interactive':
@@ -294,7 +299,12 @@ export function App({ data }: { data: PlayerData }) {
           >
             {scene ? (
               <SceneErrorBoundary key={index} message={strings.unsupportedScene}>
-                <SceneView scene={scene} data={data} playback={playback} />
+                <SceneView
+                  scene={scene}
+                  data={data}
+                  playback={playback}
+                  onLinkClick={(link) => followSlideLink(link, scenes, goTo)}
+                />
               </SceneErrorBoundary>
             ) : (
               <UnavailableScene message={strings.emptyClassroom} />
