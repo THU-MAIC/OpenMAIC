@@ -1008,21 +1008,34 @@ describe('POST /preview', () => {
   );
 });
 
-it('only opts into table measurement for v1 and keeps the original PNG response body', async () => {
-  const key = 'x-openmaic-table-bounds';
-  const header = JSON.stringify({ renderer: '0.1.14', boxes: [[0, 10, 5, 120, 74]] });
+it('only opts into requested table/text measurements and keeps the original PNG response body', async () => {
+  const tableKey = 'x-openmaic-table-bounds';
+  const textKey = 'x-openmaic-text-bounds';
+  const tableHeader = JSON.stringify({ renderer: '0.1.14', boxes: [[0, 10, 5, 120, 74]] });
+  const textHeader = JSON.stringify({ renderer: '0.1.14', boxes: [[0, 10, 5, 120, 174]] });
   const app = appWith({
     async render(request) {
-      request.onTableBounds?.(header);
+      request.onTableBounds?.(tableHeader);
+      request.onTextBounds?.(textHeader);
       return new Uint8Array([137, 80, 78, 71]);
     },
   });
-  for (const version of [undefined, 'v1', 'unknown']) {
+  for (const mode of ['none', 'table', 'text', 'both', 'unknown']) {
     const req = previewRequest();
-    if (version) req.headers.set(key, version);
+    if (mode === 'table' || mode === 'both') req.headers.set(tableKey, 'v1');
+    if (mode === 'text' || mode === 'both') req.headers.set(textKey, 'v1');
+    if (mode === 'unknown') {
+      req.headers.set(textKey, 'unknown');
+      req.headers.set(tableKey, 'unknown');
+    }
     const response = await app.fetch(req);
     expect(response.status).toBe(200);
-    expect(response.headers.get(key)).toBe(version === 'v1' ? header : null);
+    expect(response.headers.get(tableKey)).toBe(
+      mode === 'table' || mode === 'both' ? tableHeader : null,
+    );
+    expect(response.headers.get(textKey)).toBe(
+      mode === 'text' || mode === 'both' ? textHeader : null,
+    );
     expect(response.headers.get('content-type')).toBe('image/png');
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
   }
