@@ -465,7 +465,7 @@ export async function runPiSingleRequest(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...courseHeader(requestTemplate.storeState.stage?.id),
+      ...courseHeader((requestTemplate.storeState.stage as Stage | null)?.id),
     },
     body: JSON.stringify({ ...requestTemplate, ...(interactiveState ? { interactiveState } : {}) }),
     signal: controller.signal,
