@@ -47,8 +47,8 @@ export function outputWriter(
         signal?.throwIfAborted();
         state.activeAt = turn.now;
         for (const event of group?.events ?? []) {
-          // Delegation alone has no external effect. The child reports its own
-          // attempts. A blocked call never ran; abort alone proves no such thing.
+          // Only explicitly private attempts can be discarded with the old
+          // execution. An abort alone cannot rule out an external effect.
           if (
             event.type === 'tool_start' ||
             event.type === 'tool_end' ||
@@ -60,8 +60,7 @@ export function outputWriter(
               event.attemptSeq,
             ]);
             if (event.type === 'tool_start') {
-              if (!('toolName' in event) || event.toolName !== 'call_agent')
-                state.pendingTools.push(key);
+              if (event.toolName !== 'call_agent' && !event.rehearsal) state.pendingTools.push(key);
             } else state.pendingTools = state.pendingTools.filter((item) => item !== key);
           }
           if (event.type === 'generated') state.status = 'generated';

@@ -264,6 +264,9 @@ async function tail(
             if (e.text) markers.push({ type: 'text', messageId: e.messageId, displayed });
           } else if (
             e.type !== 'action' &&
+            e.type !== 'whiteboard_base' &&
+            e.type !== 'whiteboard_edit' &&
+            e.type !== 'whiteboard_panel' &&
             e.type !== 'cue_user' &&
             e.type !== 'generated' &&
             e.type !== 'step_end'

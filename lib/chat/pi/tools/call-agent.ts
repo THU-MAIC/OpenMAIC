@@ -767,7 +767,9 @@ export function buildCallAgentTool(opts: {
                   send,
                   service: opts.nativeWhiteboardService,
                   stageId: opts.nativeWhiteboardStageId,
-                  requestStartWhiteboardOpen: opts.body.storeState.whiteboardOpen,
+                  requestStartWhiteboardOpen: opts.nativeWhiteboardService.rehearsal
+                    ? undefined
+                    : opts.body.storeState.whiteboardOpen,
                   requestStartManualVisibilityRevision:
                     opts.requestStartManualVisibilityRevision ?? 0,
                   observation: whiteboardObservation,

@@ -130,7 +130,7 @@ export function createDirectorTailStateTransform(opts: {
         const elements = (state.whiteboard?.elements ?? []).map(summarizeDirectorElement);
         board = {
           status: 'ok',
-          source: 'learner_runtime_store',
+          source: opts.service.rehearsal ? 'private_rehearsal' : 'learner_runtime_store',
           stageId: opts.stageId,
           sessionId: state.sessionId,
           boardId: state.whiteboard?.id ?? null,
@@ -166,7 +166,9 @@ export function createDirectorTailStateTransform(opts: {
         requestStart: {
           source: 'request_start_snapshot',
           currentScene: scene ? { id: scene.id, order: scene.order, title: scene.title } : null,
-          whiteboardPanel: requestStartVisibility(opts.body.storeState.whiteboardOpen),
+          whiteboardPanel: requestStartVisibility(
+            opts.service?.rehearsal ? undefined : opts.body.storeState.whiteboardOpen,
+          ),
         },
         agentResponses: {
           source: 'existing_request_and_loop_summaries',

@@ -1,4 +1,10 @@
-import type { AgentLifecycleEvent, AgentToolEvent } from '@/lib/agent/runtime/tool-observer';
+import { WHITEBOARD_ACTIONS } from '@/lib/orchestration/registry/types';
+import type { Sha256Digest, WhiteboardRuntimePayloadV1 } from '@/lib/whiteboard/runtime/types';
+import type {
+  AgentLifecycleEvent,
+  AgentToolAttemptKey,
+  AgentToolEvent,
+} from '@/lib/agent/runtime/tool-observer';
 import type { StatelessEvent } from '@/lib/types/chat';
 
 // Keep only bounded counters and flags. Even a URL, title, diagnostic or the
@@ -25,7 +31,7 @@ function safeFacts(value: unknown) {
   if (d?.dispatchedAction === true) return { dispatched: true };
 }
 
-export function attemptEvent(event: AgentLifecycleEvent | AgentToolEvent) {
+export function attemptEvent(event: AgentLifecycleEvent | AgentToolEvent, rehearsing = false) {
   switch (event.type) {
     case 'run_start':
     case 'run_end': {
@@ -53,12 +59,18 @@ export function attemptEvent(event: AgentLifecycleEvent | AgentToolEvent) {
         event.type === 'tool_start' && event.toolName === 'web_search'
           ? (event.args as { maxResults?: number } | null)?.maxResults
           : undefined;
+      const rehearsal =
+        rehearsing &&
+        type === 'tool_start' &&
+        event.actor === 'child' &&
+        (event.toolName === 'wb_read' || WHITEBOARD_ACTIONS.includes(event.toolName));
       return {
         type,
         stepKey,
         attemptSeq,
         toolCallId,
         toolName: event.toolName,
+        ...(rehearsal ? { rehearsal } : {}),
         ...(max && Number.isInteger(max) && max >= 1 && max <= 8 ? { maxResults: max } : {}),
       };
     }
@@ -67,6 +79,14 @@ export function attemptEvent(event: AgentLifecycleEvent | AgentToolEvent) {
 
 export type TurnEvent =
   | ReturnType<typeof attemptEvent>
+  | {
+      type: 'whiteboard_base';
+      sessionId: string | null;
+      lastSeq: number | null;
+      digest: Sha256Digest;
+    }
+  | { type: 'whiteboard_edit'; attempt: AgentToolAttemptKey; payload: WhiteboardRuntimePayloadV1 }
+  | { type: 'whiteboard_panel'; attempt: AgentToolAttemptKey; effect: 'open' | 'close' }
   | Extract<StatelessEvent, { type: 'agent_start' | 'agent_end' | 'action' | 'cue_user' }>
   | { type: 'text'; agentId?: string; messageId: string; offset: number; text: string }
   | { type: 'generated'; sessionClosed: boolean; teachingAgentFailedOrEmpty: boolean };
