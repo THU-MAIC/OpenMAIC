@@ -233,7 +233,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       expect(
         await refusal(client.startGeneration({ idempotencyKey: 'other', body })),
       ).toMatchObject({ status: 429, code: 'ACTIVE_RUN_LIMIT' });
-      expect(authorizeStart).toHaveBeenCalledTimes(1);
+      // Asked first: its answer may set another limit.
+      expect(authorizeStart).toHaveBeenCalledTimes(2);
       authorizeStart.mockImplementation(async () => {
         throw new Error('must not be asked again');
       });

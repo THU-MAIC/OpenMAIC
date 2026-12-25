@@ -61,7 +61,11 @@ export async function authorizeGenerationStart(
     const decision = decisionOf(answer, hook);
     if (decision.allow) {
       return {
-        attributes: validHostAttributes(decision.attributes, hook),
+        // Left out, a run keeps the ones it has; an empty object clears them.
+        attributes:
+          decision.attributes === undefined
+            ? undefined
+            : validHostAttributes(decision.attributes, hook),
         limits: validLimits(decision.limits, hook),
       };
     }
