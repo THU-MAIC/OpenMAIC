@@ -1338,7 +1338,8 @@
     "runLoadFailed": "無法載入此次生成",
     "runLoadRetrying": "正在重試…",
     "mediaGenerationFailed": "媒體生成失敗",
-    "mediaGenerationDisabled": "生成已停用"
+    "mediaGenerationDisabled": "生成已停用",
+    "storageFull": "儲存空間已滿，課程媒體無法儲存。請釋放空間後重試。"
   },
   "settings": {
     "title": "設定",

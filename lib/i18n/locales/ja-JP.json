@@ -1338,7 +1338,8 @@
     "runLoadFailed": "この生成を読み込めませんでした",
     "runLoadRetrying": "再試行しています…",
     "mediaGenerationFailed": "メディアの生成に失敗しました",
-    "mediaGenerationDisabled": "生成は無効です"
+    "mediaGenerationDisabled": "生成は無効です",
+    "storageFull": "ストレージが満杯のため、コースのメディアを保存できませんでした。空き容量を確保して再試行してください。"
   },
   "settings": {
     "title": "設定",

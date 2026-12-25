@@ -1338,7 +1338,8 @@
     "runLoadFailed": "Не удалось загрузить эту генерацию",
     "runLoadRetrying": "Повторная попытка…",
     "mediaGenerationFailed": "Не удалось создать медиа",
-    "mediaGenerationDisabled": "Генерация отключена"
+    "mediaGenerationDisabled": "Генерация отключена",
+    "storageFull": "Хранилище заполнено, поэтому материалы курса не удалось сохранить. Освободите место и повторите попытку."
   },
   "settings": {
     "title": "Настройки",

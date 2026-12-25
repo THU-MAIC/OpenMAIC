@@ -3,10 +3,9 @@
  * they are filed in. Another owner's material or folder answers the same 404
  * as an unknown one.
  */
-import { AssetQuotaExceededError } from '@openmaic/storage';
-
 import { DEFAULT_MATERIAL_PAGE } from '@/runtime/contract';
 import { json, refuse, type ErrorResult, type OperationHandler } from '@/runtime/server/handler';
+import { isAssetQuotaExceededError } from '@/lib/persistence/asset-quota';
 import { materialDisplayName } from '@/lib/persistence/material-library';
 import {
   getReadyOwnerMaterials,
@@ -71,7 +70,9 @@ function materialRefusal(error: unknown): ErrorResult | undefined {
   if (error instanceof MaterialQuotaExceededError) {
     return refuse(429, 'MATERIAL_QUOTA_EXCEEDED', error.message);
   }
-  if (error instanceof AssetQuotaExceededError) {
+  // By its code too, not only its class: under the web server the store can
+  // come from another copy of `@openmaic/storage` (#2634).
+  if (isAssetQuotaExceededError(error)) {
     return refuse(507, 'ASSET_QUOTA_EXCEEDED', 'The storage quota is used up');
   }
   return undefined;

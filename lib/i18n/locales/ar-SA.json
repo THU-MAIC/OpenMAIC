@@ -1338,7 +1338,8 @@
     "runLoadFailed": "تعذّر تحميل عملية التوليد هذه",
     "runLoadRetrying": "جارٍ إعادة المحاولة…",
     "mediaGenerationFailed": "فشل توليد الوسائط",
-    "mediaGenerationDisabled": "التوليد معطّل"
+    "mediaGenerationDisabled": "التوليد معطّل",
+    "storageFull": "مساحة التخزين ممتلئة، لذا تعذّر حفظ وسائط الدورة. أفرغ مساحة ثم حاول مجددًا."
   },
   "settings": {
     "title": "الإعدادات",

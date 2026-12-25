@@ -1338,7 +1338,8 @@
     "runLoadFailed": "Impossible de charger cette génération",
     "runLoadRetrying": "Nouvelle tentative…",
     "mediaGenerationFailed": "Échec de la génération du média",
-    "mediaGenerationDisabled": "Génération désactivée"
+    "mediaGenerationDisabled": "Génération désactivée",
+    "storageFull": "L'espace de stockage est plein : les médias du cours n'ont pas pu être enregistrés. Libérez de l'espace, puis réessayez."
   },
   "settings": {
     "title": "Paramètres",

@@ -1338,7 +1338,8 @@
     "runLoadFailed": "No se pudo cargar esta generación",
     "runLoadRetrying": "Reintentando…",
     "mediaGenerationFailed": "Falló la generación de medios",
-    "mediaGenerationDisabled": "Generación desactivada"
+    "mediaGenerationDisabled": "Generación desactivada",
+    "storageFull": "El almacenamiento está lleno, por lo que no se pudieron guardar los medios del curso. Libera espacio e inténtalo de nuevo."
   },
   "settings": {
     "title": "Configuración",
