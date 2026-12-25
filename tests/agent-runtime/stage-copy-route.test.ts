@@ -101,7 +101,11 @@ vi.mock('@/lib/server/classroom-storage', async (importOriginal) => {
   };
 });
 
-import { POST, _resetCopyLimitsForTesting } from '@/app/api/stages/[id]/copy/route';
+import {
+  MAX_IN_FLIGHT_COPY_BYTES,
+  POST,
+  _resetCopyLimitsForTesting,
+} from '@/app/api/stages/[id]/copy/route';
 
 const SOURCE_STAGE_ID = 'stage-source-1';
 const COPIER_OWNER = 'user:copier';
@@ -907,6 +911,122 @@ describe('POST /api/stages/[id]/copy', () => {
       expect.anything(),
       expect.anything(),
     );
+  });
+
+  it('bounds aggregate in-flight media bytes across different owners and returns 429', async () => {
+    const firstChunkBytes = 300 * 1024 * 1024;
+    let releaseFirst!: () => void;
+    const firstPaused = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let firstInStore!: () => void;
+    const firstEnteredStore = new Promise<void>((resolve) => {
+      firstInStore = resolve;
+    });
+
+    const recordedCaps: Array<number | undefined> = [];
+    let firstAssetServed = false;
+    let testingSecondOwner = false;
+    mocks.resolveOwnedAsset.mockImplementation(
+      async (_ref: string, callerOwner: string, _conn: string, maxByteLength?: number) => {
+        recordedCaps.push(maxByteLength);
+        if (
+          !firstAssetServed &&
+          callerOwner === SOURCE_OWNER &&
+          maxByteLength === MAX_IN_FLIGHT_COPY_BYTES
+        ) {
+          firstAssetServed = true;
+          return {
+            status: 'resolved',
+            buffer: { byteLength: firstChunkBytes } as Buffer,
+            mimeType: 'video/mp4',
+          };
+        }
+        if (testingSecondOwner) {
+          return { status: 'too_large' };
+        }
+        return {
+          status: 'resolved',
+          buffer: Buffer.from('small-ok'),
+          mimeType: 'image/png',
+        };
+      },
+    );
+
+    mocks.storeGeneratedAsset.mockImplementationOnce(async () => {
+      firstInStore();
+      await firstPaused;
+      return { status: 'allocated', assetId: 'ast_first_big' };
+    });
+
+    mocks.resolveRequestOwnerId.mockReturnValueOnce('user:owner-a');
+    const firstPromise = callCopy(SOURCE_STAGE_ID);
+    await firstEnteredStore;
+
+    testingSecondOwner = true;
+    mocks.resolveRequestOwnerId.mockReturnValueOnce('user:owner-b');
+    const second = await callCopy(SOURCE_STAGE_ID);
+    testingSecondOwner = false;
+    expect(second.status).toBe(429);
+    expect((await second.json()).errorCode).toBe('CONCURRENT_COPY_LIMIT');
+    expect(recordedCaps).toContain(MAX_IN_FLIGHT_COPY_BYTES - firstChunkBytes);
+
+    releaseFirst();
+    expect((await firstPromise).status).toBe(200);
+
+    // After the first copy completes, the full aggregate budget is available again.
+    mocks.resolveOwnedAsset.mockImplementationOnce(
+      async (_ref: string, _callerOwner: string, _conn: string, maxByteLength?: number) => {
+        recordedCaps.push(maxByteLength);
+        return {
+          status: 'resolved',
+          buffer: Buffer.from('small-ok'),
+          mimeType: 'image/png',
+        };
+      },
+    );
+    mocks.resolveRequestOwnerId.mockReturnValueOnce('user:owner-b');
+    const retryCapIndex = recordedCaps.length;
+    const retry = await callCopy(SOURCE_STAGE_ID);
+    expect(retry.status).toBe(200);
+    expect(recordedCaps[retryCapIndex]).toBe(MAX_IN_FLIGHT_COPY_BYTES);
+  });
+
+  it('releases aggregate in-flight media bytes when storing an asset is refused', async () => {
+    const recordedCaps: Array<number | undefined> = [];
+    mocks.resolveOwnedAsset.mockImplementationOnce(
+      async (_ref: string, _callerOwner: string, _conn: string, maxByteLength?: number) => {
+        recordedCaps.push(maxByteLength);
+        return {
+          status: 'resolved',
+          buffer: { byteLength: MAX_IN_FLIGHT_COPY_BYTES } as Buffer,
+          mimeType: 'video/mp4',
+        };
+      },
+    );
+    mocks.storeGeneratedAsset.mockResolvedValueOnce({
+      status: 'refused',
+      reason: 'storage-full',
+    });
+
+    mocks.resolveRequestOwnerId.mockReturnValueOnce('user:owner-a');
+    const failed = await callCopy(SOURCE_STAGE_ID);
+    expect(failed.status).toBe(507);
+
+    mocks.resolveOwnedAsset.mockImplementationOnce(
+      async (_ref: string, _callerOwner: string, _conn: string, maxByteLength?: number) => {
+        recordedCaps.push(maxByteLength);
+        return {
+          status: 'resolved',
+          buffer: Buffer.from('after-refusal'),
+          mimeType: 'image/png',
+        };
+      },
+    );
+    mocks.resolveRequestOwnerId.mockReturnValueOnce('user:owner-b');
+    const next = await callCopy(SOURCE_STAGE_ID);
+    expect(next.status).toBe(200);
+    expect(recordedCaps[1]).toBe(MAX_IN_FLIGHT_COPY_BYTES);
   });
 
   it('remaps scene outlineId with the same scene ID map as outlines', async () => {
