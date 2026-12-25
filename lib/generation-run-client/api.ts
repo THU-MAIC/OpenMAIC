@@ -157,6 +157,30 @@ export async function listActiveGenerationRuns(signal?: AbortSignal): Promise<{
   return { runs: generations as RunSnapshot[], limits };
 }
 
+/** The course's media-only runs that have media left to generate or to retry, oldest first. */
+export async function listCourseMediaRuns(
+  courseId: string,
+  signal?: AbortSignal,
+): Promise<RunSnapshot[]> {
+  const { generations } = await ask(
+    runtime.listGenerations({ courseId }, { signal }),
+    'generation.runLoadFailed',
+  );
+  return generations as RunSnapshot[];
+}
+
+/** Generate media an existing course still waits for. Answers the run that does it. */
+export async function startMediaRun(
+  commandId: string,
+  body: { courseId: string; elementIds: string[] },
+): Promise<string> {
+  const receipt = await ask(
+    runtime.startMediaGeneration({ idempotencyKey: commandId, body }),
+    'generation.mediaGenerationFailed',
+  );
+  return receipt.resource.id;
+}
+
 export function confirmRunOutline(
   runId: string,
   { commandId, ...body }: { commandId: string; outlineRevision: number; outlines?: SceneOutline[] },

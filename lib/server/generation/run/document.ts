@@ -123,7 +123,10 @@ export async function mutateRunScene(input: {
   try {
     // Not sanitized as a whole: the scene is the author's, and the mutation
     // changes media references only.
-    return await store.mutateScene(input.stageId, input.sceneId, input.mutate, input.after);
+    return await store.mutateScene(input.stageId, input.sceneId, input.mutate, input.after, {
+      // A media-only run may work on a course that an older version stored.
+      bringCurrent: true,
+    });
   } catch (error) {
     if (courseGone(error)) throw new RunCourseDeletedError(input.stageId);
     throw error;

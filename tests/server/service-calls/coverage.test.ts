@@ -81,7 +81,6 @@ const SENDERS: Record<string, string> = {
   'lib/media/fetch-media-url.ts': IN_BROWSER,
   'lib/media/media-fetch.ts':
     'the fallback of an adapter called without a transport; every server caller passes one',
-  'lib/media/media-orchestrator.ts': IN_BROWSER,
   'lib/media/resolve-audio-bytes.ts': IN_BROWSER,
   'lib/media/resolve-stored-bytes.ts': IN_BROWSER,
   'lib/model-settings/client.ts': IN_BROWSER,

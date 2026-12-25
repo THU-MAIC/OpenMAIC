@@ -147,8 +147,8 @@ export async function startGenerationRunOnce(
   return result;
 }
 
-/** The checks of a start that need neither the limits nor the host. */
-async function checkStart(ownerId: string, input: GenerationRunInput): Promise<void> {
+/** The checks of a start (a media-only one's too) that need neither the limits nor the host. */
+export async function checkStart(ownerId: string, input: GenerationRunInput): Promise<void> {
   await assertWorkspaceModelsAuthorized(ownerId, GENERATION_MODEL_SLOTS);
   if (input.materialIds.length > 0) {
     const materials = await resolveClassroomMaterials(ownerId, input.materialIds, {
@@ -164,7 +164,7 @@ async function checkStart(ownerId: string, input: GenerationRunInput): Promise<v
 }
 
 /** The id and the limits of the run to create, with what the host attached when it admitted it. */
-async function admitStart(
+export async function admitStart(
   ownerId: string,
   input: GenerationRunInput,
   start?: StartRequest,

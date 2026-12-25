@@ -6,13 +6,13 @@ import { generateImageStep } from '@/lib/server/generation/steps/image';
 import { generateVideoStep } from '@/lib/server/generation/steps/video';
 import type { VideoProviderId } from '@/lib/media/types';
 import type { MediaConnection } from '@/lib/server/model-config/media';
+import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 
-import { jsonRequest, testLogger } from './helpers';
+import { testLogger } from './helpers';
 
 const mocks = vi.hoisted(() => ({
   generateImage: vi.fn(),
   generateVideo: vi.fn(),
-  resolveMediaSlot: vi.fn(),
   recordGenerationUsage: vi.fn(),
 }));
 
@@ -23,10 +23,6 @@ vi.mock('@/lib/server/media/image-registry', async (importOriginal) => ({
 vi.mock('@/lib/server/media/video-registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/media/video-registry')>()),
   generateVideo: mocks.generateVideo,
-}));
-vi.mock('@/lib/server/model-config/media', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/model-config/media')>()),
-  resolveMediaSlot: mocks.resolveMediaSlot,
 }));
 vi.mock('@/lib/server/usage-storage', () => ({
   recordGenerationUsage: mocks.recordGenerationUsage,
@@ -50,23 +46,8 @@ const videoConnection: MediaConnection = {
 const imageResult = { url: 'https://cdn.example.com/a.png', width: 1024, height: 576 };
 const videoResult = { url: 'https://cdn.example.com/a.mp4', width: 1280, height: 720, duration: 5 };
 
-/**
- * The provider config without its fetch transports: the route runs on a fresh
- * module registry, so its transports are other instances of the same functions.
- */
-function providerCall(call: unknown[] | undefined) {
-  const [config, ...rest] = call ?? [];
-  const {
-    fetchImpl: _fetchImpl,
-    downloadFetchImpl: _downloadFetchImpl,
-    ...plain
-  } = config as Record<string, unknown>;
-  return [plain, ...rest];
-}
-
 describe('image step', () => {
   beforeEach(() => {
-    vi.resetModules();
     setDeploymentConfigForTests({
       layer: {
         source: 'deployment',
@@ -84,8 +65,6 @@ describe('image step', () => {
     });
     mocks.generateImage.mockReset();
     mocks.generateImage.mockResolvedValue(imageResult);
-    mocks.resolveMediaSlot.mockReset();
-    mocks.resolveMediaSlot.mockResolvedValue(imageConnection);
     mocks.recordGenerationUsage.mockReset();
   });
 
@@ -95,7 +74,7 @@ describe('image step', () => {
       { log: testLogger() },
     );
     expect(result).toEqual(imageResult);
-    const [config, options] = providerCall(mocks.generateImage.mock.calls[0]);
+    const [config, options] = mocks.generateImage.mock.calls[0]!;
     expect(config).toMatchObject({ providerId: 'seedream', apiKey: 'image-key' });
     expect((config as { model?: string }).model).toBeTruthy();
     expect(options).toMatchObject({ prompt: 'A leaf' });
@@ -113,34 +92,27 @@ describe('image step', () => {
     expect((failure as StepRefusal).reason).toBe('missing-api-key');
   });
 
-  it('answers the route exactly as the step does', async () => {
-    const body = { prompt: 'A leaf', aspectRatio: '16:9' as const };
-    const { POST } = await import('@/app/api/generate/image/route');
-    const response = await POST(jsonRequest('http://localhost/api/generate/image', body));
-    const routedCall = providerCall(mocks.generateImage.mock.calls[0]);
-    mocks.generateImage.mockClear();
-    const stepped = await generateImageStep(
-      { options: body, connection: imageConnection },
+  it('refuses a connection without a model', async () => {
+    const failure = await generateImageStep(
+      { options: { prompt: 'A leaf' }, connection: { ...imageConnection, origin: 'default' } },
       { log: testLogger() },
-    );
-    expect(await response.json()).toEqual({ success: true, result: stepped });
-    expect(providerCall(mocks.generateImage.mock.calls[0])).toEqual(routedCall);
+    ).catch((error: unknown) => error);
+    expect((failure as StepRefusal).reason).toBe('missing-model');
   });
 
-  it('answers a refusal with the 401 the route always answered', async () => {
-    mocks.resolveMediaSlot.mockResolvedValue({ ...imageConnection, apiKey: undefined });
-    const { POST } = await import('@/app/api/generate/image/route');
-    const response = await POST(
-      jsonRequest('http://localhost/api/generate/image', { prompt: 'A leaf' }),
-    );
-    expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ errorCode: 'MISSING_API_KEY' });
+  it('refuses a model the deployment does not list, before any provider call', async () => {
+    await expect(
+      generateImageStep(
+        { options: { prompt: 'A leaf' }, connection: { ...imageConnection, modelId: 'unlisted' } },
+        { log: testLogger() },
+      ),
+    ).rejects.toBeInstanceOf(ModelAuthorizationError);
+    expect(mocks.generateImage).not.toHaveBeenCalled();
   });
 });
 
 describe('video step', () => {
   beforeEach(() => {
-    vi.resetModules();
     setDeploymentConfigForTests({
       layer: {
         source: 'deployment',
@@ -158,8 +130,6 @@ describe('video step', () => {
     });
     mocks.generateVideo.mockReset();
     mocks.generateVideo.mockResolvedValue(videoResult);
-    mocks.resolveMediaSlot.mockReset();
-    mocks.resolveMediaSlot.mockResolvedValue(videoConnection);
     mocks.recordGenerationUsage.mockReset();
   });
 
@@ -330,26 +300,9 @@ describe('video step', () => {
       );
     });
 
-    it('keeps the course default separate from native Seedance’s adaptive default', async () => {
-      mocks.resolveMediaSlot.mockResolvedValue(fast);
-      const { POST } = await import('@/app/api/generate/video/route');
-      for (const options of [{ fromOutline: true }, {}]) {
-        await POST(
-          jsonRequest('http://localhost/api/generate/video', { prompt: 'A river', ...options }),
-        );
-      }
-      expect(mocks.generateVideo.mock.calls.map(([, options]) => options.aspectRatio)).toEqual([
-        '16:9',
-        'adaptive',
-      ]);
-    });
-
     it('fills unset fields with the model defaults and logs both', async () => {
       const log = testLogger();
-      await generateVideoStep(
-        { options: { prompt: 'A river', aspectRatio: '16:9' }, connection: fast },
-        { log },
-      );
+      await generateVideoStep({ options: { prompt: 'A river' }, connection: fast }, { log });
       expect(mocks.generateVideo.mock.calls[0]![1]).toEqual({
         prompt: 'A river',
         aspectRatio: '16:9',
@@ -358,7 +311,7 @@ describe('video step', () => {
       });
       expect(log.info).toHaveBeenCalledWith(
         expect.stringContaining(
-          'requested={duration=unset, aspect="16:9", resolution=unset}, ' +
+          'requested={duration=unset, aspect=unset, resolution=unset}, ' +
             'resolved={duration=5, aspect="16:9", resolution="720p"}',
         ),
       );
@@ -405,62 +358,23 @@ describe('video step', () => {
       });
       expect(mocks.generateVideo.mock.calls[0]![2]).toMatchObject({ resumeTaskId: 'task-7' });
     });
-
-    it('answers the route with 400 and the supported values', async () => {
-      mocks.resolveMediaSlot.mockResolvedValue(fast);
-      const { POST } = await import('@/app/api/generate/video/route');
-      const response = await POST(
-        jsonRequest('http://localhost/api/generate/video', { prompt: 'A river', resolution: '4k' }),
-      );
-      expect(response.status).toBe(400);
-      const body = await response.json();
-      expect(body).toEqual({
-        success: false,
-        errorCode: 'INVALID_REQUEST',
-        error:
-          'Unsupported video options: resolution "4k" is not supported (supported: 480p, 720p).',
-      });
-      expect(JSON.stringify(body)).not.toContain('seedance');
-      expect(mocks.generateVideo).not.toHaveBeenCalled();
-    });
-
-    it('answers a refusal of the provider with its code', async () => {
-      mocks.resolveMediaSlot.mockResolvedValue(fast);
-      mocks.generateVideo.mockRejectedValue(
-        Object.assign(new Error('Incorrect API key sk-1'), { statusCode: 401 }),
-      );
-      const { POST } = await import('@/app/api/generate/video/route');
-      const response = await POST(
-        jsonRequest('http://localhost/api/generate/video', { prompt: 'A river' }),
-      );
-      const body = await response.json();
-      expect(body).toMatchObject({ errorCode: 'PROVIDER_AUTH_FAILED' });
-      expect(JSON.stringify(body)).not.toContain('sk-1');
-    });
-
-    it('leaves any other failure on its existing path', async () => {
-      mocks.resolveMediaSlot.mockResolvedValue(fast);
-      mocks.generateVideo.mockRejectedValue(new Error('upstream exploded'));
-      const { POST } = await import('@/app/api/generate/video/route');
-      const response = await POST(
-        jsonRequest('http://localhost/api/generate/video', { prompt: 'A river' }),
-      );
-      expect(response.status).toBe(500);
-      expect(await response.json()).toMatchObject({ errorCode: 'INTERNAL_ERROR' });
-    });
   });
 
-  it('answers the route exactly as the step does', async () => {
-    const body = { prompt: 'A river', duration: 5 };
-    const { POST } = await import('@/app/api/generate/video/route');
-    const response = await POST(jsonRequest('http://localhost/api/generate/video', body));
-    const routedCall = providerCall(mocks.generateVideo.mock.calls[0]);
-    mocks.generateVideo.mockClear();
-    const stepped = await generateVideoStep(
-      { options: body, connection: videoConnection },
+  it('refuses a connection without a model', async () => {
+    const failure = await generateVideoStep(
+      { options: { prompt: 'A river' }, connection: { ...videoConnection, origin: 'default' } },
       { log: testLogger() },
-    );
-    expect(await response.json()).toEqual({ success: true, result: stepped });
-    expect(providerCall(mocks.generateVideo.mock.calls[0])).toEqual(routedCall);
+    ).catch((error: unknown) => error);
+    expect((failure as StepRefusal).reason).toBe('missing-model');
+  });
+
+  it('refuses a model the deployment does not list, before any provider call', async () => {
+    await expect(
+      generateVideoStep(
+        { options: { prompt: 'A river' }, connection: { ...videoConnection, modelId: 'unlisted' } },
+        { log: testLogger() },
+      ),
+    ).rejects.toBeInstanceOf(ModelAuthorizationError);
+    expect(mocks.generateVideo).not.toHaveBeenCalled();
   });
 });

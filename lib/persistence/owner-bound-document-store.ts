@@ -229,7 +229,16 @@ export interface CreateOnlyDocumentStore<TScene extends SceneLike, TStage extend
     sceneId: string,
     mutate: (scene: TScene | null) => TScene | null,
     after?: SceneMutationHook,
+    options?: SceneMutationOptions,
   ): Promise<boolean>;
+}
+
+export interface SceneMutationOptions {
+  /**
+   * Migrate a course an older version stored together with this write. Without
+   * it such a course refuses the write (`DocumentVersionError`).
+   */
+  bringCurrent?: boolean;
 }
 
 /** What {@link StageRowStore.renameStage} writes. */
@@ -536,6 +545,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     sceneId: string,
     mutate: (scene: TScene | null) => TScene | null,
     after?: SceneMutationHook,
+    { bringCurrent = false }: SceneMutationOptions = {},
   ): Promise<boolean> {
     return this.tagged({ stageId, mode: 'mutate', content: true }, () =>
       this.runTransaction(async (queryable) => {
@@ -549,7 +559,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
           const content = (
             scene as SceneLike & { content?: { type?: string; projectV3?: unknown } }
           ).content;
-          if (content?.type === 'pbl' && content.projectV3) {
+          if (bringCurrent || (content?.type === 'pbl' && content.projectV3)) {
             // Publish the draft against a migrated document on this transaction.
             await putSceneBringingCurrent(pinned, stageId, scene, sanitizedDocument);
           } else {

@@ -1316,7 +1316,7 @@ async function executeClaimedRun(
   ): Promise<boolean> =>
     exclusive(async () => {
       owner = await refreshedOwner();
-      const stageId = agents().stage.id;
+      const stageId = run.stageId!;
       const course = await loadRunCourse({ ownerId: owner, lease, stageId });
       const candidates = course.scenes.filter((scene) =>
         sceneCarriesMediaReference(scene as Scene, elementId),
@@ -1378,6 +1378,17 @@ async function executeClaimedRun(
       });
       return true;
     });
+
+  /**
+   * Whether a completed course still waits for the element: its author may
+   * have removed or replaced it since it was queued, and generating it then is
+   * paid for and dropped. While a run writes its course, only the run does.
+   */
+  const wanted = async (elementId: string): Promise<boolean> => {
+    if (run.state !== 'completed') return true;
+    const course = await loadRunCourse({ ownerId: owner, lease, stageId: run.stageId! });
+    return course.scenes.some((scene) => sceneCarriesMediaReference(scene as Scene, elementId));
+  };
 
   /** Where stored media goes: the generated scenes, or a completed course as it is now. */
   const placeInto = () => (run.state === 'completed' ? placeIntoCurrentCourse : placeMedia);
@@ -1529,12 +1540,13 @@ async function executeClaimedRun(
           refreshOwner: async () => {
             owner = await refreshedOwner();
           },
-          stageId: agents().stage.id,
+          stageId: run.stageId!,
           outline: outline(),
           items: mediaItems(),
           steps,
           commit,
           place: placer(),
+          wanted,
           stopping: () => lane.stopping,
           onItemStarted: (item) => {
             lane.current = item;

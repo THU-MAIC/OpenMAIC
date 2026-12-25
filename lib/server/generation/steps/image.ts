@@ -1,8 +1,5 @@
 /**
  * Image: generate one image from a prompt through the image slot's provider.
- * Moved from POST /api/generate/image, which keeps resolving the slot (with
- * the request's deprecated provider headers) and mapping failures to its
- * responses.
  */
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';

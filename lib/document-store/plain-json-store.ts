@@ -72,7 +72,7 @@ export function withPlainJsonDocumentWrites<TStore extends DocumentStore<AppScen
   if (typeof createOnly.mutateScene === 'function') {
     const mutateScene = createOnly.mutateScene.bind(store);
     Object.assign(methods, {
-      mutateScene: (...[stageId, sceneId, mutate, after]: Parameters<typeof mutateScene>) =>
+      mutateScene: (...[stageId, sceneId, mutate, ...rest]: Parameters<typeof mutateScene>) =>
         mutateScene(
           stageId,
           sceneId,
@@ -80,7 +80,7 @@ export function withPlainJsonDocumentWrites<TStore extends DocumentStore<AppScen
             const next = mutate(scene);
             return next ? omitUndefinedObjectMembers(next) : null;
           },
-          after,
+          ...rest,
         ),
     });
   }

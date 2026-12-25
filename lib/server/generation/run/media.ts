@@ -44,7 +44,7 @@ import {
 
 import { withDeadline } from './deadline';
 import { runFailureCode } from './failure-code';
-import { isRetryableRunMedia, mediaStepId, type RunMediaItem } from './plan';
+import { isRetryableRunMedia, MEDIA_ELEMENT_REMOVED, mediaStepId, type RunMediaItem } from './plan';
 import type { RunMediaConnections, RunStepServices } from './services';
 import {
   commitGenerationRunIn,
@@ -63,9 +63,8 @@ import type {
 const log = createLogger('GenerationRunMedia');
 
 /**
- * The budget of one image or video: the 300 s the image and video routes
- * declared on platforms that enforce one. A resumed video wait
- * gets a fresh one, as the provider's poll budget does.
+ * The budget of one image or video. A resumed video wait gets a fresh one, as
+ * the provider's poll budget does.
  */
 export const MEDIA_DEADLINE_MS = 300_000;
 
@@ -237,6 +236,8 @@ export interface MediaLaneContext {
     checkpoint: Extract<GenerationRunMediaCheckpoint, { status: 'done' }>,
     events: NewGenerationRunEvent[],
   ): Promise<boolean>;
+  /** Asked before an item is generated: does the course still wait for it? */
+  wanted(elementId: string): Promise<boolean>;
   /** Asked between items: stop after the item in hand (the run is pausing). */
   stopping(): boolean;
   /** Told the item the lane works on now. */
@@ -276,6 +277,20 @@ export async function runMediaLane(ctx: MediaLaneContext): Promise<void> {
     attempted.add(item.request.elementId);
     ctx.onItemStarted?.(item);
     await ctx.refreshOwner();
+    if (!(await ctx.wanted(item.request.elementId))) {
+      const { elementId, type: mediaType } = item.request;
+      const removed: GenerationRunMediaCheckpoint = {
+        mediaType,
+        status: 'failed',
+        message: `The course no longer waits for this ${mediaType}`,
+        errorCode: MEDIA_ELEMENT_REMOVED,
+      };
+      await ctx.commit({
+        step: { id: mediaStepId(elementId), output: removed },
+        events: [mediaEvent(elementId, removed)],
+      });
+      continue;
+    }
     const outcome = await generateItem(ctx, item, checkpointOf(item)!, connections);
     if (outcome.stored) {
       // Placing is not part of the item's failure: bytes that are stored stay
@@ -348,7 +363,7 @@ async function generateItem(
     return {};
   }
   if (slot.status === 'refused') {
-    // What the route answers for this slot (an endpoint or a credential it refuses).
+    // The slot cannot be used as configured (an endpoint or a credential it refuses).
     await record({ mediaType, status: 'failed', message: slot.message, errorCode: slot.errorCode });
     return {};
   }

@@ -34,6 +34,40 @@ export interface GenerationRunOptions {
   notified?: boolean;
 }
 
+/** Follow a run for this page until `close`. */
+export function followRun(
+  runId: string,
+  { notified = false }: GenerationRunOptions,
+  onChange: (state: RunFollowerState) => void,
+): Pick<RunFollower, 'wake' | 'close'> {
+  const follower = new RunFollower(runId, {
+    fetchSnapshot: fetchGenerationRun,
+    openEvents:
+      typeof EventSource === 'undefined'
+        ? null
+        : notified
+          ? (_url, after) => openNotifiedRunEvents(runId, after)
+          : (url) => new FetchEventSource(url),
+    onChange,
+    onWarn: (message, error) => log.warn(`${message}:`, error),
+    isVisible: () => document.visibilityState === 'visible',
+  });
+  void follower.start();
+  // A page shown again reads the run at once (a throttled tab may have
+  // missed polls, or its stream may have dropped).
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') void follower.wake('visible');
+  };
+  document.addEventListener('visibilitychange', onVisible);
+  return {
+    wake: (reason) => follower.wake(reason),
+    close: () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      follower.close();
+    },
+  };
+}
+
 export function useGenerationRun(
   runId: string | null,
   { notified = false }: GenerationRunOptions = {},
@@ -42,32 +76,13 @@ export function useGenerationRun(
     runId,
     value: INITIAL,
   });
-  const followerRef = useRef<RunFollower | null>(null);
+  const followerRef = useRef<ReturnType<typeof followRun> | null>(null);
 
   useEffect(() => {
     if (!runId) return;
-    const follower = new RunFollower(runId, {
-      fetchSnapshot: fetchGenerationRun,
-      openEvents:
-        typeof EventSource === 'undefined'
-          ? null
-          : notified
-            ? (_url, after) => openNotifiedRunEvents(runId, after)
-            : (url) => new FetchEventSource(url),
-      onChange: (value) => setState({ runId, value }),
-      onWarn: (message, error) => log.warn(`${message}:`, error),
-      isVisible: () => document.visibilityState === 'visible',
-    });
+    const follower = followRun(runId, { notified }, (value) => setState({ runId, value }));
     followerRef.current = follower;
-    void follower.start();
-    // A page shown again reads the run at once (a throttled tab may have
-    // missed polls, or its stream may have dropped).
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void follower.wake('visible');
-    };
-    document.addEventListener('visibilitychange', onVisible);
     return () => {
-      document.removeEventListener('visibilitychange', onVisible);
       follower.close();
       if (followerRef.current === follower) followerRef.current = null;
     };

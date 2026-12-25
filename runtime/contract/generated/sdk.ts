@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.21.0';
+export const CONTRACT_VERSION = '0.22.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -345,6 +345,12 @@ export type StartGenerationBody = {
   };
 };
 
+export type StartMediaGenerationBody = {
+  courseId: string;
+  /** The images and videos to generate, by the `elementId` the course’s outline asks for them with. */
+  elementIds: string[];
+};
+
 export type GenerationInput = {
   requirement: string;
   materialIds: string[];
@@ -365,6 +371,11 @@ export type GenerationInput = {
   };
   /** Accepted from older clients; has no effect. */
   releaseMaterials?: boolean;
+  /** Set for a media-only generation (`POST /v1/generations/media`); the other fields then say nothing. */
+  media?: {
+    courseId: string;
+    elementIds: string[];
+  };
 };
 
 /** One planned scene. Other fields (design, quiz, interactive and PBL settings, media requests) are kept as the outline step wrote them. */
@@ -2629,13 +2640,20 @@ export const OPERATIONS = {
   listGenerations: {
     method: 'GET',
     path: '/v1/generations',
-    query: [],
+    query: ['courseId'],
     command: false,
     answer: 'json',
   },
   startGeneration: {
     method: 'POST',
     path: '/v1/generations',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  startMediaGeneration: {
+    method: 'POST',
+    path: '/v1/generations/media',
     query: [],
     command: true,
     answer: 'json',
@@ -3680,12 +3698,21 @@ export type PblApplicationRenewInput = {
 
 export type GetCapabilitiesInput = Record<string, never>;
 
-export type ListGenerationsInput = Record<string, never>;
+export type ListGenerationsInput = {
+  /** Instead of the active generations: the media-only generations of this course with an image or video that is not in the course yet. */
+  courseId?: string;
+};
 
 export type StartGenerationInput = {
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: StartGenerationBody;
+};
+
+export type StartMediaGenerationInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: StartMediaGenerationBody;
 };
 
 export type ConfirmGenerationOutlineInput = {
@@ -4540,6 +4567,11 @@ export interface RuntimeClient {
   listGenerations(input?: ListGenerationsInput, options?: RequestOptions): Promise<GenerationList>;
   /** POST /v1/generations: Start generating a course. */
   startGeneration(input: StartGenerationInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/generations/media: Generate images and videos an existing course is still waiting for. */
+  startMediaGeneration(
+    input: StartMediaGenerationInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
   /** POST /v1/generations/{id}/confirm-outline: Confirm the outline the generation waits on, optionally edited. */
   confirmGenerationOutline(
     input: ConfirmGenerationOutlineInput,

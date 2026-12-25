@@ -8,9 +8,7 @@ import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 // server-side default.
 
 const mocks = vi.hoisted(() => ({
-  generateImage: vi.fn(),
   testImageConnectivity: vi.fn(),
-  generateVideo: vi.fn(),
   testVideoConnectivity: vi.fn(),
   transcribeAudio: vi.fn(),
 }));
@@ -19,7 +17,6 @@ vi.mock('@/lib/server/media/image-registry', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/server/media/image-registry')>();
   return {
     ...actual,
-    generateImage: mocks.generateImage,
     testImageConnectivity: mocks.testImageConnectivity,
   };
 });
@@ -28,7 +25,6 @@ vi.mock('@/lib/server/media/video-registry', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/server/media/video-registry')>();
   return {
     ...actual,
-    generateVideo: mocks.generateVideo,
     testVideoConnectivity: mocks.testVideoConnectivity,
   };
 });
@@ -117,44 +113,19 @@ describe('capability force-off route guards (#665)', () => {
     vi.unstubAllEnvs();
     clearCapabilityEnv();
     await deployment(null);
-    mocks.generateImage.mockReset().mockResolvedValue({ url: 'https://example.com/img.png' });
     mocks.testImageConnectivity.mockReset().mockResolvedValue({ success: true, message: 'ok' });
-    mocks.generateVideo.mockReset().mockResolvedValue({
-      url: 'https://example.com/v.mp4',
-      width: 1920,
-      height: 1080,
-      duration: 5,
-    });
     mocks.testVideoConnectivity.mockReset().mockResolvedValue({ success: true, message: 'ok' });
     mocks.transcribeAudio.mockReset().mockResolvedValue({ text: 'hello' });
   });
 
   describe('image', () => {
-    it('POST /api/generate/image returns 403 PROVIDER_DISABLED for a force-disabled provider', async () => {
-      await deployment({
-        providers: { media: { preset: 'openai-image', apiKey: 'key' } },
-        slots: { image: 'media:gpt-image-2' },
-      });
-      vi.stubEnv('IMAGE_OPENAI_ENABLED', 'false');
-      const { POST } = await import('@/app/api/generate/image/route');
-
-      const res = await POST(
-        jsonRequest('http://localhost/api/generate/image', { prompt: 'a cat' }),
-      );
-      const json = await res.json();
-
-      expect(res.status).toBe(403);
-      expect(json).toMatchObject({ success: false, errorCode: 'PROVIDER_DISABLED' });
-      expect(mocks.generateImage).not.toHaveBeenCalled();
-    });
-
     it('rejects a retired header before a disabled provider can be called', async () => {
       vi.stubEnv('IMAGE_OPENAI_ENABLED', 'false');
       vi.stubEnv('ACCESS_CODE', '');
       const { proxy } = await import('@/proxy');
       const response = await proxy(
         jsonRequest(
-          'http://localhost/api/generate/image',
+          'http://localhost/api/verify-image-provider',
           { prompt: 'a cat' },
           {
             'x-image-provider': 'openai-image',
@@ -163,69 +134,7 @@ describe('capability force-off route guards (#665)', () => {
         ),
       );
       expect(response.status).toBe(400);
-      expect(mocks.generateImage).not.toHaveBeenCalled();
-    });
-
-    it('does not pick a disabled provider as the server default (MISSING_PROVIDER)', async () => {
-      vi.stubEnv('IMAGE_OPENAI_API_KEY', 'sk-img');
-      vi.stubEnv('IMAGE_OPENAI_ENABLED', 'false');
-      const { POST } = await import('@/app/api/generate/image/route');
-
-      // No x-image-provider header ⇒ server default resolution, which skips the
-      // disabled provider, leaving nothing configured.
-      const res = await POST(
-        jsonRequest('http://localhost/api/generate/image', { prompt: 'a cat' }),
-      );
-      const json = await res.json();
-
-      expect(res.status).toBe(400);
-      expect(json).toMatchObject({ success: false, errorCode: 'MISSING_PROVIDER' });
-      expect(mocks.generateImage).not.toHaveBeenCalled();
-    });
-
-    it('sizes GPT Image 2 requests for the model before calling the image provider', async () => {
-      await deployment({
-        providers: { media: { preset: 'openai-image', apiKey: 'key' } },
-        slots: { image: 'media:gpt-image-2' },
-      });
-      const { POST } = await import('@/app/api/generate/image/route');
-
-      const res = await POST(
-        jsonRequest('http://localhost/api/generate/image', {
-          prompt: 'a plant',
-          aspectRatio: '16:9',
-        }),
-      );
-
-      expect(res.status).toBe(200);
-      expect(mocks.generateImage).toHaveBeenCalledWith(
-        expect.objectContaining({ providerId: 'openai-image', model: 'gpt-image-2' }),
-        expect.objectContaining({ width: 1536, height: 864 }),
-      );
-    });
-
-    it('answers 400 for a size the model does not take, without calling the provider', async () => {
-      await deployment({
-        providers: { media: { preset: 'openai-image', apiKey: 'key' } },
-        slots: { image: 'media:gpt-image-2' },
-      });
-      const { POST } = await import('@/app/api/generate/image/route');
-
-      const res = await POST(
-        jsonRequest('http://localhost/api/generate/image', {
-          prompt: 'a plant',
-          width: 1024,
-          height: 576,
-        }),
-      );
-      const json = await res.json();
-
-      expect(res.status).toBe(400);
-      expect(json).toMatchObject({ success: false, errorCode: 'INVALID_REQUEST' });
-      // What the model accepts, never which provider or model it is.
-      expect(json.error).toContain('Unsupported image size: size 1024x576 is not supported');
-      expect(json.error).not.toMatch(/openai|gpt/i);
-      expect(mocks.generateImage).not.toHaveBeenCalled();
+      expect(mocks.testImageConnectivity).not.toHaveBeenCalled();
     });
 
     it('POST /api/verify-image-provider returns 403 for a force-disabled provider', async () => {
@@ -269,57 +178,6 @@ describe('capability force-off route guards (#665)', () => {
   });
 
   describe('video', () => {
-    it('POST /api/generate/video returns 403 PROVIDER_DISABLED for a force-disabled provider', async () => {
-      await deployment({
-        providers: { media: { preset: 'grok-video', apiKey: 'key' } },
-        slots: { video: 'media:grok-imagine-video' },
-      });
-      vi.stubEnv('VIDEO_GROK_ENABLED', 'false');
-      const { POST } = await import('@/app/api/generate/video/route');
-
-      const res = await POST(
-        jsonRequest('http://localhost/api/generate/video', { prompt: 'a cat' }),
-      );
-      const json = await res.json();
-
-      expect(res.status).toBe(403);
-      expect(json).toMatchObject({ success: false, errorCode: 'PROVIDER_DISABLED' });
-      expect(mocks.generateVideo).not.toHaveBeenCalled();
-    });
-
-    it('POST /api/generate/video reaches the provider when it is enabled', async () => {
-      await deployment({
-        providers: { media: { preset: 'grok-video', apiKey: 'key' } },
-        slots: { video: 'media:grok-imagine-video' },
-      });
-      const { POST } = await import('@/app/api/generate/video/route');
-
-      const res = await POST(
-        jsonRequest('http://localhost/api/generate/video', { prompt: 'a cat' }),
-      );
-
-      expect(res.status).toBe(200);
-      expect(mocks.generateVideo).toHaveBeenCalledWith(
-        expect.objectContaining({ providerId: 'grok-video', model: 'grok-imagine-video' }),
-        expect.objectContaining({ prompt: 'a cat' }),
-      );
-    });
-
-    it('does not pick a disabled provider as the server default (MISSING_PROVIDER)', async () => {
-      vi.stubEnv('VIDEO_GROK_API_KEY', 'xai-video');
-      vi.stubEnv('VIDEO_GROK_ENABLED', 'false');
-      const { POST } = await import('@/app/api/generate/video/route');
-
-      const res = await POST(
-        jsonRequest('http://localhost/api/generate/video', { prompt: 'a cat' }),
-      );
-      const json = await res.json();
-
-      expect(res.status).toBe(400);
-      expect(json).toMatchObject({ success: false, errorCode: 'MISSING_PROVIDER' });
-      expect(mocks.generateVideo).not.toHaveBeenCalled();
-    });
-
     it('POST /api/verify-video-provider returns 403 for a force-disabled provider', async () => {
       await deployment({
         providers: {

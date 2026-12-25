@@ -25,7 +25,7 @@ import type { SceneOutline } from '@/lib/types/generation';
 
 import { RunApiError, runErrorText } from './api';
 import { retryPausedRun, retryRunMedia } from './commands';
-import { applyRunMedia, registerRunMediaRetry } from './run-media';
+import { applyRunMedia, registerRunMediaRetry, type RunMediaSlots } from './run-media';
 import { courseFenced, mergeServerScenes, RunCourseSceneSync } from './run-course';
 import { isFinishedRunState, type RunView } from './types';
 import { useGenerationRun } from './use-generation-run';
@@ -80,11 +80,37 @@ export function generationStatusOfRun(
 }
 
 /** The scene of the store that holds a media element (by its placeholder). */
-function sceneHoldingElement(elementId: string): string | null {
+export function sceneHoldingElement(elementId: string): string | null {
   for (const scene of useStageStore.getState().scenes) {
     if (JSON.stringify(scene.content).includes(`"${elementId}"`)) return scene.id;
   }
   return null;
+}
+
+/**
+ * Show the media states of a course's run, and read again the scenes in which
+ * it placed an image or a video. `placed` holds the assets already seen.
+ */
+export function mirrorRunMedia(
+  stageId: string,
+  media: RunView['media'],
+  slots: RunMediaSlots,
+  placed: Record<string, string>,
+  sync: RunCourseSceneSync | null,
+): void {
+  const changed: string[] = [];
+  for (const [elementId, state] of Object.entries(media)) {
+    if (state.status === 'done' && placed[elementId] !== state.assetId) {
+      placed[elementId] = state.assetId ?? '';
+      const sceneId = sceneHoldingElement(elementId);
+      if (sceneId) changed.push(sceneId);
+    }
+  }
+  applyRunMedia(stageId, media, slots);
+  if (changed.length > 0 && sync) {
+    sync.markChanged(changed);
+    void sync.sync();
+  }
 }
 
 export function useRunCourse(input: { classroomId: string; ready: boolean }): {
@@ -201,19 +227,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
   const lastMedia = useRef<Record<string, string>>({});
   useEffect(() => {
     if (!view) return;
-    const changed: string[] = [];
-    for (const [elementId, state] of Object.entries(view.media)) {
-      if (state.status === 'done' && lastMedia.current[elementId] !== state.assetId) {
-        lastMedia.current[elementId] = state.assetId ?? '';
-        const sceneId = sceneHoldingElement(elementId);
-        if (sceneId) changed.push(sceneId);
-      }
-    }
-    applyRunMedia(input.classroomId, view.media, slots);
-    if (changed.length > 0 && sync) {
-      sync.markChanged(changed);
-      void sync.sync();
-    }
+    mirrorRunMedia(input.classroomId, view.media, slots, lastMedia.current, sync);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- slots is derived each render
   }, [view?.media, input.classroomId, sync, slots.image, slots.video]);
 
