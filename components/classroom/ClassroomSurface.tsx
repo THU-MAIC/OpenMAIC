@@ -100,7 +100,10 @@ function ClassroomSurfaceContent({
   const activeClassroomIdRef = useRef<string | null>(null);
   const loadEpochRef = useRef(0);
 
-  const { mayGenerate, refreshOwnership } = useClassroomSession({ classroomId, variant });
+  const { checkingAccess, mayGenerate, refreshOwnership } = useClassroomSession({
+    classroomId,
+    variant,
+  });
   useProducerConversation({ classroomId, enabled: variant === 'page' && mayGenerate });
   useEditModeFreshness(classroomId, variant);
 
@@ -298,7 +301,7 @@ function ClassroomSurfaceContent({
 
   const view = resolveClassroomSurfaceView({
     variant,
-    loading,
+    loading: loading || (checkingAccess && !error && !notFound),
     error,
     notFound,
     loadedClassroomId,

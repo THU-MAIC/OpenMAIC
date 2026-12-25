@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { clearNarrationAllocations } from '@/lib/audio/narration-allocations';
 import {
@@ -28,6 +28,7 @@ interface ClassroomSessionOptions {
 }
 
 interface ClassroomSession {
+  readonly checkingAccess: boolean;
   readonly mayGenerate: boolean;
   readonly refreshOwnership: (isCurrent: () => boolean) => void;
 }
@@ -40,6 +41,9 @@ export function useClassroomSession({
   classroomId,
   variant,
 }: ClassroomSessionOptions): ClassroomSession {
+  // Playback restores its board on mount. Let the first access check finish
+  // before that happens, even when it takes longer than the save debounce.
+  const [checkedId, setCheckedId] = useState<string | null>(null);
   const mayGenerate = useMayGenerateForStage(classroomId);
 
   const refreshOwnership = useCallback(
@@ -53,12 +57,13 @@ export function useClassroomSession({
           const ownership = classroomGenerationOwnership(result);
           noteStageGenerationOwnership(classroomId, ownership);
 
-          // The standalone route also uses the sidecar to set edit access. The
-          // hosted pane owns that decision at its workspace boundary.
+          // Both surfaces share the stage store and its save queue.
+          if (result.outcome === 'found' && useStageStore.getState().stage?.id === classroomId) {
+            useStageStore.getState().setViewerAccess({ isOwner: result.meta.isOwner });
+          }
           if (variant === 'page') {
             if (result.outcome === 'found') {
               noteStageOwnership(classroomId, true, { isOwner: result.meta.isOwner });
-              useStageStore.getState().setViewerAccess({ isOwner: result.meta.isOwner });
             } else if (result.outcome === 'unavailable') {
               noteStageOwnership(classroomId, false, null);
             } else {
@@ -71,6 +76,8 @@ export function useClassroomSession({
           noteStageGenerationOwnership(classroomId, 'unresolved');
           if (variant === 'page') noteStageOwnership(classroomId, false, null);
           return 'unresolved';
+        } finally {
+          if (isCurrent()) setCheckedId(classroomId);
         }
       };
 
@@ -93,5 +100,5 @@ export function useClassroomSession({
     useCanvasStore.getState().resetCanvasState();
   }, [classroomId]);
 
-  return { mayGenerate, refreshOwnership };
+  return { checkingAccess: checkedId !== classroomId, mayGenerate, refreshOwnership };
 }
