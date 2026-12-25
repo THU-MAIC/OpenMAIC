@@ -11,8 +11,8 @@
 import { clearCurrentScene, loadCurrentScene } from '@/lib/document-store/current-scene';
 import { createLogger } from '@/lib/logger';
 import { clearCursor, loadCursor, saveCursor, type PlaybackCursor } from '@/lib/playback/cursor';
+import { PENDING_SCENE_ID } from '@/lib/playback/pending-scene';
 import { getLearnerKey } from '@/lib/runtime/learner-key';
-import { PENDING_SCENE_ID } from '@/lib/store/pending-scene';
 import { createRuntimeClient, RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 const log = createLogger('LearningPosition');
@@ -45,11 +45,10 @@ interface Course {
 let learner: string | undefined;
 
 /**
- * A browser can be shared: what another account left unsent is not this one's.
- * What an anonymous visitor left is, since signing in takes it along.
+ * A browser can be shared: what someone else left unsent is not this learner's.
+ * Earlier versions did not say whose it was.
  */
-const isMine = (learnerKey: string | undefined) =>
-  !learnerKey || learnerKey === learner || learnerKey.startsWith('anon:');
+const isMine = (learnerKey: string | undefined) => !learnerKey || learnerKey === learner;
 
 const courses = new Map<string, Course>();
 

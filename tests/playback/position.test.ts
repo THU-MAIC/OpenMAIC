@@ -147,18 +147,6 @@ describe('the position in a course', () => {
     expect(sent).toEqual(expected ? [expected] : []);
   });
 
-  it('follows an anonymous visitor who signs in', async () => {
-    identity.learnerKey = 'anon:1';
-    const before = await page();
-    await before.loadPosition(course);
-    failure = () => Promise.reject(new TypeError('fetch failed'));
-    await before.moveToPage(course, 'p2');
-    await settle();
-    failure = null;
-    identity.learnerKey = 'user-a';
-    expect(await (await page()).loadPosition(course)).toEqual(at('p2'));
-  });
-
   it('sends what is left when the network is back', async () => {
     const { moveToPage } = await page();
     failure = () => Promise.reject(new TypeError('fetch failed'));

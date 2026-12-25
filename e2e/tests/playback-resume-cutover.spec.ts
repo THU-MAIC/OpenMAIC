@@ -106,8 +106,9 @@ test('a course goes on where the learner left it, in another browser too', async
   });
   const other = await device.newPage();
   await other.goto(`/classroom/${stageId}`);
-  await expect(other.getByTestId('scene-title').first()).toHaveText('Second page', {
-    timeout: 30_000,
-  });
+  await expect(other.locator('[data-testid="scene-item"][data-active="true"]')).toContainText(
+    'Second page',
+    { timeout: 30_000 },
+  );
   await device.close();
 });

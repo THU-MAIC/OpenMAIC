@@ -40,7 +40,7 @@ import {
   stageDeletionSettled,
 } from '@/lib/utils/deleted-stages';
 
-import { PENDING_SCENE_ID } from '@/lib/store/pending-scene';
+import { PENDING_SCENE_ID } from '@/lib/playback/pending-scene';
 import { recordKnownScenes, resetKnownScenes } from '@/lib/store/known-scenes';
 import { recordServerCourseName } from '@/lib/utils/server-course-names';
 
