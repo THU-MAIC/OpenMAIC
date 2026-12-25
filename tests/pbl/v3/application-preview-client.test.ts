@@ -141,6 +141,61 @@ describe('embedded preview renewal', () => {
     },
   );
 
+  it.each(['fixed HTML', 'process'] as const)(
+    'loads the page again from its new address after the Runtime restarted on another port (%s)',
+    async (kind) => {
+      const current = kind === 'fixed HTML' ? fixedPage : view;
+      let port = 4100;
+      mocks.request.mockImplementation(async (_url, input) => ({
+        ...running,
+        preview: {
+          url: `http://id.localhost:${port}/__openmaic_preview#${input.id}`,
+          expiresAt: Date.now() + 300_000,
+        },
+      }));
+      const ready = (frame: HTMLIFrameElement) =>
+        act(async () => {
+          window.dispatchEvent(
+            new MessageEvent('message', {
+              source: frame.contentWindow,
+              origin: new URL(frame.src).origin,
+              data: { type: 'openmaic-preview-ready' },
+            }),
+          );
+        });
+      await act(async () =>
+        f.root.render(createElement(Harness, { current, runtime: displayedRuntime })),
+      );
+      await f.click();
+      const before = f.host.querySelector('iframe')!;
+      expect(new URL(before.src).port).toBe('4100');
+      await ready(before);
+
+      // While it is down, the renewals fail and the page stays.
+      port = 4200;
+      mocks.request.mockRejectedValueOnce(new TypeError('Offline'));
+      await advance(240_000);
+      expect(f.host.querySelector('iframe')).toBe(before);
+      await advance(15_000);
+      const frames = [...f.host.querySelectorAll('iframe')];
+      const after = frames.at(-1)!;
+      expect(new URL(after.src).origin).toBe('http://id.localhost:4200');
+      // Its shell exchanges the ticket: the old cookie belongs to the old address.
+      expect(new URL(after.src).hash).not.toBe('');
+      expect(exchange).not.toHaveBeenCalled();
+      await ready(after);
+      expect([...f.host.querySelectorAll('iframe')]).toEqual([after]);
+      expect(after.hidden || after.hasAttribute('inert')).toBe(false);
+
+      // From here on the page is renewed in place as before.
+      await advance(240_000);
+      expect(exchange).toHaveBeenCalledOnce();
+      expect(exchange.mock.calls[0][0].origin).toBe('http://id.localhost:4200');
+      expect(f.host.querySelector('iframe')).toBe(after);
+      expect(mocks.request.mock.calls.filter(([, body]) => body.action === 'open')).toHaveLength(1);
+    },
+  );
+
   it('keeps fixed-page access through a temporary outage even after four failed attempts', async () => {
     const frame = await openFixedPage();
     for (let i = 0; i < 4; i++) exchange.mockResolvedValueOnce(new Response(null, { status: 503 }));
