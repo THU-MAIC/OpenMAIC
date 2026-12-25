@@ -67,6 +67,14 @@ export function selectedRunVoice(capabilities: ModelCapabilities): StartRunInput
   };
 }
 
+async function resolveVoiceProfileName(voiceId: string): Promise<string> {
+  try {
+    return (await db.voiceProfiles.get(voiceId))?.name ?? voiceId;
+  } catch {
+    return voiceId;
+  }
+}
+
 export async function startClassicRun(input: {
   requirement: string;
   /** The composer's ready materials (uploaded and extracted), in bundle order. */
@@ -91,7 +99,7 @@ export async function startClassicRun(input: {
     selectedVoice?.providerId === 'qwen-tts'
       ? {
           ...selectedVoice,
-          name: (await db.voiceProfiles.get(selectedVoice.voiceId))?.name ?? selectedVoice.voiceId,
+          name: await resolveVoiceProfileName(selectedVoice.voiceId),
         }
       : selectedVoice;
   const settings = useSettingsStore.getState();
