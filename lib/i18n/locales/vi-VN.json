@@ -2257,6 +2257,7 @@
       "serverOnlyPolicy": "Máy chủ này không cho phép không gian làm việc thêm dịch vụ riêng. Hãy liên hệ quản trị viên máy chủ.",
       "endpointServerOnly": "Dịch vụ này dùng endpoint riêng của nó; chỉ cấu hình máy chủ mới đổi được sang endpoint khác.",
       "endpointChatOnly": "Khi dùng endpoint riêng, dịch vụ này chỉ dùng cho mô hình ngôn ngữ.",
+      "multiHostEndpoints": "Gói này dùng endpoint riêng cho từng khả năng, nên không thể đổi một API Host duy nhất.",
       "keyStored": "Đã lưu khóa trên máy chủ ({{mask}}).",
       "keyStoredPlaceholder": "Khóa đã lưu {{mask}} — nhập khóa mới để thay thế",
       "keyUnreadable": "Không còn đọc được khóa đã lưu. Hãy nhập lại.",

@@ -2257,6 +2257,7 @@
       "serverOnlyPolicy": "此服务器不允许工作区添加自己的服务，请联系服务器管理员。",
       "endpointServerOnly": "此服务使用其官方地址；只有服务器配置可以改为其他地址。",
       "endpointChatOnly": "使用自定义地址时，此服务仅用于语言模型。",
+      "multiHostEndpoints": "此方案的各项能力使用各自的接口地址，因此无法设置统一的 API Host。",
       "keyStored": "服务器上已保存密钥（{{mask}}）。",
       "keyStoredPlaceholder": "已保存密钥 {{mask}}，输入新密钥即可替换",
       "keyUnreadable": "已保存的密钥无法再读取，请重新输入。",

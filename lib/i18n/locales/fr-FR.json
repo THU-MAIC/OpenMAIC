@@ -2257,6 +2257,7 @@
       "serverOnlyPolicy": "Ce serveur ne permet pas aux espaces de travail d'ajouter leurs propres services. Contactez l'administrateur du serveur.",
       "endpointServerOnly": "Ce service est joint à son propre point d'accès ; seule la configuration du serveur peut en indiquer un autre.",
       "endpointChatOnly": "Avec son propre point d'accès, ce service ne sert qu'aux modèles de langage.",
+      "multiHostEndpoints": "Ce forfait utilise un point d'accès distinct pour chaque capacité ; un seul hôte API ne peut pas être modifié.",
       "keyStored": "Une clé est enregistrée sur le serveur ({{mask}}).",
       "keyStoredPlaceholder": "Clé enregistrée {{mask}} — saisissez-en une nouvelle pour la remplacer",
       "keyUnreadable": "La clé enregistrée ne peut plus être lue. Saisissez-la à nouveau.",
