@@ -2420,11 +2420,12 @@ describe.skipIf(!contractUrl)('document asset references with PostgreSQL 16', ()
       try {
         await holder.query('BEGIN');
         await holder.query('SELECT 1 FROM asset_blobs FOR UPDATE');
+        // One after the other: a write that fails while another is awaited is unhandled.
         for (const write of [
-          store.put(principal, new Blob(['locked elsewhere'])),
-          store.releasePending(principal, id),
+          () => store.put(principal, new Blob(['locked elsewhere'])),
+          () => store.releasePending(principal, id),
         ]) {
-          await expect(write).rejects.toBeInstanceOf(StorageLockUnavailableError);
+          await expect(write()).rejects.toBeInstanceOf(StorageLockUnavailableError);
         }
       } finally {
         await holder.query('ROLLBACK');
