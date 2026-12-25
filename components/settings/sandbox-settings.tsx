@@ -1,6 +1,5 @@
 'use client';
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -227,11 +226,6 @@ export function SandboxSettings() {
             <Button variant="outline" onClick={() => void refresh()} disabled={busy}>
               {tr('refresh')}
             </Button>
-            {view.configured && (
-              <Button asChild variant="outline">
-                <Link href="/project-workspace/sandbox-project">{tr('openWorkspace')}</Link>
-              </Button>
-            )}
           </div>
           {saved && (
             <p role="status" className="text-sm text-green-700 dark:text-green-400">

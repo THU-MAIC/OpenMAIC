@@ -14,10 +14,6 @@ export function rethrowConnectionLoss(error: unknown): never {
   if (error instanceof Error && error.name === 'AbortError') throw error;
   throw new TypeError(sandboxErrorMessage(), { cause: error });
 }
-export const sandboxBase = '/api/sandbox/environments';
-export async function sandboxApi<T>(path = '', method = 'GET', body?: unknown): Promise<T> {
-  return sandboxRequest(sandboxBase + path, method, body);
-}
 export async function sandboxRequest<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method,

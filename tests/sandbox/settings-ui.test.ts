@@ -57,7 +57,6 @@ it('saves edited fields without reading or submitting the inherited key', async 
     .mockResolvedValueOnce({ ...view(), source: 'settings', revision: 1 });
   await act(async () => root.render(createElement(SandboxSettings)));
   expect(host.querySelector<HTMLInputElement>('#sandbox-key')!.value).toBe('');
-  expect(host.querySelector('a')?.getAttribute('href')).toBe('/project-workspace/sandbox-project');
   expect(button('save').disabled).toBe(true);
   const input = host.querySelector<HTMLInputElement>('#sandbox-template')!;
   input.type = 'text';

@@ -62,7 +62,6 @@ const IN_BROWSER = 'runs in the browser, or reads what the page holds';
 /** Files that send by themselves, past the transports below. */
 const SENDERS: Record<string, string> = {
   'app/api/proxy-media/route.ts': 'relays a media file to the page',
-  'app/sandbox-lab/sandbox-lab.tsx': IN_BROWSER,
   'lib/ai/providers.ts': 'model adapters: `languageModelFor` puts the hook around their transport',
   'lib/audio/asr-providers.ts': 'the SDK sends through `createAudioProviderFetch`',
   'lib/chatgpt-plan/client.ts': IN_BROWSER,

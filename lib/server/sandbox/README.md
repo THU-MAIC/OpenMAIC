@@ -8,18 +8,15 @@ separate consumers of this foundation.
 
 `pause` and `desktopStream` are false capability flags; `paused` is a known state only.
 This milestone does not implement pause/resume operations or a desktop-stream API.
-Desktop screenshot/input primitives remain optional. A workspace page is a foundation
-integration surface, not the completed PBL v3 course UI.
+Desktop screenshot/input primitives remain optional.
 
 ## Boundary
 
 - `lib/sandbox/`: provider-neutral types and safe errors.
 - `lib/server/sandbox/`: configuration, provider, owner authorization, storage, opt-in agent tools.
 - `lib/persistence/sandbox-environments.ts`: lazy, versioned PostgreSQL tables.
-- `app/api/sandbox/`: thin owner-aware Node route handlers.
-- `components/sandbox/`: reusable project editor, command results and ANSI terminal.
-- `app/project-workspace/[workspaceId]/`: opt-in host surface using those components.
-- `app/sandbox-lab/`: low-level developer tools including optional desktop actions.
+- `app/api/sandbox/`: the settings endpoint and the two endpoints the preview gateway calls.
+- `components/sandbox/`: reusable ANSI terminal; its caller supplies the transport.
 - `scripts/sandbox-preview-gateway.mjs`: optional isolated HTTP/WS transport.
 
 Uses the existing PostgreSQL, owner identity and Agent runtime. No additional scheduler,
@@ -320,7 +317,6 @@ OPENMAIC_SANDBOX_DESKTOP_TEMPLATE=<optional desktop template ID>
 OPENMAIC_SANDBOX_LIFETIME_MS=300000
 OPENMAIC_SANDBOX_MAX_ACTIVE_PER_OWNER=1
 OPENMAIC_SANDBOX_MAX_ACTIVE=5
-OPENMAIC_SANDBOX_LAB=false
 ```
 
 The official cloud defaults to `https://api.e2b.dev` / `e2b.app`. A custom domain requires
@@ -383,27 +379,13 @@ errors, signed URLs and credentials are not returned.
 | Method | Path | Behavior |
 | --- | --- | --- |
 | GET / PUT | `/api/sandbox/settings` | Installation-admin configuration; write-only API key, revision-checked save |
-| GET | `/api/sandbox/capabilities` | Configured runtime profiles and implemented feature flags |
-| GET / POST | `/api/sandbox/environments` | List / create `{requestId, workspaceId, profile?: "code" \| "desktop"}` |
-| GET | `/api/sandbox/environments/:id` | Stored state only |
-| POST | `/api/sandbox/environments/:id` | `{action: "reconcile"}` contacts provider; `renew` explicitly extends the lease |
-| DELETE | `/api/sandbox/environments/:id` | Release environment and its temporary files |
-| GET | `…/:id/files?path=<project-relative path>` | UTF-8 read, max 1 MiB |
-| PUT | `…/:id/files` | `{path, text}`, max 1 MiB decoded |
-| GET / POST | `…/:id/commands` | List / start `{requestId, command, cwd?, timeoutMs?}` |
-| GET / DELETE | `…/:id/commands/:commandId` | Collect status/output / request cancellation |
-| GET / POST | `…/:id/terminals` | List / create `{requestId, cols?, rows?}` |
-| GET | `…/:id/terminals/:terminalId` | Reconcile terminal process |
-| POST | `…/:id/terminals/:terminalId` | `{action: "input", data}` or `{action: "resize", cols, rows}` |
-| DELETE | `…/:id/terminals/:terminalId` | Close terminal and ordinary processes in its POSIX session |
-| GET | `…/:id/terminals/:terminalId/events` | SSE: `ready`, base64 `output`, `exit`, `disconnected` |
-| GET / POST | `…/:id/desktop` | PNG screenshot as base64 / mouse or keyboard action |
 
-Desktop actions: `{type: "move" | "click", x, y}`, `{type: "write", text}`,
-`{type: "press", keys: ["CTRL", "a"]}`. Desktop profile is required. Screenshots are
-bounded to 4 MiB; this is not a streaming desktop viewer.
+There is no general endpoint for environments, files, commands, terminals, desktops or
+checkpoints. Features call `SandboxService` with the verified principal and expose their own
+owner-aware routes; the project workbench uses `/api/pbl/v3/**`. Below, a method name such as
+`reconcile` means the method of `SandboxService`.
 
-`success: true` means the request was handled; inspect `data.state`. `creating`/`unknown`
+An answered call is not a ready environment: inspect `state`. `creating`/`unknown`
 are not usable environments. Capabilities describe this configured adapter, not a promise
 that an arbitrary template contains every language tool.
 
@@ -426,14 +408,14 @@ SQL connection or environment lock. Bound-environment reuse follows the existing
 protects its own lease. Sustained pressure and provider failures remain errors; this
 does not replay allocations, starter writes, or teaching actions or change pool limits.
 After provider-confirmed expiry of a known resource, reconcile marks it destroyed and
-retains its last checkpoint. In the workspace, use Reconnect, then Open / restore project
-to allocate a new instance and recover that checkpoint. An empty discovery list for an
+retains its last checkpoint. Creating an environment for the same workspace allocates a new
+instance and recovers that checkpoint. An empty discovery list for an
 unknown create still does not authorize replacement.
 
-DELETE records `destroying` before cloud deletion. Repeat DELETE after uncertainty.
+`destroy` records `destroying` before cloud deletion. Repeat it after uncertainty.
 If an unresolved creation has no known resource, operator investigation is still required;
-there is no automatic forget/recreate escape hatch. The demo's Reconcile and Release
-buttons expose the normal recovery path; they cannot repair every unknown allocation.
+there is no automatic forget/recreate escape hatch. `reconcile` and `destroy` are the normal
+recovery path; they cannot repair every unknown allocation.
 
 ### Commands
 
@@ -445,7 +427,7 @@ status snapshots. Python 3 and POSIX process groups are required in the runtime 
 Combined stdout/stderr is limited to 256 KiB with a truncation flag. Nonzero exit is reported
 as `exited` plus its exit code; `timed_out` and `cancelled` remain distinct. At most 16
 unresolved commands per environment. Polling collects final results into PG; **results not
-collected before expiry may be lost**. The list endpoint helps reconnect callers find IDs.
+collected before expiry may be lost**. `listCommands` helps reconnecting callers find IDs.
 
 Cancellation kills the command's ordinary process group. Terminal close additionally kills
 background jobs in that PTY's POSIX session. Deliberately detached sessions are outside
@@ -455,14 +437,14 @@ Sandbox-writable receipts and output are untrusted, not authoritative grading ev
 ### PTY
 
 One active or unresolved terminal per environment. Input ≤16 KiB; size ≤400×200.
-After a failed creation, use **Close shell** to reconcile and retire the reservation.
+After a failed creation, `closeTerminal` reconciles and retires the reservation.
 The close action shares the environment lock with creation. It closes a discovered PTY,
 or retires the reservation when the sandbox process lookup succeeds with no match.
 Failed or ambiguous discovery retains the reservation; ordinary status reads do not
-discard an unknown allocation. The workspace keeps unresolved terminals visible after refresh.
+discard an unknown allocation. `listTerminals` keeps returning unresolved terminals.
 SSE disconnection, slow clients or the 110-second stream deadline detach the reader, not
 the terminal. Reconnect to resume **new** output; offline output replay is not implemented.
-The project component uses xterm with bounded input/output queues; the lab remains a line console. Reverse proxies must disable
+The terminal component uses xterm with bounded input/output queues. Reverse proxies must disable
 stream buffering and permit the stream duration. PTY uses SSE plus authenticated input requests. Application WebSockets use the preview gateway.
 
 ### Agent tools
@@ -483,10 +465,10 @@ The factory supplies file read/write and command start/status/cancel. Tool call 
 stably to command IDs within the host session, avoiding double execution on replay.
 File reads are paged; model-visible output is capped and marked untrusted. Cancellation of
 an agent turn does not cancel already-started commands. The existing Agent runner adds these tools only to sessions with an explicit owner grant.
-`POST …/:id/agent-session` takes `{sessionId, allowWrites, allowCommands}`. The service
+`grantSession` takes the session and whether writes and commands are allowed. The service
 checks session ownership and a running environment, then stores a one-hour delegation.
 Tools appear on the next agent turn; every invocation rechecks the same grant version,
-current session owner, expiry and environment. `DELETE` with `{sessionId}` revokes it.
+current session owner, expiry and environment. `revokeSession` revokes it.
 Changing a grant invalidates tools from an already-running turn. A background owner ID
 is never treated as a verified request principal. Already-started commands require
 separate cancellation. No creation/deletion tools or grant to ordinary sessions is implied.
@@ -497,17 +479,17 @@ The stable, owner-scoped `workspaceId` survives environment IDs. Files live unde
 `/home/user/project`; file APIs refuse traversal and follow no filesystem links. Shell
 access is a separate broader permission inside the sandbox.
 
-- `GET …/:id/workspace`: file list and latest checkpoint metadata.
-- `POST …/:id/workspace`: `{action: "save" | "save-and-release", expectedRevision}`.
+- `listFiles` returns the files and the latest checkpoint metadata.
+- `saveWorkspace` saves a checkpoint for an expected revision and can release the environment.
   Revision is 0 for the first checkpoint. A stale revision conflicts rather than replacing
   someone else's saved project. Stop managed commands and close terminals first.
 - New and discovered environments remain unavailable until idempotent project-directory
   initialization finishes; existing files are preserved. Creation/reconciliation then restores
   an existing checkpoint automatically. A failed restore
   leaves `workspaceReady:false`, blocking file, command, PTY and preview access. Explicit
-  `{action:"restore"}` retries the same checkpoint; it never overlays an edited workspace.
-- `GET /api/sandbox/workspaces`: saved project metadata, including after release.
-- `DELETE /api/sandbox/workspaces`: `{workspaceId,revision}` permanently removes a checkpoint;
+  `restoreWorkspace` retries the same checkpoint; it never overlays an edited workspace.
+- `savedProjects` returns saved project metadata, including after release.
+- `deleteSavedProject` permanently removes a checkpoint of the given revision;
   allowed only after all its environments are released.
 
 Checkpoints contain files in host-configured paths, not process memory, installed system
@@ -608,7 +590,7 @@ same-origin requests, WebSockets, new-tab access and revocation. SDK/HTTP client
 that manually replay Set-Cookie do not enforce browser cookie rules and cannot
 establish embedded-preview correctness.
 
-`POST …/:id/preview {port}` issues a fifteen-minute, owner/environment/port-bound signed
+`preview` issues, for a port, a fifteen-minute, owner/environment/port-bound signed
 URL on an origin unique to that environment/port and revocation epoch. Renewed access
 keeps application cookies/storage; revocation changes the origin. Service-worker registration
 is disabled so project code cannot intercept future authorization bootstrap requests. Its fragment is exchanged for an HttpOnly cookie and removed
@@ -646,7 +628,7 @@ downloads and non-HTML attachments remain unchanged (a bare HTML attachment from
 student app is indistinguishable from ingress and is also rendered inline). Existing
 connections recheck every five seconds; a failed check closes the stream (lookup deadline
 30 seconds). HTTP streams have a two-minute ceiling and WebSockets a one-minute ceiling;
-clients reconnect through authorization. `DELETE …/:id/preview` revokes gateway grants.
+clients reconnect through authorization. `revokePreviews` revokes gateway grants.
 A shared preview URL delegates access until expiry/revocation.
 
 The optional SDK fallback opens one Python TCP relay per connection inside the sandbox.
@@ -657,7 +639,7 @@ per environment / 32 per host process; capacity exhaustion answers 429. These ar
 limits, not a measured production capacity guarantee. Native transport does not use the
 SDK tunnel or these relay processes. Neither mode is a general hosting service.
 
-Some browsers block third-party iframe cookies; the component also supplies a top-level
+Some browsers block third-party iframe cookies; the workbench also supplies a top-level
 "Open in new tab" entry. This does not bypass provider authorization. Desktop streaming
 is not implemented by the HTTP application preview.
 
@@ -734,20 +716,7 @@ latency and hardened non-root/no-sudo application templates remain consumer acce
 (default 0). Responses include `files`, `total`, `truncated` and `nextCursor`,
 within 16,000 characters including JSON escaping and the untrusted-output wrapper.
 Files are sorted by path. This is a live listing: modifications between pages can
-shift offsets. This does not alter the workspace browser's 4,096-file listing limit.
-
-The browser retains the creation request UUID through timeouts/unknown outcomes.
-An authoritative `SANDBOX_NOT_FOUND` response clears it so switching accounts in
-one browser cannot permanently reuse another owner's operation; the next open retries
-with a fresh UUID.
-
-## Integration-only acceptance surfaces
-
-`/sandbox-lab` and `/project-workspace/<id>` are developer acceptance surfaces, not
-end-user product features. Keep them on the integration branch for validation and remove
-the routes before the final integration-to-main PR. Reusable provider, API and UI components
-remain available for feature consumers. Pause/resume and desktop streaming remain deferred.
-
+shift offsets. This does not alter the 4,096-file limit of `listFiles`.
 
 ## Learning-managed workspaces
 
