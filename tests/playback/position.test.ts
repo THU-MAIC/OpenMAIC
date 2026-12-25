@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const identity = vi.hoisted(() => ({ learnerKey: 'user-a' }));
-vi.mock('@/lib/runtime/learner-key', () => ({ getLearnerKey: async () => identity.learnerKey }));
+vi.mock('@/lib/runtime/learner-key', () => ({
+  currentLearnerKey: async () => identity.learnerKey,
+}));
 
 type Position = { sceneId: string; actionIndex: number; updatedAt: number };
 
@@ -145,6 +147,28 @@ describe('the position in a course', () => {
     expect(await (await page()).loadPosition(course)).toEqual(expected);
     await settle();
     expect(sent).toEqual(expected ? [expected] : []);
+  });
+
+  it('leaves the last account behind when another one takes over the page', async () => {
+    const { currentPosition, flushPositions, loadPosition, moveToPage, moveToStep } = await page();
+    await loadPosition(course);
+    failure = () => Promise.reject(new TypeError('fetch failed'));
+    await moveToPage(course, 'p2');
+    moveToStep(course, at('p2', 3));
+    await settle();
+    failure = null;
+    sent = [];
+
+    identity.learnerKey = 'user-b';
+    listeners['auth-change']!();
+    expect(currentPosition(course)).toBeNull();
+    flushPositions();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await loadPosition(course)).toBeNull();
+    expect(sent).toEqual([]);
+    await moveToPage(course, 'p1');
+    await settle();
+    expect(sent).toEqual([at('p1')]);
   });
 
   it('sends what is left when the network is back', async () => {

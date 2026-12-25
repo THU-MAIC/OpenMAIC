@@ -12,7 +12,7 @@ import { clearCurrentScene, loadCurrentScene } from '@/lib/document-store/curren
 import { createLogger } from '@/lib/logger';
 import { clearCursor, loadCursor, saveCursor, type PlaybackCursor } from '@/lib/playback/cursor';
 import { PENDING_SCENE_ID } from '@/lib/playback/pending-scene';
-import { getLearnerKey } from '@/lib/runtime/learner-key';
+import { currentLearnerKey } from '@/lib/runtime/learner-key';
 import { createRuntimeClient, RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 const log = createLogger('LearningPosition');
@@ -92,7 +92,7 @@ export async function loadPosition(courseId: string): Promise<LearningPosition |
   const [left, saved] = await Promise.all([
     unsentPosition(courseId).catch(() => null),
     savedPosition(courseId),
-    getLearnerKey().then(
+    currentLearnerKey().then(
       (key) => (learner = key),
       () => undefined,
     ),
@@ -157,13 +157,13 @@ function send(courseId: string): Promise<void> {
   }
   const position = course.position;
   if (!position || same(position, course.saved)) return Promise.resolve();
-  course.sending = put(courseId, position).finally(() => {
+  course.sending = put(courseId, course, position).finally(() => {
     course.sending = null;
   });
   return course.sending;
 }
 
-async function put(courseId: string, position: LearningPosition): Promise<void> {
+async function put(courseId: string, course: Course, position: LearningPosition): Promise<void> {
   const { sceneId, actionIndex } = position;
   try {
     // Outlives the page: the last move before it is closed counts too.
@@ -178,7 +178,7 @@ async function put(courseId: string, position: LearningPosition): Promise<void> 
     }
     return;
   }
-  courseOf(courseId).saved = position;
+  course.saved = position;
   await forgetUnsent(courseId, position);
 }
 
@@ -210,7 +210,19 @@ export function flushPositions(): void {
   }
 }
 
+/** Another account from here on: what this page knows is the last one's. */
+function forgetLearner(): void {
+  for (const { timer } of courses.values()) if (timer) clearTimeout(timer);
+  courses.clear();
+  learner = undefined;
+  void currentLearnerKey().then(
+    (key) => (learner = key),
+    () => undefined,
+  );
+}
+
 if (typeof window !== 'undefined') {
+  window.addEventListener('auth-change', forgetLearner);
   window.addEventListener('pagehide', flushPositions);
   window.addEventListener('online', flushPositions);
   document.addEventListener('visibilitychange', () => {
