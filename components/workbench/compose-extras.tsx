@@ -355,8 +355,8 @@ export interface ComposerMaterials {
   remove: (materialId: string) => void;
   /**
    * Remove any attachment by its id, whatever its state. An upload still on
-   * its way is let go: it may finish into the library, but its card does not
-   * come back and its slot is free at once.
+   * its way is cancelled, so nothing of it is left in the library, and its
+   * slot is free at once.
    */
   removeAttachment: (id: string) => void;
   /** Remove only the staged objects accepted by this send. Later picks survive. */
@@ -444,6 +444,8 @@ export function useComposerMaterials(
   const enabled = gate === 'on';
   const seq = useRef(0);
   const nextId = () => `att-${seq.current++}`;
+  /** The uploads on their way, by the id of their entry. */
+  const uploads = useRef(new Map<string, AbortController>());
   // Every callback closes over its own bucket, including upload progress
   // and send completion. The home composer always uses the default bucket.
   const [buckets] = useState(() => new Map<object | null, AttachmentBucket>());
@@ -534,13 +536,17 @@ export function useComposerMaterials(
         shown = percent;
         update((current) => withUploadProgress(current, id, percent / 100));
       };
+      const abort = new AbortController();
+      uploads.current.set(id, abort);
       try {
-        const staged = await uploadWorkbenchMaterial(file, { onProgress });
+        const staged = await uploadWorkbenchMaterial(file, { onProgress, signal: abort.signal });
         update((current) => withUploadStaged(current, id, staged));
         return true;
       } catch (err) {
         update((current) => withUploadFailed(current, id, failureOf(err)));
         return false;
+      } finally {
+        uploads.current.delete(id);
       }
     };
     void scheduleMaterialUploadBatch(list.identityGate, [...entries], upload);
@@ -659,6 +665,7 @@ export function useComposerMaterials(
 
   const removeAttachment = (id: string) => {
     update((current) => current.filter((entry) => entry.id !== id));
+    uploads.current.get(id)?.abort();
     setNotice(null);
   };
 
