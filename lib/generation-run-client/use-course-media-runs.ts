@@ -144,11 +144,12 @@ export function useCourseMediaRuns(input: { classroomId: string; ready: boolean 
 
     const unregister = registerRunMediaRetry(stageId, async (elementId) => {
       try {
-        const runId = await generateCourseMedia(
-          stageId,
-          elementId,
-          mediaOfRuns(views.values())[elementId],
-        );
+        // The last run decides, as in `mediaOfRuns`.
+        const failures = [...views].flatMap(([runId, view]) => {
+          const state = view?.media[elementId];
+          return state ? [{ runId, seq: state.seq }] : [];
+        });
+        const runId = await generateCourseMedia(stageId, elementId, failures.at(-1));
         if (!closed) follow(runId);
       } catch (error) {
         // The course may not wait for it any more: another tab was first.

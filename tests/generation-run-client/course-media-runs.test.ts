@@ -99,7 +99,9 @@ async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Res
     expect(url.searchParams.get('courseId')).toBe(courseId);
     return Response.json({ generations: server.runs, limits: { maxActive: 2, maxWaiting: 2 } });
   }
-  if (path === `/api/v1/generations/${runId}/snapshot`) return Response.json(server.runs[0]);
+  if (path === `/api/v1/generations/${server.runs[0]?.id}/snapshot`) {
+    return Response.json(server.runs[0]);
+  }
   if (path === `/api/v1/courses/${courseId}/scenes`) {
     const ids = url.searchParams.get('ids')!.split(',');
     const scenes = server.scenes.filter(({ id }) => ids.includes(id));
@@ -215,9 +217,8 @@ describe('media Retry of a course no run produced', () => {
   it('shows the run’s failure and starts again with a new key', async () => {
     await open();
     await act(async () => retryMediaTask(ref));
-    server.runs = [
-      mediaRun({ status: 'failed', errorCode: 'PROVIDER_TIMEOUT', retryable: true }, 12),
-    ];
+    const failed = { status: 'failed', errorCode: 'PROVIDER_TIMEOUT', retryable: true } as const;
+    server.runs = [mediaRun(failed, 12)];
     await settle(3_000);
     expect(task()).toMatchObject({
       status: 'failed',
@@ -228,6 +229,16 @@ describe('media Retry of a course no run produced', () => {
     await act(async () => retryMediaTask(ref));
     expect(server.starts).toHaveLength(2);
     expect(server.starts[1]!.key).not.toBe(server.starts[0]!.key);
+
+    // Another run that fails at the same place of its own is another failure.
+    const again = { ...server.runs[0]!, id: 'run-CCCCCCCCCCCCCCCC' };
+    again.media = { [ref]: { ...failed, seq: 12 } as RunMediaView };
+    again.seq = 12;
+    server.runs = [again];
+    close();
+    await open();
+    await act(async () => retryMediaTask(ref));
+    expect(server.starts[2]!.key).not.toBe(server.starts[1]!.key);
   });
 
   it('repeats a lost start under the same key', async () => {

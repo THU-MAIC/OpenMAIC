@@ -73,14 +73,14 @@ export async function retryRunMedia(
 
 /**
  * Generate one image or video of a course no run produced again. `failure` is
- * the last state a run of the course reported for it, if any did. Answers the
- * run that generates it.
+ * the run of the course that reported it last, if any did, and where in that
+ * run: each run counts its own. Answers the run that generates it.
  */
 export function generateCourseMedia(
   courseId: string,
   elementId: string,
-  failure: RunView['media'][string] | undefined,
+  failure: { runId: string; seq: number } | undefined,
 ): Promise<string> {
-  const key = `${courseId}:media:${elementId}:${failure?.seq ?? 0}`;
+  const key = `${courseId}:media:${elementId}:${failure ? `${failure.runId}:${failure.seq}` : ''}`;
   return startMediaRun(commandIdFor(key, 'media'), { courseId, elementIds: [elementId] });
 }
