@@ -59,8 +59,12 @@ describe('PPTX block formula frames (#1905)', () => {
         .async('string');
       const doc = new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document;
 
-      // One equation shape. The formula is not rewritten into manual OMML breaks.
-      expect(doc.getElementsByTagName('a14:m')).toHaveLength(1);
+      // One equation shape, the same in the choice (PowerPoint) and in the
+      // fallback (LibreOffice). The formula is not rewritten into manual OMML breaks.
+      expect(doc.getElementsByTagName('a14:m')).toHaveLength(2);
+      const fallback = doc.getElementsByTagName('mc:Fallback')[0];
+      expect(fallback.getElementsByTagName('a14:m')).toHaveLength(1);
+      expect(xml).not.toContain('[Formula]');
       expect(xml).not.toContain('<m:brk');
       expect(xml).toContain('<m:oMath');
 
