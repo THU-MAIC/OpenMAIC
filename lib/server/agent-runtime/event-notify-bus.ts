@@ -18,6 +18,7 @@
 import { Client, type Notification } from 'pg';
 
 import { createLogger } from '@/lib/logger';
+import { databaseConnected, databaseConnectionLost } from '@/lib/persistence/database-connection';
 
 /** The minimal query surface a transaction handle must expose for pg_notify. */
 export interface NotifyQueryable {
@@ -235,7 +236,7 @@ function disconnected(client: Client, generation: number, error?: unknown) {
   state.client = null;
   state.connecting = null;
   cancelPendingProbe(client, generation);
-  if (error) log.error('dedicated LISTEN connection lost; retrying', error);
+  if (error) databaseConnectionLost(error);
   scheduleReconnect();
 }
 
@@ -299,6 +300,7 @@ async function connect(generation: number): Promise<void> {
       await client.end().catch(() => undefined);
       return;
     }
+    databaseConnected();
     state.reconnectDelayMs = 100;
     const reconnected = state.hasConnected;
     state.hasConnected = true;

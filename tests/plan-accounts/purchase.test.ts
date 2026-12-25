@@ -132,7 +132,12 @@ describe("buying from a connected plan's account", () => {
       const result = await db.query(text, params);
       return { ...result, rowCount: result.affectedRows ?? result.rows.length };
     };
-    const pool = { query, connect: async () => ({ query, release() {} }), end: async () => {} };
+    const pool = {
+      query,
+      on() {},
+      connect: async () => ({ query, release() {} }),
+      end: async () => {},
+    };
     const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
     await getServerPersistenceProvider(process.env.DATABASE_URL!, () => pool as never);
     const { configureOwnerAuthentication } = await import('@/lib/server/identity');

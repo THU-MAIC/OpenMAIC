@@ -180,6 +180,8 @@ function mockStorage(collect: () => Promise<Partial<CollectionPass>>): Harness {
   vi.doMock('pg', () => ({
     Pool: class {
       end = vi.fn().mockResolvedValue(undefined);
+      on = vi.fn();
+      connect = vi.fn();
       constructor(options: unknown) {
         harness.poolOptions.push(options);
         harness.pools.push(this as unknown as { end: ReturnType<typeof vi.fn> });

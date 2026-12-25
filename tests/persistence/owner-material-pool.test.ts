@@ -45,6 +45,8 @@ class PGlitePool {
     };
   }
 
+  on() {}
+
   async end() {}
 }
 

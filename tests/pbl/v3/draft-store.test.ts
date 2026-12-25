@@ -62,6 +62,7 @@ class DraftPool {
     await waiting;
     return { query: this.query.bind(this), release };
   }
+  on() {}
   async end() {}
 }
 

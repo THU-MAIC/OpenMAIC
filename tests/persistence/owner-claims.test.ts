@@ -38,6 +38,8 @@ class PGlitePool implements ClaimScenarioPool {
     };
   }
 
+  on() {}
+
   async end() {}
 }
 

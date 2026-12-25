@@ -54,6 +54,7 @@ it('round-trips a classroom with a project for an anonymous owner while the sand
   await db.waitReady;
   const pool = {
     query: (text: string, params?: unknown[]) => db.query(text, params),
+    on() {},
     connect: async () => ({
       query: (text: string, params?: unknown[]) => db.query(text, params),
       release() {},

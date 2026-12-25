@@ -1,3 +1,4 @@
+import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage, ToolCall, ToolResultMessage } from '@earendil-works/pi-ai';
 import { AgentSessionLeaseLostError } from '@openmaic/storage';
@@ -27,9 +28,11 @@ const INTERRUPTED_TEXT = JSON.stringify({
  * The entry-tree adapter surfaces a lease/attempt fence loss as a storage
  * error whose cause chain bottoms out in `AgentSessionLeaseLostError`. Walk
  * the chain so the write-time settlement treats it exactly like the runner's
- * other critical writes instead of re-throwing it as an ordinary failure.
+ * other critical writes instead of re-throwing it as an ordinary failure. A
+ * lost database connection ends the run the same way.
  */
 function isLeaseLostError(error: unknown): boolean {
+  if (isDatabaseConnectionError(error)) return true;
   let current = error;
   const visited = new Set<unknown>();
   while (current && typeof current === 'object' && !visited.has(current)) {

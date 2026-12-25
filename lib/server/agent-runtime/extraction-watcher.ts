@@ -16,6 +16,7 @@
  * interval, only while there is something to watch, and nothing after the
  * run ends.
  */
+import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 import type { Queryable } from '@openmaic/storage/document/pg';
 
 export interface ExtractionObservation {
@@ -99,7 +100,9 @@ export function startExtractionWatcher(options: ExtractionWatcherOptions): Extra
       if (!stopped) report(settled, observedAt);
     } catch (error) {
       // The next interval tries again; a list refetch is only a convenience.
-      console.warn('[extraction-watcher] status read failed', error);
+      if (!isDatabaseConnectionError(error)) {
+        console.warn('[extraction-watcher] status read failed', error);
+      }
     } finally {
       polling = false;
     }

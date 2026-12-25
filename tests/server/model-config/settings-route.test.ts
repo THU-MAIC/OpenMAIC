@@ -24,6 +24,8 @@ class PGlitePool {
       release() {},
     };
   }
+  on() {}
+
   async end() {
     await this.db.close();
   }

@@ -51,6 +51,7 @@ import type { Queryable } from '@openmaic/storage/document/pg';
 
 import { asrRequestUrl } from '@/lib/audio/asr-providers';
 import { derivedStem, keyframeTitle } from '@/lib/document/extractors/local-media';
+import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import {
   OwnerExtractionClaimLostError,
@@ -783,6 +784,7 @@ export async function runNextOwnerExtraction(
       },
       (error) => {
         // A heartbeat that did not land renews nothing; the lease decides.
+        if (isDatabaseConnectionError(error)) return;
         console.warn('[owner-extraction] heartbeat failed', error);
       },
     );
@@ -790,6 +792,8 @@ export async function runNextOwnerExtraction(
   try {
     await runClaimedOwnerExtraction(claim, dependencies, state);
   } catch (error) {
+    // Nothing to settle: the lease expires, and the source is claimed again.
+    if (isDatabaseConnectionError(error)) throw error;
     // A cancelled run settles nothing: the claim is someone else's, or the
     // runner stopped and hands it back for the next one to take.
     if (options.signal?.aborted && !state.lost) {
@@ -912,13 +916,16 @@ export function startOwnerExtractionRunner(
             if (claimed) queueMicrotask(() => void scan());
           })
           .catch((error) => {
+            if (isDatabaseConnectionError(error)) return;
             console.error('[owner-extraction] run failed before settlement', error);
           })
           .finally(() => running.delete(run));
         running.add(run);
       }
     } catch (error) {
-      console.error('[owner-extraction] scan failed', error);
+      if (!isDatabaseConnectionError(error)) {
+        console.error('[owner-extraction] scan failed', error);
+      }
     }
   };
   const timer = setInterval(() => void scan(), scanIntervalMs);

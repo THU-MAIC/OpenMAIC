@@ -944,7 +944,7 @@ async function executeClaimedRun(
           generatedAgentConfigs: profiles,
         };
       } catch (error) {
-        if (isAbortError(error)) throw error;
+        if (isAbortError(error) || isGenerationRunLeaseLostError(error)) throw error;
         // A host failure no retry helps pauses the run here instead.
         if (isNonRetryableHostFailure(error)) throw error;
         // As the browser does: the learner's selected preset agents teach.
