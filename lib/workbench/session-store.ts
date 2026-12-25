@@ -2362,11 +2362,12 @@ async function workbenchMaterialPolicy(): Promise<MaterialPolicy | undefined> {
 
 /**
  * Upload one file into the caller's durable material library. `onProgress`
- * hears the share of its bytes sent, 0 to 1.
+ * hears the share of its bytes sent, 0 to 1. `signal` cancels the upload, on
+ * the server too.
  */
 export async function uploadWorkbenchMaterial(
   file: File,
-  { onProgress }: { onProgress?: (sent: number) => void } = {},
+  { onProgress, signal }: { onProgress?: (sent: number) => void; signal?: AbortSignal } = {},
 ): Promise<WorkbenchMaterial> {
   // Some Linux browsers report every OOXML file with the generic
   // `application/vnd.ms-office` MIME (#1497) — resolve the concrete type
@@ -2391,7 +2392,7 @@ export async function uploadWorkbenchMaterial(
   }
   let stored: MaterialSnapshot;
   try {
-    stored = await uploadMaterialFile(file, { mimeType, onProgress });
+    stored = await uploadMaterialFile(file, { mimeType, onProgress, signal });
   } catch (error) {
     if (!(error instanceof RuntimeApiError) || error instanceof UploadRefusedError) throw error;
     throw new WorkbenchMaterialUploadError(error.message, error.status);

@@ -282,6 +282,49 @@ describe('local previews', () => {
   });
 });
 
+describe('removing an upload on its way', () => {
+  it('cancels that upload and no other', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ enabled: true })),
+    );
+    const signals = new Map<string, AbortSignal>();
+    upload.mockReset().mockImplementation(
+      ({ name }: File, { signal }: { signal: AbortSignal }) =>
+        new Promise((resolve, reject) => {
+          signals.set(name, signal);
+          if (name === 'first.pdf') resolve(storedMaterial('mat_first', name));
+          signal.addEventListener('abort', () => reject(signal.reason));
+        }),
+    );
+    const sink: { current: ComposerMaterials | null } = { current: null };
+    const record = (materials: ComposerMaterials) => {
+      sink.current = materials;
+    };
+    function Harness() {
+      record(useComposerMaterials());
+      return null;
+    }
+    await render(createElement(Harness));
+    await until(() => expect(sink.current?.enabled).toBe(true));
+    const pdf = (name: string) => new File(['pdf'], name, { type: 'application/pdf' });
+    // The uploads of a page run beside each other once a first one succeeded.
+    await act(async () =>
+      sink.current!.addFiles([pdf('first.pdf'), pdf('gone.pdf'), pdf('kept.pdf')]),
+    );
+    await until(() => expect(signals.size).toBe(3));
+
+    const gone = sink.current!.attachments.find((entry) => entry.name === 'gone.pdf')!;
+    await act(async () => sink.current!.removeAttachment(gone.id));
+    expect(signals.get('gone.pdf')!.aborted).toBe(true);
+    expect(signals.get('kept.pdf')!.aborted).toBe(false);
+    expect(sink.current!.attachments.map((entry) => [entry.name, entry.status])).toEqual([
+      ['first.pdf', 'staged'],
+      ['kept.pdf', 'uploading'],
+    ]);
+  });
+});
+
 describe('the image preview', () => {
   const items = [
     { key: 'a', src: 'blob:a', name: 'a.png' },
