@@ -162,7 +162,8 @@ export async function updatePublishedStudy(
     change.before.application.starter[path] !== change.after.application.starter[path];
   const workspace = row.workspace_reference ?? (changedHTML ? row.project_reference : null);
   const report = await tx.query<{ document: unknown; pending: boolean }>(
-    `SELECT document,status='generating' AND updated_at>now()-interval '2 minutes' AS pending
+    `SELECT CASE WHEN status='ready' THEN document END AS document,
+            status='generating' AND updated_at>now()-interval '2 minutes' AS pending
      FROM pbl_v3_reports WHERE study_id=$1 AND completion_revision=$2 FOR UPDATE`,
     [id, row.revision],
   );

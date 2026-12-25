@@ -6894,6 +6894,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         throw new Error('Scheduler unavailable');
       }),
     ).rejects.toThrow('Scheduler unavailable');
+    const saved = await pool.query('SELECT document FROM pbl_v3_reports WHERE study_id=$1', [
+      study.id,
+    ]);
+    expect(saved.rows).toEqual([{ document: null }]);
     expect((await learningReport(principal, study.id)).analysis).toMatchObject({
       status: 'failed',
       canRetry: true,

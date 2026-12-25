@@ -743,7 +743,7 @@ export async function generateLearningReport(
     schedule(run);
   } catch (error) {
     await store.pool.query(
-      "UPDATE pbl_v3_reports SET status='failed',updated_at=now() WHERE study_id=$1 AND attempt=$2",
+      "UPDATE pbl_v3_reports SET status='failed',document=NULL,updated_at=now() WHERE study_id=$1 AND attempt=$2 AND status='generating'",
       [id, attempt],
     );
     throw error;

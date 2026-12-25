@@ -547,6 +547,42 @@ describe('private project author drafts', () => {
     expect(history.rows).toContainEqual({ state, report });
   });
 
+  it.each(['failed', 'generating'])(
+    'never archives the frozen input of a %s report when the assessment changes',
+    async (status) => {
+      const stageId = 'unfinished-report-' + status;
+      await courses.createDocument(course(stageId));
+      const first = await (await preparePublication(stageId, 1, source))();
+      const { id, revision } = await startStudy(await LearningStore.open(), stageId, first);
+      await db.query(
+        `UPDATE pbl_v3_studies SET state=jsonb_set(jsonb_set(state,'{status}','"completed"'),
+          '{position,stageIndex}','3') WHERE id=$1`,
+        [id],
+      );
+      await db.query(
+        `INSERT INTO pbl_v3_reports(study_id,completion_revision,attempt,status,document)
+         VALUES($1,$2,'attempt',$3,'{"title":"Frozen input"}')`,
+        [id, revision, status],
+      );
+      const next = structuredClone(source);
+      next.assessment.checks[0]!.check += '\n# Revised assessment';
+      const publish = await preparePublication(stageId, 2, next, first);
+      if (status === 'generating') {
+        await expect(publish()).rejects.toMatchObject({ code: 'PROJECT_SANDBOX_BUSY' });
+        await db.query(
+          "UPDATE pbl_v3_reports SET updated_at=now()-interval '3 minutes' WHERE study_id=$1",
+          [id],
+        );
+      }
+      await publish();
+      const history = await db.query(
+        'SELECT report FROM pbl_v3_publication_history WHERE study_id=$1',
+        [id],
+      );
+      expect(history.rows).toEqual([{ report: null }]);
+    },
+  );
+
   it('keeps superseded answers, tests and archived roles out of new reports', async () => {
     const stageId = 'report-edits';
     await courses.createDocument(course(stageId));
