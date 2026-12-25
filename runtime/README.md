@@ -181,7 +181,8 @@ the service key. Everything else a host adds is a hook it registers at startup:
 
 The generation run hooks (`lib/server/generation-run-hooks`) keep working:
 `authorizeStart` is asked for a start through the kernel too, with the origin
-`generation-runs`. Its `request` carries the caller's headers without
+`generation-runs`, before the transaction that creates the run, which gets the
+`runId` the hook was told. Its `request` carries the caller's headers without
 `authorization` and `x-openmaic-principal`: the transport removes the
 runtime's own credentials before any handler sees the headers.
 `authorizeSessionTurn` is asked before each message to the agent,

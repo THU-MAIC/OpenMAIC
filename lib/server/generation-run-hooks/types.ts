@@ -26,8 +26,6 @@
  * `register()` (see `./registry.ts`). With nothing registered, generation
  * behaves exactly as it did before the hooks existed.
  */
-import type { Queryable } from '@openmaic/storage/document/pg';
-
 import type { GenerationRunInput } from '@/lib/server/generation/run/types';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
@@ -46,7 +44,7 @@ export type GenerationStartOrigin = 'generation-runs' | 'generate-classroom';
 
 /** What {@link GenerationRunHooks.authorizeStart} is given. */
 export interface GenerationStartContext {
-  /** The id the run will have if the start is admitted. */
+  /** The id the run will have if it is created. */
   readonly runId: string;
   /** The principal the request resolved to. */
   readonly principal: OwnerPrincipal;
@@ -61,13 +59,6 @@ export interface GenerationStartContext {
    */
   readonly request: Request;
   readonly origin: GenerationStartOrigin;
-  /**
-   * The transaction that creates the run. Statements on it commit or roll
-   * back with the run; the owner's starts are serialized on it.
-   *
-   * @deprecated It will be removed in a later version. Do not come to rely on it.
-   */
-  readonly tx: Queryable;
 }
 
 /** The answer of {@link GenerationRunHooks.authorizeStart}. */
@@ -315,14 +306,21 @@ export interface GenerationRunHooks {
   /** Short label for logs and boot errors. */
   readonly name: string;
   /**
-   * May this start create a run? It runs while the owner's starts are
-   * serialized on `tx`: keep it fast, and do no network I/O in it. Called once per start on
+   * May this start create a run? Called for a start on
    * `POST /api/generation-runs` and `POST /api/generate-classroom`, after
    * every built-in check (the body, the required models, the materials and
-   * agents, the owner's run limits), inside the transaction that creates the
-   * run, before its row is written. A refusal answers the request with the
-   * refusal's status, code and message, and no run is created; a throw is a
-   * `500`.
+   * agents, the owner's run limits).
+   *
+   * It is asked before the transaction that creates the run, so it may use the
+   * network or the host's own database, and the start can still be refused
+   * after an `allow`: the owner's limits are decided in that transaction. Do
+   * not charge here. Two requests at once with one `Idempotency-Key` both ask,
+   * each with a `runId` of its own, and create one run. One repeated after it
+   * was accepted does not ask.
+   *
+   * A refusal answers the request with the refusal's status, code and message.
+   * A throw, a malformed answer or none within 5 seconds is a `500`. In either
+   * case no run is created.
    */
   readonly authorizeStart?: (context: GenerationStartContext) => Promise<GenerationStartDecision>;
   /**

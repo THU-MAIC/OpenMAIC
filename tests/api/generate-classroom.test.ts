@@ -206,7 +206,11 @@ describe('POST /api/generate-classroom', () => {
         agents: { mode: 'auto' },
         outlineReview: 'auto',
       },
-      { maxActiveRunsPerOwner: 2, maxWaitingRunsPerOwner: 10 },
+      {
+        id: expect.stringMatching(/^run-/),
+        maxActiveRunsPerOwner: 2,
+        maxWaitingRunsPerOwner: 10,
+      },
     );
     expect(mocks.wakeGenerationRunner).toHaveBeenCalledTimes(1);
     // The models every run needs are checked for the run's owner, through their slots.
