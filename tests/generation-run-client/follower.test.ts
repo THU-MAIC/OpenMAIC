@@ -8,6 +8,7 @@ import {
 } from '@/lib/generation-run-client/follower';
 import { viewFromSnapshot } from '@/lib/generation-run-client/reducer';
 import type { RunSnapshot } from '@/lib/generation-run-client/types';
+import { RunApiError } from '@/lib/generation-run-client/api';
 
 import { outline, snapshot } from './fixtures';
 
@@ -15,6 +16,7 @@ class FakeSource implements RunEventSource {
   listeners = new Map<string, Array<(message: MessageEvent<string>) => void>>();
   closed = false;
   readyState = 1;
+  refusalCode: string | null = null;
   constructor(readonly url: string) {}
   addEventListener(type: string, listener: (message: MessageEvent<string>) => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
@@ -32,7 +34,8 @@ class FakeSource implements RunEventSource {
     this.emit(type, { runId: 'run-AAAAAAAAAAAAAAAA', seq, ts: 0, type, data, phase: 'live' });
   }
   /** The browser gave up on the stream (a refusal: the stream cap, a 404, a 5xx). */
-  refuse() {
+  refuse(code: string | null = null) {
+    this.refusalCode = code;
     this.readyState = 2;
     for (const listener of this.listeners.get('error') ?? []) {
       listener({ data: '' } as MessageEvent<string>);
@@ -213,6 +216,34 @@ describe('RunFollower', () => {
     expect(follower.current.status).toBe('live');
     expect(live()).toHaveLength(1);
     expect(states.some((state) => state.status === 'missing')).toBe(false);
+    follower.close();
+  });
+
+  it('waits for a sign-in once it has ended, and then goes on', async () => {
+    const signedOut = new RunApiError(401, 'INVALID_CREDENTIAL', undefined, 'x');
+    const { follower, sources, live, fetchSnapshot } = setup([
+      generating(),
+      signedOut,
+      new Error('503'),
+      generating({ seq: 22 }),
+    ]);
+    await follower.start();
+    sources[0]!.refuse('INVALID_CREDENTIAL');
+    expect(follower.current).toMatchObject({ status: 'signed-out', view: { state: 'generating' } });
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(fetchSnapshot).toHaveBeenCalledTimes(1);
+
+    // Shown again, still signed out.
+    await follower.wake('visible');
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(fetchSnapshot).toHaveBeenCalledTimes(2);
+    expect(follower.current.status).toBe('signed-out');
+
+    // Signed in: a read that fails for another reason is tried again.
+    await follower.wake('visible');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(follower.current.status).toBe('live');
+    expect(live().map(({ url }) => url)).toEqual([expect.stringMatching(/afterSeq=22$/)]);
     follower.close();
   });
 

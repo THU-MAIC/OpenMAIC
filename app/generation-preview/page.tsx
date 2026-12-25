@@ -23,6 +23,7 @@ import { useModelCapabilities } from '@/lib/model-settings/use-model-settings';
 import type { SceneOutline } from '@/lib/types/generation';
 import { AgentRevealModal } from '@/components/agent/agent-reveal-modal';
 import { createLogger } from '@/lib/logger';
+import { errorText } from '@/lib/i18n/error-text';
 import { RunApiError, runErrorText } from '@/lib/generation-run-client/api';
 import { toast } from 'sonner';
 import {
@@ -281,15 +282,26 @@ function GenerationPreviewContent() {
     void sendConfirm(editedOutlines);
   };
 
-  // The run cannot be read now; the page keeps trying.
-  if (status === 'error' && runId) {
+  const signedOut: ShownFailure | null =
+    status === 'signed-out'
+      ? { text: errorText(t, 'UNAUTHENTICATED', 'generation.runLoadFailed') }
+      : null;
+
+  // The run cannot be read now; the page keeps trying, unless the sign-in has ended.
+  if (runId && (status === 'error' || (signedOut && !view))) {
     return (
       <div className="min-h-[100dvh] w-full bg-gradient-to-b from-slate-50 to-slate-100 dark:from-slate-950 dark:to-slate-900 flex items-center justify-center p-4">
         <Card className="p-8 max-w-md w-full">
           <div className="text-center space-y-4">
-            <div className="size-8 border-2 border-muted-foreground border-t-transparent rounded-full animate-spin mx-auto" />
+            {signedOut ? (
+              <AlertCircle className="size-12 text-muted-foreground mx-auto" />
+            ) : (
+              <div className="size-8 border-2 border-muted-foreground border-t-transparent rounded-full animate-spin mx-auto" />
+            )}
             <h2 className="text-xl font-semibold">{t('generation.runLoadFailed')}</h2>
-            <p className="text-sm text-muted-foreground">{t('generation.runLoadRetrying')}</p>
+            <p className="text-sm text-muted-foreground">
+              {signedOut?.text ?? t('generation.runLoadRetrying')}
+            </p>
             <Button variant="outline" onClick={() => router.push('/')} className="w-full">
               <ArrowLeft className="size-4 mr-2" />
               {t('generation.backToHome')}
@@ -336,6 +348,7 @@ function GenerationPreviewContent() {
   const paused = view.state === 'paused';
   const failureText = paused && view.error ? runFailureText(view.error) : null;
   const failure: ShownFailure | null =
+    signedOut ??
     commandError ??
     (failureText && view.error
       ? {
@@ -346,10 +359,11 @@ function GenerationPreviewContent() {
       : null);
   const error = failure?.text;
   const pausedAtNarration = paused && isNarrationFailureStep(view.error?.step);
-  const errorHeading =
-    pausedAtNarration &&
-    !commandError &&
-    !(failureText && 'key' in failureText && failureText.key === 'generation.speechFailed')
+  const errorHeading = signedOut
+    ? t('generation.runLoadFailed')
+    : pausedAtNarration &&
+        !commandError &&
+        !(failureText && 'key' in failureText && failureText.key === 'generation.speechFailed')
       ? t('generation.speechFailed')
       : t('generation.generationFailed');
   const statusMessage = view.outlineRetrying
@@ -564,7 +578,7 @@ function GenerationPreviewContent() {
                 animate={{ opacity: 1, y: 0 }}
                 className="flex w-full max-w-sm gap-3"
               >
-                {paused && (
+                {paused && !signedOut && (
                   <Button
                     size="lg"
                     className="h-12 flex-1"
@@ -577,7 +591,9 @@ function GenerationPreviewContent() {
                   </Button>
                 )}
                 <Button size="lg" variant="outline" className="h-12 flex-1" onClick={goBackToHome}>
-                  {paused ? t('generation.backToHome') : t('generation.goBackAndRetry')}
+                  {paused || signedOut
+                    ? t('generation.backToHome')
+                    : t('generation.goBackAndRetry')}
                 </Button>
               </motion.div>
             ) : !isOutlineReady ? (

@@ -27,6 +27,8 @@ interface SceneSidebarProps {
   readonly onCollapseChange: (collapsed: boolean) => void;
   readonly onSceneSelect?: (sceneId: string) => void;
   readonly onRetryOutline?: (outlineId: string) => Promise<void>;
+  /** What the failed page says, in place of "failed". */
+  readonly failureMessage?: string;
 }
 
 export function SceneSidebar({
@@ -34,6 +36,7 @@ export function SceneSidebar({
   onCollapseChange,
   onSceneSelect,
   onRetryOutline,
+  failureMessage,
 }: SceneSidebarProps) {
   const { t } = useI18n();
   const { scenes, currentSceneId, setCurrentSceneId, generatingOutlines, generationStatus } =
@@ -359,7 +362,7 @@ export function SceneSidebar({
                             ? t('generation.retryingScene')
                             : generationInterrupted
                               ? t('stage.generationInterrupted')
-                              : t('stage.generationFailed')}
+                              : (failureMessage ?? t('stage.generationFailed'))}
                         </span>
                       </div>
                     ) : (

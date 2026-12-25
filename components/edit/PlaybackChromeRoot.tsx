@@ -54,6 +54,7 @@ import { loadQuizAttemptState } from '@/lib/quiz/runtime';
 import { useCanvasStore } from '@/lib/store/canvas';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { isSignedOut } from '@/lib/i18n/error-text';
 import { SceneSidebar } from '@/components/stage/scene-sidebar';
 import { isTextEntryTarget } from '@/components/stage/page-rail';
 import { Header } from '@/components/header';
@@ -2034,6 +2035,9 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
               if (mobile) setMobilePanel(null);
             }}
             onRetryOutline={onRetryOutline}
+            failureMessage={
+              isSignedOut(generationFailureDetail?.errorCode) ? generationFailureMessage : undefined
+            }
           />
         </div>
 
