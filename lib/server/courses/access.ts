@@ -17,8 +17,6 @@
  * but in the write's own transaction, once it holds the course's ownership row
  * ({@link authorizeCourseWriteIn} and
  * `lib/persistence/owner-bound-document-store.ts`).
- *
- * `GET /api/stages` keeps its own, older rule for the list.
  */
 import { DocumentNotFoundError, type DocumentSummary } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';

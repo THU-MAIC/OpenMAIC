@@ -3804,40 +3804,6 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       });
     });
 
-    it('generation-complete answers 409 while the run produces the course', async () => {
-      const blocked = gate();
-      const reached = gate();
-      const { services } = mediaServices({
-        mediaConnections: async () => ({ image: OFF, video: OFF }),
-        sceneContent: async (owner, input, ctx) => {
-          if (input.outline.id === 'o3') {
-            reached.release();
-            await blocked.promise;
-          }
-          return fakeServices().services.sceneContent(owner, input, ctx);
-        },
-      });
-      const run = await start(runInput({ outlineReview: 'auto' }));
-      const execution = drive(run.id, services);
-      await reached.promise;
-      const stageId = (await readGenerationRun(run.id, OWNER))!.stageId!;
-      const route = await import('@/app/api/stages/[id]/generation-complete/route');
-      const mark = () =>
-        route.POST(
-          new NextRequest(`http://localhost/api/stages/${stageId}/generation-complete`, {
-            method: 'POST',
-            headers: cookie(OWNER_COOKIE),
-          }),
-          { params: Promise.resolve({ id: stageId }) },
-        );
-      const refused = await mark();
-      expect(refused.status).toBe(409);
-      expect(await refused.json()).toMatchObject({ error: { code: 'COURSE_GENERATING' } });
-      blocked.release();
-      expect(await execution).toBe('completed');
-      expect((await mark()).status).toBe(200);
-    });
-
     it('keeps the course read-only to every other writer until its run completes', async () => {
       const blocked = gate();
       const reached = gate();
@@ -3859,18 +3825,20 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       const document = (await editor.loadDocument(stageId))!;
 
       // The classroom editor's whole-document save, through the route.
-      const stages = await import('@/app/api/stages/[id]/route');
+      // It cannot mark the course's generation complete either.
+      const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
+      const outline = { ...document.outline!, generationComplete: true };
       const save = () =>
-        stages.PUT(
-          new NextRequest(`http://localhost/api/stages/${stageId}`, {
+        handlePersistenceRequest(
+          new Request(`http://localhost/api/persistence/documents/${stageId}`, {
             method: 'PUT',
             headers: { ...cookie(OWNER_COOKIE), 'content-type': 'application/json' },
-            body: JSON.stringify(document),
+            body: JSON.stringify({ ...document, outline }),
           }),
-          { params: Promise.resolve({ id: stageId }) },
+          { poolFactory: () => pool },
         );
       const refused = await save();
-      expect(refused.status).toBe(409);
+      expect(refused.status).toBe(403);
       expect(await refused.json()).toMatchObject({ error: { code: 'COURSE_GENERATING' } });
       // Every content write of the store, and the Pro agent's background store.
       await expect(editor.putScene(stageId, document.scenes[0]!)).rejects.toMatchObject({
@@ -3895,7 +3863,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
 
       blocked.release();
       expect(await execution).toBe('completed');
-      expect((await save()).status).toBe(200);
+      expect((await save()).status).toBe(204);
       await agent.putScene(stageId, (await editor.loadDocument(stageId))!.scenes[0]!);
     });
   });

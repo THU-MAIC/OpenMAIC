@@ -9,14 +9,12 @@ import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 const ROUTES = {
   'verify-pdf-provider': async () => (await import('@/app/api/verify-pdf-provider/route')).POST,
   'probe-models': async () => (await import('@/app/api/provider/probe-models/route')).POST,
-  'azure-voices': async () => (await import('@/app/api/azure-voices/route')).POST,
 } as const;
 
 /** A raw form with nothing usable in it: refused by the gate, else by the route's own checks. */
 const RAW_BODY = {
   'verify-pdf-provider': { apiKey: 'unused' },
   'probe-models': { apiKey: 'unused' },
-  'azure-voices': {},
 } as const;
 
 function post(body: unknown) {

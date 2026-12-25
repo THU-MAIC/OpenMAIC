@@ -5,7 +5,8 @@
  *
  * - {@link CourseHooks}: admit or refuse the creation of a course and attach
  *   attributes to it, and hear of it once it is created.
- * - {@link LibraryProvider}: which courses `GET /api/stages` lists.
+ * - {@link LibraryProvider}: which courses the Runtime's `GET /v1/courses` lists
+ *   besides the owner's own.
  * - {@link BeforeAssetAllocate}: refuse an asset upload before anything is
  *   stored or counted against a quota.
  * - {@link AssetByteStoreRegistration}: the byte layer asset bytes live in, for
@@ -26,7 +27,8 @@ export type { Queryable };
  * Who a document write is performed for. Discriminated by `source`, so a hook
  * cannot mistake one kind of write for the other:
  *
- * - `'request'`: a request-driven write (`/api/persistence`, `/api/stages`).
+ * - `'request'`: a request-driven write (`/api/persistence`, `/api/stages/{id}/copy`,
+ *   a command of the Runtime).
  *   `principal` is what the owner identity seam resolved for that request.
  * - `'background'`: an agent run writing on the owner's behalf after the
  *   request that started it has ended. A run records only the owner id, so
@@ -122,15 +124,15 @@ export interface LibraryListContext {
 }
 
 /**
- * Which courses `GET /api/stages` lists for a principal.
+ * Which courses the Runtime lists for a principal besides its own
+ * (`GET /v1/courses`), and lets it read (`lib/server/courses/access.ts`).
  *
- * The provider chooses ids; it does not build list items. The route turns the
- * ids into the same `DocumentSummary` items it has always returned, in the
- * order the provider gave (duplicates keep their first position), and drops
- * every id the document read path would refuse -- one without an ownership
- * row, or a deleted course. A provider therefore cannot make a course appear
- * that `GET /api/stages/{id}` would not serve. `folderId` is reported only for
- * the principal's own courses: another owner's folder means nothing here.
+ * The provider chooses ids; it does not build list items. The Runtime lists
+ * them among the owner's own courses, the last changed first, without
+ * duplicates, and drops every id that names no live course -- one without an
+ * ownership row, or a deleted course. A provider cannot hide the principal's
+ * own courses. `folderId` is reported only for the principal's own courses:
+ * another owner's folder means nothing here.
  *
  * Reads are capability-by-id, so listing an id is handing it out: a provider
  * lists another owner's course only when the principal is entitled to know

@@ -13,7 +13,6 @@ const serverExceptions = [
   'api-response.ts -> next/server',
   'chatgpt-plan/route.ts -> next/server',
   'classroom-storage.ts -> next/server',
-  'folder-name-errors.ts -> next/server',
   'identity/anonymous-cookie.ts -> next/headers',
   'identity/resolve.ts -> next/headers',
   'media-origin.ts -> next/server',

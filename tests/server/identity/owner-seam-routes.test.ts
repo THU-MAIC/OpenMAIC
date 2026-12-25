@@ -11,7 +11,7 @@ import type { OwnerAuthMethod } from '@/lib/server/identity/types';
 /**
  * The seam end to end: real routes, a real (in-memory) database, no mocked
  * owner resolution. One half registers a host auth method and checks that it
- * alone decides who owns what across the persistence route, `/api/stages` and
+ * alone decides who owns what across the persistence route, `/api/v1` and
  * publish; the other half pins that the built-ins still decide publish exactly
  * as before — refused for an anonymous cookie owner, allowed for the shared
  * owner.
@@ -87,6 +87,8 @@ const OWNER_COOKIE = '11111111-1111-4111-8111-111111111111';
 
 describe('owner identity seam through the routes', () => {
   let pool: PGlitePool;
+  let web: typeof import('../../helpers/web-runtime');
+  let runtime: Awaited<ReturnType<(typeof web)['startTestRuntime']>> | undefined;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -100,9 +102,12 @@ describe('owner identity seam through the routes', () => {
     pool = new PGlitePool(db);
     const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
     await getServerPersistenceProvider(process.env.DATABASE_URL!, () => pool as never);
+    web = await import('../../helpers/web-runtime');
   });
 
   afterEach(async () => {
+    await runtime?.close();
+    runtime = undefined;
     const { resetOwnerAuthenticationForTests } = await import('@/lib/server/identity/registry');
     resetOwnerAuthenticationForTests();
     await pool.end();
@@ -120,9 +125,11 @@ describe('owner identity seam through the routes', () => {
     );
   }
 
-  async function listStages(headers: Record<string, string>) {
-    const { GET } = await import('@/app/api/stages/route');
-    return GET(new NextRequest('http://localhost/api/stages', { headers }));
+  // Started on first use: a Runtime resolves its local owner when it starts, and
+  // the auth methods cannot be configured after that.
+  async function listCourses(headers: Record<string, string>) {
+    runtime ??= await web.startTestRuntime();
+    return web.v1('GET', '/courses', headers);
   }
 
   async function publish(stageId: string, headers: Record<string, string>) {
@@ -136,7 +143,7 @@ describe('owner identity seam through the routes', () => {
     );
   }
 
-  it('lets a host auth method decide ownership for persistence, /api/stages and publish', async () => {
+  it('lets a host auth method decide ownership for persistence, /api/v1 and publish', async () => {
     const { configureOwnerAuthentication } = await import('@/lib/server/identity');
     configureOwnerAuthentication({ methods: [headerMethod], anonymousFallback: false });
     const stageId = 'stage-seam-host';
@@ -155,18 +162,18 @@ describe('owner identity seam through the routes', () => {
     });
     expect(foreignWrite.status).toBe(403);
 
-    await expect((await listStages({ 'x-test-user': 'alice' })).json()).resolves.toMatchObject({
-      stages: [expect.objectContaining({ id: stageId })],
+    await expect((await listCourses({ 'x-test-user': 'alice' })).json()).resolves.toMatchObject({
+      courses: [expect.objectContaining({ id: stageId })],
     });
-    await expect((await listStages({ 'x-test-user': 'bob' })).json()).resolves.toEqual({
-      stages: [],
+    await expect((await listCourses({ 'x-test-user': 'bob' })).json()).resolves.toEqual({
+      courses: [],
     });
 
     expect((await publish(stageId, { 'x-test-user': 'bob' })).status).toBe(403);
     const published = await publish(stageId, { 'x-test-user': 'alice' });
     expect(published.status).toBe(200);
     await expect(published.json()).resolves.toMatchObject({ success: true });
-  });
+  }, 30_000);
 
   it('answers an invalid credential with 401 on every surface, never as an anonymous owner', async () => {
     const { configureOwnerAuthentication } = await import('@/lib/server/identity');
@@ -180,7 +187,7 @@ describe('owner identity seam through the routes', () => {
         method: 'PUT',
         body: JSON.stringify(courseDocument(stageId, 'Hijack')),
       }),
-      await listStages({ 'x-test-user': 'bad' }),
+      await listCourses({ 'x-test-user': 'bad' }),
       await publish(stageId, { 'x-test-user': 'bad' }),
     ];
 
@@ -191,7 +198,7 @@ describe('owner identity seam through the routes', () => {
         error: { code: 'INVALID_CREDENTIAL' },
       });
     }
-  });
+  }, 30_000);
 
   it('keeps refusing publish for an anonymous cookie owner (built-in anonymousCookie)', async () => {
     const stageId = 'stage-seam-anonymous';
@@ -223,18 +230,18 @@ describe('owner identity seam through the routes', () => {
 
     // A browser with no cookie at all sees the single owner's library, and is
     // not handed an anonymous identity.
-    const listed = await listStages({});
+    const listed = await listCourses({});
     expect(listed.status).toBe(200);
     expect(listed.headers.has('set-cookie')).toBe(false);
     await expect(listed.json()).resolves.toMatchObject({
-      stages: [expect.objectContaining({ id: stageId })],
+      courses: [expect.objectContaining({ id: stageId })],
     });
 
     const response = await publish(stageId, {});
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ success: true });
     expect(response.headers.has('set-cookie')).toBe(false);
-  });
+  }, 30_000);
 
   it('keeps earlier anonymous courses apart until an explicit claim (singleUser, default trigger)', async () => {
     vi.stubEnv('OWNER_SINGLE_USER', 'true');
@@ -244,8 +251,8 @@ describe('owner identity seam through the routes', () => {
     const cookie = `anonymous_id=${OWNER_COOKIE}`;
 
     // The browser's own request does not merge anything by itself.
-    const before = await listStages({ cookie });
-    await expect(before.json()).resolves.toEqual({ stages: [] });
+    const before = await listCourses({ cookie });
+    await expect(before.json()).resolves.toEqual({ courses: [] });
     expect(before.headers.has('set-cookie')).toBe(false);
 
     const { POST } = await import('@/app/api/identity/claim/route');
@@ -259,10 +266,10 @@ describe('owner identity seam through the routes', () => {
     expect(claimed.status).toBe(200);
     await expect(claimed.json()).resolves.toMatchObject({ status: 'claimed' });
 
-    await expect((await listStages({})).json()).resolves.toMatchObject({
-      stages: [expect.objectContaining({ id: stageId })],
+    await expect((await listCourses({})).json()).resolves.toMatchObject({
+      courses: [expect.objectContaining({ id: stageId })],
     });
-  });
+  }, 30_000);
 
   it("claims a browser's earlier anonymous courses into the single owner (OWNER_CLAIM_TRIGGER=auto)", async () => {
     vi.stubEnv('OWNER_SINGLE_USER', 'true');
@@ -271,18 +278,18 @@ describe('owner identity seam through the routes', () => {
     await ownerStore(pool, `anon:${OWNER_COOKIE}`).saveDocument(courseDocument(stageId));
 
     // Before the browser that owns it shows up, the course is not the single owner's.
-    await expect((await listStages({})).json()).resolves.toEqual({ stages: [] });
+    await expect((await listCourses({})).json()).resolves.toEqual({ courses: [] });
 
-    const listed = await listStages({ cookie: `anonymous_id=${OWNER_COOKIE}` });
+    const listed = await listCourses({ cookie: `anonymous_id=${OWNER_COOKIE}` });
     expect(listed.status).toBe(200);
     await expect(listed.json()).resolves.toMatchObject({
-      stages: [expect.objectContaining({ id: stageId })],
+      courses: [expect.objectContaining({ id: stageId })],
     });
     // The spent anonymous cookie is dropped.
     expect(listed.headers.get('set-cookie')).toMatch(/anonymous_id=;/);
 
-    await expect((await listStages({})).json()).resolves.toMatchObject({
-      stages: [expect.objectContaining({ id: stageId })],
+    await expect((await listCourses({})).json()).resolves.toMatchObject({
+      courses: [expect.objectContaining({ id: stageId })],
     });
-  });
+  }, 30_000);
 });

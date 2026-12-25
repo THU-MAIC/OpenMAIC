@@ -5,7 +5,6 @@
  * in parts.
  */
 import { Value } from 'typebox/value';
-import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { CourseList, CourseScenes, CourseSnapshot, FolderList } from '@/runtime/contract';
@@ -201,35 +200,21 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
       );
     }
 
-    it('is raised by the web routes and by an agent too', async () => {
-      const cookie = `anonymous_id=${crypto.randomUUID()}`;
-      const ownerId = cookie.replace('anonymous_id=', 'anon:');
-      const call = async (
-        handler: (req: NextRequest, context: never) => Promise<Response>,
-        method: string,
-        id = '',
-        body?: object,
-      ) => {
-        const request = new NextRequest(`http://localhost/api/folders/${id}`, {
-          method,
-          headers: { cookie },
-          body: body && JSON.stringify(body),
-        });
-        const response = await handler(request, { params: Promise.resolve({ id }) } as never);
-        return { status: response.status, body: await response.json() };
-      };
-      const collection = await import('@/app/api/folders/route');
-      const item = await import('@/app/api/folders/[id]/route');
-      const { id } = (await call(collection.POST, 'POST', '', { name: 'Science' })).body.folder;
+    it('is raised by a command that applies and by an agent, not by a refused one', async () => {
+      const ownerId = owner();
+      const client = kernel.as(ownerId);
+      const id = await createFolder(client, 'Science');
       expect(await seqOf(ownerId, id)).toBe(1);
-      expect((await call(collection.POST, 'POST', '', { name: 'science' })).status).toBe(409);
+      expect((await refusal(createFolder(client, 'science'))).status).toBe(409);
       expect(await seqOf(ownerId, id)).toBe(1);
-      await call(item.PATCH, 'PATCH', id, { name: 'Biology' });
+      await client.renameFolder({ id, idempotencyKey: newKey(), body: { name: 'Biology' } });
       expect(await seqOf(ownerId, id)).toBe(2);
-      expect((await kernel.as(ownerId).listFolders()).folders).toMatchObject([{ id, seq: 2 }]);
-      await call(item.DELETE, 'DELETE', id);
+      expect((await client.listFolders()).folders).toMatchObject([{ id, seq: 2 }]);
+      await client.deleteFolder({ id, idempotencyKey: newKey() });
       expect(await seqOf(ownerId, id)).toBe(3);
-      expect((await call(item.DELETE, 'DELETE', id)).status).toBe(404);
+      expect(await refusal(client.deleteFolder({ id, idempotencyKey: newKey() }))).toEqual(
+        NOT_FOUND,
+      );
       expect(await seqOf(ownerId, id)).toBe(3);
 
       const agent = await getBackgroundDocumentStore(ownerId);
@@ -809,6 +794,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
       expect(await refusal(client.createCourse(command))).toEqual(invalid);
       expect(await refusal(client.renameCourse({ ...command, id }))).toEqual(invalid);
     }
+    await client.renameCourse({ id, idempotencyKey: newKey(), body: { name: 'x'.repeat(120) } });
   });
 
   it('does not rename a course a newer release wrote', async () => {

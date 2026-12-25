@@ -45,9 +45,8 @@ const mocks = vi.hoisted(() => ({
   manifestUnavailable: false,
   batchUnavailable: false,
   /**
-   * The batch endpoint's per-request id cap, mirroring the real route's
-   * `MAX_BATCH_SCENE_IDS` as a LITERAL in the test (the client must chunk
-   * below it; a single over-cap request gets a 400, exactly like production).
+   * The batch endpoint's per-request id cap (the client must chunk below it; a
+   * single over-cap request gets a 400).
    */
   batchMaxIds: 200,
   // Telemetry the assertions read.
