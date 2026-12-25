@@ -1,6 +1,6 @@
 /**
- * A run's full snapshot, as its owner reads it: the web route
- * (`GET /api/generation-runs/:id`) and the Runtime kernel answer this one.
+ * A run's full snapshot, as its owner reads it at the Runtime
+ * (`GET /v1/generations/{id}/snapshot`).
  */
 import { runMediaStates } from './media';
 import { readGenerationRunWithMedia, runSnapshot } from './store';
@@ -9,6 +9,10 @@ import type { GenerationRunMediaState, GenerationRunSnapshot } from './types';
 export interface GenerationRunDetails extends GenerationRunSnapshot {
   /** The state of every image and video the run has reached, by element id. */
   media: Record<string, GenerationRunMediaState>;
+  /** What `media` counted, once the run is compacted and `media` is empty. */
+  mediaSummary?: { total: number; failed: number };
+  /** Speech clips the narration left silent. */
+  narrationUnvoiced?: number;
   materialKinds?: Array<'document' | 'media'>;
   materialTruncated?: Record<string, unknown>;
 }
@@ -21,8 +25,8 @@ export async function readGenerationRunDetails(
   // The run and its media in one read, so the two agree.
   const read = await readGenerationRunWithMedia(runId, ownerId);
   if (!read) return null;
-  const { details } = read;
-  const snapshot = runSnapshot(read.run);
+  const { run, details } = read;
+  const snapshot = runSnapshot(run);
   const media = Object.fromEntries(
     Object.entries(runMediaStates(read.media)).map(([elementId, state]) => {
       const failureSeq = details.mediaFailureSeqs[elementId];
@@ -40,6 +44,8 @@ export async function readGenerationRunDetails(
       ? { error: { ...snapshot.error, failureSeq: details.failureSeq } }
       : {}),
     media,
+    ...(run.mediaSummary ? { mediaSummary: run.mediaSummary } : {}),
+    ...(run.narrationUnvoiced > 0 ? { narrationUnvoiced: run.narrationUnvoiced } : {}),
     ...(details.materialKinds ? { materialKinds: details.materialKinds } : {}),
     ...(details.materialTruncated ? { materialTruncated: details.materialTruncated } : {}),
   };

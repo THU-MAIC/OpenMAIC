@@ -1,7 +1,6 @@
 /**
- * The commands that put a run back in progress, shared by the web routes and
- * the Runtime kernel: the owner's models must be authorized, the owner's
- * limit applies, and the runner is woken for the run.
+ * The commands that put a run back in progress: the owner's models must be
+ * authorized, the owner's limit applies, and the runner is woken for the run.
  */
 import { wakeOwnerMaterialExtractor } from '@/lib/server/materials/extractor-wake';
 import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';

@@ -149,7 +149,7 @@ With Docker Compose, put `OPENMAIC_RUNTIME_URL=http://runtime:4000` and the key 
 - While the Runtime is away, starting and following courses answers `503 RUNTIME_UNAVAILABLE`; the rest of the app keeps working. Open pages go on by themselves when it is back, without a restart of the web server.
 - Hosts that register hooks [register them in both processes](./hosting.mdx#registering-hooks-in-both-processes).
 
-`/api/v1/*` and `/api/generation-runs/*` on the web server forward to the Runtime. A reverse proxy in front of the web server must not buffer their event streams (`text/event-stream`), as before.
+`/api/v1/*` and `/api/generate-classroom` on the web server forward to the Runtime. A reverse proxy in front of the web server must not buffer the event streams under `/api/v1/*` (`text/event-stream`), as before.
 
 ## Server-side persistence (PostgreSQL)
 

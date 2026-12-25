@@ -36,8 +36,8 @@ export class GenerationStartRefusedError extends Error {
 /**
  * Ask the host whether a start may create its run. Answers the attributes to
  * store with the run (`undefined` without the hook); throws
- * {@link GenerationStartRefusedError} for a refusal, and with a `500` for a
- * host that failed to answer.
+ * {@link GenerationStartRefusedError} for a refusal, and with a
+ * `500 START_CHECK_FAILED` for a host that failed to answer.
  */
 export async function authorizeGenerationStart(
   context: GenerationStartContext,
@@ -50,13 +50,15 @@ export async function authorizeGenerationStart(
     const decision = decisionOf(answer, hook);
     if (decision.allow) return validHostAttributes(decision.attributes, hook);
     const { status, code, message, headers } = refusalOf(decision, hook);
+    // To the web server a 401 is about its own key.
+    if (status === 401) throw new Error(`${hook} refused with 401`);
     throw new GenerationStartRefusedError(status, code, message, headers);
   } catch (error) {
     if (error instanceof GenerationStartRefusedError) throw error;
     log.error(`${hook} failed; no run was created:`, error);
     throw new GenerationStartRefusedError(
       500,
-      'INTERNAL_ERROR',
+      'START_CHECK_FAILED',
       'The server could not check whether this course may be started. Nothing was started. Try again.',
     );
   }

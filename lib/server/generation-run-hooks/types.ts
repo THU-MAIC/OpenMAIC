@@ -37,10 +37,10 @@ import type { OwnerPrincipal } from '@/lib/server/identity/types';
 export type GenerationRunAttributes = Readonly<Record<string, string>>;
 
 /**
- * The route a run was started from. The Runtime's `POST /v1/generations` starts
- * the same run as `POST /api/generation-runs` and is reported as that one.
+ * What a run was started through. Every start goes through the Runtime's
+ * `POST /v1/generations`, the one of `POST /api/generate-classroom` included.
  */
-export type GenerationStartOrigin = 'generation-runs' | 'generate-classroom';
+export type GenerationStartOrigin = 'generation-runs';
 
 /** What {@link GenerationRunHooks.authorizeStart} is given. */
 export interface GenerationStartContext {
@@ -70,7 +70,11 @@ export type GenerationStartDecision =
     }
   | {
       readonly allow: false;
-      /** The HTTP status of the refusal, 400-599. */
+      /**
+       * The HTTP status of the refusal: 400-599, but not 401, which is a
+       * malformed answer: the web server takes it for the Runtime refusing its
+       * service key.
+       */
       readonly status: number;
       /** The `errorCode` of the error body: upper-case letters, digits and `_`. */
       readonly code: string;
@@ -306,10 +310,10 @@ export interface GenerationRunHooks {
   /** Short label for logs and boot errors. */
   readonly name: string;
   /**
-   * May this start create a run? Called for a start on
-   * `POST /api/generation-runs` and `POST /api/generate-classroom`, after
-   * every built-in check (the body, the required models, the materials and
-   * agents, the owner's run limits).
+   * May this start create a run? Called for a start of the web app,
+   * `POST /api/generate-classroom` or the Runtime's `POST /v1/generations`,
+   * after every built-in check (the body, the required models, the materials
+   * and agents, the owner's run limits).
    *
    * It is asked before the transaction that creates the run, so it may use the
    * network or the host's own database, and the start can still be refused
@@ -319,8 +323,8 @@ export interface GenerationRunHooks {
    * was accepted does not ask.
    *
    * A refusal answers the request with the refusal's status, code and message.
-   * A throw, a malformed answer or none within 5 seconds is a `500`. In either
-   * case no run is created.
+   * A throw, a malformed answer or none within 5 seconds is a
+   * `500 START_CHECK_FAILED`. In either case no run is created.
    */
   readonly authorizeStart?: (context: GenerationStartContext) => Promise<GenerationStartDecision>;
   /**
