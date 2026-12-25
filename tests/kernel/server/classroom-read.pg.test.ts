@@ -1,3 +1,4 @@
+import { publishWhiteboardEdit } from '@/lib/server/native-chat/publish-whiteboard';
 import { sha256Canonical } from '@/lib/whiteboard/runtime/validate';
 import * as courses from '@/lib/server/courses/access';
 import { DocumentNotFoundError } from '@openmaic/storage';
@@ -217,7 +218,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
     }
   });
   it('keeps private board edits out of snapshots and replay without losing the next text', async () => {
-    const { writer, snapshot, stream } = await start();
+    const stageId = randomUUID();
+    const { writer, snapshot, stream, control } = await start(
+      false,
+      600000,
+      principal.ownerId,
+      stageId,
+    );
     const operationId = randomUUID();
     const edit = await append(
       writer,
@@ -278,6 +285,20 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Native classroom reads over Runti
     const wire = JSON.stringify([state, frames]);
     expect(wire).not.toContain(operationId);
     expect(wire).not.toContain('PRIVATE_NOTE');
+
+    // A trailing publication advances the log without acknowledging display.
+    const provider = await getServerPersistenceProvider(process.env.DATABASE_URL!);
+    const input = { ...(await control()), stageId, instanceId: writer.id, seq: edit, event: 1 };
+    const receipt = await publishWhiteboardEdit(provider, principal, input);
+    expect(receipt).toMatchObject({ seq: state.seq + 1, duplicate: false });
+    expect(await publishWhiteboardEdit(provider, principal, input)).toEqual({
+      ...receipt,
+      duplicate: true,
+    });
+    expect(await snapshot()).toEqual({ ...state, seq: receipt.seq });
+    expect(await throughEnd(await stream(state.seq))).toEqual([
+      { type: 'caught_up', from: state.seq, seq: receipt.seq },
+    ]);
   });
 
   it('interrupts a silent writer once through the fallback poll', async () => {

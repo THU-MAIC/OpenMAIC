@@ -15,12 +15,14 @@ import type { WhiteboardPreview } from '@/lib/chat/pi/whiteboard-preview';
 import * as fold from '@/lib/whiteboard/runtime/fold';
 import { sha256Canonical } from '@/lib/whiteboard/runtime/validate';
 import { createWhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
-import { classroomReader } from '@/lib/server/native-chat/read';
+import { publishWhiteboardEdit } from '@/lib/server/native-chat/publish-whiteboard';
+import { classroomReader, type Delivery } from '@/lib/server/native-chat/read';
 import type { TurnEvent } from '@/lib/server/native-chat/events';
 import { inspectTurn } from '@/lib/server/native-chat/turn-control';
 import {
   interrupt,
   lockedTurn,
+  TurnConflict,
   Unavailable,
   type Provider,
 } from '@/lib/server/native-chat/turn-log';
@@ -639,6 +641,220 @@ describe.skipIf(!url)('Native classroom context', () => {
       for (const director of [true, false]) {
         expect(sent(director)).not.toContain(image);
         expect(sent(director)).not.toContain('ZPRIVATE');
+      }
+    });
+
+    async function claimAnonymousEdits() {
+      const { claimOwner } = await import('@/lib/persistence/owner-claims');
+      const persistence = await getServerPersistenceProvider(schema, () => db);
+      const ownerId = 'anon:' + randomUUID();
+      const {
+        receipt: { id },
+        run,
+      } = await admitClassroomCommand(
+        persistence,
+        { ...principal, ownerId, kind: 'anonymous', assurance: 'minted' },
+        {
+          start: {
+            stageId,
+            commandId: randomUUID(),
+            controllerId: 'anon-page',
+            question: 'Draw',
+            selection,
+          },
+        },
+        { shutdown: new AbortController().signal, workspaceId: null, timeoutMs: 15000 },
+      );
+      const edit = call('wb_edit_code', { operation: 'replace_lines', content: 'y = 3' });
+      preview.mockImplementation(async (state) => {
+        const code = state?.whiteboard?.elements[0];
+        if (state?.lastSeq === 0 && code?.type === 'code') {
+          Object.assign(edit.input, { elementId: code.id, lineIds: [code.lines[1].id] });
+        }
+        return undefined;
+      });
+      play(
+        [delegate()],
+        [call('wb_draw_code', { language: 'python', code: 'x = 1\ny = 2', x: 10, y: 20 })],
+        [edit],
+        'Finished',
+        [call('cue_user')],
+      );
+      await run!();
+      const frames = [0, 1].map(
+        (seq) => preview.mock.calls.find(([s]) => s?.lastSeq === seq)?.[0]?.whiteboard,
+      );
+      expect(frames.map((f) => f?.elements)).toMatchObject([
+        [{ type: 'code', lines: [{ content: 'x = 1' }, { content: 'y = 2' }] }],
+        [{ type: 'code', lines: [{ content: 'x = 1' }, { content: 'y = 3' }] }],
+      ]);
+      const log = await records(id);
+      const edits = log.flatMap(({ seq, payload }) =>
+        ((payload.events as TurnEvent[] | undefined) ?? []).flatMap((e, event) =>
+          e.type === 'whiteboard_edit' ? [{ source: { seq, event }, payload: e.payload }] : [],
+        ),
+      );
+      expect(edits.map(({ payload }) => payload.operation.kind)).toEqual([
+        'element_added',
+        'code_lines_edited',
+      ]);
+      const before = await inspectTurn(provider, { ...scope(id), learnerKey: ownerId });
+      expect(before).toMatchObject({ anonymous: true, status: 'generated' });
+      expect((await events(id))[0]).toMatchObject({ type: 'whiteboard_base', sessionId: null });
+      await claimOwner(ownerId, principal.ownerId, { provider: persistence });
+      // The old controller cannot publish under the new identity before takeover.
+      await expect(
+        publishWhiteboardEdit(provider, principal, {
+          stageId,
+          instanceId: id,
+          commandId: randomUUID(),
+          controllerId: before.controllerId,
+          turnSeq: before.turnSeq,
+          controlSeq: before.controlSeq,
+          ...edits[0]!.source,
+        }),
+      ).rejects.toBeInstanceOf(TurnConflict);
+      async function takeOver() {
+        const controllerId = 'signed-in-page';
+        const transfer = await host({
+          instanceId: id,
+          control: {
+            type: 'continue',
+            controllerId,
+            commandId: randomUUID(),
+            turnSeq: before.turnSeq,
+            controlSeq: before.controlSeq,
+          },
+        });
+        expect(transfer.run).toBeUndefined();
+        const current = await inspectTurn(provider, scope(id));
+        expect(current).toMatchObject({
+          controllerId,
+          executionId: before.executionId,
+          status: 'generated',
+        });
+        expect(current.controlSeq).toBeGreaterThan(before.controlSeq);
+        return current;
+      }
+      return { id, edits, frames, takeOver };
+    }
+
+    it('preserves existing account content when a claimed anonymous edit was rehearsed without a board', async () => {
+      const { state } = await externalEdit();
+      const original = await provider.runtimeStore.listRecords(state.sessionId!);
+      expect(original).toHaveLength(1);
+      const { id, edits, takeOver } = await claimAnonymousEdits();
+      const { controllerId, turnSeq, controlSeq } = await takeOver();
+      const commandId = randomUUID();
+      await expect(
+        publishWhiteboardEdit(provider, principal, {
+          stageId,
+          instanceId: id,
+          controllerId,
+          turnSeq,
+          controlSeq,
+          commandId,
+          ...edits[0]!.source,
+        }),
+      ).rejects.toBeInstanceOf(TurnConflict);
+      expect(await board().read(stageId)).toEqual(state);
+      expect(await provider.runtimeStore.listRecords(state.sessionId!)).toEqual(original);
+      expect(
+        (await records(id)).some(({ payload }) => payload.type === 'whiteboard_published'),
+      ).toBe(false);
+      expect(
+        (await db.query('SELECT 1 FROM runtime_commands WHERE idempotency_key=$1', [commandId]))
+          .rows,
+      ).toHaveLength(0);
+    });
+
+    it('publishes dependent code edits once after an anonymous turn is claimed and taken over', async () => {
+      const { whiteboardRuntimeSessionId } = await import('@/lib/whiteboard/runtime/store');
+      const { id, edits, frames, takeOver } = await claimAnonymousEdits();
+      const reader = classroomReader(provider, scope(id));
+      const signal = new AbortController().signal;
+      const initial = await reader.current();
+      const pending: Delivery[] = [];
+      const follow = reader.follow(initial.seq + 1, initial, signal);
+      const collect = (d: Delivery) => {
+        pending.push(d);
+        return true;
+      };
+      await follow(collect);
+      const { controllerId, turnSeq, controlSeq, executionId } = await takeOver();
+      expect((await board().read(stageId)).sessionId).toBeNull();
+
+      await follow(collect);
+      expect(pending.map((d) => d.frame.type)).toEqual(['caught_up', 'turn']);
+      const sessionId = whiteboardRuntimeSessionId(stageId, principal.ownerId);
+      for (const [boardSeq, { source, payload }] of edits.entries()) {
+        const command = {
+          stageId,
+          instanceId: id,
+          controllerId,
+          turnSeq,
+          controlSeq,
+          ...source,
+          commandId: randomUUID(),
+        };
+        const receipt = await publishWhiteboardEdit(provider, principal, command);
+        const saved = (await records(id)).at(-1)!;
+        expect(receipt).toEqual({ id, seq: saved.seq + 1, duplicate: false });
+        const state = await board().read(stageId);
+        expect(state).toMatchObject({ sessionId, lastSeq: boardSeq });
+        // A first stroke after sign-in derives the board ID from the new owner.
+        expect(state.whiteboard?.elements).toEqual(frames[boardSeq]!.elements);
+        expect(saved.payload).toMatchObject({
+          type: 'whiteboard_published',
+          executionId,
+          source,
+          operationId: payload.operationId,
+          sessionId,
+          boardSeq,
+          digest: await sha256Canonical(state.whiteboard),
+        });
+        expect(await publishWhiteboardEdit(provider, principal, command)).toEqual({
+          ...receipt,
+          duplicate: true,
+        });
+        expect(
+          await publishWhiteboardEdit(provider, principal, { ...command, commandId: randomUUID() }),
+        ).toEqual(receipt);
+      }
+      // A slow reader must deliver the handoff, then close even if private
+      // publication records advanced the tail before it could send that frame.
+      await follow(collect);
+      expect(pending).toHaveLength(2);
+      expect((await reader.deliver(pending[0], signal, async () => {})).done).toBe(false);
+      expect((await reader.deliver(pending[1], signal, async () => {})).done).toBe(true);
+      const snap = await reader.snapshot(await reader.current(), signal);
+      expect(snap.position).toBeNull();
+      expect(await provider.runtimeStore.listRecords(sessionId)).toMatchObject(
+        edits.map(({ payload }, seq) => ({ seq, id: payload.operationId, payload })),
+      );
+      expect(
+        (await records(id)).filter(({ payload }) => payload.type === 'whiteboard_published'),
+      ).toHaveLength(2);
+
+      const f = snap.fragments.find((f) => f.text === 'Finished')!;
+      const next = await host({
+        instanceId: id,
+        control: {
+          type: 'replace',
+          commandId: randomUUID(),
+          controllerId,
+          turnSeq,
+          controlSeq,
+          selection,
+          question: 'Next?',
+          position: { seq: f.seq - 1, event: f.event, offset: f.text.length },
+        },
+      });
+      script();
+      await next.run!();
+      for (const director of [true, false]) {
+        expect(sent(director)).toContain('Finished');
+        expect(sent(director)).not.toContain('whiteboard_published');
       }
     });
 

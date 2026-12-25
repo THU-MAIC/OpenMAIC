@@ -160,7 +160,11 @@ export function classroomReader(provider: Provider, scope: Scope) {
         const base = { id, seq: seq + 1, ...versions(state), phase } as const;
         if (type === 'accepted' || type === 'replace') {
           if (!emit({ frame: opening(entry, base) })) return;
-        } else if (type !== 'heartbeat' && type !== 'checkpoint') {
+        } else if (
+          type !== 'heartbeat' &&
+          type !== 'checkpoint' &&
+          type !== 'whiteboard_published'
+        ) {
           const text = fragments(entry, seq);
           if (
             type !== 'output' ||
@@ -199,10 +203,13 @@ export function classroomReader(provider: Provider, scope: Scope) {
     retry = true,
   ): Promise<{ frame: ClassroomChatStreamFrame; done: boolean }> {
     const tail = await head();
-    // Close only after the latest committed window, never at a historical terminal frame.
+    // Only trailing private publications may overtake the last public frame
+    // without producing another frame to close the stream.
+    const { publication } = tail.state;
+    const through = publication?.seq === tail.seq ? publication.after : tail.seq;
     const done =
       (frame.type === 'caught_up' || ('phase' in frame && frame.phase === 'live')) &&
-      frame.seq === tail.seq + 1 &&
+      frame.seq >= through + 1 &&
       tail.state.status !== 'running';
     if (frame.type !== 'turn' || !frame.fragments.length) return { frame, done };
     if (
