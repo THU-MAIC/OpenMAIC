@@ -1376,7 +1376,7 @@ export class SandboxService {
       if (terminal.state !== 'closed') await this.closeTerminal(id, terminal.id);
   }
 
-  /** Only the authenticated preview gateway calls this; grants are server-issued, not owner input. */
+  /** Only the Runtime's preview entry calls this; grants are server-issued, not owner input. */
   private static async resolvePreviewBinding(ticket: string, host: string, document = false) {
     const grant = verifyPreviewGrant(ticket, host);
     assertSandboxId(grant.environmentId);

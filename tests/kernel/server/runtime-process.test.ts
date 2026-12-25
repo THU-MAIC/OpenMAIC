@@ -6,9 +6,13 @@
  * capabilities read nothing from it.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { text } from 'node:stream/consumers';
+import vm from 'node:vm';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -83,7 +87,7 @@ describe('the runtime process on loopback', () => {
   let connection: ConnectionFile;
 
   beforeAll(async () => {
-    started = startRuntime('loopback', {});
+    started = startRuntime('loopback', { OPENMAIC_APP_ORIGIN: 'http://127.0.0.1:3000' });
     connection = await connectionOf('loopback', started);
   }, BOOT_TIMEOUT_MS + 5_000);
 
@@ -124,6 +128,26 @@ describe('the runtime process on loopback', () => {
         error: { code: 'UNAUTHENTICATED', message: 'Authentication required' },
       });
     }
+  });
+
+  it('serves previews on the port it was given, apart from the API', async () => {
+    const { port } = new URL(connection.url);
+    const visit = async (url: string, host: string, headers = {}) => {
+      const request = http.get(connection.url + url, { headers: { host, ...headers } });
+      const [response] = (await once(request, 'response')) as [http.IncomingMessage];
+      return { status: response.statusCode, body: await text(response) };
+    };
+    const id = '12345678-1234-1234-1234-123456789012';
+    const token = { authorization: `Bearer ${connection.token}` };
+    const shell = await visit('/__openmaic_preview', `${id}.localhost:${port}`);
+    expect(shell.status).toBe(200);
+    // The build names functions with a helper that the browser does not have.
+    expect(shell.body).not.toContain('__name');
+    const [, script] = /<script[^>]*>([^]*)<\/script>/.exec(shell.body)!;
+    expect(() => new vm.Script(script)).not.toThrow();
+    expect((await visit('/v1/capabilities', `${id}.localhost:${port}`, token)).status).toBe(403);
+    expect((await visit('/v1/capabilities', `localhost:${port}`, token)).status).toBe(200);
+    expect((await visit('/__openmaic_preview', `localhost:${port}`)).status).toBe(401);
   });
 
   // Windows has no SIGTERM: `kill` ends the process at once. scripts/smoke-test-windows-serve.ps1

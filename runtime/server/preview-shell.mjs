@@ -1,6 +1,6 @@
-import { PREVIEW_GRANT_TTL_MS } from './sandbox-preview-policy.mjs';
+import { PREVIEW_GRANT_TTL_MS } from '@/lib/sandbox/preview-policy';
 
-/** Keep the gateway shell separate from course HTML: no response rewriting or learner source edits. */
+/** Keep the preview shell separate from course HTML: no response rewriting or learner source edits. */
 export function installPreviewActivity(
   frame,
   activityKey,
@@ -348,6 +348,12 @@ export function installPreviewReadiness(frame, appOrigin, prepareDocument, expir
   }, 60_000);
 }
 
+/**
+ * The source of a function, for the page. The build of the Runtime names inner functions
+ * with a helper of its own (esbuild's `keepNames`), which the page does not have.
+ */
+const sourceOf = (install) => install.toString().replace(/\b__name\d*\(/g, '((f) => f)(');
+
 export function previewShell(nonce) {
   return `<!doctype html><title>Application preview</title>
 <style nonce="${nonce}">html,body{margin:0;width:100%;height:100%}iframe{width:100%;height:100%;border:0}#status{padding:1rem;font:14px sans-serif}</style>
@@ -364,9 +370,9 @@ const scriptSeal=document.createElement('meta');scriptSeal.httpEquiv='Content-Se
 let ticket=location.hash.slice(1);history.replaceState(null,'','/__openmaic_preview');
 fetch('/__openmaic_authorize',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})})
 .then(async r=>{ticket='';if(!r.ok)throw Error();const {activityKey,appOrigin,standaloneDocument,expiresAt}=await r.json();const documentPath=standaloneDocument===true?'/?__openmaic_document=1':'/';if(window.top===window){location.replace(documentPath);return;}if(typeof activityKey!=='string')throw Error();const frame=document.createElement('iframe');frame.title='Application';
-const prepareDocument=(${installPreviewActivity.toString()})(frame,activityKey,appOrigin,controlled,${PREVIEW_GRANT_TTL_MS},ownerRenews&&standaloneDocument===true);
+const prepareDocument=(${sourceOf(installPreviewActivity)})(frame,activityKey,appOrigin,controlled,${PREVIEW_GRANT_TTL_MS},ownerRenews&&standaloneDocument===true);
 if(controlled)frame.style.visibility='hidden';
-(${installPreviewReadiness.toString()})(frame,appOrigin,prepareDocument,expiresAt);frame.src=documentPath;document.getElementById('status').remove();document.body.append(frame);})
+(${sourceOf(installPreviewReadiness)})(frame,appOrigin,prepareDocument,expiresAt);frame.src=documentPath;document.getElementById('status').remove();document.body.append(frame);})
 .catch(()=>{document.getElementById('status').textContent='Access expired. Reopen from OpenMAIC.';
 // Before authorization there is no configured appOrigin. This static failure
 // contains no credential or application data and cannot grant readiness/activity.

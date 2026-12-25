@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-// The gateway runs as plain Node, deliberately outside the app/SDK bundle.
 import {
   previewAuthorizationCookies,
   previewContentDisposition,
   validatePreviewTarget,
-} from '../../scripts/sandbox-preview-policy.mjs';
+  type PreviewTarget,
+} from '@/lib/sandbox/preview-policy';
 describe('cross-site preview authorization cookie', () => {
   it.each(['openmaic_preview', '__Host-openmaic_preview'])(
     'uses a secure host-only partitioned cookie for %s',
@@ -66,7 +66,7 @@ describe('preview descriptor policy', () => {
     { headers: { 'e2b-traffic-access-token': 'x\r\nHeader:bad' } },
     { transport: 'unknown' },
   ])('rejects invalid descriptors %j', (delta) => {
-    expect(() => validatePreviewTarget({ ...native(), ...delta })).toThrow();
+    expect(() => validatePreviewTarget({ ...native(), ...delta } as PreviewTarget)).toThrow();
   });
   it('never permits an SDK connection to another host or its control port', () => {
     for (const url of ['http://127.0.0.1:49983', 'http://host:3000', 'https://127.0.0.1:3000'])

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { installPreviewReadiness } from '../../scripts/sandbox-preview-activity.mjs';
+import { installPreviewReadiness } from '@/runtime/server/preview-shell.mjs';
 
 afterEach(() => {
   vi.clearAllTimers();

@@ -60,7 +60,7 @@ export async function missingProjectSetup(ownerId: string): Promise<string[]> {
       if (!template) missing.push('a sandbox code template');
       if (missing.length === before) missing.push('valid sandbox connection settings');
     }
-    if (!settings.previewConfigured) missing.push('an isolated preview gateway');
+    if (!settings.previewConfigured) missing.push('an isolated preview origin');
     // Confirming a plan or finishing a milestone requires a durable checkpoint.
     if (!settings.checkpointConfigured) missing.push('checkpoint storage');
   } catch {

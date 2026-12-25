@@ -2,7 +2,7 @@ import { fork, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { createConnection } from 'node:net';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { openInstance } from './postgres/instance';
@@ -32,28 +32,6 @@ export interface Ready {
 
 const host = '127.0.0.1';
 const preload = pathToFileURL(join(__dirname, 'lifetime.mjs')).href;
-const project = resolve(__dirname, '..');
-const gateway = join(project, 'scripts/sandbox-preview-gateway.mjs');
-
-// Learner pages need an origin of their own. An operator who already names a preview
-// origin or gateway key runs that gateway, so leave those settings and the port alone.
-export function managedPreview(env: Partial<NodeJS.ProcessEnv>, webPort: number) {
-  if (env.OPENMAIC_SANDBOX_PREVIEW_ORIGIN?.trim() || env.OPENMAIC_PREVIEW_GATEWAY_KEY?.trim())
-    return;
-  const offset = webPort + 201 > 65535 ? -201 : 201;
-  const port = Number(env.OPENMAIC_PREVIEW_LISTEN_PORT?.trim() || webPort + offset);
-  check(
-    Number.isInteger(port) && port > 0 && port <= 65535 && port !== webPort,
-    'Set OPENMAIC_PREVIEW_LISTEN_PORT to a free port other than the web port.',
-  );
-  return {
-    port,
-    settings: {
-      OPENMAIC_SANDBOX_PREVIEW_ORIGIN: `http://{id}.localhost:${port}`,
-      OPENMAIC_PREVIEW_GATEWAY_KEY: randomBytes(32).toString('hex'),
-    },
-  };
-}
 
 function alive(pid: number) {
   try {
@@ -142,7 +120,6 @@ async function drain(child: ChildProcess, timeout: number) {
 export async function supervise(options: Launch, ready: (info: Ready) => void) {
   const { home, owner, webPort, webDirectory } = options;
   check(Number.isInteger(webPort) && webPort > 0 && webPort <= 65535, 'Select a valid web port.');
-  const preview = managedPreview(options.appEnv ?? {}, webPort);
   const webUrl = `http://${host}:${webPort}`;
   const dir = join(home, 'processes');
   const timeout = options.shutdownMs ?? 45000;
@@ -172,26 +149,25 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
   const serving = (port: number) =>
     wait(() => fs.readdirSync(dir).some((f) => f.startsWith(`port-${port}-`)));
 
-  function launch(role: 'migrate' | 'runtime' | 'web' | 'preview gateway', env: NodeJS.ProcessEnv) {
+  function launch(role: 'migrate' | 'runtime' | 'web', env: NodeJS.ProcessEnv) {
     abort.signal.throwIfAborted();
     const web = role === 'web';
-    const own = role === 'migrate' || role === 'runtime';
-    const file = web ? require.resolve('next/dist/bin/next') : own ? entry : gateway;
-    const args = web ? [options.web, '-H', host, '-p', String(webPort)] : own ? [role] : [];
+    const file = web ? require.resolve('next/dist/bin/next') : entry;
+    const args = web ? [options.web, '-H', host, '-p', String(webPort)] : [role];
     const child = fork(file, args, {
       cwd: webDirectory,
       detached: true,
       // Their logs, on stderr: the standard output of `serve` is its result.
       stdio: ['ignore', 2, 2, 'ipc'],
       // The bundle's errors then name the source file and line.
-      execArgv: own ? ['--enable-source-maps'] : [],
+      execArgv: web ? [] : ['--enable-source-maps'],
       env: { ...env, OPENMAIC_ENTRY: file, NODE_OPTIONS: '--import=' + preload },
     });
     children.push(child);
     const result: { url?: string; applied?: number } = {};
     child.on('error', () => fail(`Cannot start ${role}.`));
     child.on('message', (message: { reason?: string; url?: string; applied?: number }) => {
-      if (!own) return;
+      if (web) return;
       if (message.reason) fail(message.reason);
       else Object.assign(result, message);
     });
@@ -245,10 +221,8 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
       OPENMAIC_RUNTIME_PORT: '0',
       // Projects are taught by the agent. An explicit value, even an empty one, wins.
       OPENMAIC_AGENT_RUNTIME_ENABLED: options.appEnv?.OPENMAIC_AGENT_RUNTIME_ENABLED ?? 'true',
-      ...(preview && {
-        OPENMAIC_APP_ORIGIN: options.appEnv?.OPENMAIC_APP_ORIGIN?.trim() || webUrl,
-        ...preview.settings,
-      }),
+      // The page project previews answer to. Their address follows the Runtime's port.
+      OPENMAIC_APP_ORIGIN: options.appEnv?.OPENMAIC_APP_ORIGIN?.trim() || webUrl,
     };
     const startWeb = async (url?: string) => {
       phase = 'web server and forwarding';
@@ -293,25 +267,6 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
       (await capabilities(webUrl + '/api/v1/capabilities', owner, abort.signal)) === contract,
       'Runtime contract mismatch.',
     );
-    if (preview) {
-      phase = 'project preview gateway';
-      check(
-        !(await listening(preview.port)),
-        `Preview port ${preview.port} is occupied. Stop the process using it or set OPENMAIC_PREVIEW_LISTEN_PORT.`,
-      );
-      // It serves learner pages, so it gets no database, provider or instance secret.
-      launch('preview gateway', {
-        PATH: env.PATH,
-        HOME: home,
-        NODE_ENV: env.NODE_ENV,
-        OPENMAIC_PROCESS_DIR: dir,
-        ...preview.settings,
-        OPENMAIC_PREVIEW_BACKEND_ORIGIN: webUrl,
-        OPENMAIC_PREVIEW_LISTEN_HOST: host,
-        OPENMAIC_PREVIEW_LISTEN_PORT: String(preview.port),
-      });
-      await serving(preview.port);
-    }
     abort.signal.throwIfAborted();
     clearTimeout(startup);
     phase = 'running services';

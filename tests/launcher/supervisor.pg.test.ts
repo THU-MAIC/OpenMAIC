@@ -1,8 +1,9 @@
-import { fork, type ChildProcess } from 'node:child_process';
+import { execFileSync, fork, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import { request } from 'node:http';
-import { createServer } from 'node:net';
+import { createServer as createHttpsServer, type Server } from 'node:https';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from 'pg';
@@ -42,14 +43,18 @@ function gone(pid: number) {
 describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
   let home: string;
   let web: string;
+  let cloud: string;
+  let provider: Server;
   const managers = new Set<ChildProcess>();
   const file = (name: string) => join(home, name);
   const pidFile = () => file('instance/pg/postmaster.pid');
   const socket = () => fs.readFileSync(file('socket'), 'utf8');
   const records = () => fs.readdirSync(file('processes'));
 
-  beforeAll(() => {
+  beforeAll(async () => {
     home = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'local-')));
+    cloud = fs.mkdtempSync(join(tmpdir(), 'cloud-'));
+    provider = await standIn();
     // Use the real Next dev CLI, its server child and the application's forwarding route.
     // Keep the fixture inside the workspace so Turbopack can resolve workspace packages.
     web = fs.mkdtempSync(join(process.cwd(), '.next-local-'));
@@ -70,17 +75,7 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
         return new Response('ok');
       }`,
     );
-    // Real grants, database and gateway. Only the cloud provider is a stand-in.
-    const resolver = join(web, 'app/api/sandbox/preview/resolve');
-    fs.mkdirSync(resolver, { recursive: true });
-    fs.writeFileSync(
-      join(resolver, 'route.js'),
-      `
-      import {E2BCompatibleSandboxProvider as Provider} from '../../../../../../lib/server/sandbox/providers/e2b-compatible.ts';
-      Provider.prototype.previewLifetime = async () => Date.now() + 600000;
-      Provider.prototype.nativePreview = async () => ({url: 'https://127.0.0.1:1', headers: {'e2b-traffic-access-token': 'stand-in'}});
-      export {POST} from '../../../../../../app/api/sandbox/preview/resolve/route.ts';`,
-    );
+    // Real grants and database, and the real Runtime. Only the cloud provider is a stand-in.
     const grants = join(web, 'app/api/grants');
     fs.mkdirSync(grants, { recursive: true });
     fs.writeFileSync(
@@ -97,7 +92,7 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
         const {row} = await store.reserve({ownerId: 'local', id, workspaceId: 'preview', fingerprint, maxActive: 5, maxActiveTotal: 5, profile: 'code'});
         await store.transition(row, ['creating'], 'running', 'stand-in');
         await store.restoreState(row, null, true);
-        return Response.json(issuePreviewGrant({ownerId: 'local', environmentId: id, port: 8000, epoch: 0}));
+        return Response.json({id, ...issuePreviewGrant({ownerId: 'local', environmentId: id, port: 8000, epoch: 0})});
       }
       export async function DELETE() {
         const store = await SandboxStore.open();
@@ -121,13 +116,53 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
       await exited;
     }
   }, 45000);
+  // The API of a provider with one sandbox, which has no application to answer.
+  async function standIn() {
+    const [key, cert] = ['key.pem', 'cert.pem'].map((name) => join(cloud, name));
+    const subject = ['-subj', '/CN=stand-in', '-addext', `subjectAltName=IP:${host}`];
+    execFileSync(
+      'openssl',
+      ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, ...subject],
+      { stdio: 'ignore' },
+    );
+    const options = { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
+    const server = createHttpsServer(options, (_req, res) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(
+        JSON.stringify({
+          templateID: 'stand-in',
+          sandboxID: 'stand-in',
+          clientID: 'stand-in',
+          envdVersion: '0.4.0',
+          envdAccessToken: 'stand-in',
+          trafficAccessToken: 'stand-in',
+          domain: 'sandbox.invalid',
+          state: 'running',
+          startedAt: new Date().toISOString(),
+          endAt: new Date(Date.now() + 600_000).toISOString(),
+          cpuCount: 1,
+          memoryMB: 512,
+          diskSizeMB: 512,
+          metadata: {
+            openmaic_connection: 'stand-in',
+            openmaic_operation: fs.readFileSync(join(cloud, 'environment'), 'utf8'),
+          },
+          network: { allowPublicTraffic: false },
+        }),
+      );
+    }).listen(0, host);
+    await once(server, 'listening');
+    return server;
+  }
   afterAll(async () => {
+    provider.close();
     if (fs.existsSync(pidFile())) {
       const server = await openInstance({ home, bin, owner: 'local' });
       await server.stop();
     }
     fs.rmSync(web, { recursive: true });
     fs.rmSync(home, { recursive: true });
+    fs.rmSync(cloud, { recursive: true });
   }, 30000);
 
   async function launch(mode = 'open', port?: number, shutdown = 30000) {
@@ -151,6 +186,9 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
             OPENMAIC_SANDBOX_CONNECTION_ID: 'stand-in',
             OPENMAIC_SANDBOX_API_KEY: 'stand-in',
             OPENMAIC_SANDBOX_TEMPLATE: 'stand-in',
+            OPENMAIC_SANDBOX_DOMAIN: 'sandbox.invalid',
+            OPENMAIC_SANDBOX_API_URL: `https://${host}:${(provider.address() as AddressInfo).port}`,
+            NODE_EXTRA_CA_CERTS: join(cloud, 'cert.pem'),
           }),
         },
       },
@@ -229,33 +267,29 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
     await mutate("DELETE FROM openmaic_schema_migrations WHERE store='future'");
   });
 
-  // The preview gateway listens 201 above the web port, 3201 beside the default 3000.
-  it.each([
-    ['Web', 0],
-    ['Preview', 201],
-  ])(
-    'does not accept another listener on the %s port and rolls back every service',
-    async (name, offset) => {
-      const occupied = await reserve();
-      try {
-        const stopped = await (await launch('open', occupied.port - offset)).exit;
-        expect(stopped).toMatchObject({ code: 1, result: undefined });
-        expect(stopped.output).toContain(`${name} port ${occupied.port} is occupied`);
-        for (const path of [file('connection.json'), pidFile(), file('processes')])
-          expect(fs.existsSync(path)).toBe(false);
-      } finally {
-        occupied.close();
-      }
-    },
-  );
+  it('does not accept another listener on the web port and rolls back every service', async () => {
+    const occupied = await reserve();
+    try {
+      const stopped = await (await launch('open', occupied.port)).exit;
+      expect(stopped).toMatchObject({ code: 1, result: undefined });
+      expect(stopped.output).toContain(`Web port ${occupied.port} is occupied`);
+      for (const path of [file('connection.json'), pidFile(), file('processes')])
+        expect(fs.existsSync(path)).toBe(false);
+    } finally {
+      occupied.close();
+    }
+  });
 
-  it('serves previews on their own loopback origin, revokes them and stops with the gateway', async () => {
+  it('serves previews on their own loopback origin, revokes them and stops with the Runtime', async () => {
     const manager = await launch();
-    const { webUrl } = await manager.ready();
-    const port = Number(new URL(webUrl).port) + 201;
+    const { url: runtime, webUrl, pid } = await manager.ready();
+    const { port } = new URL(runtime);
     const grant = await fetch(webUrl + '/api/grants', { method: 'POST' });
     expect(grant.status).toBe(200);
-    const url = new URL((await grant.json()).url);
+    const { url: issued, id } = await grant.json();
+    fs.writeFileSync(join(cloud, 'environment'), id);
+    // The web server names the port of the Runtime, which it is not told in a setting.
+    const url = new URL(issued);
     expect(url.origin).toMatch(new RegExp(`^http://[0-9a-f-]{36}\\.localhost:${port}$`));
     const visit = (path: string, body?: string, cookie = '') =>
       new Promise<{ status?: number; cookies: string[] }>((resolve, reject) => {
@@ -292,13 +326,11 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
     expect((await visit('/', undefined, cookie)).status).toBe(403);
     expect((await authorize()).status).toBe(403);
 
-    const gateway = records().find((f) => f.startsWith(`port-${port}-`))!;
-    process.kill(Number(gateway.split('-')[2]), 'SIGKILL');
+    process.kill(pid, 'SIGKILL');
     const stopped = await manager.exit;
     expect(stopped.code).toBe(1);
-    expect(stopped.output).toContain('preview gateway exited');
-    for (const path of [file('connection.json'), pidFile(), file('processes')])
-      expect(fs.existsSync(path)).toBe(false);
+    expect(stopped.output).toContain('runtime exited');
+    for (const path of [pidFile(), file('processes')]) expect(fs.existsSync(path)).toBe(false);
   });
 
   it('does not announce readiness for a listening web server that cannot forward', async () => {
@@ -319,24 +351,21 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
     const manager = await launch();
     const info = await manager.ready();
     const webPort = Number(new URL(info.webUrl).port);
-    const listener = (port: number) =>
-      Number(
-        records()
-          .find((f) => f.startsWith('port-' + port + '-'))
-          ?.split('-')[2],
-      );
-    const worker = listener(webPort);
-    const gateway = listener(webPort + 201);
+    const worker = Number(
+      records()
+        .find((f) => f.startsWith('port-' + webPort + '-'))
+        ?.split('-')[2],
+    );
     expect(worker).toBeGreaterThan(1);
     const cli = records()
       .filter((f) => f.startsWith('pid-'))
       .map((f) => Number(f.slice(4)))
-      .filter((pid) => ![worker, gateway, info.pid].includes(pid) && !gone(pid));
+      .filter((pid) => ![worker, info.pid].includes(pid) && !gone(pid));
     expect(cli).toHaveLength(1);
     process.kill(cli[0], 'SIGKILL');
     const stopped = await manager.exit;
     expect(stopped.output).toContain('web exited');
-    expect(gone(worker) && gone(gateway)).toBe(true);
+    expect(gone(worker)).toBe(true);
     expect(fs.existsSync(pidFile())).toBe(false);
   });
 
@@ -349,7 +378,7 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
       .filter((f) => f.startsWith('pid-'))
       .map((f) => Number(f.slice(4)))
       .filter((pid) => !gone(pid));
-    expect(pids).toHaveLength(4);
+    expect(pids).toHaveLength(3);
     first.child.kill('SIGKILL');
     await first.exit;
     await vi.waitFor(() => expect(pids.every(gone)).toBe(true), { timeout: 40000 });

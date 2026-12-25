@@ -361,6 +361,7 @@ jobs:
           tests/cli/cli-smoke.pg.test.ts
           tests/kernel/server/course-generation.pg.test.ts
           tests/kernel/server/runtime-process.test.ts
+          tests/kernel/server/preview.test.ts
           tests/document/local-parser.test.ts
 
       - name: Stop openmaic serve with Ctrl-C

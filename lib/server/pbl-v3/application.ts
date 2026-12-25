@@ -35,7 +35,7 @@ export function applicationFingerprint(files: Record<string, string>) {
   return hash.digest('hex');
 }
 
-/** The gateway has a signed grant, not a request-owner context or a teaching scope. */
+/** A preview request has a signed grant, not a request-owner context or a teaching scope. */
 export async function assertLearningPreview(
   ownerId: string,
   workspaceId: string,
@@ -63,7 +63,7 @@ export async function assertLearningPreview(
   return project.files[path];
 }
 
-/** Only the authenticated gateway's coalesced, real-input signal calls this. Resolving/polling never does. */
+/** Only an authorized preview's coalesced, real-input signal calls this. Resolving/polling never does. */
 export async function recordLearningPreviewActivity(
   ownerId: string,
   workspaceId: string,

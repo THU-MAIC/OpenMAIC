@@ -155,7 +155,7 @@ export async function updatePublishedStudy(
   const state = reviseLearningProgress(row.state, impact);
   const ref = change.ref;
   const path = change.before.application.application.frontendPath;
-  // The frontend is served at the gateway. Keep the protected file check tied
+  // The Runtime serves the frontend. Keep the protected file check tied
   // to the bytes originally seeded in this workspace, even across more edits.
   const changedHTML =
     binding.preview ||

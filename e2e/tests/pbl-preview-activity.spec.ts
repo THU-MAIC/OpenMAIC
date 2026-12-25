@@ -1,6 +1,5 @@
-import { previewShell } from '../../scripts/sandbox-preview-activity.mjs';
+import { previewShell } from '../../runtime/server/preview-shell.mjs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
-import { connect, type Socket } from 'node:net';
 import { once } from 'node:events';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { test, expect } from '@playwright/test';
@@ -20,7 +19,6 @@ test('keeps embedded activity private and new-tab applications genuinely top-lev
   let pinned = false;
   let requireFreshGrant = false;
   let proxiedWorkers = 0;
-  const sockets = new Set<Socket>();
   const pending = new Set<ServerResponse>();
   const app = createServer(async (req, res) => {
     if (
@@ -96,18 +94,6 @@ Promise.all([
       );
       return;
     }
-    if (req.url?.endsWith('/tunnel')) {
-      const socket = connect(appPort, '127.0.0.1');
-      sockets.add(socket);
-      socket.on('error', () => res.destroy());
-      socket.on('close', () => sockets.delete(socket));
-      res.on('close', () => socket.destroy());
-      res.writeHead(200, { 'content-type': 'application/octet-stream' });
-      res.write(Buffer.from([1]));
-      req.pipe(socket);
-      socket.pipe(res);
-      return;
-    }
     let text = '';
     for await (const chunk of req) text += chunk;
     const request = JSON.parse(text);
@@ -149,23 +135,33 @@ Promise.all([
   const origin = `http://00000000-0000-4000-8000-000000000000.localhost:${port}`;
   let child: ChildProcess | undefined;
   try {
-    child = spawn(process.execPath, ['scripts/sandbox-preview-gateway.mjs'], {
-      env: {
-        ...process.env,
-        OPENMAIC_SANDBOX_PREVIEW_ORIGIN: `http://{id}.localhost:${port}`,
-        OPENMAIC_PREVIEW_BACKEND_ORIGIN: `http://127.0.0.1:${backendPort}`,
-        OPENMAIC_PREVIEW_GATEWAY_KEY: 'test-only-activity-isolation-key'.repeat(2),
-        OPENMAIC_PREVIEW_LISTEN_PORT: String(port),
-        OPENMAIC_PREVIEW_LISTEN_HOST: '127.0.0.1',
+    child = spawn(
+      process.execPath,
+      [
+        '--conditions=react-server',
+        '--import',
+        'tsx',
+        'e2e/fixtures/preview-runtime.ts',
+        `http://127.0.0.1:${backendPort}/resolve`,
+        String(appPort),
+        String(port),
+      ],
+      {
+        env: {
+          ...process.env,
+          OPENMAIC_SECRET_KEY: 'test-only-activity-isolation-key'.repeat(2),
+          OPENMAIC_APP_ORIGIN: `http://127.0.0.1:${backendPort}`,
+          OPENMAIC_SANDBOX_PREVIEW_ORIGIN: `http://{id}.localhost:${port}`,
+        },
+        stdio: ['ignore', 'pipe', 'inherit'],
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    );
     await new Promise<void>((resolve, reject) => {
       child!.stdout!.on('data', (data) => {
         if (String(data).includes('listening')) resolve();
       });
       child!.once('error', reject);
-      child!.once('exit', (code) => reject(new Error(`Gateway exited: ${code}`)));
+      child!.once('exit', (code) => reject(new Error(`The Runtime exited: ${code}`)));
     });
     await page.clock.install({ time: Date.now() });
     await page.goto(`http://127.0.0.1:${backendPort}/host`, {
@@ -316,7 +312,6 @@ Promise.all([
       child.kill();
       await exited;
     }
-    for (const socket of sockets) socket.destroy();
     for (const res of pending) res.destroy();
     backend.closeAllConnections();
     app.closeAllConnections();
@@ -331,7 +326,7 @@ test('reports actual nested document readiness and rejects child claims or faile
   page,
 }) => {
   const host = 'http://preview-host.test',
-    gateway = 'http://preview-gateway.test';
+    gateway = 'http://preview.test';
   let mode = 'ready';
   let release!: () => void;
   const parser = new Promise<void>((resolve) => {
@@ -406,7 +401,7 @@ test('seals shell script execution while preserving nested readiness, input and 
   page,
 }) => {
   const host = 'http://sealed-preview-host.test',
-    gateway = 'http://sealed-preview-gateway.test';
+    gateway = 'http://sealed-preview.test';
   let release!: () => void;
   const pending = new Promise<void>((resolve) => {
     release = resolve;

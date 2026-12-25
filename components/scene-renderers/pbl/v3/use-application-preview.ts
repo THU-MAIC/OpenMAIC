@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { PREVIEW_GRANT_TTL_MS } from '@/scripts/sandbox-preview-policy.mjs';
+import { PREVIEW_GRANT_TTL_MS } from '@/lib/sandbox/preview-policy';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import type { ApplicationObservation } from '@/lib/pbl/v3/application';
@@ -505,7 +505,18 @@ export function useApplicationPreview(
         const grant = result.preview;
         if (!grant) throw new Error('Preview authorization unavailable');
         const fresh = new URL(grant.url);
-        if (fresh.origin !== new URL(documentUrl).origin) throw new Error('Preview origin changed');
+        if (fresh.origin !== new URL(documentUrl).origin) {
+          // The server that serves previews came back on another port. Nothing answers
+          // at the old address, so the page is loaded again from the new one.
+          setExpiredAt(null);
+          if (renewalRun) {
+            replacementNeeded.current = true;
+            bootstrapGrant.current = grant;
+            setObservation((current) => current && { ...current, preview: grant });
+          } else setFrontend((current) => current && { ...current, grant });
+          setFrameVersion((value) => value + 1);
+          return;
+        }
         const response = await fetch(new URL('/__openmaic_renew', fresh.origin), {
           method: 'POST',
           credentials: 'include',
@@ -534,7 +545,7 @@ export function useApplicationPreview(
         plan.nextAttempt = Date.now() + 15_000;
         plan.channel?.postMessage(expiresAt);
         // The existing iframe URL remains the document identity. Only its
-        // gateway cookie and deadline are replaced.
+        // cookie and deadline are replaced.
         if (renewalRun) {
           setObservation((current) =>
             current?.runId === renewalRun &&
@@ -580,7 +591,7 @@ export function useApplicationPreview(
         void refreshGrant();
     };
     // A newly uncovered process page may have less than one retry interval left.
-    // Keep short gateway deadlines from immediately scheduling another successful renewal.
+    // Keep short cookie deadlines from immediately scheduling another successful renewal.
     plan.rearm = () => {
       if (renewing || plan.revoked) return;
       const now = Date.now();
@@ -1052,7 +1063,7 @@ export function useApplicationPreview(
         replacementNeeded.current = false;
         const original = bootstrapGrant.current;
         bootstrapGrant.current = undefined;
-        // The gateway may have capped the first cookie to the remaining cloud
+        // The Runtime may have capped the first cookie to the remaining cloud
         // lease. A later ready message must not shorten a renewed document.
         if (typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && expiresAt > 0)
           setObservation((current) =>

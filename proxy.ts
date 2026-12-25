@@ -39,9 +39,6 @@ function apiError(pathname: string, status: number, contractCode: string, messag
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // This machine-only route verifies its own signed gateway request.
-  if (pathname === '/api/sandbox/preview/resolve') return NextResponse.next();
-
   if (
     (pathname === '/workbench' || pathname.startsWith('/workbench/')) &&
     !isWorkbenchEntryEnabled()
@@ -99,7 +96,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // The duplex machine route authenticates its signed descriptor itself. Proxy
-  // forwarding buffers POST bodies and would deadlock a bidirectional stream.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|logos/|api/sandbox/preview/tunnel$).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|logos/).*)'],
 };

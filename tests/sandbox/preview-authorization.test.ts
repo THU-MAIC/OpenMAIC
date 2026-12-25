@@ -1,16 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
-import { createHmac } from 'node:crypto';
 import {
   issuePreviewGrant,
   previewAppOrigin,
   previewConfig,
-  verifyGatewayRequest,
   verifyPreviewGrant,
 } from '@/lib/server/sandbox/preview';
+import { setEmbeddedEndpoint, setListeningRuntime } from '@/lib/server/runtime-forward/endpoint';
 beforeEach(() => {
   vi.stubEnv('OPENMAIC_SECRET_KEY', 'test-only-secret-'.repeat(3));
-  vi.stubEnv('OPENMAIC_PREVIEW_GATEWAY_KEY', 'test-only-gateway-'.repeat(3));
   vi.stubEnv('OPENMAIC_SANDBOX_PREVIEW_ORIGIN', 'https://{id}.preview-example.net');
   vi.stubEnv('OPENMAIC_APP_ORIGIN', 'https://openmaic.example.com');
 });
@@ -67,18 +65,6 @@ describe('preview grants', () => {
     expect(previewConfig().pattern).toBe('https://{id}.preview.example.com');
     vi.stubEnv('OPENMAIC_SANDBOX_PREVIEW_ORIGIN', 'http://{id}.preview.example.com');
     expect(() => previewConfig()).toThrow();
-  });
-  it('requires signed machine requests with a bounded timestamp', () => {
-    vi.useFakeTimers();
-    const body = '{}';
-    const at = String(Date.now());
-    const sig = createHmac('sha256', process.env.OPENMAIC_PREVIEW_GATEWAY_KEY!)
-      .update(at + '.' + body)
-      .digest('hex');
-    expect(verifyGatewayRequest(body, at + '.' + sig)).toBe(true);
-    expect(verifyGatewayRequest('{"other":1}', at + '.' + sig)).toBe(false);
-    vi.advanceTimersByTime(31000);
-    expect(verifyGatewayRequest(body, at + '.' + sig)).toBe(false);
   });
   describe('the page a preview answers to', () => {
     const local = 'http://127.0.0.1:3000';
@@ -142,6 +128,53 @@ describe('preview grants', () => {
       const payload = JSON.stringify({ ...grant, appOrigin: 'http://localhost:3000' });
       const changed = Buffer.from(payload).toString('base64url') + '.' + signature;
       expect(() => verifyPreviewGrant(changed, url.host)).toThrow('refused');
+    });
+  });
+  describe('the address on a personal machine', () => {
+    beforeEach(() => {
+      vi.stubEnv('OPENMAIC_SANDBOX_PREVIEW_ORIGIN', '');
+      vi.stubEnv('OPENMAIC_APP_ORIGIN', 'http://127.0.0.1:3000');
+    });
+    afterEach(() => {
+      setEmbeddedEndpoint(undefined);
+      setListeningRuntime(undefined);
+    });
+    const listens = (port: number) => setListeningRuntime(`http://127.0.0.1:${port}`);
+
+    it('names the port the Runtime listens on, also after it changed', () => {
+      expect(() => previewConfig()).toThrow('not configured');
+      listens(4100);
+      const before = new URL(issuePreviewGrant(input).url);
+      expect(before.host).toMatch(/^[0-9a-f-]{36}\.localhost:4100$/);
+      listens(4200);
+      const after = new URL(issuePreviewGrant(input).url);
+      expect(after.host).toBe(before.hostname + ':4200');
+      expect(verifyPreviewGrant(after.hash.slice(1), after.host)).toMatchObject(input);
+      expect(() => verifyPreviewGrant(after.hash.slice(1), before.host)).toThrow('refused');
+    });
+
+    it('is the same in the web server that issues a preview', () => {
+      setEmbeddedEndpoint({ url: 'http://127.0.0.1:4300', serviceKey: '' });
+      expect(previewConfig().pattern).toBe('http://{id}.localhost:4300');
+      vi.stubEnv('OPENMAIC_RUNTIME_MODE', 'external');
+      vi.stubEnv('OPENMAIC_RUNTIME_URL', 'http://localhost:4400');
+      vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', 's'.repeat(40));
+      expect(previewConfig().pattern).toBe('http://{id}.localhost:4400');
+    });
+
+    it('leaves a configured address alone', () => {
+      listens(4100);
+      vi.stubEnv('OPENMAIC_SANDBOX_PREVIEW_ORIGIN', 'http://{id}.localhost:5000');
+      expect(previewConfig().pattern).toBe('http://{id}.localhost:5000');
+    });
+
+    it('is not guessed for a deployment', () => {
+      listens(4100);
+      vi.stubEnv('OPENMAIC_APP_ORIGIN', 'https://openmaic.example.com');
+      expect(() => previewConfig()).toThrow('not configured');
+      vi.stubEnv('OPENMAIC_APP_ORIGIN', 'http://localhost:3000');
+      setListeningRuntime('http://runtime:4000');
+      expect(() => previewConfig()).toThrow('not configured');
     });
   });
 });

@@ -1,4 +1,4 @@
-import { previewShell } from '../../scripts/sandbox-preview-activity.mjs';
+import { previewShell } from '../../runtime/server/preview-shell.mjs';
 import { expect } from '@playwright/test';
 import { test } from '../fixtures/pbl-learning-events';
 import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';

@@ -71,6 +71,18 @@ export function embeddedEndpoint(): RuntimeEndpoint | undefined {
   return state[EMBEDDED_KEY];
 }
 
+let listening: string | undefined;
+
+/** The Runtime this process is, whatever it is configured to call (`runtime/start.ts`). */
+export function setListeningRuntime(url: string | undefined): void {
+  listening = url;
+}
+
+/** Where the Runtime listens that this process is or calls. */
+export function localRuntimeUrl(): string | undefined {
+  return listening ?? runtimeEndpoint()?.url;
+}
+
 /** Undefined when the Runtime of this process is not (or no longer) there. */
 export function runtimeEndpoint(): RuntimeEndpoint | undefined {
   return isRuntimeExternal() ? readExternalEndpoint() : embeddedEndpoint();

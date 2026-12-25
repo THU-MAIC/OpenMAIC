@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { installPreviewActivity } from '../../scripts/sandbox-preview-activity.mjs';
-import { PREVIEW_GRANT_TTL_MS } from '../../scripts/sandbox-preview-policy.mjs';
+import { installPreviewActivity } from '@/runtime/server/preview-shell.mjs';
+import { PREVIEW_GRANT_TTL_MS } from '@/lib/sandbox/preview-policy';
 
 /**
  * The owning workbench may ask the preview shell where one element of the application is, so

@@ -1,141 +1,131 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import http from 'node:http';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
 import { connect } from 'node:net';
 
-// Real gateway HTTP exchange. Browser enforcement is separately exercised in the
-// UI acceptance; fetch alone does not implement SameSite or partitioning rules.
+import {
+  sandboxConflict,
+  SandboxError,
+  sandboxInvalid,
+  sandboxNotFound,
+} from '@/lib/sandbox/errors';
+import type { PreviewTarget } from '@/lib/sandbox/preview-policy';
+import type { PreviewConnection } from '@/lib/server/sandbox/preview-connection';
+import { listen, type RuntimeListener } from '@/runtime/server/http';
+import { serviceKeyIdentity } from '@/runtime/server/service-key';
+
+// Real HTTP exchange with the Runtime's listener. Browser enforcement is separately exercised
+// in the UI acceptance; fetch alone does not implement SameSite or partitioning rules.
 describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) => {
   let revoked = false;
   let activitySignals = 0;
-  let backendStatus = 200;
+  const resolved: string[] = [];
+  let refusal: Error | undefined;
+  let serviceStatus = 200;
   let disconnect = false;
   let malformedTarget = false;
   let standalone = false;
   let upstreamRequest: string;
-  let tunnelCount = 0;
+  let connections = 0;
   let onResolve: ((ticket: string) => Promise<void>) | undefined;
   beforeEach(() => {
     revoked = false;
     activitySignals = 0;
-    backendStatus = 200;
+    resolved.length = 0;
+    refusal = undefined;
+    serviceStatus = 200;
     disconnect = false;
     malformedTarget = false;
     standalone = false;
     upstreamRequest = '';
-    tunnelCount = 0;
+    connections = 0;
     onResolve = undefined;
   });
-  let backend: http.Server;
-  let child: ChildProcess;
+  let runtime: RuntimeListener;
   let port: number;
   let host: string;
   let origin: string;
-  beforeAll(async () => {
-    backend = http.createServer(async (req, res) => {
-      if (req.url === '/api/sandbox/preview/tunnel') {
-        tunnelCount++;
-        res.writeHead(200, { 'content-type': 'application/octet-stream' });
-        res.write(Buffer.from([1]));
-        req.on('data', (chunk) => {
-          upstreamRequest += String(chunk);
-          if (!upstreamRequest.includes('\r\n\r\n')) return;
-          res.end(
+  const previewTarget = async (
+    ticket: string,
+    _host: string,
+    activity?: boolean,
+    document?: boolean,
+    bootstrap?: boolean,
+  ): Promise<PreviewTarget> => {
+    resolved.push(ticket);
+    await onResolve?.(ticket);
+    if (refusal) throw refusal;
+    if (disconnect) throw new Error('service-only diagnostic');
+    if (serviceStatus !== 200)
+      throw new SandboxError('SANDBOX_UNAVAILABLE', serviceStatus, 'service-only diagnostic');
+    if (activity && !revoked) activitySignals++;
+    if (revoked) throw sandboxConflict('Revoked');
+    if (malformedTarget) return {} as PreviewTarget;
+    const expiresAt = Date.now() + 60000;
+    if (standalone && document)
+      return {
+        transport: 'document',
+        appOrigin: 'https://app.example.test',
+        ...(bootstrap ? {} : { html: '<h1>Standalone</h1>' }),
+        expiresAt,
+      };
+    return {
+      ...(standalone
+        ? { transport: 'sdk', url: 'http://127.0.0.1:8000' }
+        : {
+            transport: 'native',
+            url: 'https://sandbox.example.test',
+            headers: { 'e2b-traffic-access-token': 'test-only-provider-token' },
+          }),
+      expiresAt,
+      ...(activity ? { authorization: { ticket: 'renewed-input-grant', expiresAt } } : {}),
+    };
+  };
+  const openPreviewConnection = async (): Promise<PreviewConnection> => {
+    connections++;
+    let output!: ReadableStreamDefaultController<Uint8Array>;
+    return {
+      output: new ReadableStream({ start: (controller) => void (output = controller) }),
+      write: async (data) => {
+        upstreamRequest += Buffer.from(data).toString();
+        if (!upstreamRequest.includes('\r\n\r\n')) return;
+        output.enqueue(
+          Buffer.from(
             'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n' +
               (upstreamRequest.startsWith('HEAD ') ? '' : '{"ok":true}'),
-          );
-        });
-        return;
-      }
-      let text = '';
-      for await (const chunk of req) text += String(chunk);
-      await onResolve?.(JSON.parse(text).ticket);
-      if (disconnect) {
-        req.socket.destroy();
-        return;
-      }
-      if (backendStatus !== 200) {
-        res.writeHead(backendStatus);
-        res.end('backend-only diagnostic');
-        return;
-      }
-      if (JSON.parse(text).activity === true && !revoked) activitySignals++;
-      if (revoked) {
-        res.writeHead(403);
-        res.end();
-        return;
-      }
-      res.setHeader('content-type', 'application/json');
-      if (malformedTarget) {
-        res.end('{}');
-        return;
-      }
-      const expiresAt = Date.now() + 60000;
-      if (standalone && JSON.parse(text).document === true) {
-        res.end(
-          JSON.stringify({
-            transport: 'document',
-            appOrigin: 'https://app.example.test',
-            ...(JSON.parse(text).bootstrap === true ? {} : { html: '<h1>Standalone</h1>' }),
-            expiresAt,
-          }),
+          ),
         );
-        return;
-      }
-      res.end(
-        JSON.stringify({
-          ...(standalone
-            ? { transport: 'sdk', url: 'http://127.0.0.1:8000' }
-            : {
-                transport: 'native',
-                url: 'https://sandbox.example.test',
-                headers: { 'e2b-traffic-access-token': 'test-only-provider-token' },
-              }),
-          expiresAt,
-          ...(JSON.parse(text).activity === true
-            ? { authorization: { ticket: 'renewed-input-grant', expiresAt } }
-            : {}),
-        }),
-      );
-    });
-    backend.listen(0, '127.0.0.1');
-    await once(backend, 'listening');
-    const backendPort = (backend.address() as { port: number }).port;
-    const reservation = http.createServer();
-    reservation.listen(0, '127.0.0.1');
-    await once(reservation, 'listening');
-    port = (reservation.address() as { port: number }).port;
-    await new Promise<void>((resolve) => reservation.close(() => resolve()));
+        output.close();
+      },
+      close: async () => {},
+    };
+  };
+  beforeAll(async () => {
+    runtime = await listen(
+      {
+        authenticator: {
+          localToken: 'unused',
+          localOwner: () => {
+            throw new Error('A preview never reaches the API');
+          },
+          identity: serviceKeyIdentity(undefined),
+        },
+        handlers: {},
+        previews: { previewTarget, openPreviewConnection },
+      },
+      '127.0.0.1',
+      0,
+    );
+    port = runtime.address.port;
     const suffix = protocol === 'http:' ? 'localhost' : 'preview.example.test';
     host = `00000000-0000-4000-8000-000000000000.${suffix}:${port}`;
     origin = `${protocol}//${host}`;
-    child = spawn(process.execPath, ['scripts/sandbox-preview-gateway.mjs'], {
-      env: {
-        ...process.env,
-        OPENMAIC_SANDBOX_PREVIEW_ORIGIN: `${protocol}//{id}.${suffix}:${port}`,
-        OPENMAIC_PREVIEW_BACKEND_ORIGIN: `http://127.0.0.1:${backendPort}`,
-        OPENMAIC_PREVIEW_GATEWAY_KEY: 'test-only-gateway-key'.repeat(3),
-        OPENMAIC_PREVIEW_LISTEN_HOST: '127.0.0.1',
-        OPENMAIC_PREVIEW_LISTEN_PORT: String(port),
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    await new Promise<void>((resolve, reject) => {
-      child.stdout!.on('data', (data) => {
-        if (String(data).includes('listening')) resolve();
-      });
-      child.once('error', reject);
-      child.once('exit', (code) => reject(new Error(`Gateway exited: ${code}`)));
-    });
+    vi.stubEnv('OPENMAIC_SECRET_KEY', 'test-only-secret-'.repeat(3));
+    vi.stubEnv('OPENMAIC_APP_ORIGIN', 'https://openmaic.example.com');
+    vi.stubEnv('OPENMAIC_SANDBOX_PREVIEW_ORIGIN', `${protocol}//{id}.${suffix}:${port}`);
   });
   afterAll(async () => {
-    if (child && child.exitCode === null) {
-      const exited = once(child, 'exit');
-      child.kill();
-      await exited;
-    }
-    if (backend) await new Promise<void>((resolve) => backend.close(() => resolve()));
+    await runtime?.close();
+    vi.unstubAllEnvs();
   });
   const request = (
     path: string,
@@ -192,11 +182,11 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
       const closed = new Promise<void>((done) => client.once('close', done));
       client.destroy();
       await closed;
-      // Let the gateway handle a subsequent browser request before the delayed reply.
+      // Let the Runtime handle a subsequent browser request before the delayed reply.
       expect((await request('/__openmaic_preview')).status).toBe(200);
       release.resolve();
       await new Promise((done) => setTimeout(done, 5250));
-      expect({ tunnelCount, reads }).toEqual({ tunnelCount: 0, reads: 1 });
+      expect({ connections, reads }).toEqual({ connections: 0, reads: 1 });
     } finally {
       client.destroy();
       release.resolve();
@@ -222,7 +212,6 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
     await new Promise((done) => setTimeout(done, 100));
     release.resolve();
     expect((await request('/__openmaic_preview')).status).toBe(200);
-    expect(child.exitCode).toBeNull();
   });
   it('sets cross-site partitioned credentials without exposing provider credentials', async () => {
     const r = await request('/__openmaic_authorize', {
@@ -277,7 +266,7 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
     });
     expect(r.status).toBe(200);
     const cookie = r.headers.getSetCookie().at(-1)!.split(';')[0];
-    revoked = true; // No 3-second delay: the next request must consult the backend.
+    revoked = true; // No 3-second delay: the next request must ask the service.
     expect((await request('/write', { method: 'POST', headers: { cookie } })).status).toBe(403);
     expect(
       (await request('/ws', { headers: { cookie, connection: 'Upgrade', upgrade: 'websocket' } }))
@@ -430,7 +419,7 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
         cookie,
         'x-openmaic-preview-activity': JSON.parse(authorized.body).activityKey,
       };
-      backendStatus = status;
+      serviceStatus = status;
       expect((await request('/__openmaic_activity', { method: 'POST', headers })).status).toBe(
         status,
       );
@@ -439,12 +428,12 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
         (await request('/ws', { headers: { cookie, connection: 'Upgrade', upgrade: 'websocket' } }))
           .status,
       ).toBe(status);
-      backendStatus = 200;
+      serviceStatus = 200;
       expect((await request('/__openmaic_activity', { method: 'POST', headers })).status).toBe(204);
       expect(activitySignals).toBe(1);
     },
   );
-  it('fails closed with retryable status for network or invalid backend responses', async () => {
+  it('fails closed with retryable status for unexpected errors or invalid targets of the service', async () => {
     const authorized = await request('/__openmaic_authorize', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -460,5 +449,35 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
     malformedTarget = true;
     expect((await request('/__openmaic_activity', { method: 'POST', headers })).status).toBe(502);
     expect(activitySignals).toBe(1);
+  });
+  it('denies malformed exchanges before reaching the service', async () => {
+    const json = { 'content-type': 'application/json' };
+    for (const init of [
+      { headers: json, body: 'bad' },
+      { headers: json, body: 'null' },
+      { headers: json, body: '{}' },
+      { headers: json, body: '{"ticket":1}' },
+      { headers: json, body: JSON.stringify({ ticket: 'x'.repeat(4097) }) },
+      { headers: json, body: 'x'.repeat(8193) },
+      { headers: json, body: '{"ticket":"not a ticket"}' },
+      { headers: { 'content-type': 'text/plain' }, body: '{"ticket":"plain"}' },
+    ])
+      expect((await request('/__openmaic_authorize', { method: 'POST', ...init })).status).toBe(
+        403,
+      );
+    expect(resolved).toEqual([]);
+  });
+  it.each([
+    sandboxInvalid('service-only diagnostic'),
+    sandboxNotFound(),
+    sandboxConflict('service-only diagnostic'),
+    new SandboxError('SANDBOX_PREVIEW_FORBIDDEN', 403, 'service-only diagnostic'),
+  ])('keeps invalid or revoked access terminal: $code', async (error) => {
+    refusal = error;
+    const cookieName = protocol === 'http:' ? 'openmaic_preview' : '__Host-openmaic_preview';
+    const response = await request('/', { headers: { cookie: `${cookieName}=some-grant` } });
+    expect(response.status).toBe(403);
+    expect(response.body).not.toContain('diagnostic');
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 });

@@ -32,7 +32,7 @@ import {
 import { WORKSPACE_FILE_RUNNER } from '@/lib/server/sandbox/workspace-archive';
 import { workbenchCommand, workbenchView } from '@/lib/server/pbl-v3/workbench';
 import { issuePreviewGrant, verifyPreviewGrant } from '@/lib/server/sandbox/preview';
-import { PREVIEW_GRANT_TTL_MS } from '@/scripts/sandbox-preview-policy.mjs';
+import { PREVIEW_GRANT_TTL_MS } from '@/lib/sandbox/preview-policy';
 import { applicationRequest } from '@/lib/server/pbl-v3/application';
 import type { ModelMessage } from 'ai';
 import { PgAgentSessionStore, ensureAgentSessionSchema } from '@openmaic/storage/agent-session/pg';
@@ -10787,7 +10787,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const originalRoots = project.sourceRoots;
     project.sourceRoots = ['src'];
     vi.stubEnv('OPENMAIC_SECRET_KEY', 'local-secret-'.repeat(4));
-    vi.stubEnv('OPENMAIC_PREVIEW_GATEWAY_KEY', 'local-gateway-'.repeat(4));
     vi.stubEnv('OPENMAIC_APP_ORIGIN', 'https://app.example.com');
     vi.stubEnv('OPENMAIC_SANDBOX_PREVIEW_ORIGIN', 'https://{id}.preview-example.net');
     try {
@@ -10904,7 +10903,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     'fences an admitted %s that reaches creation after Stop has succeeded',
     async (action) => {
       vi.stubEnv('OPENMAIC_SECRET_KEY', 'local-secret-'.repeat(4));
-      vi.stubEnv('OPENMAIC_PREVIEW_GATEWAY_KEY', 'local-gateway-'.repeat(4));
       vi.stubEnv('OPENMAIC_APP_ORIGIN', 'https://app.example.com');
       vi.stubEnv('OPENMAIC_SANDBOX_PREVIEW_ORIGIN', 'https://{id}.preview-example.net');
       const fresh = await freshStudy();
@@ -11156,7 +11154,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       );
       if (java) {
         vi.stubEnv('OPENMAIC_SECRET_KEY', 'local-secret-'.repeat(4));
-        vi.stubEnv('OPENMAIC_PREVIEW_GATEWAY_KEY', 'local-gateway-'.repeat(4));
         vi.stubEnv('OPENMAIC_APP_ORIGIN', 'https://app.example.com');
         vi.stubEnv('OPENMAIC_SANDBOX_PREVIEW_ORIGIN', 'https://{id}.preview-example.net');
         const row = await store.get(created.id, principal.ownerId);
@@ -15433,7 +15430,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           await writeFile(path, JSON.stringify({ ...result, state: 'cancelled', exitCode: -15 }));
         });
       vi.stubEnv('OPENMAIC_SECRET_KEY', 'local-secret-'.repeat(4));
-      vi.stubEnv('OPENMAIC_PREVIEW_GATEWAY_KEY', 'local-gateway-'.repeat(4));
       vi.stubEnv('OPENMAIC_APP_ORIGIN', 'https://app.example.com');
       vi.stubEnv('OPENMAIC_SANDBOX_PREVIEW_ORIGIN', 'https://{id}.preview-example.net');
       try {
@@ -16003,7 +15999,6 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const previousApplication = project.application;
     const env = {
       OPENMAIC_SECRET_KEY: 'test-only-secret-'.repeat(3),
-      OPENMAIC_PREVIEW_GATEWAY_KEY: 'test-only-gateway-'.repeat(3),
       OPENMAIC_SANDBOX_PREVIEW_ORIGIN: 'https://{id}.preview-example.net',
       OPENMAIC_APP_ORIGIN: configured,
     };

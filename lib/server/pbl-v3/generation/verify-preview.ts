@@ -151,7 +151,7 @@ env.update(OPENAI_API_KEY=secrets.token_hex(24), OPENAI_MODEL='project',
 `;
 
 // Runs only inside the offline sandbox. The standalone document uses the same URL and CSP
-// as the preview gateway. Route the browser's requests to the real project on loopback.
+// as the served preview. Route the browser's requests to the real project on loopback.
 export function previewCommand(
   { project, preview }: VerificationInputs,
   reference: boolean,

@@ -35,7 +35,7 @@ export interface Study extends Record<string, unknown> {
   project_id: string;
   project_version: string;
   project_reference?: PBLV3Reference | null;
-  /** Original sandbox template when a preceding presentation edit was served by the gateway. */
+  /** Original sandbox template when a preceding presentation edit was served without the sandbox. */
   workspace_reference?: PBLV3Reference | null;
   publishedFrontend?: string;
   /** Hydrated from durable template bytes on every read, never persisted with learner state. */
@@ -163,7 +163,7 @@ export class LearningStore {
         evaluation?.cases[0]?.id !== 'protected'
       )
         throw sandboxConflict('The project workspace is incompatible.');
-      // The gateway serves the new HTML. Recovery and integrity checks must
+      // The Runtime serves the new HTML. Recovery and integrity checks must
       // keep using the protected bytes in the learner's unchanged workspace.
       row.publishedFrontend = row.project.files[path];
       row.project.files = original.files;

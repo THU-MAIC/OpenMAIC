@@ -73,6 +73,8 @@ import {
   runConfigurationCheck,
 } from '@/lib/server/boot-configuration-error';
 import { createLogger } from '@/lib/logger';
+import { setListeningRuntime } from '@/lib/server/runtime-forward/endpoint';
+import { SandboxService } from '@/lib/server/sandbox/service';
 
 const log = createLogger('Runtime');
 
@@ -187,19 +189,21 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
     localOwner: () => localOwner,
     identity: extensions.identity,
   };
-  const listener = await listen({ authenticator, handlers }, config.host, config.port).catch(
-    (error: NodeJS.ErrnoException) => {
-      // A setting the operator has to change, reported as one: the port is
-      // taken, or the address is not one of this machine's.
-      if (error.code === 'EADDRINUSE' || error.code === 'EADDRNOTAVAIL') {
-        throw new InvalidBootConfigurationError(
-          `Cannot listen on ${config.host}:${config.port} (${error.code}). ` +
-            `Set ${PORT_ENV} to a free port, or ${HOST_ENV} to an address of this machine.`,
-        );
-      }
-      throw error;
-    },
-  );
+  const listener = await listen(
+    { authenticator, handlers, previews: SandboxService },
+    config.host,
+    config.port,
+  ).catch((error: NodeJS.ErrnoException) => {
+    // A setting the operator has to change, reported as one: the port is
+    // taken, or the address is not one of this machine's.
+    if (error.code === 'EADDRINUSE' || error.code === 'EADDRNOTAVAIL') {
+      throw new InvalidBootConfigurationError(
+        `Cannot listen on ${config.host}:${config.port} (${error.code}). ` +
+          `Set ${PORT_ENV} to a free port, or ${HOST_ENV} to an address of this machine.`,
+      );
+    }
+    throw error;
+  });
   const { address } = listener;
   // `localhost` or a host name may resolve to more than the name suggests:
   // judge the address actually bound.
@@ -212,6 +216,15 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
   }
 
   const url = connectUrl(address.address, address.port);
+  setListeningRuntime(isLoopbackAddress(address.address) ? url : undefined);
+  if (process.env.OPENMAIC_SANDBOX_PREVIEW_ORIGIN && !config.port) {
+    log.warn(
+      'OPENMAIC_SANDBOX_PREVIEW_ORIGIN names the address of project previews, but the Runtime ' +
+        `listens on a free port, ${address.port}, which changes at every start. Run it as a ` +
+        `process of its own with a fixed ${PORT_ENV}, and point the proxy for that address at ` +
+        'it. On a personal machine, remove the setting.',
+    );
+  }
   const connectionFile = await holdConnectionFile(config.connectionFile, {
     version: 1,
     url,
@@ -235,6 +248,7 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
       connectionFile.release();
       process.off('exit', connectionFile.release);
       await listener.close();
+      setListeningRuntime(undefined);
     })());
   // The workers drain on the same signals (instrumentation-node.ts); stop
   // taking requests and end the open streams at once.

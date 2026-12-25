@@ -1,8 +1,10 @@
 import 'server-only';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { getDomain } from 'tldts';
-import { PREVIEW_GRANT_TTL_MS } from '@/scripts/sandbox-preview-policy.mjs';
 import { SandboxError, sandboxInvalid } from '@/lib/sandbox/errors';
+import { PREVIEW_GRANT_TTL_MS } from '@/lib/sandbox/preview-policy';
+import { localRuntimeUrl } from '@/lib/server/runtime-forward/endpoint';
+import { isLoopbackAddress } from '@/runtime/server/config';
 
 export interface PreviewGrant {
   ownerId: string;
@@ -27,22 +29,23 @@ export function previewTransport(): 'native' | 'sdk' {
   if (mode !== 'native' && mode !== 'sdk') return unavailable();
   return mode;
 }
+const local = (host: string) =>
+  host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1';
+/** On a personal machine previews need no setting: browsers resolve *.localhost by themselves. */
+function localPattern(app: URL): string | undefined {
+  const runtime = local(app.hostname) ? localRuntimeUrl() : undefined;
+  if (!runtime) return undefined;
+  const { hostname, port } = new URL(runtime);
+  return isLoopbackAddress(hostname) ? `http://{id}.localhost${port && `:${port}`}` : undefined;
+}
 export function previewConfig() {
   const transport = previewTransport();
-  const pattern = process.env.OPENMAIC_SANDBOX_PREVIEW_ORIGIN;
   const appOrigin = process.env.OPENMAIC_APP_ORIGIN;
-  if (
-    !pattern ||
-    !appOrigin ||
-    pattern.split('{id}').length !== 2 ||
-    !process.env.OPENMAIC_PREVIEW_GATEWAY_KEY ||
-    process.env.OPENMAIC_PREVIEW_GATEWAY_KEY.length < 32
-  )
-    return unavailable();
-  const base = new URL(pattern.replace('{id}', '00000000-0000-4000-8000-000000000000'));
+  if (!appOrigin) return unavailable();
   const app = new URL(appOrigin);
-  const local = (host: string) =>
-    host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1';
+  const pattern = process.env.OPENMAIC_SANDBOX_PREVIEW_ORIGIN || localPattern(app);
+  if (!pattern || pattern.split('{id}').length !== 2) return unavailable();
+  const base = new URL(pattern.replace('{id}', '00000000-0000-4000-8000-000000000000'));
   // Explicit operator opt-in for deployments that can only serve previews under the
   // application's registrable domain. Same-origin previews remain refused.
   const allowSameSite = process.env.OPENMAIC_SANDBOX_PREVIEW_ALLOW_SAME_SITE?.trim() === 'true';
@@ -106,7 +109,7 @@ export function issuePreviewGrant({
   const payload = Buffer.from(JSON.stringify(grant)).toString('base64url');
   const ticket = payload + '.' + signature(payload);
   const origin = config.pattern.replace('{id}', grant.id);
-  // Fragment keeps the bearer out of HTTP request logs and referrers. The gateway exchanges it once per navigation for an HttpOnly cookie.
+  // Fragment keeps the bearer out of HTTP request logs and referrers. The preview shell exchanges it once per navigation for an HttpOnly cookie.
   return { url: origin + '/__openmaic_preview#' + ticket, expiresAt: grant.expiresAt };
 }
 export function verifyPreviewGrant(ticket: string, host: string): PreviewGrant {
@@ -153,19 +156,13 @@ export function verifyPreviewGrant(ticket: string, host: string): PreviewGrant {
     );
   return g;
 }
-export function verifyGatewayRequest(body: string, value: string | null): boolean {
-  const key = process.env.OPENMAIC_PREVIEW_GATEWAY_KEY;
-  if (!key || key.length < 32 || !value) return false;
-  const [at, sig, ...extra] = value.split('.');
-  if (
-    extra.length ||
-    !/^\d{13}$/.test(at) ||
-    Math.abs(Date.now() - Number(at)) > 30_000 ||
-    !/^[a-f0-9]{64}$/.test(sig ?? '')
-  )
-    return false;
-  const expected = createHmac('sha256', key)
-    .update(at + '.' + body)
-    .digest('hex');
-  return timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+/**
+ * What the shell of a preview proves input with. The origin already binds
+ * owner/environment/port/epoch. Tabs share its cookie, so a legitimate renewal must not
+ * invalidate another shell's private capability.
+ */
+export function previewActivityKey(host: string): string {
+  return createHmac('sha256', secret())
+    .update('sandbox-preview-activity-v1:' + host)
+    .digest('base64url');
 }

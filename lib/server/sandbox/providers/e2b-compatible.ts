@@ -807,7 +807,7 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
     );
   }
 
-  /** Only the machine-authenticated proxy receives this descriptor. */
+  /** Only the Runtime's preview entry receives this descriptor. */
   async nativePreview(resourceId: string, operationId: string, port: number) {
     const sandbox = await this.connect(resourceId, operationId);
     const host = sandbox.getHost(port);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { installPreviewActivity, previewShell } from '../../scripts/sandbox-preview-activity.mjs';
-import { PREVIEW_GRANT_TTL_MS } from '../../scripts/sandbox-preview-policy.mjs';
+import { installPreviewActivity, previewShell } from '@/runtime/server/preview-shell.mjs';
+import { PREVIEW_GRANT_TTL_MS } from '@/lib/sandbox/preview-policy';
 
 const listeners = new Map<string, (event: { isTrusted: boolean }) => void>();
 let loaded: () => void;

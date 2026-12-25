@@ -1,6 +1,7 @@
 /**
- * The HTTP transport: a Node `http` server that authenticates every request,
- * routes it by the contract's operation table and hands it to a handler.
+ * The HTTP transport: a Node `http` server that tells a preview from the API by
+ * the Host header, before anything else. It authenticates every request for the
+ * API, routes it by the contract's operation table and hands it to a handler.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -17,6 +18,14 @@ import { createLogger } from '@/lib/logger';
 import { authenticate, type Authenticator } from './auth';
 import { readBearer } from './credentials';
 import type { ErrorResult, HandlerTable, OperationHandler, RuntimeRequestContext } from './handler';
+import {
+  previewHost,
+  refusePreview,
+  refuseUpgrade,
+  servePreview,
+  upgradePreview,
+  type PreviewService,
+} from './preview';
 import { readBody, readCursor, readIdempotencyKey, readQuery } from './request';
 import { matchRoute } from './router';
 import { sendSse } from './sse';
@@ -79,11 +88,13 @@ function sendRefusal(res: ServerResponse, { status, error, headers }: ErrorResul
 export interface RuntimeHttpOptions {
   readonly authenticator: Authenticator;
   readonly handlers: HandlerTable;
+  /** Serves the previews; without it there are none. */
+  readonly previews?: PreviewService;
 }
 
-/** `streams` holds the open streams: aborting one ends it. */
+/** `streams` holds the open streams and previews: aborting one ends it. */
 export function createRuntimeRequestListener(
-  { authenticator, handlers }: RuntimeHttpOptions,
+  { authenticator, handlers, previews }: RuntimeHttpOptions,
   streams = new Set<AbortController>(),
 ) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -93,6 +104,12 @@ export function createRuntimeRequestListener(
       streams.delete(abort);
       abort.abort();
     });
+    const preview = previews && previewHost(req);
+    if (preview === 'invalid') return refusePreview(res);
+    if (previews && preview) {
+      streams.add(abort);
+      return servePreview(previews, req, res, signal);
+    }
     try {
       const headers = headersOf(req);
       const credentials: RuntimeCredentials = {
@@ -175,9 +192,12 @@ const CLOSE_GRACE_MS = 10_000;
  */
 const MAX_HEADER_BYTES = 32 * 1024;
 
+/** The port of a deployment with previews is reachable by anyone, through its proxy. */
+const HEADERS_TIMEOUT_MS = 15_000;
+
 /**
  * Stop listening: the open streams end (their clients see the end of the
- * stream and reconnect with their cursor), other answers get a moment to
+ * stream and reconnect with their cursor), so do the previews, other answers get a moment to
  * finish, and what is left is cut.
  */
 function closeListener(server: Server, streams: ReadonlySet<AbortController>): Promise<void> {
@@ -207,9 +227,24 @@ export function listen(
   const streams = new Set<AbortController>();
   const listener = createRuntimeRequestListener(options, streams);
   const server = createServer(
-    { maxHeaderSize: MAX_HEADER_BYTES },
+    { maxHeaderSize: MAX_HEADER_BYTES, headersTimeout: HEADERS_TIMEOUT_MS },
     (req, res) => void listener(req, res),
   );
+  // Only previews have WebSockets.
+  server.on('upgrade', (req, socket, head) => {
+    // The client can reset at any time. Unhandled, that ends the process.
+    socket.on('error', () => socket.destroy());
+    const { previews } = options;
+    if (!server.listening || !previews || previewHost(req) !== 'preview')
+      return refuseUpgrade(socket);
+    const abort = new AbortController();
+    streams.add(abort);
+    socket.once('close', () => {
+      streams.delete(abort);
+      abort.abort();
+    });
+    void upgradePreview(previews, req, socket, head, abort.signal);
+  });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen({ host, port }, () => {
