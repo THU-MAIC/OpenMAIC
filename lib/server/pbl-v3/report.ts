@@ -19,6 +19,7 @@ import { LearningStore, type Study, type RoleBinding } from './store';
 import { projectFor } from './runtime';
 import { reviewQuestions } from './review-question';
 import { canViewProjectReport } from './stage-progress';
+import { authorizeStudyWorker } from './study-access';
 import { decisionResponseLabel } from '@/lib/pbl/v3/domain/orchestration/decisions';
 import { abortable } from '@/lib/server/agent-runtime/abortable';
 
@@ -550,7 +551,7 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
 
 /** A short read-only snapshot keeps counts and excerpts consistent; completed projects are immutable. */
 async function readReport(principal: OwnerPrincipal, id: string, evidenceOnly = false) {
-  const store = await LearningStore.open();
+  const store = await LearningStore.open(principal);
   const db = await store.pool.connect();
   try {
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -656,7 +657,7 @@ export async function generateLearningReport(
   const { report, completionRevision } = await readReport(principal, id);
   if (report.analysis?.status === 'ready' || report.analysis?.status === 'generating')
     return report;
-  const store = await LearningStore.open();
+  const store = await LearningStore.open(principal);
   const attempt = randomUUID();
   const claimed = await store.transaction(async (db) => {
     // Serialize only the short claim. No database lock is held during the model call.
@@ -675,7 +676,12 @@ export async function generateLearningReport(
        OR (pbl_v3_reports.status='ready' AND COALESCE(pbl_v3_reports.document->>'formatVersion','')<>$4) RETURNING study_id`,
       [id, completionRevision, attempt, String(REPORT_FORMAT_VERSION)],
     );
-    return claim.rows.length > 0;
+    if (!claim.rows.length) return false;
+    // A request-only grant can read a report, but cannot start background work.
+    // Refusing here also rolls back the claim.
+    if (schedule && current.project_author && current.project_author !== current.owner_id)
+      await authorizeStudyWorker(db, current.owner_id, current.stage_id);
+    return true;
   });
   if (!claimed) return learningReport(principal, id);
   const run = async () => {

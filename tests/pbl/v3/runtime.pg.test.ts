@@ -11701,6 +11701,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         grantWorkerAccess: () => {
           durable = true;
         },
+        revokeWorkerAccess: () => {
+          durable = false;
+        },
       };
     }
 
@@ -11733,6 +11736,37 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       ]);
       expect((await get()).id).toBe(id);
       expect(turn.session.status).toBe('succeeded');
+    });
+
+    it('reads shared reports as the learner and checks worker access only for a new analysis', async () => {
+      const { id } = await unpreparedStudy();
+      await pool.query(
+        "UPDATE pbl_v3_studies SET state=jsonb_set(state,'{status}','\"completed\"') WHERE id=$1",
+        [id],
+      );
+      const { grantWorkerAccess, revokeWorkerAccess } = await share(id);
+      mocked.reportAnalysis.mockReset().mockResolvedValue({ findings: [], omitted: false });
+      const schedule = vi.fn<(work: () => Promise<void>) => void>();
+      const submit = () =>
+        generateLearningReport(principal, id, new AbortController().signal, schedule);
+      const read = async () => (await learningReport(principal, id)).analysis?.status;
+
+      expect(await read()).toBe('not_generated');
+      await expect(submit()).rejects.toMatchObject({
+        status: 403,
+        code: 'PBL_BACKGROUND_ACCESS_REQUIRED',
+      });
+      expect(schedule).not.toHaveBeenCalled();
+      expect(await read()).toBe('not_generated');
+
+      grantWorkerAccess();
+      expect((await submit()).analysis?.status).toBe('generating');
+      await schedule.mock.calls[0]![0]();
+      revokeWorkerAccess();
+      expect(await read()).toBe('ready');
+      expect((await submit()).analysis?.status).toBe('ready');
+      expect(schedule).toHaveBeenCalledOnce();
+      expect(mocked.reportAnalysis).toHaveBeenCalledOnce();
     });
 
     it('rejects a test before dispatch without a worker grant, then collects it while authorized', async () => {
