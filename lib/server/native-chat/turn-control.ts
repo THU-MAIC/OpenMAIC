@@ -13,6 +13,7 @@ import {
   at,
   initialState,
   lockedTurn,
+  TurnConflict,
   Unavailable,
   type Provider,
   type Scope,
@@ -44,12 +45,13 @@ export function inspectTurn(provider: Provider, scope: Scope) {
 async function validatePosition(tx: Queryable, scope: Scope, turn: Locked, next: Position | null) {
   const { position, turnSeq } = turn.state;
   if (next === null) {
-    if (position) throw new Unavailable();
+    if (position) throw new TurnConflict();
     return;
   }
   const { seq, event, offset } = next;
+  if (![seq, event, offset].every((n) => Number.isSafeInteger(n) && n >= 0))
+    throw new Unavailable();
   if (
-    ![seq, event, offset].every((n) => Number.isSafeInteger(n) && n >= 0) ||
     seq <= turnSeq ||
     seq > turn.seq ||
     (position &&
@@ -57,7 +59,7 @@ async function validatePosition(tx: Queryable, scope: Scope, turn: Locked, next:
         (seq === position.seq &&
           (event < position.event || (event === position.event && offset < position.offset)))))
   )
-    throw new Unavailable();
+    throw new TurnConflict();
   const record = await at(tx, scope, turn.id, seq);
   const payload = record.payload as { type: string; executionId?: string; events?: TurnEvent[] };
   const source = payload.events?.[event];
@@ -72,7 +74,7 @@ async function validatePosition(tx: Queryable, scope: Scope, turn: Locked, next:
       /[\uD800-\uDBFF]/.test(source.text[offset - 1]) &&
       /[\uDC00-\uDFFF]/.test(source.text[offset]))
   )
-    throw new Unavailable();
+    throw new TurnConflict();
 }
 
 class Expired extends Error {
@@ -116,6 +118,7 @@ export async function controlTurn(
     ...(type !== 'continue' ? { position: command.position } : {}),
     ...(type === 'replace' ? { question: command.question } : {}),
   };
+  let superseded: string | undefined;
   let start: { executionId: string; leaseMs: number } | undefined;
   try {
     const receipt = await acceptChatCommand(
@@ -127,33 +130,38 @@ export async function controlTurn(
         if (turn.expired) throw new Expired(turn.state.executionId);
         const { state } = turn;
         if (command.turnSeq !== state.turnSeq || command.controlSeq !== state.controlSeq)
-          throw new Unavailable();
+          throw new TurnConflict();
         // A new page can ask a fresh question without resuming uncertain work.
         // It cannot attest to playback beyond the previous page's saved cutoff.
         if (controllerId !== state.controllerId && type !== 'continue') {
           if (type !== 'replace' || (state.status !== 'interrupted' && state.status !== 'stopped'))
-            throw new Unavailable();
+            throw new TurnConflict();
         }
         const seq = turn.seq + 1;
         const resume = type === 'continue' && state.status === 'interrupted';
-        if (state.status === 'stopped' && type !== 'replace') throw new Unavailable();
+        if (state.status === 'stopped' && type !== 'replace') throw new TurnConflict();
         if (type !== 'continue') {
           await validatePosition(tx, scope, turn, command.position);
           if (
             (state.status === 'stopped' || controllerId !== state.controllerId) &&
             !isDeepStrictEqual(command.position, state.position)
           )
-            throw new Unavailable();
+            throw new TurnConflict();
           state.position = command.position;
         }
         if (type !== 'progress') state.controlSeq = seq;
         state.controllerId = controllerId;
+        if (
+          state.status === 'running' &&
+          (type === 'stop' || type === 'leave' || type === 'replace')
+        )
+          superseded = state.executionId;
         const starts = type === 'replace' || resume;
         if (starts) {
           // Only a resume may repeat an unfinished attempt. A replacement starts
           // fresh and leaves the prior attempts in the sealed turn. This path
           // cannot publish whiteboard effects.
-          if (resume && state.pendingTools.length) throw new Unavailable();
+          if (resume && state.pendingTools.length) throw new TurnConflict();
           const executionId = randomUUID();
           if (admission) {
             const selection = resume
@@ -183,6 +191,9 @@ export async function controlTurn(
       },
       admission?.principal,
     );
+    // Only a committed command may stop the previous task. A replay must
+    // never cancel the execution that now owns this session.
+    if (superseded && !receipt.duplicate) provider.cancelExecution?.(superseded);
     if (!start || receipt.duplicate) return receipt;
     return {
       ...receipt,
@@ -196,7 +207,7 @@ export async function controlTurn(
       const turn = await lockedTurn(tx, scope);
       if (turn.expired && turn.state.executionId === error.executionId) await interrupt(tx, turn);
     });
-    throw new Unavailable();
+    throw new TurnConflict();
   }
 }
 
@@ -206,19 +217,33 @@ export async function superviseTurn<T>(
   writer: ReturnType<typeof outputWriter>,
   shutdown: AbortSignal,
   run: (signal: AbortSignal) => Promise<T>,
+  authorize?: (signal: AbortSignal) => Promise<void>,
 ) {
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, shutdown]);
   signal.throwIfAborted();
   const delay = Math.max(1, Math.floor(writer.leaseMs / 3));
   let timer: ReturnType<typeof setTimeout>;
+  let beating = false;
   async function tick() {
-    if (signal.aborted) return;
-    const alive = await writer.heartbeat().catch(() => false);
+    if (signal.aborted || writer.completed()) return;
+    try {
+      await authorize?.(signal);
+    } catch (error) {
+      if (!writer.completed()) controller.abort(error);
+      return;
+    }
+    if (signal.aborted || writer.completed()) return;
+    // Keep checking access even while an append holds up the writer queue.
+    // Never enqueue a second heartbeat behind one still waiting for the lock.
+    timer = setTimeout(tick, delay);
+    if (beating) return;
+    beating = true;
+    const alive = await writer.heartbeat(signal).catch(() => false);
+    beating = false;
     // A heartbeat queued behind the final write observes a closed writer.
     if (writer.completed()) return;
     if (!alive) controller.abort();
-    if (!signal.aborted) timer = setTimeout(tick, delay);
   }
   timer = setTimeout(tick, delay);
   try {

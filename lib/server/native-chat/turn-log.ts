@@ -16,6 +16,8 @@ import { acceptCommandIn, type KeyedCommand } from '@/lib/persistence/runtime-co
 export type Provider = Pick<ServerPersistenceProvider, 'pool' | 'withTransaction'> & {
   // Host reservations must use this transaction and roll back with the command.
   reserveGeneration?: (tx: Queryable, executionId: string) => Promise<void>;
+  // Local fast path only. Remote writers still observe the durable fence.
+  cancelExecution?: (executionId: string) => void;
 };
 export interface Scope {
   stageId: string;
@@ -26,6 +28,17 @@ export interface Scope {
 export class Unavailable extends Error {
   constructor() {
     super('Native turn unavailable');
+  }
+}
+
+// The turn and its course exist and are accessible, but the current turn state
+// or course material refuses this command. Existing Unavailable checks still apply.
+export class TurnConflict extends Unavailable {}
+
+// Only the bound on a complete encoded record. Other RangeErrors say nothing about size.
+export class NativeRecordTooLarge extends RangeError {
+  constructor() {
+    super('Native record too large');
   }
 }
 
@@ -96,7 +109,7 @@ export function bounded<T extends { payload: { state: State } }>(record: T) {
     Buffer.byteLength(data) + String(Number.MAX_SAFE_INTEGER).length - String(ref).length >
     64 * 1024
   )
-    throw new RangeError('Native record too large');
+    throw new NativeRecordTooLarge();
   return record;
 }
 
