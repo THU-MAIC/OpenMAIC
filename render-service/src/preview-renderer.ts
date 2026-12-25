@@ -662,7 +662,13 @@ export class ChromiumPreviewRenderer implements PreviewRenderer {
             { waitUntil: 'domcontentloaded' },
           );
           const frame = await loadedInteractiveFrame(page);
-          await replayInteractiveActions(page, frame, request.scene.actions ?? [], collector);
+          await replayInteractiveActions(
+            page,
+            frame,
+            request.scene.actions ?? [],
+            collector,
+            request.scene.content.html?.includes('<script data-maic-publisher>') ?? false,
+          );
           return collector.errors;
         } finally {
           collector.dispose();
