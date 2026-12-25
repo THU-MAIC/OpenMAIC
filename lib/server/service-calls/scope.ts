@@ -58,7 +58,8 @@ export function updateServiceCaller(change: Partial<ServiceCaller>): void {
  * `pages` are those of a part of the document the call around this one parses.
  *
  * A refusal of the host is what the call fails with, whatever the adapter made
- * of it.
+ * of it, an empty result included. Accepted work that ended well stays: only a
+ * follow-up was refused then.
  */
 export async function runServiceCall<T>(
   service: {
@@ -83,16 +84,24 @@ export async function runServiceCall<T>(
       : {}),
     ...(service.resume ? { acceptedCallId: service.resume } : {}),
   };
+  let result: T;
   try {
-    return await scopes.service.run(scope, call);
+    result = await scopes.service.run(scope, call);
   } catch (error) {
     if (scope.refused && !serviceCallRefusal(error)) throw scope.refused;
     throw error;
   }
+  if (scope.refused && !scope.acceptedCallId) throw scope.refused;
+  return result;
 }
 
-/** Run a model call, whose result may be a stream that is read later. */
+/**
+ * Run a model call, whose result may be a stream that is read later. A model that
+ * another service is made of, such as a search by Claude, stays that service's call.
+ */
 export function inModelCall<T>(purpose: string, call: () => T): T {
+  const around = serviceScope();
+  if (around && around.kind !== 'llm') return call();
   return scopes.service.run({ kind: 'llm', purpose }, call);
 }
 

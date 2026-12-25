@@ -268,6 +268,25 @@ describe('the id of a call', () => {
   );
 });
 
+describe('a refusal an adapter swallows', () => {
+  const calling = () =>
+    runServiceCall(tts, async () => {
+      const first = await post('submit').catch(() => 'nothing');
+      await post('clean up').catch(() => undefined);
+      return first;
+    });
+
+  it('is still what the call fails with', async () => {
+    registerHost(async () => REFUSAL);
+    expect(serviceCallRefusal(await calling().catch((error: unknown) => error))).toBeDefined();
+  });
+
+  it('does not undo work the service accepted before', async () => {
+    registerHost(async (context, request, next) => (context.followUp ? REFUSAL : next(request)));
+    expect(await calling()).toHaveProperty('status', 200);
+  });
+});
+
 describe('a call the SDK of a service sends itself', () => {
   const document = { kind: 'document', purpose: 'document-parsing' } as const;
   const call = vi.fn(async () => ({ body: { id: 'job-1' }, extra: 1 }));

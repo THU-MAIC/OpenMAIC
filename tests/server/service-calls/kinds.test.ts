@@ -144,6 +144,19 @@ it.each(['speech', 'document parsing'])(
   },
 );
 
+describe('a search', () => {
+  it.each(['baidu', 'claude'] as const)('by %s is a search, also when refused', async (id) => {
+    const search = () => searchWeb({ providerId: id, query: 'tides', ...connection() } as never);
+    const calls = registerHost(async () => REFUSAL);
+    // Baidu's adapter makes an empty result of a failed request.
+    const error = await search().catch((caught: unknown) => caught);
+    expect(serviceCallRefusal(error)).toMatchObject({ code: 'QUOTA_USED_UP' });
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(call).toMatchObject({ kind: 'web-search', purpose: 'search' });
+    expect(service.received).toEqual([]);
+  });
+});
+
 describe('a video', () => {
   const step = (more: object = {}) =>
     generateVideoStep(
@@ -221,7 +234,7 @@ describe.each(services.map(({ id }) => id))('a file parsed with %s', (id) => {
 it('a refused file is not parsed by another provider', async () => {
   registerHost(async () => REFUSAL);
   const builtIn = vi.fn();
-  const error = await runSourceExtraction({
+  const plan = {
     kind: 'document',
     input: { buffer: pdf, mimeType: DOCUMENT_MIME_TYPES.pdf },
     services: {},
@@ -230,7 +243,8 @@ it('a refused file is not parsed by another provider', async () => {
       { id: 'deepseek-ocr', extract: () => CALLS['document parsing'].call() },
       { id: 'unpdf', extract: builtIn },
     ],
-  } as never).catch((caught: unknown) => caught);
+  } as never;
+  const error = await runSourceExtraction(plan, 'file.pdf').catch((caught: unknown) => caught);
   expect(serviceCallRefusal(error)).toMatchObject({ code: 'QUOTA_USED_UP' });
   expect(builtIn).not.toHaveBeenCalled();
 });
