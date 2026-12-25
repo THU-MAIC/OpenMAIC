@@ -2384,6 +2384,54 @@ describe.skipIf(!contractUrl)('document asset references with PostgreSQL 16', ()
       expect(refs.rows).toHaveLength(1);
     });
 
+    test('takes the locks of a put in its order, so that both can share a transaction', async () => {
+      const options = { byteStore: new PgAssetByteStore(pool), quotaBytes: 1_000_000 };
+      const store = new PgAssetStore(pool, { ...options, withTransaction: transactionFor(pool) });
+      const part = new Blob(['a part two files have in common']);
+      const id = await store.put(principal, part);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const bound = new PgAssetStore(client as Queryable, {
+          ...options,
+          withTransaction: (body) => body(client as Queryable),
+        });
+        await bound.releasePending(principal, id);
+        const other = store.put(principal, part);
+        // Both settle: neither waits for a lock the other one holds.
+        const settled = Promise.allSettled([other]);
+        await waitForLockWaiter(pool);
+        await expect(bound.put(principal, new Blob(['the whole file']))).resolves.toBeDefined();
+        await client.query('COMMIT');
+        expect(await settled).toEqual([{ status: 'fulfilled', value: expect.any(String) }]);
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    });
+
+    test('reports a lock it could not get as one, not as a failure of the registry', async () => {
+      const id = await assets.put(principal, new Blob(['locked elsewhere']));
+      const store = new PgAssetStore(pool, {
+        byteStore: new PgAssetByteStore(pool),
+        withTransaction: impatientTransaction(pool),
+      });
+      const holder = await pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1 FROM asset_blobs FOR UPDATE');
+        for (const write of [
+          store.put(principal, new Blob(['locked elsewhere'])),
+          store.releasePending(principal, id),
+        ]) {
+          await expect(write).rejects.toBeInstanceOf(StorageLockUnavailableError);
+        }
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
+    });
+
     test('leaves an entry a document committed and references', async () => {
       const id = await assets.put(principal, new Blob(['claimed by a course']));
       await documents.saveDocument(stageWithImage('release-stage', 'release-scene', id));
