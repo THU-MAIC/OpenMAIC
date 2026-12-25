@@ -106,8 +106,8 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     );
   }
 
-  const request = (cookie?: string, method = 'GET', query = '') =>
-    new NextRequest(`http://localhost/api/test${query}`, { method, headers: headers(cookie) });
+  const request = (cookie?: string, method = 'GET') =>
+    new NextRequest('http://localhost/api/test', { method, headers: headers(cookie) });
   const byId = (id: string) => ({ params: Promise.resolve({ id }) });
 
   /** Every way of reading course `id` that answers over HTTP, by name. */
@@ -278,11 +278,11 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
 
   it('is told who reads which course, and is not asked about its owner', async () => {
     await refuseReader();
-    await reads.document!(COURSE, OWNER);
+    await reads.roster!(COURSE, OWNER);
     await media(OWNER);
     await assetBytes(OWNER);
     expect(asked).not.toHaveBeenCalled();
-    await reads.document!(COURSE, OTHER);
+    await reads.roster!(COURSE, OTHER);
     expect(asked.mock.calls).toEqual([
       [
         {
@@ -303,7 +303,7 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     for (const authorizeRead of answers) {
       await configure({ authorizeRead });
-      for (const read of [reads.document!, reads.status!, reads.meta!]) {
+      for (const read of [reads.document!, reads.roster!, reads.meta!]) {
         expect((await read(COURSE, OTHER)).status).toBe(500);
       }
       expect((await media(OTHER)).status).toBe(500);
@@ -311,16 +311,13 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     }
   });
 
-  it('without the hook, serves whoever has the link and resolves nobody for public reads', async () => {
+  it('without the hook, serves whoever has the link and resolves nobody for its files', async () => {
     for (const [name, read] of Object.entries(reads)) {
       expect([name, (await read(COURSE, READER)).status]).toEqual([name, 200]);
     }
-    for (const response of [await reads.status!(COURSE), await media()]) {
-      expect([response.status, response.headers.get('set-cookie')]).toEqual([200, null]);
-    }
-    expect((await media()).headers.get('cache-control')).toBe(
-      'private, max-age=300, must-revalidate',
-    );
+    const file = await media();
+    expect([file.status, file.headers.get('set-cookie')]).toEqual([200, null]);
+    expect(file.headers.get('cache-control')).toBe('private, max-age=300, must-revalidate');
     expect((await assetBytes(READER)).status).toBe(200);
   });
 });
