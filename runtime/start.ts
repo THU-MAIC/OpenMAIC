@@ -3,19 +3,11 @@
  * workers (`lib/server/instrumentation-node.ts`), then the HTTP listener, and
  * writes the connection file.
  *
- * A host passes its own extension points here; anything it leaves out uses
- * the open-source default (`./extensions.ts`).
+ * A host passes its own identity here (`./extensions.ts`); without one the
+ * service key identifies remote callers.
  */
 import { CONTRACT_VERSION } from '@/runtime/contract';
-import {
-  defaultAdmission,
-  defaultEvents,
-  defaultModels,
-  type RuntimeAdmission,
-  type RuntimeEvents,
-  type RuntimeIdentity,
-  type RuntimeModels,
-} from '@/runtime/extensions';
+import type { RuntimeIdentity } from '@/runtime/extensions';
 import { getCapabilities } from '@/runtime/handlers/capabilities';
 import {
   createCourse,
@@ -99,9 +91,6 @@ const log = createLogger('Runtime');
 export interface StartRuntimeOptions {
   /** Who a request comes from when it does not carry the local token. Default: the service key. */
   identity?: RuntimeIdentity;
-  admission?: RuntimeAdmission;
-  models?: RuntimeModels;
-  events?: RuntimeEvents;
   /**
    * Start the background workers in this process (the default). Off only
    * where they already run, such as a test that drives the HTTP listener.
@@ -126,9 +115,6 @@ export interface RuntimeHandle {
 
 export interface RuntimeExtensions {
   readonly identity: RuntimeIdentity;
-  readonly admission: RuntimeAdmission;
-  readonly models: RuntimeModels;
-  readonly events: RuntimeEvents;
 }
 
 const handlers: HandlerTable = {
@@ -205,12 +191,7 @@ export function resolveRuntimeConfiguration(options: StartRuntimeOptions = {}): 
   });
   return {
     listen,
-    extensions: {
-      identity,
-      admission: options.admission ?? defaultAdmission,
-      models: options.models ?? defaultModels,
-      events: options.events ?? defaultEvents,
-    },
+    extensions: { identity },
   };
 }
 

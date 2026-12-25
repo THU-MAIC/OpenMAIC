@@ -39,11 +39,13 @@ vi.mock('@/lib/server/persistence-hooks/registry', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/server/persistence-hooks/registry')>();
   const hooks = {
     name: 'test-hooks',
-    authorizeCreate: async () => {
-      hookSeams.authorizeCalls += 1;
-      return hookSeams.refuseCreate === undefined
-        ? ({ allow: true } as const)
-        : ({ allow: false, message: hookSeams.refuseCreate } as const);
+    courses: {
+      authorizeCreate: async () => {
+        hookSeams.authorizeCalls += 1;
+        return hookSeams.refuseCreate === undefined
+          ? ({ allow: true } as const)
+          : ({ allow: false, message: hookSeams.refuseCreate } as const);
+      },
     },
   };
   return { ...actual, getPersistenceHooks: () => hooks };

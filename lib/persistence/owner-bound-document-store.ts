@@ -371,9 +371,8 @@ async function openCourseIn(
  * this: the transaction that inserts the ownership row. A save of a course the
  * owner already holds -- found by {@link openCourseIn}, or committed by a
  * concurrent create of the same id first -- is an update and runs no create
- * hook. The hooks run after the course rows are written and before COMMIT, on
- * this transaction, so a refusal or a throw rolls the course and the ownership
- * row back together with anything the hooks wrote.
+ * hook. The host is asked after the course rows are written and before COMMIT,
+ * so a refusal or a throw rolls the course and the ownership row back.
  */
 async function finishCreateIn(
   tx: OwnerTransaction,

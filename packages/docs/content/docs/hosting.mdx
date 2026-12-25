@@ -937,7 +937,6 @@ configureAssetByteStore({
 |---|---|---|
 | `courses.authorizeCreate({ actor, courseId })` | Once per created course, before it commits | Resolve `{ allow: true, attributes? }` or `{ allow: false, message? }`. A refusal creates nothing and answers `403 CREATE_REFUSED` (on `/api/persistence` and `POST /api/stages`). `attributes` (string values, at most 8 KiB) are stored in the transaction that creates the course. The creation holds locks while it waits: a throw, a malformed answer or none within 5 seconds is a `500`, and nothing is created. No other connection sees the course yet, so write rows that reference it in `onCreated`. |
 | `courses.onCreated({ actor, courseId, attributes })` | After the creation committed | Best effort, **at most once: a call can be missed**, and a failure is logged and ignored. Not awaited by the creation. See [Creating courses](#creating-courses). |
-| `authorizeCreate(tx, actor, stageId)`, `onCreate(tx, actor, stageId)` | Inside the transaction that creates the course | **Deprecated**, see [Moving from the transaction hooks](#moving-from-the-transaction-hooks). |
 | `library.list({ principal, ownedStageIds })` | The web app's course list (`/v1/courses`) and `GET /api/stages` | Also given `queryable`, a pooled connection to core's database (deprecated: use the host's own). Resolve at most 5000 stage ids (more is a `500`). The route lists them in that order as the usual items, without duplicates, and drops every id the read path would refuse (deleted, unclaimed, or not addressable at all, such as `..` or one containing NUL). `folderId` is shown only on the principal's own courses. |
 | `beforeAssetAllocate(principal, req)` | Every upload over `/api/persistence/assets`: `POST /assets` (`req.operation: 'create'`) and `PUT /assets/{id}/content` (`'replace'`, with the decoded `req.assetId`), after the owner is resolved and before the body is read. Also every project package install over `POST /api/pbl/v3/packages` (`req.operation: 'create'`), once per request, after the body is read and validated and before any package is stored | Resolve `undefined` to proceed or a `Response` to answer with it; nothing is stored and no quota is counted. Refusing a package install fails the whole classroom import that sent it, because the import stops before it writes the course. Decide on `operation` / `assetId`, which are the storage handler's own routing; `url` is the request as received. Media an agent run generates on the server is not an HTTP upload and does not pass this hook; the per-owner quota still bounds it. |
 | `configureAssetByteStore({ name, create, signsReadUrls? })` | Lazily, by the persistence route and by the asset collector | `create({ queryable })` returns an `AssetByteStore` (`@openmaic/storage`) that keeps bytes outside the registry database and declares it with `writesOutsideRegistryDatabase: true`. The flag is trusted: a store that sets it but writes through the registry database can deadlock. Replaces the `ASSET_S3_BUCKET` switch; setting both stops the server. |
@@ -981,19 +980,13 @@ owner's courses from its own ownership records.
 Runtime for a generation, the agent and `/v1/courses`. See
 [Registering hooks in both processes](#registering-hooks-in-both-processes).
 
-#### Moving from the transaction hooks
+#### Removed: the transaction hooks
 
-`authorizeCreate(tx, actor, stageId)` and `onCreate(tx, actor, stageId)` hand
-the host the transaction that creates the course. They work as before and are
-deprecated: the server warns about them at startup, and they will be removed in
-v1.8.0. Registering either together with `courses` stops the server.
-
-- `authorizeCreate` becomes `courses.authorizeCreate`: the same answer, with the
-  host's reads on its own connection.
-- `onCreate` becomes `courses.onCreated`: the same rows, written on the host's
-  own connection as an upsert. They no longer commit with the course, so return
-  whatever must never be missing as `attributes`, and repeat the missed ones
-  from there.
+`authorizeCreate(tx, actor, stageId)` and `onCreate(tx, actor, stageId)` are
+removed in v1.8.0. Registering either stops the server. Use
+`courses.authorizeCreate` and `courses.onCreated` instead, with the host's own
+connection. What `onCreated` writes does not commit with the course: return
+whatever must never be missing as `attributes`.
 
 **What a library may list.** Course reads are capability-by-id, so listing an
 id hands it out: a provider lists another owner's course only when the
@@ -1034,7 +1027,7 @@ memory has one copy in each process; keep what both need in your own database.
 | Hook | Web server | Runtime |
 |---|---|---|
 | Owner auth methods | Every request of a browser, also those it forwards to the Runtime | |
-| `courses.authorizeCreate`, `courses.onCreated`, and the deprecated `authorizeCreate`, `onCreate` | A course that a page saves | A course that a generation, the agent or `/v1/courses` creates |
+| `courses.authorizeCreate`, `courses.onCreated` | A course that a page saves | A course that a generation, the agent or `/v1/courses` creates |
 | `library` | `GET /api/stages` | `/v1/courses`, which the web app lists its courses through |
 | `beforeAssetAllocate` | Every upload | |
 | `configureAssetByteStore` | Uploads and downloads | Generated media, and the collector |
@@ -1070,8 +1063,8 @@ const { configureGenerationRunHooks } = await import('@/lib/server/generation-ru
 configureGenerationRunHooks({
   name: 'my-host',
   // After every built-in check, inside the transaction that creates the run.
-  async authorizeStart({ principal, input, origin, tx }) {
-    const plan = await planFor(principal.ownerId, tx); // host code
+  async authorizeStart({ principal, input, origin }) {
+    const plan = await planFor(principal.ownerId); // host code
     return plan.exhausted
       ? { allow: false, status: 402, code: 'QUOTA_EXHAUSTED', message: 'No quota left' }
       : { allow: true, attributes: { plan: plan.id } };
@@ -1088,7 +1081,7 @@ configureGenerationRunHooks({
 
 | Hook | Called | Contract |
 |---|---|---|
-| `authorizeStart(context)` | Once per start on every route, after the body, required-model, material, agent and run-limit checks, inside the create transaction (`context.tx`), before the run row exists, while the owner's starts are serialized: keep it fast and do no network I/O in it. `context` carries `runId`, `principal`, `ownerId`, `input`, `request` and `origin` (`'generation-runs'` or `'generate-classroom'`). A start through the Runtime (every start in the web app) has the origin `'generation-runs'` and [the headers described below](#what-authorizestart-sees-of-the-request); one repeated with the same `Idempotency-Key` answers the first run and does not ask the hook again. | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`. A refusal answers with that status (400-599), `errorCode: code` and `error: message`, and no run is created. The web app shows [the sentence of the code](#what-the-owner-sees-of-a-generations-failure), not `message`. `attributes` (string values, at most 8 KiB) are stored on the run, never shown to its owner, and handed to the other hooks. A malformed answer or a throw is a `500`. |
+| `authorizeStart(context)` | Once per start on every route, after the body, required-model, material, agent and run-limit checks, inside the create transaction, before the run row exists, while the owner's starts are serialized: keep it fast and do no network I/O in it. `context` carries `runId`, `principal`, `ownerId`, `input`, `request` and `origin` (`'generation-runs'` or `'generate-classroom'`). It also carries that transaction as `tx`, which is **deprecated** and will be removed in a later version: do not come to rely on it. A start through the Runtime (every start in the web app) has the origin `'generation-runs'` and [the headers described below](#what-authorizestart-sees-of-the-request); one repeated with the same `Idempotency-Key` answers the first run and does not ask the hook again. | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`. A refusal answers with that status (400-599), `errorCode: code` and `error: message`, and no run is created. The web app shows [the sentence of the code](#what-the-owner-sees-of-a-generations-failure), not `message`. `attributes` (string values, at most 8 KiB) are stored on the run, never shown to its owner, and handed to the other hooks. A malformed answer or a throw is a `500`. |
 | `authorizeSessionTurn(context)` | For every message to the agent of the workbench, before it is posted: one that starts a conversation (`action: 'create'`), one sent to it (`'send'`) and an answer to a question (`'answer'`). Not for stopping, renaming or deleting a conversation. `context` also carries `principal`, `ownerId`, `sessionId?`, `courseId?`, `running` and `headers`. See [Messages to the agent](#messages-to-the-agent). | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`, with a status of 400-499 other than 401. A refusal answers with that status, code and message, and nothing is posted. The web app shows its own sentence, not `message`; see [Messages to the agent](#messages-to-the-agent). A throw, a malformed answer or none within 5 seconds is a `500 TURN_CHECK_FAILED`, with the same effect. |
 | `authorizeUpload(context)` | Before a file is uploaded to the knowledge base, from the home page, a conversation, the command line or the API: when it is registered, after the checks of its type and size. `context` carries `principal`, `ownerId`, `name`, `mimeType`, `bytes` and `headers`. See [Uploaded files](#uploaded-files). | As for `authorizeSessionTurn`. After a refusal there is no material. A throw, a malformed answer or none within 5 seconds is a `500 UPLOAD_CHECK_FAILED`, with the same effect. |
 | `authorizeMaterial(context)` | In the background, for every uploaded file: with `stage: 'original'` before anything reads it, then with `stage: 'text'` before the text found in it is kept. `context` also carries `materialId`, `ownerId`, `currentOwnerId`, `attributes`, `mimeType`, `bytes`, and `read()` or `text`. See [Uploaded files](#uploaded-files). | Resolve `{ allow: true }` or `{ allow: false, code, message }`. Until both stages were allowed nothing uses the file. After a refusal its processing has failed with your code. A throw, a malformed answer or none within 30 minutes is tried again, at most three times in all. |
