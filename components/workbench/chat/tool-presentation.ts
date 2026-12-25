@@ -316,13 +316,17 @@ export function presentTool(
     case 'list_materials': {
       if (Array.isArray(d.materials) && !failed) {
         // The files themselves, not the pictures and frames taken out of them.
+        // Those are listed after all files, so a page with one has the last file.
         const files = d.materials.filter((item) => !asRecord(item).derivedFrom).length;
-        const count = str(d.nextBefore) ? `${files}+` : files;
-        chips.push({
-          label: t(count === 1 ? 'workbench.tool.chip.material' : 'workbench.tool.chip.materials', {
-            count,
-          }),
-        });
+        const count = str(d.nextBefore) && files === d.materials.length ? `${files}+` : files;
+        if (files > 0 || !args.before) {
+          chips.push({
+            label: t(
+              count === 1 ? 'workbench.tool.chip.material' : 'workbench.tool.chip.materials',
+              { count },
+            ),
+          });
+        }
       }
       return {
         icon: FileSearch,

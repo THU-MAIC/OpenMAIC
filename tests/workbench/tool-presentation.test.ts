@@ -154,9 +154,9 @@ describe('material tool presentation', () => {
   });
 
   it('says how many files a listing has, without the pictures taken out of them', () => {
-    const chips = (toolDetails: Record<string, unknown>) =>
+    const chips = (toolDetails: Record<string, unknown>, toolArgs = {}) =>
       presentTool(
-        toolNode({ toolName: 'list_materials', toolState: 'done', toolDetails }),
+        toolNode({ toolName: 'list_materials', toolState: 'done', toolDetails, toolArgs }),
       ).chips.map((chip) => chip.label);
     const file = (materialId: string) => ({ materialId });
     const picture = { materialId: 'mat_p', derivedFrom: 'mat_a' };
@@ -164,6 +164,11 @@ describe('material tool presentation', () => {
     expect(chips({ materials: [] })).toEqual(['0 份材料']);
     // One page of a longer listing.
     expect(chips({ materials: [file('mat_a')], nextBefore: 'mat_a' })).toEqual(['1+ 份材料']);
+    // Only pictures are left for the next page, which then has no file to count.
+    expect(chips({ materials: [file('mat_a'), picture], nextBefore: 'mat_p' })).toEqual([
+      '1 份材料',
+    ]);
+    expect(chips({ materials: [picture] }, { before: 'mat_p' })).toEqual([]);
   });
 
   it('says a failed parse as a quiet chip on a successful extract or wait', () => {
