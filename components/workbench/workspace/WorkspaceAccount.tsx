@@ -62,7 +62,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 
 /** Who the block shows: the host's identity, or the local learner profile. */
-function useAccountIdentity() {
+export function useAccountIdentity() {
   const { t } = useI18n();
   const { identity } = useWorkbenchShellExtensions();
   const avatar = useUserProfileStore((s) => s.avatar);
@@ -86,7 +86,7 @@ function useAccountIdentity() {
   };
 }
 
-function AccountAvatar({
+export function AccountAvatar({
   src,
   name,
   size,

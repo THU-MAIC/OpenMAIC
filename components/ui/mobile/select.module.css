@@ -1,0 +1,132 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  min-height: 56px;
+  max-width: 65%;
+  margin-inline-start: auto;
+  padding: 6px 0 6px 8px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trigger > svg {
+  flex-shrink: 0;
+  transition: rotate 180ms ease;
+}
+.trigger[data-state='open'] > svg {
+  rotate: 180deg;
+}
+.trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.trigger[data-pointer-focus='true']:focus-visible {
+  outline: none;
+}
+.menu {
+  --mobile-select-clip: inset(0 0 100% 0 round 16px);
+  --mobile-select-offset: -4px;
+  width: min(260px, calc(100vw - 24px));
+  max-height: min(360px, var(--radix-dropdown-menu-content-available-height));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 16px;
+  padding: 6px;
+  box-shadow: 0 8px 32px #00000018;
+}
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 49;
+  background: rgb(0 0 0 / 16%);
+  pointer-events: auto;
+}
+.backdrop[data-state='open'] {
+  animation: dim 180ms ease-out both;
+}
+.backdrop[data-state='closed'] {
+  animation: undim 110ms ease-in both;
+  pointer-events: none;
+}
+@keyframes dim {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes undim {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.menu[data-side='top'] {
+  --mobile-select-clip: inset(100% 0 0 0 round 16px);
+  --mobile-select-offset: 4px;
+}
+.menu[data-state='open'] {
+  animation: reveal 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.menu[data-state='closed'] {
+  animation: conceal 110ms ease-in both;
+  pointer-events: none;
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    clip-path: var(--mobile-select-clip);
+    transform: translateY(var(--mobile-select-offset));
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 round 16px);
+    transform: translateY(0);
+  }
+}
+@keyframes conceal {
+  from {
+    opacity: 1;
+    clip-path: inset(0 round 16px);
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    clip-path: var(--mobile-select-clip);
+    transform: translateY(var(--mobile-select-offset));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu[data-state],
+  .backdrop[data-state] {
+    animation: none;
+  }
+  .trigger > svg {
+    transition: none;
+  }
+}
+.option {
+  min-height: 56px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  gap: 12px;
+  font-size: 14px;
+}
+.option > span:global(.absolute) {
+  display: none;
+}
+.option[data-state='checked'] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--popover));
+}

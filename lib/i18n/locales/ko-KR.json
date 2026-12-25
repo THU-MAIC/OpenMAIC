@@ -2962,7 +2962,10 @@
     },
     "mobile": {
       "openMenu": "탐색 열기",
-      "closeMenu": "탐색 닫기"
+      "closeMenu": "탐색 닫기",
+      "tabs": "기본 탐색",
+      "homeTab": "홈",
+      "myTab": "마이"
     }
   },
   "profile": {

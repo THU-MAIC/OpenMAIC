@@ -2962,7 +2962,10 @@
     },
     "mobile": {
       "openMenu": "ナビゲーションを開く",
-      "closeMenu": "ナビゲーションを閉じる"
+      "closeMenu": "ナビゲーションを閉じる",
+      "tabs": "メインナビゲーション",
+      "homeTab": "ホーム",
+      "myTab": "マイページ"
     }
   },
   "profile": {

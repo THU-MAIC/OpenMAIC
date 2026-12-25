@@ -2962,7 +2962,10 @@
     },
     "mobile": {
       "openMenu": "Abrir navegación",
-      "closeMenu": "Cerrar navegación"
+      "closeMenu": "Cerrar navegación",
+      "tabs": "Navegación principal",
+      "homeTab": "Inicio",
+      "myTab": "Mi espacio"
     }
   },
   "profile": {

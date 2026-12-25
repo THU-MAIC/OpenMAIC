@@ -158,6 +158,39 @@ test.describe('Workspace navigation on a phone', () => {
     await expect(drawer).toHaveCount(0);
   });
 
+  test('moves between Home and My without losing the draft', async ({ page }) => {
+    await page.goto('/workspace');
+    const tabs = page.getByTestId('pro-mobile-tabs');
+    const home = page.getByTestId('pro-mobile-tab-home');
+    const my = page.getByTestId('pro-mobile-tab-my');
+    const prompt = page.getByTestId('pro-launch-prompt');
+    await expect(tabs.getByRole('button')).toHaveCount(2);
+    await expect(home).toHaveAttribute('aria-current', 'page');
+    await prompt.fill('Half a lesson about tides');
+
+    await my.tap();
+    await expect(page.getByTestId('workspace-mobile-my')).toBeVisible();
+    await expect(prompt).toBeHidden();
+    await expect(my).toHaveAttribute('aria-current', 'page');
+    expect(await noOverflow(page)).toBe(true);
+
+    // My courses belongs to the same tab.
+    await page.getByTestId('workspace-mobile-my-courses').tap();
+    await expect(page.getByTestId('workspace-courses-search')).toBeVisible();
+    await expect(my).toHaveAttribute('aria-current', 'page');
+
+    await home.tap();
+    await expect(prompt).toHaveText('Half a lesson about tides');
+
+    // The page survives a reload, and the knowledge base has no tab.
+    await my.tap();
+    await page.reload();
+    await expect(page.getByTestId('workspace-mobile-my')).toBeVisible();
+    await page.goto('/workspace?view=library');
+    await expect(page.getByTestId('pro-workspace-library')).toBeVisible();
+    await expect(tabs).toHaveCount(0);
+  });
+
   test('exposes chat actions in the phone drawer without a hover', async ({ page }) => {
     await page.route('**/api/v1/sessions?*', (route) =>
       route.fulfill({
@@ -218,11 +251,16 @@ test.describe('Workspace navigation on a phone', () => {
     await page.goto('/workspace');
     await expect(page.locator('[data-testid="pro-workspace"]')).toBeVisible();
     await expect(page.getByTestId('pro-mobile-bar')).toBeHidden();
+    await expect(page.getByTestId('pro-mobile-tabs')).toHaveCount(0);
     // Folded or not, one of the rail's two forms is on screen.
     await expect(
       page.locator(
         '[data-testid="pro-nav-rail"]:visible, [data-testid="pro-nav-rail-mini"]:visible',
       ),
     ).toHaveCount(1);
+    // My is a phone page: a link to it opens home here.
+    await page.goto('/workspace?view=my');
+    await expect(page.getByTestId('pro-workspace-home')).toBeVisible();
+    await expect(page).not.toHaveURL(/view=my/);
   });
 });

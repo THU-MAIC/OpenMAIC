@@ -38,6 +38,7 @@ import {
   isWorkspaceViewId,
   WORKSPACE_COURSES_VIEW,
   WORKSPACE_LIBRARY_VIEW,
+  WORKSPACE_MY_VIEW,
 } from './workspace-panes';
 
 export interface WorkbenchShellPageContext {
@@ -70,6 +71,11 @@ export interface WorkbenchShellNavItem {
   readonly onSelect?: () => void;
   /** A short tag at the row's end, such as "New". Hidden in the folded rail. */
   readonly tag?: string;
+  /**
+   * On a phone, also show this item in the home page's bottom bar, between
+   * Home and My. The rail and its phone sheet list it either way.
+   */
+  readonly phoneTab?: boolean;
 }
 
 /** An entry in the account menu, shown in its own group above the settings. */
@@ -243,7 +249,8 @@ export function shellDestination(
     !id ||
     !isWorkspaceViewId(id) ||
     id === WORKSPACE_LIBRARY_VIEW ||
-    id === WORKSPACE_COURSES_VIEW
+    id === WORKSPACE_COURSES_VIEW ||
+    id === WORKSPACE_MY_VIEW
   )
     return undefined;
   return extensions.navItems?.find((item) => item.id === id && item.render);

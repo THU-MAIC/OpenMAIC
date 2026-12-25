@@ -471,3 +471,71 @@ describe('merging nested providers', () => {
     expect(latest.accountMenuItems?.map((item) => item.id)).toEqual(['x', 'y']);
   });
 });
+
+describe('the phone’s My page', () => {
+  async function renderMy(extensions: WorkbenchShellExtensions = {}) {
+    const { WorkspaceMobileMy } =
+      await import('@/components/workbench/workspace/WorkspaceMobileMy');
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const props = { onOpenCourses: vi.fn(), onOpenSettings: vi.fn() };
+    await act(async () =>
+      root.render(
+        createElement(
+          WorkbenchShellExtensionsProvider,
+          { value: extensions },
+          createElement(WorkspaceMobileMy, props),
+        ),
+      ),
+    );
+    return props;
+  }
+
+  it('without a host: the learner profile, my courses and the preferences', async () => {
+    const props = await renderMy();
+    expect(document.querySelector('[data-profile-bio]')).not.toBeNull();
+    expect(byTestId('workspace-mobile-my-sign-in')).toBeNull();
+    expect(byTestId('workspace-mobile-my-sign-out')).toBeNull();
+    expect(byTestId('workspace-mobile-my-language')).not.toBeNull();
+    expect(byTestId('workspace-mobile-my-theme')).not.toBeNull();
+    await act(async () => byTestId('workspace-mobile-my-courses')!.click());
+    expect(props.onOpenCourses).toHaveBeenCalledOnce();
+    await act(async () => byTestId('workspace-mobile-my-settings')!.click());
+    expect(props.onOpenSettings).toHaveBeenCalledOnce();
+  });
+
+  it('with a host: its identity, summary, entries and sign-out', async () => {
+    const onSignOut = vi.fn();
+    const onSelect = vi.fn();
+    await renderMy({
+      identity: { signedIn: true, name: 'Lin', detail: 'lin@example.com', onSignOut },
+      accountSummary: '120 left',
+      accountMenuItems: [
+        { id: 'usage', label: 'Usage', icon: Receipt, onSelect },
+        { id: 'help', label: 'Help', href: 'https://example.com/help', external: true },
+      ],
+    });
+    expect(document.querySelector('[data-profile-bio]')).toBeNull();
+    expect(byTestId('workspace-mobile-my')?.textContent).toContain('lin@example.com');
+    expect(byTestId('workspace-mobile-my-summary')?.textContent).toBe('120 left');
+    await act(async () => byTestId('workspace-mobile-my-item-usage')!.click());
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(byTestId('workspace-mobile-my-item-help')?.getAttribute('href')).toBe(
+      'https://example.com/help',
+    );
+    await act(async () => byTestId('workspace-mobile-my-sign-out')!.click());
+    expect(onSignOut).toHaveBeenCalledOnce();
+  });
+
+  it('signed out: the host’s sign-in, and no way to sign out', async () => {
+    const onSelect = vi.fn();
+    await renderMy({
+      identity: { signedIn: false, signIn: { label: 'Log in', onSelect }, onSignOut: vi.fn() },
+    });
+    await act(async () => byTestId('workspace-mobile-my-sign-in')!.click());
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(byTestId('workspace-mobile-my-sign-out')).toBeNull();
+  });
+});
