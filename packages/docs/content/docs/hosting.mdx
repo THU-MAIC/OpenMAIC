@@ -1005,11 +1005,14 @@ would not serve.
 leaves out one of the principal's own courses hides it there. The course
 operations of the Runtime (`/v1/courses`), which the web app lists its courses
 through, treat the answer differently: it only *adds* courses. An owner always
-lists and reads its own courses, a course the provider adds can be read and not
-changed, and any other course answers as a missing one. The Runtime lists the
-last changed course first, whatever order the provider answers in. It asks the
-provider once per page of the list, and once per read of a course that is not
-the reader's own.
+lists its own courses. The Runtime lists the last changed course first, whatever
+order the provider answers in, and asks the provider once per page of the list.
+
+The provider decides what is listed, not what may be read: in the Runtime, as in
+the document route, whoever knows the id of a course that is not deleted can read
+it and learn in it, and only its owner can change it. Leaving a course out of the
+list again does not take it away from someone who has its link.
+
 A provider that keeps including `ownedStageIds()` lists the same courses in both.
 
 **When you upgrade:** the web app's course list used to be `GET /api/stages`. A

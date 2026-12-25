@@ -2,18 +2,22 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { startOrchestration } from '@/lib/pbl/v3/domain/orchestration/transition';
+import { authorizeCourseRead } from '@/lib/server/courses/access';
 import { applicationFingerprint } from '@/lib/server/pbl-v3/application';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { digest } from '@/lib/server/pbl-v3/runtime';
 import { LearningStore } from '@/lib/server/pbl-v3/store';
-import { configurePersistenceHooks } from '@/lib/server/persistence-hooks';
-import { resetPersistenceHooksForTests } from '@/lib/server/persistence-hooks/registry';
 import { learningWorkspaceId } from '@/lib/server/sandbox/managed-workspace';
 import { SandboxService } from '@/lib/server/sandbox/service';
 import { SandboxStore } from '@/lib/server/sandbox/store';
 import { readFrames } from '@/runtime/contract/generated/sdk';
 
+import { refuseCourseReads } from '../../helpers/course-access';
 import { bootKernel, framesUntil, type Kernel } from './_kernel';
+
+vi.mock('@/lib/server/courses/access', async (original) =>
+  (await import('../../helpers/course-access')).revocableCourseAccess(original),
+);
 
 const pty = vi.hoisted(() => ({
   input: vi.fn(),
@@ -181,10 +185,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('programming workspaces over the R
   });
 
   it('closes a live terminal when access to its shared course ends', async () => {
-    const { client, courseId, id, environmentId, terminalId } = await fixture(true, 'author');
-    const list = vi.fn().mockResolvedValue([courseId]);
-    resetPersistenceHooksForTests();
-    configurePersistenceHooks({ name: 'test', library: { name: 'shared', list } });
+    const { client, id, environmentId, terminalId } = await fixture(true, 'author');
     const cancel = vi.fn();
     let output!: ReadableStreamDefaultController<Uint8Array>;
     const stream = new ReadableStream<Uint8Array>({
@@ -200,7 +201,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('programming workspaces over the R
     onTestFinished(() => {
       clock.mockRestore();
       provider.mockRestore();
-      resetPersistenceHooksForTests();
+      refuseCourseReads();
     });
     const frames = readFrames(await client.streamPblTerminal({ id, environmentId, terminalId }));
     onTestFinished(async () => {
@@ -210,11 +211,11 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('programming workspaces over the R
       output.enqueue(new TextEncoder().encode('data: {"type":"output","base64":"YQ=="}\n\n'));
     write();
     expect((await frames.next()).value).toMatchObject({ type: 'output' });
-    list.mockClear();
+    vi.mocked(authorizeCourseRead).mockClear();
     write();
     expect((await frames.next()).value).toMatchObject({ type: 'output' });
-    expect(list).not.toHaveBeenCalled();
-    list.mockResolvedValue([]);
+    expect(authorizeCourseRead).not.toHaveBeenCalled();
+    refuseCourseReads((ownerId) => ownerId === owner);
     clock.mockReturnValue(Date.now() + 2000);
     write();
     expect((await frames.next()).done).toBe(true);
@@ -442,29 +443,18 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('programming workspaces over the R
     }
   }
 
-  function sharedAccess(courseId: string) {
+  function sharedAccess() {
     const access = { worker: false };
-    resetPersistenceHooksForTests();
-    configurePersistenceHooks({
-      name: 'test',
-      library: {
-        name: 'shared',
-        list: async ({ principal }) =>
-          principal.ownerId === owner && (access.worker || principal.assurance === 'verified')
-            ? [courseId]
-            : [],
-      },
-    });
-    onTestFinished(resetPersistenceHooksForTests);
+    refuseCourseReads(
+      (ownerId, assurance) => ownerId === owner && !access.worker && assurance !== 'verified',
+    );
+    onTestFinished(() => refuseCourseReads());
     return access;
   }
 
   it('accepts shared application controls only with access and the environment lock', async () => {
-    const { client, courseId, id, environmentId, revision, epoch, project } = await fixture(
-      false,
-      'author',
-    );
-    const access = sharedAccess(courseId);
+    const { client, id, environmentId, revision, epoch, project } = await fixture(false, 'author');
+    const access = sharedAccess();
     const original = project.application;
     project.application = {
       title: 'Demo',
@@ -543,10 +533,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('programming workspaces over the R
   });
 
   it('checks the shared course before issuing and redeeming a frontend grant', async () => {
-    const { client, courseId, id, environmentId, revision, epoch, project } = await fixture(
-      false,
-      'author',
-    );
+    const { client, id, environmentId, revision, epoch, project } = await fixture(false, 'author');
     const original = project.application;
     const files = project.files as Record<string, string>;
     const prev = files['index.html'];
@@ -559,7 +546,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('programming workspaces over the R
       healthPath: '/health',
       frontendPath: 'index.html',
     };
-    const access = sharedAccess(courseId);
+    const access = sharedAccess();
     onTestFinished(() => {
       project.application = original;
       if (prev === undefined) delete files['index.html'];

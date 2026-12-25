@@ -13,11 +13,14 @@ import { packageBuiltin } from '@/lib/server/pbl-v3/project-package';
 import { installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
 import { digest } from '@/lib/server/pbl-v3/runtime';
 import { SandboxService } from '@/lib/server/sandbox/service';
-import { configurePersistenceHooks } from '@/lib/server/persistence-hooks';
-import { resetPersistenceHooksForTests } from '@/lib/server/persistence-hooks/registry';
 import { operations } from '@/runtime/contract';
 import type { PblStudyFrame, RuntimeClient } from '@/runtime/contract/generated/sdk';
+import { refuseCourseReads } from '../../helpers/course-access';
 import { bootKernel, framesUntil, type Kernel } from './_kernel';
+
+vi.mock('@/lib/server/courses/access', async (original) =>
+  (await import('../../helpers/course-access')).revocableCourseAccess(original),
+);
 
 describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runtime entry', () => {
   let kernel: Kernel;
@@ -27,8 +30,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
     kernel = await bootKernel('openmaic_kernel_pbl_studies_test');
   });
   afterEach(() => {
-    resetPersistenceHooksForTests();
     vi.unstubAllEnvs();
+    refuseCourseReads();
   });
   afterAll(async () => {
     vi.restoreAllMocks();
@@ -212,16 +215,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
       activity(
         new Request(url + '/activity', { method: 'POST', headers, body: JSON.stringify(scene) }),
       );
-    let listed = true;
-    resetPersistenceHooksForTests();
-    configurePersistenceHooks({
-      name: 'test-host',
-      library: {
-        name: 'shared',
-        list: async ({ principal }) =>
-          listed && principal.assurance === 'verified' ? [body.courseId] : [],
-      },
-    });
+    let readable = true;
+    refuseCourseReads(
+      (ownerId, assurance) => ownerId === 'web-learner' && !(readable && assurance === 'verified'),
+    );
     try {
       expect(await (await webPreview()).json()).toMatchObject({ started: false, studyId: null });
       expect(await (await webActivity()).json()).toEqual({ recorded: false });
@@ -230,7 +227,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
         this: LearningStore,
         ...args
       ) {
-        listed = false;
+        readable = false;
         return create.apply(this, args);
       });
       try {
@@ -239,7 +236,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
       } finally {
         revoke.mockRestore();
       }
-      listed = true;
+      readable = true;
       expect(await learner.getPblProject(body)).toMatchObject({ started: false });
       const view = await (await webOpen()).json();
       expect(view.id).toBeDefined();
@@ -248,7 +245,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
       expect(await (await webPreview()).json()).toMatchObject({ started: true, studyId: view.id });
       expect(await (await webOpen()).json()).toMatchObject({ id: view.id });
       expect(await (await webActivity()).json()).toEqual({ recorded: true });
-      listed = false;
+      readable = false;
       expect((await webPreview()).status).toBe(404);
       expect((await webOpen()).status).toBe(404);
       expect(await (await webActivity()).json()).toEqual({ recorded: false });
@@ -275,18 +272,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
     document.scenes[0]!.content = { type: 'pbl', projectV3: ref };
     await documents.saveDocument(document);
     const input = { body, idempotencyKey: randomUUID() };
-    await expect(learner.getPblProject(body)).rejects.toMatchObject({ status: 404 });
-    await expect(learner.openPblStudy(input)).rejects.toMatchObject({ status: 404 });
-    resetPersistenceHooksForTests();
-    let listed = true;
-    configurePersistenceHooks({
-      name: 'test-host',
-      library: {
-        name: 'shared',
-        list: async ({ principal }) =>
-          listed && principal.assurance === 'verified' ? [body.courseId] : [],
-      },
-    });
+    // Whoever knows the course's id may learn in it, and does not get it listed.
+    expect(await learner.getPblProject(body)).toMatchObject({ started: false });
+    expect((await learner.listCourses()).courses).toEqual([]);
+    let readable = true;
+    refuseCourseReads(
+      (ownerId, assurance) => ownerId === 'reader' && !(readable && assurance === 'verified'),
+    );
     const {
       resource: { id },
     } = await learner.openPblStudy(input);
@@ -305,7 +297,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Programming studies over the Runt
     await learner.cancelPblStudy(cancel);
     await expect(author.getPblStudy({ id })).rejects.toMatchObject({ status: 404 });
     await expect(author.cancelPblStudy(cancel)).rejects.toMatchObject({ status: 404 });
-    listed = false;
+    readable = false;
     await expect(learner.getPblStudy({ id })).rejects.toMatchObject({
       status: 404,
       code: 'PBL_NOT_FOUND',

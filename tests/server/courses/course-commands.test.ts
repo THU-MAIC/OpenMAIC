@@ -156,12 +156,18 @@ describe('course commands and access', () => {
     const listed = async () =>
       (await access.listReadableCourses(db, ALICE, { limit: 100 })).map(({ id }) => id).sort();
 
-    it('is its owner alone without a host library, whoever knows the id', async () => {
+    it('lists it to its owner alone, and lets whoever knows the id read it', async () => {
       await expect(listed()).resolves.toEqual([aliceCourse]);
       await expect(access.authorizeCourseRead(db, ALICE, aliceCourse)).resolves.toEqual({
         owned: true,
       });
-      for (const id of [bobCourse, bobDeleted, 'stage-missing', '', 'stage-\u0000']) {
+      await expect(access.authorizeCourseRead(db, ALICE, bobCourse)).resolves.toEqual({
+        owned: false,
+      });
+      await expect(commands.renameCourse(ALICE, bobCourse, 'Taken')).rejects.toMatchObject(
+        notFound,
+      );
+      for (const id of [bobDeleted, 'stage-missing', '', 'stage-\u0000']) {
         await expect(access.authorizeCourseRead(db, ALICE, id)).rejects.toMatchObject({
           name: 'DocumentNotFoundError',
         });
@@ -171,13 +177,13 @@ describe('course commands and access', () => {
       });
     });
 
-    it('adds what the host lists, to read and not to change', async () => {
+    it('lists what the host adds, which decides nothing about reading or changing it', async () => {
       await provide(async () => [bobCourse, bobDeleted, 'stage-missing', bobCourse]);
       await expect(listed()).resolves.toEqual([aliceCourse, bobCourse].sort());
-      await expect(access.authorizeCourseRead(db, ALICE, bobCourse)).resolves.toEqual({
-        owned: false,
-      });
-      for (const id of [bobPrivate, bobDeleted, 'stage-missing']) {
+      for (const id of [bobCourse, bobPrivate]) {
+        await expect(access.authorizeCourseRead(db, ALICE, id)).resolves.toEqual({ owned: false });
+      }
+      for (const id of [bobDeleted, 'stage-missing']) {
         await expect(access.authorizeCourseRead(db, ALICE, id)).rejects.toMatchObject({
           name: 'DocumentNotFoundError',
         });
@@ -198,7 +204,7 @@ describe('course commands and access', () => {
       await expect(access.authorizeCourseRead(db, ALICE, aliceCourse)).resolves.toEqual({
         owned: true,
       });
-      // The host is asked about other owners' courses only.
+      // The host is asked what to list, not who may read.
       expect(list).not.toHaveBeenCalled();
     });
   });

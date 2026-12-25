@@ -419,7 +419,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
       expect((await kernel.as(theirs).getCourseSnapshot({ id })).name).toBe('Saved');
     });
 
-    it('anyone else gets the answer of a missing course', async () => {
+    it('whoever knows its id may read it, unlisted, as the document route lets them', async () => {
       const [theirs, stranger] = [owner(), owner()];
       const [id, deleted, unowned] = [await course(theirs), await course(theirs), newKey()];
       await kernel.as(theirs).deleteCourse({ id: deleted, idempotencyKey: newKey() });
@@ -430,7 +430,15 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
         [unowned],
       );
       const client = kernel.as(stranger);
-      for (const missing of [id, deleted, unowned, 'course-missing', 'nul \u0000']) {
+      const reader = { ...none, snapshot: 'yes', scenes: 'yes' };
+      expect(await access(client, id)).toEqual(reader);
+      const snapshot = await client.getCourseSnapshot({ id });
+      expect(snapshot).toMatchObject({ owned: false });
+      expect(snapshot).not.toHaveProperty('folderId');
+      // What the host lists says nothing about reading.
+      hostLists(() => []);
+      expect(await access(client, id)).toEqual(reader);
+      for (const missing of [deleted, unowned, 'course-missing', 'nul \u0000']) {
         expect(await access(client, missing)).toEqual(none);
       }
       expect(await access(kernel.as(theirs), deleted)).toEqual(none);
@@ -440,7 +448,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('courses and folders over the Runt
         expect(await access(client, missing)).toEqual(none);
       }
       const bodies = await Promise.all(
-        [id, deleted, 'course-missing'].map(async (missing) =>
+        [unowned, deleted, 'course-missing'].map(async (missing) =>
           (await kernel.fetch(stranger, `/v1/courses/${missing}/snapshot`)).text(),
         ),
       );

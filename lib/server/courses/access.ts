@@ -6,24 +6,27 @@
  * |-------------------------------------|------|------|--------|
  * | The course's owner                  | yes  | yes  | yes    |
  * | Whom the host's library lists it to | yes  | yes  | no     |
- * | Anyone else                         | no   | no   | no     |
+ * | Anyone else who knows its id        | no   | yes  | no     |
  *
- * A course the principal may not read answers as a missing one. A host's
- * {@link LibraryProvider} only adds courses: an owner keeps listing and
- * reading its own whatever the provider answers. Changes are not decided here
+ * Reading is decided by {@link decideDocumentAccess}, the rule of the document
+ * route a classroom is opened through, so whoever can open a course from its
+ * link can also learn in it. A deleted course, or one without an ownership
+ * row, answers as a missing one. A host's {@link LibraryProvider} decides what
+ * is listed, never what may be read, and only adds courses: an owner keeps
+ * listing its own whatever the provider answers. Changes are not decided here
  * but in the write's own transaction, once it holds the course's ownership row
  * ({@link authorizeCourseWriteIn} and
  * `lib/persistence/owner-bound-document-store.ts`).
  *
- * `GET /api/stages` and the routes that open a course by its id keep their own,
- * older rules.
+ * `GET /api/stages` keeps its own, older rule for the list.
  */
 import { DocumentNotFoundError, type DocumentSummary } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';
 
-import { isQueryableSegment } from '@/lib/persistence/document-access';
+import { decideDocumentAccess, isQueryableSegment } from '@/lib/persistence/document-access';
 import { libraryStageIds } from '@/lib/persistence/library';
 import type { OwnerTransaction } from '@/lib/persistence/owner-transaction';
+import { readStageMeta, type StageMetaRow } from '@/lib/persistence/stage-meta';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { getPersistenceHooks } from '@/lib/server/persistence-hooks/registry';
 
@@ -134,23 +137,25 @@ export async function listReadableCourses(
 
 /**
  * Whether `principal` owns the course it is allowed to read. Throws
- * {@link DocumentNotFoundError}, the same for a missing, a deleted and an
- * unlisted course, when it is not allowed.
+ * {@link DocumentNotFoundError}, the same for a missing and a deleted course,
+ * when it is not allowed.
  */
 export async function authorizeCourseRead(
   db: Queryable,
   principal: OwnerPrincipal,
   courseId: string,
 ): Promise<{ owned: boolean }> {
-  if (isQueryableSegment(courseId)) {
-    const { rows } = await db.query<{ owner_id: string }>(
-      'SELECT owner_id FROM stage_meta WHERE stage_id = $1 AND deleted_at IS NULL',
-      [courseId],
-    );
-    if (rows[0]?.owner_id === principal.ownerId) return { owned: true };
-    if (rows[0] && (await hostListedIds(db, principal)).includes(courseId)) return { owned: false };
-  }
-  throw noSuchCourse(courseId);
+  if (!isQueryableSegment(courseId)) throw noSuchCourse(courseId);
+  let meta: StageMetaRow | null = null;
+  const access = await decideDocumentAccess(
+    { kind: 'read', stageId: courseId },
+    principal.ownerId,
+    async (id) => (meta = await readStageMeta(db, id)),
+    // Asked only when a course is created.
+    async () => false,
+  );
+  if (access !== 'allow') throw noSuchCourse(courseId);
+  return { owned: (meta as StageMetaRow | null)?.ownerId === principal.ownerId };
 }
 
 /**
