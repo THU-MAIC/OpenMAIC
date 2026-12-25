@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LibraryListContext } from '@/lib/server/persistence-hooks/types';
 
 /**
- * `GET /api/stages` with and without a host library provider, on the real
- * route, the real owner-bound store and an in-memory PostgreSQL.
+ * The course list of the web app (`GET /api/v1/courses`) with and without a
+ * host library provider, on the real route and Runtime, the real owner-bound
+ * store and an in-memory PostgreSQL.
  */
 
 class PGlitePool {
@@ -35,6 +35,7 @@ const BOB_COOKIE = '22222222-2222-4222-8222-222222222222';
 const ALICE = `anon:${ALICE_COOKIE}`;
 const BOB = `anon:${BOB_COOKIE}`;
 const NOW = 1_800_000_000_000;
+const OWN = ['stage-alice-a', 'stage-alice-b'].map((id) => expect.objectContaining({ id }));
 
 function courseDocument(stageId: string) {
   return {
@@ -52,6 +53,8 @@ function courseDocument(stageId: string) {
 
 describe('library provider', () => {
   let pool: PGlitePool;
+  let web: typeof import('../helpers/web-runtime');
+  let runtime: Awaited<ReturnType<(typeof web)['startTestRuntime']>>;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -91,9 +94,12 @@ describe('library provider', () => {
     // Seeding went through the stores, which sealed the (empty) registration;
     // each test registers its own, as a fresh process would.
     resetPersistenceHooksForTests();
-  });
+    web = await import('../helpers/web-runtime');
+    runtime = await web.startTestRuntime();
+  }, 30_000);
 
   afterEach(async () => {
+    await runtime?.close();
     const { resetPersistenceHooksForTests } =
       await import('@/lib/server/persistence-hooks/registry');
     resetPersistenceHooksForTests();
@@ -101,37 +107,27 @@ describe('library provider', () => {
     vi.unstubAllEnvs();
   });
 
-  async function listAsAlice(): Promise<{ status: number; body: { stages: unknown[] } }> {
-    const { GET } = await import('@/app/api/stages/route');
-    const response = await GET(
-      new NextRequest('http://localhost/api/stages', {
-        headers: { cookie: `anonymous_id=${ALICE_COOKIE}` },
-      }),
-    );
-    return { status: response.status, body: (await response.json()) as { stages: unknown[] } };
+  const asAlice = { cookie: `anonymous_id=${ALICE_COOKIE}` };
+
+  async function listAsAlice(): Promise<{ status: number; body: { courses: unknown[] } }> {
+    const response = await web.v1('GET', '/courses', asAlice);
+    return { status: response.status, body: (await response.json()) as { courses: unknown[] } };
   }
 
   async function readAsAlice(stageId: string): Promise<number> {
-    const { GET } = await import('@/app/api/stages/[id]/route');
-    const response = await GET(
-      new NextRequest(`http://localhost/api/stages/${stageId}`, {
-        headers: { cookie: `anonymous_id=${ALICE_COOKIE}` },
-      }),
-      { params: Promise.resolve({ id: stageId }) },
-    );
-    return response.status;
+    return (await web.v1('GET', `/courses/${stageId}/snapshot`, asAlice)).status;
   }
 
   it('lists the owner’s own live courses when no provider is registered', async () => {
     const { status, body } = await listAsAlice();
     expect(status).toBe(200);
-    expect(body.stages).toEqual([
+    expect(body.courses).toEqual([
       expect.objectContaining({ id: 'stage-alice-a', folderId: 'folder-alice', sceneCount: 0 }),
       expect.objectContaining({ id: 'stage-alice-b', name: 'Course stage-alice-b' }),
     ]);
   });
 
-  it('lists what the provider chooses, in its order, as the same list items', async () => {
+  it('adds what the provider chooses to the owner’s own, as the same list items', async () => {
     const { configurePersistenceHooks } = await import('@/lib/server/persistence-hooks');
     const contexts: LibraryListContext[] = [];
     configurePersistenceHooks({
@@ -140,7 +136,11 @@ describe('library provider', () => {
         name: 'saved-courses',
         async list(context) {
           contexts.push(context);
-          return ['stage-bob-live', ...(await context.ownedStageIds()), 'stage-bob-live'];
+          expect((await context.ownedStageIds()).sort()).toEqual([
+            'stage-alice-a',
+            'stage-alice-b',
+          ]);
+          return ['stage-bob-live', 'stage-alice-b', 'stage-bob-live'];
         },
       },
     });
@@ -148,19 +148,21 @@ describe('library provider', () => {
     const { status, body } = await listAsAlice();
     expect(status).toBe(200);
     expect(contexts[0]!.principal.ownerId).toBe(ALICE);
-    expect(body.stages).toEqual([
+    expect(body.courses).toEqual([
+      expect.objectContaining({ id: 'stage-alice-a', folderId: 'folder-alice', owned: true }),
+      expect.objectContaining({ id: 'stage-alice-b', owned: true }),
       {
         id: 'stage-bob-live',
+        seq: expect.any(Number),
         name: 'Course stage-bob-live',
         createdAt: NOW,
         updatedAt: NOW,
         sceneCount: 0,
+        owned: false,
       },
-      expect.objectContaining({ id: 'stage-alice-a', folderId: 'folder-alice' }),
-      expect.objectContaining({ id: 'stage-alice-b' }),
     ]);
     // Another owner's folder is not reported; the listed course is readable.
-    expect(body.stages[0]).not.toHaveProperty('folderId');
+    expect(body.courses[2]).not.toHaveProperty('folderId');
     expect(await readAsAlice('stage-bob-live')).toBe(200);
   });
 
@@ -170,17 +172,12 @@ describe('library provider', () => {
       name: 'test-host',
       library: {
         name: 'leaky',
-        list: async () => [
-          'stage-bob-deleted',
-          'stage-unclaimed',
-          'stage-missing',
-          'stage-alice-b',
-        ],
+        list: async () => ['stage-bob-deleted', 'stage-unclaimed', 'stage-missing'],
       },
     });
 
     const { body } = await listAsAlice();
-    expect(body.stages).toEqual([expect.objectContaining({ id: 'stage-alice-b' })]);
+    expect(body.courses).toEqual(OWN);
     for (const refused of ['stage-bob-deleted', 'stage-unclaimed', 'stage-missing']) {
       expect(await readAsAlice(refused)).toBe(404);
     }
@@ -192,13 +189,13 @@ describe('library provider', () => {
       name: 'test-host',
       library: {
         name: 'echoing',
-        list: async () => ['', '.', '..', 'stage\u0000nul', 'lone-\ud800', 'stage-alice-b'],
+        list: async () => ['', '.', '..', 'stage\u0000nul', 'lone-\ud800'],
       },
     });
 
     const { status, body } = await listAsAlice();
     expect(status).toBe(200);
-    expect(body.stages).toEqual([expect.objectContaining({ id: 'stage-alice-b' })]);
+    expect(body.courses).toEqual(OWN);
   });
 
   it('refuses a provider answer over the documented limit', async () => {
@@ -214,13 +211,7 @@ describe('library provider', () => {
     });
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    const { GET } = await import('@/app/api/stages/route');
-    const response = await GET(
-      new NextRequest('http://localhost/api/stages', {
-        headers: { cookie: `anonymous_id=${ALICE_COOKIE}` },
-      }),
-    );
-    expect(response.status).toBe(500);
+    expect((await listAsAlice()).status).toBe(500);
   });
 
   it('answers 500 for a provider that does not return stage ids', async () => {
@@ -231,12 +222,6 @@ describe('library provider', () => {
     });
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    const { GET } = await import('@/app/api/stages/route');
-    const response = await GET(
-      new NextRequest('http://localhost/api/stages', {
-        headers: { cookie: `anonymous_id=${ALICE_COOKIE}` },
-      }),
-    );
-    expect(response.status).toBe(500);
+    expect((await listAsAlice()).status).toBe(500);
   });
 });

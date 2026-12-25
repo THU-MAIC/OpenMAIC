@@ -13,7 +13,6 @@ import { POST as transcription } from '@/app/api/transcription/route';
 import { POST as parsePdf } from '@/app/api/parse-pdf/route';
 import { POST as verifyPdf } from '@/app/api/verify-pdf-provider/route';
 import { POST as probeModels } from '@/app/api/provider/probe-models/route';
-import { POST as azureVoices } from '@/app/api/azure-voices/route';
 
 const transports = vi.hoisted(() => ({
   generateTTS: vi.fn(),
@@ -121,10 +120,6 @@ describe.each([true, false])('retired fields with allowUserKeys=%s', (allowUserK
       await refused(await handler(form(field, new File([marker], 'field.txt'))), field);
     });
   }
-
-  it('returns a migration response for Azure voice discovery, including an empty body', async () => {
-    await refused(await azureVoices());
-  });
 });
 
 it.each([1, true, {}, []])('rejects a non-string connection field %j', async (apiKey) => {

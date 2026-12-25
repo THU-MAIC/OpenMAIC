@@ -15,8 +15,8 @@
  * ({@link authorizeCourseWriteIn} and
  * `lib/persistence/owner-bound-document-store.ts`).
  *
- * `GET /api/stages` and the routes that open a course by its id keep their own,
- * older rules.
+ * The web routes that open a course by its id (`/api/persistence/documents/**`,
+ * `/api/stages/{id}/**`) keep their own, older rules.
  */
 import { DocumentNotFoundError, type DocumentSummary } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';

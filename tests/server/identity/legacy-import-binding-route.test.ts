@@ -232,9 +232,9 @@ describe('the legacy import binding and its fence', () => {
         scenes: [],
       } as never);
       const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
-      const { GET: listStages } = await import('@/app/api/stages/route');
+      const { GET: readRoster } = await import('@/app/api/stages/[id]/roster/route');
       // A read the anonymous tab sent before the claim; its answer arrives after.
-      const lateRead = new Request('http://localhost/api/stages', {
+      const lateRead = new Request('http://localhost/api/stages/anon-course/roster', {
         headers: { ...SAME_ORIGIN_JSON, cookie: ANON_COOKIE },
       });
 
@@ -252,7 +252,9 @@ describe('the legacy import binding and its fence', () => {
       ]);
 
       // The late answer renews the retired value: the browser holds it again.
-      const late = await listStages(lateRead as never);
+      const late = await readRoster(lateRead as never, {
+        params: Promise.resolve({ id: 'anon-course' }),
+      });
       expect(late.headers.getSetCookie()).toEqual([
         expect.stringMatching(new RegExp(`^anonymous_id=${ANON_UUID};.*Max-Age=34560000`)),
       ]);

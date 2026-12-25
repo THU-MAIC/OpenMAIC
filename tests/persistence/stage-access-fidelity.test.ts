@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
@@ -136,22 +135,19 @@ describe('reference-fidelity stage access', () => {
       error: { code: 'FORBIDDEN_DOCUMENTS' },
     });
 
-    const { GET: listStages } = await import('@/app/api/stages/route');
-    const ownerList = await listStages(
-      new NextRequest('http://localhost/api/stages', {
-        headers: { cookie: `anonymous_id=${ownerCookie}` },
-      }),
-    );
-    const visitorList = await listStages(
-      new NextRequest('http://localhost/api/stages', {
-        headers: { cookie: `anonymous_id=${visitorCookie}` },
-      }),
-    );
-    await expect(ownerList.json()).resolves.toMatchObject({
-      stages: [expect.objectContaining({ id: stageId })],
-    });
-    await expect(visitorList.json()).resolves.toEqual({ stages: [] });
-  });
+    const { startTestRuntime, v1 } = await import('../helpers/web-runtime');
+    const runtime = await startTestRuntime();
+    try {
+      const list = async (visitor: string) =>
+        (await v1('GET', '/courses', { cookie: `anonymous_id=${visitor}` })).json();
+      await expect(list(ownerCookie)).resolves.toMatchObject({
+        courses: [expect.objectContaining({ id: stageId })],
+      });
+      await expect(list(visitorCookie)).resolves.toEqual({ courses: [] });
+    } finally {
+      await runtime.close();
+    }
+  }, 30_000);
 
   it('loadStage reads the stage row alone, behind the same gate as loadDocument', async () => {
     const connectionString = process.env.DATABASE_URL!;

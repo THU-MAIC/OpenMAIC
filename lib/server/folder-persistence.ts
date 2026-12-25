@@ -4,8 +4,8 @@ import { randomBytes } from 'node:crypto';
 import { FOLDER_COUNT_LIMIT, FolderNameError } from '@/lib/utils/folder-name-validation';
 
 /**
- * The single create/name-idempotency seam used by `/api/folders` and the agent
- * `create_folder` tool, on top of the owner-bound document store.
+ * The create/name-idempotency seam of the Runtime's `createFolder` command, on
+ * top of the owner-bound document store.
  *
  * The store is already bound to the request's owner (see
  * `getOwnerScopedDocumentStore`), so — unlike the reference's provider — no
@@ -22,17 +22,13 @@ export class FolderPersistenceError extends Error {
   }
 }
 
-export async function listFoldersForOwner(folders: DocumentFolderStore): Promise<DocumentFolder[]> {
-  return folders.listFolders();
-}
-
 /** Mint a fresh, collision-free folder id in the same random family as the stage ids. */
 export function createFolderId(): string {
   return `folder-${randomBytes(9).toString('base64url')}`;
 }
 
 export interface CreateFolderForOwnerOptions {
-  /** Agent retries reuse a same-name row; HTTP creates retain their 409 contract. */
+  /** Agent retries reuse a same-name row; the Runtime's creates refuse a duplicate. */
   reuseExisting: boolean;
 }
 
@@ -74,8 +70,8 @@ export async function createFolderForOwner(
   const created = await folders.createFolder(createFolderId(), name, FOLDER_COUNT_LIMIT);
   if (created.reused) {
     // A concurrent create won the name and the idempotent store reused its row
-    // (its `reused: true`). HTTP creates keep their 409 contract even for the
-    // race their pre-check cannot see.
+    // (its `reused: true`). A create that may not reuse refuses it, even
+    // for the race its pre-check cannot see.
     if (options.reuseExisting) return { folder: created.folder, reused: true };
     throw new FolderNameError('A folder with this name already exists', 'duplicate');
   }

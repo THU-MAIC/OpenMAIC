@@ -184,7 +184,7 @@ test('a first visit without an owner cookie imports under one owner, whatever or
     releaseHeld = resolve;
   });
   let holding = false;
-  await page.route(/\/api\/(stages|folders|persistence)(\/|\?|$)/, async (route) => {
+  await page.route(/\/api\/(stages|persistence)(\/|\?|$)/, async (route) => {
     const response = await route.fetch();
     if (!holding) {
       holding = true;

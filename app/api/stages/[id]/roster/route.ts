@@ -3,7 +3,7 @@
  * `agentIds` and `generatedAgentConfigs`, and nothing else.
  *
  * The freshness sync reads it when the stage's revision moves: scene content
- * comes back through `/scenes`, but a roster write (`set_roster`, an edit in
+ * comes back through `/v1/courses/{id}/scenes`, but a roster write (`set_roster`, an edit in
  * another tab) changes only the stage, and a classroom already on screen
  * would keep the teacher it opened with.
  *

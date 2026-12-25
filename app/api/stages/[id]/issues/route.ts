@@ -14,7 +14,7 @@
  *
  * Reads follow the course itself. They go through the owner-bound document
  * store, where a course id is the capability to read it (`GET
- * /api/stages/[id]` answers whoever has the id), and a course the store
+ * /api/persistence/documents/[id]` answers whoever has the id), and a course the store
  * refuses — missing, deleted, an id no course can have — answers its plain
  * 404. Server persistence gates the route like the rest of `/api/stages/**`:
  * without a DATABASE_URL it answers the same.

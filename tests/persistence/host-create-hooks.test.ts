@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
@@ -15,7 +14,7 @@ import type {
 
 /**
  * The document creation hooks, end to end: the real persistence and
- * `/api/stages` routes, the real owner-bound store on an in-memory PostgreSQL,
+ * `/api/v1` routes and Runtime, the real owner-bound store on an in-memory PostgreSQL,
  * and the built-in anonymous cookie method.
  */
 
@@ -41,6 +40,7 @@ const HOST_TABLE = 'CREATE TABLE host_library (owner_id TEXT NOT NULL, stage_id 
 
 describe('host document creation hooks', () => {
   let pool: PGlitePool;
+  let runtime: { close(): Promise<void> } | undefined;
 
   beforeEach(async () => {
     vi.resetModules();
@@ -61,6 +61,8 @@ describe('host document creation hooks', () => {
   });
 
   afterEach(async () => {
+    await runtime?.close();
+    runtime = undefined;
     const { resetPersistenceHooksForTests } =
       await import('@/lib/server/persistence-hooks/registry');
     resetPersistenceHooksForTests();
@@ -85,15 +87,11 @@ describe('host document creation hooks', () => {
     );
   }
 
-  async function postStage(name = 'New course'): Promise<Response> {
-    const { POST } = await import('@/app/api/stages/route');
-    return POST(
-      new NextRequest('http://localhost/api/stages', {
-        method: 'POST',
-        headers: { cookie: `anonymous_id=${COOKIE}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ name }),
-      }),
-    );
+  async function createCourse(): Promise<Response> {
+    const { startTestRuntime, v1 } = await import('../helpers/web-runtime');
+    // Started on first use, after the hooks are configured.
+    runtime ??= await startTestRuntime();
+    return v1('POST', '/courses', { cookie: `anonymous_id=${COOKIE}` }, { name: 'New course' });
   }
 
   async function rowCounts(stageId: string) {
@@ -209,17 +207,17 @@ describe('host document creation hooks', () => {
     await expect(rowCounts('stage-refused')).resolves.toEqual({ stages: 0, meta: 0, host: 0 });
   });
 
-  it('answers 403 CREATE_REFUSED on POST /api/stages and writes nothing', async () => {
+  it('answers 403 CREATE_REFUSED on POST /v1/courses and writes nothing', async () => {
     await configure({ authorizeCreate: async () => ({ allow: false }) });
 
-    const response = await postStage();
+    const response = await createCourse();
     expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({ errorCode: 'CREATE_REFUSED' });
+    await expect(response.json()).resolves.toMatchObject({ error: { code: 'CREATE_REFUSED' } });
     const stages = await pool.query('SELECT COUNT(*) AS n FROM document_stages');
     expect(Number((stages.rows[0] as { n: number }).n)).toBe(0);
-  });
+  }, 30_000);
 
-  it('passes the request principal to the hooks from POST /api/stages', async () => {
+  it('passes the request principal to the hooks from POST /v1/courses', async () => {
     const actors: DocumentActor[] = [];
     await configure({
       onCreate: async (_tx, actor) => {
@@ -227,12 +225,12 @@ describe('host document creation hooks', () => {
       },
     });
 
-    const response = await postStage();
-    expect(response.status).toBe(201);
+    const response = await createCourse();
+    expect(response.status).toBe(202);
     expect(actors).toHaveLength(1);
     expect(actors[0]!.source).toBe('request');
     expect(actors[0]!.principal?.ownerId).toBe(OWNER);
-  });
+  }, 30_000);
 
   it('treats a malformed authorizeCreate answer as a failure that rolls back', async () => {
     await configure({ authorizeCreate: async () => 'yes' as never });

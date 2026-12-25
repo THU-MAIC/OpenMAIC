@@ -9,8 +9,7 @@ import { makeDocument, makeSlideScene } from './_stage-fixtures';
  * right one:
  *
  *   - `persistence` (`isServerPersistenceConfigured()`, a DATABASE_URL): the
- *     course library and folders (`/api/stages/**`, `/api/folders/**`,
- *     `/api/stage-meta/**`).
+ *     course routes (`/api/stages/**`, `/api/stage-meta/**`).
  *     They need the database and nothing else, so they serve with the agent
  *     runtime on OR off.
  *   - `runtime` (`isAgentRuntimeConfigured()`, the flag AND a DATABASE_URL):
@@ -23,18 +22,17 @@ import { makeDocument, makeSlideScene } from './_stage-fixtures';
  *
  *   - flag off, no DATABASE_URL  -> everything 404 (the browser-storage default)
  *   - flag on,  no DATABASE_URL  -> everything 404 (NOT 500)
- *   - flag off, DATABASE_URL set -> library serves; agent routes 404
+ *   - flag off, DATABASE_URL set -> course routes serve; agent routes 404
  *   - flag on,  DATABASE_URL set -> everything serves
  *
  * The store seams are mocked (same facades as the per-route suites), so the
- * "serves" rows are exercised hermetically. A library route put back behind
+ * "serves" rows are exercised hermetically. A course route put back behind
  * the runtime gate fails the third row; an agent route moved to the
  * persistence gate fails it too.
  */
 const ENV_KEYS = ['OPENMAIC_AGENT_RUNTIME_ENABLED', 'DATABASE_URL'] as const;
 
 const STAGE_ID = 'stage-1';
-const FOLDER_ID = 'folder-1';
 
 const mocks = vi.hoisted(() => ({
   resolveRequestOwnerId: vi.fn(),
@@ -68,25 +66,10 @@ vi.mock('@/lib/persistence/server-provider', () => ({
 // hand it the same fake store the provider mock serves.
 vi.mock('@/lib/server/agent-runtime/owner-scoped-documents', () => ({
   getOwnerScopedDocumentStore: async () => mocks.fakeStore!.store,
-  withOwnerDocuments: async (_owner: unknown, body: (documents: unknown) => unknown) =>
-    body(mocks.fakeStore!.store),
 }));
-import { GET as getStages, POST as postStages } from '@/app/api/stages/route';
-import {
-  DELETE as deleteStage,
-  GET as getStage,
-  PATCH as patchStage,
-  PUT as putStage,
-} from '@/app/api/stages/[id]/route';
-import { GET as getScenes } from '@/app/api/stages/[id]/scenes/route';
-import { GET as getManifest } from '@/app/api/stages/[id]/manifest/route';
-import { GET as getFreshness } from '@/app/api/stages/[id]/freshness/route';
-import { GET as getFolders, POST as postFolders } from '@/app/api/folders/route';
-import { DELETE as deleteFolder, PATCH as patchFolder } from '@/app/api/folders/[id]/route';
-import { POST as postFolderMembers } from '@/app/api/folders/members/route';
+import { GET as getIssues } from '@/app/api/stages/[id]/issues/route';
+import { GET as getRoster } from '@/app/api/stages/[id]/roster/route';
 import { GET as getStageMeta } from '@/app/api/stage-meta/[stageId]/route';
-import { GET as getStageStatus } from '@/app/api/stages/[id]/status/route';
-import { POST as postGenerationComplete } from '@/app/api/stages/[id]/generation-complete/route';
 import { POST as postPublish } from '@/app/api/stages/[id]/publish/route';
 import { POST as postUnpublish } from '@/app/api/stages/[id]/unpublish/route';
 import { GET as getAgentSkills } from '@/app/api/agent/skills/route';
@@ -106,152 +89,22 @@ const stageMetaParams = (stageId: string) => ({ params: Promise.resolve({ stageI
 
 const ROUTES: RouteCase[] = [
   {
-    name: 'GET /api/stages',
-    gate: 'persistence',
-    call: () => getStages(new NextRequest('http://localhost/api/stages')),
-    happyStatus: 200,
-  },
-  {
-    name: 'POST /api/stages',
+    name: 'GET /api/stages/[id]/issues',
     gate: 'persistence',
     call: () =>
-      postStages(
-        new NextRequest('http://localhost/api/stages', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: 'Day 1' }),
-        }),
-      ),
-    happyStatus: 201,
-  },
-  {
-    name: 'GET /api/stages/[id]',
-    gate: 'persistence',
-    call: () =>
-      getStage(new NextRequest(`http://localhost/api/stages/${STAGE_ID}`), params(STAGE_ID)),
-    happyStatus: 200,
-  },
-  {
-    name: 'PATCH /api/stages/[id]',
-    gate: 'persistence',
-    call: () =>
-      patchStage(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: 'Renamed' }),
-        }),
+      getIssues(
+        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/issues`),
         params(STAGE_ID),
       ),
     happyStatus: 200,
   },
   {
-    name: 'PUT /api/stages/[id]',
+    name: 'GET /api/stages/[id]/roster',
     gate: 'persistence',
     call: () =>
-      putStage(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(makeDocument(STAGE_ID, 'Course')),
-        }),
+      getRoster(
+        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/roster`),
         params(STAGE_ID),
-      ),
-    happyStatus: 200,
-  },
-  {
-    name: 'DELETE /api/stages/[id]',
-    gate: 'persistence',
-    call: () =>
-      deleteStage(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}`, { method: 'DELETE' }),
-        params(STAGE_ID),
-      ),
-    happyStatus: 200,
-  },
-  {
-    name: 'GET /api/stages/[id]/scenes',
-    gate: 'persistence',
-    call: () =>
-      getScenes(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/scenes?ids=scene-1`),
-        params(STAGE_ID),
-      ),
-    happyStatus: 200,
-  },
-  {
-    name: 'GET /api/stages/[id]/manifest',
-    gate: 'persistence',
-    call: () =>
-      getManifest(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/manifest`),
-        params(STAGE_ID),
-      ),
-    happyStatus: 200,
-  },
-  {
-    name: 'GET /api/stages/[id]/freshness',
-    gate: 'persistence',
-    call: () =>
-      getFreshness(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/freshness`),
-        params(STAGE_ID),
-      ),
-    happyStatus: 200,
-  },
-  {
-    name: 'GET /api/folders',
-    gate: 'persistence',
-    call: () => getFolders(new NextRequest('http://localhost/api/folders')),
-    happyStatus: 200,
-  },
-  {
-    name: 'POST /api/folders',
-    gate: 'persistence',
-    call: () =>
-      postFolders(
-        new NextRequest('http://localhost/api/folders', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: 'Day 1' }),
-        }),
-      ),
-    happyStatus: 200,
-  },
-  {
-    name: 'PATCH /api/folders/[id]',
-    gate: 'persistence',
-    call: () =>
-      patchFolder(
-        new NextRequest(`http://localhost/api/folders/${FOLDER_ID}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: 'Renamed' }),
-        }),
-        params(FOLDER_ID),
-      ),
-    happyStatus: 200,
-  },
-  {
-    name: 'DELETE /api/folders/[id]',
-    gate: 'persistence',
-    call: () =>
-      deleteFolder(
-        new NextRequest(`http://localhost/api/folders/${FOLDER_ID}`, { method: 'DELETE' }),
-        params(FOLDER_ID),
-      ),
-    happyStatus: 200,
-  },
-  {
-    name: 'POST /api/folders/members',
-    gate: 'persistence',
-    call: () =>
-      postFolderMembers(
-        new NextRequest('http://localhost/api/folders/members', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ stageId: STAGE_ID, folderId: FOLDER_ID }),
-        }),
       ),
     happyStatus: 200,
   },
@@ -262,28 +115,6 @@ const ROUTES: RouteCase[] = [
       getStageMeta(
         new NextRequest(`http://localhost/api/stage-meta/${STAGE_ID}`),
         stageMetaParams(STAGE_ID),
-      ),
-    happyStatus: 200,
-  },
-  {
-    name: 'GET /api/stages/[id]/status',
-    gate: 'persistence',
-    call: () =>
-      getStageStatus(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/status`),
-        params(STAGE_ID),
-      ),
-    happyStatus: 200,
-  },
-  {
-    name: 'POST /api/stages/[id]/generation-complete',
-    gate: 'persistence',
-    call: () =>
-      postGenerationComplete(
-        new NextRequest(`http://localhost/api/stages/${STAGE_ID}/generation-complete`, {
-          method: 'POST',
-        }),
-        params(STAGE_ID),
       ),
     happyStatus: 200,
   },
@@ -312,7 +143,7 @@ const ROUTES: RouteCase[] = [
 /**
  * Agent-only routes that must keep answering 404 whenever the runtime is not
  * configured — in particular with a DATABASE_URL and the flag off, where the
- * library routes above serve. Their serving behavior is covered by their own
+ * course routes above serve. Their serving behavior is covered by their own
  * suites; this list only pins the gate.
  */
 const AGENT_ONLY_ROUTES: { name: string; call: () => Promise<Response> }[] = [
@@ -382,8 +213,6 @@ for (const state of STATES) {
         STAGE_ID,
         makeDocument(STAGE_ID, 'Course', [makeSlideScene('scene-1', STAGE_ID, 1)]),
       );
-      // Seed the folder the folder routes rename/delete/file against.
-      void mocks.fakeStore.store.createFolder(FOLDER_ID, 'Seed folder');
 
       // Stage-meta surfaces read/write `stage_meta` through the server
       // provider's pool. The stage belongs to the same owner the owner seam
@@ -432,9 +261,6 @@ for (const state of STATES) {
         // would have produced.
         expect(response.status).toBe(404);
       }
-      // Close any stream the freshness route opened so its timers cannot
-      // outlive the test.
-      await response.body?.cancel().catch(() => undefined);
     });
 
     if (!state.open.runtime) {
