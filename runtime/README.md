@@ -72,7 +72,8 @@ What the forwarder does:
 - It answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the Runtime
   cannot be reached or refuses the key, and works again as soon as it is back.
 - Streams are passed on as they arrive, and closing the page closes the stream
-  at the Runtime.
+  at the Runtime. A stream also ends within about 30 seconds after the browser is
+  signed out or signed in as another owner.
 
 `/api/generation-runs/*` is **transitional** too: the same routes as before for
 clients written against them, on top of the contract

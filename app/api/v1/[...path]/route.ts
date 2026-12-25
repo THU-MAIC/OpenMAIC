@@ -7,6 +7,8 @@
  *     (`lib/server/runtime-forward`). Anything the contract does not define
  *     stays here (404 or 405).
  *
+ *     A stream ends once the browser is signed out or signed in as someone else.
+ *
  *     503 `RUNTIME_UNAVAILABLE` while the Runtime cannot be reached.
  */
 import {
@@ -25,6 +27,7 @@ import {
   callRuntime,
   RuntimeUnavailableError,
 } from '@/lib/server/runtime-forward/forward';
+import { whileOwnedBy } from '@/lib/server/runtime-forward/stream-owner';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -126,7 +129,10 @@ async function forward(req: Request): Promise<Response> {
     }
     const headers = answerHeaders(answer);
     for (const cookie of ownerHeaders.getSetCookie()) headers.append('set-cookie', cookie);
-    return new Response(answer.body, {
+    const streamed = headers.get('content-type')?.startsWith('text/event-stream');
+    const content =
+      streamed && answer.body ? whileOwnedBy(principal, req, answer.body) : answer.body;
+    return new Response(content, {
       status: answer.status,
       headers: resolveSetCookies(headers),
     });

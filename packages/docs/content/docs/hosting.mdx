@@ -528,8 +528,14 @@ configureOwnerAuthentication({
   own kind silently hands the request to the next method or to an anonymous
   owner; core cannot tell. A method that cannot decide (its key endpoint or
   session store is down) throws, and the request fails as a server error.
+- An event stream that is open (a generation's progress, a conversation,
+  notifications, a project's terminal) asks the methods again every 30 seconds
+  with the headers it was opened with. It ends when they refuse them or answer
+  another `ownerId`, so an open page stops updating soon after its session ends.
+  A method that throws leaves the stream open until the next time. Anonymous
+  owners are not asked about.
 - `setCookies` on an `authenticated` answer ride every response, errors
-  included. `reason` on an `invalid` answer is for server logs only.
+  included; those answered for a stream that is already open are not sent. `reason` on an `invalid` answer is for server logs only.
 - Server Actions ask the same methods in the same order, through
   `authenticateFromContext()` when a method has one and otherwise
   `authenticate()` with the request headers. In a Server Action cookies must be
