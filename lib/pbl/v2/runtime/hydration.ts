@@ -2,6 +2,8 @@ import { BrowserKVStore, type KVStore, type RuntimeStore } from '@openmaic/stora
 import type { RuntimeRecord } from '@openmaic/dsl';
 import { isEqual } from 'lodash';
 
+import { legacyCourseToken } from './managed-course';
+import { resolveConfiguredLearnerKey } from '@/lib/runtime/config';
 import { getLearnerKey } from '@/lib/runtime/learner-key';
 import { getRuntimeStore } from '@/lib/runtime/store';
 import { withRuntimeStorageSharedLockUntilSettled } from '@/lib/utils/chat-storage-lock';
@@ -41,6 +43,18 @@ export interface HydratePBLProjectResult {
   diagnostics: PBLFoldDiagnostics;
   diff: string[];
   selfHealed: boolean;
+}
+
+// The configured provider follows auth-change. The generic learner key is
+// memoized across account switches, so resolve the provider directly here.
+async function projectLearnerKey(args: HydratePBLProjectArgs, token: symbol | undefined) {
+  if (args.learnerKey !== undefined) return args.learnerKey;
+  if (args.kv) return getLearnerKey(args.kv);
+  const learnerKey = await (resolveConfiguredLearnerKey() ?? getLearnerKey());
+  if (!args.store && (!token || legacyCourseToken(args.stageId) !== token)) {
+    throw new Error('The project is no longer open for this learner.');
+  }
+  return learnerKey;
 }
 
 function getDefaultKv(): KVStore {
@@ -181,9 +195,10 @@ function hasWriteCutoverSnapshot(records: readonly RuntimeRecord[]): boolean {
 }
 
 export async function synchronizePBLProjectRuntime(args: HydratePBLProjectArgs): Promise<void> {
+  const token = legacyCourseToken(args.stageId);
   await withRuntimeStorageSharedLockUntilSettled(async () => {
     const kv = args.kv ?? getDefaultKv();
-    const learnerKey = args.learnerKey ?? (await getLearnerKey(args.kv));
+    const learnerKey = await projectLearnerKey(args, token);
     const store = args.store ?? getRuntimeStore();
     const transactionKey = `${args.stageId}:${args.sceneId}:${learnerKey}`;
 
@@ -234,9 +249,10 @@ export async function synchronizePBLProjectRuntime(args: HydratePBLProjectArgs):
 export async function hydratePBLProjectFromRuntime(
   args: HydratePBLProjectArgs,
 ): Promise<HydratePBLProjectResult> {
+  const token = legacyCourseToken(args.stageId);
   return withRuntimeStorageSharedLockUntilSettled(async () => {
     const kv = args.kv ?? getDefaultKv();
-    const learnerKey = args.learnerKey ?? (await getLearnerKey(args.kv));
+    const learnerKey = await projectLearnerKey(args, token);
     const store = args.store ?? getRuntimeStore();
     const transactionKey = `${args.stageId}:${args.sceneId}:${learnerKey}`;
 
@@ -332,6 +348,10 @@ export async function hydratePBLScenesFromRuntime(
   scenes: readonly Scene[],
   options: Pick<HydratePBLProjectArgs, 'store' | 'kv' | 'learnerKey'> = {},
 ): Promise<Scene[]> {
+  // Reading a course must never start a legacy drain, backfill or self-heal.
+  // A confirmed legacy fallback still hydrates against its own runtime store.
+  const token = legacyCourseToken(stageId);
+  if (!options.store && !token) return [...scenes];
   return Promise.all(
     scenes.map(async (scene) => {
       const content = scene.content;
@@ -357,7 +377,10 @@ export async function hydratePBLScenesFromRuntime(
           },
         } as Scene;
       } catch (error) {
-        if (!documentContainsLearnerState(resolved.projectV2)) {
+        if (
+          (!options.store && token !== legacyCourseToken(stageId)) ||
+          !documentContainsLearnerState(resolved.projectV2)
+        ) {
           throw error;
         }
         if (process.env.NODE_ENV !== 'production') {

@@ -17,6 +17,7 @@ import {
 } from '@/lib/server/agent-runtime/interactive-runtime';
 import * as proxy from '@/lib/server/proxy-fetch';
 import type { Scene, SlideContent } from '@/lib/types/stage';
+import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
 
 function slide(id: string, order: number, title = id): Scene {
   return {
@@ -938,6 +939,29 @@ describe('generation and deck tools', () => {
       { elementId: 'image-1', type: 'image', placeholder: 'image:pending' },
       { elementId: 'video-1', type: 'video', placeholder: 'video:pending' },
     ]);
+  });
+
+  it('duplicates the project design with a new scene ID and no learner history', async () => {
+    const source = { ...legacyPBLSceneFixture, stageId: 'stage-test', order: 1 };
+    const current = state(document([source]));
+    const duplicate = find(buildGenerationTools(deps(current.store)), 'duplicate_scene');
+    await duplicate.execute('duplicate-project', {
+      stageId: 'stage-test',
+      templateSceneId: source.id,
+      targetOrder: 2,
+    } as never);
+    const [original, copy] = current.get()!.scenes;
+    expect(original.content).toEqual(legacyPBLSceneFixture.content);
+    expect(copy.id).not.toBe(source.id);
+    expect(copy.content).not.toHaveProperty('projectConfig');
+    expect(copy.content).toMatchObject({
+      projectV2: {
+        title: source.title,
+        uiPhase: 'hero',
+        threads: [{ messages: [] }],
+        milestones: [{ status: 'active', microtasks: [{ status: 'todo' }] }, { status: 'locked' }],
+      },
+    });
   });
 
   it('makes duplicate_scene idempotent for a replayed call id', async () => {

@@ -10,6 +10,7 @@ vi.mock('@/lib/pbl/v2/runtime/hydration', async (importOriginal) => ({
 }));
 
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
+import { markLegacyGuidedCourse } from '@/lib/pbl/v2/runtime/managed-course';
 import { stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
 import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { makeScene, type Scene } from '@/lib/types/stage';
@@ -106,6 +107,7 @@ function makeSlideScene(): Scene {
 }
 
 beforeEach(() => {
+  markLegacyGuidedCourse('stage-1');
   synchronizePBLProjectRuntimeMock.mockClear();
 });
 

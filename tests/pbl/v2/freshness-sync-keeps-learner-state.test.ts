@@ -33,6 +33,13 @@ import {
 } from '@/lib/document-store/store';
 import type { AppStage } from '@/lib/document-store/persistence-types';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
+import {
+  isGuidedCourseManaged,
+  markGuidedCourseManaged,
+  markLegacyGuidedCourse,
+} from '@/lib/pbl/v2/runtime/managed-course';
+import { hydratePBLScenesFromRuntime } from '@/lib/pbl/v2/runtime/hydration';
+import { getLearnerKey } from '@/lib/runtime/learner-key';
 import { stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
 import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { configureRuntimeStorage, resetRuntimeStorageForTests } from '@/lib/runtime/config';
@@ -176,6 +183,7 @@ class MockEventSource {
 
 let documents: DocumentStore<AppScene, AppStage>;
 let runtimeStore: BrowserRuntimeStore;
+let learnerKey = LEARNER_KEY;
 let root: ReturnType<typeof createRoot> | null = null;
 let sceneRev = 1;
 let manifestReads = 0;
@@ -216,13 +224,15 @@ beforeEach(async () => {
   localStorage.clear();
   resetDocumentStorageForTests();
   resetRuntimeStorageForTests();
+  markLegacyGuidedCourse(STAGE);
   configureDocumentStorage({ store: inMemoryDocumentStore('pbl-sync-documents') });
   documents = getDocumentStore();
   runtimeStore = new BrowserRuntimeStore({
     indexedDB: new IDBFactory(),
     dbName: 'pbl-sync-runtime',
   });
-  configureRuntimeStorage({ store: runtimeStore, learnerKey: () => LEARNER_KEY });
+  learnerKey = LEARNER_KEY;
+  configureRuntimeStorage({ store: runtimeStore, learnerKey: () => learnerKey });
 
   // What a course with a learner's work looks like: the work in the runtime
   // store, and the template in the document.
@@ -270,6 +280,21 @@ afterEach(async () => {
 });
 
 describe('a freshness sync over a PBL v2 scene', () => {
+  it('does not carry a queued save or a previous learner key across an account switch', async () => {
+    expect(await getLearnerKey()).toBe(LEARNER_KEY);
+    markGuidedCourseManaged('another-course');
+    const pending = preparePBLScenesForDocumentPersistence(STAGE, [pblScene(project())]);
+    learnerKey = 'user:other';
+    window.dispatchEvent(new Event('auth-change'));
+    expect(isGuidedCourseManaged('another-course')).toBe(false);
+    expect(markLegacyGuidedCourse(STAGE)).toBe(true);
+    await expect(pending).rejects.toThrow('no longer open');
+    const design = pblScene(stripToDesignTemplate(project()));
+    const [loaded] = await hydratePBLScenesFromRuntime(STAGE, [design]);
+    expect(loaded.content).toMatchObject({ projectV2: { submissions: [] } });
+    expect(await runtimeStore.listSessions(STAGE, learnerKey)).toHaveLength(0);
+  });
+
   it('keeps the learner work on screen, with no save', async () => {
     await openAndSync();
 

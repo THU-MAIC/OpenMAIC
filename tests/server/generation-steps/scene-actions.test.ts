@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AICallFn } from '@openmaic/generation';
 
 import { generateSceneActions } from '@/lib/server/generation/steps/scene-actions';
+import { createStubProjectV2 } from '@/lib/server/agent-runtime/course-edit/apply';
 import type { SceneOutline } from '@/lib/types/generation';
 
 import { fakeModel, testLogger } from './helpers';
@@ -67,6 +68,20 @@ describe('scene actions step', () => {
     });
     expect(result.scene).toMatchObject({ stageId: 'stage-1', type: 'slide', title: 'Second' });
     expect(result.previousSpeeches).toEqual(['Now the second part.', 'Let us look closer.']);
+  });
+
+  it('does not assemble a project that cannot start a task', async () => {
+    await expect(
+      generateSceneActions(
+        {
+          ...body,
+          model,
+          outline: { ...body.outline, type: 'pbl' },
+          content: { type: 'pbl', projectV2: createStubProjectV2('Draft') },
+        },
+        { log: testLogger() },
+      ),
+    ).rejects.toThrow('Failed to build scene');
   });
 
   it('drops an action type the model invented and keeps the rest of the scene', async () => {

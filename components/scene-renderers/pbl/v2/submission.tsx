@@ -1,5 +1,7 @@
 'use client';
 
+import { useGuidedStudy } from './guided-study';
+
 /**
  * PBL v2 — Submission side panel.
  *
@@ -43,6 +45,7 @@ import {
 
 import {
   addSubmission,
+  buildRevisionGuidanceMessage,
   listSubmissionsForMicrotask,
 } from '@/lib/pbl/v2/operations/runtime/submission';
 import {
@@ -247,48 +250,7 @@ export function taskEvaluationCanAdvance(evaluation: PBLEvaluation | undefined):
   return taskEvaluationCanComplete(evaluation);
 }
 
-export function buildRevisionGuidanceMessage(args: {
-  evaluation: PBLEvaluation;
-  instructorId?: string;
-  microtaskId: string;
-  language?: string;
-  revisionAttempt?: number;
-}): PBLChatMessage | null {
-  if (!args.instructorId) return null;
-  const zh = args.language === 'zh-CN' || args.language === 'zh-TW';
-  const attempt = Math.max(1, args.revisionAttempt ?? 1);
-  const zhOpening =
-    attempt <= 1
-      ? '这版先别急着往下走。'
-      : attempt === 2
-        ? '这次还需要再补一轮。'
-        : '还需要继续改一下。';
-  const enOpening =
-    attempt <= 1
-      ? "Let's pause here before moving on."
-      : attempt === 2
-        ? 'This still needs one more revision pass.'
-        : 'Please keep revising this before we move on.';
-  const content = zh
-    ? [
-        zhOpening,
-        '',
-        '先参照上面的任务点评，把最影响下一步的一两处改稳。改好后在右侧重新提交，我再帮你看。',
-      ].join('\n')
-    : [
-        enOpening,
-        '',
-        "Use the task review above to tighten the one or two points that most affect the next step. Submit the revision on the right, and I'll review it again.",
-      ].join('\n');
-  return {
-    id: 'msg_' + Date.now().toString(16) + Math.random().toString(16).slice(2, 6),
-    agentId: args.instructorId,
-    roleType: 'instructor',
-    content,
-    ts: new Date().toISOString(),
-    microtaskId: args.microtaskId,
-  };
-}
+export { buildRevisionGuidanceMessage };
 
 export function PBLV2SubmissionPanel({
   project,
@@ -298,6 +260,7 @@ export function PBLV2SubmissionPanel({
   onInstructorStreamingChange,
   instructorStreaming,
 }: Props) {
+  const guided = useGuidedStudy();
   const { t } = useI18n();
   const current = useMemo(() => {
     const ms = project.milestones.find((m) => m.status === 'active');
@@ -354,12 +317,20 @@ export function PBLV2SubmissionPanel({
     return map;
   }, [project.milestones]);
 
-  const [modalOpen, setModalOpen] = useState(false);
+  // A second window can advance the task while the learner is editing.
+  // Keep the draft on screen, but never attach it to a different revision.
+  const [editing, setEditing] = useState<{
+    taskId: string;
+    title: string;
+    milestoneId: string;
+    revision?: number;
+  }>();
   const [evaluating, setEvaluating] = useState(false);
   const [viewer, setViewer] = useState<PBLSubmission | null>(null);
   // Lock submitting while any stream is feeding the chat (instructor reply /
   // task eval / stage card) or this panel's own eval is running.
-  const submitLocked = isSubmitLockedDuringStream({ instructorStreaming, evaluating });
+  const submitLocked =
+    !!guided?.retryable || isSubmitLockedDuringStream({ instructorStreaming, evaluating });
   // Surfaced when the post-submit evaluation stream fails (HTTP non-2xx /
   // no body / SSE error), so the learner isn't left with a silent "已提交"
   // and no evaluation, guidance or progress.
@@ -574,7 +545,12 @@ export function PBLV2SubmissionPanel({
         evaluation,
         instructorId,
         microtaskId,
-        language: guidanceProject.language,
+        copy: {
+          revisionFirst: t('pbl.v2.submission.revisionFirst'),
+          revisionSecond: t('pbl.v2.submission.revisionSecond'),
+          revisionFurther: t('pbl.v2.submission.revisionFurther'),
+          revisionNextSteps: t('pbl.v2.submission.revisionNextSteps'),
+        },
         revisionAttempt,
       });
       if (!guidance) return;
@@ -651,7 +627,13 @@ export function PBLV2SubmissionPanel({
             <button
               type="button"
               onClick={() => {
-                if (!submitLocked) setModalOpen(true);
+                if (!submitLocked && current)
+                  setEditing({
+                    taskId: current.task.id,
+                    title: current.task.title,
+                    milestoneId: current.milestone.id,
+                    revision: guided?.revision,
+                  });
               }}
               disabled={submitLocked}
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary px-3 py-2 text-xs font-medium text-primary-foreground shadow-[0_0_28px_rgba(155,124,255,0.26)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
@@ -700,16 +682,28 @@ export function PBLV2SubmissionPanel({
         />
       )}
 
-      {modalOpen && current && (
+      {editing && (
         <SubmissionModal
           project={project}
-          microtaskId={current.task.id}
-          milestoneId={current.milestone.id}
-          microtaskTitle={current.task.title}
-          existing={existing}
+          microtaskId={editing.taskId}
+          milestoneId={editing.milestoneId}
+          microtaskTitle={editing.title}
+          existing={current?.task.id === editing.taskId ? existing : []}
           submitLocked={submitLocked}
-          onClose={() => setModalOpen(false)}
-          onSubmit={(args) => {
+          onClose={() => setEditing(undefined)}
+          onSubmit={async (args) => {
+            if (
+              !current ||
+              current.task.id !== editing.taskId ||
+              guided?.revision !== editing.revision
+            )
+              throw new Error(t('sandbox.errors.progressChanged'));
+            if (guided) {
+              const { milestoneId: _, ...submission } = args;
+              if (await guided.act({ action: 'submit', submission })) setEditing(undefined);
+              else throw new Error(t('sandbox.requestFailed'));
+              return;
+            }
             // Apply the submission to a clone so React picks up the
             // change; addSubmission mutates the project, so we clone
             // first to keep render semantics clean.
@@ -718,7 +712,7 @@ export function PBLV2SubmissionPanel({
             appendSubmissionReceiptMessage(next, sub);
             onProjectChange(next);
             onSubmissionAdded?.(sub, args.microtaskId);
-            setModalOpen(false);
+            setEditing(undefined);
             void runImmediateTaskEval(next, args.milestoneId, args.microtaskId, current.task.title);
           }}
         />
@@ -901,7 +895,7 @@ interface SubmissionModalProps {
     filename?: string;
     mimeType?: string;
     fileUrl?: string;
-  }) => void;
+  }) => Promise<void>;
 }
 
 function SubmissionModal({
@@ -914,6 +908,7 @@ function SubmissionModal({
   onClose,
   onSubmit,
 }: SubmissionModalProps) {
+  const guided = useGuidedStudy();
   const { t } = useI18n();
   // Whether the model the evaluation runs on (the workspace's classroom slot)
   // can read images, using the same model capabilities as the evaluator.
@@ -1000,14 +995,12 @@ function SubmissionModal({
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
-    // Image / screenshot: store via OpenMAIC's existing object storage
-    // (reused, not modified); fall back to an inline base64 data URL only when
-    // storage is unconfigured (capped to avoid bloating the project). The image
-    // itself is the submission and is fed to a vision-capable evaluator.
+    // The guided worker accepts bounded inline images. Only the legacy
+    // endpoint supports passing an external media URL through the browser.
     if (isImageFile(file)) {
       setUploading(true);
       try {
-        let src = await uploadBlobToStorage(file, 'media', ac.signal);
+        let src = guided ? undefined : await uploadBlobToStorage(file, 'media', ac.signal);
         if (ac.signal.aborted) return;
         if (!src) {
           if (file.size > IMAGE_BASE64_CAP) {
@@ -1035,8 +1028,7 @@ function SubmissionModal({
     }
     // PDF: parse to text via OpenMAIC's existing /api/parse-pdf (reused, not
     // modified), so the parsed text flows through the unchanged text-based
-    // evaluator. The original PDF is kept at `fileUrl` (object storage,
-    // best-effort) for download/view.
+    // evaluator. Only the legacy endpoint accepts a best-effort media URL.
     if (isPdfFile(file)) {
       setParsing(true);
       try {
@@ -1056,7 +1048,7 @@ function SubmissionModal({
         textFromFileRef.current = true;
         setFilename(file.name);
         setMimeType('application/pdf');
-        const url = await uploadBlobToStorage(file, 'media', ac.signal);
+        const url = guided ? undefined : await uploadBlobToStorage(file, 'media', ac.signal);
         if (ac.signal.aborted) return;
         setFileUrl(url ?? undefined);
       } catch (e) {
@@ -1139,25 +1131,18 @@ function SubmissionModal({
     }
     setBusy(true);
     setError(null);
-    // addSubmission is synchronous; the only "async-ish" thing here
-    // is the upstream onProjectChange + downstream evaluator
-    // invocation (in PR 6.6). Wrapping in a microtask ensures the
-    // disabled button state is rendered before we re-enter.
-    queueMicrotask(() => {
-      try {
-        onSubmit({
-          microtaskId,
-          milestoneId,
-          kind: fileUrl || mode === 'file' ? 'file' : 'text',
-          content: text,
-          filename: filename || undefined,
-          mimeType: mimeType || undefined,
-          fileUrl: fileUrl || undefined,
-        });
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-        setBusy(false);
-      }
+    // Keep the original text and attachment available until admission succeeds.
+    void onSubmit({
+      microtaskId,
+      milestoneId,
+      kind: fileUrl || mode === 'file' ? 'file' : 'text',
+      content: text,
+      filename: filename || undefined,
+      mimeType: mimeType || undefined,
+      fileUrl: fileUrl || undefined,
+    }).catch((e: unknown) => {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusy(false);
     });
   };
 

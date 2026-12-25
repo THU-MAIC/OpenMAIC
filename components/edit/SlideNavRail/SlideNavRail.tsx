@@ -4,6 +4,7 @@ import { Fragment, useCallback, useMemo } from 'react';
 import { Reorder } from 'motion/react';
 import { PageRail } from '@/components/stage/page-rail';
 import { useStageStore } from '@/lib/store';
+import { projectDesignForCopy } from '@/lib/pbl/v2/runtime/persisted-scene';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { commitCourseEdit } from '@/lib/edit/course-edit';
@@ -46,7 +47,6 @@ export function SlideNavRail({
   const setScenes = useStageStore.use.setScenes();
   const insertSceneAfter = useStageStore.use.insertSceneAfter();
   const deleteScene = useStageStore.use.deleteScene();
-  const stage = useStageStore.use.stage();
   const collapsed = useSettingsStore((s) => s.sidebarCollapsed);
   const setCollapsed = useSettingsStore((s) => s.setSidebarCollapsed);
 
@@ -86,13 +86,12 @@ export function SlideNavRail({
       if (!source) return;
       const anchorIndex = scenes.findIndex((s) => s.id === sceneId);
       const newOrder = anchorIndex + 2;
-      // Slide scenes get a deep clone with reseeded element IDs; non-slide
-      // scenes just get a shallow id + title bump.
+      // Slides need fresh element IDs. Projects carry only their design into the new page.
       const copy: Scene =
         source.type === 'slide'
           ? duplicateSlideScene(source, t('edit.nav.copySuffix'), newOrder)
           : {
-              ...source,
+              ...projectDesignForCopy(source),
               id: crypto.randomUUID(),
               title: `${source.title} ${t('edit.nav.copySuffix')}`,
               order: newOrder,
