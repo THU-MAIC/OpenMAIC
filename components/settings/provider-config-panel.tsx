@@ -341,9 +341,7 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
                     </div>
                   )}
                 </>
-              ) : (
-                <p className="text-sm font-mono break-all">{presetChatBaseUrl}</p>
-              )}
+              ) : null}
               {requestBaseUrl ? (
                 <p className="text-xs text-muted-foreground break-all">
                   {t('settings.requestUrl')}: {requestBaseUrl + requestEndpointPath}

@@ -1274,6 +1274,13 @@ describe('multi-host token plan endpoints (#2750)', () => {
     );
     expect(document.body.querySelector('input[name="llm-base-url-volcengine-ark"]')).toBeNull();
     expect(document.body.textContent).toContain('settings.serverConfig.multiHostEndpoints');
+    // Read-only multi-host plans match the other read-only Settings tabs:
+    // only the muted Request URL line and the explanation, no separate URL line.
+    const standaloneUrlLines = [...document.body.querySelectorAll('p')].filter(
+      (el) => el.textContent?.trim() === arkPlanUrls.chat,
+    );
+    expect(standaloneUrlLines).toEqual([]);
+    expect(document.body.querySelector('p.text-sm.font-mono')).toBeNull();
 
     const host = document.body.querySelector('input[name="llm-base-url-volcengine-ark"]');
     if (host) {
