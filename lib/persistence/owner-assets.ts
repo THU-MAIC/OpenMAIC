@@ -40,6 +40,7 @@
 import {
   AssetNotFoundError,
   AssetImmutableError,
+  DocumentWriteRefusedError,
   type AssetIdentity,
   type AssetBytes,
   type AssetIndirectRead,
@@ -172,24 +173,31 @@ async function hostAllowsAssetRead(
   return false;
 }
 
+/** The legacy shared entries the stored course names. */
 async function legacyAssetsNamedBy(db: OwnerAssetQueryable, courseId: string): Promise<string[]> {
   const { rows } = await db.query(
-    `SELECT DISTINCT r.asset_id
-       FROM document_asset_refs r
-       JOIN asset_entries e ON e.id = r.asset_id
-      WHERE r.stage_id = $1 AND r.scope <> 'retained' AND e.principal = $2`,
+    `SELECT e.id
+       FROM asset_entries e
+      WHERE e.principal = $2
+        AND e.id IN (
+          SELECT named[1]
+            FROM (SELECT data FROM document_stages WHERE id = $1
+                  UNION ALL
+                  SELECT data FROM document_scenes WHERE stage_id = $1) AS stored,
+                 regexp_matches(stored.data::text, '"(ast_[0-9a-z]+)"', 'g') AS named
+        )`,
     [courseId, LEGACY_SHARED_ASSET_PRINCIPAL],
   );
-  return (rows as { asset_id: string }[]).map((row) => row.asset_id);
+  return (rows as { id: string }[]).map((row) => row.id);
 }
 
 /**
  * Write a course in its transaction. Where a host decides who may read a
  * course, a legacy shared entry the write newly names is held to the read rule
- * above: if the writer may read none of the courses that use it, naming it
- * records no reference, as naming another owner's entry never does. Otherwise
- * the writer's own course would make it readable. What the course named before
- * stays.
+ * above: the write is refused if the writer may read none of the courses that
+ * use it, because its own course would make the entry readable. What the
+ * course named before stays, and an entry no other course uses belongs to none.
+ * Another owner's entry needs no question: naming it records no reference.
  */
 export async function writeWithinReadableAssets<T>(
   db: OwnerAssetQueryable,
@@ -198,20 +206,21 @@ export async function writeWithinReadableAssets<T>(
   write: () => Promise<T>,
 ): Promise<T> {
   if (!hostAuthorizesCourseReads()) return write();
+  const { rows } = await db.query('SELECT 1 FROM asset_entries WHERE principal = $1 LIMIT 1', [
+    LEGACY_SHARED_ASSET_PRINCIPAL,
+  ]);
+  if (rows.length === 0) return write();
   const before = new Set(await legacyAssetsNamedBy(db, courseId));
   const result = await write();
-  const refused: string[] = [];
   for (const ref of await legacyAssetsNamedBy(db, courseId)) {
     if (before.has(ref)) continue;
-    if (!(await hostAllowsAssetRead(db, ref, LEGACY_SHARED_ASSET_PRINCIPAL, writer, courseId)))
-      refused.push(ref);
-  }
-  if (refused.length > 0) {
-    await db.query(
-      `DELETE FROM document_asset_refs
-        WHERE stage_id = $1 AND scope <> 'retained' AND asset_id = ANY($2::text[])`,
-      [courseId, refused],
-    );
+    if (!(await hostAllowsAssetRead(db, ref, LEGACY_SHARED_ASSET_PRINCIPAL, writer, courseId))) {
+      throw new DocumentWriteRefusedError(
+        courseId,
+        'ASSET_NOT_FOUND',
+        `the course names a file that does not exist: ${JSON.stringify(ref)}`,
+      );
+    }
   }
   return result;
 }

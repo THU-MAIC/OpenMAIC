@@ -1162,8 +1162,8 @@ registers `courses.authorizeRead`. It is asked wherever a course is read:
   their own id (`/api/persistence/assets/{id}/content`). A file is readable to
   whoever may read one of the courses that use it;
 - naming a file of the old shared partition in a course of one's own. If the
-  writer may read none of the courses that use it, the write records no
-  reference to it, as for an unknown id, and the file stays unreadable.
+  writer may read none of the courses that use it, the write is refused with
+  `403 ASSET_NOT_FOUND`. What a course already names stays.
 
 What to know when you write one:
 

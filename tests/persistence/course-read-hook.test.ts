@@ -227,9 +227,12 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     expect((await assetBytes(READER)).status).toBe(404);
     // A legacy shared one: only for who may read a course that uses it.
     await pool.query("UPDATE asset_entries SET principal = 'shared' WHERE id = $1", [asset]);
-    expect((await naming('own-1', READER)).status).toBe(204);
-    expect((await naming('own-2', READER)).status).toBe(204);
-    expect((await assetBytes(READER)).status).toBe(404);
+    const refused = await naming('own-2', READER);
+    expect([refused.status, await refused.text()]).toEqual([
+      403,
+      expect.stringContaining('ASSET_NOT_FOUND'),
+    ]);
+    expect((await persistence('/documents/own-2', READER)).status).toBe(404);
     expect((await naming('own-3', OTHER)).status).toBe(204);
     const { rows } = await pool.query(
       'SELECT stage_id FROM document_asset_refs WHERE asset_id = $1 ORDER BY stage_id',
