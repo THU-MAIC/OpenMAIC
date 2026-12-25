@@ -140,15 +140,15 @@ it('prevents new browser modules on the standalone worker graph', () => {
   expect(found.sort()).toEqual(runtimeExceptions);
 });
 
-// The Runtime contract and kernel (`runtime/`) converge on TypeBox: no file
-// there may import zod. The contract is also self-contained, so its generated
-// SDK and OpenAPI document never depend on application code.
+// The product validates with TypeBox. Only the files listed here still import
+// zod; the list may only shrink. The Runtime contract is also self-contained,
+// so its generated SDK and OpenAPI document never depend on application code.
 const zod = /^zod(?:\/|$)/;
 const contractDependency = /^(?:typebox(?:\/|$)|node:|prettier$)/;
 
 function sourceFiles(directory: string) {
   return readdirSync(directory, { recursive: true, encoding: 'utf8' })
-    .filter((file) => /\.[cm]?[jt]sx?$/.test(file))
+    .filter((file) => /\.[cm]?[jt]sx?$/.test(file) && !file.split(sep).includes('node_modules'))
     .map((file) => posix.join(directory, file.split(sep).join('/')));
 }
 
@@ -162,8 +162,36 @@ function zodImports(file: string, source?: string) {
     .map((target) => `${file} -> ${target}`);
 }
 
-it('keeps zod out of runtime/', () => {
-  expect(sourceFiles('runtime').flatMap((file) => zodImports(file))).toEqual([]);
+const productDirectories = [
+  'app',
+  'cli',
+  'components',
+  'configs',
+  'launcher',
+  'lib',
+  'render-service',
+  'runtime',
+  'scripts',
+];
+const productFiles = ['instrumentation.ts', 'next.config.ts', 'proxy.ts'];
+const zodExceptions = [
+  'components/scene-renderers/pbl/v3/use-project-drafts.ts -> zod',
+  'lib/audio/voice-config-schema.ts -> zod',
+  'lib/chat/pi/interactive-state-evidence.ts -> zod',
+  'lib/pbl/v2/agents/planner.ts -> zod',
+  'lib/pbl/v2/operations/runtime/schemas.ts -> zod',
+  'lib/pbl/v3/domain/project/project-schema.ts -> zod',
+  'lib/server/native-chat/turn-material.ts -> zod',
+  'lib/server/pbl-v3/application.ts -> zod',
+  'lib/server/pbl-v3/generation/author.ts -> zod',
+  'lib/server/pbl-v3/generation/source.ts -> zod',
+  'lib/server/pbl-v3/project-package.ts -> zod',
+  'lib/server/pbl-v3/report-analysis.ts -> zod',
+];
+
+it('keeps zod out of the product, except in the listed files', () => {
+  const files = [...productDirectories.flatMap(sourceFiles), ...productFiles];
+  expect(files.flatMap((file) => zodImports(file)).sort()).toEqual(zodExceptions);
 });
 
 it('finds zod in every import form', () => {
