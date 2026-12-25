@@ -412,7 +412,8 @@ Material folders are not the course folders.
 
 The `renders` resource is the owner's exports of a course as MP4
 (`lib/server/render-queue/**`). The project archive is still compiled in the
-browser. It is listed among the features where `RENDER_SERVICE_URL` is set.
+browser. `GET /v1/renders` says whether this installation can render at all
+(`RENDER_SERVICE_URL`).
 
 - **An export** is a command that registers the archive, a `PUT` for each part
   and a command that completes it, which queues the export. From then on it does
