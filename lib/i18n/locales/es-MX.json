@@ -20,6 +20,7 @@
     "INVALID_URL": "La dirección de la API en Configuración no es válida. Revísala e inténtalo de nuevo.",
     "PROVIDER_DISABLED": "El modelo actual no está disponible. Selecciona otro en Configuración.",
     "PROVIDER_AUTH_FAILED": "El servicio del modelo rechazó la clave de API actual. Revísala en Configuración.",
+    "PLAN_CONNECTION_EXPIRED": "La conexión con tu plan venció. Vuelve a conectarlo en Configuración.",
     "PROVIDER_NOT_FOUND": "El servicio del modelo no encontró este modelo o esta dirección de la API. Revísalos en Configuración.",
     "PROVIDER_UNREACHABLE": "No se pudo conectar con el servicio del modelo. Revisa tu red y la dirección de la API en Configuración, o inténtalo de nuevo más tarde.",
     "PROVIDER_QUOTA_EXHAUSTED": "Se ha agotado la cuota de generación. Revisa la cuota de tu plan o el saldo de tu cuenta, o contacta al administrador antes de volver a intentarlo.",
@@ -355,7 +356,17 @@
   },
   "voice": {
     "startListening": "Entrada de voz",
-    "stopListening": "Detener grabación"
+    "stopListening": "Detener grabación",
+    "error": {
+      "failed": "El reconocimiento de voz falló. Inténtalo de nuevo.",
+      "notConfigured": "El reconocimiento de voz no está configurado. Agrega un servicio en Configuración.",
+      "unsupported": "Este navegador no admite el reconocimiento de voz.",
+      "noSpeech": "No se detectó voz. Inténtalo de nuevo.",
+      "noMicrophone": "No se pudo acceder al micrófono. Revisa que esté conectado y que otra aplicación no lo esté usando.",
+      "microphoneDenied": "El acceso al micrófono está bloqueado. Permítelo en la configuración del navegador.",
+      "network": "No se pudo conectar con el servicio de reconocimiento de voz. Revisa tu red e inténtalo de nuevo.",
+      "tooLarge": "La grabación es demasiado larga. Graba una más corta."
+    }
   },
   "stage": {
     "currentScene": "Escena actual",
@@ -838,9 +849,9 @@
     "ready": "El pizarrón está listo",
     "readyHint": "Los elementos aparecerán aquí cuando la IA los agregue",
     "clearSuccess": "El pizarrón se limpió correctamente",
-    "clearError": "Error al limpiar el pizarrón: ",
+    "clearError": "No se pudo limpiar el pizarrón. Inténtalo de nuevo.",
     "resetView": "Restablecer vista",
-    "restoreError": "Error al restaurar el pizarrón: ",
+    "restoreError": "No se pudo restaurar el pizarrón. Inténtalo de nuevo.",
     "history": "Historial",
     "restore": "Restaurar",
     "noHistory": "Aún no hay historial",
@@ -984,7 +995,7 @@
         "milestoneFeedbackPending": "La retroalimentación del hito aparecerá cuando esté lista.",
         "emptyChat": "Aún no hay mensajes.",
         "emptyChatHint": "Tu recorrido del proyecto con {{name}} comenzará aquí.",
-        "continueError": "No se pudo continuar: {{error}}",
+        "continueError": "No se pudo continuar a la siguiente etapa. Inténtalo de nuevo más tarde.",
         "stillTyping": "Sigue escribiendo",
         "handoverHint": "Haz clic en \"Continuar a la siguiente etapa\" para seguir.",
         "emptyOutput": "No llegó una nueva respuesta esta vez. Inténtalo de nuevo."
@@ -1026,11 +1037,11 @@
         "textSubmission": "Entrega de texto",
         "fileTooLarge": "El archivo supera el límite de 5 MB. Intenta dividirlo o comprimirlo.",
         "contentRequired": "El contenido no puede estar vacío",
-        "readFileFailed": "No se pudo leer el archivo: {{error}}",
+        "readFileFailed": "No se pudo leer el archivo. Inténtalo de nuevo.",
         "parsingPdf": "Analizando PDF…",
-        "parsePdfFailed": "No se pudo analizar el PDF: {{error}}",
+        "parsePdfFailed": "No se pudo analizar el PDF. Inténtalo de nuevo más tarde o pega el texto.",
         "pdfNoText": "No se encontró texto extraíble en este PDF.",
-        "imageUploadFailed": "No se pudo subir la imagen: {{error}}",
+        "imageUploadFailed": "No se pudo subir la imagen. Inténtalo de nuevo más tarde.",
         "imageTooLargeNoStorage": "La imagen es demasiado grande para adjuntarla sin almacenamiento configurado (máx. 2 MB en local).",
         "imageNeedsCaptionNoVision": "El modelo actual no puede leer imágenes. Agrega una descripción de texto de la imagen antes de entregar, o cambia a un modelo con visión en Configuración.",
         "unsupportedFileType": "Tipo de archivo no compatible. Solo se aceptan archivos de texto (.txt, .md, .csv, .json, .py, …) y PDF.",
@@ -1048,7 +1059,7 @@
         "submitOutput": "Entregar",
         "evaluating": "Evaluando la entrega…",
         "lockedWhileStreaming": "El instructor está respondiendo — espera antes de entregar.",
-        "evalFailed": "La evaluación falló: {{error}}",
+        "evalFailed": "La evaluación falló. Vuelve a entregar tu trabajo más tarde.",
         "submittedCount": "{{count}} entregas",
         "submissionHistory": "Historial de entregas",
         "fromTask": "Tarea: {{title}}",
@@ -1063,7 +1074,8 @@
         "fileRead": "Leído: {{filename}} · {{size}} KB",
         "submittedBadge": "Entregado ({{count}})",
         "receiptFile": "Archivo: {{filename}}",
-        "receiptTemplate": "Trabajo entregado para esta tarea ({{label}})."
+        "receiptTemplate": "Trabajo entregado para esta tarea ({{label}}).",
+        "submitFailed": "No se pudo entregar tu trabajo. Inténtalo de nuevo."
       },
       "agentTabs": {
         "noAgent": "No hay un agente IA configurado para este proyecto."
@@ -3128,7 +3140,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",

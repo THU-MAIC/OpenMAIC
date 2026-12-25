@@ -48,6 +48,14 @@ describe('what a paused run says', () => {
     });
   });
 
+  it('says that the connection of a plan expired, whichever step met it', () => {
+    for (const step of ['research', 'outline', 'scene:0:content', 'scene:0:narration']) {
+      expect(at(step, { errorCode: 'PLAN_CONNECTION_EXPIRED' })).toEqual({
+        key: 'errors.PLAN_CONNECTION_EXPIRED',
+      });
+    }
+  });
+
   it('chooses the sentence of a scene step or the outline by its code', () => {
     for (const code of ['PROVIDER_AUTH_FAILED', 'RATE_LIMITED', 'MISSING_API_KEY']) {
       expect(at('scene:0:content', { errorCode: code })).toEqual({

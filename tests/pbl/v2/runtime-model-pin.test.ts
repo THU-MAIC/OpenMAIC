@@ -53,6 +53,7 @@ describe('PBL v2 runtime routes forward MODEL_ROUTES stages', () => {
       model: {},
       thinkingConfig: undefined,
       modelInfo: null,
+      resolution: { registryId: 'openai' },
     });
   });
 

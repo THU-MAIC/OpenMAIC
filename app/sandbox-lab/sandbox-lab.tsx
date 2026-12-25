@@ -1,24 +1,14 @@
 'use client';
-import { getClientTranslation } from '@/lib/i18n';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 
 import { useEffect, useRef, useState } from 'react';
+import {
+  rethrowConnectionLoss,
+  sandboxApi as api,
+  sandboxBase as base,
+} from '@/components/sandbox/client';
 import type { SandboxCommandResult, SandboxEnvironment, SandboxProfile } from '@/lib/sandbox/types';
-
-const base = '/api/sandbox/environments';
-
-async function api<T>(path = '', method = 'GET', body?: unknown): Promise<T> {
-  const response = await fetch(base + path, {
-    method,
-    headers: { 'X-OpenMAIC-Sandbox': '1', 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = await response.json();
-  if (!response.ok || !json.success)
-    throw new Error(json.error?.message ?? getClientTranslation('sandbox.sandboxRequestFailed'));
-  return json.data;
-}
 
 /** Opt-in developer surface. It uses the same public APIs as future consumers. */
 export default function SandboxLab() {
@@ -123,7 +113,7 @@ export default function SandboxLab() {
     const response = await fetch(`${base}/${id}/terminals/${current.id}/events`, {
       headers: { 'X-OpenMAIC-Sandbox': '1' },
       signal: controller.signal,
-    });
+    }).catch(rethrowConnectionLoss);
     if (!response.ok || !response.body) throw new Error(t('sandbox.terminalConnectionFailed'));
     const reader = response.body.getReader();
     const decoder = new TextDecoder();

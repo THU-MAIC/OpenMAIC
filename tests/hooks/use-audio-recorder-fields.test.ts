@@ -161,3 +161,16 @@ describe('transcription request fields', () => {
     expect(read.filter((name) => !TRANSCRIPTION_REQUEST_FIELDS.has(name))).toEqual([]);
   });
 });
+
+describe('a transcription that failed', () => {
+  it.each([
+    [{ errorCode: 'ASR_INPUT_TOO_LARGE', error: 'Audio exceeds 25 MB' }, 'voice.error.tooLarge'],
+    [{ error: 'Transcription failed' }, 'voice.error.failed'],
+  ])('is told in the language of the user: %o', async (refusal, sentence) => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(refusal, { status: 500 }));
+    await render();
+    await act(async () => recorder.startRecording());
+    await act(async () => recorder.stopRecording());
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(sentence));
+  });
+});

@@ -7,6 +7,7 @@
  *
  * POST /api/generate/tts
  */
+import { addressed, hideConnections, type CallConnection } from '@/lib/server/connection-text';
 import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { modelAuthorizationResponse } from '@/lib/server/api-response';
 
@@ -71,6 +72,7 @@ export async function POST(req: NextRequest) {
   // The provider and voice the narration resolves, for the failure log.
   const trace: { providerId?: string; voice?: string } = {};
   let audioId: string | undefined;
+  let service: CallConnection | undefined;
   try {
     const body = await req.json();
     const retired = retiredProviderFieldsResponse(body, [
@@ -109,6 +111,7 @@ export async function POST(req: NextRequest) {
       if (refused) return refused;
       throw error;
     }
+    service = addressed('tts', connection.providerId, connection);
     const resumable = body.resumableNarration === true;
     const narration = await synthesizeNarration(
       {
@@ -132,7 +135,8 @@ export async function POST(req: NextRequest) {
       base64,
       format: narration.format,
     });
-  } catch (error) {
+  } catch (caught) {
+    const error = hideConnections(caught, service ? [service] : []);
     const authorization = modelAuthorizationResponse(error);
     if (authorization) return authorization;
     if (error instanceof StepRefusal) {

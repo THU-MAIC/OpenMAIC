@@ -20,6 +20,7 @@
     "INVALID_URL": "The API address in Settings is invalid. Check it and try again.",
     "PROVIDER_DISABLED": "The current model is unavailable. Select another model in Settings.",
     "PROVIDER_AUTH_FAILED": "The model service rejected the current API key. Check it in Settings.",
+    "PLAN_CONNECTION_EXPIRED": "The connection to your plan has expired. Reconnect it in Settings.",
     "PROVIDER_NOT_FOUND": "The model service could not find this model or API address. Check both in Settings.",
     "PROVIDER_UNREACHABLE": "Could not connect to the model service. Check your network and the API address in Settings, or try again later.",
     "PROVIDER_QUOTA_EXHAUSTED": "Generation quota has been exhausted. Check your plan allowance or account balance, or contact your administrator before retrying.",
@@ -355,7 +356,17 @@
   },
   "voice": {
     "startListening": "Voice input",
-    "stopListening": "Stop recording"
+    "stopListening": "Stop recording",
+    "error": {
+      "failed": "Speech recognition failed. Try again.",
+      "notConfigured": "Speech recognition is not set up. Add a service in Settings.",
+      "unsupported": "This browser does not support speech recognition.",
+      "noSpeech": "No speech was detected. Try again.",
+      "noMicrophone": "Could not access the microphone. Check that it is connected and not in use.",
+      "microphoneDenied": "Microphone access is blocked. Allow it in the browser settings.",
+      "network": "Could not connect to the speech recognition service. Check your network and try again.",
+      "tooLarge": "The recording is too long. Record a shorter one."
+    }
   },
   "stage": {
     "currentScene": "Current Scene",
@@ -838,9 +849,9 @@
     "ready": "Whiteboard is ready",
     "readyHint": "Elements will appear here when added by AI",
     "clearSuccess": "Whiteboard cleared successfully",
-    "clearError": "Failed to clear whiteboard: ",
+    "clearError": "Could not clear the whiteboard. Try again.",
     "resetView": "Reset View",
-    "restoreError": "Failed to restore whiteboard: ",
+    "restoreError": "Could not restore the whiteboard. Try again.",
     "history": "History",
     "restore": "Restore",
     "noHistory": "No history yet",
@@ -984,7 +995,7 @@
         "milestoneFeedbackPending": "The milestone feedback will appear once ready.",
         "emptyChat": "No messages yet.",
         "emptyChatHint": "Your project walkthrough with {{name}} will start here.",
-        "continueError": "Unable to continue: {{error}}",
+        "continueError": "Could not continue to the next stage. Try again later.",
         "stillTyping": "Still typing",
         "handoverHint": "Click \"Continue to Next Stage\" to keep going.",
         "emptyOutput": "No new response came through this turn. Please try again."
@@ -1026,11 +1037,11 @@
         "textSubmission": "Text submission",
         "fileTooLarge": "File exceeds 5 MB limit. Try splitting or compressing.",
         "contentRequired": "Content cannot be empty",
-        "readFileFailed": "Failed to read file: {{error}}",
+        "readFileFailed": "Could not read the file. Try again.",
         "parsingPdf": "Parsing PDF…",
-        "parsePdfFailed": "Failed to parse PDF: {{error}}",
+        "parsePdfFailed": "Could not read the PDF. Try again later, or paste its text.",
         "pdfNoText": "No extractable text found in this PDF.",
-        "imageUploadFailed": "Failed to upload image: {{error}}",
+        "imageUploadFailed": "Could not upload the image. Try again later.",
         "imageTooLargeNoStorage": "Image too large to attach without storage configured (max 2 MB locally).",
         "imageNeedsCaptionNoVision": "The current model can't read images. Add a text description of the image before submitting, or switch to a vision-capable model in Settings.",
         "unsupportedFileType": "Unsupported file type. Only text files (.txt, .md, .csv, .json, .py, …) and PDF are accepted.",
@@ -1048,7 +1059,7 @@
         "submitOutput": "Submit",
         "evaluating": "Evaluating submission…",
         "lockedWhileStreaming": "The instructor is replying — please wait before submitting.",
-        "evalFailed": "Evaluation failed: {{error}}",
+        "evalFailed": "The evaluation failed. Submit again later.",
         "submittedCount": "{{count}} submitted",
         "submissionHistory": "Submission History",
         "fromTask": "Task: {{title}}",
@@ -1063,7 +1074,8 @@
         "fileRead": "Read: {{filename}} · {{size}} KB",
         "submittedBadge": "Submitted ({{count}})",
         "receiptFile": "File: {{filename}}",
-        "receiptTemplate": "Submitted work for this task ({{label}})."
+        "receiptTemplate": "Submitted work for this task ({{label}}).",
+        "submitFailed": "Could not submit your work. Try again."
       },
       "agentTabs": {
         "noAgent": "No AI agent configured for this project."
@@ -3128,7 +3140,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",

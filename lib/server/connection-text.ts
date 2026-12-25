@@ -6,8 +6,10 @@
  */
 
 import { registryDefaultBaseUrl } from '@/lib/config/provider-presets';
+import { isAccountPlanAddress } from '@/lib/config/token-plan-presets';
 import type { SlotCapability } from '@/lib/config/model-slots';
 import type { SlotResolvedModel } from '@/lib/server/model-config/llm';
+import { upstreamHttpStatus } from '@/lib/server/llm-error-response';
 
 /** What a call used to reach its service; a resolved slot has this shape. */
 export interface CallConnection {
@@ -76,20 +78,51 @@ export function withoutConnections(text: string, connections: readonly CallConne
 /** The addresses a failed socket names itself (`connect ECONNREFUSED 10.0.0.5:8080`). */
 function socketAddresses(error: unknown): CallConnection[] {
   const found: CallConnection[] = [];
+  for (const link of chain(error)) {
+    const { address } = link as { address?: unknown };
+    if (typeof address === 'string') found.push({ baseUrl: address });
+  }
+  return found;
+}
+
+const expiredPlans = new WeakSet<Error>();
+
+/** `error` and what it was made from, the outermost first. */
+function* chain(error: unknown): Generator<Error & { lastError?: unknown }> {
   const seen = new Set<unknown>();
   while (error instanceof Error && !seen.has(error)) {
     seen.add(error);
-    const { address } = error as { address?: unknown };
-    if (typeof address === 'string') found.push({ baseUrl: address });
+    yield error;
     error = (error as { lastError?: unknown }).lastError ?? error.cause;
   }
-  return found;
+}
+
+/**
+ * Whether the call failed because the account of a token plan is no longer
+ * connected: its service refused the credential, which the user never typed.
+ */
+export function isPlanConnectionExpired(error: unknown): boolean {
+  return [...chain(error)].some((link) => expiredPlans.has(link));
+}
+
+/** Remember a refusal by a plan's service; a retry may have gone to another one. */
+function markExpiredPlan(error: Error, connections: readonly CallConnection[]): void {
+  if (upstreamHttpStatus(error) !== 401) return;
+  const called = [...chain(error)]
+    .map((link) => (link as { url?: unknown }).url)
+    .find((url) => typeof url === 'string');
+  const reached = called
+    ? connections.filter(({ baseUrl }) => baseUrl && String(called).startsWith(baseUrl))
+    : connections;
+  if (reached.length && reached.every(({ baseUrl }) => isAccountPlanAddress(baseUrl)))
+    expiredPlans.add(error);
 }
 
 /** `error` with neither the keys nor the addresses of `connections` in its text. */
 export function hideConnections<T>(error: T, connections: readonly CallConnection[]): T {
   if (typeof error === 'string') return withoutConnections(error, connections) as T;
   if (error instanceof Error) {
+    markExpiredPlan(error, connections);
     const message = withoutConnections(error.message, [...connections, ...socketAddresses(error)]);
     if (message !== error.message) error.message = message;
   }

@@ -54,6 +54,7 @@ import { DEFAULT_TIER, proficiencyDirectiveFromTarget } from '../operations/kern
 import { buildAdvanceProjectPatch } from '../operations/runtime/advance-patch';
 import { formatScenarioTranscript } from '../operations/runtime/eval-prompts';
 import { trimmedPBLText } from '../readers';
+import { modelFailureEvent } from '../api/model-failure';
 
 const log = createLogger('PBL v2 Instructor');
 
@@ -1565,11 +1566,7 @@ export async function* runInstructorTurn(
     }
   } catch (err) {
     log.warn(`Instructor turn threw: ${err instanceof Error ? err.message : String(err)}`);
-    yield {
-      type: 'error',
-      code: 'STREAM_ERROR',
-      message: err instanceof Error ? err.message : String(err),
-    };
+    yield modelFailureEvent(err, 'STREAM_ERROR');
     yield { type: 'done' };
     return;
   }

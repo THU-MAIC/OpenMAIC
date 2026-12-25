@@ -42,7 +42,7 @@ export async function resolveModel(params: ModelRequest): Promise<SlotResolvedMo
 export async function resolveModelFromRequest(
   req: NextRequest,
   stage: LlmStage,
-): Promise<ResolvedModel> {
+): Promise<SlotResolvedModel> {
   const { requestWorkspaceId } = await import('@/lib/server/model-config/runtime');
   return resolveModel({ stage, workspaceId: await requestWorkspaceId(req) });
 }

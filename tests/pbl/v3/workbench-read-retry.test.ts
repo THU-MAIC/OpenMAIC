@@ -241,7 +241,7 @@ it('explains the draft conflict once and keeps both the draft and a separate cop
   await act(async () => copy.click());
   expect(clipboard.writeText).toHaveBeenCalledWith('Retained learner draft');
   expect(notice.querySelectorAll('.pbl-notice-row')).toHaveLength(2);
-  expect(notice.textContent).toContain('Clipboard is unavailable');
+  expect(notice.textContent).toContain('whiteboard.copyError');
   expect(button('pblV3.ide.copyDraft').disabled).toBe(false);
   expect(host.querySelector('textarea')!.value).toBe('Retained learner draft');
   expect(onSave).not.toHaveBeenCalled();

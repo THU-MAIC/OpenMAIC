@@ -87,7 +87,7 @@ describe.each(['en-US', 'zh-CN'] as const)('workspace errors in %s', (locale) =>
     },
   );
 });
-it('uses a localized fallback for unknown reasons and preserves legacy errors and success shapes', async () => {
+it('uses a localized fallback for unknown reasons, legacy errors and a lost connection', async () => {
   await i18n.changeLanguage('zh-CN');
   expect(sandboxErrorMessage({ reason: 'future-reason', message: 'unrecognized detail' })).toBe(
     zh.sandbox.requestFailed,
@@ -95,7 +95,7 @@ it('uses a localized fallback for unknown reasons and preserves legacy errors an
   expect(sandboxErrorMessage()).toBe(zh.sandbox.requestFailed);
   expect(
     sandboxErrorMessage({ code: 'SANDBOX_CONFLICT', message: 'Existing fixed diagnostic' }),
-  ).toBe('Existing fixed diagnostic');
+  ).toBe(zh.sandbox.requestFailed);
   vi.stubGlobal(
     'fetch',
     vi.fn(async () =>
@@ -119,4 +119,9 @@ it('uses a localized fallback for unknown reasons and preserves legacy errors an
     vi.fn(async () => Response.json({ studyId: 'study' })),
   );
   await expect(pblRequest('/api/test')).resolves.toEqual({ studyId: 'study' });
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+  for (const client of [sandboxRequest, pblRequest, workbenchRequest]) {
+    const lost = await client('/api/test').catch((error: unknown) => error);
+    expect(lost).toMatchObject({ name: 'TypeError', message: zh.sandbox.requestFailed });
+  }
 });

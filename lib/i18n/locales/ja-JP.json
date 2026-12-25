@@ -20,6 +20,7 @@
     "INVALID_URL": "設定の API アドレスが無効です。確認してから再試行してください。",
     "PROVIDER_DISABLED": "現在のモデルは利用できません。設定で別のモデルを選択してください。",
     "PROVIDER_AUTH_FAILED": "モデルサービスが現在の API キーを拒否しました。設定を確認してください。",
+    "PLAN_CONNECTION_EXPIRED": "プランの接続が無効になりました。設定で再接続してください。",
     "PROVIDER_NOT_FOUND": "モデルサービスでこのモデルまたは API アドレスが見つかりません。設定を確認してください。",
     "PROVIDER_UNREACHABLE": "モデルサービスに接続できません。ネットワークと設定の API アドレスを確認するか、しばらくしてから再試行してください。",
     "PROVIDER_QUOTA_EXHAUSTED": "生成に利用できる上限に達しました。プランの利用枠やアカウント残高を確認するか、管理者に連絡し、解決後に再試行してください。",
@@ -355,7 +356,17 @@
   },
   "voice": {
     "startListening": "音声入力",
-    "stopListening": "録音を停止"
+    "stopListening": "録音を停止",
+    "error": {
+      "failed": "音声認識に失敗しました。もう一度お試しください。",
+      "notConfigured": "音声認識が設定されていません。設定でサービスを追加してください。",
+      "unsupported": "このブラウザーは音声認識に対応していません。",
+      "noSpeech": "音声が検出されませんでした。もう一度お試しください。",
+      "noMicrophone": "マイクを使用できません。接続されているか、ほかのアプリで使用中でないか確認してください。",
+      "microphoneDenied": "マイクの使用が許可されていません。ブラウザーの設定で許可してください。",
+      "network": "音声認識サービスに接続できません。ネットワークを確認して再試行してください。",
+      "tooLarge": "録音が長すぎます。短くして録音し直してください。"
+    }
   },
   "stage": {
     "currentScene": "現在のシーン",
@@ -838,9 +849,9 @@
     "ready": "ホワイトボードの準備ができました",
     "readyHint": "AIが追加すると要素がここに表示されます",
     "clearSuccess": "ホワイトボードをクリアしました",
-    "clearError": "ホワイトボードのクリアに失敗しました：",
+    "clearError": "ホワイトボードをクリアできませんでした。もう一度お試しください。",
     "resetView": "表示をリセット",
-    "restoreError": "ホワイトボードの復元に失敗しました：",
+    "restoreError": "ホワイトボードを復元できませんでした。もう一度お試しください。",
     "history": "履歴",
     "restore": "復元",
     "noHistory": "履歴はまだありません",
@@ -984,7 +995,7 @@
         "milestoneFeedbackPending": "ステージフィードバックの準備ができ次第表示されます。",
         "emptyChat": "まだメッセージはありません。",
         "emptyChatHint": "{{name}}とのプロジェクトガイドはここから始まります。",
-        "continueError": "続行できません：{{error}}",
+        "continueError": "次の段階に進めませんでした。しばらくしてからもう一度お試しください。",
         "stillTyping": "まだ入力中",
         "handoverHint": "「次のステージへ進む」を押してください。",
         "emptyOutput": "今回は新しい応答がありませんでした。もう一度お試しください。"
@@ -1026,11 +1037,11 @@
         "textSubmission": "テキスト提出",
         "fileTooLarge": "ファイルが5MBを超えています。分割するか圧縮してください。",
         "contentRequired": "内容を入力してください",
-        "readFileFailed": "ファイルの読み込みに失敗しました：{{error}}",
+        "readFileFailed": "ファイルを読み込めませんでした。もう一度お試しください。",
         "parsingPdf": "PDF を解析中…",
-        "parsePdfFailed": "PDF の解析に失敗しました：{{error}}",
+        "parsePdfFailed": "PDF を解析できませんでした。しばらくしてから再試行するか、本文を貼り付けてください。",
         "pdfNoText": "この PDF から抽出できるテキストがありません。",
-        "imageUploadFailed": "画像のアップロードに失敗しました：{{error}}",
+        "imageUploadFailed": "画像をアップロードできませんでした。しばらくしてからもう一度お試しください。",
         "imageTooLargeNoStorage": "ストレージ未設定では画像が大きすぎます（ローカルは最大 2 MB）。",
         "imageNeedsCaptionNoVision": "現在のモデルは画像を認識できません。送信する前に画像の内容をテキストで補足するか、設定でビジョン対応モデルに切り替えてください。",
         "unsupportedFileType": "未対応のファイル形式です。テキストファイル（.txt, .md, .csv, .json, .py など）と PDF のみ受け付けます。",
@@ -1048,7 +1059,7 @@
         "submitOutput": "提出",
         "evaluating": "提出を評価中...",
         "lockedWhileStreaming": "講師が応答中です。送信は少しお待ちください。",
-        "evalFailed": "評価に失敗しました：{{error}}",
+        "evalFailed": "評価に失敗しました。しばらくしてからもう一度提出してください。",
         "submittedCount": "{{count}} 件提出済み",
         "submissionHistory": "提出履歴",
         "fromTask": "タスク：{{title}}",
@@ -1063,7 +1074,8 @@
         "fileRead": "読み込み済み：{{filename}} · {{size}} KB",
         "submittedBadge": "提出済み（{{count}}）",
         "receiptFile": "ファイル：{{filename}}",
-        "receiptTemplate": "このタスクの成果物を提出しました（{{label}}）。"
+        "receiptTemplate": "このタスクの成果物を提出しました（{{label}}）。",
+        "submitFailed": "提出できませんでした。もう一度お試しください。"
       },
       "agentTabs": {
         "noAgent": "このプロジェクトにはAIエージェントが設定されていません。"
@@ -3128,7 +3140,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",

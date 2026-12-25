@@ -20,6 +20,7 @@
     "INVALID_URL": "설정의 API 주소가 유효하지 않습니다. 확인한 후 다시 시도하세요.",
     "PROVIDER_DISABLED": "현재 모델을 사용할 수 없습니다. 설정에서 다른 모델을 선택하세요.",
     "PROVIDER_AUTH_FAILED": "모델 서비스가 현재 API 키를 거부했습니다. 설정에서 확인하세요.",
+    "PLAN_CONNECTION_EXPIRED": "요금제 연결이 만료되었습니다. 설정에서 다시 연결하세요.",
     "PROVIDER_NOT_FOUND": "모델 서비스에서 이 모델 또는 API 주소를 찾을 수 없습니다. 설정에서 확인하세요.",
     "PROVIDER_UNREACHABLE": "모델 서비스에 연결할 수 없습니다. 네트워크와 설정의 API 주소를 확인하거나 나중에 다시 시도하세요.",
     "PROVIDER_QUOTA_EXHAUSTED": "생성 한도를 모두 사용했습니다. 요금제 한도나 계정 잔액을 확인하거나 관리자에게 문의한 후 다시 시도하세요.",
@@ -355,7 +356,17 @@
   },
   "voice": {
     "startListening": "음성 입력",
-    "stopListening": "녹음 중단"
+    "stopListening": "녹음 중단",
+    "error": {
+      "failed": "음성 인식에 실패했습니다. 다시 시도하세요.",
+      "notConfigured": "음성 인식이 설정되지 않았습니다. 설정에서 서비스를 추가하세요.",
+      "unsupported": "이 브라우저는 음성 인식을 지원하지 않습니다.",
+      "noSpeech": "음성이 감지되지 않았습니다. 다시 시도하세요.",
+      "noMicrophone": "마이크를 사용할 수 없습니다. 연결 상태와 다른 앱의 사용 여부를 확인하세요.",
+      "microphoneDenied": "마이크 사용이 차단되어 있습니다. 브라우저 설정에서 허용하세요.",
+      "network": "음성 인식 서비스에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요.",
+      "tooLarge": "녹음이 너무 깁니다. 더 짧게 녹음하세요."
+    }
   },
   "stage": {
     "currentScene": "현재 장면",
@@ -838,9 +849,9 @@
     "ready": "화이트보드가 준비되었습니다",
     "readyHint": "AI가 요소를 추가하면 여기에 표시됩니다",
     "clearSuccess": "화이트보드를 성공적으로 지웠습니다",
-    "clearError": "화이트보드 지우기 실패: ",
+    "clearError": "화이트보드를 지우지 못했습니다. 다시 시도하세요.",
     "resetView": "보기 초기화",
-    "restoreError": "화이트보드 복원 실패: ",
+    "restoreError": "화이트보드를 복원하지 못했습니다. 다시 시도하세요.",
     "history": "기록",
     "restore": "복원",
     "noHistory": "아직 기록이 없습니다",
@@ -984,7 +995,7 @@
         "milestoneFeedbackPending": "The milestone feedback will appear once ready.",
         "emptyChat": "No messages yet.",
         "emptyChatHint": "Your project walkthrough with {{name}} will start here.",
-        "continueError": "Unable to continue: {{error}}",
+        "continueError": "다음 단계로 진행하지 못했습니다. 나중에 다시 시도하세요.",
         "stillTyping": "Still typing",
         "handoverHint": "Click \"Continue to Next Stage\" to keep going.",
         "emptyOutput": "이번에는 새 응답이 없었습니다. 다시 시도해 주세요."
@@ -1026,11 +1037,11 @@
         "textSubmission": "Text submission",
         "fileTooLarge": "File exceeds 5 MB limit. Try splitting or compressing.",
         "contentRequired": "Content cannot be empty",
-        "readFileFailed": "Failed to read file: {{error}}",
+        "readFileFailed": "파일을 읽지 못했습니다. 다시 시도하세요.",
         "parsingPdf": "Parsing PDF…",
-        "parsePdfFailed": "Failed to parse PDF: {{error}}",
+        "parsePdfFailed": "PDF를 분석하지 못했습니다. 나중에 다시 시도하거나 본문을 붙여넣으세요.",
         "pdfNoText": "No extractable text found in this PDF.",
-        "imageUploadFailed": "Failed to upload image: {{error}}",
+        "imageUploadFailed": "이미지를 업로드하지 못했습니다. 나중에 다시 시도하세요.",
         "imageTooLargeNoStorage": "Image too large to attach without storage configured (max 2 MB locally).",
         "imageNeedsCaptionNoVision": "The current model can't read images. Add a text description of the image before submitting, or switch to a vision-capable model in Settings.",
         "unsupportedFileType": "Unsupported file type. Only text files (.txt, .md, .csv, .json, .py, …) and PDF are accepted.",
@@ -1048,7 +1059,7 @@
         "submitOutput": "Submit",
         "evaluating": "Evaluating submission…",
         "lockedWhileStreaming": "The instructor is replying — please wait before submitting.",
-        "evalFailed": "Evaluation failed: {{error}}",
+        "evalFailed": "평가에 실패했습니다. 나중에 다시 제출하세요.",
         "submittedCount": "{{count}} submitted",
         "submissionHistory": "Submission History",
         "fromTask": "Task: {{title}}",
@@ -1063,7 +1074,8 @@
         "fileRead": "Read: {{filename}} · {{size}} KB",
         "submittedBadge": "Submitted ({{count}})",
         "receiptFile": "File: {{filename}}",
-        "receiptTemplate": "Submitted work for this task ({{label}})."
+        "receiptTemplate": "Submitted work for this task ({{label}}).",
+        "submitFailed": "제출하지 못했습니다. 다시 시도하세요."
       },
       "agentTabs": {
         "noAgent": "No AI agent configured for this project."
@@ -3128,7 +3140,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",

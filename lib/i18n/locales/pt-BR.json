@@ -20,6 +20,7 @@
     "INVALID_URL": "O endereço da API nas configurações é inválido. Verifique-o e tente novamente.",
     "PROVIDER_DISABLED": "O modelo atual não está disponível. Selecione outro nas configurações.",
     "PROVIDER_AUTH_FAILED": "O serviço do modelo recusou a chave de API atual. Verifique-a nas configurações.",
+    "PLAN_CONNECTION_EXPIRED": "A conexão com o seu plano expirou. Reconecte-o nas configurações.",
     "PROVIDER_NOT_FOUND": "O serviço do modelo não encontrou este modelo ou endereço da API. Verifique-os nas configurações.",
     "PROVIDER_UNREACHABLE": "Não foi possível conectar ao serviço do modelo. Verifique sua rede e o endereço da API nas configurações ou tente novamente mais tarde.",
     "PROVIDER_QUOTA_EXHAUSTED": "A cota de geração foi esgotada. Verifique a cota do seu plano ou o saldo da sua conta, ou entre em contato com o administrador antes de tentar novamente.",
@@ -355,7 +356,17 @@
   },
   "voice": {
     "startListening": "Entrada por voz",
-    "stopListening": "Parar gravação"
+    "stopListening": "Parar gravação",
+    "error": {
+      "failed": "O reconhecimento de voz falhou. Tente novamente.",
+      "notConfigured": "O reconhecimento de voz não está configurado. Adicione um serviço nas configurações.",
+      "unsupported": "Este navegador não oferece suporte ao reconhecimento de voz.",
+      "noSpeech": "Nenhuma fala foi detectada. Tente novamente.",
+      "noMicrophone": "Não foi possível acessar o microfone. Verifique se ele está conectado e não está em uso.",
+      "microphoneDenied": "O acesso ao microfone está bloqueado. Permita-o nas configurações do navegador.",
+      "network": "Não foi possível conectar ao serviço de reconhecimento de voz. Verifique sua rede e tente novamente.",
+      "tooLarge": "A gravação é longa demais. Faça uma mais curta."
+    }
   },
   "edit": {
     "undo": "Desfazer",
@@ -838,9 +849,9 @@
     "ready": "O quadro está pronto",
     "readyHint": "Os elementos aparecerão aqui quando adicionados pela IA",
     "clearSuccess": "Quadro limpo com sucesso",
-    "clearError": "Falha ao limpar o quadro: ",
+    "clearError": "Não foi possível limpar o quadro. Tente novamente.",
     "resetView": "Reiniciar Visão",
-    "restoreError": "Falha ao restaurar o quadro: ",
+    "restoreError": "Não foi possível restaurar o quadro. Tente novamente.",
     "history": "Histórico",
     "restore": "Restaurar",
     "noHistory": "Sem histórico ainda",
@@ -984,7 +995,7 @@
         "milestoneFeedbackPending": "The milestone feedback will appear once ready.",
         "emptyChat": "No messages yet.",
         "emptyChatHint": "Your project walkthrough with {{name}} will start here.",
-        "continueError": "Unable to continue: {{error}}",
+        "continueError": "Não foi possível avançar para a próxima etapa. Tente novamente mais tarde.",
         "stillTyping": "Still typing",
         "handoverHint": "Click \"Continue to Next Stage\" to keep going.",
         "emptyOutput": "Nenhuma nova resposta chegou desta vez. Tente novamente."
@@ -1026,11 +1037,11 @@
         "textSubmission": "Text submission",
         "fileTooLarge": "File exceeds 5 MB limit. Try splitting or compressing.",
         "contentRequired": "Content cannot be empty",
-        "readFileFailed": "Failed to read file: {{error}}",
+        "readFileFailed": "Não foi possível ler o arquivo. Tente novamente.",
         "parsingPdf": "Parsing PDF…",
-        "parsePdfFailed": "Failed to parse PDF: {{error}}",
+        "parsePdfFailed": "Não foi possível processar o PDF. Tente novamente mais tarde ou cole o texto.",
         "pdfNoText": "No extractable text found in this PDF.",
-        "imageUploadFailed": "Failed to upload image: {{error}}",
+        "imageUploadFailed": "Não foi possível enviar a imagem. Tente novamente mais tarde.",
         "imageTooLargeNoStorage": "Image too large to attach without storage configured (max 2 MB locally).",
         "imageNeedsCaptionNoVision": "The current model can't read images. Add a text description of the image before submitting, or switch to a vision-capable model in Settings.",
         "unsupportedFileType": "Unsupported file type. Only text files (.txt, .md, .csv, .json, .py, …) and PDF are accepted.",
@@ -1048,7 +1059,7 @@
         "submitOutput": "Submit",
         "evaluating": "Evaluating submission…",
         "lockedWhileStreaming": "The instructor is replying — please wait before submitting.",
-        "evalFailed": "Falha na avaliação: {{error}}",
+        "evalFailed": "A avaliação falhou. Envie seu trabalho novamente mais tarde.",
         "submittedCount": "{{count}} submitted",
         "submissionHistory": "Submission History",
         "fromTask": "Task: {{title}}",
@@ -1063,7 +1074,8 @@
         "fileRead": "Read: {{filename}} · {{size}} KB",
         "submittedBadge": "Submitted ({{count}})",
         "receiptFile": "File: {{filename}}",
-        "receiptTemplate": "Submitted work for this task ({{label}})."
+        "receiptTemplate": "Submitted work for this task ({{label}}).",
+        "submitFailed": "Não foi possível enviar seu trabalho. Tente novamente."
       },
       "agentTabs": {
         "noAgent": "No AI agent configured for this project."
@@ -3128,7 +3140,6 @@
     "terminalDisconnected": "Terminal disconnected.",
     "inputUnconfirmed": "Terminal input was not confirmed. Reconnect and check the shell before repeating it.",
     "inputFull": "Input queue is full. Reconnect before continuing.",
-    "sandboxRequestFailed": "Sandbox request failed.",
     "terminalConnectionFailed": "Terminal connection failed.",
     "terminalReconnect": "Terminal disconnected. Reconnect to continue.",
     "lab": "Sandbox development lab",

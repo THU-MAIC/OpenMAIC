@@ -1431,16 +1431,17 @@ it('preserves a separate refresh error when another caller restores the environm
   await render(false);
   await publish();
   const fetch = globalThis.fetch;
-  const refreshError = 'Could not fetch the workspace revision';
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
-    url.startsWith('/api/pbl/v3?id=') ? Promise.reject(new Error(refreshError)) : fetch(url, init),
+    url.startsWith('/api/pbl/v3?id=')
+      ? Promise.reject(new TypeError('Failed to fetch'))
+      : fetch(url, init),
   );
   await click(host.querySelector<HTMLButtonElement>('[aria-label="pblV3.refresh"]'));
   view.environment = { state: 'running', ready: true };
   revision = ++view.revision;
   await publish();
   const status = host.querySelector('[data-testid="pbl-workspace-status"]')!;
-  expect(status.textContent).toContain(refreshError);
+  expect(status.textContent).toContain(sandboxErrorMessage());
   expect(status.textContent).not.toContain('pblV3.statusDetails.environmentUnavailable');
 });
 

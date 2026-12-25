@@ -27,7 +27,7 @@ const reasonKeys: Record<SandboxErrorReason, string> = {
   PBL_EXIT_TESTS_STALE: 'pblV3.exit.testsStale',
 };
 
-/** Translate structured workspace errors; retain fixed server messages for legacy errors. */
+/** The sentence of a workspace error. The server's own text only goes to the console. */
 export function sandboxErrorMessage(error?: {
   code?: string;
   reason?: string;
@@ -49,5 +49,6 @@ export function sandboxErrorMessage(error?: {
     return getClientTranslation('sandbox.errors.invalidRequest');
   if (error?.code === 'SANDBOX_UNSUPPORTED')
     return getClientTranslation('sandbox.errors.unsupported');
-  return error?.message || getClientTranslation('sandbox.requestFailed');
+  if (error) console.warn('Sandbox request failed:', error);
+  return getClientTranslation('sandbox.requestFailed');
 }

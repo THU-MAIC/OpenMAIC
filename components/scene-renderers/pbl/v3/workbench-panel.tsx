@@ -33,14 +33,14 @@ import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import { ProjectTerminal } from '@/components/sandbox/project-terminal';
 import { sandboxErrorMessage } from '@/lib/sandbox/error-message';
-import { SandboxRequestError } from '@/components/sandbox/client';
+import { rethrowConnectionLoss, SandboxRequestError } from '@/components/sandbox/client';
 import { learningWorkbenchFeatures } from '@/lib/pbl/v3/presentation';
 
 export async function workbenchRequest<T>(url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, {
     headers: { 'content-type': 'application/json', 'x-openmaic-sandbox': '1' },
     ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
-  });
+  }).catch(rethrowConnectionLoss);
   const data = await readPblJson(response);
   if (!response.ok)
     throw new SandboxRequestError(
@@ -588,7 +588,7 @@ export function LearningWorkbenchPanel({
                             onClick: () =>
                               void navigator.clipboard
                                 .writeText(buffer?.text ?? '')
-                                .catch((error) => setError((error as Error).message)),
+                                .catch(() => setError(t('whiteboard.copyError'))),
                           }}
                         >
                           {t('pblV3.ide.recoveryConflict')}

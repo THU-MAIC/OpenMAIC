@@ -661,6 +661,18 @@ export function isAccountPlanPreset(presetId: string): boolean {
   return TOKEN_PLAN_PRESETS.some((plan) => plan.account && tokenPlanPresetId(plan.id) === presetId);
 }
 
+/** Whether an address is the service of a plan connected by signing in. */
+export function isAccountPlanAddress(baseUrl: string | undefined): boolean {
+  return (
+    !!baseUrl &&
+    TOKEN_PLAN_PRESETS.some(
+      (plan) =>
+        plan.account &&
+        Object.values(plan.modalities).some((modality) => modality?.baseUrl === baseUrl),
+    )
+  );
+}
+
 /**
  * Whether a registry entry exists for one account plan only. Such an entry is
  * named after its plan (`<plan id>` or `<plan id>-<service>`); it takes no key

@@ -122,7 +122,8 @@ export function Whiteboard({
     if (result.success) {
       toast.success(t('whiteboard.clearSuccess'));
     } else {
-      toast.error(t('whiteboard.clearError') + result.error);
+      console.error('Failed to clear the whiteboard:', result.error);
+      toast.error(t('whiteboard.clearError'));
     }
   };
 

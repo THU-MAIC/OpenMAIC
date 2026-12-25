@@ -40,6 +40,7 @@ import {
   runTaskEvaluation,
 } from '@/lib/pbl/v2/agents/evaluator';
 import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
+import { connectionsOf } from '@/lib/server/connection-text';
 
 const log = createLogger('PBL v2 Evaluate API');
 
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
         hasVision,
         signal: req.signal,
       }),
-      { signal: req.signal },
+      { signal: req.signal, connections: connectionsOf(resolved) },
     );
   }
   if (body.kind === 'milestone') {
@@ -115,7 +116,7 @@ export async function POST(req: NextRequest) {
         recentChatSummary: body.recentChatSummary,
         signal: req.signal,
       }),
-      { signal: req.signal },
+      { signal: req.signal, connections: connectionsOf(resolved) },
     );
   }
   // final
@@ -127,6 +128,6 @@ export async function POST(req: NextRequest) {
       recentChatSummary: body.recentChatSummary,
       signal: req.signal,
     }),
-    { signal: req.signal },
+    { signal: req.signal, connections: connectionsOf(resolved) },
   );
 }

@@ -33,7 +33,9 @@ export async function searchWithOlive(params: {
   });
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    throw new Error(`Olive Web Search API error (${response.status}): ${text}`);
+    throw Object.assign(new Error(`Olive Web Search API error (${response.status}): ${text}`), {
+      statusCode: response.status,
+    });
   }
   const { results } = (await response.json()) as OliveSearchResponse;
   if (!Array.isArray(results)) throw new Error('Olive Web Search API returned no results field');
