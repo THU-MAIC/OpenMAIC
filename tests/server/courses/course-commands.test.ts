@@ -189,9 +189,9 @@ describe('course commands and access', () => {
       await expect(access.authorizeCourseRead(db, ALICE, bobCourse)).resolves.toEqual({
         owned: false,
       });
-      await expect(commands.renameCourse(ALICE, bobCourse, 'Taken')).rejects.toMatchObject(
-        notFound,
-      );
+      await expect(
+        commands.renameCourseOnce(ALICE, key(), bobCourse, 'Taken'),
+      ).rejects.toMatchObject(notFound);
       for (const id of [bobDeleted, 'stage-missing', '', 'stage-\u0000']) {
         await expect(access.authorizeCourseRead(db, ALICE, id)).rejects.toMatchObject({
           name: 'DocumentNotFoundError',
