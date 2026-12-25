@@ -333,8 +333,16 @@ export function narratorVoiceAfterMissingClone(input: {
   isUnavailable?: (voice: ResolvedVoice) => boolean;
 }): ResolvedVoice | null {
   const { bound, globalVoice, failed } = input;
-  if (input.usedFallbackVoice || !bound || narratorBindingDiffers(bound, failed)) {
-    return null;
+  if (input.usedFallbackVoice || !bound) return null;
+  if (narratorBindingDiffers(bound, failed)) {
+    // The saved binding still names the old provider. Only its exact replacement
+    // counts as a bound voice, never an unrelated fallback the clip used.
+    const replacement = replacementRosterVoice(
+      bound,
+      getEnabledProvidersWithVoices(input.providerConfigs),
+      globalVoice.providerId,
+    );
+    if (!replacement || narratorBindingDiffers(replacement, failed)) return null;
   }
   const isUnavailable = (voice: ResolvedVoice) =>
     !narratorBindingDiffers(failed, voice) || !!input.isUnavailable?.(voice);

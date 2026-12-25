@@ -62,6 +62,31 @@ describe('run narration voices', () => {
     });
   });
 
+  it('retries a rejected replacement voice with the global voice only once', () => {
+    const bound = { providerId: 'previous', voiceId: 'Ethan' };
+    const chosen = clipVoice({
+      target: qwen,
+      preference: undefined,
+      bound,
+      unavailable: new Set(),
+    })!;
+    const retry = {
+      target: qwen,
+      bound,
+      globalVoice: chosen.globalVoice,
+      failed: chosen.voice,
+      unavailable: new Set([voiceBindingKey(chosen.voice)]),
+      usedFallbackVoice: false,
+    };
+    expect(clipVoiceAfterMissingClone(retry)).toMatchObject({
+      providerId: 'qwen-tts',
+      voiceId: 'Cherry',
+    });
+    expect(clipVoiceAfterMissingClone({ ...retry, usedFallbackVoice: true })).toBeNull();
+    expect(clipVoiceAfterMissingClone({ ...retry, failed: chosen.globalVoice })).toBeNull();
+    expect(bound).toEqual({ providerId: 'previous', voiceId: 'Ethan' });
+  });
+
   it('prefers the bound teacher voice until this run found it unusable', () => {
     const bound = clipVoice({
       target: qwen,
