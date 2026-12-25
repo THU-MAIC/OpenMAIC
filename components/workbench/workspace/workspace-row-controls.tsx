@@ -176,7 +176,8 @@ export function WorkspaceRowMenu({
   readonly onRename?: () => void;
   /** Entries between rename and delete (a course's "move to folder"). */
   readonly extraItems?: ReactNode;
-  readonly onDelete: () => Promise<void> | void;
+  /** Absent on rows that cannot be deleted (a course somebody else authored). */
+  readonly onDelete?: () => Promise<void> | void;
   /** True when `onDelete` opens its own confirmation instead of deleting. */
   readonly deleteAsksElsewhere?: boolean;
   /** Replaces the rail's trigger styling, for a host drawn differently. */
@@ -237,36 +238,38 @@ export function WorkspaceRowMenu({
           </>
         ) : null}
         {extraItems}
-        {onRename || extraItems ? <DropdownMenuSeparator /> : null}
-        <DropdownMenuItem
-          data-testid={`${testId}-${confirming ? 'confirm-delete' : 'delete'}`}
-          variant="destructive"
-          disabled={deleting}
-          onSelect={(event) => {
-            if (deleteAsksElsewhere) {
-              setOpen(false);
-              onDelete();
-              return;
-            }
-            if (!confirming) {
-              event.preventDefault();
-              setConfirming(true);
-              return;
-            }
-            setDeleting(true);
-            void Promise.resolve(onDelete()).finally(() => {
-              setDeleting(false);
-              setOpen(false);
-            });
-          }}
-        >
-          <Trash2 className="size-3.5" aria-hidden="true" />
-          {deleting
-            ? t('workspace.deleting')
-            : confirming
-              ? t('workspace.confirmDelete')
-              : t('workspace.delete')}
-        </DropdownMenuItem>
+        {onDelete && (onRename || extraItems) ? <DropdownMenuSeparator /> : null}
+        {onDelete ? (
+          <DropdownMenuItem
+            data-testid={`${testId}-${confirming ? 'confirm-delete' : 'delete'}`}
+            variant="destructive"
+            disabled={deleting}
+            onSelect={(event) => {
+              if (deleteAsksElsewhere) {
+                setOpen(false);
+                onDelete();
+                return;
+              }
+              if (!confirming) {
+                event.preventDefault();
+                setConfirming(true);
+                return;
+              }
+              setDeleting(true);
+              void Promise.resolve(onDelete()).finally(() => {
+                setDeleting(false);
+                setOpen(false);
+              });
+            }}
+          >
+            <Trash2 className="size-3.5" aria-hidden="true" />
+            {deleting
+              ? t('workspace.deleting')
+              : confirming
+                ? t('workspace.confirmDelete')
+                : t('workspace.delete')}
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

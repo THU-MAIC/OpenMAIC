@@ -545,14 +545,19 @@ export function WorkspaceCoursesPage({
     onMoveToFolder: (dragKey: string, target: string | undefined) => {
       const { kind, id: courseId } = parseKey(dragKey);
       if (kind !== 'course') return;
-      const current = courses.classrooms.find((course) => course.id === courseId)?.folderId;
+      const dragged = courses.classrooms.find((course) => course.id === courseId);
       // Onto the folder it is in, or out of none: not a move.
-      if ((current ?? undefined) === target) return;
+      if (dragged?.isOwner === false || (dragged?.folderId ?? undefined) === target) return;
       void courses.moveCourse(courseId, target);
     },
   });
   /** What is being carried, if anything. */
-  const carrying = drag.dragId ? parseKey(drag.dragId).kind : null;
+  const carried = drag.dragId ? parseKey(drag.dragId) : null;
+  const carrying = carried?.kind ?? null;
+  /** Only the learner's own course is filed; neither a folder nor another owner's course is. */
+  const carryingUnfileable =
+    carrying === 'folder' ||
+    courses.classrooms.some((course) => course.id === carried?.id && course.isOwner === false);
   /** The drop props of a card: pinned cards are not a place to reorder to. */
   const cardDragProps = (key: string) =>
     pinned.has(key)
@@ -598,8 +603,7 @@ export function WorkspaceCoursesPage({
           pinned={isPinned}
           dropProps={{
             ...cardDragProps(entry.id),
-            // A folder is not filed into a folder.
-            ...(carrying === 'folder' ? {} : (drag.folderProps(item.id) as Record<string, string>)),
+            ...(carryingUnfileable ? {} : (drag.folderProps(item.id) as Record<string, string>)),
           }}
           dropActive={carrying === 'course' && drag.folderTarget === item.id}
           dragging={drag.dragId === entry.id}
@@ -638,6 +642,8 @@ export function WorkspaceCoursesPage({
       );
     }
     const course = entry.course;
+    // The server refuses every change to a course another owner has.
+    const own = course.isOwner !== false;
     return (
       <CourseCard
         key={entry.id}
@@ -646,7 +652,7 @@ export function WorkspaceCoursesPage({
         cover={thumbnails[course.id]}
         requestThumbnail={requestThumbnail}
         onOpen={() => onOpenCourse(course.id)}
-        folders={foldersAvailable ? courses.folders : null}
+        folders={foldersAvailable && own ? courses.folders : null}
         onMove={(target) => void courses.moveCourse(course.id, target)}
         onCreateAndMove={() => startNewFolder(course.id)}
         nameField={
@@ -661,8 +667,8 @@ export function WorkspaceCoursesPage({
           (edit?.kind === 'course' && edit.targetId === course.id) ||
           edit?.moveCourseId === course.id
         }
-        onStartRename={() => startEdit('course', course.id, course.name)}
-        onDelete={() => onDeleteCourse(course.id)}
+        onStartRename={own ? () => startEdit('course', course.id, course.name) : undefined}
+        onDelete={own ? () => onDeleteCourse(course.id) : undefined}
         pinned={pinned.has(entry.id)}
         onTogglePin={() => togglePin(entry.id)}
         dragProps={cardDragProps(entry.id)}
@@ -1124,14 +1130,15 @@ function CourseCard({
   readonly cover: CourseThumbnail | null | undefined;
   readonly requestThumbnail: (stageId: string, version: number) => () => void;
   readonly onOpen: () => void;
-  /** The folders a course can be filed into; null when folders are unavailable. */
+  /** The folders a course can be filed into; null when it cannot be. */
   readonly folders: Discovery['folders'] | null;
   readonly onMove: (folderId: string | undefined) => void;
   readonly onCreateAndMove: () => void;
   /** The name's field while it is being renamed in place; null otherwise. */
   readonly nameField: ReactNode;
   readonly busyWithEdit: boolean;
-  readonly onStartRename: () => void;
+  /** Absent, like `onDelete`, for a course another owner has. */
+  readonly onStartRename?: () => void;
   /** Pinned to the top of My courses (`course-pins`). */
   readonly pinned: boolean;
   readonly onTogglePin: () => void;
@@ -1140,7 +1147,7 @@ function CourseCard({
   readonly dragging?: boolean;
   /** The side of this card a dragged course will land on. */
   readonly dropEdge?: 'before' | 'after' | null;
-  readonly onDelete: () => Promise<void> | void;
+  readonly onDelete?: () => Promise<void> | void;
 }) {
   const { t } = useI18n();
   const thumbRef = useRef<HTMLDivElement>(null);

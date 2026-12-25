@@ -299,6 +299,19 @@ describe('a folder card’s ⋯', () => {
   });
 });
 
+describe('a course another owner has', () => {
+  it('can be pinned, and not renamed, filed or deleted', async () => {
+    await renderPage([
+      { id: 'c3', name: 'Shared', sceneCount: 2, createdAt: 1, updatedAt: 0, isOwner: false },
+    ]);
+    await openMenu('workspace-courses-more-c3');
+    expect(byTestId('workspace-courses-more-c3-pin')).not.toBeNull();
+    for (const action of ['rename', 'move', 'delete']) {
+      expect(byTestId(`workspace-courses-more-c3-${action}`), action).toBeNull();
+    }
+  });
+});
+
 describe('dragging courses', () => {
   /** Carry a course card to `target` with the shared pointer gesture. */
   async function carry(courseId: string, target: Element) {
@@ -609,6 +622,19 @@ describe('folders and courses as one list', () => {
 
     await dragTo(c3, byTestId('workspace-courses-folder-f1')!, 100);
     expect(moveCourse).toHaveBeenCalledExactlyOnceWith('c3', 'f1');
+  });
+
+  it('never files another owner’s course into a folder', async () => {
+    const { moveCourse } = await renderPage([
+      { id: 'c3', name: 'Shared', sceneCount: 2, createdAt: 1, updatedAt: 0, isOwner: false },
+    ]);
+    stubBox(byTestId('workspace-courses-folder-card-f1')!);
+    await dragTo(
+      byTestId('workspace-courses-card-c3')!,
+      byTestId('workspace-courses-folder-f1')!,
+      100,
+    );
+    expect(moveCourse).not.toHaveBeenCalled();
   });
 
   it('never files a folder into a folder', async () => {

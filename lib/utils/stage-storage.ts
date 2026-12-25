@@ -131,6 +131,8 @@ export interface StageListItem {
   taskEngineMode?: boolean;
   /** Folder this course belongs to; undefined = unfiled. Device-local only. */
   folderId?: string;
+  /** False for a course the library lists but another owner has: it can only be read. */
+  isOwner?: boolean;
 }
 
 function stampStage(stageId: string, stage: Stage, now: number): Stage {
@@ -1034,6 +1036,7 @@ export async function listStages(): Promise<StageListItem[]> {
           ...(item.description !== undefined ? { description: item.description } : {}),
           ...(item.interactiveMode !== undefined ? { interactiveMode: item.interactiveMode } : {}),
           ...(item.taskEngineMode !== undefined ? { taskEngineMode: item.taskEngineMode } : {}),
+          ...(item.owned === false ? { isOwner: false } : {}),
         };
         return item.folderId ? { ...base, folderId: item.folderId } : base;
       })
