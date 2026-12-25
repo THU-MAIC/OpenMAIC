@@ -69,13 +69,14 @@ export function useAccountIdentity() {
   const avatar = useUserProfileStore((s) => s.avatar);
   const nickname = useUserProfileStore((s) => s.nickname);
   if (identity) {
+    // The host owns this identity, unless it leaves the profile to the learner.
+    const editable = identity.profileEditable ?? false;
     return {
       signedIn: identity.signedIn,
-      name: identity.name || t('profile.defaultNickname'),
-      avatar: identity.avatarUrl ?? null,
+      name: identity.name || (editable && nickname) || t('profile.defaultNickname'),
+      avatar: identity.avatarUrl ?? ((editable && avatar) || null),
       detail: identity.detail ?? null,
-      /** The host owns this identity; the local profile editor cannot change it. */
-      editable: false,
+      editable,
     };
   }
   return {
@@ -403,6 +404,11 @@ function AccountMenu({
                     <AccountAvatar src={account.avatar} name={account.name} size={36} />
                     <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-foreground">
                       {account.name}
+                      {account.detail ? (
+                        <span className="block truncate text-xs font-normal text-muted-foreground">
+                          {account.detail}
+                        </span>
+                      ) : null}
                     </span>
                     <Pencil
                       className="size-3.5 shrink-0 text-muted-foreground opacity-50 transition-opacity group-hover/profile:opacity-100"

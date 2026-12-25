@@ -5,7 +5,9 @@ import { act, createElement, useEffect, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CanvasArea } from '@/components/canvas/canvas-area';
 import { CanvasToolbar } from '@/components/canvas/canvas-toolbar';
+import { CourseEnd } from '@/components/classroom/course-end/CourseEnd';
 import { useErrorToast } from '@/components/error-action';
 import { TechnicalDetails } from '@/components/technical-details';
 import { ChatTimeline } from '@/components/workbench/chat/chat-timeline';
@@ -21,6 +23,9 @@ vi.mock('sonner', () => ({ toast: { error: toastError } }));
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key, locale: 'en-US' }),
 }));
+
+vi.mock('@/components/stage/scene-renderer', () => ({ SceneRenderer: () => null }));
+vi.mock('@/components/whiteboard', () => ({ Whiteboard: () => null }));
 
 let root: Root;
 beforeEach(() => {
@@ -111,8 +116,9 @@ describe('errorAction', () => {
   });
 });
 
-describe('sceneActions', () => {
-  const toolbar = createElement(CanvasToolbar, {
+const toolbar = (mobile = false) =>
+  createElement(CanvasToolbar, {
+    mobile,
     currentSceneIndex: 0,
     scenesCount: 1,
     engineState: 'idle',
@@ -122,6 +128,8 @@ describe('sceneActions', () => {
     onPlayPause: () => {},
     onWhiteboardClose: () => {},
   });
+
+describe('sceneActions', () => {
   const value: WorkbenchShellExtensions = {
     sceneActions: (courseId, sceneId) => createElement('b', null, `${courseId}/${sceneId}`),
   };
@@ -134,12 +142,106 @@ describe('sceneActions', () => {
         scenes: [{ id: 'p1' }],
         currentSceneId: 'p1',
       } as never);
-      await render(toolbar, value);
+      await render(toolbar(), value);
       expect(texts('b')).toEqual(['c1/p1']);
       await act(async () => useStageStore.setState({ currentSceneId: 'pending' } as never));
       expect(texts('b')).toEqual([]);
     } finally {
       useStageStore.setState(before, true);
     }
+  });
+});
+
+describe('sceneActions and courseActions on a phone', () => {
+  const area = (props: { isPendingScene?: boolean; onPlayPause?: () => void } = {}) =>
+    createElement(CanvasArea, {
+      mobile: true,
+      hideToolbar: true,
+      mode: 'playback',
+      currentScene: { id: 'p1', type: 'slide', content: { type: 'slide' } } as never,
+      currentSceneIndex: 0,
+      scenesCount: 1,
+      engineState: 'idle',
+      whiteboardOpen: false,
+      onPrevSlide: () => {},
+      onNextSlide: () => {},
+      onPlayPause: () => {},
+      onWhiteboardClose: () => {},
+      ...props,
+    });
+  const row = () => document.querySelector('.mobile-canvas-footer')!;
+  const chrome = () => document.querySelector<HTMLElement>('.mobile-canvas-chrome')!;
+  let before: ReturnType<typeof useStageStore.getState>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    before = useStageStore.getState();
+    useStageStore.setState({
+      stage: { id: 'c1', name: 'Course' },
+      scenes: [{ id: 'p1' }],
+      currentSceneId: 'p1',
+    } as never);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    useStageStore.setState(before, true);
+  });
+
+  it('are first in the row over the page, and leave playback alone', async () => {
+    const pressed = vi.fn();
+    const onPlayPause = vi.fn();
+    const value: WorkbenchShellExtensions = {
+      sceneActions: (courseId, sceneId) =>
+        createElement('button', { onClick: pressed }, `${courseId}/${sceneId}`),
+      courseActions: ({ id, name }) => createElement('button', null, `${id} ${name}`),
+    };
+    await render(area({ onPlayPause }), value);
+    expect([...row().querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      'c1/p1',
+      'c1 Course',
+      '',
+      '',
+    ]);
+
+    await act(async () => row().querySelector('button')!.click());
+    await act(async () => vi.advanceTimersByTime(5000));
+    expect(pressed).toHaveBeenCalledOnce();
+    expect(onPlayPause).not.toHaveBeenCalled();
+    expect(chrome().dataset.visible).toBe('true');
+
+    await render(area({ isPendingScene: true }), value);
+    expect(row().querySelector('button')!.textContent).toBe('c1 Course');
+  });
+
+  it('are not in the playback toolbar as well', async () => {
+    const value: WorkbenchShellExtensions = { sceneActions: () => createElement('b', null, 'x') };
+    await render(toolbar(true), value);
+    expect(texts('b')).toEqual([]);
+    await render(toolbar(false), value);
+    expect(texts('b')).toEqual(['x']);
+  });
+
+  it('leave the row as it is without a host', async () => {
+    await render(area());
+    expect([...row().children].map((child) => child.tagName)).toEqual(['BUTTON', 'BUTTON']);
+  });
+});
+
+describe('courseEndSection', () => {
+  it('is in the card at the end of a course', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    const card = (section?: ReactElement) =>
+      createElement(CourseEnd, {
+        summary: { unattemptedQuizIds: [], quiz: null } as never,
+        courseName: 'Course',
+        pageCount: 1,
+        blurBehind: false,
+        section,
+        onAction: () => {},
+        onDismiss: () => {},
+      });
+    await render(card());
+    expect(document.querySelector('[data-testid="course-end-host-section"]')).toBeNull();
+    await render(card(createElement('b', null, 'Rate this course')));
+    expect(texts('[data-testid="course-end-host-section"]')).toEqual(['Rate this course']);
   });
 });

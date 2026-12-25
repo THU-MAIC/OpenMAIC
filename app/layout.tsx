@@ -15,7 +15,12 @@ import { AgentRegistryInit } from '@/components/agent-registry-init';
 import { ModelSettingsInit } from '@/components/model-settings-init';
 import { StorageHealthNotice } from '@/components/storage-health-notice';
 import { AccessCodeGuard } from '@/components/access-code-guard';
-import { errorSentences, HostProviders, metadata as hostMetadata } from '@/host/web';
+import {
+  errorSentences,
+  HostProviders,
+  metadata as hostMetadata,
+  viewport as hostViewport,
+} from '@/host/web';
 import { loadLocaleResource } from '@/lib/i18n/load-resource';
 import { LOCALE_COOKIE, resolveRequestLocale } from '@/lib/i18n/resolve-locale';
 import { NativeChatContext } from '@/components/classroom/native-chat-context';
@@ -51,10 +56,13 @@ const THEME_INIT_SCRIPT = `try{var t=localStorage.getItem('theme');if(t==='dark'
 
 // Keep the browser's default cutout avoidance: full-screen routes such as
 // classroom do not yet pad their controls for edge-to-edge rendering.
-export const viewport: Viewport = {
-  width: 'device-width',
-  initialScale: 1,
-};
+export async function generateViewport(): Promise<Viewport> {
+  return {
+    width: 'device-width',
+    initialScale: 1,
+    ...(await valueOf<Viewport>(hostViewport)),
+  };
+}
 
 export async function generateMetadata(): Promise<Metadata> {
   return {

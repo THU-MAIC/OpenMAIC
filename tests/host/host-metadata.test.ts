@@ -1,11 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-const host = vi.hoisted(() => ({ metadata: {} as unknown }));
+const host = vi.hoisted(() => ({ metadata: {} as unknown, viewport: {} as unknown }));
 vi.mock('@/host/web', () => ({
   HostProviders: () => null,
   errorSentences: {},
   get metadata() {
     return host.metadata;
+  },
+  get viewport() {
+    return host.viewport;
   },
 }));
 const request = vi.hoisted(() => ({ domain: '' }));
@@ -17,10 +20,11 @@ vi.mock('geist/font/sans', () => ({ GeistSans: {} }));
 vi.mock('geist/font/mono', () => ({ GeistMono: {} }));
 
 import { headers } from 'next/headers';
-import { generateMetadata } from '@/app/layout';
+import { generateMetadata, generateViewport } from '@/app/layout';
 
 afterEach(() => {
   host.metadata = {};
+  host.viewport = {};
   vi.clearAllMocks();
 });
 
@@ -46,4 +50,11 @@ it('can go by the domain of each request', async () => {
       openGraph: { images: `https://${domain}/share.png` },
     });
   }
+});
+
+it('takes the viewport in the same way', async () => {
+  const standard = { width: 'device-width', initialScale: 1 };
+  expect(await generateViewport()).toEqual(standard);
+  host.viewport = () => ({ themeColor: '#0f766e' });
+  expect(await generateViewport()).toEqual({ ...standard, themeColor: '#0f766e' });
 });

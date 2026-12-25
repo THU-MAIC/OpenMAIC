@@ -30,6 +30,7 @@ import { useStageStore } from '@/lib/store';
 import { PENDING_SCENE_ID } from '@/lib/store/stage';
 import { AnimatePresence } from 'motion/react';
 import { CourseEnd } from '@/components/classroom/course-end/CourseEnd';
+import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import { CourseEndLayer } from '@/components/classroom/course-end/CourseEndLayer';
 import {
   readSceneQuizAnswers,
@@ -214,6 +215,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const generationInterrupted = useStageStore.use.generationInterrupted();
     // The workspace's agent run is writing this very course: its pages keep landing.
     const agentBuilding = useAgentBuildingCourse(stage?.id);
+    const { courseEndSection } = useWorkbenchShellExtensions();
 
     const currentScene = getCurrentScene();
     const coursewareReferenceEnabled = isCoursewareReferenceEnabled();
@@ -2159,6 +2161,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                     courseName={stage?.name ?? ''}
                     pageCount={scenes.length}
                     blurBehind={currentScene?.type !== 'interactive'}
+                    section={stage ? courseEndSection?.(stage.id) : null}
                     onDismiss={closeCourseEnd}
                     onAction={handleCourseEndAction}
                   />

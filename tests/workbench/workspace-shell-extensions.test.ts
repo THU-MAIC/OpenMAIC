@@ -411,6 +411,22 @@ describe('the host extension slots', () => {
     expect(menu.querySelector('[data-testid="workspace-account-profile"]')).toBeNull();
   });
 
+  it('keeps the profile editor where the host leaves the profile to the learner', async () => {
+    await act(async () => useUserProfileStore.getState().setNickname('Grace'));
+    const identity = { signedIn: true, detail: 'ada@example.com', profileEditable: true };
+    await renderRail({ extensions: { identity } });
+    expect(byTestId('workspace-account')?.textContent).toContain('Grace');
+    const menu = await openAccountMenu();
+    const profile = menu.querySelector('[data-testid="workspace-account-profile"]');
+    expect(profile?.textContent).toContain('ada@example.com');
+  });
+
+  it.each([false, true])('shows the rail footer, collapsed=%s', async (collapsed) => {
+    const railFooter = (mini: boolean) => createElement('i', null, mini ? 'icon' : 'Upgrade');
+    await renderRail({ extensions: { railFooter }, collapsed });
+    expect(document.querySelector('i')?.textContent).toBe(collapsed ? 'icon' : 'Upgrade');
+  });
+
   it('shows a sign-in entry for a signed-out user, and sign-out for a signed-in one', async () => {
     const onSelect = vi.fn();
     await renderRail({
@@ -536,6 +552,13 @@ describe('the phone’s My page', () => {
     expect(props.onOpenSettings).toHaveBeenCalledOnce();
   });
 
+  it('leaves out the settings a host hides, and keeps language and theme', async () => {
+    await renderMy({ hidden: ['settings'] });
+    expect(byTestId('workspace-mobile-my-settings')).toBeNull();
+    expect(byTestId('workspace-mobile-my-language')).not.toBeNull();
+    expect(byTestId('workspace-mobile-my-theme')).not.toBeNull();
+  });
+
   it('with a host: its identity, summary, entries and sign-out', async () => {
     const onSignOut = vi.fn();
     const onSelect = vi.fn();
@@ -557,6 +580,20 @@ describe('the phone’s My page', () => {
     );
     await act(async () => byTestId('workspace-mobile-my-sign-out')!.click());
     expect(onSignOut).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['the detail the host gives', { detail: 'lin@example.com' }, 'lin@example.com'],
+    ['nothing where it gives none', {}, undefined],
+  ])('with an editable profile: the editor, and under it %s', async (_, given, shown) => {
+    await renderMy({ identity: { signedIn: true, profileEditable: true, ...given } });
+    const editor = document.querySelector('[data-profile-bio]')!;
+    const detail = byTestId('workspace-mobile-my-detail');
+    expect(editor).not.toBeNull();
+    expect(detail?.textContent).toBe(shown);
+    if (detail) {
+      expect(editor.compareDocumentPosition(detail)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
   });
 
   it('signed out: the host’s sign-in, and no way to sign out', async () => {

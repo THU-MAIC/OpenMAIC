@@ -21,7 +21,9 @@ import type { CanvasToolbarProps } from '@/components/canvas/canvas-toolbar';
 import type { Scene, StageMode } from '@/lib/types/stage';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { ContainBox } from '@/components/edit/ContainBox';
+import { useStageStore } from '@/lib/store';
 import { useInWorkbenchPanel } from '@/lib/workbench/panel-context';
+import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import type { PPTElement, PPTElementLink } from '@openmaic/dsl';
 import type { WhiteboardElementReference } from '@/lib/types/chat';
 import { SlideElementPickOverlay } from '@/components/canvas/slide-element-pick-overlay';
@@ -96,6 +98,9 @@ export function CanvasArea({
   const inWorkbenchPanel = useInWorkbenchPanel();
   const [mobileControls, setMobileControls] = useState(true);
   const [captions, setCaptions] = useState(false);
+  const { courseActions, sceneActions } = useWorkbenchShellExtensions();
+  const courseId = useStageStore((s) => s.stage?.id);
+  const courseName = useStageStore((s) => s.stage?.name);
   const mobileHideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const revealMobileControls = useCallback((autoHide: boolean) => {
     clearTimeout(mobileHideTimer.current);
@@ -395,6 +400,21 @@ export function CanvasArea({
                 <span>{mobileCourseName}</span>
               </div>
               <div className="mobile-canvas-footer">
+                {courseId && (courseActions || sceneActions) ? (
+                  <div
+                    className="mobile-canvas-host"
+                    // Whoever uses one is not done with the row: it stays until the next tap.
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      clearTimeout(mobileHideTimer.current);
+                    }}
+                  >
+                    {currentScene && !isPendingScene
+                      ? sceneActions?.(courseId, currentScene.id)
+                      : null}
+                    {courseActions?.({ id: courseId, name: courseName ?? '' })}
+                  </div>
+                ) : null}
                 <button
                   type="button"
                   aria-label={t('mobileClassroom.captions')}

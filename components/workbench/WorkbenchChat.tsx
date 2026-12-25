@@ -135,6 +135,7 @@ import { invalidateAgentSkills } from '@/lib/workbench/agent-skills';
 import type { AgentFixDraftSeed } from '@/lib/workbench/agent-fix-handoff';
 import { settleSentElementRefs } from '@/lib/workbench/element-ref-send-result';
 import { useErrorToast } from '@/components/error-action';
+import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 
 /**
  * Deliver a message, or the answer it is. An answer is text alone: one that
@@ -226,6 +227,7 @@ export function WorkbenchChat({
 }) {
   const { t } = useI18n();
   const errorToast = useErrorToast();
+  const { composerNotice } = useWorkbenchShellExtensions();
   const sessionId = useWorkbenchStore((s) => s.sessionId);
   /**
    * No conversation yet — the workspace is showing an empty composer and the
@@ -1606,6 +1608,7 @@ export function WorkbenchChat({
         >
           <div className={styles.composer.seamFade} aria-hidden="true" />
           <div className={cn('pointer-events-auto relative', column)}>
+            {composerNotice && !takeover ? <div className="mb-2">{composerNotice}</div> : null}
             {/* The agent's open question, IN PLACE OF the composer rather than
                 stacked above it: there is nothing else to type while it waits,
                 and one surface with one focus beats two that both look live. The

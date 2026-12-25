@@ -23,6 +23,7 @@ import { shellDestination, useWorkbenchShellExtensions } from '@/lib/workbench/s
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useBrand } from '@/lib/brand/brand-context';
 import { useMediaQuery } from '@/lib/hooks/use-media-query';
+import { cn } from '@/lib/utils/cn';
 
 /** Tailwind's `md`: from here up the rail is on screen and the sheet has no job. */
 const DESKTOP_QUERY = '(min-width: 768px)';
@@ -41,6 +42,7 @@ export function WorkspaceMobileBar({
   const brand = useBrand();
   const extensions = useWorkbenchShellExtensions();
   const creation = shellDestination(extensions, 'newSessionView');
+  const signIn = extensions.identity?.signedIn === false ? extensions.identity.signIn : undefined;
   return (
     <header
       data-testid="pro-mobile-bar"
@@ -76,12 +78,25 @@ export function WorkspaceMobileBar({
             className={isHome ? 'size-[22px]' : 'ws-wordmark h-[22px] w-auto max-w-[128px]'}
           />
         </a>
+        {signIn ? (
+          <button
+            type="button"
+            data-testid="pro-mobile-sign-in"
+            onClick={signIn.onSelect}
+            className="ws-account-signin ml-auto max-w-40 !flex-none"
+          >
+            <span className="truncate">{signIn.label ?? t('workspace.account.signIn')}</span>
+          </button>
+        ) : null}
         <button
           type="button"
           data-testid="pro-mobile-new-session"
           onClick={onNewSession}
           aria-label={creation?.label ?? t('workspace.newSession')}
-          className="ws-quiet ml-auto grid size-11 shrink-0 place-items-center rounded-lg"
+          className={cn(
+            'ws-quiet grid size-11 shrink-0 place-items-center rounded-lg',
+            !signIn && 'ml-auto',
+          )}
         >
           <SquarePen className="size-5" aria-hidden="true" />
         </button>

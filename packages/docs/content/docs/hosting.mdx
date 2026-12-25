@@ -416,7 +416,7 @@ has nothing to conflict with. New pages and routes are new files under `app/`.
 | File | Exports | Called |
 |---|---|---|
 | `host/server.ts` | `registerHost(role)` | Once at the start of each server process, with `'next'` in the web server and `'standalone'` in the Runtime |
-| `host/web.tsx` | `HostProviders`, `errorSentences`, `metadata` | By the root layout, for every page |
+| `host/web.tsx` | `HostProviders`, `errorSentences`, `metadata`, `viewport` | By the root layout, for every page |
 | `host/proxy.ts` | `hostProxy(request)` | First for every page and API request |
 | `host/next.ts` | `extendNextConfig(config)` | When Next.js reads its configuration |
 
@@ -445,12 +445,13 @@ Components with state, and [extensions of the workbench](#agent-workbench-and-ru
 that contain functions or icons, belong in a `'use client'` file of your own that it
 renders. `HostProviders` is outside the `ACCESS_CODE` dialog, so do not put anything
 in it that needs the code. `metadata` replaces the title, description, icons and
-so on; `errorSentences` is described in
+so on, and `viewport` the theme color and the like.
+`errorSentences` is described in
 [Sentences for your own codes](#sentences-for-your-own-codes).
 
 ```tsx
 // host/web.tsx
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import type { ErrorSentences } from '@/lib/i18n/error-text';
 import { SchoolShell } from './school-shell'; // 'use client'
@@ -460,10 +461,11 @@ export function HostProviders({ children }: { children: ReactNode }) {
 }
 export const errorSentences: ErrorSentences = {};
 export const metadata: Metadata = { title: 'Our school' };
+export const viewport: Viewport = { themeColor: '#0f766e' };
 ```
 
 For one deployment served from several domains, `metadata` can be a function instead, async or
-not. It is called for each request, and `headers()` from `next/headers` gives it the domain:
+not, and so can `viewport`. It is called for each request, and `headers()` from `next/headers` gives it the domain:
 
 ```tsx
 export async function metadata(): Promise<Metadata> {
@@ -497,7 +499,7 @@ export function SchoolShell({ children }: { children: ReactNode }) {
 
 | Name | Left out |
 |---|---|
-| `settings` | Every button that opens the settings: account menu, search, classroom header, classic home. Language and theme stay |
+| `settings` | Every button that opens the settings: account menu, the My page of a phone, search, classroom header, classic home. Language and theme stay |
 | `library` | The knowledge base in the rail, the search and the `@` menu. Files can still be attached |
 | `docs` | The documentation link of the account menu |
 | `github` | The GitHub links on the home page, in the account menu and in the About dialog |
@@ -515,6 +517,7 @@ function that returns what to show, or nothing:
 |---|---|
 | `courseActions({ id, name })` | In the header of an open course, on the classroom page and in the workspace |
 | `sceneActions(courseId, sceneId)` | Beside the page number, for the page on screen |
+| `courseEndSection(courseId)` | In the card at the end of a course, above its buttons |
 | `messageActions(sessionId, { id, text })` | Under each finished reply in a workspace conversation. `id` is the same after a reload |
 | `errorAction(code, retry?)` | Beside a failure with that code: a refused message or generation, a failed page, a failed run. `retry()` does it again, where the page itself offers that |
 
@@ -525,7 +528,25 @@ const extensions = {
 } satisfies WorkbenchShellExtensions;
 ```
 
+On a phone, `sceneActions` and then `courseActions` are at the start of the row that a tap on
+the page brings up, over the page and in white by default. Leave room there for about four icons.
+
 The code is the one your own hook refused with. Its sentence comes from `errorSentences`.
+
+For accounts, `identity` puts who is signed in, or a sign-in button, in the rail and in the
+bar at the top of a phone. The profile in the account menu is then yours and not edited there;
+with `identity.profileEditable` learners keep the name and picture editor, and what they save
+is shown for a `name` or `avatarUrl` you leave out.
+
+| Name | What it is |
+|---|---|
+| `railFooter(mini)` | What to show above the account block. `mini` is true in the folded rail, which is an icon wide |
+| `composerNotice` | What to show under the composer of the workspace home page, and above it in conversations |
+| `onRemoveCourse(courseId)` | Takes a course your `library` hook added off the learner's list. It is offered in the menu of these courses, and the list is read again once the promise resolves |
+
+Courses your `library` hook adds open read-only, and My courses can show them alone. After
+your own code added or removed one, `window.dispatchEvent(new Event('auth-change'))` reads the
+list again.
 
 **`host/proxy.ts`** runs before the anonymous owner is established and before
 `ACCESS_CODE` is checked. Return

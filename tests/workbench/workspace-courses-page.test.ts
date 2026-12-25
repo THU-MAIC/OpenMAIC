@@ -90,6 +90,7 @@ async function renderPage(
   extraCourses: readonly Record<string, unknown>[] = [],
   lists: ListOverrides = {},
   extensions: WorkbenchShellExtensions = {},
+  onRemoveCourse?: (courseId: string) => void,
 ) {
   const onDeleteCourse = vi.fn();
   const reload = vi.fn(async () => undefined);
@@ -136,6 +137,7 @@ async function renderPage(
           pendingRuns: NO_PENDING,
           onOpenCourse,
           onDeleteCourse,
+          onRemoveCourse,
         }),
       ),
     );
@@ -377,6 +379,34 @@ describe('a course another owner has', () => {
     for (const action of ['rename', 'move', 'delete']) {
       expect(byTestId(`workspace-courses-more-c3-${action}`), action).toBeNull();
     }
+  });
+});
+
+describe('the filter for courses of other owners', () => {
+  const shared = { id: 'c3', name: 'Shared', sceneCount: 2, createdAt: 1, updatedAt: 0 };
+
+  it('is not there while every course is the learner’s own', async () => {
+    await renderPage([shared]);
+    expect(byTestId('workspace-courses-filter')).toBeNull();
+  });
+
+  it('shows them alone, and offers what the host can do with them', async () => {
+    const onRemoveCourse = vi.fn();
+    await renderPage([{ ...shared, isOwner: false }], {}, {}, onRemoveCourse);
+    await act(async () => byTestId('workspace-courses-filter-others')!.click());
+    expect(byTestId('workspace-courses-card-c3')).not.toBeNull();
+    expect(byTestId('workspace-courses-card-c1')).toBeNull();
+    expect(byTestId('workspace-courses-folder-card-f1')).toBeNull();
+
+    await openMenu('workspace-courses-more-c3');
+    await act(async () => byTestId('workspace-courses-more-c3-remove')!.click());
+    expect(onRemoveCourse).toHaveBeenCalledExactlyOnceWith('c3');
+
+    await act(async () => byTestId('workspace-courses-filter-all')!.click());
+    expect(byTestId('workspace-courses-card-c1')).not.toBeNull();
+    await openMenu('workspace-courses-more-c1');
+    expect(byTestId('workspace-courses-more-c1-delete')).not.toBeNull();
+    expect(byTestId('workspace-courses-more-c1-remove')).toBeNull();
   });
 });
 
