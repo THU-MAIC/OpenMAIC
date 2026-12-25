@@ -29,11 +29,11 @@
  * (see `WorkbenchChat`). Nothing about the question changes — it just stops
  * holding the composer hostage. That is why the control reads "Collapse".
  *
- * When the agent marked an option as recommended, the form may count down and
- * send that option for a user who does not respond
+ * When the agent marked its recommended option `autoConfirm`, the form may count
+ * down and send that option for a user who does not respond
  * (`question-auto-confirm-state.ts`). The countdown lives on the recommended
  * row; the footer's "Auto-confirm" switch is the user's preference, shown only
- * when there is a recommendation to act on. Any deliberate input inside the
+ * when there is an option to auto-confirm. Any deliberate input inside the
  * form, other than that switch, stops the countdown for this question.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';

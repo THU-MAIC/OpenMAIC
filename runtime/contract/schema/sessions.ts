@@ -83,6 +83,12 @@ export const SessionQuestion = Type.Object({
         id: Type.String(),
         label: Type.String(),
         recommended: Type.Optional(Type.Boolean()),
+        autoConfirm: Type.Optional(
+          Type.Boolean({
+            description:
+              'On the recommended option: a client may pick it for a person who does not respond. Absent when that person has to act first.',
+          }),
+        ),
       }),
       {
         description:

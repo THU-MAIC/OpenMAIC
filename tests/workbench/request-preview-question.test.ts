@@ -122,7 +122,7 @@ describe('the preview asking scene', () => {
         question: 'Build this plan?',
         details: '1. **Light**\n2. Quiz',
         options: [
-          { id: 'go', label: 'Go ahead', recommended: true },
+          { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
           { id: 'change', label: 'Change it' },
         ],
       }),
@@ -177,7 +177,7 @@ describe('the preview asking scene', () => {
         question: 'Which interactions?',
         multiSelect: true,
         options: [
-          { id: 'quiz', label: 'Quiz', recommended: true },
+          { id: 'quiz', label: 'Quiz', recommended: true, autoConfirm: true },
           { id: 'sim', label: 'Simulation' },
         ],
       }),
@@ -194,7 +194,7 @@ describe('the preview asking scene', () => {
         question: 'Build this plan?',
         details: '1. Light\n2. Quiz',
         options: [
-          { id: 'go', label: 'Go ahead', recommended: true },
+          { id: 'go', label: 'Go ahead', recommended: true, autoConfirm: true },
           { id: 'change', label: 'Change it' },
         ],
       });

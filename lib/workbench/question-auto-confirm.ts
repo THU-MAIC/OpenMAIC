@@ -3,8 +3,8 @@
 /**
  * What the workbench remembers about auto-confirming an agent's question.
  *
- * When `ask_user` marks one option as recommended, the answer form counts down
- * and, if the user does nothing, sends that option exactly as a click would
+ * When `ask_user` marks its recommended option `autoConfirm`, the answer form
+ * counts down and, if the user does nothing, sends that option exactly as a click would
  * (`components/workbench/chat/question-auto-confirm-state.ts`). Two facts
  * outside any one form decide whether that may happen, so they live here:
  *

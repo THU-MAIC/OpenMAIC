@@ -32,7 +32,10 @@ const question = (id: number, phase?: 'live' | 'backlog') =>
     ts: 1,
     attempt: 1,
     sessionId: 's',
-    data: { question: 'Build it?', options: [{ id: 'go', label: 'Go', recommended: true }] },
+    data: {
+      question: 'Build it?',
+      options: [{ id: 'go', label: 'Go', recommended: true, autoConfirm: true }],
+    },
     ...(phase ? { phase } : {}),
   })}\n\n`;
 const start = (id: number, phase: 'live' | 'backlog') =>

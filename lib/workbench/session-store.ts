@@ -120,11 +120,17 @@ export interface QuestionOption {
   id: string;
   label: string;
   /**
-   * The agent's recommended choice, at most one per question. The answer form
-   * may auto-confirm it (`question-auto-confirm-state.ts`); absent on every
+   * The agent's recommended choice, at most one per question. Absent on every
    * envelope written before the field existed.
    */
   recommended?: true;
+  /**
+   * On the recommended option only: the agent can carry it out with nothing
+   * further from the user, so the answer form may auto-confirm it
+   * (`question-auto-confirm-state.ts`). Absent when the user has to act first,
+   * and on every envelope written before the field existed.
+   */
+  autoConfirm?: true;
 }
 
 export interface ChatNode {
@@ -911,11 +917,17 @@ function questionOptionsOf(value: unknown): QuestionOption[] {
   if (!Array.isArray(value)) return [];
   return (value as unknown[])
     .map((raw): QuestionOption => {
-      const option = raw as { id?: unknown; label?: unknown; recommended?: unknown } | null;
+      const option = raw as {
+        id?: unknown;
+        label?: unknown;
+        recommended?: unknown;
+        autoConfirm?: unknown;
+      } | null;
       return {
         id: String(option?.id ?? '').trim(),
         label: String(option?.label ?? '').trim(),
         ...(option?.recommended === true ? { recommended: true as const } : {}),
+        ...(option?.autoConfirm === true ? { autoConfirm: true as const } : {}),
       };
     })
     .filter((option) => option.id && option.label);

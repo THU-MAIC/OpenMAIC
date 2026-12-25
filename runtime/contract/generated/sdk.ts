@@ -689,6 +689,8 @@ export type SessionQuestion = {
     id: string;
     label: string;
     recommended?: boolean;
+    /** On the recommended option: a client may pick it for a person who does not respond. Absent when that person has to act first. */
+    autoConfirm?: boolean;
   }>;
   /** Several options may be picked. */
   multiSelect?: boolean;
