@@ -1709,9 +1709,16 @@ export interface ModelWithInfo {
  * request-side gates below and the agent driver's includeReasoning gate, so the
  * two cannot drift apart again.
  */
-export function preservesReasoning(providerId: string, modelId: string): boolean {
+export function preservesReasoning(providerId: string, modelId: string, baseUrl?: string): boolean {
   if (PROVIDERS[providerId as ProviderId]?.replaysReasoning) return true;
   if (providerId === 'kimi' && modelId === 'kimi-k3') return true;
+  // Kimi K3 aliases on the Coding endpoint reject a follow-up turn that drops
+  // reasoning_content, including after a tool call (#2749).
+  if (
+    (providerId === 'kimi' || providerId === 'openai') &&
+    ['k3', 'k3-256k', 'k3.2-flash', 'k3.1-pro', 'k3.1-pro-highspeed'].includes(modelId)
+  )
+    return baseUrl === undefined || isKimiCodingBaseUrl(baseUrl);
   return getCatalogThinkingCapability(providerId, modelId)?.requestAdapter === 'deepseek';
 }
 
@@ -2546,7 +2553,11 @@ export function getModel(config: ModelConfig): ModelWithInfo {
       const usesCompatTransport =
         config.providerId !== 'openai' ||
         (usesCustomOpenAIBaseUrl(config.baseUrl) && !usesOpenAIResponses);
-      const roundTripProvider = preservesReasoning(config.providerId, config.modelId);
+      const roundTripProvider = preservesReasoning(
+        config.providerId,
+        config.modelId,
+        effectiveBaseUrl,
+      );
       const catalogThinking = getCatalogThinkingCapability(config.providerId, config.modelId);
       const deepseekAdapter = catalogThinking?.requestAdapter === 'deepseek';
       // No catalog thinking metadata: a custom provider, or an unlisted model
@@ -2632,6 +2643,11 @@ export function getModel(config: ModelConfig): ModelWithInfo {
                       message.reasoning_content = '';
                     }
                   }
+                } else if (roundTripProvider) {
+                  // Kimi K3 rejects a tool-call turn whose assistant message
+                  // lacks reasoning_content, even when the model is catalogued.
+                  const patched = withEmptyToolCallReasoning(JSON.stringify(body));
+                  if (patched !== undefined) Object.assign(body, JSON.parse(patched));
                 }
               }
               init = { ...init, body: JSON.stringify(body) };
