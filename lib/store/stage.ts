@@ -273,10 +273,14 @@ const DOCUMENT_CHANGE_KINDS = new Set<PendingChange['kind']>([
 function markPendingChanges(stageId: string | undefined, ...changes: PendingChange[]): void {
   if (!stageId || isStageDeleted(stageId)) return;
   if (changes.some((change) => DOCUMENT_CHANGE_KINDS.has(change.kind))) documentEditClock += 1;
-  if (isServerGeneratingStage(stageId)) {
+  // Playback changes the same in-memory stage as the editor. Readers still
+  // save their position, chats and PBL progress, but never the course.
+  const state = useStageStore.getState();
+  const generating = isServerGeneratingStage(stageId);
+  if (generating || (state.stage?.id === stageId && state.readOnly)) {
     for (const change of changes) {
       if (change.kind !== 'scene') continue;
-      learnerChangedScenes.add(change.sceneId);
+      if (generating) learnerChangedScenes.add(change.sceneId);
       syncLearnerRuntime(stageId, change.sceneId);
     }
     changes = changes.filter((change) => !DOCUMENT_CHANGE_KINDS.has(change.kind));
@@ -480,6 +484,8 @@ export function restorePendingStageChanges(
 function clearedStageState() {
   return {
     stage: null,
+    isOwner: true,
+    readOnly: false,
     scenes: [],
     currentSceneId: null,
     chats: [],
@@ -881,6 +887,8 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
     resetPendingChanges(stage.id);
     set({
       stage,
+      isOwner: true,
+      readOnly: false,
       scenes: [],
       currentSceneId: null,
       chats: [],
@@ -1183,7 +1191,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
         return false;
       }
       // The run producing this course writes it; the server refuses anyone else.
-      if (isServerGeneratingStage(stage.id)) return false;
+      if (get().readOnly || isServerGeneratingStage(stage.id)) return false;
 
       // Epoch captured with the state read above: a deletion during the PBL
       // preparation await below permanently invalidates this write.
@@ -1428,6 +1436,8 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
         resetKnownScenes(stageId);
         set({
           stage: data.stage,
+          isOwner: true,
+          readOnly: false,
           scenes: migrated,
           currentSceneId: resolveLoadedSceneId(data.currentSceneId, migrated, generatingOutlines),
           chats: data.chats,
