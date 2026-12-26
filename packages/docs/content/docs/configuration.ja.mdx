@@ -505,9 +505,6 @@ NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI=true
 # 動画エクスポート入口表示
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true
 
-# 実験的 PPTX インポート入口表示
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true
-
 # アカウントメニューの「ドキュメント」が開くドキュメントサイト（既定は同一オリジンの /docs）
 NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 ```
@@ -516,7 +513,7 @@ NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 
 従来の director-graph 教室チャットは削除され、`NEXT_PUBLIC_PI_CHAT_ENABLED` で対話経路を選ぶことはできなくなりました。この変数は設定から削除してください。production ビルドが受け付けるのは未設定、空文字列、`true`、`1`（完全一致）のみで、それ以外の値では移行案内とともにビルドが失敗します。Docker Compose では、サービスの `env_file`（`.env.local`）が渡すのは実行時の値であり、ビルド引数には入りません。
 
-PPTX インポートはまだ実験的で、解析結果は完全に授業データフローに統合されていません。`NEXT_PUBLIC_*` 変数はビルド時スイッチで、Docker では build args で渡す必要があり、コンテナ実行時環境変数だけでは反映されません。
+`NEXT_PUBLIC_*` 変数はビルド時スイッチで、Docker では build args で渡す必要があり、コンテナ実行時環境変数だけでは反映されません。
 
 ## その他サーバーオプション
 

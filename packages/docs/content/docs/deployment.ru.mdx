@@ -38,11 +38,10 @@ docker compose up --build
 docker exec -u root <container> chown -R 1001:1001 /app/data
 ```
 
-Флаги `NEXT_PUBLIC_*` внедряются во время сборки Docker, их нельзя просто указать в `.env.local` при запуске. Например, чтобы включить экспорт видео и экспериментальный импорт PPTX:
+Флаги `NEXT_PUBLIC_*` внедряются во время сборки Docker, их нельзя просто указать в `.env.local` при запуске. Например, чтобы включить экспорт видео:
 
 ```bash
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true \
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true \
 docker compose --profile video-export up --build
 ```
 

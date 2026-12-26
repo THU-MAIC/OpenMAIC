@@ -260,24 +260,21 @@
     }
   },
   "import": {
-    "classroom": "匯入課堂",
-    "pptx": "匯入 PPTX",
-    "parsingPptx": "正在解析 PPTX...",
-    "uploading": "正在上傳課堂… {{percent}}%",
+    "classroom": "匯入課堂或 PPTX",
+    "uploading": "正在上傳 {{name}}… {{percent}}%",
     "importing": "正在匯入 {{name}}…",
     "leaveHint": "可以離開此頁面，匯入會繼續。",
     "success": "課堂匯入成功",
-    "pptxSuccess": "PPTX 解析成功（{{count}} 張投影片，輸出已記錄至主控台）",
     "error": {
-      "invalidZip": "檔案無效，請選擇有效的 .maic.zip 檔案。",
+      "invalidZip": "檔案無效，請選擇 .maic.zip 或 .pptx 檔案。",
       "damaged": "課堂檔案不完整或已損毀，請重新匯出後再匯入。",
       "newerVersion": "這個課堂由較新版本的 OpenMAIC 匯出，請升級後再匯入。",
       "tooLarge": "課堂檔案過大。整個檔案不能超過 1 GB，其中每個圖片、音訊或影片不能超過 200 MB。",
       "storageFull": "儲存空間已滿，請刪除不再需要的課堂或資料後重試。",
       "busy": "正在匯入的課堂過多，請等其中一個完成後再試。",
       "failed": "課堂匯入失敗，請稍後重試。",
-      "invalidPptx": "PPTX 解析失敗，請檢查檔案是否有效。",
-      "parserUnavailable": "PPTX 匯入功能不可用：解析器套件未部署，請重新執行安裝/同步。"
+      "invalidPptx": "無法讀取這個 PowerPoint 檔案。請用 PowerPoint 開啟並另存為 .pptx，再匯入新檔案。",
+      "pptxTooLarge": "這個 PowerPoint 檔案過大或超過 300 頁，無法匯入。請壓縮其中的圖片和影片，或拆成幾個檔案。"
     }
   },
   "chat": {

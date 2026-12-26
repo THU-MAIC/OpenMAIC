@@ -1,15 +1,17 @@
 /**
- * Turn a claimed import's package into a course.
+ * Turn a claimed import's file, a course package or a PowerPoint file, into a
+ * course.
  *
- * Everything that can be judged is judged before the first file is stored: the
- * archive's directory, the manifest, the projects, and the course they would
- * make. Then the files are stored one at a time, and the course is created in
+ * Everything of a package that can be judged is judged before the first file is
+ * stored: the archive's directory, the manifest, the projects, and the course
+ * they would make. Then the files are stored one at a time, and the course is created in
  * the transaction that ends the job, so there is one course or none, however
  * often the import is interrupted. Files stored for a course that never came
  * are referred to by nothing, and the asset collector takes them back.
  */
 import { nanoid } from 'nanoid';
 
+import { importPptxLocally, UnreadableFileError } from '@/lib/document/local-parser/run';
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
 import {
   importedDocument,
@@ -18,10 +20,13 @@ import {
   type ImportedAsset,
   type StoreImportedAsset,
 } from '@/lib/import/classroom-archive';
+import { slidesToScenes, titleFromSlide } from '@/lib/import/slides-to-scenes';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import type { AppDocument } from '@/lib/document-store/persistence-types';
 import { resolveAssetPendingTtlMs } from '@/lib/persistence/asset-pending-ttl';
 import { getBackgroundDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
+import { isPptxMaterial } from '@/lib/server/agent-runtime/pptx-mime';
+import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
 import { installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
 import { readRenderPart, renderJobBytes } from '@/lib/server/render-queue/bytes';
 import { JobLeaseLostError } from '@/lib/server/render-queue/job-errors';
@@ -118,16 +123,11 @@ async function rehearse(
   courseId: string,
 ): Promise<number> {
   const used = new Map<string, number>();
-  const { stage, scenes } = await buildCourse(archive, manifest, courseId, async ({ path }) => {
+  const course = await buildCourse(archive, manifest, courseId, async ({ path }) => {
     used.set(path, archive.files.get(path)!);
     return nanoid();
   });
-  const checks = [validateAppStage(stage), ...scenes.map((scene) => validateAppScene(scene))];
-  const errors = checks.flatMap((check) => (check.valid ? [] : check.errors));
-  if (errors.length > 0) {
-    const { path, message } = errors[0]!;
-    throw new Error(`The course would be invalid: ${path} ${message}`);
-  }
+  checkCourse(course);
   return [...used.values()].reduce((total, bytes) => total + bytes, 0);
 }
 
@@ -144,54 +144,134 @@ async function fileCourse(tx: Queryable, courseId: string, folderId: string): Pr
   );
 }
 
-/**
- * Import the package of `claim`. Throws an {@link ImportFailure} for one that
- * cannot become a course, and {@link JobLeaseLostError} once the import is
- * not this worker's any more. After any other error it may be tried again.
- */
-export async function importCourse(
-  { job, lease }: ClaimedRenderJob<'course-import'>,
-  signal: AbortSignal,
-): Promise<void> {
-  const { bytes, folderId } = job.options!;
-  const archive = await openPackageArchive(await partReader(job.id, job.inputParts), bytes);
+/** Throws for a course the store would not take. */
+function checkCourse({ stage, scenes }: AppDocument): void {
+  const checks = [validateAppStage(stage), ...scenes.map((scene) => validateAppScene(scene))];
+  const errors = checks.flatMap((check) => (check.valid ? [] : check.errors));
+  if (errors.length > 0) {
+    const { path, message } = errors[0]!;
+    throw new Error(`The course would be invalid: ${path} ${message}`);
+  }
+}
+
+type Claim = ClaimedRenderJob<'course-import'>;
+
+/** A file of the course: `key` tells it from the others of the import. */
+interface CourseFile {
+  readonly key: string;
+  readonly mimeType: string;
+  readonly kind: ImportedAsset['kind'];
+  readonly durationSeconds?: number;
+  read(): Promise<Uint8Array>;
+}
+
+/** Stores the files of the claimed import, each once, also when it starts over. */
+async function fileStore({ job, lease }: Claim, signal: AbortSignal) {
+  const stored = await resumeStoredAssets(lease, resolveAssetPendingTtlMs());
+  return async (file: CourseFile, progress: number): Promise<string> => {
+    signal.throwIfAborted();
+    const { key, mimeType, kind, durationSeconds } = file;
+    const assetId = (stored[key] ??= await storeGeneratedAssetOrThrow({
+      ownerId: job.ownerId,
+      stageId: job.id,
+      bytes: await file.read(),
+      mimeType,
+      kind,
+      durationSeconds,
+      afterPut: async (tx, id) => {
+        if (!(await recordStoredAsset(tx, lease, key, id))) throw new JobLeaseLostError();
+      },
+    }));
+    const report = { running: true, progress: Math.min(1, progress), stage: null };
+    if ((await heartbeatRenderJob(lease, report)) !== 'running') throw new JobLeaseLostError();
+    return assetId;
+  };
+}
+
+/** The course a package holds. */
+async function packageCourse(claim: Claim, signal: AbortSignal): Promise<AppDocument> {
+  const { job } = claim;
+  const read = await partReader(job.id, job.inputParts);
+  const archive = await openPackageArchive(read, job.options!.bytes);
   const manifest = await readManifest(archive);
   const projects = await judge(() => readCourseProjects(archive, manifest));
   const totalBytes = await judge(() => rehearse(archive, manifest, job.id));
 
-  const stored = await resumeStoredAssets(lease, resolveAssetPendingTtlMs());
+  const storeFile = await fileStore(claim, signal);
   let storedBytes = 0;
-  const store = async ({ path, mimeType, kind, durationSeconds }: ImportedAsset) => {
+  const bound = await installCourseProjects(manifest, projects, (project) => {
     signal.throwIfAborted();
-    let assetId = stored[path];
-    if (!assetId) {
-      assetId = await storeGeneratedAssetOrThrow({
-        ownerId: job.ownerId,
-        stageId: job.id,
-        bytes: await archive.read(path),
-        mimeType,
-        kind,
-        durationSeconds,
-        afterPut: async (tx, id) => {
-          if (!(await recordStoredAsset(tx, lease, path, id))) throw new JobLeaseLostError();
-        },
-      });
-      stored[path] = assetId;
-    }
+    return installProjectPackage(job.ownerId, project);
+  });
+  return buildCourse(archive, bound, job.id, ({ path, ...file }) => {
     storedBytes += archive.files.get(path)!;
-    const progress = totalBytes > 0 ? Math.min(1, storedBytes / totalBytes) : 1;
-    if ((await heartbeatRenderJob(lease, { running: true, progress, stage: null })) !== 'running') {
-      throw new JobLeaseLostError();
-    }
-    return assetId;
-  };
+    const progress = totalBytes > 0 ? storedBytes / totalBytes : 1;
+    return storeFile({ ...file, key: path, read: () => archive.read(path) }, progress);
+  });
+}
 
+/** The most slides of a PowerPoint file. */
+const MAX_SLIDES = 300;
+
+/** The slides of a PowerPoint file as a course that is named as the file is. */
+async function presentationCourse(claim: Claim, signal: AbortSignal): Promise<AppDocument> {
+  const { id, options, inputParts } = claim.job;
+  const { name, bytes } = options!;
+  const read = await partReader(id, inputParts);
+  const file = Buffer.alloc(bytes);
+  for (let at = 0; at < bytes; at += RENDER_PART_BYTES) {
+    file.set(await read(at, Math.min(at + RENDER_PART_BYTES, bytes)), at);
+  }
+  const storeFile = await fileStore(claim, signal);
+  let count = 0;
+  const { slides } = await importPptxLocally(file, {
+    maxSlides: MAX_SLIDES,
+    refuseMore: true,
+    signal,
+    // The media of a file always come in the same order.
+    storeMedia: ({ bytes: media, ...rest }) =>
+      storeFile({ ...rest, key: `media/${(count += 1)}`, read: async () => media }, 0.5),
+  }).catch((error: unknown) => {
+    if (error instanceof UnreadableFileError) {
+      throw new ImportFailure('IMPORT_INVALID_PPTX', error.message);
+    }
+    // It has too many slides, or reading it took too much; one that only ended unexpectedly is tried again.
+    if (error instanceof MaterialExtractionError && !error.retryable) {
+      throw new ImportFailure('IMPORT_PPTX_TOO_LARGE', error.message);
+    }
+    throw error;
+  });
+  if (slides.length === 0) {
+    throw new ImportFailure('IMPORT_INVALID_PPTX', 'The PowerPoint file has no slides');
+  }
+  const now = Date.now();
+  const title = name.replace(/\.pptx$/i, '').trim() || titleFromSlide(slides[0]!, 0);
+  const course: AppDocument = {
+    stage: { id, name: title, createdAt: now, updatedAt: now },
+    scenes: slidesToScenes(slides, id).scenes,
+    // The slides are the whole course: nothing generates any more.
+    outline: { outlines: [], generationComplete: true, createdAt: now, updatedAt: now },
+  };
   try {
-    const bound = await installCourseProjects(manifest, projects, (project) => {
-      signal.throwIfAborted();
-      return installProjectPackage(job.ownerId, project);
-    });
-    const course = await buildCourse(archive, bound, job.id, store);
+    checkCourse(course);
+  } catch (error) {
+    throw new ImportFailure('IMPORT_INVALID_PPTX', (error as Error).message);
+  }
+  return course;
+}
+
+/**
+ * Import the file of `claim`: a PowerPoint file by its name, a course package
+ * otherwise. Throws an {@link ImportFailure} for one that cannot become a
+ * course, and {@link JobLeaseLostError} once the import is not this worker's
+ * any more. After any other error it may be tried again.
+ */
+export async function importCourse(claim: Claim, signal: AbortSignal): Promise<void> {
+  const { job, lease } = claim;
+  const { name, folderId } = job.options!;
+  const courseOf = isPptxMaterial({ originalName: name }) ? presentationCourse : packageCourse;
+  try {
+    const course = await courseOf(claim, signal);
     signal.throwIfAborted();
     const documents = await getBackgroundDocumentStore(job.ownerId);
     await documents.createDocument(course, {

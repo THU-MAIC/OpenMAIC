@@ -77,7 +77,7 @@ describe('entry point 1 — the course upload control on My courses', () => {
     expect(header).toContain('<Upload className="size-4"');
   });
 
-  it('opens the same course-package import the home surface uses, disabled while one runs', () => {
+  it('opens the same import the home surface uses, disabled while one runs', () => {
     const button = page.slice(
       page.indexOf('data-testid="workspace-courses-import"'),
       page.indexOf('data-testid="workspace-courses-new-folder"'),
@@ -97,7 +97,7 @@ describe('entry point 1 — the course upload control on My courses', () => {
     expect(shell).toContain('{courses.importInput}');
     expect(discovery).toContain('triggerFileSelect');
     expect(discovery).toContain('triggerImport');
-    expect(discovery).toContain('accept=".zip"');
+    expect(discovery).toContain('accept=".zip,.pptx"');
   });
 });
 

@@ -505,9 +505,6 @@ NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI=true
 # 顯示影片匯出入口
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true
 
-# 顯示實驗性 PPTX 匯入入口
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true
-
 # 帳戶選單「文件」開啟的文件站網址（預設同源 /docs）
 NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 ```
@@ -516,7 +513,7 @@ NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 
 舊版 director-graph 課堂對話已移除，`NEXT_PUBLIC_PI_CHAT_ENABLED` 不再選擇對話鏈路。請從設定中刪除此變數：production 建置只接受未設定、空字串、`true` 或 `1`（精確比對），其他任何值都會建置失敗並提示遷移方式。使用 Docker Compose 時，服務的 `env_file`（`.env.local`）提供的是執行時值，不會進入建置參數。
 
-PPTX 匯入目前仍是實驗性入口，解析結果尚未完整整合至課堂資料流。以上 `NEXT_PUBLIC_*` 變數都是建置時開關；Docker 部署還需要透過 build args 傳入，不能只寫在容器執行時環境變數中。
+以上 `NEXT_PUBLIC_*` 變數都是建置時開關；Docker 部署還需要透過 build args 傳入，不能只寫在容器執行時環境變數中。
 
 ## 其他伺服器端選項
 

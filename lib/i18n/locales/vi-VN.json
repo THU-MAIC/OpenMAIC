@@ -260,24 +260,21 @@
     }
   },
   "import": {
-    "classroom": "Nhập lớp học",
-    "pptx": "Nhập PPTX",
-    "parsingPptx": "Đang đọc PPTX…",
-    "uploading": "Đang tải lớp học lên… {{percent}}%",
+    "classroom": "Nhập lớp học hoặc PPTX",
+    "uploading": "Đang tải {{name}} lên… {{percent}}%",
     "importing": "Đang nhập {{name}}…",
     "leaveHint": "Quá trình nhập vẫn tiếp tục nếu bạn rời trang này.",
     "success": "Đã nhập lớp học thành công",
-    "pptxSuccess": "Đã đọc PPTX thành công ({{count}} slide, kết quả ghi ra console)",
     "error": {
-      "invalidZip": "Tệp không hợp lệ. Vui lòng chọn tệp .maic.zip đúng định dạng.",
+      "invalidZip": "Tệp không hợp lệ. Vui lòng chọn tệp .maic.zip hoặc .pptx.",
       "damaged": "Tệp lớp học bị thiếu hoặc hỏng. Hãy xuất lại lớp học rồi nhập tệp mới.",
       "newerVersion": "Lớp học này được xuất từ phiên bản OpenMAIC mới hơn. Hãy cập nhật OpenMAIC rồi nhập lại.",
       "tooLarge": "Lớp học này quá lớn. Tệp lớp học tối đa 1 GB, mỗi hình ảnh, âm thanh hoặc video trong đó tối đa 200 MB.",
       "storageFull": "Bộ nhớ của bạn đã đầy. Hãy xóa lớp học hoặc tài liệu không còn cần rồi thử lại.",
       "busy": "Đang có quá nhiều lớp học được nhập. Hãy thử lại khi một lớp học đã xong.",
       "failed": "Không nhập được lớp học. Vui lòng thử lại sau.",
-      "invalidPptx": "Không đọc được PPTX. Vui lòng kiểm tra lại tệp.",
-      "parserUnavailable": "Không dùng được chức năng nhập PPTX: chưa triển khai gói bộ đọc. Hãy chạy lại install/sync."
+      "invalidPptx": "Không đọc được tệp PowerPoint này. Hãy mở bằng PowerPoint, lưu thành .pptx rồi nhập tệp mới.",
+      "pptxTooLarge": "Tệp PowerPoint này quá lớn để nhập hoặc có hơn 300 trang chiếu. Hãy nén hình ảnh và video hoặc chia thành nhiều tệp."
     }
   },
   "chat": {

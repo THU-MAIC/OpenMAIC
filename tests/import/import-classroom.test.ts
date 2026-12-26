@@ -84,6 +84,8 @@ describe('importing a course package in the browser', () => {
     ['IMPORT_INVALID_COURSE', 'import.error.damaged'],
     ['IMPORT_UNSUPPORTED_VERSION', 'import.error.newerVersion'],
     ['IMPORT_TOO_LARGE', 'import.error.tooLarge'],
+    ['IMPORT_INVALID_PPTX', 'import.error.invalidPptx'],
+    ['IMPORT_PPTX_TOO_LARGE', 'import.error.pptxTooLarge'],
     ['ASSET_QUOTA_EXCEEDED', 'import.error.storageFull'],
     ['SOMETHING_NEW', 'import.error.failed'],
   ])('says in its own words that an import failed with %s', async (errorCode, sentence) => {
@@ -105,6 +107,12 @@ describe('importing a course package in the browser', () => {
     expect(toast.error.mock.calls).toEqual([[sentence, { id: 'toast', action: undefined }]]);
     expect(runtime.cancelImport).not.toHaveBeenCalled();
     expect(untold()).toEqual([]);
+  });
+
+  it('says that a PowerPoint file is too large in the words for one', async () => {
+    runtime.registerImport.mockRejectedValue(refused(413, 'INVALID_SIZE'));
+    await importClassroom(new File(['zip'], 'Tides.PPTX'), undefined, t);
+    expect(toast.error.mock.calls[0]![0]).toBe('import.error.pptxTooLarge');
   });
 
   it('gives the upload up when it is cancelled', async () => {

@@ -38,11 +38,10 @@ docker compose up --build
 docker exec -u root <container> chown -R 1001:1001 /app/data
 ```
 
-تُحقن مفاتيح التكوين `NEXT_PUBLIC_*` أثناء بناء Docker، ولا يمكن الاعتماد فقط على `.env.local` وقت التشغيل. على سبيل المثال، لتمكين تصدير الفيديو واستيراد PPTX التجريبي:
+تُحقن مفاتيح التكوين `NEXT_PUBLIC_*` أثناء بناء Docker، ولا يمكن الاعتماد فقط على `.env.local` وقت التشغيل. على سبيل المثال، لتمكين تصدير الفيديو:
 
 ```bash
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true \
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true \
 docker compose --profile video-export up --build
 ```
 

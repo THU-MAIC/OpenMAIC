@@ -139,11 +139,6 @@ export function isVideoExportEnabled(): boolean {
   return readBoolean(process.env.NEXT_PUBLIC_ENABLE_VIDEO_EXPORT);
 }
 
-/** Experimental PPTX import entry point. Default OFF. */
-export function isPptxImportEnabled(): boolean {
-  return readBoolean(process.env.NEXT_PUBLIC_ENABLE_PPTX_IMPORT);
-}
-
 /** Deployment-level exporter SDK rollout. Read on the server at request time. */
 export function isExporterSdkEnabled(): boolean {
   const value = process.env.OPENMAIC_ENABLE_EXPORTER_SDK;

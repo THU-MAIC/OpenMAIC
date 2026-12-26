@@ -570,9 +570,6 @@ NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI=true
 # Show the video export entry point
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true
 
-# Show the experimental PPTX import entry point
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true
-
 # Docs site opened from the account menu (default: /docs on the same origin)
 NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 ```
@@ -581,7 +578,7 @@ Classroom chat always runs on Pi, which requires a model with tool (function) ca
 
 The old director-graph classroom chat has been removed, and `NEXT_PUBLIC_PI_CHAT_ENABLED` no longer selects a chat path. Remove it from your configuration: a production build accepts only unset, an empty string, `true` or `1` (exact match) and fails with migration guidance on any other value. With Docker Compose, the service `env_file` (`.env.local`) supplies runtime values, not build args.
 
-PPTX import is still experimental, and its parsed output is not yet fully integrated into the classroom data flow. All `NEXT_PUBLIC_*` variables above are build-time flags. Docker deployments must also pass them as build args; setting them only as container runtime environment variables is not sufficient.
+All `NEXT_PUBLIC_*` variables above are build-time flags. Docker deployments must also pass them as build args; setting them only as container runtime environment variables is not sufficient.
 
 ### Exporter SDK rollout
 

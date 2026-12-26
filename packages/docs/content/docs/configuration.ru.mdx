@@ -505,9 +505,6 @@ NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI=true
 # Включение видеоэкспорта
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true
 
-# Экспериментальный импорт PPTX
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true
-
 # Сайт документации, открываемый из меню аккаунта (по умолчанию /docs на том же домене)
 NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 ```
@@ -516,7 +513,7 @@ NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 
 Прежний чат класса на director-graph удалён, и `NEXT_PUBLIC_PI_CHAT_ENABLED` больше не выбирает путь чата. Удалите эту переменную из конфигурации: production-сборка принимает только отсутствие значения, пустую строку, `true` или `1` (точное совпадение) и при любом другом значении завершается ошибкой с инструкцией по переходу. В Docker Compose `env_file` сервиса (`.env.local`) передаёт значения времени выполнения, а не аргументы сборки.
 
-Импорт PPTX пока экспериментален, результаты парсинга не интегрированы полностью в поток данных классов. Все `NEXT_PUBLIC_*` — флаги сборки, в Docker их нужно передавать как build args, нельзя просто задавать в runtime env vars.
+Все `NEXT_PUBLIC_*` — флаги сборки, в Docker их нужно передавать как build args, нельзя просто задавать в runtime env vars.
 
 ## Другие серверные опции
 

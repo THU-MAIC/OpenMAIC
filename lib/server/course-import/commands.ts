@@ -4,8 +4,10 @@
  */
 import { findAcceptedCommand, type AcceptedCommand } from '@/lib/persistence/runtime-commands';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import { isPptxMaterial, PPTX_MIME } from '@/lib/server/agent-runtime/pptx-mime';
 import { admitUpload, asksAboutUploads } from '@/lib/server/generation-run-hooks/upload';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { MATERIAL_DOCUMENT_UPLOAD_LIMIT } from '@/lib/server/materials/upload-limits';
 import { admitJob, RenderCommandError, uploadedJobs } from '@/lib/server/render-queue/commands';
 import {
   IMPORT_PACKAGE_MAX_BYTES,
@@ -26,15 +28,17 @@ export async function registerImportOnce(
   headers: Headers,
 ): Promise<AcceptedCommand> {
   const { name, bytes, folderId } = options;
-  if (bytes > IMPORT_PACKAGE_MAX_BYTES) throw new RenderCommandError('INVALID_SIZE');
+  const pptx = isPptxMaterial({ originalName: name });
+  const tooLarge = bytes > (pptx ? MATERIAL_DOCUMENT_UPLOAD_LIMIT : IMPORT_PACKAGE_MAX_BYTES);
   const command = { action: 'register', key, request: options };
-  if (asksAboutUploads()) {
-    // The repeat of an accepted command is not asked about.
+  if (tooLarge || asksAboutUploads()) {
+    // A retry keeps its original acceptance even if the upload limit has fallen.
     const { ownerId } = principal;
     const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
     const earlier = await findAcceptedCommand(pool, ownerId, { type: 'import', ...command });
     if (earlier) return earlier;
-    const mimeType = 'application/zip';
+    if (tooLarge) throw new RenderCommandError('INVALID_SIZE');
+    const mimeType = pptx ? PPTX_MIME : 'application/zip';
     await admitUpload({ principal, ownerId, name, mimeType, bytes, headers });
   }
   return imports.once(principal, command, async (tx) => {

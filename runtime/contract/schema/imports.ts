@@ -1,6 +1,6 @@
 /**
- * The `imports` resource: course packages (`.maic.zip`) that become courses of
- * the owner. A package is sent in parts like a material and completed; the
+ * The `imports` resource: course packages (`.maic.zip`) and PowerPoint files
+ * that become courses of the owner. A file is sent in parts like a material and completed; the
  * runtime then reads it in the background and creates the course at the end,
  * whole or not at all.
  */
@@ -27,12 +27,12 @@ export type ImportStatus = Static<typeof ImportStatus>;
 export const ImportSnapshot = Type.Object({
   id: ImportId,
   seq: Seq,
-  name: Type.String({ description: 'The file name of the package.' }),
+  name: Type.String({ description: 'The file name.' }),
   status: ImportStatus,
   progress: Type.Number({
     minimum: 0,
     maximum: 1,
-    description: 'How much of the package is stored, while it is `importing`.',
+    description: 'How much of the file is stored, while it is `importing`.',
   }),
   courseId: Type.Optional(Type.String({ description: 'The course it became, once it succeeded.' })),
   errorCode: Type.Optional(
@@ -78,9 +78,10 @@ export const RegisterImportBody = Type.Object({
   name: Type.String({
     pattern: '\\S',
     maxLength: 512,
-    description: 'The file name of the package, such as `Tides.maic.zip`.',
+    description:
+      'The file name of the package, such as `Tides.maic.zip`. One that ends in `.pptx` is imported as a PowerPoint file, a page for each slide, and names the course.',
   }),
-  bytes: Type.Integer({ minimum: 1, description: 'The size of the package.' }),
+  bytes: Type.Integer({ minimum: 1, description: 'The size of the file.' }),
   folderId: Type.Optional(
     Type.Union([FolderId, Type.Null()], {
       description: 'The folder to file the course in; none otherwise.',

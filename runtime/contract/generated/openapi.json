@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.29.0",
+    "version": "0.30.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -14125,13 +14125,13 @@
         "properties": {
           "id": { "type": "string", "pattern": "^[^\\u0000]+$" },
           "seq": { "type": "integer", "minimum": 0 },
-          "name": { "type": "string", "description": "The file name of the package." },
+          "name": { "type": "string", "description": "The file name." },
           "status": { "$ref": "#/components/schemas/ImportStatus" },
           "progress": {
             "type": "number",
             "minimum": 0,
             "maximum": 1,
-            "description": "How much of the package is stored, while it is `importing`."
+            "description": "How much of the file is stored, while it is `importing`."
           },
           "courseId": {
             "type": "string",
@@ -14187,9 +14187,9 @@
             "type": "string",
             "pattern": "\\S",
             "maxLength": 512,
-            "description": "The file name of the package, such as `Tides.maic.zip`."
+            "description": "The file name of the package, such as `Tides.maic.zip`. One that ends in `.pptx` is imported as a PowerPoint file, a page for each slide, and names the course."
           },
-          "bytes": { "type": "integer", "minimum": 1, "description": "The size of the package." },
+          "bytes": { "type": "integer", "minimum": 1, "description": "The size of the file." },
           "folderId": {
             "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
             "description": "The folder to file the course in; none otherwise."
