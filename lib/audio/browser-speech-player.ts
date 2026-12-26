@@ -17,6 +17,11 @@
  *   error) for a generous deadline is cancelled and skipped (`stalled`), so
  *   playback cannot hang on it. Each sign of progress restarts the deadline,
  *   so a voice that is slow but still speaking is not cut off.
+ * - A sentence the browser cannot synthesize in the requested language is
+ *   retried in another installed language of the same family (`zh-HK` →
+ *   `zh-TW` → `zh-CN`, `en-GB` → `en-US`), so a UI language without an
+ *   installed voice still speaks instead of failing. Only a genuine language
+ *   or voice error is retried; a wrong-language voice is never used.
  * - The page has one speech queue. When another speaker (a voice preview)
  *   cancels this line's sentence, the line yields: it waits until that speech
  *   has ended, then speaks the interrupted sentence again, rather than cutting
@@ -24,7 +29,11 @@
  */
 
 import { estimateSpeechDurationMs } from '@/lib/choreography/timing';
-import { resolveBrowserVoice, splitSpeechSentences } from '@/lib/audio/browser-speech-text';
+import {
+  fallbackSpeechLangs,
+  resolveBrowserVoice,
+  splitSpeechSentences,
+} from '@/lib/audio/browser-speech-text';
 import {
   BrowserVoiceCatalog,
   browserSpeechSynthesis,
@@ -47,6 +56,15 @@ const STALL_GRACE_MS = 5000;
 
 /** Error codes of an utterance that another speaker's `cancel()` cut off. */
 const INTERRUPTION_CODES = new Set(['interrupted', 'canceled']);
+/**
+ * Error codes that mean this voice or language cannot speak the sentence, so
+ * another installed language of the same family may.
+ */
+const LANGUAGE_ERROR_CODES = new Set([
+  'synthesis-failed',
+  'language-unavailable',
+  'voice-unavailable',
+]);
 /** How often a yielding line checks whether the other speech has ended. */
 const YIELD_POLL_MS = 250;
 /** How long a line yields at most before it speaks anyway. */
@@ -116,6 +134,10 @@ export class BrowserSpeechPlayer {
   private stallDeadlineMs = 0;
   /** Times the current sentence was interrupted by another speaker. */
   private interruptions = 0;
+  /** Languages already tried for the sentence in flight; reset per sentence. */
+  private triedLangs: string[] = [];
+  /** The language given to the utterance in flight (empty before resolution). */
+  private attemptLang = '';
 
   private endedCallback: (() => void) | null = null;
   private startCallback: (() => void) | null = null;
@@ -245,6 +267,8 @@ export class BrowserSpeechPlayer {
     this.index = 0;
     this.settings = undefined;
     this.interruptions = 0;
+    this.triedLangs = [];
+    this.attemptLang = '';
   }
 
   /** Invalidate the sentence in flight and cancel its utterance, if there is one. */
@@ -273,20 +297,29 @@ export class BrowserSpeechPlayer {
       this.endedCallback?.();
       return;
     }
+    this.triedLangs = [];
+    this.speakSentence(token);
+  }
 
+  /**
+   * Speak the current sentence, in `lang` when given (a fallback attempt) or in
+   * the language the settings and the text resolve to.
+   */
+  private speakSentence(token: number, lang?: string): void {
     const text = this.sentences[this.index];
     try {
       const settings = this.readSettings();
       const rate = clampSpeechRate(settings.rate ?? 1);
       const utterance = this.synth.createUtterance(text);
-      const { voice, lang } = resolveBrowserVoice(
-        this.catalog().getSnapshot(),
-        settings.voice ?? '',
-        text,
-        settings.locale,
-      );
-      if (voice) utterance.voice = voice;
-      utterance.lang = lang;
+      const voices = this.catalog().getSnapshot();
+      // A fallback speaks in a language the voice list proved is installed, so
+      // bind that language's own voice rather than re-detecting from the text.
+      const resolved = lang
+        ? resolveBrowserVoice(voices, lang, text, lang)
+        : resolveBrowserVoice(voices, settings.voice ?? '', text, settings.locale);
+      this.attemptLang = resolved.lang;
+      if (resolved.voice) utterance.voice = resolved.voice;
+      utterance.lang = resolved.lang;
       utterance.rate = rate;
       utterance.volume = settings.muted ? 0 : clampVolume(settings.volume ?? 1);
       this.attach(utterance, token);
@@ -348,13 +381,31 @@ export class BrowserSpeechPlayer {
     const text = this.sentences[this.index] ?? '';
     // Abandon first, so a cancel that fires the utterance's own error is ignored.
     this.abandonSentence();
-    const next = this.token;
+    if (LANGUAGE_ERROR_CODES.has(code) && this.retryInSiblingLanguage()) return;
+    const settled = this.token;
     this.errorCallback?.({ code, text });
     // pause(), stop() and play() all move the token on.
-    if (next !== this.token) return;
+    if (settled !== this.token) return;
     this.interruptions = 0;
     this.index++;
     this.speakCurrent();
+  }
+
+  /**
+   * Speak the current sentence again in another installed language of the same
+   * family. Returns whether a retry started; a retried sentence is not reported
+   * as failed, because it has not been given up on yet.
+   */
+  private retryInSiblingLanguage(): boolean {
+    const failed = this.attemptLang;
+    this.triedLangs.push(failed);
+    const tried = new Set(this.triedLangs.filter(Boolean).map((lang) => lang.toLowerCase().trim()));
+    const next = fallbackSpeechLangs(failed, this.catalog().getSnapshot()).find(
+      (lang) => !tried.has(lang.toLowerCase()),
+    );
+    if (!next) return false;
+    this.speakSentence(++this.token, next);
+    return true;
   }
 
   /**

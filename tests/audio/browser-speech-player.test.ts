@@ -441,4 +441,92 @@ describe('BrowserSpeechPlayer', () => {
       expect(synth.last.voice).toBe(local);
     });
   });
+
+  describe('language fallback', () => {
+    const cn = fakeVoice('urn:cn', 'zh-CN', 'Chinese');
+    const tw = fakeVoice('urn:tw', 'zh-TW', 'Taiwan');
+
+    it('retries the sentence in an installed sibling language instead of failing', async () => {
+      const { synth, player, ended, errors } = setup({ voices: [cn] });
+      await player.play('第一句。第二句。', { locale: 'zh-HK' });
+      expect(synth.last).toMatchObject({ lang: 'zh-HK', voice: null });
+
+      synth.fail('language-unavailable');
+      expect(errors).toEqual([]);
+      expect(synth.texts).toEqual(['第一句。', '第一句。']);
+      expect(synth.last).toMatchObject({ lang: 'zh-CN', voice: cn });
+
+      synth.finish();
+      expect(synth.texts).toEqual(['第一句。', '第一句。', '第二句。']);
+      // Each sentence starts from the requested language again.
+      expect(synth.last.lang).toBe('zh-HK');
+      synth.finish();
+      expect(ended).toHaveBeenCalledOnce();
+    });
+
+    it('reports the failure and moves on when no sibling language is installed', async () => {
+      const { synth, player, ended, errors } = setup({ voices: [fakeVoice('en', 'en-US')] });
+      await player.play('第一句。', { locale: 'zh-TW' });
+      synth.fail('synthesis-failed');
+      expect(errors).toEqual([{ code: 'synthesis-failed', text: '第一句。' }]);
+      expect(synth.texts).toEqual(['第一句。']);
+      expect(ended).toHaveBeenCalledOnce();
+    });
+
+    it('does not retry errors that are not about the voice or the language', async () => {
+      const { synth, player, errors } = setup({ voices: [cn] });
+      await player.play('One. Two.', { locale: 'zh-HK' });
+      synth.fail('audio-busy');
+      expect(errors).toEqual([{ code: 'audio-busy', text: 'One.' }]);
+      expect(synth.texts).toEqual(['One.', 'Two.']);
+      synth.fail('network');
+      expect(errors.at(-1)).toEqual({ code: 'network', text: 'Two.' });
+    });
+
+    it('falls back when speak() throws for the first language', async () => {
+      const { synth, player, ended, errors } = setup({ voices: [cn] });
+      const speak = synth.speak.bind(synth);
+      let calls = 0;
+      synth.speak = (utterance) => {
+        if (calls++ === 0) throw new Error('boom');
+        speak(utterance);
+      };
+
+      await player.play('你好。', { locale: 'zh-HK' });
+      expect(errors).toEqual([]);
+      // The throw happened before the fake recorded anything: only the retry speaks.
+      expect(synth.texts).toEqual(['你好。']);
+      expect(synth.last).toMatchObject({ lang: 'zh-CN', voice: cn });
+      synth.finish();
+      expect(ended).toHaveBeenCalledOnce();
+    });
+
+    it('gives up only after every sibling language is tried', async () => {
+      const { synth, player, ended, errors } = setup({ voices: [cn, tw] });
+      await player.play('第一句。', { locale: 'zh-HK' });
+
+      synth.fail('synthesis-failed');
+      expect(synth.texts).toEqual(['第一句。', '第一句。']);
+      expect(synth.last.lang).toBe('zh-CN');
+
+      synth.fail('synthesis-failed');
+      expect(synth.last.lang).toBe('zh-TW');
+      expect(errors).toEqual([]);
+
+      synth.fail('synthesis-failed');
+      expect(errors).toEqual([{ code: 'synthesis-failed', text: '第一句。' }]);
+      expect(ended).toHaveBeenCalledOnce();
+    });
+
+    it('never treats an interruption as a language failure', async () => {
+      vi.useFakeTimers();
+      const { synth, player, errors } = setup({ voices: [cn] });
+      await player.play('One. Two.', { locale: 'zh-HK' });
+      synth.fail('canceled');
+      expect(errors).toEqual([{ code: 'canceled', text: 'One.' }]);
+      vi.advanceTimersByTime(250);
+      expect(synth.texts).toEqual(['One.', 'One.']);
+      expect(synth.last.lang).toBe('zh-HK');
+    });
+  });
 });
