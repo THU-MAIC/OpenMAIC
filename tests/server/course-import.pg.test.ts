@@ -55,6 +55,7 @@ import { packageBuiltin } from '@/lib/server/pbl-v3/project-package';
 import type { RenderQueueConfig } from '@/lib/server/render-queue/config';
 import { sweepRenderJobs } from '@/lib/server/render-queue/runner';
 import { claimImportJob, resetRenderJobSchemaForTests } from '@/lib/server/render-queue/store';
+import { resolveStageAccess } from '@/lib/server/stage-access';
 import { IMPORT_PACKAGE_MAX_BYTES, RENDER_PART_BYTES } from '@/runtime/contract';
 import {
   RuntimeApiError,
@@ -247,11 +248,16 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
     start();
     const { courseId } = await ended(id, 'succeeded');
     expect(await courses()).toMatchObject([{ id: courseId, name: 'Tides', sceneCount: 2 }]);
-    const { scenes } = await client.getCourseSnapshot({ id: courseId! });
+    const { scenes, generationComplete } = await client.getCourseSnapshot({ id: courseId! });
     expect(scenes.map(({ title, order }) => [title, order])).toEqual([
       ['Moon', 1],
       ['Sea', 2],
     ]);
+    expect(generationComplete).toBe(true);
+    // What a copy by someone else is decided by (`COURSE_GENERATING`).
+    expect(await resolveStageAccess(courseId!, undefined)).toMatchObject({
+      generationComplete: true,
+    });
     const { rows } = await pool.query<{ data: Record<string, never> }>(
       'SELECT data FROM document_scenes WHERE stage_id = $1 ORDER BY scene_order',
       [courseId],

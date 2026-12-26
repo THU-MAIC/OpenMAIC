@@ -661,12 +661,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('media-only generations', () => {
     const asked: GenerationStartContext[] = [];
     const told: GenerationRunHookEvent[] = [];
     let allow = false;
+    let plan = 'pro';
     configureGenerationRunHooks({
       name: 'test-host',
       authorizeStart: async (context) => {
         asked.push(context);
         return allow
-          ? { allow: true, attributes: { plan: 'pro' } }
+          ? { allow: true, attributes: { plan } }
           : { allow: false, status: 402, code: 'NO_CREDIT', message: 'No credit' };
       },
       onRunEvent: (event) => void told.push(event),
@@ -690,19 +691,45 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('media-only generations', () => {
     );
     expect(told.every((event) => event.attributes.plan === 'pro')).toBe(true);
 
-    // A refused new generation leaves the one that failed the other element alone,
-    // and a retry there is no start: neither the host nor the limit is asked.
+    // The host is asked about a retry in the generation that failed the element
+    // too, and its refusal leaves that generation as it was.
     const down = async () => {
       throw new Error('provider down');
     };
     await drive(resource.id, media({ generateImage: down }).services);
     allow = false;
-    expect(await refusal(start(user, id, ['gen_img_1', 'gen_img_2']))).toMatchObject({
-      code: 'NO_CREDIT',
+    const before = await kernel.as(user).getGenerationSnapshot({ id: resource.id });
+    for (const elements of [['gen_img_1'], ['gen_img_1', 'gen_img_2']]) {
+      expect(await refusal(start(user, id, elements, 'retry'))).toEqual({
+        status: 402,
+        code: 'NO_CREDIT',
+      });
+    }
+    expect(await kernel.as(user).getGenerationSnapshot({ id: resource.id })).toEqual(before);
+    expect(asked).toHaveLength(4);
+    expect(asked[2]).toMatchObject({
+      action: 'retry',
+      runId: resource.id,
+      media: { elementId: 'gen_img_1' },
+      attributes: { plan: 'pro' },
     });
-    expect((await mediaOf(user, resource.id)).gen_img_1).toMatchObject({ status: 'failed' });
-    expect((await start(user, id, ['gen_img_1'])).resource).toEqual(resource);
-    expect(asked).toHaveLength(3);
+
+    // Once allowed, the same key retries there; its repeat does not ask again.
+    allow = true;
+    plan = 'max';
+    for (let times = 0; times < 2; times += 1) {
+      expect((await start(user, id, ['gen_img_1'], 'retry')).resource).toEqual(resource);
+    }
+    expect(asked).toHaveLength(5);
+    expect((await mediaOf(user, resource.id)).gen_img_1).toMatchObject({ status: 'pending' });
+    await drive(resource.id, media({ generateImage: down }).services);
+
+    // Its next retry comes with a new image: one question for each.
+    await start(user, id, ['gen_img_1', 'gen_img_2']);
+    expect(asked.slice(5).map(({ action, attributes }) => ({ action, attributes }))).toEqual([
+      { action: 'retry', attributes: { plan: 'max' } },
+      { action: 'start', attributes: undefined },
+    ]);
   });
 
   it('ends with its course', async () => {

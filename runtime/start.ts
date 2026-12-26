@@ -20,6 +20,12 @@ import {
   putCourseProgress,
   renameCourse,
 } from '@/runtime/handlers/courses';
+import {
+  listQuizAttempts,
+  putQuizDraft,
+  putQuizGrading,
+  putQuizSubmission,
+} from '@/runtime/handlers/quizzes';
 import { createFolder, deleteFolder, listFolders, renameFolder } from '@/runtime/handlers/folders';
 import {
   cancelGeneration,
@@ -157,6 +163,10 @@ const handlers: HandlerTable = {
   getCourseScenes,
   getCourseProgress,
   putCourseProgress,
+  listQuizAttempts,
+  putQuizDraft,
+  putQuizSubmission,
+  putQuizGrading,
   renameCourse,
   moveCourse,
   deleteCourse,

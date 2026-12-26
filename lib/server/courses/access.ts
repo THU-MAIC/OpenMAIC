@@ -10,8 +10,9 @@
  *
  * Reading is decided by {@link decideDocumentAccess}, the rule of the document
  * route a classroom is opened through, so whoever can open a course from its
- * link can also learn in it. A deleted course, or one without an ownership
- * row, answers as a missing one. A host's {@link LibraryProvider} decides what
+ * link can also learn in it. A host can narrow that with
+ * `courses.authorizeRead`. A deleted course, one without an ownership row, or
+ * one the host refuses, answers as a missing one. A host's {@link LibraryProvider} decides what
  * is listed, never what may be read, and only adds courses: an owner keeps
  * listing its own whatever the provider answers. Changes are not decided here
  * but in the write's own transaction, once it holds the course's ownership row
@@ -26,6 +27,7 @@ import { libraryStageIds } from '@/lib/persistence/library';
 import type { OwnerTransaction } from '@/lib/persistence/owner-transaction';
 import { readStageMeta, type StageMetaRow } from '@/lib/persistence/stage-meta';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { hostAllowsCourseRead } from '@/lib/server/persistence-hooks/course-read';
 import { getPersistenceHooks } from '@/lib/server/persistence-hooks/registry';
 
 async function ownedCourseIds(db: Queryable, ownerId: string): Promise<string[]> {
@@ -135,8 +137,8 @@ export async function listReadableCourses(
 
 /**
  * Whether `principal` owns the course it is allowed to read. Throws
- * {@link DocumentNotFoundError}, the same for a missing and a deleted course,
- * when it is not allowed.
+ * {@link DocumentNotFoundError}, the same for a missing, a deleted and a refused
+ * course, when it is not allowed.
  */
 export async function authorizeCourseRead(
   db: Queryable,
@@ -152,8 +154,10 @@ export async function authorizeCourseRead(
     // Asked only when a course is created.
     async () => false,
   );
-  if (access !== 'allow') throw noSuchCourse(courseId);
-  return { owned: (meta as StageMetaRow | null)?.ownerId === principal.ownerId };
+  const ownerId = (meta as StageMetaRow | null)?.ownerId;
+  if (access !== 'allow' || ownerId === undefined) throw noSuchCourse(courseId);
+  if (!(await hostAllowsCourseRead(principal, { courseId, ownerId }))) throw noSuchCourse(courseId);
+  return { owned: ownerId === principal.ownerId };
 }
 
 /**

@@ -1,4 +1,5 @@
 'use client';
+import { newRequestId } from '@/lib/sandbox/request-id';
 import type { FileChangeRange } from '@/lib/pbl/v3/file-reference';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readEditorDraft, saveEditorDraft, type EditorBuffer } from './use-project-drafts';
@@ -375,7 +376,7 @@ export function useProjectEditor(
           });
         if (!name) return;
         const buffer = retry?.buffer ?? buffers[name];
-        const request = retry?.request ?? { id: crypto.randomUUID() };
+        const request = retry?.request ?? { id: newRequestId() };
         retrySaves.current.set(name, { name, buffer, request });
         unavailableSaves.current.delete(name);
         setSaving(true);
