@@ -255,7 +255,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
     ]);
     expect(generationComplete).toBe(true);
     // What a copy by someone else is decided by (`COURSE_GENERATING`).
-    expect(await resolveStageAccess(courseId!)).toMatchObject({ generationComplete: true });
+    expect(await resolveStageAccess(courseId!, undefined)).toMatchObject({
+      generationComplete: true,
+    });
     const { rows } = await pool.query<{ data: Record<string, never> }>(
       'SELECT data FROM document_scenes WHERE stage_id = $1 ORDER BY scene_order',
       [courseId],

@@ -25,6 +25,7 @@
  *
  * Reactive to the stage store; collapse and height belong to the dock.
  */
+import { nanoid } from 'nanoid';
 import { commitCourseEdit, stampGeneratedAudio } from '@/lib/edit/course-edit';
 import {
   useCallback,
@@ -707,6 +708,7 @@ function SpeechClip({
       </div>
       <QuietTextarea
         ref={ref}
+        data-commit-on-unload=""
         lineHeightPx={SPEECH_LINE_PX}
         wrapperClassName="mt-1"
         value={val}
@@ -1307,16 +1309,13 @@ export function ActionsBar({ sceneId }: { sceneId: string }) {
     }
   }, [regenAll, sceneId, language]);
 
-  const newId = () =>
-    typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `a-${Date.now()}`;
-
   // Insert path for the ActionPicker (header pill / inline "+" drop-zone
   // buttons): appends a discussion (terminal, at-most-one) or inserts an
   // ordinary action at a slot, capped before any existing discussion so it
   // always stays last.
   const insertActionAt = useCallback(
     (type: PickerType, slot: number) => {
-      const id = newId();
+      const id = nanoid();
       setRevealId(id);
       // A new card is no use behind a folded dock.
       expandDock();

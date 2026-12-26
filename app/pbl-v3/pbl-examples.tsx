@@ -1,4 +1,5 @@
 'use client';
+import { newRequestId } from '@/lib/sandbox/request-id';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -33,7 +34,7 @@ export default function PBLExamples() {
   const open = async () => {
     setBusy(true);
     setError('');
-    id.current ||= `pbl-${crypto.randomUUID()}`;
+    id.current ||= `pbl-${newRequestId()}`;
     try {
       const result = await pblRequest<{ classroomId: string }>('/api/pbl/v3', {
         action: 'sample',
