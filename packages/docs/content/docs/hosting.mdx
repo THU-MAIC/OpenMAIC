@@ -548,6 +548,26 @@ is shown for a `name` or `avatarUrl` you leave out.
 | `railFooter(mini)` | What to show above the account block. `mini` is true in the folded rail, which is an icon wide |
 | `composerNotice` | What to show under the composer of the workspace home page, and above it in conversations |
 | `onRemoveCourse(courseId)` | Takes a course your `library` hook added off the learner's list. It is offered in the menu of these courses, and the list is read again once the promise resolves |
+| `folderMenuItems({ id, name, courseCount })` | Entries for the menu of a folder in My courses, above its delete entry |
+| `coursesItems` | Your own cards at the top level of My courses, after the pinned ones |
+
+```tsx
+const extensions = {
+  folderMenuItems: (folder) => [
+    { id: 'share', label: 'Share folder', icon: Share2, onSelect: () => shareFolder(folder.id) },
+  ],
+  coursesItems: lists.map((list) => ({
+    id: list.id,
+    name: list.name,
+    card: (open) => <ListCard list={list} onClick={open} />, // one cell of the grid
+    render: () => <ListCourses listId={list.id} />, // shown once `open` is called
+  })),
+} satisfies WorkbenchShellExtensions;
+```
+
+An open card takes the place of the list, under its `name` and the way back to all courses, as
+a folder does. Searching, sorting, pinning and dragging leave these cards out. The classic home
+has neither place.
 
 Courses your `library` hook adds open read-only, and My courses can show them alone. After
 your own code added or removed one, `window.dispatchEvent(new Event('auth-change'))` reads the

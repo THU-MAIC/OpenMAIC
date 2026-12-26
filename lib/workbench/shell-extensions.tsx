@@ -78,7 +78,7 @@ export interface WorkbenchShellNavItem {
   readonly phoneTab?: boolean;
 }
 
-/** An entry in the account menu, shown in its own group above the settings. */
+/** An entry in a menu: the account menu, in its own group above the settings, or a folder's. */
 export interface WorkbenchShellMenuItem {
   readonly id: string;
   readonly label: string;
@@ -88,6 +88,23 @@ export interface WorkbenchShellMenuItem {
   readonly onSelect?: () => void;
   /** Right-aligned detail, such as a count or a status. */
   readonly trailing?: ReactNode;
+}
+
+/** A folder in My courses, as `folderMenuItems` is given it. */
+export interface WorkbenchShellFolder {
+  readonly id: string;
+  readonly name: string;
+  readonly courseCount: number;
+}
+
+/** A card of the host's in My courses, which opens in place as a folder does. */
+export interface WorkbenchShellCoursesItem {
+  readonly id: string;
+  /** Beside the way back to all courses while the item is open. */
+  readonly name: string;
+  /** One cell of the grid. `open` shows `render` in place of the list. */
+  readonly card: (open: () => void) => ReactNode;
+  readonly render: () => ReactNode;
 }
 
 /**
@@ -198,6 +215,13 @@ export interface WorkbenchShellExtensions {
     course: { readonly id: string; readonly name: string },
     folder?: { readonly id: string; readonly name: string },
   ) => boolean | Promise<boolean>;
+  /** In the menu of a folder in My courses, above its delete entry. */
+  readonly folderMenuItems?: (folder: WorkbenchShellFolder) => readonly WorkbenchShellMenuItem[];
+  /**
+   * Cards at the top level of My courses, after the pinned ones. They are not
+   * searched, sorted, pinned or dragged.
+   */
+  readonly coursesItems?: readonly WorkbenchShellCoursesItem[];
   readonly navItems?: readonly WorkbenchShellNavItem[];
   readonly accountMenuItems?: readonly WorkbenchShellMenuItem[];
   /** A line in the account block and the account menu header (a balance, a plan). */
@@ -272,6 +296,8 @@ export function mergeWorkbenchShellExtensions(
     homeView: inner.homeView ?? outer.homeView,
     newSessionView: inner.newSessionView ?? outer.newSessionView,
     beforeMoveCourse: inner.beforeMoveCourse ?? outer.beforeMoveCourse,
+    folderMenuItems: inner.folderMenuItems ?? outer.folderMenuItems,
+    coursesItems: [...(outer.coursesItems ?? []), ...(inner.coursesItems ?? [])],
     navItems: [...(outer.navItems ?? []), ...(inner.navItems ?? [])],
     accountMenuItems: [...(outer.accountMenuItems ?? []), ...(inner.accountMenuItems ?? [])],
     accountSummary: inner.accountSummary ?? outer.accountSummary,

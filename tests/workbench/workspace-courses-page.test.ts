@@ -91,7 +91,18 @@ async function renderPage(
   lists: ListOverrides = {},
   extensions: WorkbenchShellExtensions = {},
   onRemoveCourse?: (courseId: string) => void,
+  phone = false,
 ) {
+  if (phone) {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    onTestFinished(() => {
+      Reflect.deleteProperty(window, 'matchMedia');
+    });
+  }
   const onDeleteCourse = vi.fn();
   const reload = vi.fn(async () => undefined);
   const createFolder = vi.fn(async (name: string) => ({ id: 'f-new', name }));
@@ -407,6 +418,147 @@ describe('the filter for courses of other owners', () => {
     await openMenu('workspace-courses-more-c1');
     expect(byTestId('workspace-courses-more-c1-delete')).not.toBeNull();
     expect(byTestId('workspace-courses-more-c1-remove')).toBeNull();
+  });
+});
+
+describe('what a host adds', () => {
+  const press = (target: Element, key: string) =>
+    act(async () => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+  const entries = () =>
+    [...document.querySelectorAll('[role="menuitem"]')].map((node) => node.textContent);
+  const folderMenuItems = (onSelect: (id: string) => void = () => {}) =>
+    vi.fn((folder: { id: string; name: string; courseCount: number }) => [
+      { id: 'send', label: `Send ${folder.name}`, onSelect: () => onSelect(folder.id) },
+      { id: 'help', label: 'Help', href: 'https://example.com/help', external: true },
+    ]);
+  const coursesItems = [
+    {
+      id: 'set',
+      name: 'Reading list',
+      card: (open: () => void) =>
+        createElement('button', { 'data-testid': 'host-card', onClick: open }, 'Reading list'),
+      render: () => createElement('p', { 'data-testid': 'host-content' }, 'Two books'),
+    },
+  ];
+
+  it.each([false, true])('is in the menu of its folder (phone: %s)', async (phone) => {
+    const chosen = vi.fn();
+    const items = folderMenuItems(chosen);
+    await renderPage([], {}, { folderMenuItems: items }, undefined, phone);
+    await openMenu('workspace-courses-folder-more-f1');
+    expect(items).toHaveBeenLastCalledWith({ id: 'f1', name: 'Math', courseCount: 1 });
+    expect(document.querySelector('[role="menu"]')!.classList).toContain('w-auto');
+    expect(entries()).toEqual([
+      'classroom.rename',
+      'workspace.coursesPage.pin',
+      'Send Math',
+      'Help',
+      'workspace.delete',
+    ]);
+    const link = byTestId('workspace-courses-folder-item-help')!;
+    expect(link.getAttribute('href')).toBe('https://example.com/help');
+    expect(link.getAttribute('target')).toBe('_blank');
+    await act(async () => byTestId('workspace-courses-folder-item-send')!.click());
+    expect(chosen).toHaveBeenCalledExactlyOnceWith('f1');
+    expect(entries()).toEqual([]);
+  });
+
+  it('can be chosen with the keyboard', async () => {
+    const chosen = vi.fn();
+    await renderPage([], {}, { folderMenuItems: folderMenuItems(chosen) });
+    const trigger = byTestId('workspace-courses-folder-more-f1')!;
+    trigger.focus();
+    await press(trigger, 'Enter');
+    for (let i = 0; i < 2; i += 1) {
+      await press(document.activeElement!, 'ArrowDown');
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    }
+    expect(document.activeElement).toBe(byTestId('workspace-courses-folder-item-send'));
+    await press(document.activeElement!, 'Enter');
+    expect(chosen).toHaveBeenCalledExactlyOnceWith('f1');
+  });
+
+  it.each([false, true])('is a card that opens as a folder does (phone: %s)', async (phone) => {
+    await renderPage([], {}, { coursesItems }, undefined, phone);
+    await act(async () => byTestId('host-card')!.click());
+    expect(byTestId('workspace-courses-folder-title')?.textContent).toBe('Reading list');
+    expect(byTestId('host-content')).not.toBeNull();
+    expect(byTestId('workspace-courses-grid')).toBeNull();
+    await act(async () => byTestId('workspace-courses-back')!.click());
+    expect(byTestId('host-content')).toBeNull();
+    expect(byTestId('host-card')).not.toBeNull();
+  });
+
+  it('is at the top level only, and yields to a search and the folder found by it', async () => {
+    await renderPage([], {}, { coursesItems });
+    await act(async () => byTestId('workspace-courses-folder-f1')!.click());
+    expect(byTestId('host-card')).toBeNull();
+    await act(async () => byTestId('workspace-courses-back')!.click());
+
+    await act(async () => byTestId('host-card')!.click());
+    await typeInto(byTestId('workspace-courses-search') as HTMLInputElement, 'Math');
+    expect(byTestId('host-content')).toBeNull();
+    expect(byTestId('host-card')).toBeNull();
+    await act(async () => byTestId('workspace-courses-folder-f1')!.click());
+    expect(byTestId('workspace-courses-folder-title')?.textContent).toBe('Math');
+    expect(byTestId('workspace-courses-card-c2')).not.toBeNull();
+  });
+
+  it('leaves the rest of a long list to scroll to after coming back', async () => {
+    const watched = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly notify: (entries: { isIntersecting: boolean }[]) => void) {}
+        observe(node: Element) {
+          watched.set(node, () => this.notify([{ isIntersecting: true }]));
+        }
+        disconnect() {
+          watched.clear();
+        }
+      },
+    );
+    onTestFinished(() => {
+      Reflect.deleteProperty(globalThis, 'IntersectionObserver');
+    });
+    const more = Array.from({ length: 30 }, (_, index) => ({
+      id: `long-${index}`,
+      name: `Lesson ${index}`,
+      sceneCount: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    }));
+    await renderPage(more, {}, { coursesItems });
+    await act(async () => byTestId('host-card')!.click());
+    await act(async () => byTestId('workspace-courses-back')!.click());
+
+    const cards = () => byTestId('workspace-courses-grid')!.children.length;
+    const before = cards();
+    const sentinel = byTestId('workspace-courses-more-sentinel')!;
+    await act(async () => watched.get(sentinel)?.());
+    expect(cards()).toBeGreaterThan(before);
+    expect(byTestId('workspace-courses-more-sentinel')).toBeNull();
+  });
+
+  it('is there in a library with nothing else', async () => {
+    await renderPage([], { classrooms: [], folders: [] }, { coursesItems });
+    expect(byTestId('host-card')).not.toBeNull();
+    expect(byTestId('workspace-courses-empty')).toBeNull();
+  });
+
+  it('is nothing by default', async () => {
+    await renderPage();
+    // The folder and the course outside it.
+    expect(byTestId('workspace-courses-grid')!.children).toHaveLength(2);
+    await openMenu('workspace-courses-folder-more-f1');
+    expect(document.querySelector('[role="menu"]')!.classList).toContain('w-40');
+    expect(entries()).toEqual([
+      'classroom.rename',
+      'workspace.coursesPage.pin',
+      'workspace.delete',
+    ]);
   });
 });
 
