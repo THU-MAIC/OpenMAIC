@@ -78,6 +78,12 @@ export function answersFor(questions: readonly QuizQuestion[], answers: QuizAnsw
   return kept;
 }
 
+/**
+ * The last write to each quiz. One at a time, so an older one cannot arrive
+ * last, also when the learner left the quiz and came back to a new session.
+ */
+const writing = new Map<string, Promise<void>>();
+
 export class QuizSession {
   private state = INITIAL;
   private readonly listeners = new Set<() => void>();
@@ -87,8 +93,6 @@ export class QuizSession {
   /** Answers given here that the Runtime does not have yet. */
   private unsent = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  /** One write at a time, so an older one cannot arrive last. */
-  private writing: Promise<unknown> = Promise.resolve();
   /** Raised by whatever makes a read that is under way out of date. */
   private turn = 0;
   private closed = false;
@@ -269,8 +273,14 @@ export class QuizSession {
   }
 
   private enqueue(write: () => Promise<void>): Promise<void> {
-    const next = this.writing.then(write, write);
-    this.writing = next.catch(() => {});
+    const quiz = JSON.stringify([this.options.stageId, this.options.sceneId]);
+    const next = (writing.get(quiz) ?? Promise.resolve()).then(write);
+    const settled = next
+      .catch(() => {})
+      .then(() => {
+        if (writing.get(quiz) === settled) writing.delete(quiz);
+      });
+    writing.set(quiz, settled);
     return next;
   }
 

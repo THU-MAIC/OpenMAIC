@@ -221,9 +221,38 @@ describe('a quiz on one page', () => {
     vi.stubGlobal('fetch', answered);
     const next = await loaded();
     next.setAnswer('q2', 'first, and more');
+    // Only the draft on its way still gets through.
+    vi.stubGlobal('fetch', async () => Promise.reject(new TypeError('Failed to fetch')));
     arrive();
     await vi.advanceTimersByTimeAsync(0);
+    expect(server).toMatchObject({ answers: { q2: 'first' } });
     expect(JSON.parse(storage.get(journal)!).answers).toEqual({ q2: 'first, and more' });
+  });
+
+  it('sends what was answered after coming back only once the last draft has arrived', async () => {
+    const quiz = await loaded();
+    const answered = globalThis.fetch;
+    let arrive = () => {};
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      await new Promise<void>((resolve) => (arrive = resolve));
+      return answered(input, init);
+    });
+    quiz.start();
+    quiz.setAnswer('q2', 'first');
+    quiz.close();
+    await vi.advanceTimersByTimeAsync(0);
+    vi.stubGlobal('fetch', answered);
+    const next = await loaded();
+    next.setAnswer('q2', 'first, and more');
+    await settle();
+    arrive();
+    await settle();
+    expect(wrote('draft').map(({ body }) => body.answers)).toEqual([
+      { q2: 'first' },
+      { q2: 'first, and more' },
+    ]);
+    expect(server).toMatchObject({ answers: { q2: 'first, and more' } });
+    expect(storage.size).toBe(0);
   });
 
   it('starts over with the quiz of another account on the same page', async () => {
