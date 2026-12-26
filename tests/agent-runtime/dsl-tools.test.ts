@@ -387,6 +387,40 @@ describe('patch_stage', () => {
     expect(await edit('/content/projectV3/assetId', 'ast_other')).toMatchObject({ isError: true });
     expect(current.get().scenes[0]!.content).toEqual(scene.content);
   });
+  it('fills a requested publisher before checking and saving a replacement exactly once', async () => {
+    const current = state();
+    const checkInteractiveRuntime = vi.fn(async (_scene: Scene) => []);
+    const patch = tool(
+      buildDslCourseTools({
+        store: current.store,
+        stageAccess: async () => OWNED,
+        onCheckpoint: vi.fn(),
+        checkInteractiveRuntime,
+      }),
+      'patch_stage',
+    );
+    const params = {
+      target: '/scenes/scene_widget',
+      intent: 'Replace interactive HTML',
+      ops: [
+        {
+          op: 'set',
+          path: '/content/html',
+          value:
+            '<!doctype html><script>function render(){publishState({summary:"Ready",state:{}})}</script><main id="experiment">Ready</main>',
+        },
+      ],
+    };
+    await patch.execute('replace', params);
+    const checked = checkInteractiveRuntime.mock.calls[0]![0];
+    expect(checked.content).toMatchObject({
+      html: expect.stringContaining('function publishState(observation)'),
+    });
+    expect(current.get().scenes.find((s) => s.id === checked.id)?.content).toEqual(checked.content);
+    await patch.execute('repeat', params);
+    expect(checkInteractiveRuntime).toHaveBeenCalledTimes(1);
+  });
+
   it('checks candidate HTML and action edits, keeping a timed-out check advisory', async () => {
     const current = state();
     const original = current.get().scenes.find(({ id }) => id === 'scene_widget');

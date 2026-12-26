@@ -84,12 +84,41 @@ export function collectInteractiveRuntimeErrors(
   };
 }
 
-async function observeFrame(frame: Frame): Promise<void> {
-  // Allow microtasks, rejection reporting and short timers to run, then verify
-  // the frame is still responsive before advancing to the next action.
+async function observeFrame(frame: Frame, initial = false): Promise<string | undefined> {
+  // Inspect initial state during the existing load check, before teacher actions
+  // can mask missing initialization. Never send the observation to the agent.
   await setTimeout(OBSERVATION_MS);
-  const loaded = await frame.evaluate(() => location.href === 'about:srcdoc');
-  if (!loaded) throw new Error('Interactive iframe navigated away during the runtime check');
+  const result = await frame.evaluate(async (checkPublication) => {
+    if (location.href !== 'about:srcdoc') return 'navigated';
+    if (!checkPublication) return;
+    if (typeof Reflect.get(window, 'publishState') !== 'function') {
+      return 'The platform publisher is missing. Call publishState directly in an inline script without redefining it.';
+    }
+    // Only an absent publication gets a short grace period for async setup.
+    if (
+      !document
+        .querySelector('#experiment script[type="application/json"][data-maic-observation]')
+        ?.textContent?.trim()
+    ) {
+      await new Promise((resolve) => window.setTimeout(resolve, 300));
+    }
+    const roots = document.querySelectorAll('#experiment');
+    if (roots.length !== 1) return 'Wrap the activity in one element with id="experiment".';
+    const nodes = roots[0]!.querySelectorAll(
+      'script[type="application/json"][data-maic-observation]',
+    );
+    if (nodes.length !== 1 || !nodes[0]?.textContent?.trim()) {
+      return 'Load the publisher before activity scripts. Call publishState({summary, state}) once #experiment is ready, before student or teacher actions.';
+    }
+    try {
+      JSON.parse(nodes[0].textContent);
+    } catch {
+      return 'Publish valid JSON with publishState on initial render.';
+    }
+  }, initial);
+  if (result === 'navigated')
+    throw new Error('Interactive iframe navigated away during the runtime check');
+  return result;
 }
 
 export async function replayInteractiveActions(
@@ -97,8 +126,11 @@ export async function replayInteractiveActions(
   frame: Frame,
   actions: readonly Action[],
   collector: ReturnType<typeof collectInteractiveRuntimeErrors>,
+  checkPublication: boolean,
 ): Promise<void> {
-  await observeFrame(frame);
+  const issue = await observeFrame(frame, checkPublication);
+  if (issue && collector.errors.length < MAX_ERRORS)
+    collector.errors.push({ phase: 'load', message: issue });
   for (const [index, action] of actions.entries()) {
     const message = widgetMessage(action);
     if (!message) continue;

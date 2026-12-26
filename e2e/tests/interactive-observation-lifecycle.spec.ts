@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test as base, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
@@ -38,8 +38,19 @@ const observation = {
   rendered: { value: 7 },
 };
 const html = `<main id="experiment"><script type="application/json" data-maic-observation>${JSON.stringify(observation)}</script></main>`;
+const test = base.extend<{ sourceHtml: string }>({ sourceHtml: html });
+const publicationTest = test.extend({
+  sourceHtml: async ({}, use) => {
+    const { installInteractivePublisher } = await import('@openmaic/generation');
+    await use(
+      installInteractivePublisher(
+        `<main id="experiment"></main><script>publishState(${JSON.stringify(observation)})</script>`,
+      ),
+    );
+  },
+});
 test.describe('Observation responder lifecycle', () => {
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page, sourceHtml }) => {
     page.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
     await page.route('http://localhost/observation-test', (route) =>
       route.fulfill({
@@ -50,7 +61,7 @@ test.describe('Observation responder lifecycle', () => {
     await page.goto('http://localhost/observation-test');
     await page.evaluate(
       bundle +
-        `;window.Bridge=Bridge;window.f=document.createElement('iframe');f.sandbox='allow-scripts';window.identity={sceneId:'s',scopeId:'experiment',documentId:crypto.randomUUID()};window.ready=new Promise(resolve=>f.onload=resolve);f.srcdoc=Bridge.withObservationResponder(${JSON.stringify(html)},identity);document.body.replaceChildren(f);`,
+        `;window.Bridge=Bridge;window.f=document.createElement('iframe');f.sandbox='allow-scripts';window.identity={sceneId:'s',scopeId:'experiment',documentId:crypto.randomUUID()};window.ready=new Promise(resolve=>f.onload=resolve);f.srcdoc=Bridge.withObservationResponder(${JSON.stringify(sourceHtml)},identity);document.body.replaceChildren(f);`,
     );
     await page.evaluate(
       `ready.then(()=>{window.session=Bridge.createObservationSession(f,identity)})`,
@@ -254,65 +265,54 @@ test.describe('Observation responder lifecycle', () => {
     expect(settled).toMatchObject({ status: 'unavailable' });
   });
 
-  // Execute the publication example that is actually included in generation prompts.
-  const publicationExample = readFileSync(
-    'packages/@openmaic/generation/snippets/interactive-observation.md',
-    'utf8',
-  ).match(/```javascript\n(function publishState[\s\S]*?)```/)![1];
   for (const failure of ['cycle', 'bigint', 'oversize', 'undefined'] as const) {
-    test(`prompt publication ${failure} never returns previously known state`, async ({ page }) => {
-      const frame = page.frames().find((frame) => frame !== page.mainFrame())!;
-      await frame.addScriptTag({ content: publicationExample });
-      await frame.evaluate((observation) => {
-        (window as unknown as { publishState(value: unknown): void }).publishState(observation);
-      }, observation);
-      expect(await page.evaluate('session.capture()')).toMatchObject({
-        status: 'available',
-        observation: { state: { value: 7 } },
-      });
-      const publication = await frame.evaluate(
-        ({ observation, failure }) => {
-          const publish = (window as unknown as { publishState(value: unknown): void })
-            .publishState;
-          const invalid = structuredClone(observation) as unknown as Record<string, unknown>;
-          if (failure === 'cycle') invalid.loop = invalid;
-          if (failure === 'bigint') invalid.value = BigInt(1);
-          if (failure === 'oversize') invalid.value = 'x'.repeat(32769);
+    publicationTest(
+      `platform publication ${failure} never returns previously known state`,
+      async ({ page }) => {
+        const frame = page.frames().find((frame) => frame !== page.mainFrame())!;
+        expect(await page.evaluate('session.capture()')).toMatchObject({
+          status: 'available',
+          observation: { state: { value: 7 } },
+        });
+        const outletPresent = await frame.evaluate(
+          ({ observation, failure }) => {
+            const publish = (window as unknown as { publishState(value: unknown): void })
+              .publishState;
+            const invalid = structuredClone(observation) as unknown as Record<string, unknown>;
+            if (failure === 'cycle') invalid.loop = invalid;
+            if (failure === 'bigint') invalid.value = BigInt(1);
+            if (failure === 'oversize') invalid.value = 'x'.repeat(32769);
 
-          let threw = false;
-          try {
+            // An exception here would interrupt the rest of the activity handler.
             publish(failure === 'undefined' ? undefined : invalid);
-          } catch {
-            threw = true;
-          }
-          return { threw, outletPresent: !!document.querySelector('[data-maic-observation]') };
-        },
-        { observation, failure },
-      );
-      // Failed publication must remove the previously published state.
-      expect(publication).toEqual({
-        threw: true,
-        outletPresent: false,
-      });
-      expect(await page.evaluate('session.capture()')).toMatchObject({
-        status: 'unavailable',
-        reason: 'no-interface',
-      });
-    });
+            return !!document.querySelector('[data-maic-observation]');
+          },
+          { observation, failure },
+        );
+        // Failed publication must remove the previously published state.
+        expect(outletPresent).toBe(false);
+        expect(await page.evaluate('session.capture()')).toMatchObject({
+          status: 'unavailable',
+          reason: 'no-interface',
+        });
+      },
+    );
   }
 
   for (const value of [[{ density: 1400 }], 'density is 1400', 1400, false, null]) {
-    test(`reader delivers JSON value ${JSON.stringify(value)} unchanged`, async ({ page }) => {
-      const frame = page.frames().find((frame) => frame !== page.mainFrame())!;
-      await frame.addScriptTag({ content: publicationExample });
-      await frame.evaluate((value) => {
-        (window as unknown as { publishState(value: unknown): void }).publishState(value);
-      }, value);
-      expect(await page.evaluate('session.capture()')).toMatchObject({
-        status: 'available',
-        observation: value,
-      });
-    });
+    publicationTest(
+      `reader delivers JSON value ${JSON.stringify(value)} unchanged`,
+      async ({ page }) => {
+        const frame = page.frames().find((frame) => frame !== page.mainFrame())!;
+        await frame.evaluate((value) => {
+          (window as unknown as { publishState(value: unknown): void }).publishState(value);
+        }, value);
+        expect(await page.evaluate('session.capture()')).toMatchObject({
+          status: 'available',
+          observation: value,
+        });
+      },
+    );
   }
 
   for (const creation of ['DOMContentLoaded', 'after an empty read'] as const) {

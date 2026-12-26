@@ -771,6 +771,9 @@ importers:
       '@openmaic/geometry':
         specifier: workspace:^
         version: link:../geometry
+      acorn:
+        specifier: ^8.16.0
+        version: 8.16.0
       es-module-lexer:
         specifier: ^2.0.0
         version: 2.0.0

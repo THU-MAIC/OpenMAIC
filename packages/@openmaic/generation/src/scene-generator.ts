@@ -37,6 +37,7 @@ import type {
   WidgetOutline,
 } from './outline-types.js';
 import { DEFAULT_LANGUAGE_DIRECTIVE } from './outline-generator.js';
+import { installInteractivePublisher } from './interactive-publisher.js';
 import { postProcessInteractiveHtml } from './interactive-post-processor.js';
 import { findInteractiveScriptSyntaxFailure } from './interactive-script-validator.js';
 import { parseActionsFromStructuredOutput } from './action-parser.js';
@@ -1675,7 +1676,7 @@ export async function generateWidgetContent(
   const widgetConfig = extractWidgetConfig(html, widgetType);
 
   return {
-    html: postProcessInteractiveHtml(html),
+    html: postProcessInteractiveHtml(installInteractivePublisher(html)),
     widgetType,
     widgetConfig,
   };

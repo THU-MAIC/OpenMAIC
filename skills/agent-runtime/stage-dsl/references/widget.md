@@ -4,6 +4,15 @@ Describes `scene.content` when `scene.type` is `'interactive'`. Derived from the
 shared interactive contract, the six app `WidgetConfig` variants,
 `applyWidgetEdit`, and `validateAppScene`.
 
+## Live activity state
+
+For a new HTML activity, wrap the activity in one `id="experiment"` element.
+The platform supplies the publisher on write. In an inline script, directly call `publishState({summary, state})`
+on initial render and after semantic changes including reset and teacher actions.
+Use a student-readable summary and current visible state. Exclude hidden answers
+and private input. Preserve custom publishers when editing. Never add a second
+publisher. Repair runtime feedback with `patch_stage` before moving on.
+
 ## Interactive content root and discriminator
 
 | Field | Type | Required | Meaning |

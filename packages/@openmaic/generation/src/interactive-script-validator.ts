@@ -32,6 +32,7 @@ const CLASSIC_JAVASCRIPT_TYPES = new Set([
 ]);
 
 interface ScriptElement {
+  readonly start: number;
   readonly attributes: ReadonlyMap<string, string>;
   readonly source: string;
   /** False inside `<template>`: those scripts do not run until cloned. */
@@ -88,6 +89,7 @@ function collectScripts(
     if (!isElement(child)) continue;
     if (child.tagName === 'script') {
       scripts.push({
+        start: child.sourceCodeLocation?.startOffset ?? -1,
         attributes: scriptAttributes(child),
         source: scriptSource(child),
         executable: !inTemplate,
@@ -102,9 +104,9 @@ function collectScripts(
   }
 }
 
-function extractScriptElements(markup: string): ScriptElement[] {
+export function extractScriptElements(markup: string, locations = false): ScriptElement[] {
   const scripts: ScriptElement[] = [];
-  collectScripts(parse(markup), false, scripts);
+  collectScripts(parse(markup, { sourceCodeLocationInfo: locations }), false, scripts);
   return scripts;
 }
 
@@ -114,7 +116,7 @@ function classicScriptType(attributes: ReadonlyMap<string, string>): string {
   return raw.split(';', 1)[0]!.trim();
 }
 
-function isExecutableClassicInline(script: ScriptElement): boolean {
+export function isExecutableClassicInline(script: ScriptElement): boolean {
   if (!script.executable || script.attributes.has('src')) return false;
   return CLASSIC_JAVASCRIPT_TYPES.has(classicScriptType(script.attributes));
 }
