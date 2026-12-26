@@ -1,8 +1,8 @@
 import type { KVStore, RuntimeStore } from '@openmaic/storage';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-function stubStore(deleteStageRuntime = vi.fn().mockResolvedValue(undefined)): RuntimeStore {
-  return { deleteStageRuntime } as unknown as RuntimeStore;
+function stubStore(): RuntimeStore {
+  return {} as RuntimeStore;
 }
 
 describe('configureRuntimeStorage', () => {
@@ -20,17 +20,12 @@ describe('configureRuntimeStorage', () => {
     await expect(getLearnerKey()).rejects.toThrow(/learner key is not configured/);
   });
 
-  it('routes an existing consumer through an injected RuntimeStore', async () => {
-    const deleteStageRuntime = vi.fn().mockResolvedValue(undefined);
-    const injected = stubStore(deleteStageRuntime);
-    const { configureRuntimeStorage, deleteStageRuntimeSafely, getRuntimeStore } =
-      await import('@/lib/runtime/store');
+  it('returns the injected RuntimeStore', async () => {
+    const injected = stubStore();
+    const { configureRuntimeStorage, getRuntimeStore } = await import('@/lib/runtime/store');
     configureRuntimeStorage({ store: injected });
 
-    await deleteStageRuntimeSafely('stage-injected');
-
     expect(getRuntimeStore()).toBe(injected);
-    expect(deleteStageRuntime).toHaveBeenCalledExactlyOnceWith('stage-injected');
   });
 
   it('evaluates a store factory lazily and only once', async () => {

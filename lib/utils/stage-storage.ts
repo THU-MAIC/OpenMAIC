@@ -34,11 +34,10 @@ import {
 import { CourseSaver } from '@/lib/course-saving/course-saver';
 import { courseSaver, setCourseSaver } from '@/lib/course-saving/savers';
 import { clearAllForScene } from '@/lib/quiz/persistence';
-import { beginStageRuntimeDeletionSafely } from '@/lib/runtime/store';
 import { clearStageDrainWatermarks } from '@/lib/pbl/v2/runtime/drain';
 import { createLogger } from '@/lib/logger';
 import { recordServerCourseName, serverCourseNameOf } from '@/lib/utils/server-course-names';
-import { withRuntimeStorageExclusiveLockUntilSettled } from './chat-storage-lock';
+import { withRuntimeStorageExclusiveLock } from './chat-storage-lock';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
 import {
   MISSING_ASSET_LEASE,
@@ -553,7 +552,7 @@ async function performStageDeletion(stageId: string): Promise<void> {
   const removeCourse = async () => {
     const document = await getDocumentStore().loadDocument(stageId);
     // Lock order: per-stage document lock, then the exclusive runtime epoch.
-    await withRuntimeStorageExclusiveLockUntilSettled(async (releaseCaller) => {
+    await withRuntimeStorageExclusiveLock(async () => {
       try {
         // Collect scene ids before deletion so we can sweep per-scene localStorage
         // keys (quiz draft / submitted answers / graded results).
@@ -569,8 +568,6 @@ async function performStageDeletion(stageId: string): Promise<void> {
         // released by the server's own pass once the grace elapses.
         await clearStageMediaCache(stageId);
 
-        // What this device keeps of the learner's position. Runtime rows of
-        // every kind are removed by the all-kind cascade below.
         try {
           await forgetPosition(stageId);
         } catch (error) {
@@ -582,11 +579,6 @@ async function performStageDeletion(stageId: string): Promise<void> {
           clearAllForScene(stageId, sceneId);
         }
 
-        // Learner-runtime data is a separate store, so it is cascaded after
-        // the document: a runtime failure must not undo the deletion (the
-        // helper warns instead of throwing).
-        const runtimeDeletion = beginStageRuntimeDeletionSafely(stageId);
-        await runtimeDeletion.completion;
         try {
           await clearStageDrainWatermarks(stageId);
         } catch (error) {
@@ -594,11 +586,6 @@ async function performStageDeletion(stageId: string): Promise<void> {
         }
 
         log.info(`Deleted stage: ${stageId}`);
-        releaseCaller(undefined);
-        // The public deletion remains bounded, but this callback deliberately
-        // retains the exclusive lock until a late runtime cascade can no longer
-        // delete data written after the caller was released.
-        await runtimeDeletion.settlement;
       } catch (error) {
         log.error('Failed to delete stage:', error);
         throw error;
@@ -1119,7 +1106,7 @@ export class FolderCoursesNotDeletedError extends Error {
  * - `'ungroup'` (default): drop the folder; its courses become unfiled.
  * - `'remove'`: delete every course filed in it, then the folder. Each course
  *   runs through {@link deleteStageData} so the full deletion cascade
- *   (document, runtime, device-local caches) applies. The first one that
+ *   (document and device-local caches) applies. The first one that
  *   cannot be deleted ends it with a {@link FolderCoursesNotDeletedError}.
  */
 export async function deleteFolder(id: string, mode: DeleteFolderMode = 'ungroup'): Promise<void> {

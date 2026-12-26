@@ -10,7 +10,7 @@ const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: toastError } }));
 vi.mock('@/lib/utils/chat-storage-lock', () => ({
   withRuntimeStorageSharedLock: (callback: () => unknown) => callback(),
-  withRuntimeStorageExclusiveLockUntilSettled: (callback: () => unknown) => callback(),
+  withRuntimeStorageExclusiveLock: (callback: () => unknown) => callback(),
 }));
 vi.mock('@/lib/utils/chat-storage', () => ({
   ChatStorageLockUnavailableError: class extends Error {},
