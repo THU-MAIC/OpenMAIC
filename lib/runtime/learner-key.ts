@@ -20,10 +20,25 @@ export const LEARNER_KEY_KV_KEY = 'runtime.learnerKey';
 const LEARNER_KEY_LOCK = 'maic:learner-key';
 
 let configuredInFlight: Promise<string> | undefined;
+let turn = 0;
 
 registerRuntimeStorageResetHook(() => {
   configuredInFlight = undefined;
 });
+
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('auth-change', () => {
+    configuredInFlight = undefined;
+    turn += 1;
+  });
+}
+
+/**
+ * Raised when somebody signs in or out without leaving the page. Work that
+ * outlives the view it began in compares it, so what one learner left behind is
+ * not written for the next.
+ */
+export const learnerTurn = (): number => turn;
 
 function mintLearnerKey(): string {
   const uuid =
@@ -77,8 +92,7 @@ export function isLearnersOwn(leftBy: string | undefined, learner: string | unde
  * An explicit KV store takes priority over app-wide configuration. Without an
  * explicit store, the configured provider is invoked only on first resolution:
  * concurrent calls share its in-flight promise and the first resolved value is
- * retained for the session. Identity changes mid-session belong in the
- * application layer (reload or a `mergeLearner` flow).
+ * retained until somebody signs in or out (`auth-change`).
  *
  * Client-only: this singleton is not SSR-safe or intended for request-scoped
  * identity. Partial dev-mode HMR can recreate this cache independently of the
@@ -97,18 +111,11 @@ export function getLearnerKey(kv?: KVStore): Promise<string> {
       ),
     );
   }
-  configuredInFlight ??= configured.catch((error) => {
-    configuredInFlight = undefined;
+  if (configuredInFlight) return configuredInFlight;
+  const request = configured.catch((error) => {
+    if (configuredInFlight === request) configuredInFlight = undefined;
     throw error;
   });
-  return configuredInFlight;
-}
-
-/**
- * The learner key now. {@link getLearnerKey} keeps the first one for the page,
- * so after an account switch without a reload (`auth-change`) it still names
- * the account before.
- */
-export function currentLearnerKey(): Promise<string> {
-  return resolveConfiguredLearnerKey() ?? getLearnerKey();
+  configuredInFlight = request;
+  return request;
 }

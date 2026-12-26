@@ -181,9 +181,10 @@ function hasWriteCutoverSnapshot(records: readonly RuntimeRecord[]): boolean {
 }
 
 export async function synchronizePBLProjectRuntime(args: HydratePBLProjectArgs): Promise<void> {
+  // Whose project this is, asked before waiting for the lock.
+  const learnerKey = args.learnerKey ?? (await getLearnerKey(args.kv));
   await withRuntimeStorageSharedLockUntilSettled(async () => {
     const kv = args.kv ?? getDefaultKv();
-    const learnerKey = args.learnerKey ?? (await getLearnerKey(args.kv));
     const store = args.store ?? getRuntimeStore();
     const transactionKey = `${args.stageId}:${args.sceneId}:${learnerKey}`;
 

@@ -958,6 +958,16 @@ Notes for the host:
   from authentication, but a client that reaches the app directly cannot mint
   a valid token, so no shared secret is needed.
 
+### Signing in or out without a page load
+
+A page that stays open while the account changes has to be told: dispatch
+`auth-change` on `window`. An open course is then read again for the new
+account, and what the last one had not saved yet is dropped, not saved for the
+new one. Dispatch it once the browser presents the new account. After signing
+out, request `/api/persistence/learner-key` first and wait for the answer: it
+gives the visitor their anonymous id, which several requests at once would each
+do differently.
+
 ### Claiming anonymous work
 
 A visitor who works anonymously and then signs in has two owners: the

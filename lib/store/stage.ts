@@ -33,6 +33,7 @@ import { collectStageAssetRefs } from '@/lib/media/collect-stage-asset-refs';
 import { reconcileSceneMediaAllocations } from '@/lib/media/reconcile-scene-media';
 import { useCourseTimeline, type AppliedTimelineStep } from '@/lib/edit/course-timeline';
 import {
+  dropCapturedStageWrites,
   isStageDeleted,
   isStageDeletionInFlight,
   isStageWriteStale,
@@ -40,6 +41,7 @@ import {
   stageDeletionSettled,
 } from '@/lib/utils/deleted-stages';
 
+import { forgetActionResume } from '@/lib/playback/action-resume';
 import { PENDING_SCENE_ID } from '@/lib/playback/pending-scene';
 import { recordKnownScenes, resetKnownScenes } from '@/lib/store/known-scenes';
 import { recordServerCourseName } from '@/lib/utils/server-course-names';
@@ -527,6 +529,26 @@ export function clearStoreForDeletedStage(stageId: string): void {
   resetPendingChanges();
   useStageStore.setState(clearedStageState());
   log.info('Evicted deleted stage from the store:', stageId);
+}
+
+/**
+ * Somebody signed in or out on this page: the course in memory, with the last
+ * learner's chats and project progress in it, is read again before it is shown,
+ * and nothing of it that is not saved yet is saved for the next one.
+ */
+function forgetLearnersCourse(): void {
+  const { stage, clearStore } = useStageStore.getState();
+  if (stage) {
+    dropCapturedStageWrites(stage.id);
+    useCourseTimeline.getState().clearCourse(stage.id);
+  }
+  clearStore();
+  useCanvasStore.getState().clearRuntimeWhiteboardProjection();
+  forgetActionResume(window.sessionStorage);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('auth-change', forgetLearnersCourse);
 }
 
 export function claimStageSceneLoadToken(): StageSceneLoadToken {
