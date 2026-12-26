@@ -4,17 +4,11 @@
  */
 import { startBackgroundWorkers, type BackgroundWorkers } from './runtime/workers';
 import type { ExitHold } from '@/lib/server/exit-hold';
+import { closeRequestListeners, httpCloseGraceMs } from '@/lib/server/request-drain';
 
 const SCHEMA_RETIREMENT_TIMEOUT_MS = 30_000;
 /** How long a signal's shutdown may hold the process; a longer agent drain budget extends it. */
 const SIGNAL_EXIT_TIMEOUT_MS = 30_000;
-/** After a signal, how long Next.js may keep finishing open requests once the shutdown is done. */
-const HTTP_CLOSE_GRACE_MS = 10_000;
-/**
- * On a user's own computer an open page would hold the database that long too, and Windows
- * ends everything about five seconds after the window is closed.
- */
-const LOCAL_HTTP_CLOSE_GRACE_MS = 1_000;
 
 export async function registerNode(
   role: 'next' | 'standalone' = 'next',
@@ -86,8 +80,9 @@ export async function registerNode(
   let exitHold: ExitHold | undefined;
   const shutdown = (): Promise<void> => {
     shutdownPromise ??= (async () => {
-      // Stop every worker from claiming immediately, then await all parks before
-      // closing their shared pool. A busy extractor must not delay other stops.
+      // Stop every worker from claiming immediately, then await all parks and
+      // the Runtime's open requests before closing their shared pool. A busy
+      // extractor must not delay other stops.
       const draining = [
         ['Material extraction runner', workers.extractionRunner],
         ['Material clean-up', workers.materialCleanup],
@@ -98,6 +93,9 @@ export async function registerNode(
         ['Learning lifecycle', workers.learningLifecycle],
       ] as const;
       await Promise.all([
+        closeRequestListeners().catch((error) =>
+          console.error('[instrumentation] Closing the open requests failed', error),
+        ),
         ...draining.map(async ([name, worker]) => {
           try {
             await worker?.stop();
@@ -223,15 +221,14 @@ export async function registerNode(
   // retirement under way exits with its own code instead.
   const { holdProcessExit } = await import('@/lib/server/exit-hold');
   const { agentRuntimeConfig } = await import('@/lib/server/agent-runtime/config');
-  const { isManagedLocally } = await import('@/lib/server/runtime/data-root');
-  const httpGraceMs = isManagedLocally() ? LOCAL_HTTP_CLOSE_GRACE_MS : HTTP_CLOSE_GRACE_MS;
   const onSignal = (signalCode: number) => () => {
     exitHold ??= holdProcessExit({
       shutdown: shutdown().catch((error) =>
         console.error('[instrumentation] Shutdown failed', error),
       ),
       signalCode,
-      httpGraceMs: role === 'next' ? httpGraceMs : 0,
+      // The Runtime's requests have ended with the shutdown.
+      httpGraceMs: role === 'next' ? httpCloseGraceMs() : 0,
       deadlineMs: Math.max(SIGNAL_EXIT_TIMEOUT_MS, agentRuntimeConfig.stopTimeoutMs + 5_000),
       exitOwnedElsewhere: () => schemaRetirement !== undefined,
     });
