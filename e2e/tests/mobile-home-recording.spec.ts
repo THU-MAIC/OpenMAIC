@@ -22,7 +22,7 @@ test.describe('active phone microphone', () => {
         }),
       );
       let uploads = 0;
-      await page.route('**/api/transcription', (route) => {
+      await page.route('**/api/v1/transcriptions', (route) => {
         uploads++;
         return route.fulfill({ json: { text: 'spoken words' } });
       });

@@ -19,6 +19,7 @@ import type { ASRProviderId } from '@/lib/audio/types';
 import { Mic, MicOff, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { createLogger } from '@/lib/logger';
+import { transcribeRecording } from '@/lib/speech-client';
 import { normalizeASRUploadAudio } from '@/lib/audio/wav-utils';
 import { modelChange, modelRef } from '@/lib/model-settings/edit';
 import {
@@ -139,42 +140,24 @@ export function ASRSettings({ view, apply, entry }: ServicePanelProps) {
         try {
           const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
           const uploadAudio = await normalizeASRUploadAudio(providerId, audioBlob, use.modelId);
-          const formData = new FormData();
-          formData.append('audio', uploadAudio.blob, uploadAudio.fileName);
-          // The saved service is tested with the server's configuration of it.
-          formData.append('previewProvider', entry.id);
-          if (use.inUse && use.modelId) formData.append('previewModel', use.modelId);
-          // 测试录音也在转录时解析，不能使用录音开始时闭包中的旧界面语言。
-          formData.append(
-            'language',
-            resolveASRLanguage(
+          const { text } = await transcribeRecording(uploadAudio.blob, {
+            fileName: uploadAudio.fileName,
+            // The saved service is tested with the server's configuration of it.
+            preview: { provider: entry.id, model: (use.inUse && use.modelId) || undefined },
+            // Read now, not when the recording began: the interface language may have changed.
+            language: resolveASRLanguage(
               providerId,
               useSettingsStore.getState().asrLanguage,
               localeRef.current,
             ),
-          );
-          const response = await fetch('/api/transcription', { method: 'POST', body: formData });
-          if (response.ok) {
-            const data = await response.json();
-            if (data.text?.trim()) {
-              setASRResult(data.text);
-              setTestStatus('success');
-              setTestMessage(t('settings.asrTestSuccess'));
-            } else {
-              setTestStatus('error');
-              setTestMessage(t('settings.asrNoTranscription'));
-            }
+          });
+          if (text.trim()) {
+            setASRResult(text);
+            setTestStatus('success');
+            setTestMessage(t('settings.asrTestSuccess'));
           } else {
             setTestStatus('error');
-            const { errorCode, messageKey, details, error } = await response
-              .json()
-              .catch(() => ({ error: response.statusText }));
-            setTestMessage(
-              <ProviderFailure
-                error={{ errorCode, messageKey, message: details || error }}
-                fallback="settings.asrTestFailed"
-              />,
-            );
+            setTestMessage(t('settings.asrNoTranscription'));
           }
         } catch (error) {
           log.error('ASR test failed:', error);

@@ -279,14 +279,11 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # 選填：openmaic.yml 的其他�
 
 ### API 呼叫端與已棄用的請求欄位
 
-從 1.7.0 起，下列連線欄位一律回傳附遷移說明的 HTTP 400，不受 `allowUserKeys` 影響。一般呼叫使用插槽，測試已儲存的供應商使用 `provider`，預覽使用 `previewProvider` / `previewModel`。PDF 請求仍可選擇 `unpdf` 等本機剖析器。逐次請求的思考設定及百度子來源會被忽略。
+從 1.7.0 起，下列連線欄位一律回傳附遷移說明的 HTTP 400，不受 `allowUserKeys` 影響。一般呼叫使用插槽，測試已儲存的供應商使用 `provider`。PDF 請求仍可選擇 `unpdf` 等本機剖析器。逐次請求的思考設定及百度子來源會被忽略。
 
 | 路由 | 退役欄位 |
 | --- | --- |
 | `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
-| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
 | `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (僅遠端) |
 
 生成請求不再需要攜帶 key 或模型選擇：`/api/generate-classroom` 等無瀏覽器 API 呼叫會依呼叫端所在的工作區，透過與 Web 端相同的插槽解析模型。

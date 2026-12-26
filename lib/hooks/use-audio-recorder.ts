@@ -1,29 +1,19 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type { ASRProviderId } from '@/lib/audio/types';
+import { speechErrorCode, transcribeRecording } from '@/lib/speech-client';
 import { normalizeASRUploadAudio } from '@/lib/audio/wav-utils';
 import { loadModelCapabilities } from '@/lib/model-settings/capabilities';
 import { createLogger } from '@/lib/logger';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { errorText } from '@/lib/i18n/error-text';
-import { courseHeader } from '@/lib/service-course';
 
 const log = createLogger('AudioRecorder');
 
-/** A transcription the server refused; its message is for the console. */
-class TranscriptionError extends Error {
-  constructor(
-    message: string,
-    readonly code: string | undefined,
-  ) {
-    super(message);
-  }
-}
-
 /** The sentence of a failed transcription. The codes speak of the model service, so few apply. */
 function transcriptionFailureText(t: (key: string) => string, error: unknown): string {
-  if (!(error instanceof TranscriptionError)) return t('voice.error.failed');
-  if (error.code === 'ASR_INPUT_TOO_LARGE') return t('voice.error.tooLarge');
-  return errorText(t, error.code, 'voice.error.failed');
+  const code = speechErrorCode(error);
+  if (code === 'ASR_INPUT_TOO_LARGE') return t('voice.error.tooLarge');
+  return errorText(t, code, 'voice.error.failed');
 }
 
 /** What the browser's own recognition says by the error it reports. */
@@ -34,22 +24,6 @@ const RECOGNITION_ERRORS: Readonly<Record<string, string>> = {
   'service-not-allowed': 'voice.error.microphoneDenied',
   network: 'voice.error.network',
 };
-
-/**
- * Form fields `/api/transcription` reads. Caller-supplied transcription fields
- * with these names are dropped, so they cannot replace the audio or language
- * or choose a provider.
- */
-export const TRANSCRIPTION_REQUEST_FIELDS: ReadonlySet<string> = new Set([
-  'audio',
-  'language',
-  'providerId',
-  'modelId',
-  'apiKey',
-  'baseUrl',
-  'previewProvider',
-  'previewModel',
-]);
 
 /**
  * The provider the workspace's asr slot resolves to (its registry id), and the
@@ -86,9 +60,11 @@ export interface UseAudioRecorderOptions {
   inCourse?: boolean;
   /**
    * Extra fields for the server transcription request, for example to relate
-   * it to the caller's context. The latest value is read when a recording is
-   * uploaded. Names the transcription route reads are ignored. Browser-native
-   * recognition sends no request, so it does not use them.
+   * it to the caller's context. They are sent as its `metadata`. The latest
+   * value is read when a recording is uploaded. At most 16 entries, names up to
+   * 64 characters, values up to 256: entries over a limit are left out, and the
+   * recording is still transcribed. Browser-native recognition sends no
+   * request, so it does not use them.
    */
   transcriptionFields?: Readonly<Record<string, string>>;
 }
@@ -196,51 +172,25 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
       setIsProcessing(true);
 
       try {
-        const formData = new FormData();
-
         // The asr slot names the provider and model on the server; the
         // upload format and the language follow the provider it resolves to.
         // onstop 持有开始录音时的回调；转录时读取最新语言，避免录音期间切换界面后仍用旧值。
         const setup = typeof window !== 'undefined' ? await asrSetup(localeRef.current) : null;
-        if (setup) {
-          const uploadAudio = await normalizeASRUploadAudio(
-            setup.providerId,
-            audioBlob,
-            setup.modelId,
-          );
-          formData.append('audio', uploadAudio.blob, uploadAudio.fileName);
-          formData.append('language', setup.language);
-        } else {
-          formData.append('audio', audioBlob, 'recording.webm');
-        }
-        for (const [name, value] of Object.entries(transcriptionFieldsRef.current ?? {})) {
-          if (TRANSCRIPTION_REQUEST_FIELDS.has(name)) {
-            log.warn(`Ignoring reserved transcription field: ${name}`);
-            continue;
-          }
-          formData.append(name, value);
-        }
+        const { blob, fileName } = setup
+          ? await normalizeASRUploadAudio(setup.providerId, audioBlob, setup.modelId)
+          : { blob: audioBlob, fileName: 'recording.webm' };
 
         const courseId = inCourse
           ? (await import('@/lib/store/stage')).useStageStore.getState().stage?.id
           : undefined;
         if (!isCurrentSession(session)) return;
-        const response = await fetch('/api/transcription', {
-          method: 'POST',
-          headers: courseHeader(courseId),
-          body: formData,
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          const refusal = await response.json().catch(() => null);
-          throw new TranscriptionError(
-            `Transcription failed (${response.status}): ${refusal?.error ?? ''}`,
-            typeof refusal?.errorCode === 'string' ? refusal.errorCode : undefined,
-          );
-        }
-
-        const result = await response.json();
+        // The contract has no `callId`: a host that serves the request may add one.
+        const result: { text: string; callId?: unknown } = await transcribeRecording(
+          blob,
+          { fileName, language: setup?.language, metadata: transcriptionFieldsRef.current },
+          controller.signal,
+          courseId,
+        );
         if (isCurrentSession(session)) {
           if (typeof result.callId === 'string' && result.callId)
             onTranscription?.(result.text, { callId: result.callId });

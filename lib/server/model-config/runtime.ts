@@ -12,7 +12,7 @@ import { slotForStage, type SlotCapability, type SlotId } from '@/lib/config/mod
 import { PROVIDER_MIGRATION_NOTICE } from '@/lib/config/provider-migration';
 import { createLogger } from '@/lib/logger';
 import type { LlmStage } from '@/lib/server/model-routes';
-import type { OwnerAuthRequest } from '@/lib/server/identity/types';
+import type { OwnerAuthRequest, OwnerPrincipal } from '@/lib/server/identity/types';
 
 import { loadDeploymentLayer, type DeploymentLayer } from './deployment-layer';
 import type { ModelConfigFile } from './openmaic-yml';
@@ -117,6 +117,23 @@ export async function requestWorkspaceId(req: OwnerAuthRequest): Promise<string 
   ]);
   const { pool } = await getServerPersistenceProvider(databaseUrl);
   return (await isOwnerRetired(pool, ownerId)) ? null : ownerId;
+}
+
+/**
+ * {@link requestWorkspaceId} for a principal the Runtime already authenticated.
+ * A retired owner is refused (OwnerRetiredError), as by every Runtime handler.
+ */
+export async function principalWorkspaceId(principal: OwnerPrincipal): Promise<string | null> {
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (principal.assurance === 'minted' || !databaseUrl) return null;
+  const [{ getServerPersistenceProvider }, { isOwnerRetired, OwnerRetiredError }] =
+    await Promise.all([
+      import('@/lib/persistence/server-provider'),
+      import('@/lib/persistence/owner-merges'),
+    ]);
+  const { pool } = await getServerPersistenceProvider(databaseUrl);
+  if (await isOwnerRetired(pool, principal.ownerId)) throw new OwnerRetiredError(principal.ownerId);
+  return principal.ownerId;
 }
 
 /**

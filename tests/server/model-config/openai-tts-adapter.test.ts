@@ -3,13 +3,14 @@
  * (#2502). It stays the adapter for OpenAI-compatible endpoints, and a
  * reference to the provider alone still means the model the adapter sends
  * without one: slot resolution, model authorization and the request body agree
- * on it. These cases run the real settings change, slot resolution, the TTS
- * route and the adapter; only the outbound transport is a stub.
+ * on it. These cases run the real settings change, slot resolution, the
+ * speech operation and the adapter; only the outbound transport is a stub.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
 
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
+
+import { speechCall } from '../../helpers/speech-call';
 
 const captures = vi.hoisted(() => ({ models: [] as (string | undefined)[] }));
 
@@ -21,24 +22,17 @@ vi.mock('@/lib/server/audio-provider-fetch', async (original) => ({
   },
 }));
 vi.mock('@/lib/server/usage-storage', () => ({ recordGenerationUsage: async () => {} }));
-vi.mock('@/lib/server/identity/resolve', async (original) => ({
-  ...(await original<typeof import('@/lib/server/identity/resolve')>()),
-  resolveRequestOwner: async () => ({
-    ok: true,
-    principal: { ownerId: 'owner', assurance: 'verified' },
-  }),
-}));
 vi.mock('@/lib/persistence/server-provider', () => ({
   getServerPersistenceProvider: async () => ({ pool: {} }),
 }));
-vi.mock('@/lib/persistence/owner-merges', () => ({
+vi.mock('@/lib/persistence/owner-merges', async (original) => ({
+  ...(await original<typeof import('@/lib/persistence/owner-merges')>()),
   isOwnerRetired: async () => false,
   canonicalizeStoredOwner: async (ownerId: string) => ownerId,
 }));
 
 const runtime = await import('@/lib/server/model-config/runtime');
 const { applyModelSettingsChange } = await import('@/lib/server/model-config/settings');
-const { POST } = await import('@/app/api/generate/tts/route');
 const { TTS_PROVIDERS } = await import('@/lib/audio/constants');
 
 const gateway = { preset: 'openai-tts', baseUrl: 'https://tts.example/v1', apiKey: 'server-key' };
@@ -66,13 +60,9 @@ async function save(current: ModelConfigFile): Promise<string> {
 }
 
 async function narrate(extra: Record<string, unknown> = {}) {
-  const response = await POST(
-    new NextRequest('http://localhost/api/generate/tts', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ audioId: 'a', text: 'Hello', ttsVoice: 'alloy', ...extra }),
-    }),
-  );
+  const response = await speechCall('synthesizeSpeech', {
+    body: { text: 'Hello', voice: 'alloy', ...extra },
+  });
   return { status: response.status, wire: captures.models };
 }
 
@@ -114,7 +104,7 @@ describe('a deployment that authorizes only kokoro on its gateway', () => {
 
   it('refuses a settings preview of the provider alone', async () => {
     workspace({});
-    expect(await narrate({ previewProvider: 'speech' })).toEqual({ status: 403, wire: [] });
+    expect(await narrate({ preview: { provider: 'speech' } })).toEqual({ status: 403, wire: [] });
   });
 
   it('sends kokoro for the deployment default and for an explicit pick', async () => {

@@ -105,6 +105,7 @@ const SENDERS: Record<string, string> = {
   'lib/server/pinned-dispatcher.ts': 'the address checks of the transports; sends nothing',
   'lib/server/proxy-fetch.ts': 'the proxy transport: sends inside `serviceFetch`',
   'lib/server/runtime-forward/forward.ts': "the application's own Runtime",
+  'lib/speech-client.ts': IN_BROWSER,
   'lib/utils/audio-player.ts': IN_BROWSER,
   'lib/utils/course-thumbnail-cache.ts': IN_BROWSER,
   'lib/utils/fetch-event-source.ts': IN_BROWSER,

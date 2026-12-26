@@ -2,14 +2,9 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { POST as chat } from '@/app/api/chat/pi/route';
-import { POST as tts } from '@/app/api/generate/tts/route';
-import {
-  DELETE as deleteVoice,
-  GET as listVoices,
-  POST as voice,
-} from '@/app/api/generate/voice/route';
-import { POST as transcription } from '@/app/api/transcription/route';
 import { POST as parsePdf } from '@/app/api/parse-pdf/route';
+
+import { RECORDING, speechCall } from '../helpers/speech-call';
 
 const transports = vi.hoisted(() => ({
   generateTTS: vi.fn(),
@@ -41,7 +36,6 @@ const json = (value: unknown) =>
   }) as NextRequest;
 const form = (key: string, value: string | File) => {
   const data = new FormData();
-  data.set('audio', new File(['audio'], 'audio.wav'));
   data.set('pdf', new File(['pdf'], 'file.pdf'));
   data.set(key, value);
   return new Request(url, { method: 'POST', body: data }) as NextRequest;
@@ -62,8 +56,6 @@ const routes = [
       'webSearchModelId',
     ],
   ],
-  ['generate/tts', tts, ['ttsProviderId', 'ttsApiKey', 'ttsBaseUrl', 'ttsModelId']],
-  ['generate/voice', voice, ['providerId', 'ttsApiKey', 'ttsBaseUrl', 'ttsModelId']],
 ] as const;
 
 async function refused(response: Response, field?: string) {
@@ -102,7 +94,6 @@ describe.each([true, false])('retired fields with allowUserKeys=%s', (allowUserK
   }
 
   for (const [route, handler, fields] of [
-    ['transcription', transcription, ['providerId', 'modelId', 'apiKey', 'baseUrl']],
     ['parse-pdf', parsePdf, ['providerId', 'apiKey', 'baseUrl']],
   ] as const) {
     it.each([...fields])(`${route} rejects string and File values for %s`, async (field) => {
@@ -114,38 +105,6 @@ describe.each([true, false])('retired fields with allowUserKeys=%s', (allowUserK
 
 it.each([1, true, {}, []])('rejects a non-string connection field %j', async (apiKey) => {
   await refused(await chat(json({ apiKey })), 'apiKey');
-});
-
-it.each([true, {}, ' x'])(
-  'rejects invalid saved provider references %j',
-  async (previewProvider) => {
-    const response = await tts(
-      json({ previewProvider, text: 'Hello', audioId: 'a', ttsVoice: 'alloy' }),
-    );
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({
-      errorCode: 'INVALID_REQUEST',
-      error: 'Invalid provider id',
-    });
-  },
-);
-
-it.each([null, '', ' '])('treats an empty provider reference %j as absent', async (preview) => {
-  await refused(
-    await tts(json({ previewProvider: preview, ttsModelId: 'bedrock:old-model' })),
-    'ttsModelId',
-  );
-});
-
-it('rejects retired fields even when a saved provider or preview is present', async () => {
-  await refused(await tts(json({ previewProvider: 'speech', ttsApiKey: marker })), 'ttsApiKey');
-  const data = new FormData();
-  data.set('previewProvider', 'speech');
-  data.set('apiKey', marker);
-  await refused(
-    await transcription(new Request(url, { method: 'POST', body: data }) as NextRequest),
-    'apiKey',
-  );
 });
 
 describe('retained media requests', () => {
@@ -177,15 +136,13 @@ describe('retained media requests', () => {
   });
 
   it.each([false, true])('uses saved speech credentials for TTS (preview=%s)', async (preview) => {
-    const response = await tts(
-      json({
+    const response = await speechCall('synthesizeSpeech', {
+      body: {
         text: 'Hello',
-        audioId: 'audio-1',
-        ttsVoice: 'alloy',
-        ttsApiKey: '  ',
-        ...(preview ? { previewProvider: 'preview', previewModel: 'gpt-4o-mini-tts' } : {}),
-      }),
-    );
+        voice: 'alloy',
+        ...(preview ? { preview: { provider: 'preview', model: 'gpt-4o-mini-tts' } } : {}),
+      },
+    });
     expect(response.status).toBe(200);
     expect(transports.generateTTS).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -198,17 +155,13 @@ describe('retained media requests', () => {
   });
 
   it.each([false, true])('uses saved ASR credentials (preview=%s)', async (preview) => {
-    const data = new FormData();
-    data.set('audio', new File(['audio'], 'audio.wav'));
-    data.set('language', 'en');
-    data.set('modelId', ' ');
-    if (preview) {
-      data.set('previewProvider', 'listen-preview');
-      data.set('previewModel', 'whisper-1');
-    }
-    const response = await transcription(
-      new Request(url, { method: 'POST', body: data }) as NextRequest,
-    );
+    const response = await speechCall('transcribe', {
+      body: {
+        ...RECORDING,
+        language: 'en',
+        ...(preview ? { preview: { provider: 'listen-preview', model: 'whisper-1' } } : {}),
+      },
+    });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ text: 'transcribed' });
     expect(transports.transcribeAudio).toHaveBeenCalledWith(
@@ -220,23 +173,6 @@ describe('retained media requests', () => {
       }),
       expect.any(File),
     );
-  });
-
-  it('keeps the voice service expectation on GET and DELETE', async () => {
-    const list = await listVoices(new NextRequest(`${url}?providerId=other`));
-    const remove = await deleteVoice(
-      new NextRequest(url, {
-        method: 'DELETE',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ providerId: 'other', voiceId: 'voice', kind: 'clone' }),
-      }),
-    );
-    for (const response of [list, remove]) {
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({
-        error: 'The active speech service has changed.',
-      });
-    }
   });
 
   it('keeps the explicit local PDF choice even with a remote slot', async () => {

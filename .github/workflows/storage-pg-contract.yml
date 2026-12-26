@@ -153,6 +153,7 @@ jobs:
             tests/kernel/server/session-turn-admission.pg.test.ts \
             tests/kernel/server/sessions.pg.test.ts \
             tests/kernel/server/skills.pg.test.ts \
+            tests/kernel/server/speech.pg.test.ts \
             tests/kernel/server/upload-admission.pg.test.ts \
             tests/server/render-queue.pg.test.ts \
             tests/server/material-extraction.pg.test.ts \

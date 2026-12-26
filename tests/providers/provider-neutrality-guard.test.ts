@@ -71,9 +71,10 @@ const PROVIDER_NEUTRAL_FILES = [
   // Add it back here the moment the agent driver lands on main so the neutral
   // driver surface is guarded from day one.
   // Capability routes
-  'app/api/generate/tts/route.ts',
-  'app/api/generate/voice/route.ts',
-  'app/api/transcription/route.ts',
+  'runtime/handlers/speech.ts',
+  'lib/server/audio/speech-call.ts',
+  'lib/server/audio/speech.ts',
+  'lib/server/audio/voices.ts',
   'lib/server/model-config/provider-checks.ts',
   'app/api/parse-pdf/route.ts',
   // The generation steps (lib/server/generation/steps)
@@ -109,42 +110,42 @@ const TEMPORARY_ALLOWLIST: readonly AllowedLeak[] = [
     reason: 'Existing storage Queryable type import; not audio provider policy.',
   },
   {
-    file: 'app/api/generate/voice/route.ts',
+    file: 'lib/server/audio/voices.ts',
     vendor: 'qwen',
     token: 'resolveQwenVoiceCloneModel',
     count: 2,
     reason: 'Temporary: clone-model resolution belongs on VoiceRegistrationAdapter.',
   },
   {
-    file: 'app/api/generate/voice/route.ts',
+    file: 'lib/server/audio/voices.ts',
     vendor: 'qwen',
     token: 'QwenVoiceCloneError',
     count: 2,
     reason: 'Temporary: provider error classification belongs on VoiceRegistrationAdapter.',
   },
   {
-    file: 'app/api/generate/voice/route.ts',
+    file: 'lib/server/audio/voices.ts',
     vendor: 'qwen',
     token: 'qwenVoiceCloneErrorMessage',
     count: 2,
     reason: 'Temporary: provider error presentation belongs on VoiceRegistrationAdapter.',
   },
   {
-    file: 'app/api/generate/voice/route.ts',
+    file: 'lib/server/audio/voices.ts',
     vendor: 'qwen',
     token: "'@/lib/audio/qwen-voice-clone'",
     count: 1,
-    reason: 'Temporary: the neutral route still imports a concrete provider error module.',
+    reason: 'Temporary: the neutral module still imports a concrete provider error module.',
   },
   {
-    file: 'app/api/generate/voice/route.ts',
+    file: 'lib/server/audio/voices.ts',
     vendor: 'qwen',
     token: "'qwen-tts'",
     count: 1,
     reason: 'Temporary: clone-model selection belongs on VoiceRegistrationAdapter.',
   },
   {
-    file: 'app/api/generate/voice/route.ts',
+    file: 'lib/server/audio/voices.ts',
     vendor: 'qwen',
     token: "'QWEN_VC_TIMEOUT'",
     count: 1,
@@ -215,12 +216,9 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
     ],
   ),
   ...groupedDebt(
-    'app/api/generate/tts/route.ts',
+    'lib/server/audio/speech.ts',
     'Temporary: TTS error behavior has not moved behind adapters.',
-    [
-      ['qwen', 7],
-      ['voxcpm', 1],
-    ],
+    [['qwen', 7]],
   ),
   ...groupedDebt(
     'lib/server/generation/steps/narration.ts',
@@ -231,11 +229,6 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
       ['browser-native-tts', 2],
       ['browser-native', 2],
     ],
-  ),
-  ...groupedDebt(
-    'app/api/generate/voice/route.ts',
-    'Temporary: local-only voice deletion status remains in the neutral route.',
-    [['local', 2]],
   ),
   ...groupedDebt(
     'lib/document/extractors/media-registry.ts',

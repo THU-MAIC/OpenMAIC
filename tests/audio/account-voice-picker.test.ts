@@ -41,8 +41,7 @@ vi.mock('@/lib/device-storage/owner-key', async (importOriginal) => ({
   knownDeviceOwnerKey: () => owner.key,
 }));
 
-const url =
-  '/api/generate/voice?providerId=minimax-tts&expectedServiceId=narration&expectedRevision=1';
+const url = '/api/v1/voices?provider=minimax-tts&service=narration&expectedSeq=1';
 const clone = 'openmaic-12345678-1234-4123-8123-0123456789ab';
 let root: Root | undefined;
 
@@ -101,15 +100,11 @@ function mount(
 }
 
 function json(body: unknown): Response {
-  return Object.assign(new Response(), { json: async () => body });
+  return Response.json(body);
 }
 
 function reply(id: string) {
-  return json({
-    success: true,
-    voices: [{ id, name: id, kind: 'clone' }],
-    canDeleteRemote: true,
-  });
+  return json({ voices: [{ id, name: id, kind: 'clone' }], canDelete: true });
 }
 
 function savedClone(accountScope: string): VoiceProfileRecord {
@@ -258,9 +253,9 @@ it('does not offer or speak an unselected local clone missing from the personal 
   const catalogue = Promise.withResolvers<Response>();
   const spoken: string[] = [];
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
-    if (input.startsWith('/api/generate/voice?')) return catalogue.promise;
-    if (input !== '/api/generate/tts') throw new Error('Unexpected request: ' + input);
-    spoken.push(JSON.parse(String(init?.body)).ttsVoice);
+    if (input.startsWith('/api/v1/voices?')) return catalogue.promise;
+    if (input !== '/api/v1/speech') throw new Error('Unexpected request: ' + input);
+    spoken.push(JSON.parse(String(init?.body)).voice);
     return new Promise<Response>((_, reject) =>
       init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true }),
     );
@@ -280,9 +275,7 @@ it('does not offer or speak an unselected local clone missing from the personal 
   const host = mount(createElement(Classroom));
   await act(async () => {});
   expect(host.textContent).toContain(id);
-  await act(async () =>
-    catalogue.resolve(json({ success: true, voices: [], canDeleteRemote: true })),
-  );
+  await act(async () => catalogue.resolve(json({ voices: [], canDelete: true })));
   expect(host.textContent).not.toContain(id);
   await act(async () => host.querySelector('button')!.click());
   expect(spoken).toHaveLength(1);
@@ -344,8 +337,8 @@ it.each([
     const spoken: string[] = [];
     vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
       if (input === url) return catalogue.promise;
-      if (input !== '/api/generate/tts') throw new Error('Unexpected request: ' + input);
-      spoken.push(JSON.parse(String(init?.body)).ttsVoice);
+      if (input !== '/api/v1/speech') throw new Error('Unexpected request: ' + input);
+      spoken.push(JSON.parse(String(init?.body)).voice);
       return new Promise<Response>((_, reject) =>
         init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true }),
       );
@@ -437,7 +430,7 @@ it('asks only for the new service when an old preview refreshes after a switch',
   await act(async () => host.querySelector('button')!.click());
   expect(fetch.mock.calls.map(([input]) => input)).toEqual([
     url,
-    '/api/generate/voice?providerId=minimax-tts&expectedServiceId=personal&expectedRevision=1',
+    '/api/v1/voices?provider=minimax-tts&service=personal&expectedSeq=1',
   ]);
 });
 
@@ -615,8 +608,7 @@ it('does not apply another signed-in owner’s pending local preference on the s
 
 it('refreshes the personal catalogue and retains a newly bound roster clone until lookup settles', async () => {
   const providerId = 'elevenlabs-tts';
-  const elevenUrl =
-    '/api/generate/voice?providerId=elevenlabs-tts&expectedServiceId=narration&expectedRevision=1';
+  const elevenUrl = '/api/v1/voices?provider=elevenlabs-tts&service=narration&expectedSeq=1';
   modelSettingsClient.adopt(settings(1, { registryId: providerId }));
   const initial = Promise.withResolvers<Response>();
   const postRegister = Promise.withResolvers<Response>();
@@ -626,8 +618,8 @@ it('refreshes the personal catalogue and retains a newly bound roster clone unti
   const spoken: string[] = [];
   vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
     if (input === elevenUrl) return lookups[lookupCount++]!;
-    if (input !== '/api/generate/tts') throw new Error('Unexpected request: ' + input);
-    spoken.push(JSON.parse(String(init?.body)).ttsVoice);
+    if (input !== '/api/v1/speech') throw new Error('Unexpected request: ' + input);
+    spoken.push(JSON.parse(String(init?.body)).voice);
     return new Promise<Response>((_, reject) =>
       init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true }),
     );

@@ -22,6 +22,13 @@ const Preview = Type.Object(
 
 const Base64Audio = Type.String({ minLength: 1, maxLength: AUDIO_BASE64_CHARS });
 
+const Metadata = Type.Record(Type.String(), Type.String({ maxLength: 256 }), {
+  maxProperties: 16,
+  propertyNames: Type.String({ maxLength: 64 }),
+  description:
+    'What a host adds to relate the call to its own records. OpenMAIC does not read it. At most 16 entries, names up to 64 characters, values up to 256.',
+});
+
 export const SynthesizeSpeechBody = Type.Object(
   {
     text: Type.String({ minLength: 1, maxLength: 100_000 }),
@@ -39,6 +46,7 @@ export const SynthesizeSpeechBody = Type.Object(
           'true: a connection that times out is tried again, and the call ends when the caller goes away.',
       }),
     ),
+    metadata: Type.Optional(Metadata),
   },
   { additionalProperties: false },
 );
@@ -59,6 +67,7 @@ export const TranscribeBody = Type.Object(
       Type.String({ maxLength: 35, description: 'Left out: the service tells it by itself.' }),
     ),
     preview: Type.Optional(Preview),
+    metadata: Type.Optional(Metadata),
   },
   { additionalProperties: false },
 );
