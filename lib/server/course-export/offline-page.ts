@@ -28,7 +28,9 @@ import {
   prepareStandaloneManifest,
   type StandaloneMediaResolution,
 } from '@/lib/export/standalone-html/prepare-manifest';
+import { sniffAudioContainer } from '@/lib/media/sniff-audio-container';
 import { renderQuizMathText } from '@/lib/quiz/math-text';
+import { canonicalArchiveMedia } from '@/lib/video-export/archive-media';
 import { IMPORT_PACKAGE_MAX_BYTES } from '@/runtime/contract/schema/imports';
 
 import { nothing, tooLarge } from './errors';
@@ -78,7 +80,7 @@ interface PageMedia {
   /** Images on points of a chart, which cannot be a file next to the page. */
   chartImages: Set<string>;
   /** Present when the page plays: its media by the path the page knows it by. */
-  playback?: { files: Map<string, CourseFile>; audio: Set<string>; videos: Map<string, string> };
+  playback?: { files: Map<string, CourseFile>; audio: Set<string>; clips: Map<string, string> };
 }
 
 async function pageMedia(
@@ -89,22 +91,37 @@ async function pageMedia(
   const images: PageMedia['images'] = new Map();
   const chartImages: PageMedia['chartImages'] = new Set();
   const played = new Map(files);
-  const videos = new Map<string, string>();
-  const pathOf = new Map(
-    Object.entries(manifest.mediaIndex).map(([at, { sourceRef }]) => [sourceRef, at]),
-  );
+  const clips = new Map<string, string>();
+  const audio = new Set<string>();
+  for (const [at, entry] of Object.entries(manifest.mediaIndex)) {
+    if (entry.missing) continue;
+    if (entry.type === 'audio') audio.add(at);
+    else if (!files.get(at)?.mime.startsWith('video/')) continue;
+    if (entry.sourceRef) clips.set(entry.sourceRef, at);
+  }
   let linked = 0;
   for (const { ref, role } of collectStandaloneMediaReferences(manifest)) {
-    if (role === 'video') {
-      if (!playback) continue;
+    if (role === 'audio' || role === 'video') {
+      // Stored clips already have a path. Only direct addresses still need bytes.
+      if (!playback || clips.has(ref) || !isConcreteMediaAddress(ref)) continue;
       const file = await course.find(ref);
-      if (!file?.mime.startsWith('video/')) continue;
-      let at = pathOf.get(ref);
-      if (!at) {
-        at = `media/linked-${(linked += 1)}.${VIDEO_EXTENSION[file.mime] ?? 'mp4'}`;
-        played.set(at, file);
+      if (!file) continue;
+      let mime = file.mime;
+      let extension: string;
+      if (role === 'audio') {
+        if (!mime.startsWith('audio/')) {
+          const detected = sniffAudioContainer(await file.read());
+          if (!detected) continue;
+          mime = canonicalArchiveMedia('audio', { extension: detected }).mimeType;
+        }
+        extension = canonicalArchiveMedia('audio', { mimeType: mime }).extension;
+      } else {
+        if (!mime.startsWith('video/')) continue;
+        extension = VIDEO_EXTENSION[mime] ?? 'mp4';
       }
-      videos.set(ref, at);
+      const key = `media/linked-${(linked += 1)}.${extension}`;
+      played.set(key, { ...file, mime });
+      clips.set(ref, key);
       continue;
     }
     const file = await course.find(ref);
@@ -113,10 +130,7 @@ async function pageMedia(
     if (role === 'chart-image') chartImages.add(ref);
   }
   if (!playback) return { images, chartImages };
-  const audio = Object.entries(manifest.mediaIndex)
-    .filter(([, { type, missing }]) => type === 'audio' && !missing)
-    .map(([at]) => at);
-  return { images, chartImages, playback: { files: played, audio: new Set(audio), videos } };
+  return { images, chartImages, playback: { files: played, audio, clips } };
 }
 
 async function mapValues<K, V, R>(
@@ -274,7 +288,6 @@ export async function* offlinePage(context: ExportContext): ExportFile {
   try {
     const snapshot = await courseSnapshot(context, course, pages, {
       playback,
-      audioElements: false,
     });
     const media = await pageMedia(snapshot, course, playback);
     // With the images as files first: it says how large the single file would be.

@@ -245,7 +245,7 @@ describe('media in course exports', () => {
       ctx,
       { find: async () => file, close() {} },
       { inline: async (html) => html, unavailableHosts: new Set(), close() {} },
-      { playback: true, audioElements: true },
+      { playback: true },
     );
     expect([...snapshot.files.values()][0]?.read).toBe(file.read);
   });
