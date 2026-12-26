@@ -64,11 +64,12 @@ import {
   buildSlideClientBundle,
   type InteractiveRuntimeRequest,
   type PreviewRenderer,
+  type PreviewRequest,
   type PreviewScene,
   type PreviewStageContext,
   type PreviewViewport,
 } from './preview-renderer.js';
-import { TABLE_BOUNDS_HEADER } from './preview-table-bounds.js';
+import { TABLE_BOUNDS_HEADER, TEXT_BOUNDS_HEADER } from './preview-element-bounds.js';
 import { invalidSlideCanvasElementError, previewabilityError } from './preview-validation.js';
 import type { JobStore } from './job-store.js';
 import type { ArtifactStore } from './artifact-store.js';
@@ -550,7 +551,7 @@ export function createApp(deps: AppDeps): Hono {
       const remainingMs = Math.ceil(expiresAt - performance.now());
       if (remainingMs <= 0) throw new PreviewTimeoutError('Preview exceeded the deadline');
       signal.throwIfAborted();
-      const request = {
+      const request: PreviewRequest = {
         scene: payload.scene,
         stage: payload.stage,
         viewport: payload.viewport,
@@ -603,20 +604,21 @@ export function createApp(deps: AppDeps): Hono {
         );
       }
       let png: Uint8Array;
-      let bounds: string | undefined;
+      const bounds: Record<string, string> = {};
       try {
-        const measure =
-          c.req.header(TABLE_BOUNDS_HEADER) === 'v1' && request.scene.type === 'slide';
-        png = await previewRenderer.render(
-          measure
-            ? {
-                ...request,
-                onTableBounds: (value) => {
-                  bounds = value;
-                },
-              }
-            : request,
-        );
+        if (request.scene.type === 'slide') {
+          if (c.req.header(TABLE_BOUNDS_HEADER) === 'v1') {
+            request.onTableBounds = (value) => {
+              bounds[TABLE_BOUNDS_HEADER] = value;
+            };
+          }
+          if (c.req.header(TEXT_BOUNDS_HEADER) === 'v1') {
+            request.onTextBounds = (value) => {
+              bounds[TEXT_BOUNDS_HEADER] = value;
+            };
+          }
+        }
+        png = await previewRenderer.render(request);
       } finally {
         releaseExecution();
       }
@@ -629,7 +631,7 @@ export function createApp(deps: AppDeps): Hono {
         headers: {
           'Content-Type': 'image/png',
           'Content-Length': String(png.byteLength),
-          ...(bounds ? { [TABLE_BOUNDS_HEADER]: bounds } : {}),
+          ...bounds,
         },
       });
     } catch (error) {

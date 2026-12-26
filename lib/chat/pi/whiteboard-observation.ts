@@ -1,3 +1,5 @@
+import type { TextMeasurements } from './whiteboard-text-bounds';
+
 /**
  * The whiteboard sequence a Native Child's pending tool calls are based on.
  *
@@ -10,13 +12,15 @@
  * basis turns the next mutation into `STALE_STATE`.
  */
 export interface NativeWhiteboardObservation {
+  /** Overflow measured in the current preview, keyed by immutable text ID. */
+  readonly textBounds?: TextMeasurements;
   /** The basis for a mutation now; `undefined` until a board state has been seen. */
   lastSeq(): number | null | undefined;
   /**
    * A model request starts. Pass the sequence of the board state appended to it, or `undefined`
    * when that read failed; then the latest state reported by the previous reply's results applies.
    */
-  startRequest(tailLastSeq: number | null | undefined): void;
+  startRequest(tailLastSeq: number | null | undefined, textBounds?: TextMeasurements): void;
   /** A tool result shows the model this board state; it applies from the next request. */
   report(lastSeq: number | null): void;
   /** This Child committed `lastSeq`; later calls in the same reply build on it. */
@@ -26,9 +30,14 @@ export interface NativeWhiteboardObservation {
 export function createNativeWhiteboardObservation(): NativeWhiteboardObservation {
   let basis: number | null | undefined;
   let reported: { lastSeq: number | null } | undefined;
+  let measuredTextBounds: TextMeasurements | undefined;
   return {
     lastSeq: () => basis,
-    startRequest: (tailLastSeq) => {
+    get textBounds() {
+      return measuredTextBounds;
+    },
+    startRequest: (tailLastSeq, textBounds) => {
+      measuredTextBounds = textBounds;
       if (tailLastSeq !== undefined) basis = tailLastSeq;
       else if (reported) basis = reported.lastSeq;
       reported = undefined;

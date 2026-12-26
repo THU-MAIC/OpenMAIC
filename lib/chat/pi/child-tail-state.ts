@@ -118,8 +118,6 @@ export function createChildTailStateTransform(opts: {
         board = { status: 'read_failed', stageId: opts.stageId, code: 'WHITEBOARD_READ_FAILED' };
       }
     }
-    // The state appended to this request is what the model plans its next tool calls against.
-    opts.observation?.startRequest(snapshot ? snapshot.lastSeq : undefined);
     const readDurationMs = performance.now() - started;
     // A failed read (no snapshot) is reported too: the model step gets no image.
     const preview =
@@ -136,6 +134,8 @@ export function createChildTailStateTransform(opts: {
             signal,
           )
         : undefined;
+    // Tool calls use the sequence and optional measurements from the same model request.
+    opts.observation?.startRequest(snapshot?.lastSeq, preview?.textBounds);
     if (snapshot) board.tableBounds = tableBounds(snapshot, preview?.tables);
     const content = CHILD_STATE_PREFIX + JSON.stringify({ whiteboard: board });
     log.info({

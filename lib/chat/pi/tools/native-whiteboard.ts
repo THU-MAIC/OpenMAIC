@@ -37,6 +37,7 @@ import {
   type WhiteboardRuntimePayloadV1,
 } from '@/lib/whiteboard/runtime/types';
 import { decodeHtmlEntities } from '@/lib/export/pptx-rich-text';
+import type { TextMeasurements } from '../whiteboard-text-bounds';
 import type { NativeWhiteboardObservation } from '../whiteboard-observation';
 import { estimateTableContent } from '../whiteboard-table-bounds';
 import { requestStartVisibility } from '@/lib/chat/store-state';
@@ -450,11 +451,13 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
 function intersectingTextIds(
   table: ReturnType<typeof estimateTableContent>,
   elements: PPTElement[],
+  measuredTextBounds?: TextMeasurements,
 ) {
   const ids: string[] = [];
   for (const element of elements) {
     if (element.type !== 'text') continue;
-    const { minX, minY, maxX, maxY } = getElementRange(element);
+    const { minX, minY, maxX, maxY } =
+      measuredTextBounds?.get(element.id) ?? getElementRange(element);
     if (
       minX < table.x + table.width &&
       maxX > table.x &&
@@ -755,7 +758,11 @@ function elementMutationTool<TParams>(
           if (affected.type === 'table') {
             // Advisory only: intersecting layout boxes do not imply hidden glyphs.
             const estimatedContent = estimateTableContent(affected);
-            const ids = intersectingTextIds(estimatedContent, elements);
+            const ids = intersectingTextIds(
+              estimatedContent,
+              elements,
+              opts.observation.textBounds,
+            );
             return {
               element: affected,
               estimatedContent,
