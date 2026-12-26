@@ -1,7 +1,6 @@
 import type { Queryable } from '@openmaic/storage/runtime/pg';
 import { NATIVE_CHAT_KIND, NATIVE_CHAT_PREFIX } from '@/lib/persistence/native-chat-log';
 import type { ClassroomChatList } from '@/runtime/contract';
-import { Unavailable } from './turn-log';
 
 export type ChatPosition = { createdAt: number; id: string };
 
@@ -53,11 +52,13 @@ export async function listNativeChats(
   );
   const chats: ClassroomChatList['chats'] = rows.slice(0, limit).map((row) => {
     const id = row.instance;
-    if (!id || row.id !== NATIVE_CHAT_PREFIX + id) throw new Unavailable();
+    if (!id || row.id !== NATIVE_CHAT_PREFIX + id)
+      throw new Error('Invalid classroom chat opening ID');
     const opening = { id, courseId, createdAt: Date.parse(row.created_at) };
     if (row.action && row.scene)
       return { ...opening, kind: 'discussion', sceneId: row.scene, discussionActionId: row.action };
-    if (!row.preview || row.action !== null) throw new Unavailable();
+    if (!row.preview || row.action !== null)
+      throw new Error('Invalid classroom chat opening content');
     return { ...opening, kind: 'question', questionPreview: row.preview };
   });
   return { chats, next: rows.length > limit ? chats.at(-1) : undefined };
