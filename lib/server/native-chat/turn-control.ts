@@ -151,14 +151,6 @@ export async function controlTurn(
         }
         if (type !== 'progress') state.controlSeq = seq;
         state.controllerId = controllerId;
-        // A generated answer survives a claim. Only an explicit takeover
-        // binds its pending actions to the signed-in page.
-        if (
-          type === 'continue' &&
-          state.status === 'generated' &&
-          admission?.principal.kind === 'user'
-        )
-          state.anonymous = false;
         if (
           state.status === 'running' &&
           (type === 'stop' || type === 'leave' || type === 'replace')
