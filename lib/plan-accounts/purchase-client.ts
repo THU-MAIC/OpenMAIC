@@ -3,6 +3,9 @@
 /** The browser side of buying from a plan's account: what is on sale, and one order at a time. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
+
+import { plansRuntime } from './api';
 import type {
   PaymentMethod,
   PlanAgreement,
@@ -27,19 +30,12 @@ type Answer<T> =
   | { value: T; refusal?: undefined }
   | { value?: undefined; refusal: PurchaseRefusal };
 
-async function post<T>(path: 'shop' | 'order', body: object): Promise<Answer<T>> {
+async function answered<T>(request: Promise<T>): Promise<Answer<T>> {
   try {
-    const response = await fetch(`/api/plan-accounts/${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    const answer = await response.json();
-    if (response.ok) return { value: answer as T };
-    const code = answer?.error?.code;
-    return { refusal: REFUSALS.includes(code) ? code : 'UNAVAILABLE' };
-  } catch {
-    return { refusal: 'UNAVAILABLE' };
+    return { value: await request };
+  } catch (error) {
+    const code = error instanceof RuntimeApiError ? error.code : undefined;
+    return { refusal: REFUSALS.find((refusal) => refusal === code) ?? 'UNAVAILABLE' };
   }
 }
 
@@ -50,7 +46,7 @@ export function usePlanShop(provider: string, state: string | undefined) {
   useEffect(() => {
     if (!state) return;
     let active = true;
-    void post<PlanShop>('shop', { provider }).then((next) => {
+    void answered(plansRuntime.getPlanShop({ id: provider })).then((next) => {
       if (active) setAnswer(next);
     });
     return () => {
@@ -116,19 +112,20 @@ export function usePlanOrder(
         if (latest.current !== request) return;
         const before = known.current;
         if (!choice && before?.state !== 'pending') return;
-        const answer = await post<{ order: PlanOrder }>(
-          'order',
+        const answer = await answered<PlanOrder>(
           choice
-            ? {
-                provider,
-                product: choice.offer.product,
-                offerId: choice.offer.id,
-                method: choice.method,
-                agreements: choice.agreements.map(({ type, version }) => ({ type, version })),
-              }
-            : { provider, orderId: before!.id, cancel: true },
+            ? plansRuntime.orderFromPlan({
+                id: provider,
+                body: {
+                  product: choice.offer.product,
+                  offerId: choice.offer.id,
+                  method: choice.method,
+                  agreements: choice.agreements.map(({ type, version }) => ({ type, version })),
+                },
+              })
+            : plansRuntime.cancelPlanOrder({ id: provider, orderId: before!.id }),
         );
-        const next = answer.value?.order;
+        const next = answer.value;
         if (next) known.current = next;
         const paid = next?.state === 'paid' || next?.state === 'credited';
         // Paid at the last moment: that is what happened, whatever was chosen since.
@@ -149,15 +146,16 @@ export function usePlanOrder(
   const waiting = order?.state === 'pending' || order?.state === 'paid' ? order.id : undefined;
   useEffect(() => {
     if (!waiting) return;
+    const orderId = waiting;
     let active = true;
     let timer = setTimeout(check, CHECK_MS);
     async function check() {
-      const answer = await post<{ order: PlanOrder }>('order', { provider, orderId: waiting });
+      const answer = await answered(plansRuntime.checkPlanOrder({ id: provider, orderId }));
       if (!active) return;
-      if (answer.value) show(answer.value.order);
+      if (answer.value) show(answer.value);
       else if (answer.refusal === 'RECONNECT') return setRefusal('RECONNECT');
       // Anything else passes: the code on screen can still be paid.
-      const state = answer.value?.order.state;
+      const state = answer.value?.state;
       if (!state || state === 'pending' || state === 'paid') timer = setTimeout(check, CHECK_MS);
     }
     return () => {

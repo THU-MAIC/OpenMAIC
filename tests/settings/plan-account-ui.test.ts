@@ -74,11 +74,11 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: string, init?: RequestInit) => {
       const path = String(input);
-      if (!path.startsWith('/api/plan-accounts/')) return Response.json(quota);
+      if (path.endsWith('/quota')) return Response.json(quota);
       // What the account can buy: plan-purchase-ui.test.ts.
       if (path.endsWith('/shop')) return Response.json({}, { status: 404 });
-      posts.push({ path, body: JSON.parse(String(init?.body)) });
-      if (path.endsWith('/connect')) {
+      posts.push({ path, body: init?.body ? JSON.parse(String(init.body)) : {} });
+      if (path.endsWith('/sign-in')) {
         return start
           ? Response.json({ ...start, expiresAt: Date.now() + 15 * 60_000 })
           : Response.json({}, { status: 502 });
@@ -136,7 +136,10 @@ describe('Token Plan → connecting by signing in', () => {
     expect(document.body.querySelector('form')).toBeNull();
     await press(`${tp}.connectTitle|Olive`);
     expect(posts).toEqual([
-      { path: '/api/plan-accounts/connect', body: { plan: 'olive', mode: 'overwrite' } },
+      {
+        path: '/api/v1/plans/olive/sign-in',
+        body: { origin: window.location.origin, locale: 'zh-CN', slots: 'overwrite' },
+      },
     ]);
     expect(tab.location.href).toBe(BROWSER.url);
     expect(tab.opener).toBeNull();
@@ -166,13 +169,27 @@ describe('Token Plan → connecting by signing in', () => {
     await mount(null);
     await press(`${tp}.connectTitle|Olive`);
     await press('common.cancel');
-    expect(posts.at(-1)!.body).toEqual({ attemptId: 'a1', cancel: true });
+    expect(posts.at(-1)!.path).toBe('/api/v1/plans/olive/sign-ins/a1/cancel');
     // Still pending: the approval is being saved, so the page keeps waiting.
     expect(text()).toContain('settings.chatgptPlan.waiting');
     outcome = 'cancelled';
     await press('common.cancel');
     expect(toast.info).toHaveBeenCalledWith(`${pa}.cancelled`);
     expect(button(`${tp}.connectTitle|Olive`)).toBeDefined();
+  });
+
+  it('goes on asking after a lost connection, and stops when the page is closed', async () => {
+    await mount(null);
+    await press(`${tp}.connectTitle|Olive`);
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await settle(2000);
+    expect(text()).toContain('settings.chatgptPlan.waiting');
+    await settle(2000);
+    expect(posts.at(-1)!.path).toBe('/api/v1/plans/olive/sign-ins/a1/check');
+    const asked = posts.length;
+    act(() => roots.pop()!.unmount());
+    await settle(20_000);
+    expect(posts).toHaveLength(asked);
   });
 
   it('closes the tab it opened when the sign-in cannot start', async () => {
@@ -199,7 +216,10 @@ describe('Token Plan → connecting by signing in', () => {
     await press(`${tp}.connectTitle|Olive`);
     expect(posts).toEqual([]);
     await press(`${tp}.applyKeep`);
-    expect(posts[0].body).toEqual({ plan: 'olive', mode: 'keep' });
+    expect(posts[0]).toMatchObject({
+      path: '/api/v1/plans/olive/sign-in',
+      body: { slots: 'keep' },
+    });
   });
 });
 
@@ -261,7 +281,10 @@ describe('Token Plan → a plan connected by signing in', () => {
       expect(text()).toContain(`${pa}.expiredHint|Olive`);
       expect(text()).not.toContain(`${tp}.quotaTitle`);
       await press(`${pa}.reconnect`);
-      expect(posts[0].body).toEqual({ plan: 'olive', mode: 'keep' });
+      expect(posts[0]).toMatchObject({
+        path: '/api/v1/plans/olive/sign-in',
+        body: { slots: 'keep' },
+      });
     },
   );
 });

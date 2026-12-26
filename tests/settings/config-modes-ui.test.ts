@@ -184,7 +184,7 @@ describe('the settings sections', () => {
         },
       });
       Object.assign(view.providers.find((provider) => provider.id === 'personal')!, {
-        accountModelsUrl: '/api/chatgpt-plan/models',
+        accountPlan: 'chatgpt-plan',
       });
       let state = 'disconnected';
       let modelName = 'Listed account model';
@@ -192,16 +192,12 @@ describe('the settings sections', () => {
       vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input);
         calls.push(`${init?.method ?? 'GET'} ${path}`);
-        if (path.endsWith('/status'))
+        if (path === '/api/v1/plans/chatgpt-plan')
+          return Response.json({ available: true, state, noticeAcknowledged: true });
+        if (path.startsWith('/api/v1/plans/chatgpt-plan/models')) {
+          if (state !== 'connected') return Response.json({}, { status: 403 });
+          if (path.endsWith('?refresh=true')) modelName = 'Updated account model';
           return Response.json({
-            success: true,
-            status: { available: true, state, noticeAcknowledged: true },
-          });
-        if (path.startsWith('/api/chatgpt-plan/models')) {
-          if (state !== 'connected') return Response.json({ success: false }, { status: 401 });
-          if (path.endsWith('?refresh=1')) modelName = 'Updated account model';
-          return Response.json({
-            success: true,
             models: [
               { id: 'listed', name: modelName },
               { id: 'other', name: 'Other account model' },
@@ -238,7 +234,7 @@ describe('the settings sections', () => {
       expect(models!.textContent).toContain('Listed account model');
       click(byText('settings.chatgptPlan.refreshModels'));
       await flush();
-      expect(calls).toContain('GET /api/chatgpt-plan/models?refresh=1');
+      expect(calls).toContain('GET /api/v1/plans/chatgpt-plan/models?refresh=true');
       expect(calls).not.toContain(`POST ${MODEL_SETTINGS_UPDATE_URL}`);
       expect(document.body.textContent).toContain('Updated account model');
       expect(document.body.textContent).not.toContain('Other account model');
@@ -558,10 +554,8 @@ describe('the home toolbar model picker', () => {
       allowUserKeys: false,
       providers: { personal: { preset: 'chatgpt-plan', models: ['solar'] } },
     });
-    view.providers[0].accountModelsUrl = '/api/chatgpt-plan/models';
-    vi.stubGlobal('fetch', async () =>
-      Response.json({ success: true, status: { available: true, state: 'disconnected' } }),
-    );
+    view.providers[0].accountPlan = 'chatgpt-plan';
+    vi.stubGlobal('fetch', async () => Response.json({ available: true, state: 'disconnected' }));
     modelSettingsClient.adopt(view);
     const open = vi.fn();
     mount(

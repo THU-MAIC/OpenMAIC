@@ -63,14 +63,8 @@ export const MODEL_SETTINGS_URL = '/api/v1/model-settings';
 export const MODEL_SETTINGS_UPDATE_URL = '/api/v1/model-settings/update';
 
 /** The view as the Runtime answers it. */
-export function modelSettingsAnswer({ revision, providers, ...view }: ModelSettingsView) {
-  return {
-    ...view,
-    seq: revision ?? 0,
-    providers: providers.map(({ accountModelsUrl, ...provider }) =>
-      accountModelsUrl ? { ...provider, accountPlan: 'chatgpt-plan' } : provider,
-    ),
-  } as ModelSettings;
+export function modelSettingsAnswer({ revision, ...view }: ModelSettingsView) {
+  return { ...view, seq: revision ?? 0 } as ModelSettings;
 }
 
 /** What the Runtime answers to a change that it saved as `seq`. */

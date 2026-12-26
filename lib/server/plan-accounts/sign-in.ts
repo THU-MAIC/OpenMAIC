@@ -5,11 +5,13 @@
  * settings page drives the polling. Closing that page abandons the attempt.
  */
 import type { Queryable } from '@openmaic/storage/document/pg';
+import { nodePostgresTransaction } from '@openmaic/storage/server/reference';
 
 import type { Locale } from '@/lib/i18n/types';
 import { createLogger } from '@/lib/logger';
 import type { PlanApplyMode } from '@/lib/model-settings/token-plan';
 import type { PlanAccountOutcome, PlanAccountStart } from '@/lib/plan-accounts/shared';
+import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { isSealedSecret, openSecret, sealSecret } from '@/lib/server/secret-box';
 
@@ -33,7 +35,7 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const POLL_LEASE_SECONDS = 60;
 
 type Pending = { mode: PlanApplyMode } & (
-  | { verifier: string; redirectUri: string; returnTo: string; locale: Locale }
+  | { verifier: string; redirectUri: string; returnTo: string; locale?: Locale }
   | { deviceCode: string }
 );
 
@@ -50,7 +52,7 @@ async function database() {
 }
 
 /** The port a browser on this machine reaches the server on; undefined for any other. */
-function loopbackPort(origin: string | null): string | undefined {
+function loopbackPort(origin: string | undefined): string | undefined {
   if (!origin || !URL.canParse(origin)) return undefined;
   const url = new URL(origin);
   if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname)) return undefined;
@@ -59,33 +61,37 @@ function loopbackPort(origin: string | null): string | undefined {
 
 /** One attempt per workspace and plan: starting again ends the one before. */
 async function savePending(
-  q: Queryable,
+  pool: Parameters<typeof nodePostgresTransaction>[0],
   row: { id: string; ownerId: string; plan: string; expiresAt: number; interval?: number },
   pending: Pending,
 ): Promise<void> {
-  await q.query(
-    'DELETE FROM plan_account_sign_ins WHERE expires_at < now() OR (owner_id = $1 AND plan = $2)',
-    [row.ownerId, row.plan],
-  );
-  await q.query(
-    `INSERT INTO plan_account_sign_ins
-       (id, owner_id, plan, pending, expires_at, poll_seconds, next_poll_at)
-     VALUES ($1, $2, $3, $4::jsonb, $5, $6::int, now() + make_interval(secs => $6::int))`,
-    [
-      row.id,
-      row.ownerId,
-      row.plan,
-      JSON.stringify(sealSecret(JSON.stringify(pending), context(row.id))),
-      new Date(row.expiresAt),
-      row.interval ?? null,
-    ],
-  );
+  await nodePostgresTransaction(pool)(async (tx) => {
+    // A claim either takes this attempt along or has retired the owner by now.
+    await fenceOwnerWrite(tx, row.ownerId);
+    await tx.query(
+      'DELETE FROM plan_account_sign_ins WHERE expires_at < now() OR (owner_id = $1 AND plan = $2)',
+      [row.ownerId, row.plan],
+    );
+    await tx.query(
+      `INSERT INTO plan_account_sign_ins
+         (id, owner_id, plan, pending, expires_at, poll_seconds, next_poll_at)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6::int, now() + make_interval(secs => $6::int))`,
+      [
+        row.id,
+        row.ownerId,
+        row.plan,
+        JSON.stringify(sealSecret(JSON.stringify(pending), context(row.id))),
+        new Date(row.expiresAt),
+        row.interval ?? null,
+      ],
+    );
+  });
 }
 
 export async function startPlanSignIn(
   ownerId: string,
   plan: AccountPlan,
-  request: { origin: string | null; mode: PlanApplyMode; locale: Locale },
+  request: { origin?: string; mode: PlanApplyMode; locale?: Locale },
 ): Promise<PlanAccountStart> {
   const pool = await database();
   const { mode, locale } = request;
@@ -101,7 +107,7 @@ export async function startPlanSignIn(
     await savePending(
       pool,
       { id: attemptId, ownerId, plan: plan.id, expiresAt },
-      { mode, verifier, redirectUri, returnTo: request.origin!, locale },
+      { mode, verifier, redirectUri, returnTo: new URL(request.origin!).origin, locale },
     );
     const url = authorizationUrl(plan.account, { redirectUri, state, verifier });
     return { flow: 'browser', attemptId, url, expiresAt };
@@ -170,12 +176,17 @@ export interface PlanCallbackResult {
   locale?: Locale;
 }
 
-/** The provider sent the browser back. Its single-use `state` is what authorizes this. */
+/**
+ * The provider sent the browser back. Its single-use `state` is what authorizes
+ * this; `startedBy` also asks for the sign-in to be that one of that owner.
+ */
 export async function completePlanSignIn(
   plan: AccountPlan,
   params: URLSearchParams,
+  startedBy?: { ownerId: string; attemptId: string },
 ): Promise<PlanCallbackResult> {
   const id = hashState(params.get('state') ?? '');
+  if (startedBy && startedBy.attemptId !== id) return { outcome: 'expired' };
   const pool = await database();
   // Taking `pending` out makes the callback single-use, also across processes.
   const { rows } = await pool.query<Row>(
@@ -183,8 +194,9 @@ export async function completePlanSignIn(
        FROM (SELECT id, pending FROM plan_account_sign_ins WHERE id = $1 FOR UPDATE) held
       WHERE s.id = held.id AND s.plan = $2 AND s.outcome IS NULL AND s.next_poll_at IS NULL
         AND held.pending IS NOT NULL AND s.expires_at > now()
+        AND ($3::text IS NULL OR s.owner_id = $3)
       RETURNING s.owner_id, s.plan, held.pending`,
-    [id, plan.id],
+    [id, plan.id, startedBy?.ownerId ?? null],
   );
   const row = rows[0];
   if (!row) return { outcome: 'expired' };
@@ -209,20 +221,25 @@ export async function completePlanSignIn(
 }
 
 /** How the owner's attempt stands. For a code, this is also what asks the provider. */
-export async function planSignInOutcome(ownerId: string, id: string): Promise<PlanAccountOutcome> {
+export async function planSignInOutcome(
+  ownerId: string,
+  planId: string,
+  id: string,
+): Promise<PlanAccountOutcome> {
   const pool = await database();
   const claimed = await pool.query<Row>(
     `UPDATE plan_account_sign_ins SET next_poll_at = now() + make_interval(secs => $3::int)
-      WHERE id = $1 AND owner_id = $2 AND outcome IS NULL AND expires_at > now()
+      WHERE id = $1 AND owner_id = $2 AND plan = $4 AND outcome IS NULL AND expires_at > now()
         AND next_poll_at <= now()
       RETURNING owner_id, plan, pending`,
-    [id, ownerId, POLL_LEASE_SECONDS],
+    [id, ownerId, POLL_LEASE_SECONDS, planId],
   );
   if (claimed.rows[0]) return pollDevice(id, claimed.rows[0]);
   const { rows } = await pool.query<{ outcome: PlanAccountOutcome | null }>(
     `SELECT outcome FROM plan_account_sign_ins
-      WHERE id = $1 AND owner_id = $2 AND (outcome IS NOT NULL OR expires_at > now())`,
-    [id, ownerId],
+      WHERE id = $1 AND owner_id = $2 AND plan = $3
+        AND (outcome IS NOT NULL OR expires_at > now())`,
+    [id, ownerId, planId],
   );
   return rows[0] ? (rows[0].outcome ?? 'pending') : 'expired';
 }
@@ -267,11 +284,16 @@ async function pollDevice(id: string, row: Row): Promise<PlanAccountOutcome> {
  * Stop waiting. An attempt that already ended keeps its outcome, and one the
  * provider has answered (`pending` is taken out by then) runs to its end.
  */
-export async function cancelPlanSignIn(ownerId: string, id: string): Promise<PlanAccountOutcome> {
+export async function cancelPlanSignIn(
+  ownerId: string,
+  planId: string,
+  id: string,
+): Promise<PlanAccountOutcome> {
   const pool = await database();
   const { rowCount } = await pool.query(
-    'DELETE FROM plan_account_sign_ins WHERE id = $1 AND owner_id = $2 AND pending IS NOT NULL',
-    [id, ownerId],
+    `DELETE FROM plan_account_sign_ins
+      WHERE id = $1 AND owner_id = $2 AND plan = $3 AND pending IS NOT NULL`,
+    [id, ownerId, planId],
   );
-  return rowCount ? 'cancelled' : planSignInOutcome(ownerId, id);
+  return rowCount ? 'cancelled' : planSignInOutcome(ownerId, planId, id);
 }

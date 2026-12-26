@@ -95,8 +95,8 @@ export interface ProviderView {
   presetKind: ProviderPreset['kind'];
   /** Where it is declared: deployment providers are read-only. */
   source: 'deployment' | 'workspace';
-  /** Where the personal owner can read the account catalogue, independently of these settings. */
-  accountModelsUrl?: string;
+  /** The plan whose account catalogue the personal owner can read, independently of these settings. */
+  accountPlan?: string;
   baseUrl?: string;
   models?: string[];
   /**
@@ -664,7 +664,7 @@ export function modelSettingsView(
     for (const provider of providers) {
       const registryId = provider.capabilities.chat?.registryId;
       const adapter = registryId && serverLanguageModelAdapter(registryId);
-      if (adapter && !adapter.problem()) provider.accountModelsUrl = adapter.modelsUrl;
+      if (adapter && !adapter.problem()) provider.accountPlan = registryId;
     }
   }
 

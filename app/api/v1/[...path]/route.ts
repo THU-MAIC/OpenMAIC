@@ -94,6 +94,11 @@ async function forward(req: Request): Promise<Response> {
     if (operation.method === 'POST' && isFromAnotherSite(req.headers)) {
       return refuse(403, 'FORBIDDEN', 'Changes are accepted from this site only', ownerHeaders);
     }
+    // Reading a plan asks its provider with the owner's credential.
+    const site = req.headers.get('sec-fetch-site');
+    if (operation.tag === 'plans' && site !== null && site !== 'same-origin') {
+      return refuse(403, 'FORBIDDEN', 'Plans are read from this site only', ownerHeaders);
+    }
     let body: ArrayBuffer | undefined;
     if (operation.body || operation.method === 'PUT') {
       const maxBytes = operation.maxBodyBytes!;

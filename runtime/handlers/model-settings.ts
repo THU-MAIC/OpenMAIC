@@ -96,11 +96,7 @@ export const getModelSettings: OperationHandler<'getModelSettings'> = async ({
             })),
           }
         : {}),
-      providers: providers.map(({ accountModelsUrl, ...provider }) => ({
-        ...provider,
-        // The plan has the name of the entry that serves its models.
-        ...(accountModelsUrl ? { accountPlan: provider.capabilities.chat!.registryId } : {}),
-      })),
+      providers,
     });
   });
 
