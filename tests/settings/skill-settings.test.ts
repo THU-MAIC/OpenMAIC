@@ -26,7 +26,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentSkillInfo } from '@/lib/workbench/agent-skills';
 
 const mocks = vi.hoisted(() => ({
-  t: vi.fn((key: string) => key),
+  t: vi.fn((key: string, options?: { defaultValue?: string }) =>
+    key === 'errors.SKILL_NAME_INVALID' ? key : (options?.defaultValue ?? key),
+  ),
   registry: {
     skills: [] as AgentSkillInfo[],
     loading: false,
@@ -256,6 +258,27 @@ describe('owner skill controls', () => {
       content: btoa('skill zip bytes'),
     });
     expect(mocks.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['SKILL_NAME_INVALID', 'errors.SKILL_NAME_INVALID'],
+    ['SKILL_INVALID', 'settings.skills.uploadFailed'],
+  ])('explains upload refusal %s', async (code, expected) => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ error: { code, message: 'Technical details' } }, { status: 400 }),
+    );
+    const host = mount();
+    const input = host.querySelector<HTMLInputElement>(
+      '[data-testid="skill-settings-upload-input"]',
+    );
+    Object.defineProperty(input, 'files', { value: [new File(['skill'], 'SKILL.md')] });
+    await act(async () => input!.dispatchEvent(new Event('change', { bubbles: true })));
+    await flush();
+
+    expect(host.querySelector('[data-testid="skill-settings-action-error"]')?.textContent).toBe(
+      expected,
+    );
+    expect(mocks.reload).not.toHaveBeenCalled();
   });
 
   it('never renders delete controls on built-in rows', () => {

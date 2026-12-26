@@ -20,6 +20,7 @@
     "RUNTIME_UNAVAILABLE": "El servicio no responde. Inténtalo de nuevo más tarde.",
     "OWNER_RETIRED": "Los datos actuales ahora pertenecen a tu cuenta. Inicia sesión para continuar.",
     "OWNER_BUSY": "Se está guardando otro cambio. Inténtalo de nuevo más tarde.",
+    "SKILL_NAME_INVALID": "En SKILL.md, empieza el nombre con my-, como en my-notes. Usa letras de la a a la z en minúscula y dígitos del 0 al 9 con un solo guion entre palabras. El nombre completo admite hasta 64 caracteres.",
     "ACTIVE_RUN_LIMIT": "Se alcanzó el número máximo de cursos en generación simultánea. Inténtalo de nuevo cuando termine uno.",
     "MISSING_API_KEY": "No hay una clave de API configurada para este servicio. Agrégala en Configuración.",
     "MODEL_CONFIG_INVALID": "La configuración del modelo no es válida. Revísala en Configuración.",

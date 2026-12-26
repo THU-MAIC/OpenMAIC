@@ -20,6 +20,7 @@
     "RUNTIME_UNAVAILABLE": "服務暫時無回應，請稍後重試。",
     "OWNER_RETIRED": "目前的資料已歸入您的帳號，請登入後繼續。",
     "OWNER_BUSY": "另一項變更正在儲存，請稍後重試。",
+    "SKILL_NAME_INVALID": "SKILL.md 中的名稱必須以 my- 開頭，例如 my-notes。只能用小寫字母 a–z 和數字 0–9，單字之間可用一個連字號。總長度不能超過 64 個字元。",
     "ACTIVE_RUN_LIMIT": "同時生成的課程數已達上限，請等待其中一門完成後重試。",
     "MISSING_API_KEY": "尚未設定該服務的 API 金鑰，請前往設定填寫。",
     "MODEL_CONFIG_INVALID": "模型設定有誤，請前往設定檢查。",

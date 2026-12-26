@@ -20,6 +20,7 @@
     "RUNTIME_UNAVAILABLE": "Der Dienst antwortet nicht. Versuchen Sie es später erneut.",
     "OWNER_RETIRED": "Die aktuellen Daten gehören jetzt zu Ihrem Konto. Melden Sie sich an, um fortzufahren.",
     "OWNER_BUSY": "Eine andere Änderung wird gerade gespeichert. Versuchen Sie es später erneut.",
+    "SKILL_NAME_INVALID": "Beginne den Namen in SKILL.md mit my-, etwa my-notes. Verwende a–z und 0–9 mit einzelnen Bindestrichen zwischen den Wörtern. Der ganze Name darf höchstens 64 Zeichen haben.",
     "ACTIVE_RUN_LIMIT": "Die maximale Anzahl gleichzeitig generierter Kurse ist erreicht. Versuchen Sie es erneut, sobald einer abgeschlossen ist.",
     "MISSING_API_KEY": "Für diesen Dienst ist kein API-Schlüssel konfiguriert. Tragen Sie ihn in den Einstellungen ein.",
     "MODEL_CONFIG_INVALID": "Die Modellkonfiguration ist ungültig. Prüfen Sie sie in den Einstellungen.",

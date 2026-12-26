@@ -20,6 +20,7 @@
     "RUNTIME_UNAVAILABLE": "Dịch vụ không phản hồi. Vui lòng thử lại sau.",
     "OWNER_RETIRED": "Dữ liệu hiện tại đã được chuyển vào tài khoản của bạn. Vui lòng đăng nhập để tiếp tục.",
     "OWNER_BUSY": "Một thay đổi khác đang được lưu. Vui lòng thử lại sau.",
+    "SKILL_NAME_INVALID": "Trong SKILL.md, hãy bắt đầu tên bằng my-, ví dụ my-notes. Dùng chữ thường a–z và chữ số 0–9, chỉ dùng một dấu gạch nối giữa các từ. Toàn bộ tên dài tối đa 64 ký tự.",
     "ACTIVE_RUN_LIMIT": "Đã đạt số khóa học tối đa được tạo cùng lúc. Vui lòng thử lại sau khi một khóa hoàn tất.",
     "MISSING_API_KEY": "Dịch vụ này chưa được cấu hình khóa API. Vui lòng thêm khóa trong phần cài đặt.",
     "MODEL_CONFIG_INVALID": "Cấu hình mô hình không hợp lệ. Vui lòng kiểm tra trong phần cài đặt.",

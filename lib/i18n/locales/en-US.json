@@ -20,6 +20,7 @@
     "RUNTIME_UNAVAILABLE": "The service is not responding. Try again later.",
     "OWNER_RETIRED": "This data now belongs to your account. Sign in to continue.",
     "OWNER_BUSY": "Another change is being saved. Try again later.",
+    "SKILL_NAME_INVALID": "In SKILL.md, start the name with my-, as in my-notes. Use lowercase letters (a–z), digits (0–9) and single hyphens between words. The limit is 64 characters in total.",
     "ACTIVE_RUN_LIMIT": "The maximum number of courses is already being generated. Try again when one has finished.",
     "MISSING_API_KEY": "No API key is configured for this service. Add one in Settings.",
     "MODEL_CONFIG_INVALID": "The model configuration is invalid. Check it in Settings.",
