@@ -451,7 +451,7 @@ export function slotKey(slot: string): string {
 }
 
 /**
- * A provider's name for display: its preset's name when the provider is named
+ * Without a custom name, show the preset's name when the provider is named
  * after the preset, else its own id (two providers of one preset stay apart).
  */
 export function providerLabel(
@@ -460,6 +460,7 @@ export function providerLabel(
   t?: (key: string) => string,
 ): string {
   const provider = view.providers.find((entry) => entry.id === providerId);
+  if (provider?.name) return provider.name;
   if (provider && provider.preset === providerId && t) {
     const metadata = view.webFetchProviders?.find(
       (entry) => entry.id === provider.capabilities.webFetch?.registryId,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useMemo } from 'react';
+import { type ReactNode, useState, useCallback, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -34,32 +34,19 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { PROVIDERS, type ProviderId } from '@/lib/ai/providers';
 import type { CatalogueModel } from '@/lib/config/provider-presets';
 import { listProviderModels, testProvider } from '@/lib/model-settings/provider-checks';
-import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { formatContextWindow } from './utils';
 import { PROVIDER_SIGNUP_LINKS } from './provider-links';
 import { ModelEditDialog } from './model-edit-dialog';
 import {
+  ProviderFailure,
   ApiKeyField,
   ServerConfiguredNotice,
   ServerOnlyNotice,
   saveServiceProvider,
   type ProviderFields,
   type ServicePanelProps,
-  type T,
 } from './server-settings';
 import { cn } from '@/lib/utils';
-
-/** Why a provider's models could not be listed; the server's text is for next to the button. */
-function fetchModelsErrorText(error: unknown, t: T): string {
-  if (!(error instanceof RuntimeApiError)) return t('settings.fetchModelsFailed');
-  const { code, status, message, messageKey } = error;
-  if (code === 'PROVIDER_ACTION_REQUIRED') {
-    return messageKey ? t(messageKey, { defaultValue: message }) : message;
-  }
-  if (code === 'PROVIDER_AUTH_FAILED') return t('settings.fetchModelsAuthError');
-  if (status === 404) return t('settings.fetchModelsNoEndpoint');
-  return message || t('settings.fetchModelsFailed');
-}
 
 /**
  * A language model service: its key (write-only), its endpoint where the
@@ -76,10 +63,10 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
 
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '');
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
-  const [testMessage, setTestMessage] = useState('');
+  const [testMessage, setTestMessage] = useState<ReactNode>('');
   const [showResetDialog, setShowResetDialog] = useState(false);
   const [fetchStatus, setFetchStatus] = useState<'idle' | 'fetching' | 'success' | 'error'>('idle');
-  const [fetchMessage, setFetchMessage] = useState('');
+  const [fetchMessage, setFetchMessage] = useState<ReactNode>('');
   const [editing, setEditing] = useState<{ index: number | null; id: string } | null>(null);
 
   const models: CatalogueModel[] = useMemo(
@@ -116,21 +103,16 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
     setTestMessage('');
     if (models.length === 0) {
       setTestStatus('error');
-      setTestMessage(t('settings.noModelsAvailable') || 'No models available for testing');
+      setTestMessage(t('settings.noModelsAvailable'));
       return;
     }
     try {
-      const data = await testProvider(entry.id, { capability: 'chat', model: models[0].id });
-      if (data.success) {
-        setTestStatus('success');
-        setTestMessage(t('settings.connectionSuccess'));
-      } else {
-        setTestStatus('error');
-        setTestMessage(data.error || t('settings.connectionFailed'));
-      }
-    } catch (_error) {
+      await testProvider(entry.id, { capability: 'chat', model: models[0].id });
+      setTestStatus('success');
+      setTestMessage(t('settings.connectionSuccess'));
+    } catch (error) {
       setTestStatus('error');
-      setTestMessage(t('settings.connectionFailed'));
+      setTestMessage(<ProviderFailure error={error} />);
     }
   }, [entry.id, models, t]);
 
@@ -159,7 +141,7 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
       );
     } catch (error) {
       setFetchStatus('error');
-      setFetchMessage(fetchModelsErrorText(error, t));
+      setFetchMessage(<ProviderFailure error={error} fallback="settings.fetchModelsFailed" />);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry.id, models, t]);
@@ -239,14 +221,16 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
               <div
                 className={cn(
                   'rounded-lg p-3 text-sm overflow-hidden',
-                  testStatus === 'success' && 'bg-green-50 text-green-700 border border-green-200',
-                  testStatus === 'error' && 'bg-red-50 text-red-700 border border-red-200',
+                  testStatus === 'success' &&
+                    'bg-green-50 text-green-700 border border-green-200 dark:bg-green-950/50 dark:text-green-400 dark:border-green-800',
+                  testStatus === 'error' &&
+                    'bg-red-50 text-red-700 border border-red-200 dark:bg-red-950/50 dark:text-red-400 dark:border-red-800',
                 )}
               >
                 <div className="flex items-start gap-2 min-w-0">
                   {testStatus === 'success' && <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />}
                   {testStatus === 'error' && <XCircle className="h-4 w-4 mt-0.5 shrink-0" />}
-                  <p className="flex-1 min-w-0 break-all">{testMessage}</p>
+                  <div className="flex-1 min-w-0 break-words">{testMessage}</div>
                 </div>
               </div>
             )}
@@ -398,8 +382,10 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
           <div
             className={cn(
               'rounded-lg p-2.5 text-xs',
-              fetchStatus === 'success' && 'bg-green-50 text-green-700 border border-green-200',
-              fetchStatus === 'error' && 'bg-amber-50 text-amber-700 border border-amber-200',
+              fetchStatus === 'success' &&
+                'bg-green-50 text-green-700 border border-green-200 dark:bg-green-950/50 dark:text-green-400 dark:border-green-800',
+              fetchStatus === 'error' &&
+                'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800',
             )}
           >
             {fetchMessage}

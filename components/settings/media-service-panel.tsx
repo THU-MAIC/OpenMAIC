@@ -10,6 +10,7 @@ import type { CatalogueModel } from '@/lib/config/provider-presets';
 import { testProvider } from '@/lib/model-settings/provider-checks';
 import { cn } from '@/lib/utils';
 import {
+  ProviderFailure,
   ApiKeyField,
   EndpointServerOnlyHint,
   ServerConfiguredNotice,
@@ -47,16 +48,15 @@ export function MediaServicePanel({
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '');
   const [testLoading, setTestLoading] = useState(false);
   const [testStatus, setTestStatus] = useState<'idle' | 'success' | 'error'>('idle');
-  const [testMessage, setTestMessage] = useState('');
+  const [testMessage, setTestMessage] = useState<ReactNode>('');
 
   const models =
     provider?.capabilities[kind]?.models ?? entry.preset?.capabilities[kind]?.models ?? catalogue;
   const success = t(
     kind === 'image' ? 'settings.imageConnectivitySuccess' : 'settings.videoConnectivitySuccess',
   );
-  const failed = t(
-    kind === 'image' ? 'settings.imageConnectivityFailed' : 'settings.videoConnectivityFailed',
-  );
+  const failed =
+    kind === 'image' ? 'settings.imageConnectivityFailed' : 'settings.videoConnectivityFailed';
 
   const commitBaseUrl = (value: string) => {
     const next = value.trim();
@@ -70,20 +70,15 @@ export function MediaServicePanel({
     setTestStatus('idle');
     setTestMessage('');
     try {
-      const data = await testProvider(entry.id, {
+      await testProvider(entry.id, {
         capability: kind,
         ...(models[0]?.id ? { model: models[0].id } : {}),
       });
-      if (data.success) {
-        setTestStatus('success');
-        setTestMessage(success);
-      } else {
-        setTestStatus('error');
-        setTestMessage(`${failed}: ${data.error}`);
-      }
-    } catch (err) {
+      setTestStatus('success');
+      setTestMessage(success);
+    } catch (error) {
       setTestStatus('error');
-      setTestMessage(`${failed}: ${err}`);
+      setTestMessage(<ProviderFailure error={error} fallback={failed} />);
     } finally {
       setTestLoading(false);
     }
@@ -135,7 +130,7 @@ export function MediaServicePanel({
                 <div className="flex items-start gap-2 min-w-0">
                   {testStatus === 'success' && <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />}
                   {testStatus === 'error' && <XCircle className="h-4 w-4 mt-0.5 shrink-0" />}
-                  <p className="flex-1 min-w-0 break-all">{testMessage}</p>
+                  <div className="flex-1 min-w-0 break-words">{testMessage}</div>
                 </div>
               </div>
             )}

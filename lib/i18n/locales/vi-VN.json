@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "Hãy nhờ quản trị viên kiểm tra cấu hình dịch vụ.",
     "back": "Quay lại",
     "you": "Bạn",
     "confirm": "Xác nhận",
@@ -20,6 +21,7 @@
     "RUNTIME_UNAVAILABLE": "Dịch vụ không phản hồi. Vui lòng thử lại sau.",
     "OWNER_RETIRED": "Dữ liệu hiện tại đã được chuyển vào tài khoản của bạn. Vui lòng đăng nhập để tiếp tục.",
     "OWNER_BUSY": "Một thay đổi khác đang được lưu. Vui lòng thử lại sau.",
+    "SKILL_NAME_INVALID": "Trong SKILL.md, hãy bắt đầu tên bằng my-, ví dụ my-notes. Dùng chữ thường a–z và chữ số 0–9, chỉ dùng một dấu gạch nối giữa các từ. Toàn bộ tên dài tối đa 64 ký tự.",
     "ACTIVE_RUN_LIMIT": "Đã đạt số khóa học tối đa được tạo cùng lúc. Vui lòng thử lại sau khi một khóa hoàn tất.",
     "MISSING_API_KEY": "Dịch vụ này chưa được cấu hình khóa API. Vui lòng thêm khóa trong phần cài đặt.",
     "MODEL_CONFIG_INVALID": "Cấu hình mô hình không hợp lệ. Vui lòng kiểm tra trong phần cài đặt.",
@@ -2314,6 +2316,15 @@
     "webSearchBaseUrl": "Địa chỉ gốc",
     "webSearchSettings": "Tìm trên web",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "Dịch vụ này chưa được cấu hình khóa API. Vui lòng thêm khóa rồi thử lại.",
+        "MODEL_CONFIG_INVALID": "Cấu hình mô hình không hợp lệ. Vui lòng kiểm tra rồi thử lại.",
+        "INVALID_URL": "Địa chỉ API không hợp lệ. Vui lòng kiểm tra rồi thử lại.",
+        "PROVIDER_DISABLED": "Mô hình hiện tại không khả dụng. Vui lòng chọn mô hình khác.",
+        "PROVIDER_AUTH_FAILED": "Dịch vụ mô hình đã từ chối khóa API hiện tại. Vui lòng kiểm tra rồi thử lại.",
+        "PROVIDER_NOT_FOUND": "Dịch vụ mô hình không tìm thấy mô hình hoặc địa chỉ API này. Vui lòng kiểm tra rồi thử lại.",
+        "PROVIDER_UNREACHABLE": "Không thể kết nối với dịch vụ mô hình. Vui lòng kiểm tra mạng và địa chỉ API, hoặc thử lại sau."
+      },
       "loading": "Đang tải cài đặt mô hình…",
       "loadFailed": "Không tải được cài đặt mô hình: {{message}}",
       "retry": "Thử lại",
@@ -2337,7 +2348,6 @@
       "modelWhenInUse": "Được dùng khi dịch vụ này được chọn trong cấu hình mô hình khóa học.",
       "planServer": "Do máy chủ cấu hình",
       "providerIdHint": "Lưu với tên \"{{id}}\"",
-      "providerNameNeedsLatin": "Tên cần có ít nhất một chữ cái a–z hoặc chữ số để được lưu làm ID.",
       "openaiCompatible": "Tương thích OpenAI",
       "notNarration": "Dịch vụ này không phải giọng thuyết minh của không gian làm việc.",
       "useForNarration": "Dùng cho thuyết minh",

@@ -441,7 +441,7 @@ export const accountOperations = {
     tag: 'skills',
     summary: 'Add a skill of the owner',
     description:
-      'The receipt names it. 400 SKILL_INVALID, 409 SKILL_DUPLICATE for a name that is taken, 409 SKILL_LIMIT_REACHED.',
+      'The receipt names it. 400 SKILL_NAME_INVALID for an invalid name or SKILL_INVALID for other file errors, 409 SKILL_DUPLICATE for a name that is taken, 409 SKILL_LIMIT_REACHED.',
     body: AddSkillBody,
     maxBodyBytes: SKILL_BODY_BYTES,
     command: true,

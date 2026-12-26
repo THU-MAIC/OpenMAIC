@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "請聯絡管理員檢查服務設定。",
     "back": "返回",
     "you": "你",
     "confirm": "確定",
@@ -20,6 +21,7 @@
     "RUNTIME_UNAVAILABLE": "服務暫時無回應，請稍後重試。",
     "OWNER_RETIRED": "目前的資料已歸入您的帳號，請登入後繼續。",
     "OWNER_BUSY": "另一項變更正在儲存，請稍後重試。",
+    "SKILL_NAME_INVALID": "SKILL.md 中的名稱必須以 my- 開頭，例如 my-notes。只能用小寫字母 a–z 和數字 0–9，單字之間可用一個連字號。總長度不能超過 64 個字元。",
     "ACTIVE_RUN_LIMIT": "同時生成的課程數已達上限，請等待其中一門完成後重試。",
     "MISSING_API_KEY": "尚未設定該服務的 API 金鑰，請前往設定填寫。",
     "MODEL_CONFIG_INVALID": "模型設定有誤，請前往設定檢查。",
@@ -2314,6 +2316,15 @@
     "webSearchBaseUrl": "Base URL",
     "webSearchSettings": "網路搜尋",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "尚未設定該服務的 API 金鑰，請填寫後重試。",
+        "MODEL_CONFIG_INVALID": "模型設定有誤，請檢查後重試。",
+        "INVALID_URL": "API 位址無效，請檢查後重試。",
+        "PROVIDER_DISABLED": "目前的模型無法使用，請更換其他模型。",
+        "PROVIDER_AUTH_FAILED": "模型服務拒絕了目前的 API 金鑰，請檢查後重試。",
+        "PROVIDER_NOT_FOUND": "模型服務未找到該模型或 API 位址，請核對後重試。",
+        "PROVIDER_UNREACHABLE": "無法連線至模型服務，請檢查網路和 API 位址，或稍後重試。"
+      },
       "loading": "正在載入模型設定…",
       "loadFailed": "無法載入模型設定：{{message}}",
       "retry": "重試",
@@ -2337,7 +2348,6 @@
       "modelWhenInUse": "在「課程模型設定」中選用此服務後生效。",
       "planServer": "由伺服器設定",
       "providerIdHint": "儲存為「{{id}}」",
-      "providerNameNeedsLatin": "名稱需包含英文字母或數字，否則無法轉換為 id 儲存。",
       "openaiCompatible": "OpenAI 相容",
       "notNarration": "此服務不是目前工作區的旁白語音。",
       "useForNarration": "用作旁白語音",

@@ -39,6 +39,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { errorText } from '@/lib/i18n/error-text';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import {
   agentSkillsErrorText,
@@ -343,7 +345,10 @@ export function SkillSettings() {
   const [skillToDelete, setSkillToDelete] = useState<AgentSkillInfo | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [actionError, setActionError] = useState<'deleteFailed' | 'uploadFailed' | null>(null);
+  const [actionError, setActionError] = useState<{
+    fallback: 'settings.skills.deleteFailed' | 'settings.skills.uploadFailed';
+    code?: string;
+  } | null>(null);
   const [hiddenSkillIds, setHiddenSkillIds] = useState<Set<string>>(() => new Set());
   const uploadRef = useRef<HTMLInputElement>(null);
 
@@ -364,7 +369,7 @@ export function SkillSettings() {
       if (detailSkill?.id === skillToDelete.id) setDetailSkill(null);
       await reload().catch(() => {});
     } catch {
-      setActionError('deleteFailed');
+      setActionError({ fallback: 'settings.skills.deleteFailed' });
     } finally {
       setDeleting(false);
     }
@@ -377,8 +382,11 @@ export function SkillSettings() {
       try {
         await uploadSkill(file);
         await reload().catch(() => {});
-      } catch {
-        setActionError('uploadFailed');
+      } catch (error) {
+        setActionError({
+          fallback: 'settings.skills.uploadFailed',
+          code: error instanceof RuntimeApiError ? error.code : undefined,
+        });
       } finally {
         setUploading(false);
         if (uploadRef.current) uploadRef.current.value = '';
@@ -424,7 +432,7 @@ export function SkillSettings() {
           data-testid="skill-settings-action-error"
           className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-xs text-destructive"
         >
-          {t(`settings.skills.${actionError}`)}
+          {errorText(t, actionError.code, actionError.fallback)}
         </p>
       ) : null}
 

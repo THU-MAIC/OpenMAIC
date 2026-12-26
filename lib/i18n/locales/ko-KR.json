@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "관리자에게 서비스 구성 확인을 요청하세요.",
     "back": "뒤로",
     "you": "나",
     "confirm": "확인",
@@ -20,6 +21,7 @@
     "RUNTIME_UNAVAILABLE": "서비스가 응답하지 않습니다. 나중에 다시 시도하세요.",
     "OWNER_RETIRED": "현재 데이터가 사용자 계정으로 이전되었습니다. 계속하려면 로그인하세요.",
     "OWNER_BUSY": "다른 변경 사항을 저장하고 있습니다. 나중에 다시 시도하세요.",
+    "SKILL_NAME_INVALID": "SKILL.md의 이름은 my-notes처럼 my-로 시작하세요. 소문자 a–z와 숫자 0–9만 쓰고 단어 사이에는 하이픈을 하나만 넣으세요. 전체 이름은 64자 이내여야 합니다.",
     "ACTIVE_RUN_LIMIT": "동시에 생성할 수 있는 강의 수에 도달했습니다. 하나가 완료된 후 다시 시도하세요.",
     "MISSING_API_KEY": "이 서비스의 API 키가 설정되지 않았습니다. 설정에서 입력하세요.",
     "MODEL_CONFIG_INVALID": "모델 구성이 올바르지 않습니다. 설정에서 확인하세요.",
@@ -2314,6 +2316,15 @@
     "webSearchBaseUrl": "기본 URL",
     "webSearchSettings": "웹 검색",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "이 서비스의 API 키가 설정되지 않았습니다. 입력한 후 다시 시도하세요.",
+        "MODEL_CONFIG_INVALID": "모델 구성이 올바르지 않습니다. 확인한 후 다시 시도하세요.",
+        "INVALID_URL": "API 주소가 유효하지 않습니다. 확인한 후 다시 시도하세요.",
+        "PROVIDER_DISABLED": "현재 모델을 사용할 수 없습니다. 다른 모델을 선택하세요.",
+        "PROVIDER_AUTH_FAILED": "모델 서비스가 현재 API 키를 거부했습니다. 확인한 후 다시 시도하세요.",
+        "PROVIDER_NOT_FOUND": "모델 서비스에서 이 모델 또는 API 주소를 찾을 수 없습니다. 확인한 후 다시 시도하세요.",
+        "PROVIDER_UNREACHABLE": "모델 서비스에 연결할 수 없습니다. 네트워크와 API 주소를 확인하거나 나중에 다시 시도하세요."
+      },
       "loading": "모델 설정을 불러오는 중…",
       "loadFailed": "모델 설정을 불러올 수 없습니다: {{message}}",
       "retry": "다시 시도",
@@ -2337,7 +2348,6 @@
       "modelWhenInUse": "코스 모델 설정에서 이 서비스를 선택하면 사용됩니다.",
       "planServer": "서버에서 구성됨",
       "providerIdHint": "\"{{id}}\"(으)로 저장",
-      "providerNameNeedsLatin": "이름에 영문자(a–z) 또는 숫자를 포함해야 ID로 저장할 수 있습니다.",
       "openaiCompatible": "OpenAI 호환",
       "notNarration": "이 서비스는 워크스페이스의 내레이션이 아닙니다.",
       "useForNarration": "내레이션에 사용",

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useState, useEffect, useMemo, useRef } from 'react';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -28,6 +28,7 @@ import { QwenVoiceCloneManager, VoxCPMVoiceManager } from './tts-voice-managers'
 import { AccountVoiceManager } from './account-voice-manager';
 import { TTSSpeedField } from './tts-speed-field';
 import {
+  ProviderFailure,
   ApiKeyField,
   CredentialStorageHint,
   EndpointServerOnlyHint,
@@ -147,7 +148,7 @@ export function TTSSettings({ view, apply, entry }: ServicePanelProps) {
 
   const [testText, setTestText] = useState(t('settings.ttsTestTextDefault'));
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
-  const [testMessage, setTestMessage] = useState('');
+  const [testMessage, setTestMessage] = useState<ReactNode>('');
   const { previewing: testingTTS, previewingVoiceId, startPreview, stopPreview } = useTTSPreview();
   const previewRequest = useRef(0);
 
@@ -222,11 +223,7 @@ export function TTSSettings({ view, apply, entry }: ServicePanelProps) {
       if (request !== previewRequest.current) return;
       log.error('TTS test failed:', error);
       setTestStatus('error');
-      setTestMessage(
-        error instanceof Error && error.message
-          ? `${t('settings.ttsTestFailed')}: ${error.message}`
-          : t('settings.ttsTestFailed'),
-      );
+      setTestMessage(<ProviderFailure error={error} fallback="settings.ttsTestFailed" />);
     }
   };
 
@@ -359,7 +356,7 @@ export function TTSSettings({ view, apply, entry }: ServicePanelProps) {
           <div className="flex items-start gap-2 min-w-0">
             {testStatus === 'success' && <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />}
             {testStatus === 'error' && <XCircle className="h-4 w-4 mt-0.5 shrink-0" />}
-            <p className="flex-1 min-w-0 break-all">{testMessage}</p>
+            <div className="flex-1 min-w-0 break-words">{testMessage}</div>
           </div>
         </div>
       )}

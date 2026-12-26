@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { type ReactNode, useState, useCallback, useEffect } from 'react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Loader2, CheckCircle, XCircle } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { ProviderFailure } from './server-settings';
 import { testProvider } from '@/lib/model-settings/provider-checks';
 import { cn } from '@/lib/utils';
 
@@ -62,7 +63,7 @@ export function ModelEditDialog({
   const [supportsVision, setSupportsVision] = useState(vision ?? effectiveVision ?? false);
   const [visionTouched, setVisionTouched] = useState(false);
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
-  const [testMessage, setTestMessage] = useState('');
+  const [testMessage, setTestMessage] = useState<ReactNode>('');
 
   // Start from the model being edited, and reset the test, whenever the dialog opens.
   useEffect(() => {
@@ -84,17 +85,12 @@ export function ModelEditDialog({
     setTestStatus('testing');
     setTestMessage('');
     try {
-      const data = await testProvider(providerId, { capability: 'chat', model: id.trim() });
-      if (data.success) {
-        setTestStatus('success');
-        setTestMessage(t('settings.connectionSuccess'));
-      } else {
-        setTestStatus('error');
-        setTestMessage(data.error || t('settings.connectionFailed'));
-      }
-    } catch (_error) {
+      await testProvider(providerId, { capability: 'chat', model: id.trim() });
+      setTestStatus('success');
+      setTestMessage(t('settings.connectionSuccess'));
+    } catch (error) {
       setTestStatus('error');
-      setTestMessage(t('settings.connectionFailed'));
+      setTestMessage(<ProviderFailure error={error} />);
     }
   }, [id, providerId, t]);
 
@@ -192,14 +188,16 @@ export function ModelEditDialog({
               <div
                 className={cn(
                   'rounded-lg p-3 text-sm',
-                  testStatus === 'success' && 'bg-green-50 text-green-700 border border-green-200',
-                  testStatus === 'error' && 'bg-red-50 text-red-700 border border-red-200',
+                  testStatus === 'success' &&
+                    'bg-green-50 text-green-700 border border-green-200 dark:bg-green-950/50 dark:text-green-400 dark:border-green-800',
+                  testStatus === 'error' &&
+                    'bg-red-50 text-red-700 border border-red-200 dark:bg-red-950/50 dark:text-red-400 dark:border-red-800',
                 )}
               >
                 <div className="flex items-start gap-2 flex-wrap">
                   {testStatus === 'success' && <CheckCircle className="h-4 w-4 mt-0.5 shrink-0" />}
                   {testStatus === 'error' && <XCircle className="h-4 w-4 mt-0.5 shrink-0" />}
-                  <p className="flex-1 break-words">{testMessage}</p>
+                  <div className="flex-1 break-words">{testMessage}</div>
                 </div>
               </div>
             )}

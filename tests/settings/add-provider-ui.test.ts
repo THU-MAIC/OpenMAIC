@@ -1,12 +1,5 @@
 // @vitest-environment jsdom
 
-/**
- * The add-provider dialog's name: it becomes the provider's id, so a name with
- * no Latin letter or digit (written only in Chinese, say) says why it cannot
- * be added instead of leaving the Add button disabled without a word.
- *
- * The i18n hook returns keys (with interpolated values appended).
- */
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -49,8 +42,6 @@ afterEach(() => {
 
 const NAME = 'settings.providerNamePlaceholder';
 const BASE_URL = 'https://api.example.com/v1';
-const NEEDS_LATIN = 'settings.serverConfig.providerNameNeedsLatin';
-
 function mountDialog() {
   const view = makeView();
   const changes: ModelSettingsChange[] = [];
@@ -102,28 +93,30 @@ function addButton(): HTMLButtonElement {
 }
 
 describe('add-provider dialog name', () => {
-  it('says why a name without a Latin letter or digit cannot be added', () => {
-    const { apply } = mountDialog();
+  it('keeps a non-Latin name with a generated id', async () => {
+    const { changes } = mountDialog();
     type(field(BASE_URL), 'https://1.1.1.1/v1');
-    type(field(NAME), '我的中转');
-    expect(document.body.textContent).toContain(NEEDS_LATIN);
-    expect(field(NAME).getAttribute('aria-invalid')).toBe('true');
-    expect(addButton().disabled).toBe(true);
-    act(() => addButton().click());
-    expect(apply).not.toHaveBeenCalled();
+    type(field(NAME), 'Мой сервис');
+    await act(async () => addButton().click());
+    expect(changes[0]).toMatchObject({ id: 'provider', name: 'Мой сервис' });
   });
 
   it('shows the id a name with Latin letters is saved as, and adds it', async () => {
     const { changes, onAdded } = mountDialog();
     type(field(BASE_URL), 'https://1.1.1.1/v1');
-    type(field(NAME), '我的 relay');
-    expect(document.body.textContent).not.toContain(NEEDS_LATIN);
+    type(field(NAME), 'Мой relay');
     expect(document.body.textContent).toContain('settings.serverConfig.providerIdHint|relay');
     expect(field(NAME).hasAttribute('aria-invalid')).toBe(false);
     expect(addButton().disabled).toBe(false);
     await act(async () => addButton().click());
     expect(changes).toEqual([
-      { kind: 'provider', id: 'relay', preset: 'openai-compatible', baseUrl: 'https://1.1.1.1/v1' },
+      {
+        kind: 'provider',
+        id: 'relay',
+        name: 'Мой relay',
+        preset: 'openai-compatible',
+        baseUrl: 'https://1.1.1.1/v1',
+      },
     ]);
     expect(onAdded).toHaveBeenCalledWith('relay');
   });
@@ -131,7 +124,6 @@ describe('add-provider dialog name', () => {
   it('says nothing while the name is empty', () => {
     mountDialog();
     type(field(NAME), '   ');
-    expect(document.body.textContent).not.toContain(NEEDS_LATIN);
     expect(field(NAME).hasAttribute('aria-invalid')).toBe(false);
     expect(addButton().disabled).toBe(true);
   });
@@ -184,6 +176,7 @@ describe('add-provider dialog name', () => {
       {
         kind: 'provider',
         id: 'my-flux',
+        name: 'My Flux',
         preset: 'openai-compatible-image',
         baseUrl: 'https://flux.example.com/v1',
         models: ['flux-schnell'],
