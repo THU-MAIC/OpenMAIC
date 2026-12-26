@@ -100,6 +100,7 @@ import {
   CourseSnapshot,
   CreateCourseBody,
   ListCoursesQuery,
+  AddCourseBody,
   EditCourseBody,
   EditedCourse,
   MoveCourseBody,
@@ -237,6 +238,7 @@ export const namedSchemas = {
   PutQuizGradingBody,
   CreateCourseBody,
   RenameCourseBody,
+  AddCourseBody,
   EditCourseBody,
   EditedCourse,
   MoveCourseBody,
@@ -370,8 +372,8 @@ const NotificationsQuery = Type.Object({
 
 const START_BODY_BYTES = 64 * 1024;
 const SMALL_BODY_BYTES = 64 * 1024;
-/** A page can hold its images and a whole web page: as much as a save of a course may be. */
-const COURSE_EDIT_BYTES = 32 * 1024 * 1024;
+/** A page can hold its images and a whole web page. */
+const COURSE_CONTENT_BYTES = 32 * 1024 * 1024;
 /** An edited outline, or a message of 100,000 characters, travels in a command. */
 const COMMAND_BODY_BYTES = 1024 * 1024;
 
@@ -641,6 +643,20 @@ export const operations = {
     response: receipt('Accepted; the receipt names the new course'),
     errors: [400, 403, 409, 413, 503],
   },
+  addCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/create',
+    tag: 'courses',
+    summary: 'Add a course with its content, under an id the client chose',
+    description:
+      'Never changes a course that is there: 409 COURSE_EXISTS when the owner has one with this id, 409 COURSE_DELETED when the owner deleted it (its id is not used again), 409 COURSE_ID_TAKEN when another owner has or had it. So the id says whether the course was added before, for as long as the owner exists. 403 with a code of the host when it refuses the course. The material and pictures the content names are uploaded before.',
+    params: CourseParams,
+    body: AddCourseBody,
+    maxBodyBytes: COURSE_CONTENT_BYTES,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 409, 413, 503],
+  },
   getCourseSnapshot: {
     method: 'GET',
     path: '/v1/courses/{id}/snapshot',
@@ -761,7 +777,7 @@ export const operations = {
       'Applied as a whole or not at all, to the course as it is stored at that moment. Edits of different pages, or of different fields of a page, both stay; of the same field, position or setting the last edit to arrive stands. There is no `Idempotency-Key`: after a lost answer send the edit again. Each page named here is written once and gets the next `seq`, so a page more than one past the `seq` the client knew was changed by someone else too: read it. 409 COURSE_GENERATING while a generation still writes the course; 409 COURSE_VERSION_UNSUPPORTED for one a newer release wrote.',
     params: CourseParams,
     body: EditCourseBody,
-    maxBodyBytes: COURSE_EDIT_BYTES,
+    maxBodyBytes: COURSE_CONTENT_BYTES,
     response: { kind: 'json', status: 200, schema: EditedCourse, description: 'Applied' },
     errors: [400, 403, 404, 409, 413, 503],
   },

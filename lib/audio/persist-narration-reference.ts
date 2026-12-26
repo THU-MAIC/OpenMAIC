@@ -6,9 +6,9 @@
  *
  * The sibling of the generated-media write-back funnel, for the other family
  * of references a course carries, and it follows the same three rules for the
- * same reasons. The write goes through `changeStoredCourse`, which reads the
- * current document and sends only the fields it changed, so what a concurrent
- * editor wrote elsewhere stays. The live stage store takes the same rewrite and its
+ * same reasons. The write goes through `lib/course-saving`, which
+ * sends only the fields it changed, so what a concurrent editor wrote elsewhere
+ * stays. The live stage store takes the same rewrite and its
  * scenes are marked dirty, so an autosave round that captured the derived id
  * before the rewrite leaves a corrective flush queued behind it. And the
  * rewrite is recorded, so the persistence write boundary can correct a snapshot
@@ -20,8 +20,7 @@
  * it exists, so its allocation has to wait somewhere; a speech action being
  * converted is by definition already in the document being read.
  */
-import { mutateDocument, type DocumentMigrationDeps } from '@/lib/document-store';
-import { changeStoredCourse } from '@/lib/course-saving/stored-course';
+import { storedCourses, type StoredCourses } from '@/lib/course-saving/stored-course';
 import { flushStageSave, markStagePersistenceDirty, useStageStore } from '@/lib/store/stage';
 import type { Scene } from '@/lib/types/stage';
 import type { PendingChange } from '@/lib/utils/stage-storage';
@@ -94,47 +93,28 @@ export async function persistNarrationReference(
   stageId: string,
   derivedRef: string,
   assetId: string,
-  /** A document store other than the app's (the one-way importer's fenced one). */
-  deps: Pick<DocumentMigrationDeps, 'store'> = {},
+  /** Courses reached some other way than the app does (the one-way importer's fenced ones). */
+  courses?: StoredCourses,
 ): Promise<boolean> {
-  let documentMatched = false;
   // Recorded before the first write is issued, not after the round trip ends:
   // a save that flushes during that trip captures its snapshot from the live
   // store, and the write boundary can only correct it against a record that
   // already exists.
   recordNarrationAllocation(stageId, derivedRef, assetId);
-  if (!deps.store) {
-    // The course on screen is saved as any edit of it is.
-    if (applyToLiveStage(stageId, derivedRef, assetId)) {
-      await flushStageSave().catch(() => undefined);
-      return true;
-    }
-    return changeStoredCourse(stageId, ({ scenes }) =>
+  // The course on screen is saved as any edit of it is.
+  if (!courses && applyToLiveStage(stageId, derivedRef, assetId)) {
+    await flushStageSave().catch(() => undefined);
+    return true;
+  }
+  try {
+    const written = await (courses ?? storedCourses).change(stageId, ({ scenes }) =>
       scenes
         .map((scene) => rewriteSceneNarrationReference(scene, derivedRef, assetId))
         .some(Boolean),
     );
-  }
-  try {
-    await mutateDocument(
-      stageId,
-      async (document, store) => {
-        if (!document) return;
-        const now = Date.now();
-        for (const scene of document.scenes) {
-          if (!rewriteSceneNarrationReference(scene, derivedRef, assetId)) continue;
-          await store.putScene(stageId, { ...scene, updatedAt: now });
-          documentMatched = true;
-        }
-      },
-      deps,
-    );
+    return applyToLiveStage(stageId, derivedRef, assetId) || written;
   } catch (error) {
-    const placedLive = applyToLiveStage(stageId, derivedRef, assetId);
-    if (!placedLive) throw error;
-    return true;
+    if (applyToLiveStage(stageId, derivedRef, assetId)) return true;
+    throw error;
   }
-
-  const placedLive = applyToLiveStage(stageId, derivedRef, assetId);
-  return documentMatched || placedLive;
 }

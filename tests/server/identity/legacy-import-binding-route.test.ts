@@ -330,6 +330,7 @@ describe('the legacy import binding and its fence', () => {
     const bodies: Record<string, unknown> = {
       'POST /api/v1/folders': { name: 'Fence' },
       'POST /api/v1/courses/:id/move': { folderId: null },
+      'POST /api/v1/courses/:id/create': { stage: {}, scenes: [] },
     };
     const body = bodies[`${endpoint.method} ${endpoint.path}`] ?? {};
     const request = new Request(url, {
@@ -424,21 +425,31 @@ describe('the legacy import binding and its fence', () => {
     }
   });
 
-  it('fences the course library requests, which the generated SDK builds', async () => {
+  it('fences the course requests, which the generated SDK builds', async () => {
     const sent: string[] = [];
+    const stage = { id: 'fence-course', name: 'x', createdAt: 1, updatedAt: 1 };
     const clients = connectImportServer(BROWSER, async (url, init) => {
       expect(new Headers(init?.headers).get(LEGACY_IMPORT_HEADER)).toBe(BROWSER);
       sent.push(`${init?.method} ${new URL(String(url), 'http://localhost').pathname}`);
-      return Response.json({ courses: [], folders: [], resource: { type: 'folder', id: 'f' } });
+      return Response.json({
+        ...{ courses: [], folders: [], resource: { type: 'folder', id: 'f' } },
+        ...{ owned: true, scenes: [], stage },
+      });
     });
 
     await clients.listOwnedStages();
     await clients.folders.list();
     await clients.folders.create('Folder');
     await clients.folders.setMembership('fence-course', 'f');
+    await clients.courses.add({ stage, scenes: [] } as never);
+    await clients.courses.change('fence-course', (content) => {
+      content.stage.style = 'plain';
+      return true;
+    });
 
     const fenced = FENCED_ENDPOINTS.filter(({ path }) => path.startsWith('/api/v1/'));
-    expect(sent.sort()).toEqual(
+    const sdk = sent.filter((request) => request.includes('/api/v1/'));
+    expect(sdk.sort()).toEqual(
       fenced.map(({ method, path }) => `${method} ${concrete(path)}`).sort(),
     );
   });

@@ -10,9 +10,11 @@ import { DEFAULT_COURSE_PAGE } from '@/runtime/contract';
 import { json, refuse, type OperationHandler } from '@/runtime/server/handler';
 import {
   CourseReadTooLargeError,
+  isStageIdTakenError,
   isStorableText,
 } from '@/lib/persistence/owner-bound-document-store';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import { addCourseOnce, InvalidCourseError } from '@/lib/server/courses/add';
 import { listReadableCourses, type CourseListPosition } from '@/lib/server/courses/access';
 import { editCourse as applyCourseEdit, InvalidCourseEditError } from '@/lib/server/courses/edit';
 import {
@@ -155,6 +157,32 @@ export const createCourse: OperationHandler<'createCourse'> = async ({
     )
   );
 };
+
+const TAKEN_BY = {
+  owner: ['COURSE_EXISTS', 'The course is there already'],
+  'owner-deleted': ['COURSE_DELETED', 'The course was deleted'],
+  other: ['COURSE_ID_TAKEN', 'The id belongs to another course'],
+} as const;
+
+export const addCourse: OperationHandler<'addCourse'> = async ({
+  caller,
+  idempotencyKey,
+  params,
+  body,
+}) =>
+  ownerCommand(
+    'course',
+    idempotencyKey,
+    () => addCourseOnce(caller.principal, idempotencyKey, params.id!, body),
+    (error) => {
+      if (error instanceof InvalidCourseError) return invalid(error.message);
+      if (isStageIdTakenError(error)) {
+        const [code, message] = TAKEN_BY[error.holder];
+        return refuse(409, code, message);
+      }
+      return undefined;
+    },
+  );
 
 export const renameCourse: OperationHandler<'renameCourse'> = async ({
   caller,

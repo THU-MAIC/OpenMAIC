@@ -60,12 +60,11 @@ vi.mock('@/lib/document-store', () => ({
   accessDocument: vi.fn(),
   getDocumentStore: () => fakeStore,
   getLegacyDocumentStore: vi.fn(),
-  mutateDocument: vi.fn(
-    async (
-      _stageId: string,
-      callback: (existing: undefined, store: typeof fakeStore) => Promise<unknown>,
-    ) => callback(undefined, fakeStore),
-  ),
+  DocumentLockUnavailableError: class extends Error {},
+  withDocumentLock: async (_stageId: string, work: () => Promise<unknown>) => work(),
+}));
+vi.mock('@/lib/course-library-client', () => ({
+  courseLibrary: { deleteCourse: fakeStore.deleteDocument },
 }));
 vi.mock('@/lib/utils/chat-storage', () => ({
   ChatStorageLockUnavailableError: class ChatStorageLockUnavailableError extends Error {},

@@ -15,25 +15,19 @@
  *   internal reference that carries the course id moves with it -- scene
  *   stage ids, runtime session and record ids, the playback and editor
  *   positions, folder membership. Origin `created`.
- * - This owner deleted the course on the server (a write answers 404 for a
- *   tombstoned id): the deletion stands. Skipped.
+ * - This owner deleted the course on the server: the deletion stands. Skipped.
  *
  * A created course then gets, in order: media bytes, learner runtime, the old
  * chat table, the playback position, pre-runtime quiz state, folder
  * membership and device-only rows. Each step is recorded when it lands.
  */
-import {
-  BrowserKVStore,
-  type DocumentStore,
-  type KVStore,
-  type RuntimeStore,
-} from '@openmaic/storage';
+import { BrowserKVStore, type KVStore, type RuntimeStore } from '@openmaic/storage';
 
 import {
   mergeLegacyAgentFallbacks,
   rosterNeedsLegacyFallback,
 } from '@/lib/classroom/load-classroom';
-import type { AppDocument, AppStage } from '@/lib/document-store';
+import type { AppDocument } from '@/lib/document-store';
 import { loadCurrentSceneValue, saveCurrentSceneValue } from '@/lib/document-store/current-scene';
 import {
   readLegacyChatSessions,
@@ -81,7 +75,8 @@ export interface CourseImportContext {
   readonly sources: LegacySources;
   /** The fenced server clients (`./server.ts`); every write goes through them. */
   readonly clients: ImportClients;
-  readonly documents: DocumentStore<AppScene, AppStage>;
+  readonly documents: ImportClients['documents'];
+  readonly courses: ImportClients['courses'];
   readonly runtime: RuntimeStore;
   /** This owner's library, as listed at the start of the run. */
   readonly initiallyOwned: ReadonlySet<string>;
@@ -226,7 +221,7 @@ async function settleDocument(
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const target = entry.target!;
     try {
-      await context.documents.saveDocument(
+      await context.courses.add(
         await documentForServer(course.document, legacyStageId, target, {
           store: context.runtime,
           learnerKey: context.learnerKey,
@@ -241,6 +236,11 @@ async function settleDocument(
         entry.target = fresh;
         context.checkpoint();
         continue;
+      }
+      if (failure.code === 'COURSE_EXISTS') {
+        // Another tab of this browser added it since the library was listed.
+        context.log(`Course ${target} was just added by another tab; leaving it to it`);
+        return false;
       }
       if (failure.kind === 'not-found') {
         // This owner deleted the course on the server; the deletion stands.
@@ -425,7 +425,7 @@ async function runCourse(
       entry,
       checkpoint: context.checkpoint,
       speechHolders: context.speechHolders,
-      documents: context.documents,
+      courses: context.courses,
       putAsset: (data, meta) => context.clients.putAsset(data, meta),
     });
     if (media.converted > 0) document = (await context.documents.loadDocument(stageId)) ?? document;

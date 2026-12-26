@@ -27,6 +27,7 @@ vi.mock('@/lib/utils/stage-storage', () => ({
 import { persistGeneratedMediaReference } from '@/lib/media/persist-media-reference';
 import { flushStageSave, markStagePersistenceDirty, useStageStore } from '@/lib/store/stage';
 import type { Scene } from '@/lib/types/stage';
+import { FakeCourseRuntime } from '@/tests/helpers/fake-course-runtime';
 
 const stageId = 'autosave-stage';
 const placeholder = 'gen_img_A';
@@ -133,6 +134,7 @@ describe('a queued autosave cannot revert the write-back', () => {
   });
 
   it('marks nothing when the rewrite matched no live scene', async () => {
+    vi.stubGlobal('fetch', new FakeCourseRuntime().fetch);
     mocks.saveStageDataIncremental.mockResolvedValue({ failedChanges: [] });
     useStageStore.setState({ scenes: [sceneWithImage('ast_other')] });
 
@@ -142,5 +144,6 @@ describe('a queued autosave cannot revert the write-back', () => {
 
     await vi.runAllTimersAsync();
     expect(mocks.saveStageDataIncremental).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

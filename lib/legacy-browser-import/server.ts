@@ -24,6 +24,7 @@ import {
 import { HttpRuntimeStore } from '@openmaic/storage/runtime/http';
 
 import { createCourseLibraryClient } from '@/lib/course-library-client';
+import { storedCoursesOver, type StoredCourses } from '@/lib/course-saving/stored-course';
 import { getDocumentStore, type AppStage } from '@/lib/document-store';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import type { AppScene } from '@/lib/types/stage';
@@ -49,21 +50,6 @@ export const FENCED_ENDPOINTS = [
   {
     method: 'GET',
     path: '/api/persistence/documents/:id',
-    route: 'app/api/persistence/[...path]/route.ts',
-  },
-  {
-    method: 'PUT',
-    path: '/api/persistence/documents/:id',
-    route: 'app/api/persistence/[...path]/route.ts',
-  },
-  {
-    method: 'PUT',
-    path: '/api/persistence/documents/:id/stage',
-    route: 'app/api/persistence/[...path]/route.ts',
-  },
-  {
-    method: 'PUT',
-    path: '/api/persistence/documents/:id/scenes/:sceneId',
     route: 'app/api/persistence/[...path]/route.ts',
   },
   {
@@ -111,7 +97,10 @@ export const FENCED_ENDPOINTS = [
     path: '/api/persistence/runtime/sessions/:id/status',
     route: 'app/api/persistence/[...path]/route.ts',
   },
-  // The course library, through the generated SDK (`lib/course-library-client.ts`).
+  // Courses and folders, through the generated SDK (`lib/course-saving/stored-course.ts`,
+  // `lib/course-library-client.ts`).
+  { method: 'POST', path: '/api/v1/courses/:id/create', route: 'app/api/v1/[...path]/route.ts' },
+  { method: 'POST', path: '/api/v1/courses/:id/edit', route: 'app/api/v1/[...path]/route.ts' },
   { method: 'GET', path: '/api/v1/courses', route: 'app/api/v1/[...path]/route.ts' },
   { method: 'POST', path: '/api/v1/courses/:id/move', route: 'app/api/v1/[...path]/route.ts' },
   { method: 'GET', path: '/api/v1/folders', route: 'app/api/v1/[...path]/route.ts' },
@@ -132,7 +121,9 @@ export interface ImportClients {
   bind(): Promise<boolean>;
   /** The requesting owner's runtime learner key, asked now (never the page memo). */
   learnerKey(): Promise<string>;
-  readonly documents: DocumentStore<AppScene, AppStage>;
+  readonly documents: Pick<DocumentStore<AppScene, AppStage>, 'loadDocument'>;
+  /** Writes of courses. */
+  readonly courses: StoredCourses;
   readonly runtime: RuntimeStore;
   putAsset(data: Blob, meta: AssetMeta): Promise<string>;
   assetExists(ref: string): Promise<boolean>;
@@ -196,7 +187,12 @@ export function connectImportServer(
   };
 
   // The generated SDK sends plain header objects, which `request` adds the fence to.
-  const library = createCourseLibraryClient((url, init) => request(String(url), init));
+  const sdkFetch: typeof fetch = (url, init) => request(String(url), init);
+  const library = createCourseLibraryClient(sdkFetch);
+  const courses = storedCoursesOver({
+    fetch: sdkFetch,
+    loadDocument: (stageId) => documents.loadDocument(stageId),
+  });
   const folders: FolderApi = {
     list: library.listFolders,
     create: async (name) => ({ id: await library.createFolder(name), name: name.trim() }),
@@ -229,6 +225,7 @@ export function connectImportServer(
       return body.learnerKey;
     },
     documents,
+    courses,
     runtime,
     putAsset: (data, meta) => assets.put(data, meta),
     assetExists: (ref) => assets.exists(ref),

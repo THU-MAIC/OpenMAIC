@@ -8,7 +8,7 @@
  */
 
 import { setAudioIdById } from '@/components/edit/ActionsBar/actions-edit';
-import { changeStoredCourse } from '@/lib/course-saving/stored-course';
+import { storedCourses } from '@/lib/course-saving/stored-course';
 import {
   applyTimelineEntry,
   diffCourse,
@@ -130,7 +130,7 @@ export async function stampGeneratedAudio(
 
   if (useStageStore.getState().stage?.id !== stageId) {
     const save = () =>
-      changeStoredCourse(stageId, ({ scenes }) => {
+      storedCourses.change(stageId, ({ scenes }) => {
         const scene = scenes.find((s) => s.id === sceneId);
         const actions = scene && stamp(scene);
         if (!actions) return false;

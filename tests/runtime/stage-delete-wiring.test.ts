@@ -1,36 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const { deleteDocument, forgetPosition, clearAllForScene } = vi.hoisted(() => ({
-  deleteDocument: vi.fn().mockResolvedValue(undefined),
+const { deleteCourse, forgetPosition, clearAllForScene } = vi.hoisted(() => ({
+  deleteCourse: vi.fn().mockResolvedValue(undefined),
   forgetPosition: vi.fn().mockResolvedValue(undefined),
   clearAllForScene: vi.fn(),
 }));
 
 vi.mock('@/lib/playback/position', () => ({ forgetPosition }));
 vi.mock('@/lib/document-store', () => ({
-  mutateDocument: vi.fn(async (_stageId, work) =>
-    work(
-      {
-        stage: { id: 'stage-7', name: 'Stage', createdAt: 1, updatedAt: 1 },
-        scenes: [
-          {
-            id: 'new-scene',
-            stageId: 'stage-7',
-            type: 'text',
-            title: 'Scene',
-            order: 1,
-            content: { type: 'text', markdown: '' },
-          },
-        ],
-      },
-      { deleteDocument },
-    ),
-  ),
+  withDocumentLock: async (_stageId: string, work: () => Promise<unknown>) => work(),
   getDocumentStore: vi.fn(() => ({
     loadDocument: vi.fn().mockResolvedValue({ scenes: [{ id: 'new-scene' }] }),
-    deleteDocument,
   })),
 }));
+vi.mock('@/lib/course-library-client', () => ({ courseLibrary: { deleteCourse } }));
 
 // The live classroom-deletion flow (app/page.tsx) goes through
 // `deleteStageData` in stage-storage. Mock its module dependencies and run the
@@ -74,7 +57,7 @@ describe('deleteStageData runtime cascade', () => {
     await deleteStageData('stage-7');
     expect(vi.mocked(beginStageRuntimeDeletionSafely)).toHaveBeenCalledExactlyOnceWith('stage-7');
     expect(vi.mocked(withRuntimeStorageExclusiveLockUntilSettled)).toHaveBeenCalledOnce();
-    expect(deleteDocument).toHaveBeenCalledExactlyOnceWith('stage-7');
+    expect(deleteCourse).toHaveBeenCalledExactlyOnceWith('stage-7');
     expect(forgetPosition).toHaveBeenCalledExactlyOnceWith('stage-7');
     expect(clearAllForScene).toHaveBeenCalledExactlyOnceWith('stage-7', 'new-scene');
   });
