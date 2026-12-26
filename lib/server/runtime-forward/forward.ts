@@ -107,15 +107,18 @@ const ADMITTED_WITH_COOKIES: ReadonlySet<OperationId> = new Set<OperationId>([
 ]);
 
 /**
- * The commands `authorizeSessionTurn` and `authorizeUpload` are asked about.
- * They are not given the cookies.
+ * What a hook of the host other than `authorizeStart` is told the page's
+ * headers for. It is not given the cookies.
  */
-const ADMITTED_BY_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
+const TOLD_TO_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
+  // `authorizeSessionTurn` and `authorizeUpload`.
   'createSession',
   'sendSessionMessage',
   'answerSessionQuestion',
   'registerMaterial',
   'registerImport',
+  // The service call hook, for a call made while the page waits.
+  'checkProvider',
 ]);
 
 function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
@@ -124,7 +127,7 @@ function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
   if (operationId === 'registerRender' && getGenerationRunHooks().authorizeExport) {
     return callerHeaders(caller);
   }
-  if (!ADMITTED_BY_THE_HOST.has(operationId)) return new Headers();
+  if (!TOLD_TO_THE_HOST.has(operationId)) return new Headers();
   const headers = callerHeaders(caller);
   headers.delete('cookie');
   return headers;

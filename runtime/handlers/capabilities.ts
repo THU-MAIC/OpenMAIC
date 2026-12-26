@@ -17,6 +17,7 @@ export const enabledFeatures = (): RuntimeFeature[] => [
   'materials',
   'renders',
   'imports',
+  'model-settings',
   'notifications',
 ];
 

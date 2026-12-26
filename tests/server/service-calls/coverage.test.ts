@@ -84,6 +84,7 @@ const SENDERS: Record<string, string> = {
   'lib/media/resolve-audio-bytes.ts': IN_BROWSER,
   'lib/media/resolve-stored-bytes.ts': IN_BROWSER,
   'lib/model-settings/client.ts': IN_BROWSER,
+  'lib/model-settings/provider-checks.ts': IN_BROWSER,
   'lib/orchestration/registry/client.ts': IN_BROWSER,
   'lib/pdf/alidocmind-client.ts': 'the SDK signs and sends, inside `serviceSdkCall`',
   'lib/pdf/pdf-providers.ts': 'downloads the images of a parsed document from their storage',
@@ -142,9 +143,6 @@ const RENDERER = { reason: "the deployment's own render service" };
 
 /** Files that send through a transport: the file whose service call they run in, or why in none. */
 const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }> = {
-  'app/api/verify-image-provider/route.ts': { calledBy: 'lib/server/media/image-registry.ts' },
-  'app/api/verify-pdf-provider/route.ts': { calledBy: 'app/api/verify-pdf-provider/route.ts' },
-  'app/api/verify-video-provider/route.ts': { calledBy: 'lib/server/media/video-registry.ts' },
   'lib/audio/asr-providers.ts': { calledBy: 'lib/audio/asr-providers.ts' },
   'lib/audio/elevenlabs-voice-registration.ts': { calledBy: 'lib/audio/voice-registration.ts' },
   'lib/audio/minimax-voice-registration.ts': { calledBy: 'lib/audio/voice-registration.ts' },
@@ -173,7 +171,11 @@ const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }>
   'lib/server/materials/inline-images.ts': RESULT,
   'lib/server/media-provider-fetch.ts': TRANSPORT,
   'lib/server/media/video-registry.ts': { calledBy: 'lib/server/media/video-registry.ts' },
+  'lib/server/model-config/document-check.ts': {
+    calledBy: 'lib/server/model-config/document-check.ts',
+  },
   'lib/server/model-config/llm.ts': { calledBy: 'lib/ai/llm.ts' },
+  'lib/server/model-config/provider-checks.ts': { calledBy: 'lib/server/media/image-registry.ts' },
   'lib/server/model-fetch.ts': { reason: 'lists the models of a provider' },
   'lib/server/plan-accounts/oauth.ts': { reason: 'signs in to a plan' },
   'lib/server/plan-accounts/olive-checkout.ts': { reason: 'buys a plan' },

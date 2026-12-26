@@ -127,7 +127,7 @@ Earlier builds also kept the model settings in the browser, in the persisted
 settings store (`maic:account:settings-storage`): providers with their API keys
 and base URLs, the chosen model, token plan enrollment and the selection of
 each capability (speech, transcription, images, video, web search, document
-extraction). Model settings now live on the server (`/api/model-config`), and
+extraction). Model settings now live on the server (`/api/v1/model-settings`), and
 `model-settings.ts` with `model-settings-import.ts` carry them over once:
 
 1. The settings store's migration to version 5 (`migrateSettingsToV5` in

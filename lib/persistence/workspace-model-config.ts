@@ -28,6 +28,7 @@ import {
   checkModelConfigShape,
   type ModelConfigFile,
 } from '@/lib/server/model-config/openmaic-yml';
+import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 import { isSealedSecret, openSecret, sealSecret, type SealedSecret } from '@/lib/server/secret-box';
 
 import { ensureOwnerMergeSchema, fenceOwnerWrite } from './owner-merges';
@@ -135,13 +136,30 @@ export async function readWorkspaceModelConfig(
   return row ? openRow(row) : null;
 }
 
-/**
- * Replace the workspace configuration. `expectedRevision` is the revision the
- * caller read, or null when it read none; anything else changed in between
- * raises {@link WorkspaceConfigConflictError}. Returns the new revision.
- */
-export async function saveWorkspaceModelConfig(
+/** {@link saveWorkspaceModelConfigIn} as a write of its own. */
+export function saveWorkspaceModelConfig(
   queryable: ConnectableQueryable,
+  ownerId: string,
+  next: ModelConfigFile,
+  expectedRevision: number | null,
+  options?: { clearKeys?: readonly string[] },
+): Promise<number> {
+  return nodePostgresTransaction(queryable)(async (tx) => {
+    await fenceOwnerWrite(tx, ownerId);
+    const revision = await saveWorkspaceModelConfigIn(tx, ownerId, next, expectedRevision, options);
+    await notifyDurableAgentEvent(tx, { kind: 'owner-resources', ownerId });
+    return revision;
+  });
+}
+
+/**
+ * Replace the workspace configuration, in an open write of its owner.
+ * `expectedRevision` is the revision the caller read, or null when it read
+ * none; anything else changed in between raises
+ * {@link WorkspaceConfigConflictError}. Returns the new revision.
+ */
+export async function saveWorkspaceModelConfigIn(
+  tx: Queryable,
   ownerId: string,
   next: ModelConfigFile,
   expectedRevision: number | null,
@@ -159,67 +177,63 @@ export async function saveWorkspaceModelConfig(
     );
   }
 
-  const withTransaction = nodePostgresTransaction(queryable);
-  return withTransaction(async (tx) => {
-    await fenceOwnerWrite(tx, ownerId);
-    const current = await tx.query<Row & Record<string, unknown>>(
-      'SELECT config, secrets, revision FROM workspace_model_config WHERE owner_id = $1 FOR UPDATE',
-      [ownerId],
-    );
-    const row = current.rows[0];
-    if ((row?.revision ?? null) !== expectedRevision) throw new WorkspaceConfigConflictError();
+  const current = await tx.query<Row & Record<string, unknown>>(
+    'SELECT config, secrets, revision FROM workspace_model_config WHERE owner_id = $1 FOR UPDATE',
+    [ownerId],
+  );
+  const row = current.rows[0];
+  if ((row?.revision ?? null) !== expectedRevision) throw new WorkspaceConfigConflictError();
 
-    const stored: ModelConfigFile = { ...config };
-    const secrets: Record<string, SealedSecret> = {};
-    const unreadable = row ? new Set(openRow(row).unreadableSecrets) : new Set<string>();
-    if (config.providers) {
-      stored.providers = {};
-      for (const [id, provider] of Object.entries(config.providers)) {
-        const { rest, secret } = splitSecret(provider);
-        stored.providers[id] = rest;
-        if (secret) {
-          secrets[id] = sealSecret(JSON.stringify(secret), secretContext(id));
-        } else if (
-          unreadable.has(id) &&
-          !clearKeys.includes(id) &&
-          isSealedSecret(row!.secrets[id])
-        ) {
-          secrets[id] = row!.secrets[id] as SealedSecret;
-        }
+  const stored: ModelConfigFile = { ...config };
+  const secrets: Record<string, SealedSecret> = {};
+  const unreadable = row ? new Set(openRow(row).unreadableSecrets) : new Set<string>();
+  if (config.providers) {
+    stored.providers = {};
+    for (const [id, provider] of Object.entries(config.providers)) {
+      const { rest, secret } = splitSecret(provider);
+      stored.providers[id] = rest;
+      if (secret) {
+        secrets[id] = sealSecret(JSON.stringify(secret), secretContext(id));
+      } else if (
+        unreadable.has(id) &&
+        !clearKeys.includes(id) &&
+        isSealedSecret(row!.secrets[id])
+      ) {
+        secrets[id] = row!.secrets[id] as SealedSecret;
       }
     }
-    const revision = (row?.revision ?? 0) + 1;
-    // A compare-and-swap either way: the row lock above covers an update, and
-    // a first save that races another first save finds the row taken.
-    const written = row
-      ? await tx.query(
-          `UPDATE workspace_model_config
-              SET config = $2::jsonb, secrets = $3::jsonb, revision = $4, updated_at = now()
-            WHERE owner_id = $1 AND revision = $5
-            RETURNING owner_id`,
-          [
-            ownerId,
-            encodeJson(stored, 'workspace model configuration'),
-            encodeJson(secrets, 'workspace provider secrets'),
-            revision,
-            row.revision,
-          ],
-        )
-      : await tx.query(
-          `INSERT INTO workspace_model_config (owner_id, config, secrets, revision)
-           VALUES ($1, $2::jsonb, $3::jsonb, $4)
-           ON CONFLICT (owner_id) DO NOTHING
-           RETURNING owner_id`,
-          [
-            ownerId,
-            encodeJson(stored, 'workspace model configuration'),
-            encodeJson(secrets, 'workspace provider secrets'),
-            revision,
-          ],
-        );
-    if (written.rows.length !== 1) throw new WorkspaceConfigConflictError();
-    return revision;
-  });
+  }
+  const revision = (row?.revision ?? 0) + 1;
+  // A compare-and-swap either way: the row lock above covers an update, and
+  // a first save that races another first save finds the row taken.
+  const written = row
+    ? await tx.query(
+        `UPDATE workspace_model_config
+            SET config = $2::jsonb, secrets = $3::jsonb, revision = $4, updated_at = now()
+          WHERE owner_id = $1 AND revision = $5
+          RETURNING owner_id`,
+        [
+          ownerId,
+          encodeJson(stored, 'workspace model configuration'),
+          encodeJson(secrets, 'workspace provider secrets'),
+          revision,
+          row.revision,
+        ],
+      )
+    : await tx.query(
+        `INSERT INTO workspace_model_config (owner_id, config, secrets, revision)
+         VALUES ($1, $2::jsonb, $3::jsonb, $4)
+         ON CONFLICT (owner_id) DO NOTHING
+         RETURNING owner_id`,
+        [
+          ownerId,
+          encodeJson(stored, 'workspace model configuration'),
+          encodeJson(secrets, 'workspace provider secrets'),
+          revision,
+        ],
+      );
+  if (written.rows.length !== 1) throw new WorkspaceConfigConflictError();
+  return revision;
 }
 
 /**

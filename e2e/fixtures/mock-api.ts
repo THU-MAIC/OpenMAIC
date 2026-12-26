@@ -16,8 +16,8 @@ export class MockApi {
   constructor(private page: Page) {}
 
   /**
-   * Answer the workspace model settings (`/api/model-config`): the view the
-   * app reads, and a PUT that sets the course model (the toolbar picker). The
+   * Answer the workspace model settings (`/api/v1/model-settings`): what the
+   * app reads, and a change that sets the course model (the toolbar picker). The
    * one-time import of browser settings finds nothing to do (404).
    */
   async mockModelSettings(options: ModelSettingsOptions = DEFAULT_MODEL_SETTINGS) {
@@ -25,15 +25,23 @@ export class MockApi {
     await this.page.route('**/api/model-config/import', (route) =>
       route.fulfill({ status: 404, body: 'Not found' }),
     );
-    await this.page.route('**/api/model-config', async (route) => {
-      if (route.request().method() === 'PUT') {
-        const body = route.request().postDataJSON() as {
-          change?: { kind?: string; set?: Record<string, unknown> };
-        };
-        const llm = body.change?.kind === 'slots' ? body.change.set?.llm : undefined;
-        if (typeof llm === 'string') current = { ...current, llm };
-      }
-      await route.fulfill({ json: createModelSettingsView(current) });
+    let seq = 1;
+    await this.page.route('**/api/v1/model-settings', (route) =>
+      route.fulfill({ json: { ...createModelSettingsView(current), seq } }),
+    );
+    await this.page.route('**/api/v1/model-settings/update', async (route) => {
+      const body = route.request().postDataJSON() as {
+        change?: { kind?: string; set?: Record<string, unknown> };
+      };
+      const llm = body.change?.kind === 'slots' ? body.change.set?.llm : undefined;
+      if (typeof llm === 'string') current = { ...current, llm };
+      seq += 1;
+      const resource = { type: 'model-settings', id: 'model-settings' };
+      const idempotencyKey = route.request().headers()['idempotency-key'];
+      await route.fulfill({
+        status: 202,
+        json: { idempotencyKey, duplicate: false, resource, seq },
+      });
     });
   }
 
@@ -320,6 +328,8 @@ export class MockGenerationRun {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname.replace('/api/v1', '');
+    // The settings are answered apart (see mockModelSettings).
+    if (path.startsWith('/model-settings')) return route.fallback();
     // The course library is the server's own, with the courses a spec seeded;
     // materials are its own too, or `mockMaterials`'.
     if (/^\/(courses|folders|materials)(\/|$)/.test(path)) return route.fallback();

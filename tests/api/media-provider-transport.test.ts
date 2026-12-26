@@ -1,8 +1,8 @@
 /**
- * The image/video generation steps and verification routes run every provider
+ * The image/video generation steps and the provider checks run every provider
  * request through the strict provider transport.
  *
- * These tests drive the real steps and routes, the real adapters (OpenAI Image for the
+ * These tests drive the real steps and checks, the real adapters (OpenAI Image for the
  * images, Seedance for videos), the real SSRF guard and the
  * real pinned transport against loopback HTTP servers. Stubbed:
  *
@@ -17,13 +17,12 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/lib/logger';
 import { proxy } from '@/proxy';
 
-import { POST as verifyImagePOST } from '@/app/api/verify-image-provider/route';
-import { POST as verifyVideoPOST } from '@/app/api/verify-video-provider/route';
 import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { generateImageStep } from '@/lib/server/generation/steps/image';
 import { generateVideoStep } from '@/lib/server/generation/steps/video';
 import { resolveMediaSlot } from '@/lib/server/model-config/media';
 import { destroyAudioProviderDispatchersForTests } from '@/lib/server/provider-fetch';
+import { check } from '@/tests/helpers/model-settings-handlers';
 import {
   answerWith,
   closedPort,
@@ -53,12 +52,13 @@ vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));
 
-type RouteHandler = (req: NextRequest) => Promise<Response>;
+interface Provider {
+  capability: 'image' | 'video';
+  baseUrl: string;
+}
 
-type Provider = { capability: 'image' | 'video'; baseUrl: string };
-
-/** Configure `provider` as the deployment's service for its slot; answers its model. */
-function configure({ capability, baseUrl }: Provider): string {
+/** Declares the provider and answers its model. */
+function deploy({ capability, baseUrl }: Provider): string {
   const preset = capability === 'image' ? 'openai-image' : 'seedance';
   const model = capability === 'image' ? 'gpt-image-2' : 'seedance-test';
   setDeploymentConfigForTests({
@@ -76,20 +76,14 @@ function configure({ capability, baseUrl }: Provider): string {
 }
 
 async function generate(provider: Provider) {
-  configure(provider);
+  deploy(provider);
   const connection = await resolveMediaSlot(provider.capability, { workspaceId: null });
   const step = provider.capability === 'image' ? generateImageStep : generateVideoStep;
   return step({ options: { prompt: 'a cat' }, connection }, { log: createLogger('test') });
 }
 
-async function call(handler: RouteHandler, path: string, provider: Provider) {
-  const model = configure(provider);
-  const request = new NextRequest(`http://localhost${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider: 'service', model }),
-  });
-  const res = await handler(request);
+async function verify(provider: Provider) {
+  const res = await check('service', provider.capability, deploy(provider));
   return { status: res.status, json: await res.json() };
 }
 
@@ -161,18 +155,15 @@ describe('media provider routes on the strict transport', () => {
       async (status) => {
         const provider = await answering(status, 'internal-secret-body');
 
-        const res = await call(
-          verifyImagePOST,
-          '/api/verify-image-provider',
-          image(provider.origin),
-        );
+        const res = await verify(image(provider.origin));
 
         expect(res).toEqual({
-          status: 500,
+          status: 502,
           json: {
-            success: false,
-            errorCode: 'UPSTREAM_ERROR',
-            error: `OpenAI Image auth failed (${status}), please check the API Key`,
+            error: {
+              code: 'UPSTREAM_ERROR',
+              message: `OpenAI Image auth failed (${status}), please check the API Key`,
+            },
           },
         });
         expect(provider.lastUrl()).toBe('/models/gpt-image-2');
@@ -183,26 +174,25 @@ describe('media provider routes on the strict transport', () => {
       const target = await answering(200, '{}');
       const origin = await answering(302, '', { Location: `${target.origin}/models/x` });
 
-      const res = await call(verifyImagePOST, '/api/verify-image-provider', image(origin.origin));
+      const res = await verify(image(origin.origin));
 
-      expect(res.json.error).toBe('OpenAI Image connectivity error: Redirects are not allowed');
+      expect(res.json.error.message).toBe(
+        'OpenAI Image connectivity error: Redirects are not allowed',
+      );
       expect(target.requests()).toBe(0);
     });
 
     it('answers a refused video provider connection with the fixed message', async () => {
-      const res = await call(
-        verifyVideoPOST,
-        '/api/verify-video-provider',
-        video(`http://127.0.0.1:${await closedPort()}`),
-      );
+      const res = await verify(video(`http://127.0.0.1:${await closedPort()}`));
 
       expect(res).toEqual({
-        status: 500,
+        status: 502,
         json: {
-          success: false,
-          errorCode: 'UPSTREAM_ERROR',
-          error:
-            'Seedance connectivity error: cannot reach the provider, please check the Base URL',
+          error: {
+            code: 'UPSTREAM_ERROR',
+            message:
+              'Seedance connectivity error: cannot reach the provider, please check the Base URL',
+          },
         },
       });
     });
@@ -210,11 +200,11 @@ describe('media provider routes on the strict transport', () => {
     it('verifies a video provider through the provider transport', async () => {
       const provider = await answering(404, '{"error":"task not found"}');
 
-      const res = await call(verifyVideoPOST, '/api/verify-video-provider', video(provider.origin));
+      const res = await verify(video(provider.origin));
 
       expect(res).toEqual({
         status: 200,
-        json: { success: true, message: 'Connected to Seedance' },
+        json: { message: 'Connected to Seedance' },
       });
       expect(provider.lastUrl()).toBe(
         '/api/v3/contents/generations/tasks/connectivity-test-nonexistent',
@@ -247,19 +237,16 @@ describe('media provider routes on the strict transport', () => {
     expect(runFailureCode(failure).errorCode).toBe('PROVIDER_UNREACHABLE');
   });
 
-  it.each(['/api/verify-image-provider', '/api/verify-video-provider'])(
-    '%s refuses an obsolete endpoint header before any provider request',
-    async (path) => {
-      vi.stubEnv('ACCESS_CODE', '');
-      const response = await proxy(
-        new NextRequest(`http://localhost${path}`, {
-          method: 'POST',
-          headers: { 'x-base-url': 'https://provider.example.test' },
-        }),
-      );
-      expect(response.status).toBe(400);
-      expect((await response.json()).error).toContain('x-base-url');
-      expect(mocks.callbackLookup).not.toHaveBeenCalled();
-    },
-  );
+  it('refuses an obsolete endpoint header before any provider request', async () => {
+    vi.stubEnv('ACCESS_CODE', '');
+    const response = await proxy(
+      new NextRequest('http://localhost/api/generate/tts', {
+        method: 'POST',
+        headers: { 'x-base-url': 'https://provider.example.test' },
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain('x-base-url');
+    expect(mocks.callbackLookup).not.toHaveBeenCalled();
+  });
 });

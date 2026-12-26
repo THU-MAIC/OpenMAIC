@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.25.0';
+export const CONTRACT_VERSION = '0.26.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -5202,13 +5202,15 @@ export class RuntimeApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly reason?: string;
+  readonly messageKey?: string;
 
-  constructor(status: number, code: string, message: string, reason?: string) {
+  constructor(status: number, code: string, message: string, reason?: string, messageKey?: string) {
     super(message);
     this.name = 'RuntimeApiError';
     this.status = status;
     this.code = code;
     this.reason = reason;
+    this.messageKey = messageKey;
   }
 }
 
@@ -5222,6 +5224,7 @@ export function encodePrincipal(principal: Principal): string {
 
 async function errorOf(response: Response): Promise<RuntimeApiError> {
   let reason: string | undefined;
+  let messageKey: string | undefined;
   let code = `HTTP_${response.status}`;
   let message = response.statusText || code;
   try {
@@ -5229,12 +5232,13 @@ async function errorOf(response: Response): Promise<RuntimeApiError> {
     if (body.error && typeof body.error.code === 'string') {
       code = body.error.code;
       if (typeof body.error.reason === 'string') reason = body.error.reason;
+      if (typeof body.error.messageKey === 'string') messageKey = body.error.messageKey;
       message = typeof body.error.message === 'string' ? body.error.message : code;
     }
   } catch {
     // Not an ErrorBody: keep the status.
   }
-  return new RuntimeApiError(response.status, code, message, reason);
+  return new RuntimeApiError(response.status, code, message, reason, messageKey);
 }
 
 /**

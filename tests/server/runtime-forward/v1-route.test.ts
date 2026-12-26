@@ -552,3 +552,46 @@ it('passes the checked page origin to application previews without the browser c
   expect(received[0]?.headers.origin).toBe(origin);
   expect(received[0]?.headers.cookie).toBeUndefined();
 });
+
+describe('the sandbox settings', () => {
+  const change = (headers: Record<string, string>, body = '{"revision":0,"reset":true}') =>
+    browser('/sandbox-settings/update', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-openmaic-sandbox': '1', ...headers },
+      body,
+    });
+  const read = (headers: Record<string, string>) => browser('/sandbox-settings', { headers });
+
+  it.each([
+    ['a read without the header of the page', () => read({})],
+    [
+      'a read of another site',
+      () => read({ 'x-openmaic-sandbox': '1', 'sec-fetch-site': 'cross-site' }),
+    ],
+    ['a change without the header', () => change({ 'x-openmaic-sandbox': '' })],
+    ['a change of another origin', () => change({ origin: 'https://other.example' })],
+    ['a change of another site', () => change({ 'sec-fetch-site': 'cross-site' })],
+    ['a change that a form can send', () => change({ 'content-type': 'text/plain' })],
+  ])('refuse %s, and send nothing on', async (_, send) => {
+    const response = await send();
+    expect(response.status).toBe(403);
+    expect((await response.json()).error.code).toBe('SANDBOX_CSRF');
+    expect(received).toEqual([]);
+  });
+
+  it('go through for the page itself', async () => {
+    const page = { 'x-openmaic-sandbox': '1', 'sec-fetch-site': 'same-origin' };
+    expect((await read(page)).status).toBe(200);
+    expect((await change(page)).status).toBe(200);
+    expect(received.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      'GET /v1/sandbox-settings',
+      'POST /v1/sandbox-settings/update',
+    ]);
+  });
+
+  it('cap what a change may hold', async () => {
+    const body = JSON.stringify({ revision: 0, x: 'x'.repeat(70_000) });
+    expect((await change({}, body)).status).toBe(413);
+    expect(received).toEqual([]);
+  });
+});

@@ -1,4 +1,4 @@
-import { seedServerDocument, setCurrentScene, uniqueStageId } from './server-seed';
+import { gotoSettled, seedServerDocument, setCurrentScene, uniqueStageId } from './server-seed';
 
 /** Prefix of the seeded course id; each seed appends a unique suffix. */
 export const TEST_STAGE_PREFIX = 'e2e-interactive-state-reference';
@@ -44,7 +44,7 @@ export async function seedDatabase(
     localStorage.setItem('maic:account:settings-storage', settings);
   }, JSON.stringify(settings));
 
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoSettled(page, '/');
   const now = Date.now();
   await seedServerDocument(page, {
     stage: {

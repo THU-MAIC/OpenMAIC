@@ -3,7 +3,7 @@
 /**
  * The settings panels (Token Plan, Model Services, Course Model) on the
  * server's model configuration, driven through their components: what each
- * action sends to `/api/model-config`, what the server's locks disable, and
+ * action sends to the Runtime's model settings, what the server's locks disable, and
  * that no other request carries a key.
  *
  * The i18n hook returns keys (with interpolated values appended) and the
@@ -98,6 +98,12 @@ import {
 } from '@/lib/model-settings/client';
 import { serviceEntries } from '@/lib/model-settings/services';
 
+import {
+  MODEL_SETTINGS_UPDATE_URL,
+  MODEL_SETTINGS_URL,
+  modelSettingsAnswer,
+  modelSettingsReceipt,
+} from '../helpers/model-settings-view';
 import { chatPreset, makeView, withLlm, workspaceProvider } from '../model-settings/fixtures';
 
 (
@@ -658,18 +664,17 @@ describe('Model Services → provider changes', () => {
     });
     const added = { ...view, revision: 1, providers: [workspaceProvider('acme')] };
     const calls: { url: string; init?: RequestInit }[] = [];
+    let written = false;
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      if (url === '/api/model-config') {
-        return new Response(JSON.stringify(init?.method === 'PUT' ? added : view), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
+      if (url === MODEL_SETTINGS_UPDATE_URL) {
+        written = true;
+        return Response.json(modelSettingsReceipt(1), { status: 202 });
       }
-      return new Response(JSON.stringify({ success: true }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      if (url === MODEL_SETTINGS_URL) {
+        return Response.json(modelSettingsAnswer(written ? added : view));
+      }
+      return Response.json({ message: 'Connection successful' });
     });
     vi.stubGlobal('fetch', fetchMock);
     const client = createModelSettingsClient(fetchMock);
@@ -688,13 +693,13 @@ describe('Model Services → provider changes', () => {
     click(byText('settings.testConnection'));
     await flush();
 
-    const verify = calls.find((call) => call.url === '/api/verify-model');
+    const verify = calls.find((call) => call.url === '/api/v1/providers/acme/check');
     expect(JSON.parse(String(verify?.init?.body))).toEqual({
-      provider: 'acme',
+      capability: 'chat',
       model: 'acme-large',
     });
     for (const call of calls) {
-      const isWrite = call.url === '/api/model-config' && call.init?.method === 'PUT';
+      const isWrite = call.url === MODEL_SETTINGS_UPDATE_URL;
       const text = `${call.url} ${String(call.init?.body ?? '')} ${JSON.stringify(call.init?.headers ?? {})}`;
       if (!isWrite) {
         expect(text).not.toContain('sk-secret-9876');
@@ -845,8 +850,8 @@ describe("the server's providers wherever chat models are offered", () => {
       'fetch',
       vi.fn(async (path) =>
         Response.json(
-          path === '/api/model-config'
-            ? view
+          path === MODEL_SETTINGS_URL
+            ? modelSettingsAnswer(view)
             : { success: true, status: { available: true, state, noticeAcknowledged: true } },
         ),
       ),

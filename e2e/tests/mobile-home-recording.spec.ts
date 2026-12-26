@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { modelSettingsViewFor } from '../../tests/helpers/model-settings-view';
+import { modelSettingsAnswer, modelSettingsViewFor } from '../../tests/helpers/model-settings-view';
 
 test.use({
   launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] },
@@ -11,12 +11,14 @@ test.describe('active phone microphone', () => {
       page,
     }) => {
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.route('**/api/model-config', (route) =>
+      await page.route('**/api/v1/model-settings', (route) =>
         route.fulfill({
-          json: modelSettingsViewFor({
-            llm: { registryId: 'openai', modelId: 'test-model' },
-            asr: { registryId: 'openai-whisper', modelId: 'compatible-asr' },
-          }),
+          json: modelSettingsAnswer(
+            modelSettingsViewFor({
+              llm: { registryId: 'openai', modelId: 'test-model' },
+              asr: { registryId: 'openai-whisper', modelId: 'compatible-asr' },
+            }),
+          ),
         }),
       );
       let uploads = 0;

@@ -15,7 +15,8 @@ Desktop screenshot/input primitives remain optional.
 - `lib/sandbox/`: provider-neutral types and safe errors.
 - `lib/server/sandbox/`: configuration, provider, owner authorization, storage, opt-in agent tools.
 - `lib/persistence/sandbox-environments.ts`: lazy, versioned PostgreSQL tables.
-- `app/api/sandbox/`: the settings endpoint and the two endpoints the preview gateway calls.
+- `app/api/sandbox/`: the two endpoints the preview gateway calls. The Runtime serves the
+  settings (`runtime/handlers/`).
 - `components/sandbox/`: reusable ANSI terminal; its caller supplies the transport.
 - `scripts/sandbox-preview-gateway.mjs`: optional isolated HTTP/WS transport.
 
@@ -381,7 +382,7 @@ errors, signed URLs and credentials are not returned.
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| GET / PUT | `/api/sandbox/settings` | Installation-admin configuration; write-only API key, revision-checked save |
+| GET / POST | `/api/v1/sandbox-settings`, `/api/v1/sandbox-settings/update` | Installation-admin configuration, served by the Runtime; write-only API key, revision-checked save |
 
 There is no general endpoint for environments, files, commands, terminals, desktops or
 checkpoints. Features call `SandboxService` with the verified principal and expose their own

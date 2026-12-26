@@ -1,22 +1,20 @@
 /**
- * `/api/provider/probe-models` lists a saved workspace provider's models
- * through the strict provider transport.
+ * `listProviderModels` lists a saved workspace provider's models through the
+ * strict provider transport.
  *
- * Drives the real route, the real saved-provider resolution, the real SSRF
+ * Drives the real handler, the real saved-provider resolution, the real SSRF
  * guard and the real pinned transport against loopback HTTP servers. Stubbed:
- * the workspace layer (a test hook) and the request's workspace, `node:dns` (to
- * split the URL-layer and connect-time answers for rebinding) and the global
+ * the workspace layer (a test hook), `node:dns` (to split the URL-layer and connect-time answers for rebinding) and the global
  * `fetch` (a spy that must never be called).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
-import { POST } from '@/app/api/provider/probe-models/route';
 import {
   setDeploymentConfigForTests,
   setWorkspaceLayerLoaderForTests,
 } from '@/lib/server/model-config/runtime';
 import { destroyAudioProviderDispatchersForTests } from '@/lib/server/provider-fetch';
+import { listModels } from '@/tests/helpers/model-settings-handlers';
 import {
   answerWith,
   closedPort,
@@ -47,10 +45,6 @@ vi.mock('@/lib/persistence/owner-merges', () => ({
   isOwnerRetired: async () => false,
   canonicalizeStoredOwner: async (ownerId: string) => ownerId,
 }));
-vi.mock('@/lib/server/model-config/runtime', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/model-config/runtime')>()),
-  requestWorkspaceId: async () => 'user:alice',
-}));
 
 vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
@@ -59,9 +53,10 @@ vi.mock('@/lib/logger', () => ({
 const CONNECTION_FAILED = {
   status: 502,
   json: {
-    success: false,
-    errorCode: 'UPSTREAM_ERROR',
-    error: 'Cannot connect to the provider, please check the Base URL',
+    error: {
+      code: 'PROVIDER_UNREACHABLE',
+      message: 'Cannot connect to the provider, please check the Base URL',
+    },
   },
 };
 
@@ -79,13 +74,7 @@ async function postProbeModels({ baseUrl, apiKey }: { baseUrl: string; apiKey?: 
         }
       : null,
   );
-  const body = { provider: 'mine' };
-  const request = new Request('http://localhost/api/provider/probe-models', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const res = await POST(request as unknown as NextRequest);
+  const res = await listModels('mine');
   return { status: res.status, json: await res.json() };
 }
 
@@ -100,7 +89,7 @@ function answering(status: number, body: string, headers: Record<string, string>
 const originalAllowLocal = process.env.ALLOW_LOCAL_NETWORKS;
 const globalFetch = vi.fn();
 
-describe('POST /api/provider/probe-models for a saved provider', () => {
+describe('the models of a saved provider', () => {
   beforeEach(() => {
     for (const mock of Object.values(mocks)) mock.mockReset();
     destroyAudioProviderDispatchersForTests();
@@ -145,7 +134,6 @@ describe('POST /api/provider/probe-models for a saved provider', () => {
       expect(res).toEqual({
         status: 200,
         json: {
-          success: true,
           models: [{ id: 'chat-model', ownedBy: 'provider' }],
           total: 2,
           filtered: 1,
@@ -165,11 +153,7 @@ describe('POST /api/provider/probe-models for a saved provider', () => {
 
       expect(res).toEqual({
         status: 403,
-        json: {
-          success: false,
-          errorCode: 'REDIRECT_NOT_ALLOWED',
-          error: 'Redirects are not allowed',
-        },
+        json: { error: { code: 'REDIRECT_NOT_ALLOWED', message: 'Redirects are not allowed' } },
       });
       expect(origin.requests()).toBe(1);
       expect(target.requests()).toBe(0);
@@ -181,12 +165,8 @@ describe('POST /api/provider/probe-models for a saved provider', () => {
       const res = await postProbeModels({ baseUrl: provider.origin, apiKey: 'bad-key' });
 
       expect(res).toEqual({
-        status: 401,
-        json: {
-          success: false,
-          errorCode: 'INVALID_REQUEST',
-          error: 'API key is invalid or expired',
-        },
+        status: 403,
+        json: { error: { code: 'PROVIDER_AUTH_FAILED', message: 'API key is invalid or expired' } },
       });
     });
 
@@ -198,9 +178,10 @@ describe('POST /api/provider/probe-models for a saved provider', () => {
       expect(res).toEqual({
         status: 404,
         json: {
-          success: false,
-          errorCode: 'INVALID_REQUEST',
-          error: 'This provider does not expose a model list',
+          error: {
+            code: 'PROVIDER_NOT_FOUND',
+            message: 'This provider does not expose a model list',
+          },
         },
       });
     });
@@ -213,9 +194,10 @@ describe('POST /api/provider/probe-models for a saved provider', () => {
       expect(res).toEqual({
         status: 502,
         json: {
-          success: false,
-          errorCode: 'UPSTREAM_ERROR',
-          error: 'The provider rejected the model list request (HTTP 5xx)',
+          error: {
+            code: 'UPSTREAM_ERROR',
+            message: 'The provider rejected the model list request (HTTP 5xx)',
+          },
         },
       });
     });
@@ -230,9 +212,7 @@ describe('POST /api/provider/probe-models for a saved provider', () => {
       expect(res).toEqual({
         status: 502,
         json: {
-          success: false,
-          errorCode: 'UPSTREAM_ERROR',
-          error: 'The provider returned an invalid model list',
+          error: { code: 'UPSTREAM_ERROR', message: 'The provider returned an invalid model list' },
         },
       });
     });
@@ -248,9 +228,7 @@ describe('POST /api/provider/probe-models for a saved provider', () => {
       expect(res).toEqual({
         status: 502,
         json: {
-          success: false,
-          errorCode: 'UPSTREAM_ERROR',
-          error: 'The provider returned an invalid model list',
+          error: { code: 'UPSTREAM_ERROR', message: 'The provider returned an invalid model list' },
         },
       });
     });
@@ -261,7 +239,7 @@ describe('POST /api/provider/probe-models for a saved provider', () => {
 
       expect(res).toEqual({
         status: 200,
-        json: { success: true, models: [], total: 0, filtered: 0 },
+        json: { models: [], total: 0, filtered: 0 },
       });
     });
 

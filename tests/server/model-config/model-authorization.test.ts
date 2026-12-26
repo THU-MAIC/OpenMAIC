@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { check } from '@/tests/helpers/model-settings-handlers';
 import { NextRequest } from 'next/server';
 import { proxy } from '@/proxy';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
@@ -51,7 +52,6 @@ vi.mock('@/lib/server/model-config/runtime', async (original) => ({
 const runtime = await import('@/lib/server/model-config/runtime');
 const { resolveModel } = await import('@/lib/server/resolve-model');
 const { resolveSlot } = await import('@/lib/server/model-config/resolve-slot');
-const { POST: verify } = await import('@/app/api/verify-model/route');
 const { POST: pi } = await import('@/app/api/chat/pi/route');
 
 function deployment(config: ModelConfigFile, legacy = false) {
@@ -141,21 +141,19 @@ describe('operator model authorization', () => {
     }
   });
   it('does not let another provider borrow the first provider authorization', async () => {
-    const response = await verify(request({ provider: 'anthropic', model: 'allowed' }));
+    const response = await check('anthropic', 'chat', 'allowed');
     expect(response.status).toBe(400);
     expect(mocks.getModel).not.toHaveBeenCalled();
     expect(mocks.callLLM).not.toHaveBeenCalled();
   });
-  it.each([true])('refuses a provider with no authorized models (saved=%s)', async (saved) => {
+  it('refuses a provider with no authorized models', async () => {
     deployment(
       {
         providers: config.providers && { openai: { preset: 'openai', apiKey: 'server-secret' } },
       },
       true,
     );
-    const response = await verify(
-      request(saved ? { provider: 'openai', model: 'gpt-4o' } : { model: 'openai:gpt-4o' }),
-    );
+    const response = await check('openai', 'chat', 'gpt-4o');
     expect(response.status).toBe(403);
     expect(mocks.callLLM).not.toHaveBeenCalled();
     expect(mocks.getModel).not.toHaveBeenCalled();
@@ -178,41 +176,25 @@ describe('operator model authorization', () => {
     expect(mocks.getModel).not.toHaveBeenCalled();
     expect(mocks.pi).not.toHaveBeenCalled();
   });
-  it.each([true])(
-    'rejects arbitrary verification models (saved=%s) before upstream work',
-    async (saved) => {
-      if (saved) deployment({ ...config, allowUserKeys: false, lock: ['classroom'] });
-      const response = await verify(
-        request(saved ? { provider: 'openai', model: 'unlisted' } : { model: 'openai:unlisted' }),
-      );
-      expect(response.status).toBe(403);
-      expect(await response.json()).toMatchObject({ error: new ModelAuthorizationError().message });
-      expect(mocks.getModel).not.toHaveBeenCalled();
-      expect(mocks.callLLM).not.toHaveBeenCalled();
-    },
-  );
-  it.each([true])('allows explicitly authorized verification (saved=%s)', async (saved) => {
-    const response = await verify(
-      request(saved ? { provider: 'openai', model: 'allowed' } : { model: 'openai:allowed' }),
-    );
+  it('rejects arbitrary models in a check before upstream work', async () => {
+    deployment({ ...config, allowUserKeys: false, lock: ['classroom'] });
+    const response = await check('openai', 'chat', 'unlisted');
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toEqual({
+      code: 'PROVIDER_DISABLED',
+      message: new ModelAuthorizationError().message,
+    });
+    expect(mocks.getModel).not.toHaveBeenCalled();
+    expect(mocks.callLLM).not.toHaveBeenCalled();
+  });
+  it('allows the check of an explicitly authorized model', async () => {
+    const response = await check('openai', 'chat', 'allowed');
     expect(response.status).toBe(200);
     expect(mocks.callLLM).toHaveBeenCalledOnce();
     expect(mocks.getModel).toHaveBeenCalledWith(
       expect.objectContaining({ apiKey: 'server-secret', modelId: 'allowed' }),
     );
   });
-  it.each([true])(
-    'rejects invalid identity before either verification path (saved=%s)',
-    async (saved) => {
-      mocks.invalidOwner = true;
-      const response = await verify(
-        request(saved ? { provider: 'openai', model: 'allowed' } : { model: 'openai:allowed' }),
-      );
-      expect(response.status).toBe(401);
-      expect(mocks.getModel).not.toHaveBeenCalled();
-      expect(mocks.callLLM).not.toHaveBeenCalled();
-    },
-  );
 });
 
 describe('Pi classroom tool requirement through real model resolution', () => {

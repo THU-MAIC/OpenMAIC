@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 import { APICallError } from 'ai';
+
+import { callModelSettings } from '@/tests/helpers/model-settings-handlers';
 
 const mocks = vi.hoisted(() => ({
   callLLM: vi.fn(),
@@ -19,17 +20,10 @@ vi.mock('@/lib/logger', () => ({
   }),
 }));
 
-async function postVerifyModel(body: Record<string, unknown>) {
-  const { POST } = await import('@/app/api/verify-model/route');
-  const request = new Request('http://localhost/api/verify-model', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return POST(request as unknown as NextRequest);
-}
+const checkModel = (model?: string) =>
+  callModelSettings('checkProvider', { id: 'operator', body: { capability: 'chat', model } });
 
-describe('POST /api/verify-model', () => {
+describe('the check of a language model', () => {
   beforeEach(async () => {
     vi.resetModules();
     const { setDeploymentConfigForTests } = await import('@/lib/server/model-config/runtime');
@@ -48,30 +42,22 @@ describe('POST /api/verify-model', () => {
   });
 
   it('rejects requests without a model name', async () => {
-    const res = await postVerifyModel({});
+    const res = await checkModel();
     const json = await res.json();
 
     expect(res.status).toBe(400);
-    expect(json).toMatchObject({
-      success: false,
-      errorCode: 'MISSING_REQUIRED_FIELD',
+    expect(json).toEqual({
+      error: { code: 'MISSING_REQUIRED_FIELD', message: 'Model name is required' },
     });
     expect(mocks.callLLM).not.toHaveBeenCalled();
   });
 
   it('uses the unified LLM wrapper with thinking disabled for connection checks', async () => {
-    const res = await postVerifyModel({
-      provider: 'operator',
-      model: 'gpt-5',
-    });
+    const res = await checkModel('gpt-5');
     const json = await res.json();
 
     expect(res.status).toBe(200);
-    expect(json).toMatchObject({
-      success: true,
-      message: 'Connection successful',
-      response: 'OK',
-    });
+    expect(json).toEqual({ message: 'Connection successful', reply: 'OK' });
     expect(mocks.callLLM).toHaveBeenCalledWith(
       {
         model: expect.objectContaining({ modelId: 'gpt-5' }),
@@ -95,21 +81,24 @@ describe('POST /api/verify-model', () => {
   }
 
   it.each([
-    [401, 'API key is invalid or expired'],
-    [403, 'API key is invalid or expired'],
-    [404, 'Model not found or API endpoint error'],
-    [429, 'API rate limit exceeded, please try again later'],
-    [502, 'API request failed (HTTP 5xx)'],
-    [418, 'API request failed (HTTP 4xx)'],
-  ])('maps an upstream %i by status and never echoes the body', async (status, message) => {
-    mocks.callLLM.mockRejectedValue(apiCallError(status));
+    [401, 403, 'PROVIDER_AUTH_FAILED', 'API key is invalid or expired'],
+    [403, 403, 'PROVIDER_AUTH_FAILED', 'API key is invalid or expired'],
+    [404, 404, 'PROVIDER_NOT_FOUND', 'Model not found or API endpoint error'],
+    [429, 429, 'RATE_LIMITED', 'API rate limit exceeded, please try again later'],
+    [502, 502, 'UPSTREAM_ERROR', 'API request failed (HTTP 5xx)'],
+    [418, 502, 'UPSTREAM_ERROR', 'API request failed (HTTP 4xx)'],
+  ])(
+    'maps an upstream %i by status and never echoes the body',
+    async (status, answered, code, message) => {
+      mocks.callLLM.mockRejectedValue(apiCallError(status));
 
-    const res = await postVerifyModel({ provider: 'operator', model: 'gpt-5' });
-    const json = await res.json();
+      const res = await checkModel('gpt-5');
+      const json = await res.json();
 
-    expect(res.status).toBe(500);
-    expect(json).toEqual({ success: false, errorCode: 'INTERNAL_ERROR', error: message });
-  });
+      expect(res.status).toBe(answered);
+      expect(json).toEqual({ error: { code, message } });
+    },
+  );
 
   it.each([
     new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED 10.0.0.5:80') }),
@@ -119,12 +108,14 @@ describe('POST /api/verify-model', () => {
   ])('answers a transport or parse failure with one fixed message (%s)', async (error) => {
     mocks.callLLM.mockRejectedValue(error);
 
-    const res = await postVerifyModel({ provider: 'operator', model: 'gpt-5' });
+    const res = await checkModel('gpt-5');
 
+    expect(res.status).toBe(502);
     expect(await res.json()).toEqual({
-      success: false,
-      errorCode: 'INTERNAL_ERROR',
-      error: 'Cannot connect to API server, please check the Base URL',
+      error: {
+        code: 'PROVIDER_UNREACHABLE',
+        message: 'Cannot connect to API server, please check the Base URL',
+      },
     });
   });
 });

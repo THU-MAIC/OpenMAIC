@@ -4,7 +4,13 @@ import type { RuntimeApiError } from '../runtime/contract/generated/sdk';
 import { plain } from './output';
 
 /** What a command works on. */
-export type Resource = 'generation' | 'course' | 'folder' | 'session' | 'material';
+export type Resource =
+  | 'generation'
+  | 'course'
+  | 'folder'
+  | 'session'
+  | 'material'
+  | 'model-setting';
 
 export const LIST_COMMAND: Record<Resource, string> = {
   generation: 'openmaic runs list',
@@ -12,6 +18,7 @@ export const LIST_COMMAND: Record<Resource, string> = {
   folder: 'openmaic folders list',
   session: 'openmaic sessions list',
   material: 'openmaic materials list',
+  'model-setting': 'openmaic models list',
 };
 
 type Explanation = readonly [problem: string, nextStep?: string];
@@ -30,6 +37,7 @@ const NOT_FOUND: Record<Resource, Explanation> = {
   folder: ['There is no such folder in this library', `See the ids with: ${LIST_COMMAND.folder}`],
   session: ['There is no such conversation', `See the ids with: ${LIST_COMMAND.session}`],
   material: NO_MATERIAL,
+  'model-setting': ['There are no such settings'],
 };
 
 const FOLDER_NAME_TOO_LONG: Explanation = [
@@ -82,6 +90,11 @@ const EXPLANATIONS: Record<string, Explanation> = {
     'The runtime could not check whether this file may be uploaded, so nothing was uploaded',
     'Upload it again. If it keeps failing, the log of the runtime says why.',
   ],
+  SLOT_LOCKED: [
+    'The deployment fixed this slot, so it was not changed',
+    `See what is locked with: ${LIST_COMMAND['model-setting']}`,
+  ],
+  UNKNOWN_SLOT: ['There is no such slot', `See them with: ${LIST_COMMAND['model-setting']}`],
   OWNER_RETIRED: [
     'This anonymous identity was merged into an account, which has its work now',
     'Nothing more can be done as this identity. Continue signed in to that account.',
@@ -102,6 +115,9 @@ const NAME_NOT_ALLOWED: Partial<Record<Resource, Explanation>> = {
 
 function explanation({ code, message }: RuntimeApiError, resource: Resource): Explanation {
   if (code === 'NOT_FOUND') return NOT_FOUND[resource];
+  if (code === 'CONFLICT' && resource === 'model-setting') {
+    return ['The settings were changed elsewhere meanwhile, so nothing was changed', 'Try again.'];
+  }
   const known = Object.hasOwn(EXPLANATIONS, code)
     ? EXPLANATIONS[code]
     : code === 'INVALID_REQUEST' && / at \/(name|title)$/.test(message)

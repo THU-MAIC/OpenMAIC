@@ -1,7 +1,7 @@
 import type { ConfiguredTTSVoice } from '@/lib/audio/types';
 /**
  * The model settings a workspace sees and edits (RFC #1701, tracked in #1725,
- * P2). This is the service behind `/api/model-config`: it reads the slot tree
+ * P2). This is the service behind `/v1/model-settings`: it reads the slot tree
  * with each slot's effective model, where it comes from (a server default,
  * the workspace's own choice, a lock, or a parent it follows) and whether it
  * is locked, and applies changes to the workspace layer. A slot in a locked

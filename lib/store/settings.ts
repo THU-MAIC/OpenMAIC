@@ -6,7 +6,7 @@
  * agents and layout.
  *
  * Model and provider configuration is not here. It lives on the server, in
- * the workspace's model settings (`/api/model-config`, RFC #1701); the client
+ * the workspace's model settings (`/api/v1/model-settings`, RFC #1701); the client
  * reads what it needs from there (`lib/model-settings`). Earlier builds kept
  * providers, keys and model choices in this store; the migration to version 5
  * sets them aside for a one-time import into the workspace

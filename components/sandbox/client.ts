@@ -1,4 +1,9 @@
 import { sandboxErrorMessage } from '@/lib/sandbox/error-message';
+import {
+  createRuntimeClient,
+  RuntimeApiError,
+  type UpdateSandboxSettingsBody,
+} from '@/runtime/contract/generated/sdk';
 export class SandboxRequestError extends Error {
   constructor(
     message: string,
@@ -31,3 +36,21 @@ export async function sandboxRequest<T>(url: string, method = 'GET', body?: unkn
     );
   return json.data;
 }
+
+const settings = createRuntimeClient({
+  baseUrl: '/api',
+  fetch: (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set('X-OpenMAIC-Sandbox', '1');
+    return fetch(input, { ...init, headers });
+  },
+});
+function rethrowSettingsError(error: unknown): never {
+  if (!(error instanceof RuntimeApiError)) rethrowConnectionLoss(error);
+  const { status, code, reason } = error;
+  throw new SandboxRequestError(sandboxErrorMessage(error), status, code, reason);
+}
+/** The settings of the installation; refused for anyone but its administrator. */
+export const readSandboxSettings = () => settings.getSandboxSettings().catch(rethrowSettingsError);
+export const saveSandboxSettings = (body: UpdateSandboxSettingsBody) =>
+  settings.updateSandboxSettings({ body }).catch(rethrowSettingsError);

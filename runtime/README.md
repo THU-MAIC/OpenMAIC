@@ -23,7 +23,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, imports, notifications)
+├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, imports, model settings, sandbox settings, notifications)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -86,13 +86,15 @@ the same `Idempotency-Key`. Opening and saving a course still use
 `/api/persistence/**` and `/api/stages/{id}/**`.
 
 A page holds one notification stream (`lib/owner-notifications-client.ts`), and
-the course lists, the open course and the generation that produces it share it.
+the course lists, the open course, the generation that produces it and the model
+settings share it. The model settings hold it on every page that has read them,
+for as long as the page is visible.
 An open course that is named reads its snapshot and then only the scenes whose
 `seq` moved; its generation, when named, reads its events up to `caught_up` and
 closes them again. Only the generation preview holds the event stream of its
-generation instead. Whatever the stream says, each of them also reads at least
-every 30 seconds, which is all that is left while the stream is refused or the
-Runtime is away.
+generation instead. Whatever the stream says, the courses and the generation are
+also read at least every 30 seconds, which is all that is left while the stream
+is refused or the Runtime is away.
 
 ## The build
 
@@ -211,7 +213,7 @@ Each business area is a resource: `generations`, `courses`, `folders`,
 | `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder has none: the list holds all there is |
 | `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`, `sessions`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
 | `PUT /v1/{resource}/{id}/…` | Stores its body under its path: the part of a file, a learner's position. The same request again changes nothing, so it needs no key, and the last one sent stands |
-| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials, material folders and video exports. With `tail=true` instead of a cursor it skips the backlog |
+| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials, material folders, video exports and the model settings. With `tail=true` instead of a cursor it skips the backlog |
 
 Errors are `{ "error": { "code", "message" } }` with a stable `code`. The
 Runtime's own codes are listed in `contract/schema/error-codes.ts`, the ones a
@@ -473,6 +475,20 @@ export, and kept in the same table.
   course that could not be saved. Nothing in it is written to disk or run.
 - **Errors.** `errorCode` says why an import failed; the same package would fail
   again, unless it is `ASSET_QUOTA_EXCEEDED` or `IMPORT_FAILED`.
+
+### Settings in the contract
+
+- **`model-settings`** is one resource of the owner
+  (`lib/server/model-config/settings.ts`), with the revision of the stored
+  configuration as its `seq` (0: nothing stored). A change names the `seq` it was
+  worked out from and is refused with `CONFLICT` when the settings changed since.
+  No answer holds a key, and the record of a command is a hash.
+- **The checks of a provider** (`/v1/providers/{id}/...`) resolve it as its real
+  use does. When the provider refuses its key the answer is `403`: a `401` of the
+  Runtime is about the caller.
+- **The sandbox settings** belong to the installation and are only for its
+  administrator, so they are neither a listed feature nor in the notifications.
+  Each process reads them from the database for every sandbox call.
 
 ### Generation runs in the contract
 

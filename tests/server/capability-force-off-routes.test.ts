@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
+import { check } from '@/tests/helpers/model-settings-handlers';
 
 // Force-off route guards (#665): mirror the TTS contract — a server-disabled
 // provider is rejected with 403 PROVIDER_DISABLED before any credential or
@@ -125,7 +126,7 @@ describe('capability force-off route guards (#665)', () => {
       const { proxy } = await import('@/proxy');
       const response = await proxy(
         jsonRequest(
-          'http://localhost/api/verify-image-provider',
+          'http://localhost/api/generate/tts',
           { prompt: 'a cat' },
           {
             'x-image-provider': 'openai-image',
@@ -137,38 +138,26 @@ describe('capability force-off route guards (#665)', () => {
       expect(mocks.testImageConnectivity).not.toHaveBeenCalled();
     });
 
-    it('POST /api/verify-image-provider returns 403 for a force-disabled provider', async () => {
+    it('the image check answers 403 for a force-disabled provider', async () => {
       await deployment({
         providers: { media: { preset: 'openai-image', apiKey: 'key', models: ['gpt-image-2'] } },
       });
       vi.stubEnv('IMAGE_OPENAI_ENABLED', 'false');
-      const { POST } = await import('@/app/api/verify-image-provider/route');
 
-      const res = await POST(
-        jsonRequest('http://localhost/api/verify-image-provider', {
-          provider: 'media',
-          model: 'gpt-image-2',
-        }),
-      );
+      const res = await check('media', 'image', 'gpt-image-2');
       const json = await res.json();
 
       expect(res.status).toBe(403);
-      expect(json).toMatchObject({ success: false, errorCode: 'PROVIDER_DISABLED' });
+      expect(json).toMatchObject({ error: { code: 'PROVIDER_DISABLED' } });
       expect(mocks.testImageConnectivity).not.toHaveBeenCalled();
     });
 
-    it('POST /api/verify-image-provider reaches the provider when it is enabled', async () => {
+    it('the image check reaches the provider when it is enabled', async () => {
       await deployment({
         providers: { media: { preset: 'openai-image', apiKey: 'key', models: ['gpt-image-2'] } },
       });
-      const { POST } = await import('@/app/api/verify-image-provider/route');
 
-      const res = await POST(
-        jsonRequest('http://localhost/api/verify-image-provider', {
-          provider: 'media',
-          model: 'gpt-image-2',
-        }),
-      );
+      const res = await check('media', 'image', 'gpt-image-2');
 
       expect(res.status).toBe(200);
       expect(mocks.testImageConnectivity).toHaveBeenCalledWith(
@@ -178,42 +167,30 @@ describe('capability force-off route guards (#665)', () => {
   });
 
   describe('video', () => {
-    it('POST /api/verify-video-provider returns 403 for a force-disabled provider', async () => {
+    it('the video check answers 403 for a force-disabled provider', async () => {
       await deployment({
         providers: {
           media: { preset: 'grok-video', apiKey: 'key', models: ['grok-imagine-video'] },
         },
       });
       vi.stubEnv('VIDEO_GROK_ENABLED', 'false');
-      const { POST } = await import('@/app/api/verify-video-provider/route');
 
-      const res = await POST(
-        jsonRequest('http://localhost/api/verify-video-provider', {
-          provider: 'media',
-          model: 'grok-imagine-video',
-        }),
-      );
+      const res = await check('media', 'video', 'grok-imagine-video');
       const json = await res.json();
 
       expect(res.status).toBe(403);
-      expect(json).toMatchObject({ success: false, errorCode: 'PROVIDER_DISABLED' });
+      expect(json).toMatchObject({ error: { code: 'PROVIDER_DISABLED' } });
       expect(mocks.testVideoConnectivity).not.toHaveBeenCalled();
     });
 
-    it('POST /api/verify-video-provider reaches the provider when it is enabled', async () => {
+    it('the video check reaches the provider when it is enabled', async () => {
       await deployment({
         providers: {
           media: { preset: 'grok-video', apiKey: 'key', models: ['grok-imagine-video'] },
         },
       });
-      const { POST } = await import('@/app/api/verify-video-provider/route');
 
-      const res = await POST(
-        jsonRequest('http://localhost/api/verify-video-provider', {
-          provider: 'media',
-          model: 'grok-imagine-video',
-        }),
-      );
+      const res = await check('media', 'video', 'grok-imagine-video');
 
       expect(res.status).toBe(200);
       expect(mocks.testVideoConnectivity).toHaveBeenCalledWith(

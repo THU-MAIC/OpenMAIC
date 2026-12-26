@@ -22,7 +22,7 @@ import { modelSettingsClient } from '@/lib/model-settings/client';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useDiscussionTTS } from '@/lib/hooks/use-discussion-tts';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
-import { modelSettingsViewFor } from '../helpers/model-settings-view';
+import { modelSettingsAnswer, modelSettingsViewFor } from '../helpers/model-settings-view';
 
 const owner = vi.hoisted(() => ({ key: 'test-owner-A' }));
 const readProfile = vi.hoisted(() =>
@@ -401,7 +401,7 @@ it('forgets voices on sign-in even when the incoming owner uses the same provide
   let finish!: (response: Response) => void;
   let owner = 'previous-owner';
   const fetch = vi.fn((input: string) => {
-    if (input !== url) return Promise.resolve(json(view));
+    if (input !== url) return Promise.resolve(json(modelSettingsAnswer(view)));
     if (owner === 'previous-owner') return Promise.resolve(reply(owner));
     return new Promise<Response>((resolve) => {
       finish = resolve;
@@ -572,7 +572,7 @@ it('keeps watching sign-in while an inactive settings panel unmounts', async () 
   let id = 'before-sign-in';
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: string) => (input === url ? reply(id) : json(view))),
+    vi.fn(async (input: string) => (input === url ? reply(id) : json(modelSettingsAnswer(view)))),
   );
   function InactiveReader() {
     useAccountVoices(false);
@@ -596,7 +596,7 @@ it('does not apply another signed-in owner’s pending local preference on the s
   modelSettingsClient.adopt(view);
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => json(view)),
+    vi.fn(async () => json(modelSettingsAnswer(view))),
   );
   const host = mount();
   const pending = 'openmaic-12345678-1234-4123-8123-0123456789ab';

@@ -1,7 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../fixtures/base';
 import { defaultTheme } from '../fixtures/test-data/slide-theme';
-import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
+import { gotoSettled, seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 
 async function seedCourse(page: Page, name: string): Promise<void> {
   const stageId = uniqueStageId('e2e-skeleton');
@@ -55,7 +55,7 @@ test.describe('Home library skeleton', () => {
     page,
   }) => {
     const name = `Skeleton ${crypto.randomUUID().slice(0, 6)}`;
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoSettled(page, '/');
     await seedCourse(page, name);
 
     const release = await holdLibrary(page);

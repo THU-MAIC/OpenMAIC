@@ -3,11 +3,10 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { sandboxRequest } from '@/components/sandbox/client';
+import { readSandboxSettings, saveSandboxSettings } from '@/components/sandbox/client';
 import type { SandboxSettingsFields, SandboxSettingsView } from '@/lib/sandbox/settings';
 import { CredentialStorageHint } from './server-settings';
 
-const URL = '/api/sandbox/settings';
 const textFields = ['apiUrl', 'domain', 'template'] as const;
 const limits = ['lifetimeMs', 'maxActivePerOwner', 'maxActive'] as const;
 export function SandboxSettings() {
@@ -26,7 +25,7 @@ export function SandboxSettings() {
   };
   useEffect(() => {
     let active = true;
-    sandboxRequest<SandboxSettingsView>(URL).then(
+    readSandboxSettings().then(
       (next) => {
         if (active) accept(next);
       },
@@ -43,7 +42,7 @@ export function SandboxSettings() {
     setError('');
     setSaved(false);
     try {
-      accept(await sandboxRequest<SandboxSettingsView>(URL));
+      accept(await readSandboxSettings());
     } catch (e) {
       setError(e instanceof Error ? e.message : tr('failed'));
     } finally {
@@ -57,7 +56,7 @@ export function SandboxSettings() {
     setSaved(false);
     try {
       accept(
-        await sandboxRequest<SandboxSettingsView>(URL, 'PUT', {
+        await saveSandboxSettings({
           revision: view.revision,
           ...(reset
             ? { reset: true }

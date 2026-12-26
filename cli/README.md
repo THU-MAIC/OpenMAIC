@@ -134,6 +134,26 @@ openmaic folders delete <id>
   before the answer arrives, it is sent again with the same key, so it takes
   effect once.
 
+### Models
+
+Which provider and model does what: the model settings of the web app.
+
+```bash
+openmaic models list                             # providers, slots and what is locked
+openmaic models set llm deepseek:deepseek-v4-pro # the model of a slot
+openmaic models set video off                    # turn a slot off
+openmaic models test deepseek                    # try its stored key
+openmaic models test deepseek --model deepseek-v4-pro
+```
+
+- A slot without a model of its own uses that of the slot named in brackets. One
+  that is locked is fixed by the deployment.
+- `test` tries a language model of the provider: one that a slot uses, or else its
+  first. A provider without language models is tested for images, videos or
+  documents. It sends a small request, which may cost a little.
+- Keys are never printed. A provider and its key are added in the settings of the
+  web app or in `openmaic.yml`.
+
 ### Whose library it is
 
 The CLI acts as the owner of this installation. Which library and conversations
@@ -168,6 +188,8 @@ else:
 | `courses list` | One `CourseList` with all courses, without `nextCursor` |
 | `courses show`, `folders list` | The `CourseSnapshot`, the `FolderList` |
 | The other `courses` and `folders` commands | The `CommandReceipt` |
+| `models list` | The `ModelSettings` |
+| `models set`, `models test` | The `CommandReceipt`, the `ProviderCheck` |
 | `runs follow`, and `generate --follow` after its receipt | Each `GenerationEvent`, then `{ "type": "snapshot", "snapshot": … }` with the state it ended in. When old events are no longer kept, the `resync` frame and the snapshot of that moment come first |
 
 The types are those of `runtime/contract/generated/sdk.ts`. Text for people
@@ -182,7 +204,7 @@ as the runtime answered it.
 | 1 | Unexpected error, or `serve` could not start the runtime |
 | 2 | Wrong usage, a local file that cannot be read or written, or `courses delete`, `materials delete` or `sessions delete` without `--yes` |
 | 3 | No usable runtime: none is running, it did not come back, it refused the token, the connection file is unsafe or unreadable, or its contract does not fit this CLI |
-| 4 | The runtime refused the request, for example an unknown id, an outline that changed or a folder name that is taken |
+| 4 | The runtime refused the request, for example an unknown id, an outline that changed or a folder name that is taken. `models test`: the provider did not work |
 | 5 | The generation followed paused on a failure, or ended without finishing its course. The agent followed failed or was stopped, or the conversation was deleted |
 | 6 | The agent followed waits for an answer |
 | 130 | Interrupted with Ctrl-C |

@@ -8,6 +8,7 @@ import { takeUnimportedNotice } from '@/lib/legacy-browser-import/model-settings
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { adoptNewerView } from '@/lib/model-settings/adopt-newer-view';
 import { modelSettingsClient, type ModelSettingsClient } from '@/lib/model-settings/client';
+import { followModelSettings } from '@/lib/model-settings/follow';
 import { useSettingsStore } from '@/lib/store/settings';
 
 /**
@@ -54,8 +55,9 @@ async function run(): Promise<void> {
   }
 }
 
-/** Runs the import on load. Renders nothing. */
+/** Runs the import on load, and keeps the page's model settings current. Renders nothing. */
 export function ModelSettingsInit() {
+  useEffect(() => followModelSettings(modelSettingsClient), []);
   useEffect(() => {
     const persist = useSettingsStore.persist;
     if (persist.hasHydrated()) {

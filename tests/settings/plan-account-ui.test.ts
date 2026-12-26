@@ -74,7 +74,7 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: string, init?: RequestInit) => {
       const path = String(input);
-      if (!path.startsWith('/api/plan-accounts/')) return Response.json({ quota });
+      if (!path.startsWith('/api/plan-accounts/')) return Response.json(quota);
       // What the account can buy: plan-purchase-ui.test.ts.
       if (path.endsWith('/shop')) return Response.json({}, { status: 404 });
       posts.push({ path, body: JSON.parse(String(init?.body)) });

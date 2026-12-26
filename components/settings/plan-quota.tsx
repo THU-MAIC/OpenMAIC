@@ -13,10 +13,9 @@ import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils';
 import type { PlanQuota, PlanQuotaWindow } from '@/lib/model-settings/plan-status';
+import { readProviderQuota } from '@/lib/model-settings/provider-checks';
 
 const tp = 'settings.tokenPlan';
-
-const UNAVAILABLE: PlanQuota = { status: 'unavailable' };
 
 /** Capabilities a plan may meter on their own. */
 const CATEGORY_LABEL_KEYS: Record<string, string> = {
@@ -44,13 +43,7 @@ export function usePlanQuotas(providerIds: readonly string[]) {
   const ask = useCallback(async (id: string) => {
     const request = (latest.current.get(id) ?? 0) + 1;
     latest.current.set(id, request);
-    const res = await fetch(
-      `/api/model-config/plan-status?provider=${encodeURIComponent(id)}`,
-    ).catch(() => null);
-    const json = res?.ok
-      ? ((await res.json().catch(() => null)) as { quota?: PlanQuota } | null)
-      : null;
-    const quota = json?.quota ?? UNAVAILABLE;
+    const quota = await readProviderQuota(id);
     if (latest.current.get(id) !== request) return;
     setEntries((current) => ({
       ...current,

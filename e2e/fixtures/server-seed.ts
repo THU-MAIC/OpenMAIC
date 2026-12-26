@@ -8,7 +8,7 @@
  * first write mints is the one the page then browses with, so the seeded
  * course belongs to the browser under test.
  */
-import type { Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 
 // The workspace packages are ESM-only while Playwright loads specs as
 // CommonJS, so they are imported dynamically where they are used.
@@ -26,6 +26,29 @@ export interface SeedDocument {
  */
 export function uniqueStageId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+/**
+ * Open a page and wait until its requests are answered and none has followed
+ * for half a second. Unlike `networkidle`, this lets the notification stream
+ * stay open: it only has to have been answered.
+ */
+export async function gotoSettled(page: Page, url: string): Promise<void> {
+  const pending = new Set<Request>();
+  let quietSince = Date.now();
+  const answered = (request: Request) => {
+    if (pending.delete(request)) quietSince = Date.now();
+  };
+  page.on('request', (request) => pending.add(request));
+  page.on('requestfinished', answered);
+  page.on('requestfailed', answered);
+  page.on('response', (response) => {
+    if (new URL(response.url()).pathname === '/api/v1/notifications') answered(response.request());
+  });
+  await page.goto(url);
+  await expect
+    .poll(() => pending.size === 0 && Date.now() - quietSince >= 500, { timeout: 20_000 })
+    .toBe(true);
 }
 
 /** Store one course document as the page's owner. */

@@ -1,13 +1,12 @@
 /**
- * `/api/verify-pdf-provider` probes a saved document provider through the
+ * `checkProvider` probes a saved document provider through the
  * strict provider transport.
  *
- * These tests drive the real route, the real saved-provider resolution, the
+ * These tests drive the real handler, the real saved-provider resolution, the
  * real SSRF guard and the real pinned transport against loopback HTTP servers.
  * Stubbed:
  *
- *  - the deployment and workspace layers (runtime test hooks) and the
- *    request's workspace;
+ *  - the deployment and workspace layers (runtime test hooks);
  *  - `node:dns`, so a hostname can answer the URL-layer guard and the
  *    connect-time lookup differently (DNS rebinding) or fail to resolve; and
  *  - the global `fetch`, replaced with a spy that must never be called — the
@@ -20,15 +19,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
 
-import { POST } from '@/app/api/verify-pdf-provider/route';
 import { destroyAudioProviderDispatchersForTests } from '@/lib/server/provider-fetch';
 import {
   setDeploymentConfigForTests,
   setWorkspaceLayerLoaderForTests,
 } from '@/lib/server/model-config/runtime';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
+import { check } from '@/tests/helpers/model-settings-handlers';
 
 const mocks = vi.hoisted(() => ({
   // Used by the URL-layer guard (`node:dns` promises API).
@@ -43,10 +41,6 @@ vi.mock('@/lib/persistence/server-provider', () => ({
 vi.mock('@/lib/persistence/owner-merges', () => ({
   isOwnerRetired: async () => false,
   canonicalizeStoredOwner: async (ownerId: string) => ownerId,
-}));
-vi.mock('@/lib/server/model-config/runtime', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/model-config/runtime')>()),
-  requestWorkspaceId: async () => 'user:alice',
 }));
 
 vi.mock('node:dns', async (importOriginal) => {
@@ -73,22 +67,24 @@ const PUBLIC: Answer[] = [{ address: '93.184.216.34', family: 4 }];
 const LOOPBACK: Answer[] = [{ address: '127.0.0.1', family: 4 }];
 
 const CONNECTION_FAILED = {
-  status: 500,
+  status: 502,
   json: {
-    success: false,
-    errorCode: 'INTERNAL_ERROR',
-    error: 'Cannot connect to server, please check the Base URL',
+    error: {
+      code: 'PROVIDER_UNREACHABLE',
+      message: 'Cannot connect to server, please check the Base URL',
+    },
   },
 };
 const AUTH_FAILED = {
-  status: 500,
+  status: 403,
   json: {
-    success: false,
-    errorCode: 'INTERNAL_ERROR',
-    error: 'Authentication failed, please check the API Key',
+    error: {
+      code: 'PROVIDER_AUTH_FAILED',
+      message: 'Authentication failed, please check the API Key',
+    },
   },
 };
-const SUCCESS = { status: 200, json: { success: true, message: 'Connection successful' } };
+const SUCCESS = { status: 200, json: { message: 'Connection successful' } };
 
 /** A callback-style `dns.lookup` stand-in that always returns `addresses`. */
 function answerWith(addresses: Answer[]) {
@@ -153,32 +149,23 @@ async function closedPort(): Promise<number> {
   return port;
 }
 
-async function postVerifyPdfProvider(body: Record<string, unknown>) {
-  const request = new Request('http://localhost/api/verify-pdf-provider', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const res = await POST(request as unknown as NextRequest);
-  return { status: res.status, json: await res.json() };
-}
-
 type Provider = NonNullable<ModelConfigFile['providers']>[string];
 
 /** Verify the deployment's saved provider `pdf`, declared as `provider`. */
-function verifyDeployment(provider: Provider) {
+async function verifyDeployment(provider: Provider) {
   setDeploymentConfigForTests({
     layer: { source: 'deployment', config: { providers: { pdf: provider } } },
     legacy: false,
     notices: [],
   });
-  return postVerifyPdfProvider({ provider: 'pdf' });
+  const res = await check('pdf', 'document');
+  return { status: res.status, json: await res.json() };
 }
 
 const originalAllowLocal = process.env.ALLOW_LOCAL_NETWORKS;
 const globalFetch = vi.fn();
 
-describe('POST /api/verify-pdf-provider for a saved provider', () => {
+describe('the check of a saved document provider', () => {
   beforeEach(() => {
     for (const mock of Object.values(mocks)) mock.mockReset();
     destroyAudioProviderDispatchersForTests();
@@ -276,7 +263,10 @@ describe('POST /api/verify-pdf-provider for a saved provider', () => {
       baseUrl: `${deepseek.origin}/wrong-prefix`,
     });
 
-    expect(res).toEqual(CONNECTION_FAILED);
+    expect(res).toEqual({
+      status: 404,
+      json: { error: { ...CONNECTION_FAILED.json.error, code: 'PROVIDER_NOT_FOUND' } },
+    });
   });
 
   it('verifies a self-hosted MinerU on a local network', async () => {
@@ -338,9 +328,7 @@ describe('POST /api/verify-pdf-provider for a saved provider', () => {
     expect(res).toEqual({
       status: 400,
       json: {
-        success: false,
-        errorCode: 'MISSING_REQUIRED_FIELD',
-        error: 'API Key is required for MiniCPM-OCR',
+        error: { code: 'MISSING_REQUIRED_FIELD', message: 'API Key is required for MiniCPM-OCR' },
       },
     });
   });
@@ -379,11 +367,7 @@ describe('POST /api/verify-pdf-provider for a saved provider', () => {
 
     expect(res).toEqual({
       status: 403,
-      json: {
-        success: false,
-        errorCode: 'REDIRECT_NOT_ALLOWED',
-        error: 'Redirects are not allowed',
-      },
+      json: { error: { code: 'REDIRECT_NOT_ALLOWED', message: 'Redirects are not allowed' } },
     });
     expect(origin.requests()).toBe(1);
     expect(target.requests()).toBe(0);

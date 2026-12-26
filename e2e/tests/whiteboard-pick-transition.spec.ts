@@ -1,7 +1,12 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures/base';
 import { ClassroomPage } from '../pages/classroom.page';
-import { seedServerDocument, setCurrentScene, uniqueStageId } from '../fixtures/server-seed';
+import {
+  gotoSettled,
+  seedServerDocument,
+  setCurrentScene,
+  uniqueStageId,
+} from '../fixtures/server-seed';
 
 test.setTimeout(120_000);
 
@@ -37,7 +42,7 @@ async function seedSlideWithBoard(page: Page, actions: unknown[]): Promise<strin
       }),
     );
   });
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoSettled(page, '/');
 
   const stageId = uniqueStageId('e2e-whiteboard-pick-transition');
   const now = Date.now();
