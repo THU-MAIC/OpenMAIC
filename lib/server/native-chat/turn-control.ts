@@ -116,6 +116,7 @@ export async function controlTurn(
     ...(type !== 'continue' ? { position: command.position } : {}),
     ...(type === 'replace' ? { question: command.question } : {}),
   };
+  let superseded: string | undefined;
   let start: { executionId: string; leaseMs: number } | undefined;
   try {
     const receipt = await acceptChatCommand(
@@ -148,6 +149,11 @@ export async function controlTurn(
         }
         if (type !== 'progress') state.controlSeq = seq;
         state.controllerId = controllerId;
+        if (
+          state.status === 'running' &&
+          (type === 'stop' || type === 'leave' || type === 'replace')
+        )
+          superseded = state.executionId;
         const starts = type === 'replace' || resume;
         if (starts) {
           // Only a resume may repeat an unfinished attempt. A replacement starts
@@ -183,6 +189,9 @@ export async function controlTurn(
       },
       admission?.principal,
     );
+    // Only a committed command may stop the previous task. A replay must
+    // never cancel the execution that now owns this session.
+    if (superseded && !receipt.duplicate) provider.cancelExecution?.(superseded);
     if (!start || receipt.duplicate) return receipt;
     return {
       ...receipt,
@@ -206,19 +215,33 @@ export async function superviseTurn<T>(
   writer: ReturnType<typeof outputWriter>,
   shutdown: AbortSignal,
   run: (signal: AbortSignal) => Promise<T>,
+  authorize?: (signal: AbortSignal) => Promise<void>,
 ) {
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, shutdown]);
   signal.throwIfAborted();
   const delay = Math.max(1, Math.floor(writer.leaseMs / 3));
   let timer: ReturnType<typeof setTimeout>;
+  let beating = false;
   async function tick() {
-    if (signal.aborted) return;
-    const alive = await writer.heartbeat().catch(() => false);
+    if (signal.aborted || writer.completed()) return;
+    try {
+      await authorize?.(signal);
+    } catch (error) {
+      if (!writer.completed()) controller.abort(error);
+      return;
+    }
+    if (signal.aborted || writer.completed()) return;
+    // Keep checking access even while an append holds up the writer queue.
+    // Never enqueue a second heartbeat behind one still waiting for the lock.
+    timer = setTimeout(tick, delay);
+    if (beating) return;
+    beating = true;
+    const alive = await writer.heartbeat(signal).catch(() => false);
+    beating = false;
     // A heartbeat queued behind the final write observes a closed writer.
     if (writer.completed()) return;
     if (!alive) controller.abort();
-    if (!signal.aborted) timer = setTimeout(tick, delay);
   }
   timer = setTimeout(tick, delay);
   try {
