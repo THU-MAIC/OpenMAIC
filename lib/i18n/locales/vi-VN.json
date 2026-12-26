@@ -9,6 +9,12 @@
     "retry": "Thử lại",
     "close": "Đóng"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "Dịch vụ tạo ảnh đã từ chối khóa API hiện tại. Vui lòng kiểm tra trong phần cài đặt.",
+    "PROVIDER_NOT_FOUND": "Dịch vụ tạo ảnh không tìm thấy mô hình hoặc địa chỉ API này. Vui lòng kiểm tra trong phần cài đặt.",
+    "PROVIDER_UNREACHABLE": "Không thể kết nối với dịch vụ tạo ảnh. Vui lòng kiểm tra mạng và địa chỉ API trong phần cài đặt, hoặc thử lại sau.",
+    "UPSTREAM_ERROR": "Dịch vụ tạo ảnh trả về lỗi. Vui lòng thử lại sau."
+  },
   "errors": {
     "UNAUTHENTICATED": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
     "RUNTIME_UNAVAILABLE": "Dịch vụ không phản hồi. Vui lòng thử lại sau.",

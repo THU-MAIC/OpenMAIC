@@ -9,6 +9,12 @@
     "retry": "Tentar novamente",
     "close": "Fechar"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "O serviço de imagens recusou a chave de API atual. Verifique-a nas configurações.",
+    "PROVIDER_NOT_FOUND": "O serviço de imagens não encontrou este modelo ou endereço da API. Verifique-os nas configurações.",
+    "PROVIDER_UNREACHABLE": "Não foi possível conectar ao serviço de imagens. Verifique sua rede e o endereço da API nas configurações ou tente novamente mais tarde.",
+    "UPSTREAM_ERROR": "O serviço de imagens retornou um erro. Tente novamente mais tarde."
+  },
   "errors": {
     "UNAUTHENTICATED": "Sua sessão expirou. Entre novamente.",
     "RUNTIME_UNAVAILABLE": "O serviço não está respondendo. Tente novamente mais tarde.",

@@ -45,7 +45,7 @@ export function PlaybackVideoContent({
   const showError = media?.resolution.kind === 'failed';
   const canRetry = mediaResolutionCanRetry(media?.resolution);
   // A refusal shows why instead of a Retry that would fail the same way.
-  const failureNotice = mediaFailureNotice(t, task?.errorCode);
+  const failureNotice = mediaFailureNotice(t, task?.errorCode, 'video');
 
   const finishVideo = useCallback(() => {
     const canvas = useCanvasStore.getState();
@@ -207,7 +207,7 @@ export function PlaybackImageContent({
   const state = getPlaybackImageState(media?.resolution ?? { kind: 'placeholder' });
   const canRetry = mediaResolutionCanRetry(media?.resolution);
   // A refusal shows why instead of a Retry that would fail the same way.
-  const failureNotice = mediaFailureNotice(t, task?.errorCode);
+  const failureNotice = mediaFailureNotice(t, task?.errorCode, 'image');
 
   if (state === 'pending') {
     return (

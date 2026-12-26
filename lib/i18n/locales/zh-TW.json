@@ -9,6 +9,12 @@
     "retry": "重試",
     "close": "關閉"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "圖片服務拒絕了目前的 API 金鑰，請前往設定檢查。",
+    "PROVIDER_NOT_FOUND": "圖片服務未找到該模型或 API 位址，請前往設定核對。",
+    "PROVIDER_UNREACHABLE": "無法連線至圖片服務，請檢查網路及設定中的 API 位址，或稍後重試。",
+    "UPSTREAM_ERROR": "圖片服務傳回異常，請稍後重試。"
+  },
   "errors": {
     "UNAUTHENTICATED": "登入已失效，請重新登入。",
     "RUNTIME_UNAVAILABLE": "服務暫時無回應，請稍後重試。",

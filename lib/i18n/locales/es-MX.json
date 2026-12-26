@@ -9,6 +9,12 @@
     "retry": "Reintentar",
     "close": "Cerrar"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "El servicio de imágenes rechazó la clave de API actual. Revísala en Configuración.",
+    "PROVIDER_NOT_FOUND": "El servicio de imágenes no encontró este modelo o esta dirección de la API. Revísalos en Configuración.",
+    "PROVIDER_UNREACHABLE": "No se pudo conectar con el servicio de imágenes. Revisa tu red y la dirección de la API en Configuración, o inténtalo de nuevo más tarde.",
+    "UPSTREAM_ERROR": "El servicio de imágenes devolvió un error. Inténtalo de nuevo más tarde."
+  },
   "errors": {
     "UNAUTHENTICATED": "Tu sesión venció. Vuelve a iniciar sesión.",
     "RUNTIME_UNAVAILABLE": "El servicio no responde. Inténtalo de nuevo más tarde.",

@@ -9,6 +9,12 @@
     "retry": "다시 시도",
     "close": "닫기"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "이미지 서비스가 현재 API 키를 거부했습니다. 설정에서 확인하세요.",
+    "PROVIDER_NOT_FOUND": "이미지 서비스에서 이 모델 또는 API 주소를 찾을 수 없습니다. 설정에서 확인하세요.",
+    "PROVIDER_UNREACHABLE": "이미지 서비스에 연결할 수 없습니다. 네트워크와 설정의 API 주소를 확인하거나 나중에 다시 시도하세요.",
+    "UPSTREAM_ERROR": "이미지 서비스에서 오류를 반환했습니다. 나중에 다시 시도하세요."
+  },
   "errors": {
     "UNAUTHENTICATED": "로그인이 만료되었습니다. 다시 로그인하세요.",
     "RUNTIME_UNAVAILABLE": "서비스가 응답하지 않습니다. 나중에 다시 시도하세요.",
