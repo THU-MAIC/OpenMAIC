@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Queryable } from '@openmaic/storage/runtime/pg';
 import { abortable } from '@/lib/server/agent-runtime/abortable';
-import { confirmDisplay, type Display } from './whiteboard-frame';
+import { confirmFrame, type FrameConfirmation } from './whiteboard-frame';
 import type { Entry } from './revealed-history';
 import {
   appendLocked,
@@ -30,7 +30,7 @@ export type Command = {
   controlSeq: number;
 } & (
   | { type: 'continue' }
-  | { type: 'progress'; position: Position | null; display?: Display }
+  | { type: 'progress'; position: Position | null; frame?: FrameConfirmation }
   | { type: 'leave' | 'stop'; position: Position | null }
   | { type: 'replace'; position: Position | null; question: string }
 );
@@ -89,10 +89,11 @@ async function validatePosition(tx: Queryable, scope: Scope, turn: Locked, next:
     if (!earlier) return true;
     required = earlier;
   }
-  const shown = turn.state.displayedEdit;
+  const confirmed = turn.state.confirmedEdit;
   return (
-    !!shown &&
-    (shown.seq > required.seq || (shown.seq === required.seq && shown.event >= required.event))
+    !!confirmed &&
+    (confirmed.seq > required.seq ||
+      (confirmed.seq === required.seq && confirmed.event >= required.event))
   );
 }
 
@@ -135,7 +136,7 @@ export async function controlTurn(
     turnSeq,
     controlSeq,
     ...(type !== 'continue' ? { position: command.position } : {}),
-    ...(type === 'progress' && command.display ? { display: command.display } : {}),
+    ...(type === 'progress' && command.frame ? { frame: command.frame } : {}),
     ...(type === 'replace' ? { question: command.question } : {}),
   };
   let superseded: string | undefined;
@@ -167,9 +168,9 @@ export async function controlTurn(
             // Stop must remain available, but seal only the last trusted prefix.
             command.position = state.position;
           }
-          if (type === 'progress' && command.display) {
+          if (type === 'progress' && command.frame) {
             if (!isDeepStrictEqual(command.position, state.position)) throw new TurnConflict();
-            await confirmDisplay(tx, scope, turn, command.display);
+            await confirmFrame(tx, scope, turn, command.frame);
           }
           if (
             (state.status === 'stopped' || controllerId !== state.controllerId) &&

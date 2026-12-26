@@ -839,7 +839,11 @@ describe.skipIf(!url)('Native classroom context', () => {
           controlSeq,
           commandId: randomUUID(),
           position: null,
-          display: { publicationSeq: receipt.seq, digest: await sha256Canonical(state.whiteboard) },
+          frame: {
+            kind: 'displayed',
+            publicationSeq: receipt.seq,
+            digest: await sha256Canonical(state.whiteboard),
+          },
         });
       }
       // A slow reader sees the handoff and both progress records, not the private publications.
