@@ -391,6 +391,21 @@ defaults to 30 s, while Docker's `stop_grace_period` defaults to 10 s, which the
 default wait fills. To wait longer, raise the grace with it; the bundled Compose
 setup waits 25 s within a 30 s grace.
 
+To have learners confirm before a course changes folders in My courses or on the classic home, add `beforeMoveCourse`
+to the value of your `WorkbenchShellExtensionsProvider`
+(`lib/workbench/shell-extensions.tsx`):
+
+```tsx
+beforeMoveCourse: (course, folder) =>
+  folder?.id !== sharedFolderId || askToShare(course.name), // your own dialog
+```
+
+It is asked when a course is dragged or moved from its menu, and `folder` is absent when the
+course leaves its folder. The course stays where it is until the answer, and stays there if it
+is `false` or the promise rejects. A folder created for the course from that menu is not asked
+about. This is no permission: the agent, the command line and the API move courses without
+asking.
+
 ## The host directory
 
 A deployment keeps its own code in `host/`, at the root of the repository.

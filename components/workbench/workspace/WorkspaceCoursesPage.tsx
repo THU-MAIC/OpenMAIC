@@ -84,6 +84,7 @@ import {
 } from '@/lib/generation-run-client/course-card';
 import type { RunSnapshot } from '@/lib/generation-run-client/types';
 import { useClassroomHref } from '@/lib/workbench/shell-extensions';
+import { useCourseMove } from '@/lib/workbench/use-course-move';
 import { filterByName } from '@/lib/workbench/workspace-tree';
 import { apiRenameStage, StageRenameError, STAGE_NAME_MAX_LENGTH } from '@/lib/live/server-api';
 import {
@@ -526,6 +527,8 @@ export function WorkspaceCoursesPage({
     return () => observer.disconnect();
   }, [hasMore, pageKey, shownCount]);
 
+  const moveCourse = useCourseMove(courses.folders, courses.moveCourse);
+
   // ── Drag: file into a folder, out of one, or reorder ────────────────
   // Every card is a row of one kind, keyed by its typed key, so folders and
   // courses reorder among each other. A folder card is also where a course is
@@ -547,8 +550,8 @@ export function WorkspaceCoursesPage({
       if (kind !== 'course') return;
       const dragged = courses.classrooms.find((course) => course.id === courseId);
       // Onto the folder it is in, or out of none: not a move.
-      if (dragged?.isOwner === false || (dragged?.folderId ?? undefined) === target) return;
-      void courses.moveCourse(courseId, target);
+      if (!dragged || dragged.isOwner === false || dragged.folderId === target) return;
+      void moveCourse(dragged, target);
     },
   });
   /** What is being carried, if anything. */
@@ -653,7 +656,7 @@ export function WorkspaceCoursesPage({
         requestThumbnail={requestThumbnail}
         onOpen={() => onOpenCourse(course.id)}
         folders={foldersAvailable && own ? courses.folders : null}
-        onMove={(target) => void courses.moveCourse(course.id, target)}
+        onMove={(target) => void moveCourse(course, target)}
         onCreateAndMove={() => startNewFolder(course.id)}
         nameField={
           edit?.kind === 'course' && edit.targetId === course.id
