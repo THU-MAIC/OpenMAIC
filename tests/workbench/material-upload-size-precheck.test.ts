@@ -5,7 +5,7 @@ vi.mock('@/lib/workbench/material-upload', () => ({ uploadMaterialFile: upload }
 
 import { createWorkbenchTranslator } from '@/lib/i18n/workbench';
 
-const capabilitiesUrl = '/api/generate-classroom/capabilities';
+const optionsUrl = '/api/v1/generation-options';
 const MiB = 1024 * 1024;
 
 let client: typeof import('@/lib/workbench/session-store');
@@ -53,7 +53,7 @@ describe('workbench material upload size precheck', () => {
     expect(error.userMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
       'File too large. Please select a file no larger than 12.5 MB.',
     );
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(capabilitiesUrl, { cache: 'no-store' });
+    expect(fetchMock.mock.calls.map(([input]) => input)).toEqual([optionsUrl]);
   });
 
   it.each([
@@ -170,7 +170,7 @@ describe('workbench material upload size precheck', () => {
     resolve(Response.json({ materials: { maxDocumentBytes: 10, maxMediaBytes: 20 } }));
     await Promise.all([first, second]);
     await client.uploadWorkbenchMaterial(file());
-    expect(fetchMock.mock.calls.filter(([input]) => input === capabilitiesUrl)).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([input]) => input === optionsUrl)).toHaveLength(1);
     expect(upload).toHaveBeenCalledTimes(3);
   });
 
@@ -200,7 +200,7 @@ describe('workbench material upload size precheck', () => {
         status: 413,
         maxBytes: 4,
       });
-      expect(fetchMock.mock.calls.filter(([input]) => input === capabilitiesUrl)).toHaveLength(1);
+      expect(fetchMock.mock.calls.filter(([input]) => input === optionsUrl)).toHaveLength(1);
       expect(upload).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();

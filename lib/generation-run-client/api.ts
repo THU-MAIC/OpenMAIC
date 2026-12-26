@@ -51,31 +51,6 @@ export function runErrorText(
     : t(fallbackKey);
 }
 
-async function failure(
-  response: Response,
-  fallbackKey: string,
-  fallbackValues: Record<string, string | number> = {},
-): Promise<RunApiError> {
-  const body = (await response.json().catch(() => null)) as {
-    error?: unknown;
-    message?: unknown;
-    errorCode?: unknown;
-  } | null;
-  const message =
-    typeof body?.error === 'string'
-      ? body.error
-      : typeof body?.message === 'string'
-        ? body.message
-        : undefined;
-  return new RunApiError(
-    response.status,
-    typeof body?.errorCode === 'string' ? body.errorCode : undefined,
-    message,
-    fallbackKey,
-    fallbackValues,
-  );
-}
-
 /** In front of the contract's own `/v1` paths. */
 const RUNTIME_BASE_URL = '/api';
 
@@ -235,9 +210,8 @@ export interface MaterialPolicy {
 }
 
 export async function fetchMaterialPolicy(): Promise<MaterialPolicy> {
-  const response = await fetch('/api/generate-classroom/capabilities', { cache: 'no-store' });
-  if (!response.ok) throw await failure(response, 'upload.generateFailed');
-  return ((await response.json()) as { materials: MaterialPolicy }).materials;
+  const { materials } = await ask(runtime.getGenerationOptions(), 'upload.generateFailed');
+  return materials as MaterialPolicy;
 }
 
 /** The MIME type a material is uploaded as (some browsers report OOXML files generically). */

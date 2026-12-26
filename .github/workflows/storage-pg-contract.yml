@@ -135,6 +135,7 @@ jobs:
             tests/server/generate-classroom-api.pg.test.ts \
             tests/server/generation-runs.pg.test.ts \
             tests/server/generation-run-hooks.pg.test.ts \
+            tests/kernel/server/agents.pg.test.ts \
             tests/kernel/server/course-edit.pg.test.ts \
             tests/kernel/server/course-generation.pg.test.ts \
             tests/kernel/server/courses.pg.test.ts \
@@ -149,6 +150,7 @@ jobs:
             tests/kernel/server/session-run-wrapping.pg.test.ts \
             tests/kernel/server/session-turn-admission.pg.test.ts \
             tests/kernel/server/sessions.pg.test.ts \
+            tests/kernel/server/skills.pg.test.ts \
             tests/kernel/server/upload-admission.pg.test.ts \
             tests/server/render-queue.pg.test.ts \
             tests/server/material-extraction.pg.test.ts \

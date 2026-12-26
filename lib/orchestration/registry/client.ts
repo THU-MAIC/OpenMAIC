@@ -1,84 +1,54 @@
 /**
- * The browser's client for the agents API (`/api/agents`): the owner's
- * custom agents live on the server, built-in agents in code. Used by the
- * registry store (`./store.ts`); nothing here keeps state.
+ * The owner's custom agents as the browser calls them: the `agents` of the
+ * Runtime contract, which the web server forwards under `/api/v1`. Built-in
+ * agents are in code. Used by the registry store (`./store.ts`); nothing here
+ * keeps state. A refusal is the SDK's `RuntimeApiError`.
  */
+import { createRuntimeClient, RuntimeApiError, type Agent } from '@/runtime/contract/generated/sdk';
+import { sendCommand } from '@/lib/utils/runtime-command';
+
 import type { CustomAgent, CustomAgentFields } from './schema';
 import type { AgentConfig } from './types';
-import { AGENTS_ENDPOINT, agentFromView, type AgentView } from './wire';
 
-type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+/** No token: the web server resolves the owner from the page's own identity. */
+const runtime = createRuntimeClient({
+  baseUrl: '/api',
+  fetch: (url, init) => fetch(url, { ...init, cache: 'no-store' }),
+});
 
-/** A refusal of the agents API, with its status and code. */
-export class AgentRegistryRequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code?: string,
-  ) {
-    super(message);
-    this.name = 'AgentRegistryRequestError';
-  }
+function agentConfig({ createdAt, updatedAt, ...agent }: Agent): AgentConfig {
+  return {
+    ...(agent as Omit<AgentConfig, 'createdAt' | 'updatedAt'>),
+    createdAt: new Date(createdAt),
+    updatedAt: new Date(updatedAt),
+  };
 }
-
-async function failure(response: Response, what: string): Promise<AgentRegistryRequestError> {
-  const body = (await response.json().catch(() => null)) as {
-    error?: { code?: unknown; message?: unknown };
-  } | null;
-  const code = typeof body?.error?.code === 'string' ? body.error.code : undefined;
-  const message =
-    typeof body?.error?.message === 'string' ? body.error.message : `HTTP ${response.status}`;
-  return new AgentRegistryRequestError(`${what}: ${message}`, response.status, code);
-}
-
-const defaultFetch: Fetch = (input, init) => fetch(input, init);
-
-const agentPath = (id: string) => `${AGENTS_ENDPOINT}/${encodeURIComponent(id)}`;
 
 /** The owner's custom agents (the built-in ones come from code). */
-export async function fetchCustomAgents(fetchImpl: Fetch = defaultFetch): Promise<AgentConfig[]> {
-  const response = await fetchImpl(AGENTS_ENDPOINT, { cache: 'no-store' });
-  if (!response.ok) throw await failure(response, 'list agents');
-  const body = (await response.json()) as { agents?: AgentView[] };
-  return (body.agents ?? []).filter((view) => !view.readOnly).map(agentFromView);
+export async function fetchCustomAgents(): Promise<AgentConfig[]> {
+  const { agents } = await runtime.listAgents();
+  return agents.filter((agent) => !agent.isDefault).map(agentConfig);
 }
 
-async function agentAnswer(response: Response, what: string): Promise<AgentConfig> {
-  if (!response.ok) throw await failure(response, what);
-  return agentFromView(((await response.json()) as { agent: AgentView }).agent);
+export async function createCustomAgent(agent: CustomAgent): Promise<void> {
+  await sendCommand('create-agent', (idempotencyKey) =>
+    runtime.createAgent({ idempotencyKey, body: agent }),
+  );
 }
 
-export async function createCustomAgent(
-  agent: CustomAgent,
-  fetchImpl: Fetch = defaultFetch,
-): Promise<AgentConfig> {
-  const response = await fetchImpl(AGENTS_ENDPOINT, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ agent }),
-  });
-  return agentAnswer(response, 'create agent');
-}
-
-export async function updateCustomAgent(
-  id: string,
-  fields: CustomAgentFields,
-  fetchImpl: Fetch = defaultFetch,
-): Promise<AgentConfig> {
-  const response = await fetchImpl(agentPath(id), {
-    method: 'PUT',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ agent: fields }),
-  });
-  return agentAnswer(response, 'update agent');
+export async function updateCustomAgent(id: string, fields: CustomAgentFields): Promise<void> {
+  await sendCommand('update-agent', (idempotencyKey) =>
+    runtime.updateAgent({ id, idempotencyKey, body: fields }),
+  );
 }
 
 /** Delete a custom agent; one that is already gone counts as deleted. */
-export async function deleteCustomAgent(
-  id: string,
-  fetchImpl: Fetch = defaultFetch,
-): Promise<void> {
-  const response = await fetchImpl(agentPath(id), { method: 'DELETE' });
-  if (response.ok || response.status === 404) return;
-  throw await failure(response, 'delete agent');
+export async function deleteCustomAgent(id: string): Promise<void> {
+  try {
+    await sendCommand('delete-agent', (idempotencyKey) =>
+      runtime.deleteAgent({ id, idempotencyKey }),
+    );
+  } catch (error) {
+    if (!(error instanceof RuntimeApiError && error.status === 404)) throw error;
+  }
 }

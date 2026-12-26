@@ -10,7 +10,7 @@ let availableProbe: Promise<boolean> | null = null;
  *
  * Reads the `enabled` field of `GET /api/agent/runtime`: it is
  * `isAgentRuntimeConfigured()` (the flag AND a `DATABASE_URL`), the same
- * check the agent routes such as `/api/agent/skills` gate on. A failed probe
+ * check the agent's operations such as `/api/v1/skills` gate on. A failed probe
  * answers false without being cached, so a later mount asks again.
  */
 function probeAgentRuntimeAvailable(): Promise<boolean> {

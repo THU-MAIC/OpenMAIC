@@ -114,6 +114,7 @@ const SENDERS: Record<string, string> = {
   'lib/web-fetch/providers/jina.ts': 'timeouts for `proxyFetch`',
   'lib/web-fetch/providers/kimi.ts': 'timeouts for `proxyFetch`',
   'lib/web-search/claude.ts': 'the SDK sends through `proxyFetch`',
+  'lib/workbench/agent-skills-client.ts': IN_BROWSER,
   'lib/workbench/guide-course.ts': IN_BROWSER,
   'lib/workbench/material-library-client.ts': IN_BROWSER,
   'lib/workbench/session-client.ts': IN_BROWSER,
@@ -211,9 +212,6 @@ const REACHES_A_SERVICE = [
   'savedMediaConnection',
 ];
 const NAMES_THE_OWNER = ['withRequestServiceCaller', 'answerForOwner'];
-const ROUTES_WITHOUT_CALLS: Record<string, string> = {
-  'app/api/generate-classroom/capabilities/route.ts': 'only tells what is configured',
-};
 
 let sources: SourceFile[];
 beforeAll(() => {
@@ -300,6 +298,6 @@ describe('the service call hook', () => {
         some(calls, REACHES_A_SERVICE) &&
         !some(calls, NAMES_THE_OWNER),
     );
-    expect(routes).toEqual(Object.keys(ROUTES_WITHOUT_CALLS));
+    expect(routes).toEqual([]);
   });
 });

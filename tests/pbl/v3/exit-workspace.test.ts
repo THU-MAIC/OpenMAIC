@@ -219,7 +219,7 @@ async function mount(
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === '/api/agent/skills') return response([]);
+      if (url === '/api/v1/skills') return response({ skills: [] });
       if (url.startsWith('/api/pbl/v3/report?'))
         return response({
           studyId: view.id,

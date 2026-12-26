@@ -2,7 +2,7 @@
 
 /**
  * The settings dialog offers the Skills section only when the agent runtime
- * can serve it. `/api/agent/skills` 404s without the runtime, so showing the
+ * can serve it. `/api/v1/skills` answers 501 without the runtime, so showing the
  * item there would only ever show a load error.
  *
  *  1. runtime off (`enabled: false` from `/api/agent/runtime`): no Skills item;

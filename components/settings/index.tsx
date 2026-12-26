@@ -54,8 +54,8 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
 
   // Navigation
   const [requestedSection, setActiveSection] = useState<SettingsSection>('token-plan');
-  // Skills are served by the agent runtime (`/api/agent/skills` 404s without
-  // it), so the section is offered only once the server says the runtime is
+  // Skills are served by the agent runtime (without it the server refuses
+  // them), so the section is offered only once the server says the runtime is
   // available. Until then — and on a deployment without it — the item is
   // hidden, and a request to open it lands on the first section instead.
   const skillsAvailable = useAgentRuntimeAvailable();

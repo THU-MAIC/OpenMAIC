@@ -10,8 +10,13 @@ import {
   isDocumentWriteRefusedError,
 } from '@openmaic/storage';
 
-import { hostErrorCode, type CommandReceipt, type ResourceRef } from '@/runtime/contract';
-import { refuse, type ErrorResult } from '@/runtime/server/handler';
+import {
+  hostErrorCode,
+  type CommandReceipt,
+  type OperationId,
+  type ResourceRef,
+} from '@/runtime/contract';
+import { refuse, type ErrorResult, type OperationHandler } from '@/runtime/server/handler';
 import {
   isLockContention,
   isOwnerBusyError,
@@ -22,12 +27,21 @@ import {
 } from '@/lib/persistence/owner-merges';
 import { isStorableText } from '@/lib/persistence/owner-bound-document-store';
 import { CommandKeyReusedError, type AcceptedCommand } from '@/lib/persistence/runtime-commands';
+import { isOwnerKnownRetired } from '@/lib/server/identity/retirement';
 
 /** The browser drops the identity that was claimed, or it would be refused for as long as it keeps the cookie. */
 export const ownerRetired = () =>
   refuse(403, OWNER_RETIRED, 'This identity was merged into an account; sign in to continue.', {
     'set-cookie': [...retiredCredentialCookies()],
   });
+
+/** A read's handler, for an owner that was not claimed. A write is refused in its transaction. */
+export const currentOwner =
+  <Id extends OperationId>(handler: OperationHandler<Id>): OperationHandler<Id> =>
+  async (context) =>
+    (await isOwnerKnownRetired(context.caller.principal.ownerId))
+      ? ownerRetired()
+      : handler(context);
 
 export const notFound = () => refuse(404, 'NOT_FOUND', 'Not found');
 

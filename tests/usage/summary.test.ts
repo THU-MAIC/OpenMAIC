@@ -1,7 +1,6 @@
-import { NextRequest } from 'next/server';
 import { describe, expect, it, vi } from 'vitest';
-import { GET } from '@/app/api/usage/route';
 import { readUsageRecords, type UsageRecord } from '@/lib/server/usage-storage';
+import { readUsageSummary } from '@/lib/server/usage-summary';
 
 vi.mock('@/lib/server/usage-storage', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/server/usage-storage')>();
@@ -11,7 +10,7 @@ vi.mock('@/lib/server/usage-storage', async (importOriginal) => {
   };
 });
 
-describe('GET /api/usage', () => {
+describe('the usage summary', () => {
   it('does not add cache detail fields again to displayed token totals', async () => {
     const record: UsageRecord = {
       id: '1',
@@ -30,12 +29,11 @@ describe('GET /api/usage', () => {
     };
     vi.mocked(readUsageRecords).mockResolvedValueOnce([record]);
 
-    const response = await GET(new NextRequest('http://localhost/api/usage'));
-    const body = await response.json();
+    const summary = await readUsageSummary();
 
-    expect(body.totals.llmTokens).toBe(120);
-    expect(body.byModel[0].totalTokens).toBe(120);
-    expect(body.byModel[0].cacheReadTokens).toBe(30);
-    expect(body.byModel[0].cacheCreationTokens).toBe(10);
+    expect(summary.totals.llmTokens).toBe(120);
+    expect(summary.byModel[0]!.totalTokens).toBe(120);
+    expect(summary.byModel[0]!.cacheReadTokens).toBe(30);
+    expect(summary.byModel[0]!.cacheCreationTokens).toBe(10);
   });
 });
