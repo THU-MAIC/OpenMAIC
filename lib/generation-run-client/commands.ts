@@ -7,7 +7,7 @@
  * same id and the server answers what the first one did.
  */
 import { newCommandId } from '@/lib/utils/command-id';
-import { confirmRunOutline, holdRunOutline, retryRun } from './api';
+import { confirmRunOutline, holdRunOutline, retryRun, startMediaRun } from './api';
 import type { RunView } from './types';
 import type { SceneOutline } from '@/lib/types/generation';
 
@@ -69,4 +69,18 @@ export async function retryRunMedia(
     commandId: commandIdFor(key, 'retry-media'),
     media: { elementId },
   });
+}
+
+/**
+ * Generate one image or video of a course no run produced again. `failure` is
+ * the run of the course that reported it last, if any did, and where in that
+ * run: each run counts its own. Answers the run that generates it.
+ */
+export function generateCourseMedia(
+  courseId: string,
+  elementId: string,
+  failure: { runId: string; seq: number } | undefined,
+): Promise<string> {
+  const key = `${courseId}:media:${elementId}:${failure ? `${failure.runId}:${failure.seq}` : ''}`;
+  return startMediaRun(commandIdFor(key, 'media'), { courseId, elementIds: [elementId] });
 }

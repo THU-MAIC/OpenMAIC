@@ -164,7 +164,7 @@ async function checkStart(ownerId: string, input: GenerationRunInput): Promise<v
 }
 
 /** The id and the limits of the run to create, with what the host attached when it admitted it. */
-async function admitStart(
+export async function admitStart(
   ownerId: string,
   input: GenerationRunInput,
   start?: StartRequest,

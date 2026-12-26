@@ -50,6 +50,7 @@ import { useClassroomSession } from '@/lib/classroom/use-classroom-session';
 import { useEditModeFreshness } from '@/lib/classroom/use-edit-mode-freshness';
 import { useProducerConversation } from '@/lib/classroom/use-producer-conversation';
 import { applySceneDeepLink } from '@/lib/classroom/scene-deep-link';
+import { useCourseMediaRuns } from '@/lib/generation-run-client/use-course-media-runs';
 import { useRunCourse } from '@/lib/generation-run-client/use-run-course';
 import {
   pendingSceneFailureText,
@@ -294,6 +295,8 @@ function ClassroomSurfaceContent({
   // A course a server-side generation run produces: the classroom follows the
   // run (its scenes, media and pauses) and sends it Retry.
   const runCourse = useRunCourse({ classroomId, ready: !loading && !error });
+  // Any other course gets failed media from runs of its own.
+  useCourseMediaRuns({ classroomId, ready: !loading && !error });
   // The pending scene's failure card shows the first outline not yet produced;
   // the run's guidance belongs there only when that is the scene it stopped at.
   const pendingOutlineId = useStageStore((s) => s.generatingOutlines[0]?.id);

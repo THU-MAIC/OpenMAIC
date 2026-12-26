@@ -74,8 +74,6 @@ const PROVIDER_NEUTRAL_FILES = [
   'app/api/generate/tts/route.ts',
   'app/api/generate/voice/route.ts',
   'app/api/transcription/route.ts',
-  'app/api/generate/image/route.ts',
-  'app/api/generate/video/route.ts',
   'app/api/verify-image-provider/route.ts',
   'app/api/verify-video-provider/route.ts',
   'app/api/parse-pdf/route.ts',

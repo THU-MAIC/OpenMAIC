@@ -121,6 +121,7 @@ type SdkTypes = {
   GenerationAgents: Sdk.GenerationAgents;
   OutlineReview: Sdk.OutlineReview;
   StartGenerationBody: Sdk.StartGenerationBody;
+  StartMediaGenerationBody: Sdk.StartMediaGenerationBody;
   GenerationInput: Sdk.GenerationInput;
   SceneOutline: Sdk.SceneOutline;
   GenerationOutline: Sdk.GenerationOutline;

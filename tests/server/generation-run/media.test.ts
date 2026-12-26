@@ -258,7 +258,6 @@ describe('media step services', () => {
     expect(mocks.generateVideoStep).toHaveBeenCalledWith(
       {
         options: { prompt: 'Sun', aspectRatio: '16:9' },
-        fromOutline: true,
         connection,
         onProviderTask,
         resume,
@@ -295,7 +294,6 @@ describe('media step services', () => {
         { log },
       );
       expect(mocks.generateVideoStep.mock.calls[0]![0]).toMatchObject({
-        fromOutline: true,
         options: { prompt: 'Sun', aspectRatio },
       });
     },
@@ -397,6 +395,7 @@ describe('recording a submitted video task', () => {
           if (change.step) steps.set(change.step.id, change.step.output);
         },
         place: vi.fn(async () => true),
+        wanted: async () => true,
         stopping: () => false,
       },
     };

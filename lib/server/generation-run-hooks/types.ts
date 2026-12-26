@@ -38,7 +38,8 @@ export type GenerationRunAttributes = Readonly<Record<string, string>>;
 
 /**
  * The route a run was started from. The Runtime's `POST /v1/generations` starts
- * the same run as `POST /api/generation-runs` and is reported as that one.
+ * the same run as `POST /api/generation-runs` and is reported as that one, and
+ * so is its `POST /v1/generations/media`.
  */
 export type GenerationStartOrigin = 'generation-runs' | 'generate-classroom';
 
@@ -50,7 +51,7 @@ export interface GenerationStartContext {
   readonly principal: OwnerPrincipal;
   /** The owner the run is created under (`principal.ownerId`). */
   readonly ownerId: string;
-  /** The validated run input. */
+  /** The validated run input. With `media`, the run only generates those images and videos of a course. */
   readonly input: Readonly<GenerationRunInput>;
   /**
    * The start request, for its headers. Its body was already read. For a start
@@ -307,7 +308,8 @@ export interface GenerationRunHooks {
   readonly name: string;
   /**
    * May this start create a run? Called for a start on
-   * `POST /api/generation-runs` and `POST /api/generate-classroom`, after
+   * `POST /api/generation-runs`, `POST /api/generate-classroom` and the
+   * media-only `POST /v1/generations/media` (when it creates a run), after
    * every built-in check (the body, the required models, the materials and
    * agents, the owner's run limits).
    *

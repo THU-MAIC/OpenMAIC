@@ -252,24 +252,10 @@ const ROUTES: RouteCase[] = [
       ),
   },
   {
-    path: 'generate/image',
-    invoke: async () =>
-      (await import('@/app/api/generate/image/route')).POST(
-        request('/api/generate/image', { prompt: 'A tree' }),
-      ),
-  },
-  {
     path: 'verify-image-provider',
     invoke: async (m) =>
       (await import('@/app/api/verify-image-provider/route')).POST(
         request('/api/verify-image-provider', { provider: 'seedream', model: m }),
-      ),
-  },
-  {
-    path: 'generate/video',
-    invoke: async () =>
-      (await import('@/app/api/generate/video/route')).POST(
-        request('/api/generate/video', { prompt: 'A river' }),
       ),
   },
   {

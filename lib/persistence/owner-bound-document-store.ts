@@ -229,7 +229,25 @@ export interface CreateOnlyDocumentStore<TScene extends SceneLike, TStage extend
     sceneId: string,
     mutate: (scene: TScene | null) => TScene | null,
     after?: SceneMutationHook,
+    options?: SceneMutationOptions,
   ): Promise<boolean>;
+  /**
+   * `mutateScene` for the course's own fields: null leaves them as they are. A
+   * course an older version stored is migrated with the write.
+   */
+  mutateStage(
+    stageId: string,
+    mutate: (stage: TStage) => TStage | null,
+    after?: SceneMutationHook,
+  ): Promise<boolean>;
+}
+
+export interface SceneMutationOptions {
+  /**
+   * Migrate a course an older version stored together with this write. Without
+   * it such a course refuses the write (`DocumentVersionError`).
+   */
+  bringCurrent?: boolean;
 }
 
 /** What {@link StageRowStore.renameStage} writes. */
@@ -536,6 +554,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     sceneId: string,
     mutate: (scene: TScene | null) => TScene | null,
     after?: SceneMutationHook,
+    { bringCurrent = false }: SceneMutationOptions = {},
   ): Promise<boolean> {
     return this.tagged({ stageId, mode: 'mutate', content: true }, () =>
       this.runTransaction(async (queryable) => {
@@ -549,7 +568,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
           const content = (
             scene as SceneLike & { content?: { type?: string; projectV3?: unknown } }
           ).content;
-          if (content?.type === 'pbl' && content.projectV3) {
+          if (bringCurrent || (content?.type === 'pbl' && content.projectV3)) {
             // Publish the draft against a migrated document on this transaction.
             await putSceneBringingCurrent(pinned, stageId, scene, sanitizedDocument);
           } else {
@@ -558,6 +577,32 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         }
         await after?.(queryable, next !== null);
         return next !== null;
+      }),
+    );
+  }
+
+  mutateStage(
+    stageId: string,
+    mutate: (stage: TStage) => TStage | null,
+    after?: SceneMutationHook,
+  ): Promise<boolean> {
+    return this.tagged({ stageId, mode: 'mutate', content: true }, () =>
+      this.runTransaction(async (queryable) => {
+        const pinned = this.pinnedToTransaction(queryable);
+        const document = await pinned.loadDocument(stageId);
+        const next = document && mutate(document.stage);
+        if (next) {
+          try {
+            await pinned.putStage(stageId, sanitizeSceneContent(next));
+          } catch (error) {
+            if (!(error instanceof DocumentVersionError) || error.kind !== 'not-current') {
+              throw error;
+            }
+            await pinned.saveDocument(sanitizedDocument({ ...document, stage: next }));
+          }
+        }
+        await after?.(queryable, Boolean(next));
+        return Boolean(next);
       }),
     );
   }
