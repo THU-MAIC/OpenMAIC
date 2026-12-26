@@ -229,7 +229,11 @@ export interface CreateDocumentOptions {
 export class StageIdTakenError extends Error {
   readonly code = 'STAGE_ID_TAKEN' as const;
 
-  constructor(readonly stageId: string) {
+  constructor(
+    readonly stageId: string,
+    /** Who has it: this owner, still or until it was deleted, or someone else. */
+    readonly holder: 'owner' | 'owner-deleted' | 'other',
+  ) {
     super(`a course with the id ${JSON.stringify(stageId)} already exists`);
     this.name = 'StageIdTakenError';
   }
@@ -434,12 +438,15 @@ async function openCourseIn(
       [courseId],
     );
     if (occupied.rows[0]?.exists) {
-      if (operation.exclusive) throw new StageIdTakenError(courseId);
+      if (operation.exclusive) throw new StageIdTakenError(courseId, 'other');
       throw new StageAccessError(courseId, ownerId, 'reserved-document');
     }
     return;
   }
-  if (operation.exclusive) throw new StageIdTakenError(courseId);
+  if (operation.exclusive) {
+    const own = row.deleted_at === null ? 'owner' : 'owner-deleted';
+    throw new StageIdTakenError(courseId, row.owner_id === ownerId ? own : 'other');
+  }
   if (row.owner_id !== ownerId) throw new StageAccessError(courseId, ownerId, 'foreign');
   if (row.deleted_at !== null && operation.mode !== 'delete') {
     throw new StageAccessError(courseId, ownerId, 'tombstoned');
@@ -477,7 +484,7 @@ async function finishCreateIn(
     // so it must be the transaction that created the course. Anything
     // else is a broken invariant: refuse rather than commit without
     // the rows `inTransaction` owes.
-    if (!created) throw new StageIdTakenError(courseId);
+    if (!created) throw new StageIdTakenError(courseId, 'owner');
     await operation.exclusive.inTransaction?.(tx.db);
   }
 }

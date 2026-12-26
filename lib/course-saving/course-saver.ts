@@ -8,7 +8,7 @@
  * - When an answer is lost, the same edit goes out again before anything newer:
  *   it may have been applied, and what it says may be undone here since.
  */
-import { isAnswerLost } from '@/lib/utils/runtime-command';
+import { byteLength, isAnswerLost, requestDeadline } from '@/lib/utils/runtime-command';
 import type { Scene } from '@/lib/types/stage';
 import { createRuntimeClient } from '@/runtime/contract/generated/sdk';
 
@@ -31,27 +31,20 @@ export const KEEPALIVE_BUDGET_BYTES = 48 * 1024;
 
 let keepaliveBytes = 0;
 
-const byteLength = (text: string) => new TextEncoder().encode(text).byteLength;
-
-/** As `HttpDocumentStore` bounds its requests: 30 seconds, and more for a large body on a slow link. */
-const deadlineMs = (bytes: number) =>
-  Math.min(30_000 + (bytes / (100 * 1024)) * 1_000, 10 * 60_000);
+/** A small save goes on when the page closes while it is on its way. */
+export const savingFetch: typeof fetch = async (url, init) => {
+  const bytes = typeof init?.body === 'string' ? byteLength(init.body) : Infinity;
+  const keepalive = keepaliveBytes + bytes <= KEEPALIVE_BUDGET_BYTES;
+  if (keepalive) keepaliveBytes += bytes;
+  try {
+    return await fetch(url, { ...init, credentials: 'include', keepalive });
+  } finally {
+    if (keepalive) keepaliveBytes -= bytes;
+  }
+};
 
 /** No token: the web server resolves the owner from the page's own identity. */
-const runtime = createRuntimeClient({
-  baseUrl: '/api',
-  fetch: async (url, init) => {
-    // A small save goes on when the page closes while it is on its way.
-    const bytes = typeof init?.body === 'string' ? byteLength(init.body) : Infinity;
-    const keepalive = keepaliveBytes + bytes <= KEEPALIVE_BUDGET_BYTES;
-    if (keepalive) keepaliveBytes += bytes;
-    try {
-      return await fetch(url, { ...init, credentials: 'include', keepalive });
-    } finally {
-      if (keepalive) keepaliveBytes -= bytes;
-    }
-  },
-});
+const runtime = createRuntimeClient({ baseUrl: '/api', fetch: savingFetch });
 
 export interface UnloadSave {
   /** Leaving now would lose a change. */
@@ -158,18 +151,12 @@ export class CourseSaver {
   }
 
   private async request(plan: CourseEditPlan): Promise<void> {
-    // Until the answer is read: a request that never ends would hold up every later save.
-    const deadline = new AbortController();
-    const bytes = byteLength(JSON.stringify(plan.body));
-    const timer = setTimeout(() => deadline.abort(), deadlineMs(bytes));
     try {
-      const { signal } = deadline;
+      const signal = requestDeadline(plan.body);
       await runtime.editCourse({ id: this.stageId, body: plan.body }, { signal });
     } catch (error) {
       this.failing = true;
       throw error;
-    } finally {
-      clearTimeout(timer);
     }
     this.failing = false;
     recordAppliedEdit(this.copy, plan);

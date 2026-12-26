@@ -40,9 +40,9 @@ export type FailureKind =
   | 'not-bound'
   /** The asset store has no room for these bytes. */
   | 'quota'
-  /** 403 on a document this owner does not own. */
+  /** The course belongs to someone else. */
   | 'forbidden'
-  /** 404 on a write: the target is gone (for a course: deleted on the server). */
+  /** The target of a write is gone (for a course: deleted on the server). */
   | 'not-found'
   /** 400 / 413 / 422 and the like: the server refuses this item as it is. */
   | 'permanent';
@@ -109,6 +109,8 @@ export function classifyFailure(error: unknown): Failure {
   if (code === 'OWNER_RETIRED') return failure('retired');
   if (code === 'FORBIDDEN_LEARNER') return failure('owner-changed');
   if (code === 'LEGACY_IMPORT_NOT_BOUND') return failure('not-bound');
+  if (code === 'COURSE_ID_TAKEN') return failure('forbidden');
+  if (code === 'COURSE_DELETED') return failure('not-found');
   if (status === 401 || code === 'INVALID_CREDENTIAL') return failure('unauthorized');
   if (status === 507 || code === 'ASSET_QUOTA_EXCEEDED') return failure('quota');
   if (status === 0) {

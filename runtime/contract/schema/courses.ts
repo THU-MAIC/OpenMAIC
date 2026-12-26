@@ -107,6 +107,26 @@ export const CreateCourseBody = Type.Object({
 });
 export type CreateCourseBody = Static<typeof CreateCourseBody>;
 
+export const AddCourseBody = Type.Object(
+  {
+    dslVersion: Type.Optional(
+      Type.String({
+        description:
+          'The version of the format the content is in. An older one is brought up to date; without it the content is taken for the oldest.',
+      }),
+    ),
+    stage: Type.Record(Type.String(), Type.Unknown(), {
+      description: 'The course itself: `id`, as in the path, `name` and its settings.',
+    }),
+    scenes: Type.Array(Type.Record(Type.String(), Type.Unknown()), {
+      description: 'Its pages, each as `CourseScene.content`.',
+    }),
+    outline: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  },
+  { description: 'A whole course, as an export of one holds it.' },
+);
+export type AddCourseBody = Static<typeof AddCourseBody>;
+
 export const RenameCourseBody = Type.Object({ name: CourseName });
 export type RenameCourseBody = Static<typeof RenameCourseBody>;
 

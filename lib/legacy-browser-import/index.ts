@@ -233,6 +233,7 @@ async function runLocked(
       sources: opened,
       clients,
       documents: clients.documents,
+      courses: clients.courses,
       runtime: clients.runtime,
       initiallyOwned: new Set(owned.keys()),
       owned,

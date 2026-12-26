@@ -16,8 +16,8 @@
  * Each such reference is uploaded through `commitToPool` (the one client-side
  * "bytes to pool, id to document" sequence) and written back through the
  * existing funnels -- `persistGeneratedMediaReference` for slide media,
- * `persistNarrationReference` for speech -- which rewrite the document under
- * the per-course document lock and keep an open editor in step. Nothing here
+ * `persistNarrationReference` for speech -- which set only the fields they
+ * changed, and keep an open editor in step. Nothing here
  * invents a reference format: the document ends up exactly as the normal save
  * path would have left it.
  *
@@ -33,10 +33,9 @@ import { rowBelongsToAction } from '@/lib/audio/adopt-cached-narration';
 import { persistNarrationReference } from '@/lib/audio/persist-narration-reference';
 import { db, mediaFileKey } from '@/lib/device-storage/database';
 import type { AssetMeta } from '@openmaic/dsl';
-import type { DocumentStore } from '@openmaic/storage';
 
-import type { AppDocument, AppStage } from '@/lib/document-store';
-import type { AppScene } from '@/lib/types/stage';
+import type { StoredCourses } from '@/lib/course-saving/stored-course';
+import type { AppDocument } from '@/lib/document-store';
 import {
   readLegacyAudioFile,
   readLegacyMediaFiles,
@@ -112,8 +111,8 @@ export interface MediaFillContext {
   readonly checkpoint: () => void;
   /** Derived speech audio id -> the legacy courses that name it (see `sources.ts`). */
   readonly speechHolders: () => Promise<SpeechHolders>;
-  /** The importer's fenced document store: write-backs go through it. */
-  readonly documents: DocumentStore<AppScene, AppStage>;
+  /** The importer's fenced courses: write-backs go through them. */
+  readonly courses: StoredCourses;
   /** The importer's fenced asset upload. */
   readonly putAsset: (data: Blob, meta: AssetMeta) => Promise<string>;
 }
@@ -291,7 +290,6 @@ async function commitUpload(
   stageId: string,
   context: MediaFillContext,
 ): Promise<PoolCommitOutcome<unknown>> {
-  const deps = { store: context.documents };
   if (upload.family === 'speech') {
     return commitToPool<boolean>({
       put: context.putAsset,
@@ -302,7 +300,8 @@ async function commitUpload(
         ? {}
         : { meta: { durationSeconds: upload.durationSeconds } }),
       ...(upload.retain ? { retain: upload.retain } : {}),
-      writeBack: (assetId) => persistNarrationReference(stageId, upload.ref, assetId, deps),
+      writeBack: (assetId) =>
+        persistNarrationReference(stageId, upload.ref, assetId, context.courses),
       mirror: async () => undefined,
     });
   }
@@ -334,7 +333,7 @@ async function commitUpload(
           assetId,
           ...(posterAssetId ? { posterAssetId } : {}),
         },
-        deps,
+        context.courses,
       ),
     mirror: async () => undefined,
   });

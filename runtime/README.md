@@ -84,7 +84,8 @@ through one client, `lib/course-library-client.ts`. It reads every page of the
 list before it answers, and sends a command whose answer was lost once more with
 the same `Idempotency-Key`. Opening a course still uses
 `/api/persistence/**` and `/api/stages/{id}/**`; saving one goes through
-`POST /v1/courses/{id}/edit` (`lib/course-saving`).
+`POST /v1/courses/{id}/edit` and adding one with its content through
+`POST /v1/courses/{id}/create` (`lib/course-saving`).
 
 The skills (`lib/workbench/agent-skills-client.ts`), the custom agents
 (`lib/orchestration/registry/client.ts`), the usage page and what a generation can
@@ -250,9 +251,10 @@ into an account. Used for another resource, action or content it answers
 is recorded in the transaction that applies the command: in `runtime_commands`,
 which every resource shares, or for generations in `generation_run_commands`.
 
-**Bodies.** At most 32 MiB for an edit of a course, 1 MiB for a command on a
-generation and for a message, 1.5 MiB for a skill, 257 KiB for an agent, 64 KiB for
-most others; the limit applies while the body is read (`413`). A call that carries a recording
+**Bodies.** At most 32 MiB for an edit of a course and for one added with its
+content, 1 MiB for a command on a generation and for a message, 1.5 MiB for a
+skill, 257 KiB for an agent, 64 KiB for most others; the limit applies while the
+body is read (`413`). A call that carries a recording
 takes 36 MiB (see [Speech](#speech-in-the-contract)). The part of a file is
 sent as raw bytes, at most 8 MiB. Any other body that is not JSON or does
 not match the schema answers `400` and says where, not what it held.
@@ -371,6 +373,11 @@ deleted course, answer `404 NOT_FOUND` without saying why.
   `remaining` names the pages to ask for next, and a single larger page comes
   alone. Loading more than 64 MiB at once is refused (`413 COURSE_TOO_LARGE`):
   one page of that size, or a course in an older format, which is migrated whole.
+- **`POST /v1/courses/{id}/create`** adds a course that comes with its content,
+  under an id its author chose: the guide course, or one an earlier version kept
+  in the browser. It never writes over a course. The refusal says who has the id:
+  this owner (`COURSE_EXISTS`), this owner until they deleted it
+  (`COURSE_DELETED`), or someone else (`COURSE_ID_TAKEN`).
 - **`POST /v1/courses/{id}/edit`** changes pages, the outline and the course's own
   fields together or not at all. For each page it names the fields it changes, and
   they are set on the page as it is stored at that moment: edits of different

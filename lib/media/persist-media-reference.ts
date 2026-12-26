@@ -24,9 +24,8 @@
  * reclaims is the one where nothing could possibly hold the id — no store write
  * was ever issued and no live scene took it.
  */
-import { mutateDocument, type DocumentMigrationDeps } from '@/lib/document-store';
 import { createLogger } from '@/lib/logger';
-import { changeStoredCourse } from '@/lib/course-saving/stored-course';
+import { storedCourses, type StoredCourses } from '@/lib/course-saving/stored-course';
 import { flushStageSave, markStagePersistenceDirty, useStageStore } from '@/lib/store/stage';
 import type { Scene } from '@/lib/types/stage';
 import type { PendingChange } from '@/lib/utils/stage-storage';
@@ -128,121 +127,57 @@ function applyToLiveStage(stageId: string, rewrite: GeneratedMediaReferenceRewri
  */
 export async function persistGeneratedMediaReference(
   allocation: PendingMediaAllocation,
-  /** A document store other than the app's (the one-way importer's fenced one). */
-  deps: Pick<DocumentMigrationDeps, 'store'> = {},
+  /** Courses reached some other way than the app does (the one-way importer's fenced ones). */
+  courses?: StoredCourses,
 ): Promise<MediaReferenceWriteBackResult> {
   const { stageId } = allocation;
   const rewrite = rewriteOf(allocation);
-  let documentMatched = false;
-  // Set immediately BEFORE handing a write to the store, never after it
-  // resolves: a rejected request does not prove the server did not apply it,
-  // so an attempted write is enough to make the ids possibly-referenced.
-  let writeIssued = false;
-  const issuingWrite = () => {
-    if (writeIssued) return;
-    writeIssued = true;
-    // Visible from the moment a write is on the wire, not once the round trip
-    // ends. A save that flushes during that trip carries a snapshot taken
-    // before the rewrite, and the write boundary can only reconcile it against
-    // a record that already exists — and a departing-course flush gets no
-    // corrective pass afterwards, because the live store has moved on.
+  // The course on screen is saved as any edit of it is.
+  if (!courses && applyToLiveStage(stageId, rewrite)) {
     recordMediaAllocation(allocation);
-  };
-
-  if (!deps.store) {
-    // The course on screen is saved as any edit of it is.
-    if (applyToLiveStage(stageId, rewrite)) {
-      recordMediaAllocation(allocation);
-      await flushStageSave().catch((error: unknown) => {
-        throw new MediaReferenceWriteBackError(error, true);
-      });
-      return 'written';
-    }
-    let changing = false;
-    try {
-      const written = await changeStoredCourse(stageId, ({ stage, scenes }) => {
-        const changed = [
-          ...scenes.map((scene) => rewriteSceneMediaReference(scene, rewrite)),
-          rewriteStageMediaReference(stage, rewrite),
-        ].some(Boolean);
-        if (changed) {
-          changing = true;
-          recordMediaAllocation(allocation);
-        }
-        return changed;
-      });
-      // Looked at again after the read: the slide may have come on screen since.
-      if (applyToLiveStage(stageId, rewrite) || written) {
-        recordMediaAllocation(allocation);
-        return 'written';
-      }
-    } catch (error) {
-      const placedLive = applyToLiveStage(stageId, rewrite);
-      if (placedLive) recordMediaAllocation(allocation);
-      else if (changing) recordPendingMediaAllocation(allocation);
-      throw new MediaReferenceWriteBackError(error, placedLive || changing);
-    }
-    recordPendingMediaAllocation(allocation);
-    log.info(
-      `No slot of stage ${stageId} references ${allocation.placeholderRef} yet; holding the allocation until its scene arrives.`,
-    );
-    return 'held';
-  }
-  try {
-    await mutateDocument(
-      stageId,
-      async (document, store) => {
-        if (!document) return;
-        const now = Date.now();
-        for (const scene of document.scenes) {
-          if (!rewriteSceneMediaReference(scene, rewrite)) continue;
-          issuingWrite();
-          await store.putScene(stageId, { ...scene, updatedAt: now });
-          documentMatched = true;
-        }
-        if (rewriteStageMediaReference(document.stage, rewrite)) {
-          issuingWrite();
-          await store.putStage(stageId, { ...document.stage, updatedAt: now });
-          documentMatched = true;
-        }
-      },
-      deps,
-    );
-  } catch (error) {
-    // Whatever the document did or did not receive, the live store must not be
-    // left behind it: the next ordinary flush writes the live snapshot, and a
-    // snapshot still holding the placeholder would undo the half that landed.
-    const placedLive = applyToLiveStage(stageId, rewrite);
-    const retained = placedLive || writeIssued;
-    // Recorded only where the allocation survives — a record for bytes the
-    // caller is about to reclaim would outlive them and let a later save stamp
-    // a deleted id into the document, where it reads as "already generated" and
-    // stops anything from retrying. A write that was issued already recorded
-    // it above; this covers the branch where the live store took the rewrite
-    // without any write having gone out.
-    if (placedLive) recordMediaAllocation(allocation);
-    else if (writeIssued) recordPendingMediaAllocation(allocation);
-    throw new MediaReferenceWriteBackError(error, retained);
-  }
-
-  // No await may be introduced between this live check and the park below. The
-  // two are one decision: a scene committed between them would reconcile
-  // against a registry that does not hold the entry yet, and the entry it then
-  // finds nothing to give would sit there answering the skip test forever. That
-  // gap is exactly the defect this ordering exists to remove.
-  const liveMatched = applyToLiveStage(stageId, rewrite);
-  if (documentMatched || liveMatched) {
-    // Placed. Every later snapshot that still carries this placeholder — a
-    // queued save, an editor-history entry, a departing-course flush — is
-    // rewritten from this record at the persistence write boundary.
-    recordMediaAllocation(allocation);
+    await flushStageSave().catch((error: unknown) => {
+      throw new MediaReferenceWriteBackError(error, true);
+    });
     return 'written';
   }
-  {
-    recordPendingMediaAllocation(allocation);
-    log.info(
-      `No slot of stage ${stageId} references ${allocation.placeholderRef} yet; holding the allocation until its scene arrives.`,
-    );
-    return 'held';
+  // Set before the write is sent, never after it succeeds: a rejected request
+  // does not prove the server did not apply it, so an attempted write is enough
+  // to make the ids possibly-referenced.
+  let changing = false;
+  try {
+    const written = await (courses ?? storedCourses).change(stageId, ({ stage, scenes }) => {
+      const changed = [
+        ...scenes.map((scene) => rewriteSceneMediaReference(scene, rewrite)),
+        rewriteStageMediaReference(stage, rewrite),
+      ].some(Boolean);
+      if (changed) {
+        changing = true;
+        // Visible while the write is on its way: a save that flushes meanwhile
+        // carries a snapshot taken before the rewrite, and is corrected from
+        // this record.
+        recordMediaAllocation(allocation);
+      }
+      return changed;
+    });
+    // Looked at again after the read: the slide may have come on screen since.
+    // No await may come between this and the parking below: a scene committed in
+    // between would look for an entry that is not there yet.
+    if (applyToLiveStage(stageId, rewrite) || written) {
+      recordMediaAllocation(allocation);
+      return 'written';
+    }
+  } catch (error) {
+    // What the server did or did not take, the page on screen must not stay
+    // behind it. A record is kept only where the bytes are: one for bytes the
+    // caller is about to reclaim would let a later save name a deleted id.
+    const placedLive = applyToLiveStage(stageId, rewrite);
+    if (placedLive) recordMediaAllocation(allocation);
+    else if (changing) recordPendingMediaAllocation(allocation);
+    throw new MediaReferenceWriteBackError(error, placedLive || changing);
   }
+  recordPendingMediaAllocation(allocation);
+  log.info(
+    `No slot of stage ${stageId} references ${allocation.placeholderRef} yet; holding the allocation until its scene arrives.`,
+  );
+  return 'held';
 }

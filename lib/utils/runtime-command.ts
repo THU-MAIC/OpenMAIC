@@ -9,6 +9,20 @@ import { newCommandId } from '@/lib/utils/command-id';
 /** The pause before a command without an answer is sent again, once. */
 const RESEND_AFTER_MS = 500;
 
+export const byteLength = (text: string) => new TextEncoder().encode(text).byteLength;
+
+/**
+ * Ends a request that would hold up what waits for it, also while its answer is
+ * read. As `HttpDocumentStore` bounds its requests: 30 seconds, and more for a
+ * large body on a slow link.
+ */
+export function requestDeadline(body: object = {}): AbortSignal {
+  const uploadMs = (byteLength(JSON.stringify(body)) / (100 * 1024)) * 1_000;
+  const deadline = new AbortController();
+  setTimeout(() => deadline.abort(), Math.min(30_000 + uploadMs, 10 * 60_000));
+  return deadline.signal;
+}
+
 /** Whether the command may have been applied without this client hearing of it. */
 export function isAnswerLost(error: unknown): boolean {
   if (!(error instanceof RuntimeApiError)) return true;

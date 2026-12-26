@@ -312,7 +312,7 @@ describe('a clock that ran ahead', () => {
   it('does not defer the import until a far-off date', async () => {
     await seedLatestBrowser(storage);
     server.failWith = (operation, subject) =>
-      operation === 'saveDocument' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
+      operation === 'add' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
     await runLegacyBrowserImport(server.options(storage));
     server.failWith = () => undefined;
     const ledger = loadLedger(storage)!;

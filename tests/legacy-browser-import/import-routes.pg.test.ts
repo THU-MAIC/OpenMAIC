@@ -290,11 +290,9 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
 
   it('imports nothing for a second owner of the same browser', async () => {
     await seedLatestBrowser(storage);
-    // Owner A's run binds the browser, then stops on its first course write.
-    let failed = false;
+    // Owner A's run binds the browser, then cannot write its courses.
     onRequest = (method, path) => {
-      if (!failed && method === 'PUT' && path.startsWith('/api/persistence/documents/')) {
-        failed = true;
+      if (method === 'POST' && path.endsWith('/create')) {
         throw new TypeError('Failed to fetch');
       }
     };
@@ -317,7 +315,7 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
     // Another tab signs in as an unrelated owner right before the first
     // course is written: the server resolves B for that write.
     onRequest = (method, path) => {
-      if (method === 'PUT' && path.startsWith('/api/persistence/documents/')) cookie = COOKIE_B;
+      if (method === 'POST' && path.endsWith('/create')) cookie = COOKIE_B;
     };
 
     const outcome = await runLegacyBrowserImport({ storage, locks: null, now: () => NOW });

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { HttpDocumentStoreError } from '@openmaic/storage';
 
 const mocks = vi.hoisted(() => ({
   learnerKey: 'learner-1',
@@ -12,19 +11,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/persistence/bootstrap', () => ({
   getPersistenceLearnerKey: async () => mocks.learnerKey,
 }));
-vi.mock('@/lib/document-store', () => ({
-  mutateDocument: async (
-    id: string,
-    work: (doc: null, store: unknown) => Promise<void>,
-  ): Promise<void> =>
-    work(null, {
-      loadDocument: async () => (mocks.existing.has(id) ? { stage: { id } } : null),
-      saveDocument: async (document: { stage: { id: string } }) => {
-        if (mocks.saveError) throw mocks.saveError;
-        mocks.saved.push(document);
-        mocks.existing.add(document.stage.id);
-      },
-    }),
+vi.mock('@/lib/course-saving/stored-course', () => ({
+  storedCourses: {
+    add: async (document: { stage: { id: string } }) => {
+      if (mocks.saveError) throw mocks.saveError;
+      if (mocks.existing.has(document.stage.id)) throw refusal(409, 'COURSE_EXISTS');
+      mocks.saved.push(document);
+      mocks.existing.add(document.stage.id);
+    },
+  },
 }));
 
 import {
@@ -40,7 +35,10 @@ import {
   guideCourseGenerationOf,
   GUIDE_SEED_GENERATION,
 } from '@/lib/persistence/guide-course-id';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { resolveCourseChatBootstrap } from '@/lib/workbench/course-chat-bootstrap';
+
+const refusal = (status: number, code: string) => new RuntimeApiError(status, code, code);
 
 const doc = {
   stage: { id: 'guide-openmaic-zh', name: '5 分钟学会用 OpenMAIC' },
@@ -134,7 +132,7 @@ describe('the seeded guide course', () => {
   });
 
   it('asks for a reload when the server holds a guide course the list missed (a claim landed)', async () => {
-    mocks.saveError = new HttpDocumentStoreError(403, 'GUIDE_COURSE_EXISTS', 'exists');
+    mocks.saveError = refusal(403, 'GUIDE_COURSE_EXISTS');
     expect(await seedGuideCourse(undefined, [])).toBe('present');
     mocks.saveError = null;
     // Settled: a later load writes nothing.
@@ -143,7 +141,7 @@ describe('the seeded guide course', () => {
   });
 
   it('is not seeded again once deleted: the retired id is refused for good', async () => {
-    mocks.saveError = new HttpDocumentStoreError(409, 'STAGE_TOMBSTONED', 'retired');
+    mocks.saveError = refusal(409, 'COURSE_DELETED');
     expect(await seedGuideCourse(undefined, [])).toBe('settled');
     mocks.saveError = null;
     expect(await seedGuideCourse(undefined, [])).toBe('settled');
@@ -151,7 +149,7 @@ describe('the seeded guide course', () => {
   });
 
   it('tries again on a later load after a transient failure', async () => {
-    mocks.saveError = new HttpDocumentStoreError(503, 'UNAVAILABLE', 'down');
+    mocks.saveError = refusal(503, 'UNAVAILABLE');
     expect(await seedGuideCourse(undefined, [])).toBe('retry');
     mocks.saveError = null;
     expect(await seedGuideCourse(undefined, [])).toBe('created');
