@@ -12,10 +12,12 @@ import { getCapabilities } from '@/runtime/handlers/capabilities';
 import {
   createCourse,
   deleteCourse,
+  getCourseProgress,
   getCourseScenes,
   getCourseSnapshot,
   listCourses,
   moveCourse,
+  putCourseProgress,
   renameCourse,
 } from '@/runtime/handlers/courses';
 import { createFolder, deleteFolder, listFolders, renameFolder } from '@/runtime/handlers/folders';
@@ -143,6 +145,8 @@ const handlers: HandlerTable = {
   createCourse,
   getCourseSnapshot,
   getCourseScenes,
+  getCourseProgress,
+  putCourseProgress,
   renameCourse,
   moveCourse,
   deleteCourse,

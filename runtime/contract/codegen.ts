@@ -118,7 +118,7 @@ export function buildOpenApi(): JsonSchema {
     }
     const params = parameters(operation);
     const content =
-      operation.method === 'PUT'
+      operation.method === 'PUT' && !operation.body
         ? { 'application/octet-stream': {} }
         : operation.body && { 'application/json': { schema: withRefs(plain(operation.body)) } };
     (paths[operation.path] ??= {})[operation.method.toLowerCase()] = {
@@ -249,7 +249,7 @@ function inputType(operation: OperationDefinition): { type: string; optional: bo
     optional = false;
     fields.push(`  body: ${printType(plain(operation.body))};`);
   }
-  if (operation.method === 'PUT') fields.push('  body: BodyInit;');
+  if (operation.method === 'PUT' && !operation.body) fields.push('  body: BodyInit;');
   return { type: fields.length ? `{\n${fields.join('\n')}\n}` : 'Record<string, never>', optional };
 }
 
@@ -294,7 +294,7 @@ export function buildSdk(): string {
     const query = operation.query ? Object.keys(plain(operation.query).properties as object) : [];
     const answer = operation.response.kind;
     operationsInfo.push(
-      `  ${operationId}: { method: ${literal(operation.method)}, path: ${literal(operation.path)}, query: ${JSON.stringify(query)}, command: ${!!operation.command}, answer: ${literal(answer)} },`,
+      `  ${operationId}: { method: ${literal(operation.method)}, path: ${literal(operation.path)}, query: ${JSON.stringify(query)}, command: ${!!operation.command}, answer: ${literal(answer)}${operation.method === 'PUT' && operation.body ? ', json: true' : ''} },`,
     );
     const input = inputType(operation);
     const output =
@@ -316,6 +316,8 @@ export function buildSdk(): string {
     '  query: readonly string[];',
     '  command: boolean;',
     "  answer: 'json' | 'sse' | 'bytes';",
+    '  /** A `PUT` whose body is JSON, not raw bytes. */',
+    '  json?: true;',
     '}',
     '',
     'export const OPERATIONS = {',

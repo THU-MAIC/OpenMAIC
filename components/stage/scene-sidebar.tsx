@@ -86,6 +86,7 @@ export function SceneSidebar({
             <div
               key={scene.id}
               data-testid="scene-item"
+              data-active={isActive}
               onClick={() => {
                 if (onSceneSelect) {
                   onSceneSelect(scene.id);

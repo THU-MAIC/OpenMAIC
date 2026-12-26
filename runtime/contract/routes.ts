@@ -7,8 +7,9 @@
  * {@link CommandReceipt} as its answer. A `POST` without a key is a call: it asks
  * a service for something, or changes what lies there or what the installation
  * shares, and answers what came of it; repeated, it does so again. The one other
- * method is `PUT`, which stores the bytes of its body where its path says,
- * however often it is sent. A
+ * method is `PUT`, which stores its body, raw bytes or JSON, where its path says:
+ * sending it again changes nothing, so it needs no key, and the last one sent
+ * stands. A
  * resource's current state is read with its sequence number, from a snapshot or
  * a list; one whose changes are events of their own (`generations`, `sessions`)
  * has a resumable event stream too. The notification stream says only which
@@ -89,6 +90,9 @@ import {
   CourseSceneEntry,
   CourseScenes,
   CourseScenesQuery,
+  CourseProgress,
+  LearningPosition,
+  PutCourseProgressBody,
   CourseSnapshot,
   CreateCourseBody,
   ListCoursesQuery,
@@ -191,6 +195,9 @@ export const namedSchemas = {
   CourseSnapshot,
   CourseScene,
   CourseScenes,
+  LearningPosition,
+  CourseProgress,
+  PutCourseProgressBody,
   CreateCourseBody,
   RenameCourseBody,
   MoveCourseBody,
@@ -258,7 +265,7 @@ export type OperationResponse =
   | { kind: 'bytes'; description: string };
 
 export interface OperationDefinition {
-  /** The body of a `PUT` is raw bytes; that of any other method is {@link body}. */
+  /** The body of a `PUT` without a {@link body} schema is raw bytes. */
   method: 'GET' | 'POST' | 'PUT';
   /** With `{name}` placeholders, one per property of {@link params}. */
   path: string;
@@ -585,6 +592,30 @@ export const operations = {
     query: CourseScenesQuery,
     response: { kind: 'json', status: 200, schema: CourseScenes, description: 'The pages' },
     errors: [400, 404, 413],
+  },
+  getCourseProgress: {
+    method: 'GET',
+    path: '/v1/courses/{id}/progress',
+    tag: 'courses',
+    summary: 'Where the caller left a course',
+    description:
+      'The caller’s own position, in any course it may read. Every other learner has another one.',
+    params: CourseParams,
+    response: { kind: 'json', status: 200, schema: CourseProgress, description: 'The position' },
+    errors: [404],
+  },
+  putCourseProgress: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/progress',
+    tag: 'courses',
+    summary: 'Save where the caller is in a course',
+    description:
+      'Takes the place of the position before, whichever device saved it. Not checked against the course, which may be edited at any time. No notification names it.',
+    params: CourseParams,
+    body: PutCourseProgressBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    response: { kind: 'json', status: 200, schema: CourseProgress, description: 'What was saved' },
+    errors: [400, 403, 404, 413, 503],
   },
   renameCourse: {
     method: 'POST',

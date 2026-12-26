@@ -94,3 +94,12 @@ export function getLearnerKey(kv?: KVStore): Promise<string> {
   });
   return configuredInFlight;
 }
+
+/**
+ * The learner key now. {@link getLearnerKey} keeps the first one for the page,
+ * so after an account switch without a reload (`auth-change`) it still names
+ * the account before.
+ */
+export function currentLearnerKey(): Promise<string> {
+  return resolveConfiguredLearnerKey() ?? getLearnerKey();
+}

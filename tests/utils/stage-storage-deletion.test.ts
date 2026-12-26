@@ -82,14 +82,11 @@ const {
 
 vi.mock('@/lib/document-store', () => ({
   accessDocument: vi.fn(),
-  clearCurrentScene: vi.fn().mockResolvedValue(undefined),
   getDocumentStore: vi.fn(() => ({
     listDocuments: vi.fn().mockResolvedValue([]),
     loadDocument: vi.fn().mockResolvedValue(null),
   })),
-  loadCurrentScene: vi.fn().mockResolvedValue(null),
   mutateDocument,
-  saveCurrentScene: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/lib/utils/chat-storage', () => ({
   ChatStorageLockUnavailableError: class ChatStorageLockUnavailableError extends Error {},
@@ -107,7 +104,11 @@ vi.mock('@/lib/media/asset-pool', () => ({
   removeAsset: poolRemove,
 }));
 vi.mock('@/lib/media/use-asset-url', () => ({ assetRefExists }));
-vi.mock('@/lib/playback/cursor', () => ({ clearCursor: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('@/lib/playback/position', () => ({
+  forgetPosition: vi.fn().mockResolvedValue(undefined),
+  loadPosition: vi.fn().mockResolvedValue(null),
+  moveToPage: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/lib/quiz/persistence', () => ({ clearAllForScene: vi.fn() }));
 vi.mock('@/lib/runtime/store', () => ({
   beginStageRuntimeDeletionSafely: vi.fn(() => ({
@@ -150,7 +151,7 @@ import {
   stageDeletionSettled,
   unmarkStageDeleted,
 } from '@/lib/utils/deleted-stages';
-import { saveCurrentScene } from '@/lib/document-store';
+import { moveToPage } from '@/lib/playback/position';
 import { saveChatSessions } from '@/lib/utils/chat-storage';
 import { withRuntimeStorageSharedLock } from '@/lib/utils/chat-storage-lock';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
@@ -319,7 +320,7 @@ describe('saveStageDataIncremental vs deletion', () => {
     );
     expect(result).toBe('stale-dropped');
     expect(fakeStore.saveDocument).not.toHaveBeenCalled();
-    expect(vi.mocked(saveCurrentScene)).not.toHaveBeenCalled();
+    expect(vi.mocked(moveToPage)).not.toHaveBeenCalled();
     expect(vi.mocked(saveChatSessions)).not.toHaveBeenCalled();
   });
 });
@@ -383,16 +384,16 @@ describe('deletion epochs (delete → restore straddles)', () => {
       stageDeletionEpoch(stageId),
     );
     expect(result).toBe('stale-dropped');
-    expect(vi.mocked(saveCurrentScene)).not.toHaveBeenCalled();
+    expect(vi.mocked(moveToPage)).not.toHaveBeenCalled();
     expect(vi.mocked(saveChatSessions)).not.toHaveBeenCalled();
   });
 
-  it('re-checks between the two tail writes: a delete during saveCurrentScene fences the chat write', async () => {
+  it('re-checks between the two tail writes: a delete during moveToPage fences the chat write', async () => {
     // No lock spans the tail. When a batch dirties both currentScene and
     // chats, a delete can start while the first tail write is awaiting; the
     // chat write must re-check independently instead of riding the earlier
     // check.
-    vi.mocked(saveCurrentScene).mockImplementationOnce(async () => {
+    vi.mocked(moveToPage).mockImplementationOnce(async () => {
       markStageDeleted(stageId);
     });
     const result = await saveStageDataIncremental(
@@ -402,7 +403,7 @@ describe('deletion epochs (delete → restore straddles)', () => {
       stageDeletionEpoch(stageId),
     );
     expect(result).toBe('stale-dropped');
-    expect(vi.mocked(saveCurrentScene)).toHaveBeenCalledOnce();
+    expect(vi.mocked(moveToPage)).toHaveBeenCalledOnce();
     expect(vi.mocked(saveChatSessions)).not.toHaveBeenCalled();
   });
 
@@ -539,7 +540,7 @@ describe('saveStageData vs deletion', () => {
     );
     await saveStageData(stageId, makeData(stageId), stageDeletionEpoch(stageId));
     expect(fakeStore.saveDocument).not.toHaveBeenCalled();
-    expect(vi.mocked(saveCurrentScene)).not.toHaveBeenCalled();
+    expect(vi.mocked(moveToPage)).not.toHaveBeenCalled();
   });
 });
 

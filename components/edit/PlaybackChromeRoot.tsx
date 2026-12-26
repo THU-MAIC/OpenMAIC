@@ -73,7 +73,7 @@ import {
   readActionResumeState,
   saveActionResumePosition,
 } from '@/lib/playback/action-resume';
-import { loadCursor, saveCursor, type PlaybackCursor } from '@/lib/playback/cursor';
+import { currentPosition, flushPositions, loadPosition, moveToStep } from '@/lib/playback/position';
 import { ActionEngine } from '@/lib/action/engine';
 import { createAudioPlayer } from '@/lib/utils/audio-player';
 import { useDiscussionTTS } from '@/lib/hooks/use-discussion-tts';
@@ -373,8 +373,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     }, []);
     const discussionAbortRef = useRef<AbortController | null>(null);
     const presentationIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const cursorSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const pendingCursorRef = useRef<{ stageId: string; cursor: PlaybackCursor } | null>(null);
     const stageRef = useRef<HTMLDivElement>(null);
     const pauseEmbeddedMedia = useCallback(() => {
       stageRef.current?.querySelectorAll<HTMLMediaElement>('audio, video').forEach((media) => {
@@ -416,29 +414,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       currentPlaybackActionIndexRef.current = actionIndex;
       setCurrentPlaybackActionIndex(actionIndex);
     }, []);
-
-    const persistCursorSafely = useCallback(
-      ({ stageId, cursor }: { stageId: string; cursor: PlaybackCursor }) => {
-        void saveCursor(stageId, cursor).catch((error) => {
-          console.warn(`Failed to save playback cursor for stage ${stageId}:`, error);
-        });
-      },
-      [],
-    );
-
-    const scheduleCursorSave = useCallback(
-      (stageId: string, cursor: PlaybackCursor) => {
-        pendingCursorRef.current = { stageId, cursor };
-        if (cursorSaveTimerRef.current) clearTimeout(cursorSaveTimerRef.current);
-        cursorSaveTimerRef.current = setTimeout(() => {
-          cursorSaveTimerRef.current = null;
-          const pending = pendingCursorRef.current;
-          pendingCursorRef.current = null;
-          if (pending) persistCursorSafely(pending);
-        }, 1000);
-      },
-      [persistCursorSafely],
-    );
 
     const actionResumeStorageKey = useMemo(
       () => getActionResumeStorageKey(stage?.id ?? currentScene?.stageId),
@@ -807,7 +782,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
           discussionAbortRef.current = null;
         }
 
-        const sessionResumeCursor =
+        const sessionResume =
           currentScene && typeof window !== 'undefined'
             ? getActionResumeRestoreCursor(
                 readActionResumeState(window.sessionStorage, actionResumeStorageKey),
@@ -815,24 +790,34 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 currentScene.actions ?? [],
               )
             : { actionIndex: 0, position: null };
-        let savedResumeActionIndex = sessionResumeCursor.actionIndex;
         const playbackStageId = stage?.id ?? currentScene?.stageId;
-        if (currentScene && playbackStageId && !sessionResumeCursor.position) {
-          try {
-            const cursor = await loadCursor(playbackStageId);
-            if (
-              cursor?.sceneId === currentScene.id &&
-              currentScene.actions?.[cursor.actionIndex] &&
-              canJumpWithinReconstructablePrefix(currentScene.actions, 0, cursor.actionIndex)
-            ) {
-              savedResumeActionIndex = cursor.actionIndex;
-            }
-          } catch (error) {
-            console.warn(`Failed to load playback cursor for stage ${playbackStageId}:`, error);
+        const saved = playbackStageId
+          ? (currentPosition(playbackStageId) ?? (await loadPosition(playbackStageId)))
+          : null;
+        // This tab remembers the place within a step, but another device may
+        // have gone on in the same page since.
+        const sessionResumeCursor =
+          saved?.sceneId === currentScene?.id && saved?.actionIndex !== sessionResume.actionIndex
+            ? { actionIndex: 0, position: null }
+            : sessionResume;
+        let savedResumeActionIndex = sessionResumeCursor.actionIndex;
+        if (currentScene && !sessionResumeCursor.position) {
+          if (
+            saved?.sceneId === currentScene.id &&
+            currentScene.actions?.[saved.actionIndex] &&
+            canJumpWithinReconstructablePrefix(currentScene.actions, 0, saved.actionIndex)
+          ) {
+            savedResumeActionIndex = saved.actionIndex;
           }
         }
 
         if (cancelled) return;
+        if (currentScene && playbackStageId && savedResumeActionIndex > 0) {
+          moveToStep(playbackStageId, {
+            sceneId: currentScene.id,
+            actionIndex: savedResumeActionIndex,
+          });
+        }
 
         const savedResumeAction = currentScene?.actions?.[savedResumeActionIndex];
 
@@ -884,6 +869,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
           beforeSpeech: pauseInteractiveMedia,
           onModeChange: (mode) => {
             setEngineMode(mode);
+            if (mode === 'paused' || mode === 'idle') flushPositions();
           },
           onProgress: (snapshot) => {
             // Identity guard: a superseded engine (scene switch during an
@@ -893,10 +879,9 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             updateCurrentPlaybackActionIndex(snapshot.actionIndex);
             saveSceneResumePosition(snapshot.sceneId, snapshot.actionIndex);
             if (playbackStageId && snapshot.sceneId) {
-              scheduleCursorSave(playbackStageId, {
+              moveToStep(playbackStageId, {
                 sceneId: snapshot.sceneId,
                 actionIndex: snapshot.actionIndex,
-                updatedAt: new Date().toISOString(),
               });
             }
           },
@@ -1108,11 +1093,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       const audioPlayer = audioPlayerRef.current;
       const chatArea = chatAreaRef.current;
       return () => {
-        if (cursorSaveTimerRef.current) clearTimeout(cursorSaveTimerRef.current);
-        cursorSaveTimerRef.current = null;
-        const pendingCursor = pendingCursorRef.current;
-        pendingCursorRef.current = null;
-        if (pendingCursor) persistCursorSafely(pendingCursor);
+        flushPositions();
         saveSceneResumePosition(activeSceneIdRef.current, currentPlaybackActionIndexRef.current);
         if (engineRef.current) {
           engineRef.current.stop();

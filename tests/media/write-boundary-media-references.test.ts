@@ -12,10 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   mutateDocument: vi.fn(),
-  saveCurrentScene: vi.fn(),
   saveStageChats: vi.fn(),
 }));
 
+vi.mock('@/lib/playback/position', () => ({ moveToPage: vi.fn() }));
 vi.mock('@/lib/document-store', async () => {
   const actual =
     await vi.importActual<typeof import('@/lib/document-store')>('@/lib/document-store');

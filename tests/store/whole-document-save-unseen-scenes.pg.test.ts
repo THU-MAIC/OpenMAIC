@@ -26,10 +26,9 @@ vi.mock('@/lib/utils/chat-storage', () => ({
   loadChatSessions: vi.fn().mockResolvedValue([]),
   deleteChatSessions: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock('@/lib/document-store/current-scene', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/document-store/current-scene')>()),
-  saveCurrentScene: vi.fn().mockResolvedValue(undefined),
-  loadCurrentScene: vi.fn().mockResolvedValue(null),
+vi.mock('@/lib/playback/position', () => ({
+  loadPosition: vi.fn().mockResolvedValue(null),
+  moveToPage: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { configureDocumentStorage, resetDocumentStorageForTests } from '@/lib/document-store/store';

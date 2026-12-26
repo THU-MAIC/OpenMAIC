@@ -355,9 +355,11 @@ vi.mock('@/lib/playback/action-resume', () => ({
   readActionResumeState: () => null,
   saveActionResumePosition: vi.fn(),
 }));
-vi.mock('@/lib/playback/cursor', () => ({
-  loadCursor: vi.fn().mockResolvedValue(null),
-  saveCursor: vi.fn().mockResolvedValue(undefined),
+vi.mock('@/lib/playback/position', () => ({
+  currentPosition: () => null,
+  flushPositions: vi.fn(),
+  loadPosition: vi.fn().mockResolvedValue(null),
+  moveToStep: vi.fn(),
 }));
 vi.mock('@/lib/action/engine', () => ({ ActionEngine: class {} }));
 vi.mock('@/lib/utils/audio-player', () => ({

@@ -40,13 +40,14 @@ import {
   stageDeletionSettled,
 } from '@/lib/utils/deleted-stages';
 
+import { PENDING_SCENE_ID } from '@/lib/playback/pending-scene';
 import { recordKnownScenes, resetKnownScenes } from '@/lib/store/known-scenes';
 import { recordServerCourseName } from '@/lib/utils/server-course-names';
 
 const log = createLogger('StageStore');
 
 /** Virtual scene ID used when the user navigates to a page still being generated */
-export const PENDING_SCENE_ID = '__pending__';
+export { PENDING_SCENE_ID };
 
 /**
  * The pending slot means a page still being generated. A course that has none left has

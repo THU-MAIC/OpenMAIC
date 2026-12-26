@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.20.0",
+    "version": "0.21.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -5110,6 +5110,109 @@
             }
           },
           "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/progress": {
+      "get": {
+        "operationId": "getCourseProgress",
+        "tags": ["courses"],
+        "summary": "Where the caller left a course",
+        "description": "The caller’s own position, in any course it may read. Every other learner has another one.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The position",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CourseProgress" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putCourseProgress",
+        "tags": ["courses"],
+        "summary": "Save where the caller is in a course",
+        "description": "Takes the place of the position before, whichever device saved it. Not checked against the course, which may be edited at any time. No notification names it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PutCourseProgressBody" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was saved",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CourseProgress" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
             "description": "Refused",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
@@ -11754,6 +11857,41 @@
             "items": { "type": "string" },
             "description": "Pages asked for that did not fit into this answer: ask for them next."
           }
+        }
+      },
+      "LearningPosition": {
+        "type": "object",
+        "required": ["sceneId", "actionIndex", "updatedAt"],
+        "properties": {
+          "sceneId": {
+            "type": "string",
+            "description": "The page. It may have been deleted since: then start from the first one."
+          },
+          "actionIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The step of the page’s lecture, from 0. It may be past the end of an edited page."
+          },
+          "updatedAt": { "type": "number", "description": "Milliseconds since 1970." }
+        },
+        "description": "Where a learner left a course."
+      },
+      "CourseProgress": {
+        "type": "object",
+        "required": ["position"],
+        "properties": {
+          "position": {
+            "anyOf": [{ "$ref": "#/components/schemas/LearningPosition" }, { "type": "null" }],
+            "description": "null: nothing was saved yet."
+          }
+        }
+      },
+      "PutCourseProgressBody": {
+        "type": "object",
+        "required": ["sceneId", "actionIndex"],
+        "properties": {
+          "sceneId": { "type": "string", "minLength": 1 },
+          "actionIndex": { "type": "integer", "minimum": 0, "maximum": 1000000 }
         }
       },
       "CreateCourseBody": {

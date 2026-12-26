@@ -32,6 +32,8 @@ export interface RuntimeClientOptions {
 
 export interface RequestOptions {
   signal?: AbortSignal;
+  /** Let the request finish when the page is left. Browsers limit its body to 64 KiB. */
+  keepalive?: boolean;
 }
 
 /** A non-2xx answer. */
@@ -146,7 +148,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
     if (operation.command) headers[IDEMPOTENCY_KEY_HEADER] = String(input.idempotencyKey);
     if (operation.answer === 'sse') headers.accept = 'text/event-stream';
     let body: BodyInit | undefined;
-    if (operation.method === 'POST') {
+    if (operation.method === 'POST' || operation.json) {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(input.body ?? {});
     } else if (operation.method === 'PUT') {
@@ -158,6 +160,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
       headers,
       body,
       signal: request.signal,
+      ...(request.keepalive ? { keepalive: true } : {}),
     });
     if (!response.ok) throw await errorOf(response);
     if (operation.answer !== 'json') return response;

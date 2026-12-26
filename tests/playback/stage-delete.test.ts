@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const { clearCursor } = vi.hoisted(() => ({
-  clearCursor: vi.fn().mockResolvedValue(undefined),
+const { forgetPosition } = vi.hoisted(() => ({
+  forgetPosition: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('@/lib/playback/cursor', () => ({ clearCursor }));
+vi.mock('@/lib/playback/position', () => ({ forgetPosition }));
 vi.mock('@/lib/document-store', () => ({
-  clearCurrentScene: vi.fn().mockResolvedValue(undefined),
   mutateDocument: vi.fn(async (_stageId, work) =>
     work(null, { deleteDocument: vi.fn().mockResolvedValue(undefined) }),
   ),
@@ -52,6 +51,6 @@ import { deleteStageData } from '@/lib/utils/stage-storage';
 describe('stage deletion playback cleanup', () => {
   it('clears the device-scoped playback cursor', async () => {
     await deleteStageData('stage-delete');
-    expect(clearCursor).toHaveBeenCalledExactlyOnceWith('stage-delete');
+    expect(forgetPosition).toHaveBeenCalledExactlyOnceWith('stage-delete');
   });
 });
