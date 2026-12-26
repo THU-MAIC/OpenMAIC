@@ -8,7 +8,8 @@
  * audit trail:
  *
  * - {@link GenerationRunHooks.authorizeStart}: admit or refuse a run before it
- *   exists, and attach attributes to it.
+ *   exists and before its owner puts it to work again, attach attributes to it
+ *   and say how many courses that owner may have in progress.
  * - {@link GenerationRunHooks.authorizeSessionTurn}: admit or refuse a message
  *   to the agent before it is posted, and attach attributes to it.
  * - {@link GenerationRunHooks.authorizeUpload}: admit or refuse a file before
@@ -45,16 +46,30 @@ export type GenerationStartOrigin = 'generation-runs' | 'generate-classroom';
 
 /** What {@link GenerationRunHooks.authorizeStart} is given. */
 export interface GenerationStartContext {
-  /** The id the run will have if it is created. */
+  /**
+   * What the owner asked for: a new run (`start`), to go on with a confirmed
+   * outline (`confirm-outline`), or to do again what failed (`retry`). An
+   * outline that confirms itself and a run that goes on after a restart are
+   * not asked about.
+   */
+  readonly action: 'start' | 'confirm-outline' | 'retry';
+  /** The run; for a `start`, the id it will have if it is created. */
   readonly runId: string;
+  /** For a `retry` of one image or video only: which. Nothing else of the run is done again. */
+  readonly media?: { readonly elementId: string };
+  /** What was attached to the run before; none for a `start`. */
+  readonly attributes?: GenerationRunAttributes;
   /** The principal the request resolved to. */
   readonly principal: OwnerPrincipal;
-  /** The owner the run is created under (`principal.ownerId`). */
+  /** The owner of the run (`principal.ownerId`). */
   readonly ownerId: string;
-  /** The validated run input. With `media`, the run only generates those images and videos of a course. */
+  /**
+   * The validated run input; after the `start`, the one the run was created with.
+   * With `media`, the run only generates those images and videos of a course.
+   */
   readonly input: Readonly<GenerationRunInput>;
   /**
-   * The start request, for its headers. Its body was already read. For a start
+   * The request, for its headers. Its body was already read. For a start
    * through the Runtime it carries that request's headers, without the
    * credential and principal headers the Runtime authenticated it by.
    */
@@ -62,12 +77,29 @@ export interface GenerationStartContext {
   readonly origin: GenerationStartOrigin;
 }
 
+/**
+ * How many courses one owner may have at once: a whole number from 1, or `null`
+ * for no limit. One that is left out is the installation's own
+ * (`OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER`, `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER`).
+ */
+export interface GenerationRunLimits {
+  /** In progress. Applies to a start, a confirmation and a Retry of the run. */
+  readonly maxActive?: number | null;
+  /** Waiting for their outline to be confirmed. Applies to a start. */
+  readonly maxWaiting?: number | null;
+}
+
 /** The answer of {@link GenerationRunHooks.authorizeStart}. */
 export type GenerationStartDecision =
   | {
       readonly allow: true;
-      /** Kept on the run (at most 8 KiB as JSON). */
+      /**
+       * Kept on the run (at most 8 KiB as JSON). After the `start`, they
+       * replace the ones it has; left out, those stay.
+       */
       readonly attributes?: GenerationRunAttributes;
+      /** The owner's limits for this request. */
+      readonly limits?: GenerationRunLimits;
     }
   | {
       readonly allow: false;
