@@ -83,7 +83,7 @@ beforeEach(() => {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
-      if (url.endsWith('/capabilities')) {
+      if (url === '/api/v1/generation-options') {
         return Response.json({ materials: { maxDocumentBytes: MAX_DOCUMENT_BYTES } });
       }
       if (url === '/api/v1/sessions' || url.endsWith('/send')) {

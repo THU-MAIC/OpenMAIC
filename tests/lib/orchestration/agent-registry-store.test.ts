@@ -1,5 +1,5 @@
 /**
- * The browser agent registry over a mocked agents API: custom agents are read
+ * The browser agent registry over mocked `agents` of the Runtime contract: custom agents are read
  * from and written to the server (never browser storage) through one ordered
  * queue, a refused save changes nothing, a failed read is not remembered,
  * built-in agents are read-only, generated agents stay in memory, and ids
@@ -26,7 +26,6 @@ import {
 } from '@/lib/orchestration/registry/store';
 import { BUILT_IN_AGENTS } from '@/lib/orchestration/registry/built-in';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
-import { agentView } from '@/lib/orchestration/registry/wire';
 
 function view(id: string, extra: Record<string, unknown> = {}) {
   return {
@@ -39,7 +38,6 @@ function view(id: string, extra: Record<string, unknown> = {}) {
     allowedActions: [],
     priority: 5,
     isDefault: false,
-    readOnly: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-02T00:00:00.000Z',
     ...extra,
@@ -69,6 +67,11 @@ function deferred<T>() {
 }
 
 const listing = (...agents: unknown[]) => Response.json({ agents });
+const receipt = (id = 'tutor') =>
+  Response.json(
+    { idempotencyKey: 'k', duplicate: false, resource: { type: 'agent', id }, seq: 1 },
+    { status: 202 },
+  );
 const refusal = (status: number, code = 'X') =>
   Response.json({ error: { code, message: code } }, { status });
 
@@ -102,7 +105,7 @@ const customIds = () =>
 
 describe('reading the registry', () => {
   it('reads the owner’s agents, keeping built-in agents from code and the course roster', async () => {
-    fetchMock.mockResolvedValue(listing(agentView(BUILT_IN_AGENTS['default-1']!), view('tutor')));
+    fetchMock.mockResolvedValue(listing(view('default-1', { isDefault: true }), view('tutor')));
     applyGeneratedAgentsToRegistry('stage-1', [
       {
         id: 'gen-a',
@@ -119,10 +122,10 @@ describe('reading the registry', () => {
     await expect(whenAgentRegistryLoaded()).resolves.toBe(true);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith('/api/agents', { cache: 'no-store' });
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/v1/agents');
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'GET', cache: 'no-store' });
     const tutor = registry().getAgent('tutor')!;
     expect(tutor.createdAt).toEqual(new Date('2026-01-01T00:00:00.000Z'));
-    expect(tutor).not.toHaveProperty('readOnly');
     expect(registry().getAgent('default-1')).toBe(BUILT_IN_AGENTS['default-1']);
     expect(registry().getAgent('gen-a')?.isGenerated).toBe(true);
     expect(registry().customAgentsLoaded).toBe(true);
@@ -192,29 +195,25 @@ describe('reading the registry', () => {
 describe('changing custom agents', () => {
   it('creates, updates and deletes them on the server', async () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') {
-        const sent = JSON.parse(init.body as string).agent;
-        expect(sent).not.toHaveProperty('createdAt');
-        expect(sent).not.toHaveProperty('isDefault');
-        return Response.json({ agent: view(sent.id) }, { status: 201 });
-      }
-      if (init?.method === 'PUT') {
-        expect(url).toBe('/api/agents/tutor');
-        const sent = JSON.parse(init.body as string).agent;
-        expect(sent).not.toHaveProperty('id');
-        return Response.json({ agent: view('tutor', { name: sent.name }) });
-      }
-      if (init?.method === 'DELETE') return new Response(null, { status: 204 });
-      throw new Error('unexpected');
+      if (url === '/api/v1/agents/tutor/delete') return receipt();
+      const sent = JSON.parse(init!.body as string);
+      expect(sent).not.toHaveProperty('createdAt');
+      expect(sent).not.toHaveProperty('isDefault');
+      if (url === '/api/v1/agents/tutor/update') expect(sent).not.toHaveProperty('id');
+      return receipt();
     });
 
     await registry().addAgent(custom('tutor'));
-    expect(registry().getAgent('tutor')?.updatedAt).toEqual(new Date('2026-01-02T00:00:00.000Z'));
+    expect(registry().getAgent('tutor')).toMatchObject({ name: 'Agent tutor', isDefault: false });
     await registry().updateAgent('tutor', { name: 'Renamed' });
     expect(registry().getAgent('tutor')?.name).toBe('Renamed');
     await registry().deleteAgent('tutor');
     expect(registry().getAgent('tutor')).toBeUndefined();
-    expect(fetchMock.mock.calls.map(([, init]) => init?.method)).toEqual(['POST', 'PUT', 'DELETE']);
+    expect(fetchMock.mock.calls.map(([url, init]) => [init.method, url])).toEqual([
+      ['POST', '/api/v1/agents'],
+      ['POST', '/api/v1/agents/tutor/update'],
+      ['POST', '/api/v1/agents/tutor/delete'],
+    ]);
   });
 
   it('changes nothing when the server refuses', async () => {
@@ -250,11 +249,11 @@ describe('changing custom agents', () => {
     await expect(refused).rejects.toMatchObject({ status: 503 });
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     // Merged with the agent the refusal left: the refused name is not sent.
-    expect(JSON.parse(fetchMock.mock.calls[1]![1].body).agent).toMatchObject({
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({
       name: 'Agent tutor',
       persona: 'Second',
     });
-    second.resolve(Response.json({ agent: view('tutor', { persona: 'Second' }) }));
+    second.resolve(receipt());
     await accepted;
     expect(registry().getAgent('tutor')).toMatchObject({ name: 'Agent tutor', persona: 'Second' });
   });
@@ -264,9 +263,7 @@ describe('changing custom agents', () => {
       agents: Object.assign(Object.create(null), state.agents, { tutor: custom('tutor') }),
     }));
     const list = deferred<Response>();
-    fetchMock
-      .mockReturnValueOnce(list.promise)
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    fetchMock.mockReturnValueOnce(list.promise).mockResolvedValueOnce(receipt());
 
     const reading = loadAgentRegistry();
     const deleting = registry().deleteAgent('tutor');
@@ -274,10 +271,7 @@ describe('changing custom agents', () => {
     await reading;
     await deleting;
     expect(registry().getAgent('tutor')).toBeUndefined();
-    expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual([
-      'GET',
-      'DELETE',
-    ]);
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET', 'POST']);
   });
 
   it('an import that began before a delete cannot bring the agent back', async () => {
@@ -286,9 +280,9 @@ describe('changing custom agents', () => {
     }));
     let deleted = false;
     fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (init?.method === 'DELETE') {
+      if (init?.method === 'POST') {
         deleted = true;
-        return new Response(null, { status: 204 });
+        return receipt();
       }
       return listing(...(deleted ? [view('old')] : [view('tutor'), view('old')]));
     });
@@ -305,10 +299,7 @@ describe('changing custom agents', () => {
     importing.resolve({ outcome: 'imported', imported: 1, pending: [] });
     await deleting;
     await imported;
-    expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual([
-      'DELETE',
-      'GET',
-    ]);
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['POST', 'GET']);
     expect(customIds()).toEqual(['old']);
   });
 
@@ -338,7 +329,7 @@ describe('ids that name Object.prototype members', () => {
     }
     fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
       init?.method === 'POST'
-        ? Response.json({ agent: view(JSON.parse(init.body as string).agent.id) }, { status: 201 })
+        ? receipt(JSON.parse(init.body as string).id)
         : listing(view('constructor'), view('__proto__')),
     );
     await registry().addAgent(custom('constructor'));

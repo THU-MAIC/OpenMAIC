@@ -6,12 +6,30 @@
  * locale copy map (`workbench.skill.title.<handle>`); a user Skill's comes from
  * the registry, because its author named it.
  */
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
+
+const notifications = vi.hoisted(() => ({
+  watches: [] as { handlers: Handlers; closed: boolean }[],
+}));
+interface Handlers {
+  onCaughtUp?: () => void;
+  onChange: (resource: { type: string; id: string }) => void;
+}
+vi.mock('@/lib/owner-notifications-client', () => ({
+  watchOwnerNotifications: (handlers: Handlers) => {
+    const watch = { handlers, closed: false };
+    notifications.watches.push(watch);
+    return { close: () => (watch.closed = true) };
+  },
+}));
 import {
   invalidateAgentSkills,
   refreshAgentSkillsForOwnerChange,
   skillDisplayLabel,
   skillLabelForId,
+  useAgentSkills,
 } from '@/lib/workbench/agent-skills';
 import { createWorkbenchTranslator } from '@/lib/i18n/workbench';
 
@@ -65,10 +83,10 @@ describe('skill registry invalidation', () => {
   it('coalesces simultaneous consumers into one refresh request', async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 }))
+      .mockResolvedValueOnce(Response.json({ skills: [] }))
       .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify([
+        Response.json({
+          skills: [
             {
               id: 'usk_1',
               name: 'my-demo',
@@ -77,9 +95,8 @@ describe('skill registry invalidation', () => {
               hasConstraints: false,
               source: 'user',
             },
-          ]),
-          { status: 200 },
-        ),
+          ],
+        }),
       );
     vi.stubGlobal('fetch', fetchMock);
     await invalidateAgentSkills();
@@ -92,8 +109,8 @@ describe('skill registry invalidation', () => {
 
   it('drops owner-scoped metadata before refreshing after an auth change', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify([
+      Response.json({
+        skills: [
           {
             id: 'usk_new',
             name: 'my-new-owner',
@@ -102,15 +119,61 @@ describe('skill registry invalidation', () => {
             hasConstraints: false,
             source: 'user',
           },
-        ]),
-        { status: 200 },
-      ),
+        ],
+      }),
     );
     vi.stubGlobal('fetch', fetchMock);
     await expect(refreshAgentSkillsForOwnerChange()).resolves.toMatchObject([
       { id: 'usk_new', name: 'my-new-owner' },
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('changes made elsewhere', () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+  it('are read quietly over one shared watch, and a failed read keeps the list', async () => {
+    let names = ['first'];
+    const fetchMock = vi.fn(async () =>
+      names.length
+        ? Response.json({ skills: names.map((name) => skill(name)) })
+        : Response.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await invalidateAgentSkills();
+    const seen: string[] = [];
+    function List() {
+      const { skills, loading, error } = useAgentSkills();
+      const text = `${skills.map(({ id }) => id).join()}${loading ? ' loading' : ''}${error ?? ''}`;
+      seen.push(text);
+      return createElement('p', null, text);
+    }
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    await act(async () => root.render([1, 2].map((key) => createElement(List, { key }))));
+    expect(notifications.watches).toHaveLength(1);
+    const [watch] = notifications.watches;
+    const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 0)));
+
+    names = ['first', 'second'];
+    fetchMock.mockClear();
+    watch!.handlers.onChange({ type: 'course', id: 'c' });
+    await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
+    watch!.handlers.onChange({ type: 'skill', id: 'usk_2' });
+    await settle();
+    expect(host.textContent).toBe('first,second'.repeat(2));
+
+    names = [];
+    watch!.handlers.onChange({ type: 'skill', id: 'usk_2' });
+    await settle();
+    expect(host.textContent).toBe('first,second'.repeat(2));
+    expect(new Set(seen)).toEqual(new Set(['first', 'first,second']));
+
+    await act(async () => root.unmount());
+    expect(watch!.closed).toBe(true);
     vi.unstubAllGlobals();
   });
 });

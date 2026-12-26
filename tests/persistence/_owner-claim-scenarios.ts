@@ -595,11 +595,10 @@ export async function forwardingScenario(h: ClaimHarness): Promise<void> {
   ).rejects.toSatisfy(isOwnerRetiredError);
 
   const { createUserSkill } = await import('@/lib/server/agent-runtime/user-skills');
-  const uploaded = createUserSkill(
-    ANON,
-    { name: 'my-upload', title: 'Upload', description: 'Uploaded late', content: 'Late.' },
-    { source: 'request' },
-  );
+  const { addUserSkillOnce } = await import('@/lib/server/agent-runtime/user-skill-commands');
+  const uploaded = addUserSkillOnce(anonymousPrincipal(), 'upload', {
+    ...{ name: 'my-upload', title: 'Upload', description: 'Uploaded late', content: 'Late.' },
+  });
   await expect(uploaded).rejects.toSatisfy(isOwnerRetiredError);
 
   // Background work forwards: its writes land under the account.

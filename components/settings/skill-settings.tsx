@@ -5,20 +5,18 @@
  *
  * Lists the skills installed for the current account — built-in skills that
  * ship with the product and the owner's own skills created from chat history —
- * from the owner-scoped `GET /api/agent/skills` registry. The row layout and
+ * from the owner's registry (`lib/workbench/agent-skills.ts`). The row layout and
  * the grouped list follow the reference skill-settings dialog, which this
  * surface replaces with REAL endpoints only:
  *
  *  - every row opens a detail view (`SkillDetailDialog`) and offers a real
- *    Download action that hits `GET /api/skills/:id` and ships the zip the
- *    server builds;
- *  - a user skill's detail view loads its full body from the owner-scoped
- *    detail route (`GET /api/agent/skills/:id`); built-in skills have no
- *    detail route, so their detail view shows what the registry already
+ *    Download action that ships the zip the server builds (`downloadSkill`);
+ *  - a user skill's detail view loads its full body (`getSkill`); a built-in
+ *    skill has none to read, so its detail view shows what the registry already
  *    carries and never issues a request that would 404.
  *
  * Owner rows can also be deleted after confirmation, and exported zips or bare
- * SKILL.md files can be uploaded through the owner-scoped registry endpoint.
+ * SKILL.md files can be uploaded.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Loader2, Sparkles, Trash2, Upload } from 'lucide-react';
@@ -48,11 +46,17 @@ import {
   useAgentSkills,
   type AgentSkillInfo,
 } from '@/lib/workbench/agent-skills';
+import {
+  deleteSkill,
+  fetchSkillContent,
+  skillDownloadUrl,
+  uploadSkill,
+} from '@/lib/workbench/agent-skills-client';
 import { cn } from '@/lib/utils';
 
 /**
  * The real Download affordance for one skill. A plain anchor to the export
- * route (`GET /api/skills/:id`): same-origin, so the `download` attribute
+ * operation (`downloadSkill`): same-origin, so the `download` attribute
  * names the file and the server's `Content-Disposition` keeps it a download
  * in every browser either way.
  */
@@ -60,7 +64,7 @@ function DownloadLink({ skill }: { skill: AgentSkillInfo }) {
   const { t } = useI18n();
   return (
     <a
-      href={`/api/skills/${encodeURIComponent(skill.id)}`}
+      href={skillDownloadUrl(skill.id)}
       download={`${skill.name}-skill.zip`}
       data-testid={`skill-settings-download-${skill.name}`}
       className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
@@ -196,8 +200,7 @@ interface SkillContentState {
 }
 
 /**
- * The full body of ONE user skill, from the owner-scoped detail route
- * (`GET /api/agent/skills/:id`). Built-in skills have no detail route — their
+ * The full body of ONE user skill. A built-in skill has none to read — its
  * registry row already carries the whole story — so this hook is only ever
  * handed a user-skill id and never issues a request that would 404.
  */
@@ -216,11 +219,9 @@ function useUserSkillContent(id: string | null): SkillContentState & { retry: ()
     // skill's body never flashes under the new one's loading state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setState({ loading: true, failed: false, content: null });
-    fetch(`/api/agent/skills/${encodeURIComponent(id)}`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`skill detail request failed: ${res.status}`);
-        const body = (await res.json()) as { id: string; content: string };
-        if (!cancelled) setState({ loading: false, failed: false, content: body.content });
+    fetchSkillContent(id)
+      .then((content) => {
+        if (!cancelled) setState({ loading: false, failed: false, content });
       })
       .catch(() => {
         if (!cancelled) setState({ loading: false, failed: true, content: null });
@@ -339,57 +340,42 @@ export function SkillSettings() {
   const { t } = useI18n();
   const { skills, loading, error, reload } = useAgentSkills();
   const [detailSkill, setDetailSkill] = useState<AgentSkillInfo | null>(null);
-  const [deleteSkill, setDeleteSkill] = useState<AgentSkillInfo | null>(null);
+  const [skillToDelete, setSkillToDelete] = useState<AgentSkillInfo | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [actionError, setActionError] = useState<'deleteFailed' | 'uploadFailed' | null>(null);
   const [hiddenSkillIds, setHiddenSkillIds] = useState<Set<string>>(() => new Set());
-  const [uploadedSkills, setUploadedSkills] = useState<AgentSkillInfo[]>([]);
   const uploadRef = useRef<HTMLInputElement>(null);
 
-  const visibleSkills = [
-    ...skills,
-    ...uploadedSkills.filter((uploaded) => !skills.some((skill) => skill.id === uploaded.id)),
-  ].filter((skill) => !hiddenSkillIds.has(skill.id));
+  const visibleSkills = skills.filter((skill) => !hiddenSkillIds.has(skill.id));
   const userSkills = visibleSkills.filter((skill) => skill.source === 'user');
   const builtinSkills = visibleSkills.filter((skill) => skill.source === 'builtin');
 
   const openDetails = useCallback((skill: AgentSkillInfo) => setDetailSkill(skill), []);
 
   const confirmDelete = useCallback(async () => {
-    if (!deleteSkill || deleting) return;
+    if (!skillToDelete || deleting) return;
     setDeleting(true);
     setActionError(null);
     try {
-      const response = await fetch(`/api/agent/skills/${encodeURIComponent(deleteSkill.id)}`, {
-        method: 'DELETE',
-      });
-      if (!response.ok) throw new Error(`skill delete request failed: ${response.status}`);
-      setHiddenSkillIds((current) => new Set(current).add(deleteSkill.id));
-      setDeleteSkill(null);
-      if (detailSkill?.id === deleteSkill.id) setDetailSkill(null);
+      await deleteSkill(skillToDelete.id);
+      setHiddenSkillIds((current) => new Set(current).add(skillToDelete.id));
+      setSkillToDelete(null);
+      if (detailSkill?.id === skillToDelete.id) setDetailSkill(null);
       await reload().catch(() => {});
     } catch {
       setActionError('deleteFailed');
     } finally {
       setDeleting(false);
     }
-  }, [deleteSkill, deleting, detailSkill?.id, reload]);
+  }, [skillToDelete, deleting, detailSkill?.id, reload]);
 
-  const uploadSkill = useCallback(
+  const upload = useCallback(
     async (file: File) => {
       setUploading(true);
       setActionError(null);
       try {
-        const form = new FormData();
-        form.set('file', file);
-        const response = await fetch('/api/agent/skills', { method: 'POST', body: form });
-        if (!response.ok) throw new Error(`skill upload request failed: ${response.status}`);
-        const uploaded = (await response.json()) as AgentSkillInfo;
-        setUploadedSkills((current) => [
-          ...current.filter((skill) => skill.id !== uploaded.id),
-          uploaded,
-        ]);
+        await uploadSkill(file);
         await reload().catch(() => {});
       } catch {
         setActionError('uploadFailed');
@@ -413,7 +399,7 @@ export function SkillSettings() {
           data-testid="skill-settings-upload-input"
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
-            if (file) void uploadSkill(file);
+            if (file) void upload(file);
           }}
         />
         <Button
@@ -475,7 +461,7 @@ export function SkillSettings() {
             emptyLabel={t('settings.skills.emptyMySkills')}
             testId="skill-settings-my-group"
             onDetails={openDetails}
-            onDelete={setDeleteSkill}
+            onDelete={setSkillToDelete}
           />
           <SkillGroup
             label={t('settings.skills.builtinSkills')}
@@ -490,8 +476,8 @@ export function SkillSettings() {
       <SkillDetailDialog skill={detailSkill} onClose={() => setDetailSkill(null)} />
 
       <AlertDialog
-        open={deleteSkill !== null}
-        onOpenChange={(open) => !open && setDeleteSkill(null)}
+        open={skillToDelete !== null}
+        onOpenChange={(open) => !open && setSkillToDelete(null)}
       >
         <AlertDialogContent data-testid="skill-settings-delete-dialog">
           <AlertDialogHeader>

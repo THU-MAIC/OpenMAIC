@@ -585,6 +585,29 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     120_000,
   );
 
+  it('adds, lists and removes a skill', async () => {
+    const folder = path.join(directory, 'my skill sørøst');
+    fs.mkdirSync(folder);
+    const markdown =
+      '---\nname: my-notes\ntitle: Søknotater\ndescription: Notes\n---\n\nTake notes.';
+    fs.writeFileSync(path.join(folder, 'SKILL.md'), markdown);
+    const added = await finished(['skills', 'add', folder]);
+    expect(added).toMatchObject({ code: 0, lines: [{ resource: { type: 'skill' } }] });
+    const { id } = added.lines[0]!.resource as { id: string };
+    const own = async () => {
+      const [list] = (await finished(['skills', 'list'])).lines as [{ skills: Line[] }];
+      return list.skills.filter(({ source }) => source === 'user');
+    };
+    expect(await own()).toMatchObject([{ id, name: 'my-notes', title: 'Søknotater' }]);
+    fs.writeFileSync(path.join(folder, 'SKILL.md'), `${markdown} More.`);
+    expect(await finished(['skills', 'add', folder])).toMatchObject({
+      code: 4,
+      stderr: expect.stringContaining('SKILL_DUPLICATE'),
+    });
+    expect((await finished(['skills', 'remove', 'my-notes'])).code).toBe(0);
+    expect(await own()).toEqual([]);
+  }, 60_000);
+
   it('explains a wrong token without printing it', async () => {
     const wrong = path.join(directory, 'wrong.json');
     const token = 'not-the-token-of-this-runtime';

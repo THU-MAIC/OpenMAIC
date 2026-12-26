@@ -52,7 +52,7 @@ import { takeStreamSlot } from './stream-slot';
 const invalid = (message: string) => refuse(400, 'INVALID_REQUEST', message);
 
 /** The handler, where there is an agent to talk to. */
-const served =
+export const served =
   <Id extends OperationId>(handler: OperationHandler<Id>): OperationHandler<Id> =>
   async (context) =>
     isAgentRuntimeConfigured()

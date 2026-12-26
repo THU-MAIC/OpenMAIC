@@ -10,7 +10,8 @@ export type Resource =
   | 'folder'
   | 'session'
   | 'material'
-  | 'model-setting';
+  | 'model-setting'
+  | 'skill';
 
 export const LIST_COMMAND: Record<Resource, string> = {
   generation: 'openmaic runs list',
@@ -19,6 +20,7 @@ export const LIST_COMMAND: Record<Resource, string> = {
   session: 'openmaic sessions list',
   material: 'openmaic materials list',
   'model-setting': 'openmaic models list',
+  skill: 'openmaic skills list',
 };
 
 type Explanation = readonly [problem: string, nextStep?: string];
@@ -38,6 +40,7 @@ const NOT_FOUND: Record<Resource, Explanation> = {
   session: ['There is no such conversation', `See the ids with: ${LIST_COMMAND.session}`],
   material: NO_MATERIAL,
   'model-setting': ['There are no such settings'],
+  skill: ['There is no such skill', `See the skills with: ${LIST_COMMAND.skill}`],
 };
 
 const FOLDER_NAME_TOO_LONG: Explanation = [
@@ -76,6 +79,14 @@ const EXPLANATIONS: Record<string, Explanation> = {
   MATERIAL_QUOTA_EXCEEDED: [
     'This library has as many materials as it can hold',
     'Delete one first: openmaic materials delete <id>',
+  ],
+  SKILL_DUPLICATE: [
+    'You already have a skill with this name, and it is not overwritten',
+    'Remove that one first: openmaic skills remove <name>',
+  ],
+  SKILL_LIMIT_REACHED: [
+    'You have as many skills as the runtime keeps for one owner',
+    'Remove one first: openmaic skills remove <name>',
   ],
   SESSION_NOT_ACTIVE: ['The agent is not working on this conversation: there is nothing to stop'],
   QUESTION_CLOSED: [

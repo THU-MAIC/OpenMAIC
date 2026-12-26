@@ -6,13 +6,13 @@
  *  1. the list renders from the API shape (`AgentSkillInfo` rows: display
  *     name + the English id, one-line description, kind/constraint pills);
  *  2. every row's Download action is a real link to the export route
- *     (`GET /api/skills/:id`) — no client-side mock, no dead button;
+ *     (`GET /api/v1/skills/:id/content`) — no client-side mock, no dead button;
  *  3. owner-skill rows appear only for the owner — rows are grouped by the
  *     registry's `source`, and the owner group shows its empty state when the
  *     owner has no skills;
  *  4. the detail view loads a user skill's body from the owner-scoped detail
- *     route (`GET /api/agent/skills/:id`) and never fires that request for a
- *     built-in skill (the route only serves user skills).
+ *     operation (`GET /api/v1/skills/:id`) and never fires that request for a
+ *     built-in skill (it only serves user skills).
  *
  * The registry and the i18n hook are mocked; the dialog primitives render for
  * real so the detail view's fetch behavior is exercised through the actual
@@ -98,6 +98,12 @@ function mount(): HTMLElement {
   return host;
 }
 
+const receipt = (id: string) =>
+  Response.json(
+    { idempotencyKey: 'k', duplicate: false, resource: { type: 'skill', id }, seq: 1 },
+    { status: 202 },
+  );
+
 /** Flush a fetch → json → state chain, then the re-render. */
 async function flush() {
   await act(async () => {
@@ -153,7 +159,7 @@ describe('the skills list renders from the API shape', () => {
 });
 
 describe('the download action targets the export route', () => {
-  it('renders each row download as a real anchor to /api/skills/:id', () => {
+  it('renders each row download as a real anchor to its content', () => {
     mocks.registry.skills = [userSkill(), builtinSkill()];
     const host = mount();
 
@@ -161,13 +167,13 @@ describe('the download action targets the export route', () => {
       '[data-testid="skill-settings-download-my-demo"]',
     );
     expect(userDownload).not.toBeNull();
-    expect(userDownload!.getAttribute('href')).toBe('/api/skills/usk_1');
+    expect(userDownload!.getAttribute('href')).toBe('/api/v1/skills/usk_1/content');
     expect(userDownload!.getAttribute('download')).toBe('my-demo-skill.zip');
 
     const builtinDownload = host.querySelector<HTMLAnchorElement>(
       '[data-testid="skill-settings-download-stage-design"]',
     );
-    expect(builtinDownload!.getAttribute('href')).toBe('/api/skills/stage-design');
+    expect(builtinDownload!.getAttribute('href')).toBe('/api/v1/skills/stage-design/content');
     expect(builtinDownload!.getAttribute('download')).toBe('stage-design-skill.zip');
   });
 });
@@ -198,8 +204,8 @@ describe('owner-skill rows appear only for the owner', () => {
 });
 
 describe('owner skill controls', () => {
-  it('confirms deletion, calls DELETE, refreshes, and removes the owner row', async () => {
-    const fetchMock = vi.fn(async () => ({ ok: true, status: 204 }));
+  it('confirms deletion, deletes by id, and reads the list again', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => receipt('usk_1'));
     vi.stubGlobal('fetch', fetchMock);
     mocks.registry.skills = [userSkill(), builtinSkill()];
     const host = mount();
@@ -219,18 +225,15 @@ describe('owner skill controls', () => {
     await act(async () => confirm!.click());
     await flush();
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/agent/skills/usk_1', { method: 'DELETE' });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('/api/v1/skills/usk_1/delete');
+    expect(init).toMatchObject({ method: 'POST' });
     expect(mocks.reload).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-testid="skill-settings-row-my-demo"]')).toBeNull();
   });
 
-  it('uploads a file with POST, refreshes, and shows the returned owner skill', async () => {
-    const uploaded = userSkill({ id: 'usk_2', name: 'my-uploaded', title: 'Uploaded skill' });
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
-      ok: true,
-      status: 201,
-      json: async () => uploaded,
-    }));
+  it('uploads a file as base64, and reads the list again', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => receipt('usk_2'));
     vi.stubGlobal('fetch', fetchMock);
     mocks.registry.skills = [builtinSkill()];
     const host = mount();
@@ -246,11 +249,13 @@ describe('owner skill controls', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe('/api/agent/skills');
+    expect(url).toBe('/api/v1/skills');
     expect(init).toMatchObject({ method: 'POST' });
-    expect((init as RequestInit).body).toBeInstanceOf(FormData);
+    expect(JSON.parse(init!.body as string)).toEqual({
+      fileName: 'my-uploaded-skill.zip',
+      content: btoa('skill zip bytes'),
+    });
     expect(mocks.reload).toHaveBeenCalledTimes(1);
-    expect(host.querySelector('[data-testid="skill-settings-row-my-uploaded"]')).not.toBeNull();
   });
 
   it('never renders delete controls on built-in rows', () => {
@@ -263,12 +268,9 @@ describe('owner skill controls', () => {
 });
 
 describe('the detail view', () => {
-  it('loads a user skill body from /api/agent/skills/:id and renders it', async () => {
+  it('loads a user skill body and renders it', async () => {
     const content = '# My demo skill\n\nFull SKILL.md body.';
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      json: async () => ({ id: 'usk_1', content }),
-    }));
+    const fetchMock = vi.fn(async (_url: string) => Response.json({ id: 'usk_1', content }));
     vi.stubGlobal('fetch', fetchMock);
 
     mocks.registry.skills = [userSkill()];
@@ -281,7 +283,7 @@ describe('the detail view', () => {
     await act(async () => details!.click());
     await flush();
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/agent/skills/usk_1');
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/v1/skills/usk_1');
     const dialog = document.body.querySelector('[data-testid="skill-settings-detail-dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.textContent).toContain(content);
@@ -290,7 +292,7 @@ describe('the detail view', () => {
     const download = dialog!.querySelector<HTMLAnchorElement>(
       '[data-testid="skill-settings-download-my-demo"]',
     );
-    expect(download!.getAttribute('href')).toBe('/api/skills/usk_1');
+    expect(download!.getAttribute('href')).toBe('/api/v1/skills/usk_1/content');
   });
 
   it('never fetches the detail route for a built-in skill', async () => {

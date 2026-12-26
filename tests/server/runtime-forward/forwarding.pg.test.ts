@@ -403,6 +403,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     });
 
     it('drops the cookie of an identity that was claimed', async () => {
+      vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
       const who = browser();
       const id = await created('/courses', who, 'Mine');
       const account = `account-${crypto.randomUUID().slice(0, 8)}`;
@@ -417,6 +418,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
         await command('/courses', who, { name: 'More' }),
         await command(`/courses/${id}/delete`, who),
         await command('/folders', who, { name: 'More' }),
+        await command('/agents/tutor/delete', who),
+        await command('/skills/usk_1/delete', who),
+        await v1('GET', '/agents', who),
       ]) {
         expect(answer.status).toBe(403);
         expect(await answer.json()).toMatchObject({ error: { code: 'OWNER_RETIRED' } });

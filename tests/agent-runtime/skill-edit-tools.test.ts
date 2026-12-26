@@ -32,7 +32,6 @@ import { buildSkillEditTools } from '@/lib/server/agent-runtime/skill-edit-tools
 import {
   applyUserSkillPatchOps,
   createUserSkill,
-  deleteUserSkill,
   findUserSkillByRef,
   patchUserSkill,
   USER_SKILL_CONTENT_MAX_BYTES,
@@ -338,7 +337,7 @@ describe('read_skill returns the stored bytes', () => {
   it('reports not-found after the owner soft-deletes the Skill', async () => {
     const skill = await seed();
     const { readSkill, patchSkill } = toolsForTest();
-    await deleteUserSkill(OWNER, skill.id);
+    await store.delete(OWNER, skill.id);
 
     const read = await readSkill.execute('call-read', { skillId: skill.id });
     expect(read.isError).toBe(true);

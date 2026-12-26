@@ -23,7 +23,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, imports, model settings, sandbox settings, notifications)
+├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, imports, model settings, sandbox settings, skills, agents, usage, notifications)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -84,6 +84,13 @@ through one client, `lib/course-library-client.ts`. It reads every page of the
 list before it answers, and sends a command whose answer was lost once more with
 the same `Idempotency-Key`. Opening and saving a course still use
 `/api/persistence/**` and `/api/stages/{id}/**`.
+
+The skills (`lib/workbench/agent-skills-client.ts`), the custom agents
+(`lib/orchestration/registry/client.ts`), the usage page and what a generation can
+use are read and changed through the SDK as well. Two routes beside them stay:
+`/api/agents/import` takes the agents an earlier build kept in the browser, once,
+and `/api/generate-classroom/capabilities` is the headless API's form of
+`GET /v1/generation-options`, and asks the Runtime for it.
 
 A page holds one notification stream (`lib/owner-notifications-client.ts`), and
 the course lists, the open course, the generation that produces it and the model
@@ -203,17 +210,18 @@ defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 ## The contract
 
 Each business area is a resource: `generations`, `courses`, `folders`,
-`sessions`, `materials` with `material-folders`, `renders`, `imports`. They follow the same pattern:
+`sessions`, `materials` with `material-folders`, `renders`, `imports`, `skills`, `agents`. They
+follow the same pattern:
 
 | Operation | Shape |
 | --- | --- |
 | `GET /v1/capabilities` | Contract and runtime versions, enabled features, the caller's principal |
 | Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. An edit of a course is the exception (see below). All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`, `state`) |
-| `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses, the conversations and the materials in pages, all folders, the video exports with whether another one can be made |
-| `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder has none: the list holds all there is |
+| `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses, the conversations and the materials in pages, all folders, skills and agents, the video exports with whether another one can be made |
+| `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder and an agent have none: the list holds all there is. Nor has a skill: `GET /v1/skills/{id}` answers its text |
 | `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`, `sessions`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
 | `PUT /v1/{resource}/{id}/…` | Stores its body under its path: the part of a file, a learner's position. The same request again changes nothing, so it needs no key, and the last one sent stands |
-| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials, material folders, video exports and the model settings. With `tail=true` instead of a cursor it skips the backlog |
+| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials, material folders, video exports, the model settings, skills and agents. With `tail=true` instead of a cursor it skips the backlog |
 
 Errors are `{ "error": { "code", "message" } }` with a stable `code`. The
 Runtime's own codes are listed in `contract/schema/error-codes.ts`, the ones a
@@ -232,8 +240,9 @@ is recorded in the transaction that applies the command: in `runtime_commands`,
 which every resource shares, or for generations in `generation_run_commands`.
 
 **Bodies.** At most 32 MiB for an edit of a course, 1 MiB for a command on a
-generation and for a message, 64 KiB for every other one; the limit applies while the body is read (`413`). The part
-of a file is sent as raw bytes, at most 8 MiB. Any other body that is not JSON or does
+generation and for a message, 1.5 MiB for a skill, 257 KiB for an agent, 64 KiB for
+most others; the limit applies while the body is read (`413`). The part of a file is
+sent as raw bytes, at most 8 MiB. Any other body that is not JSON or does
 not match the schema answers `400` and says where, not what it held.
 
 **Streams.** `Last-Event-ID` (a reconnecting `EventSource`) wins over
@@ -279,7 +288,7 @@ costs no more than that.
 (`400`), and a repeated one is refused. One the operation does not have is
 ignored.
 
-**Refusals of an owner.** Every course, folder, conversation and material command answers
+**Refusals of an owner.** Every course, folder, conversation, material, skill and agent command answers
 `403 OWNER_RETIRED` for an anonymous owner that was claimed into an account, with
 the `Set-Cookie` that drops that identity, and `503 OWNER_BUSY` with
 `Retry-After` while a claim, or another change of the same rows, runs.

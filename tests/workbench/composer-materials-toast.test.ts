@@ -60,7 +60,8 @@ const pageReads = (maxDocumentBytes?: number) =>
   vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes('/api/agent/runtime')) return Response.json({ enabled: true });
-    if (url.includes('/capabilities')) return Response.json({ materials: { maxDocumentBytes } });
+    if (url === '/api/v1/generation-options')
+      return Response.json({ materials: { maxDocumentBytes } });
     throw new Error(`unexpected fetch ${url}`);
   });
 

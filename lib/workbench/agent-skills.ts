@@ -1,6 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import {
+  watchOwnerNotifications,
+  type OwnerNotificationsWatch,
+} from '@/lib/owner-notifications-client';
+import type { SkillListItem } from '@/runtime/contract/generated/sdk';
+import { fetchAgentSkills } from './agent-skills-client';
 import { forgetRememberedSkills } from './remembered-skills';
 import {
   defaultWorkbenchTranslator,
@@ -8,17 +14,8 @@ import {
   type WorkbenchTranslator,
 } from '@/lib/i18n/workbench';
 
-export interface AgentSkillInfo {
-  /** Stable internal id submitted to APIs (usk_* for a user Skill). */
-  id: string;
-  /** Readable slash handle. */
-  name: string;
-  /** The locale-specific display name from the skill's frontmatter, when present. */
-  title?: string;
-  description: string;
-  hasConstraints: boolean;
-  source: 'builtin' | 'user';
-}
+/** `id` is what the APIs take (`usk_*` for the owner's own skill), `name` the slash handle. */
+export type AgentSkillInfo = SkillListItem;
 
 interface RegistrySnapshot {
   skills: AgentSkillInfo[];
@@ -40,19 +37,6 @@ export function agentSkillsErrorText(
   return snapshot.error ? t(snapshot.error) : null;
 }
 
-/**
- * A failed `GET /api/agent/skills`: a copy key for the UI, and a developer
- * sentence (with the status, which no UI shows) for the console.
- */
-class AgentSkillsError extends Error {
-  readonly copyKey: WorkbenchCopyKey;
-
-  constructor(copyKey: WorkbenchCopyKey, cause?: string) {
-    super(cause ? `agent skills request failed: ${cause}` : 'agent skills request failed');
-    this.copyKey = copyKey;
-  }
-}
-
 let snapshot: RegistrySnapshot = { skills: [], loading: true, error: null };
 let skillsCache: AgentSkillInfo[] | null = null;
 let skillsRequest: Promise<AgentSkillInfo[]> | null = null;
@@ -65,17 +49,19 @@ function publish(next: RegistrySnapshot) {
   for (const listener of listeners) listener();
 }
 
-function loadAgentSkills(force = false): Promise<AgentSkillInfo[]> {
-  if (force) skillsCache = null;
-  if (skillsCache) return Promise.resolve(skillsCache);
+/**
+ * Read the registry. A `quiet` read shows nothing of itself: no loading state,
+ * and when it fails the list stays as it was.
+ */
+function loadAgentSkills({ force = false, quiet = false } = {}): Promise<AgentSkillInfo[]> {
+  if (skillsCache && !force) return Promise.resolve(skillsCache);
   if (skillsRequest) return skillsRequest;
   const requestEpoch = ownerEpoch;
-  publish({ ...snapshot, loading: true, error: null });
-  skillsRequest = fetch('/api/agent/skills')
-    .then(async (res) => {
-      if (!res.ok) throw new AgentSkillsError('workbench.skill.listFailed', String(res.status));
-      return (await res.json()) as AgentSkillInfo[];
-    })
+  if (!quiet) {
+    skillsCache = null;
+    publish({ ...snapshot, loading: true, error: null });
+  }
+  skillsRequest = fetchAgentSkills()
     .then((list) => {
       // An auth transition can happen while the old owner's request is in
       // flight. Its result still resolves for invalidation sequencing, but it
@@ -86,10 +72,9 @@ function loadAgentSkills(force = false): Promise<AgentSkillInfo[]> {
       return list;
     })
     .catch((error: unknown) => {
-      if (requestEpoch !== ownerEpoch) throw error;
-      const copyKey =
-        error instanceof AgentSkillsError ? error.copyKey : 'workbench.skill.listFailed';
-      publish({ skills: snapshot.skills, loading: false, error: copyKey });
+      if (requestEpoch === ownerEpoch && !quiet) {
+        publish({ skills: snapshot.skills, loading: false, error: 'workbench.skill.listFailed' });
+      }
       throw error;
     })
     .finally(() => {
@@ -98,15 +83,18 @@ function loadAgentSkills(force = false): Promise<AgentSkillInfo[]> {
   return skillsRequest;
 }
 
-/** Invalidate every consumer and perform one shared registry refresh. */
-export function invalidateAgentSkills(): Promise<AgentSkillInfo[]> {
+/**
+ * Invalidate every consumer and perform one shared registry refresh, which
+ * begins after this call: one already under way may have read before the change.
+ */
+export function invalidateAgentSkills({ quiet = false } = {}): Promise<AgentSkillInfo[]> {
   if (invalidationRequest) return invalidationRequest;
   const pending = skillsRequest;
-  invalidationRequest = (pending ? pending.catch(() => []) : Promise.resolve([]))
-    .then(() => loadAgentSkills(true))
-    .finally(() => {
-      invalidationRequest = null;
-    });
+  invalidationRequest = (pending ? pending.catch(() => []) : Promise.resolve([])).then(() => {
+    // A change announced from here on needs a read of its own.
+    invalidationRequest = null;
+    return loadAgentSkills({ force: true, quiet });
+  });
   return invalidationRequest;
 }
 
@@ -119,7 +107,20 @@ export function refreshAgentSkillsForOwnerChange(): Promise<AgentSkillInfo[]> {
   const pending = [skillsRequest, invalidationRequest].filter(
     (request): request is Promise<AgentSkillInfo[]> => request !== null,
   );
-  return Promise.allSettled(pending).then(() => loadAgentSkills(true));
+  return Promise.allSettled(pending).then(() => loadAgentSkills({ force: true }));
+}
+
+/** The page's one watch on changes of the skills, open while anything shows them. */
+let changes: OwnerNotificationsWatch | null = null;
+
+function followChanges(): void {
+  const refresh = () => void invalidateAgentSkills({ quiet: true }).catch(() => {});
+  changes ??= watchOwnerNotifications({
+    onCaughtUp: refresh,
+    onChange: ({ type }) => {
+      if (type === 'skill') refresh();
+    },
+  });
 }
 
 export function useAgentSkills(): RegistrySnapshot & { reload: () => Promise<void> } {
@@ -135,8 +136,13 @@ export function useAgentSkills(): RegistrySnapshot & { reload: () => Promise<voi
     listeners.add(listener);
     window.addEventListener('auth-change', onAuthChange);
     if (skillsCache === null && !skillsRequest) void loadAgentSkills().catch(() => {});
+    followChanges();
     return () => {
       listeners.delete(listener);
+      if (listeners.size === 0) {
+        changes?.close();
+        changes = null;
+      }
       window.removeEventListener('auth-change', onAuthChange);
     };
   }, []);

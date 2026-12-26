@@ -10,6 +10,7 @@ import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { nodePostgresTransaction } from '@openmaic/storage/server/reference';
 import { MAX_CUSTOM_AGENTS, type CustomAgent } from '@/lib/orchestration/registry/schema';
 import {
   createOwnerAgent,
@@ -19,6 +20,7 @@ import {
   listOwnerAgents,
   OwnerAgentExistsError,
   OwnerAgentLimitError,
+  OwnerAgentNotFoundError,
   readOwnerAgents,
   rekeyOwnerAgents,
   updateOwnerAgent,
@@ -82,17 +84,20 @@ describe.skipIf(!contractUrl)('custom agents on PostgreSQL', () => {
       createOwnerAgent(queryable(), 'user:alice', agent('tutor')),
     ).rejects.toBeInstanceOf(OwnerAgentExistsError);
 
-    const updated = await updateOwnerAgent(queryable(), 'user:alice', agent('tutor', 'Renamed'));
-    expect(updated.agent.name).toBe('Renamed');
-    expect(updated.updatedAt.getTime()).toBeGreaterThanOrEqual(updated.createdAt.getTime());
+    await updateOwnerAgent(queryable(), 'user:alice', agent('tutor', 'Renamed'));
+    const [updated] = await readOwnerAgents(queryable(), 'user:alice', ['tutor']);
+    expect(updated!.agent.name).toBe('Renamed');
+    expect(updated!.updatedAt.getTime()).toBeGreaterThanOrEqual(updated!.createdAt.getTime());
 
     expect((await listOwnerAgents(queryable(), 'user:bob'))[0]!.agent.name).toBe('Bob tutor');
     expect(
       (await readOwnerAgents(queryable(), 'user:alice', ['tutor', 'ghost'])).map((s) => s.agent),
     ).toEqual([agent('tutor', 'Renamed')]);
 
-    expect(await deleteOwnerAgent(queryable(), 'user:alice', 'tutor')).toBe(true);
-    expect(await deleteOwnerAgent(queryable(), 'user:alice', 'tutor')).toBe(false);
+    await deleteOwnerAgent(queryable(), 'user:alice', 'tutor');
+    await expect(deleteOwnerAgent(queryable(), 'user:alice', 'tutor')).rejects.toBeInstanceOf(
+      OwnerAgentNotFoundError,
+    );
     expect(await listOwnerAgents(queryable(), 'user:bob')).toHaveLength(1);
   });
 
@@ -104,7 +109,9 @@ describe.skipIf(!contractUrl)('custom agents on PostgreSQL', () => {
     );
     const results = await Promise.allSettled(
       Array.from({ length: 10 }, (_, index) =>
-        createOwnerAgent(queryable(), 'user:alice', agent(`race-${index}`)),
+        nodePostgresTransaction(queryable())((tx) =>
+          createOwnerAgent(tx, 'user:alice', agent(`race-${index}`)),
+        ),
       ),
     );
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(3);

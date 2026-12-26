@@ -580,8 +580,11 @@ describe('server model authorization coverage matrix', () => {
       .filter((file) => file.endsWith('/route.ts') && pattern.test(readFileSync(file, 'utf8')))
       .map((file) => file.slice(api.length + 1, -'/route.ts'.length))
       .sort();
-    // Document services have no request-selected model id.
-    expect(calls).toEqual([...ROUTES.map((row) => row.path), 'parse-pdf'].sort());
+    // Document services and the read of the capabilities have no
+    // request-selected model id.
+    expect(calls).toEqual(
+      [...ROUTES.map((row) => row.path), 'generate-classroom/capabilities', 'parse-pdf'].sort(),
+    );
     expect(new Set(ROUTES.map((row) => row.path)).size).toBe(ROUTES.length);
   });
 });

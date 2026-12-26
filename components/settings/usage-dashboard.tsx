@@ -7,6 +7,11 @@ import { Button } from '@/components/ui/button';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { formatUsageNumber } from '@/lib/utils/usage-number';
+import {
+  createRuntimeClient,
+  type Usage,
+  type UsageBucket,
+} from '@/runtime/contract/generated/sdk';
 
 /** The trend chart's library, loaded when the dashboard first draws it. */
 async function loadUsageChartRuntime() {
@@ -21,24 +26,13 @@ async function loadUsageChartRuntime() {
   return echarts;
 }
 
-type UsageKind = 'llm' | 'image' | 'video' | 'tts' | 'asr';
-type UsageUnit = 'token' | 'image' | 'second' | 'character';
+type UsageKind = UsageBucket['kind'];
+type UsageUnit = UsageBucket['unit'];
 
-interface Bucket {
-  key: string;
-  kind: UsageKind;
-  unit: UsageUnit;
-  requests: number;
-  totalTokens: number;
-  quantity: number;
-}
-
-interface UsageResponse {
-  totals: { requests: number; llmTokens: number };
-  byModel: Bucket[];
-  byDay: Bucket[];
-  byKind: Bucket[];
-}
+const runtime = createRuntimeClient({
+  baseUrl: '/api',
+  fetch: (url, init) => fetch(url, { ...init, cache: 'no-store' }),
+});
 
 const KIND_LABEL_KEY: Record<UsageKind, string> = {
   llm: 'settings.usage.kindLlm',
@@ -62,7 +56,7 @@ export function UsageDashboard() {
   const { t } = useI18n();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
-  const [data, setData] = useState<UsageResponse | null>(null);
+  const [data, setData] = useState<Usage | null>(null);
   const [loading, setLoading] = useState(false);
   const chartRef = useRef<HTMLDivElement>(null);
   const chartInstance = useRef<ECharts | null>(null);
@@ -70,9 +64,7 @@ export function UsageDashboard() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/usage');
-      const json = await res.json();
-      if (json.success !== false) setData(json as UsageResponse);
+      setData(await runtime.getUsage());
     } catch {
       // best-effort
     } finally {
@@ -87,13 +79,13 @@ export function UsageDashboard() {
   const byDay = useMemo(() => data?.byDay ?? [], [data]);
 
   /** A single usage figure with its unit, for a model/kind bucket. */
-  const usageValue = (b: Bucket): number => (b.kind === 'llm' ? b.totalTokens : b.quantity);
-  const usageDisplay = (b: Bucket): string =>
+  const usageValue = (b: UsageBucket): number => (b.kind === 'llm' ? b.totalTokens : b.quantity);
+  const usageDisplay = (b: UsageBucket): string =>
     `${formatUsageNumber(usageValue(b))} ${t(UNIT_LABEL_KEY[b.kind === 'llm' ? 'token' : b.unit])}`;
 
   // Group models by modality, in display order, dropping empty modalities.
   const sections = useMemo(() => {
-    const byKind = new Map<UsageKind, { kindBucket?: Bucket; models: Bucket[] }>();
+    const byKind = new Map<UsageKind, { kindBucket?: UsageBucket; models: UsageBucket[] }>();
     for (const m of data?.byModel ?? []) {
       if (!byKind.has(m.kind)) byKind.set(m.kind, { models: [] });
       byKind.get(m.kind)!.models.push(m);

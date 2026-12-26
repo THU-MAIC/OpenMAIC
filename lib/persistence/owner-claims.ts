@@ -310,7 +310,11 @@ function coreParticipants(provider: ServerPersistenceProvider): ClaimParticipant
       rekey: async (tx, from, to) => {
         if (!(await tableExists(tx, 'agent_user_skill'))) return 0;
         const store = new PgUserSkillStore(tx, { withTransaction: (body) => body(tx) });
-        return (await store.mergeOwner(from, to)).moved;
+        const moved = await store.list(from);
+        const merge = await store.mergeOwner(from, to);
+        const seqs = await readResourceRevisions(tx, from, 'skill');
+        for (const { id } of moved) await bumpResourceRevision(tx, to, 'skill', id, seqs.get(id));
+        return merge.moved;
       },
     },
     {

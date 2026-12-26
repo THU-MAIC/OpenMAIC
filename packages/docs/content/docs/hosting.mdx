@@ -141,8 +141,9 @@ The server course library and its folders (`/api/v1/courses/**`,
 `/api/v1/folders/**`, `/api/stages/**`) and the materials
 (`/api/v1/materials/**`, `/api/v1/material-folders/**`) serve whether or not the
 [agent runtime](#agent-workbench-and-runtime) (`OPENMAIC_AGENT_RUNTIME_ENABLED`)
-is on. The conversations with the agent (`/api/v1/sessions/**`) need it: without it
-they answer `501`, and `GET /api/v1/capabilities` does not list `sessions`.
+is on. The conversations with the agent (`/api/v1/sessions/**`) and its skills
+(`/api/v1/skills/**`) need it: without it they answer `501`, and
+`GET /api/v1/capabilities` lists neither `sessions` nor `skills`.
 `GET /api/agent/runtime` reports `persistence`, next to the runtime's own
 `enabled` and `runtimeEnabled`.
 
@@ -368,8 +369,7 @@ slots:
     api: openai-completions        # or openai-responses
 ```
 
-While the flag is off, `/api/v1/sessions/**` answers `501` and the
-`/api/agent/skills` routes answer `404`; the course library and folder routes do not depend on the
+While the flag is off, `/api/v1/sessions/**` and `/api/v1/skills/**` answer `501`; the course library and folder routes do not depend on the
 flag (see [Course library and agent runtime](#course-library-and-agent-runtime)). The `agent` slot's
 `api` is `openai-completions` (the default) or `openai-responses`, and it must not set
 `thinking.effort` (the configuration is refused at startup or when saved); it may set

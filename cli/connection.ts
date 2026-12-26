@@ -105,7 +105,7 @@ async function connect(
     (features.includes(feature)
       ? null
       : `The runtime at ${target.url} does not offer "${feature}", which this command needs.` +
-        (resource === 'session'
+        (resource === 'session' || resource === 'skill'
           ? '\nSet OPENMAIC_AGENT_RUNTIME_ENABLED=true for it, then restart it.'
           : ''));
   if (problem) throw new CliError(EXIT.connection, problem);

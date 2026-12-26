@@ -9,7 +9,7 @@
  * The owner model here is the request owner resolved by the owner identity
  * seam (`lib/server/identity/`). A claim of anonymous work moves a skill
  * library with the rest of the owner's rows (`lib/persistence/owner-claims.ts`),
- * and creates forward a retired owner (`./user-skill-store.ts`).
+ * and an agent run's writes forward a retired owner (`./user-skill-store.ts`).
  */
 import type {
   UserSkillPatchOpInput,
@@ -17,7 +17,7 @@ import type {
   UserSkillRecord,
 } from '@openmaic/storage';
 
-import { getRequestUserSkillStore, getUserSkillStore } from './user-skill-store';
+import { getUserSkillStore } from './user-skill-store';
 
 export {
   USER_SKILL_EDITABLE_PATHS,
@@ -69,24 +69,13 @@ export async function findUserSkillByRef(
   return store.findByRef(ownerId, ref);
 }
 
-/**
- * Create a skill. `source: 'request'` (an upload route) refuses an owner a
- * claim retired; the default, an agent run's create, forwards it to the
- * account instead.
- */
+/** Create a skill for an agent run; one whose owner a claim retired creates it for the account. */
 export async function createUserSkill(
   ownerId: string,
   input: { name: string; title: string; description: string; content: string },
-  options: { source?: 'request' | 'background' } = {},
 ): Promise<UserSkillRecord> {
-  const store =
-    options.source === 'request' ? await getRequestUserSkillStore() : await getUserSkillStore();
-  return store.create(ownerId, input);
-}
-
-export async function deleteUserSkill(ownerId: string, ref: string): Promise<void> {
   const store = await getUserSkillStore();
-  return store.delete(ownerId, ref);
+  return store.create(ownerId, input);
 }
 
 export async function patchUserSkill(

@@ -93,7 +93,7 @@ export class MockApi {
             : { processing: 'done', textChars: 1200, pageCount: 3 }),
       };
     };
-    await this.page.route('**/api/generate-classroom/capabilities', (route) =>
+    await this.page.route('**/api/v1/generation-options', (route) =>
       route.fulfill({
         json: {
           success: true,
@@ -330,9 +330,12 @@ export class MockGenerationRun {
     const path = url.pathname.replace('/api/v1', '');
     // The settings are answered apart (see mockModelSettings).
     if (path.startsWith('/model-settings')) return route.fallback();
-    // The course library is the server's own, with the courses a spec seeded;
-    // materials are its own too, or `mockMaterials`'.
-    if (/^\/(courses|folders|materials)(\/|$)/.test(path)) return route.fallback();
+    // The course library is the server's own, with the courses a spec seeded, and so
+    // are agents and skills. Materials and what a generation can use are its own
+    // too, or `mockMaterials`'.
+    if (/^\/(courses|folders|materials|agents|skills|generation-options)(\/|$)/.test(path)) {
+      return route.fallback();
+    }
     const method = request.method();
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });

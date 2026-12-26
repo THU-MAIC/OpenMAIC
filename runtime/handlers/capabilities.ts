@@ -12,12 +12,14 @@ export const enabledFeatures = (): RuntimeFeature[] => [
   'generations',
   'courses',
   'folders',
-  // Only where the agent is enabled: nobody would answer otherwise.
-  ...(isAgentRuntimeConfigured() ? (['sessions'] as const) : []),
+  // Only where the agent is enabled: nobody would answer or follow them otherwise.
+  ...(isAgentRuntimeConfigured() ? (['sessions', 'skills'] as const) : []),
   'materials',
   'renders',
   'imports',
   'model-settings',
+  'agents',
+  'usage',
   'notifications',
 ];
 

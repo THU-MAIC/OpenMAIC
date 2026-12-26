@@ -265,7 +265,7 @@ else.
 Earlier builds kept the agent registry in localStorage (`agent-registry-storage`,
 the zustand `persist` snapshot of `lib/orchestration/registry/store.ts`). Built-in
 agents are now code (`lib/orchestration/registry/built-in.ts`) and an owner's custom
-agents live on the server (`/api/agents`, `lib/server/agents`). `agents-import.ts`
+agents live on the server (`/api/v1/agents`, `lib/server/agents`). `agents-import.ts`
 carries the custom ones over once: the registry's first load
 runs it in the background (`importLegacyAgents`).
 

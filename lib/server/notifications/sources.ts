@@ -106,4 +106,6 @@ export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   jobs('render', 'video'),
   jobs('import', 'course-import'),
   modelSettings,
+  counted('skill'),
+  counted('agent'),
 ];
