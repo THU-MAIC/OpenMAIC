@@ -339,6 +339,8 @@ export interface EditableSlideCanvasWithUIProps extends Pick<
   /** Stable host integration for built-in editor capabilities. */
   readonly host?: EditorHostCapabilities;
   /** Render the active text editor’s live formatting and element actions in host chrome. */
+  /** Register a synchronous drain for pending element text before a host snapshot. */
+  readonly registerTextFlush?: (flush: () => void) => () => void;
   readonly renderTextToolbar?: (props: TextFormatToolbarProps) => ReactNode;
   /** Visible insert buttons in display order. Omit to use the built-in default order. */
   readonly insertItems?: readonly EditorInsertItem[];

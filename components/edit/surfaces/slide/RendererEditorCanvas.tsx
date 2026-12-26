@@ -15,6 +15,7 @@ import { useResolvedSlide } from '@/components/slide-renderer/use-resolved-slide
 import { createElementId } from '@/lib/edit/element-id';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useCanvasStore } from '@/lib/store/canvas';
+import { registerSlideTextFlush } from '@/lib/store/stage';
 import { useSyncCanvasViewportFromSlide } from '@/lib/store/sync-canvas-viewport';
 import { AnchoredTextBar } from './AnchoredTextBar';
 import './classroom-editor.css';
@@ -88,6 +89,8 @@ export function RendererEditorCanvas() {
       locale,
       translate: translateEditor,
       createElementId,
+      // Do not issue new authorizations until old writers have been isolated.
+      textSizing: 'fixed',
       shortcutsEnabled: !pickTarget,
     }),
     [locale, pickTarget, translateEditor],
@@ -99,6 +102,7 @@ export function RendererEditorCanvas() {
         slide={slide}
         documentSlide={content.canvas}
         host={host}
+        registerTextFlush={registerSlideTextFlush}
         selection={selection}
         onSelectionChange={handleSelectionChange}
         onTransaction={applyTransaction}

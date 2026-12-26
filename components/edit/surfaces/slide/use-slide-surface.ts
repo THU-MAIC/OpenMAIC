@@ -115,12 +115,8 @@ export function useSlideCanvasController(): SlideCanvasController {
       getSnapshot: () => currentSlideContent(sceneId) ?? EMPTY_SLIDE,
       updateSceneData: (updater, options) => {
         const base = currentSlideContent(sceneId);
-        if (!base) return;
+        if (!base || options?.measurement) return;
         const next = produce(base, updater as (draft: SlideContent) => void);
-        if (options?.measurement) {
-          useSlideEditSession.getState().commitMeasurement(sceneId, next);
-          return;
-        }
         useSlideEditSession.getState().commitContent(sceneId, next);
       },
     }),

@@ -276,7 +276,8 @@ export function EditableSlideCanvas(props: EditableSlideCanvasProps) {
       scale: canvasScale,
       overlayRef,
       viewportStyles,
-      onCreate: onTextCreate,
+      onCreate:
+        props.managedTextSizing || !onTextCreate ? onTextCreate : (rect) => onTextCreate(rect),
     });
   const {
     preview: lineCreatePreview,
@@ -337,6 +338,7 @@ export function EditableSlideCanvas(props: EditableSlideCanvasProps) {
   // gesture, it owns its own working copy (the resized box props), layered on
   // the box gesture's `workingSlide` below.
   const { resizeDrag, onResizeHandlePointerDown } = useResizeGesture({
+    managedTextSizing: props.managedTextSizing,
     slide,
     scale: canvasScale,
     snapping,
@@ -665,7 +667,9 @@ export function EditableSlideCanvas(props: EditableSlideCanvasProps) {
                   top >= viewportStyles.height
                 )
                   return;
-                onTextCreate({ left, top, width: 300, height: 60 });
+                const rect = { left, top, width: 300, height: 60 };
+                if (props.managedTextSizing) onTextCreate(rect, 'double-click');
+                else onTextCreate(rect);
               }}
               onPointerDown={onCanvasPointerDown}
               style={{
@@ -746,7 +750,11 @@ export function EditableSlideCanvas(props: EditableSlideCanvasProps) {
               if (el.type === 'line') return null;
               if (!activeSelection.elementIds.includes(el.id) || el.lock) return null;
               const handles =
-                el.type === 'shape' && !selectedShapeGeometryWritable ? [] : getResizeHandles(el);
+                el.type === 'shape' && !selectedShapeGeometryWritable
+                  ? []
+                  : el.type === 'text' && !el.vertical && props.managedTextSizing
+                    ? (['left', 'right', 'top', 'bottom'] as const)
+                    : getResizeHandles(el);
               const rotatable = canRotate(el);
               if (handles.length === 0 && !rotatable) return null;
               return (

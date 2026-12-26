@@ -33,7 +33,7 @@ export interface UseTextCreateGestureArgs {
   readonly scale: number;
   readonly overlayRef: RefObject<HTMLElement | null>;
   readonly viewportStyles: ViewportStyles;
-  readonly onCreate?: (rect: TextCreateRect) => void;
+  readonly onCreate?: (rect: TextCreateRect, gesture?: 'click' | 'double-click' | 'draw') => void;
 }
 
 export interface UseTextCreateGestureResult {
@@ -106,12 +106,19 @@ export function useTextCreateGesture({
       if (next.pointerId !== activePointerRef.current) return;
       const rect = rectFromPoints(start, toCanvas(next.clientX, next.clientY));
       finish();
-      onCreate({
-        left: rect.left,
-        top: rect.top,
-        width: rect.width < TEXT_CLICK_MIN ? TEXT_DEFAULT_WIDTH : rect.width,
-        height: rect.height < TEXT_CLICK_MIN ? TEXT_DEFAULT_HEIGHT : rect.height,
-      });
+      const gesture =
+        Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY) <= 2
+          ? 'click'
+          : 'draw';
+      onCreate(
+        {
+          left: rect.left,
+          top: rect.top,
+          width: rect.width < TEXT_CLICK_MIN ? TEXT_DEFAULT_WIDTH : rect.width,
+          height: rect.height < TEXT_CLICK_MIN ? TEXT_DEFAULT_HEIGHT : rect.height,
+        },
+        gesture,
+      );
     };
     const handleCancel = (next: PointerEvent) => {
       if (next.pointerId !== activePointerRef.current) return;

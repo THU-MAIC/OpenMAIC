@@ -485,6 +485,37 @@ describe('a freshness sync with unsaved scene edits', () => {
     expect(useStageStore.getState().scenes).toEqual([]);
   });
 
+  it('keeps a remote fixed text height through the next unrelated save', async () => {
+    const server = mocks.serverScenes.get('scene-1') as ServerScene;
+    const fixed = {
+      id: 'label',
+      type: 'text',
+      height: 182,
+      width: 300,
+      top: 0,
+      left: 0,
+      rotate: 0,
+      content: 'Hello',
+      defaultFontName: '',
+      defaultColor: '#111',
+    };
+    Object.assign(server.content.canvas, { elements: [fixed] });
+    const source = await openCourse();
+    fixed.height = 240;
+    remoteWrite('scene-1', server.title);
+    await act(async () => source.emitFreshness());
+    expect(useStageStore.getState().scenes.find((s) => s.id === 'scene-1')?.content).toMatchObject({
+      canvas: { elements: [{ height: 240 }] },
+    });
+    edit('scene-1', 'new title');
+    await settle();
+    expect(
+      (mocks.saves.at(-1) as Saved | undefined)?.scenes.find((s) => s.id === 'scene-1')?.content,
+    ).toMatchObject({
+      canvas: { elements: [{ height: 240 }] },
+    });
+  });
+
   it('applies a remote change at once when there is nothing unsaved, and writes nothing', async () => {
     const source = await openCourse();
 

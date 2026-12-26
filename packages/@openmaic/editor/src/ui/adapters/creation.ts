@@ -30,9 +30,12 @@ export function useCreationAdapter({
     return true;
   }, [mode]);
   const onTextCreate = useCallback(
-    (rect: TextCreateRect) => {
+    (rect: TextCreateRect, gesture?: 'click' | 'double-click' | 'draw') => {
       const id = host.createElementId('text');
-      dispatch([{ type: 'element.add', element: createDefaultTextElement(id, rect) }], {
+      const element = createDefaultTextElement(id, rect);
+      if (host.textSizing === 'auto' && (gesture === 'click' || gesture === 'double-click'))
+        element.autoHeight = true;
+      dispatch([{ type: 'element.add', element }], {
         origin: 'toolbar',
       });
       clear();

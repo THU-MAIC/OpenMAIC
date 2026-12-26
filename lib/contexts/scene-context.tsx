@@ -15,11 +15,7 @@ import { produce } from 'immer';
 
 /** How a change to the scene's data came about. */
 export interface SceneDataUpdateOptions {
-  /**
-   * The canvas measured its own layout; nobody changed the scene. The result is
-   * kept for this tab and goes out with its next real edit, but does not save
-   * by itself: see `updateSceneMeasurement` of the stage store.
-   */
+  /** Layout observers may preview locally but cannot mutate the persisted scene. */
   readonly measurement?: boolean;
 }
 
@@ -75,7 +71,6 @@ export function SceneProvider({
   });
 
   const updateScene = useStageStore((state) => state.updateScene);
-  const updateSceneMeasurement = useStageStore((state) => state.updateSceneMeasurement);
 
   const sceneId = controller ? controller.sceneId : currentScene?.id || '';
   const sceneType = controller ? controller.sceneType : currentScene?.type || 'slide';
@@ -105,18 +100,13 @@ export function SceneProvider({
   // Update scene data with Immer (uncontrolled: write back to stage store)
   const storeUpdateSceneData = useCallback(
     (updater: (draft: unknown) => void, options?: SceneDataUpdateOptions) => {
-      if (!currentScene) return;
-
+      if (!currentScene || options?.measurement) return;
       const newContent = produce(currentScene.content, updater);
-      if (options?.measurement) {
-        updateSceneMeasurement(currentScene.id, newContent);
-        return;
-      }
       updateScene(currentScene.id, {
         content: newContent,
       });
     },
-    [currentScene, updateScene, updateSceneMeasurement],
+    [currentScene, updateScene],
   );
 
   const updateSceneData = controller

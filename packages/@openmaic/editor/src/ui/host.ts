@@ -30,6 +30,8 @@ export interface EditorHostCapabilities {
   readonly createElementId?: (type: PPTElement['type']) => string;
   readonly renderAssetPicker?: (request: EditorAssetPickerRequest) => ReactNode;
   readonly onError?: (error: EditorError) => void;
+  /** Host owns measurement and explicit height changes. Only auto grants new click text. */
+  readonly textSizing?: 'fixed' | 'auto';
   readonly shortcutsEnabled?: boolean;
 }
 
@@ -39,6 +41,8 @@ export interface ResolvedEditorHostCapabilities {
   readonly createElementId: (type: PPTElement['type']) => string;
   readonly renderAssetPicker?: (request: EditorAssetPickerRequest) => ReactNode;
   readonly onError?: (error: EditorError) => void;
+  /** Host owns measurement and explicit height changes. Only auto grants new click text. */
+  readonly textSizing?: 'fixed' | 'auto';
   readonly shortcutsEnabled: boolean;
 }
 
@@ -58,6 +62,7 @@ export function resolveEditorHost(
     createElementId: host.createElementId ?? createDefaultElementId,
     renderAssetPicker: host.renderAssetPicker,
     onError: host.onError,
+    textSizing: host.textSizing,
     shortcutsEnabled: host.shortcutsEnabled ?? true,
   };
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import type { Selection, TableCellChange } from '../../react/types';
 import type {
   TextAutoSizeIntent,
@@ -18,6 +18,7 @@ interface TextAdapterOptions {
   readonly selection: Selection;
   readonly elementIdPrefix: string;
   readonly labels: TextToolbarLabels;
+  readonly registerTextFlush?: EditableSlideCanvasWithUIProps['registerTextFlush'];
   readonly renderTextToolbar?: EditableSlideCanvasWithUIProps['renderTextToolbar'];
   readonly dispatch: EditorDispatch;
   readonly onSelectionChange: (selection: Selection) => void;
@@ -45,6 +46,7 @@ export function useTextEditorAdapter({
   selection,
   elementIdPrefix,
   labels,
+  registerTextFlush,
   renderTextToolbar,
   dispatch,
   onSelectionChange,
@@ -54,6 +56,11 @@ export function useTextEditorAdapter({
   const [editorFocused, setEditorFocused] = useState(false);
   const editingId = selection.editingId ?? '';
   const activeController = controller?.elementId === editingId ? controller : null;
+  useLayoutEffect(() => {
+    if (!activeController || activeController.kind === 'table-cell') return;
+    return registerTextFlush?.(() => activeController.flush());
+  }, [activeController, registerTextFlush]);
+
   const activeFormat = formatEntry?.elementId === editingId ? formatEntry.state : null;
 
   useEffect(() => {

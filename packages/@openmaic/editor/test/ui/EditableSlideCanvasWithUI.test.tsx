@@ -12,7 +12,7 @@ import type {
 
 const canvasMock = vi.hoisted(() => ({
   latestProps: null as EditableSlideCanvasProps | null,
-  activeController: null as { discard: ReturnType<typeof vi.fn> } | null,
+  activeController: null as Pick<TextEditorController, 'discard' | 'flush'> | null,
   format: {
     bold: false,
     em: false,
@@ -416,6 +416,19 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
     );
   });
 
+  it('exposes only the active text flush and unregisters on unmount', () => {
+    const unregister = vi.fn();
+    const registerTextFlush = vi.fn((_flush: () => void) => unregister);
+    const { unmount } = renderEditor({
+      initialSelection: { elementIds: ['text-1'], editingId: 'text-1' },
+      registerTextFlush,
+    });
+    registerTextFlush.mock.calls.at(-1)![0]();
+    expect(canvasMock.activeController?.flush).toHaveBeenCalledOnce();
+    unmount();
+    expect(unregister.mock.calls.length).toBe(registerTextFlush.mock.calls.length);
+  });
+
   it('routes a host format control to the active text controller', async () => {
     const { onTransaction } = renderEditor({
       initialSelection: { elementIds: ['text-1'], editingId: 'text-1' },
@@ -549,4 +562,21 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
     expect(JSON.parse(writeText.mock.calls[0][0]).elements[0].src).toBe('asset://image');
   });
+});
+
+it.each([
+  ['auto', 'click', true],
+  ['auto', 'double-click', true],
+  ['auto', 'draw', false],
+  ['fixed', 'click', false],
+  ['fixed', 'double-click', false],
+] as const)('uses the %s policy for a %s gesture', (textSizing, gesture, authorized) => {
+  const { onTransaction } = renderEditor({ host: { textSizing } });
+  expect(canvasMock.latestProps?.onTextAutoSize).toBeUndefined();
+  act(() =>
+    canvasMock.latestProps?.onTextCreate?.({ left: 10, top: 10, width: 300, height: 60 }, gesture),
+  );
+  const el = onTransaction.mock.calls[0]![0].operations[0].element;
+  expect(el.autoHeight).toBe(authorized ? true : undefined);
+  expect(el).not.toHaveProperty('gesture');
 });

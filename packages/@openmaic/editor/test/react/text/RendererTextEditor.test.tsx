@@ -15,6 +15,30 @@ describe('RendererTextEditor', () => {
     vi.useRealTimers();
   });
 
+  it('drains buffered input synchronously only once across repeated host snapshots', () => {
+    let controller: TextEditorController | null = null;
+    const changed = vi.fn<(change: TextContentChange) => void>();
+    const { unmount } = render(
+      <RendererTextEditor
+        elementId="txt"
+        value="<p>Hi</p>"
+        defaultFontName="Inter"
+        defaultColor="#000"
+        onControllerChange={(c) => {
+          controller = c;
+        }}
+        onContentChange={changed}
+      />,
+    );
+    act(() => controller?.execute({ command: 'replace', value: 'HiLAST' }));
+    expect(changed).not.toHaveBeenCalled();
+    act(() => controller?.flush());
+    expect(changed.mock.calls[0][0].intent.content).toContain('HiLAST');
+    act(() => controller?.flush());
+    unmount();
+    expect(changed).toHaveBeenCalledOnce();
+  });
+
   it('publishes a controller, format state, then content before requesting layout', () => {
     let controller: TextEditorController | null = null;
     const onControllerChange = vi.fn((next: TextEditorController | null) => {
