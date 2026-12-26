@@ -5,15 +5,17 @@
  */
 import { wakeOwnerMaterialExtractor } from '@/lib/server/materials/extractor-wake';
 import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
-import {
-  authorizeGenerationStart,
-  GenerationStartRefusedError,
-} from '@/lib/server/generation-run-hooks/runtime';
+import { GenerationStartRefusedError } from '@/lib/server/generation-run-hooks/runtime';
 import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 
 import type { ConfirmOutlineCommand, RetryCommand } from './input';
 import { wakeGenerationRunner } from './runner';
-import { GENERATION_MODEL_SLOTS, ownerRunLimits, type StartRequest } from './start';
+import {
+  admitRunCommand,
+  GENERATION_MODEL_SLOTS,
+  ownerRunLimits,
+  type StartRequest,
+} from './start';
 import {
   CommandWouldApply,
   confirmGenerationRunOutline,
@@ -37,10 +39,10 @@ import {
 async function admitted(
   command: CommandKey & RetryCommand,
   action: 'confirm-outline' | 'retry',
-  { principal, request, origin }: StartRequest,
+  start: StartRequest,
   apply: (options: AdmittedCommandOptions) => Promise<CommandResult | null>,
 ): Promise<CommandResult | null> {
-  const { ownerId } = principal;
+  const { ownerId } = start.principal;
   let refusal: unknown;
   try {
     await assertWorkspaceModelsAuthorized(ownerId, GENERATION_MODEL_SLOTS);
@@ -59,17 +61,7 @@ async function admitted(
     run = error.run;
   }
   try {
-    const admission = await authorizeGenerationStart({
-      action,
-      runId: run.id,
-      ...(command.media && { media: command.media }),
-      attributes: run.hostAttributes ?? {},
-      principal,
-      ownerId,
-      input: run.input,
-      request,
-      origin,
-    });
+    const admission = await admitRunCommand(action, run, start, command.media);
     const { attributes, limits } = admission!;
     return await apply({ ...ownerRunLimits(limits), attributes });
   } catch (error) {

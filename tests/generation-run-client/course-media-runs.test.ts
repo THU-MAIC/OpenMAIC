@@ -10,6 +10,7 @@
  */
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/device-storage/database', () => ({
@@ -29,6 +30,7 @@ import { offerOutstandingMediaRetries } from '@/lib/classroom/load-classroom';
 import { resetCommandIds } from '@/lib/generation-run-client/commands';
 import type { RunMediaView, RunSnapshot } from '@/lib/generation-run-client/types';
 import { useCourseMediaRuns } from '@/lib/generation-run-client/use-course-media-runs';
+import { getClientTranslation } from '@/lib/i18n';
 import { retryMediaTask } from '@/lib/media/media-orchestrator';
 import { useMediaGenerationStore } from '@/lib/store/media-generation';
 import { useStageStore } from '@/lib/store/stage';
@@ -251,6 +253,22 @@ describe('media Retry of a course no run produced', () => {
     await act(async () => retryMediaTask(ref));
     expect(server.starts[1]!.key).toBe(server.starts[0]!.key);
     expect(task()?.status).toBe('pending');
+  });
+
+  it('says that the host refused, for a first Retry and for a later one', async () => {
+    const toastError = vi.spyOn(toast, 'error');
+    await open();
+    server.refusal = { status: 402, code: 'NO_CREDIT' };
+    await act(async () => retryMediaTask(ref));
+    server.runs = [
+      mediaRun({ status: 'failed', errorCode: 'PROVIDER_TIMEOUT', retryable: true }, 12),
+    ];
+    close();
+    await open();
+    await act(async () => retryMediaTask(ref));
+    const sentence = getClientTranslation('generation.mediaGenerationFailed');
+    expect(toastError.mock.calls).toEqual([[sentence], [sentence]]);
+    expect(task()).toMatchObject({ status: 'failed', errorCode: 'NO_CREDIT' });
   });
 
   it('reads the scene again when another tab had the image generated', async () => {

@@ -45,6 +45,8 @@ function createDraft(refresh: () => void) {
     setMentionDismissed: setter('mentionDismissed'),
     mentions: createMentionList(),
     pickedMaterials: new Map<string, WorkbenchMaterial>(),
+    // Navigation keeps this draft. A reset or a later send replaces its pending message.
+    pendingMessage: { current: null as symbol | null },
     pendingCaret: { current: null as number | null },
     seededCourse: { current: null as { stageId: string; text: string } | null },
     seededAsk: { current: null as SeedCourseAsk | null },
