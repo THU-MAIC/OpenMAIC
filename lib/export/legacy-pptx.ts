@@ -18,7 +18,11 @@ import { getElementRange, getLineElementPath, getTableSubThemeColor } from '@/li
 import { type AST, toAST } from '@/lib/export/html-parser';
 import { type SvgPoints, toPoints, getSvgPathRange } from '@/lib/export/svg-path-parser';
 import { svg2Base64 } from '@/lib/export/svg2base64';
-import { inlineMathSource, proseToPlainText } from '@/lib/export/pptx-rich-text';
+import {
+  decodeHtmlEntities,
+  inlineMathSource,
+  proseToPlainText,
+} from '@/lib/export/pptx-rich-text';
 import { createLogger } from '@/lib/logger';
 import { collectSpeechText } from './narration';
 import {
@@ -80,7 +84,7 @@ function formatHTML(html: string, ratioPx2Pt: number) {
       const styleAttr =
         'attributes' in item ? item.attributes.find((attr) => attr.key === 'style') : null;
       if (styleAttr && styleAttr.value) {
-        const styleArr = styleAttr.value.split(';');
+        const styleArr = decodeHtmlEntities(styleAttr.value).split(';');
         for (const styleItem of styleArr) {
           const match = styleItem.match(/([^:]+):\s*(.+)/);
           if (match) {
@@ -166,7 +170,11 @@ function formatHTML(html: string, ratioPx2Pt: number) {
         if (styleObj['text-align']) options.align = styleObj['text-align'] as pptxgen.HAlign;
         if (styleObj['font-weight']) options.bold = styleObj['font-weight'] === 'bold';
         if (styleObj['font-style']) options.italic = styleObj['font-style'] === 'italic';
-        if (styleObj['font-family']) options.fontFace = styleObj['font-family'];
+        const family = styleObj['font-family'];
+        if (family) {
+          // DrawingML takes one typeface, without CSS quotes or fallback families.
+          options.fontFace = family.match(/^(['"])(.*?)\1/)?.[2] ?? family.split(',')[0].trim();
+        }
         if (styleObj['href']) options.hyperlink = { url: styleObj['href'] };
 
         if (bulletFlag && styleObj['list-type'] === 'ol') {
@@ -365,11 +373,11 @@ function getLinkOption(
 // ── Image helpers ──
 
 function isBase64Image(url: string) {
-  return /^data:image\/[^;]+;base64,/.test(url);
+  return /^data:image\/[^,]+;base64,/i.test(url);
 }
 
 function isSVGImage(url: string) {
-  return /^data:image\/svg\+xml;base64,/.test(url) || /\.svg$/.test(url);
+  return /^data:image\/svg\+xml[;,]/i.test(url);
 }
 
 // ── Main export hook ──
@@ -532,10 +540,23 @@ export async function buildLegacyPptxBlob(
     return resolvePptxEmbeddableSrc(ref, task, stageId);
   };
 
+  // Both image elements and backgrounds need offline bytes. A URL may have no extension.
+  const imageData = async (src: string) => {
+    const resolved = await resolveManifestMedia(src, undefined);
+    if (!resolved || isBase64Image(resolved)) return resolved;
+    try {
+      const response = await fetch(resolved);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await blobToDataUrl(await response.blob());
+    } catch {
+      log.warn('Failed to embed image, skipping it');
+      return '';
+    }
+  };
+
   // Set layout based on aspect ratio
-  if (viewportRatio === 0.625) pptx.layout = 'LAYOUT_16x10';
-  else if (viewportRatio === 0.75) pptx.layout = 'LAYOUT_4x3';
-  else pptx.layout = 'LAYOUT_16x9';
+  pptx.defineLayout({ name: 'CANVAS', width: 10, height: 10 * viewportRatio });
+  pptx.layout = 'CANVAS';
 
   const slideNumbers = pptxSlideNumbers(deck, slides);
   const placeholderStyle = placeholderStyleFor(slides);
@@ -576,7 +597,7 @@ export async function buildLegacyPptxBlob(
     if (slide.background) {
       const bg = slide.background;
       if (bg.type === 'image' && bg.image) {
-        const resolvedSrc = await resolveManifestMedia(bg.image.src, undefined);
+        const resolvedSrc = await imageData(bg.image.src);
         if (!resolvedSrc) {
           // Missing generated backgrounds stay empty instead of leaking an opaque ref to pptxgen.
         } else if (isSVGImage(resolvedSrc)) {
@@ -587,10 +608,10 @@ export async function buildLegacyPptxBlob(
             w: viewportSize / ratioPx2Inch,
             h: (viewportSize * viewportRatio) / ratioPx2Inch,
           });
-        } else if (isBase64Image(resolvedSrc)) {
-          pptxSlide.background = { data: resolvedSrc };
         } else {
-          pptxSlide.background = { path: resolvedSrc };
+          // The writer takes the media extension from the path even for inline data.
+          const extension = /^data:image\/([a-z0-9]+)[;,]/i.exec(resolvedSrc)?.[1] ?? 'png';
+          pptxSlide.background = { data: resolvedSrc, path: `preencoded.${extension}` };
         }
       } else if (bg.type === 'solid' && bg.color) {
         const c = formatColor(bg.color);
@@ -682,28 +703,8 @@ export async function buildLegacyPptxBlob(
 
       // ── IMAGE ──
       else if (el.type === 'image') {
-        // Resolve the src through the shared stored-bytes resolver (opaque
-        // refs embed as data URLs; concrete addresses keep the fetch below).
-        let resolvedSrc = await resolveManifestMedia(el.src, undefined);
+        const resolvedSrc = await imageData(el.src);
         if (!resolvedSrc) continue;
-
-        // Fetch and convert to base64 for embedding in PPTX
-        // (blob: URLs and remote URLs won't work in offline PPTX)
-        if (!isBase64Image(resolvedSrc)) {
-          try {
-            const resp = await fetch(resolvedSrc);
-            if (!resp.ok) {
-              log.warn(
-                `Failed to fetch image (HTTP ${resp.status}), skipping element: ${resolvedSrc}`,
-              );
-              continue;
-            }
-            resolvedSrc = await blobToDataUrl(await resp.blob());
-          } catch {
-            log.warn('Failed to convert image to base64, skipping element');
-            continue;
-          }
-        }
 
         const options: pptxgen.ImageProps = {
           x: el.left / ratioPx2Inch,

@@ -20,7 +20,7 @@ import {
 } from '@openmaic/dsl';
 import { type AST, toAST } from './html-parser/index.js';
 import { type SvgPoints, toPoints, getSvgPathRange } from './svg-path-parser.js';
-import { inlineMathSource, proseToPlainText } from './pptx-rich-text.js';
+import { decodeHtmlEntities, inlineMathSource, proseToPlainText } from './pptx-rich-text.js';
 import { toDataUri } from './inline-assets-shared.js';
 import { qrPngDataUrl } from './qr-png.js';
 import { placeholderStyleFor, renderScenePlaceholder } from './pptx-placeholder.js';
@@ -75,7 +75,7 @@ function formatHTML(html: string, ratioPx2Pt: number) {
       const styleAttr =
         'attributes' in item ? item.attributes.find((attr) => attr.key === 'style') : null;
       if (styleAttr && styleAttr.value) {
-        const styleArr = styleAttr.value.split(';');
+        const styleArr = decodeHtmlEntities(styleAttr.value).split(';');
         for (const styleItem of styleArr) {
           const match = styleItem.match(/([^:]+):\s*(.+)/);
           if (match) {
@@ -161,7 +161,11 @@ function formatHTML(html: string, ratioPx2Pt: number) {
         if (styleObj['text-align']) options.align = styleObj['text-align'] as pptxgen.HAlign;
         if (styleObj['font-weight']) options.bold = styleObj['font-weight'] === 'bold';
         if (styleObj['font-style']) options.italic = styleObj['font-style'] === 'italic';
-        if (styleObj['font-family']) options.fontFace = styleObj['font-family'];
+        const family = styleObj['font-family'];
+        if (family) {
+          // DrawingML takes one typeface, without CSS quotes or fallback families.
+          options.fontFace = family.match(/^(['"])(.*?)\1/)?.[2] ?? family.split(',')[0].trim();
+        }
         if (styleObj['href']) options.hyperlink = { url: styleObj['href'] };
 
         if (bulletFlag && styleObj['list-type'] === 'ol') {
@@ -511,9 +515,8 @@ export async function exportPptx(
   };
 
   // Set layout based on aspect ratio
-  if (viewportRatio === 0.625) pptx.layout = 'LAYOUT_16x10';
-  else if (viewportRatio === 0.75) pptx.layout = 'LAYOUT_4x3';
-  else pptx.layout = 'LAYOUT_16x9';
+  pptx.defineLayout({ name: 'CANVAS', width: 10, height: 10 * viewportRatio });
+  pptx.layout = 'CANVAS';
 
   const slideNumbers = pptxSlideNumbers(deck, slides);
   const placeholderStyle = placeholderStyleFor(slides);

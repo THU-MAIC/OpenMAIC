@@ -164,14 +164,16 @@ export function useExportPPTX({ classroomOrigin }: UseExportPPTXOptions = {}) {
 
   const scenes = useStageStore((s) => s.scenes);
   const stage = useStageStore((s) => s.stage);
-  const viewportSize = useCanvasStore.use.viewportSize();
-  const viewportRatio = useCanvasStore.use.viewportRatio();
-
-  const ratioPx2Inch = 96 * (viewportSize / 960);
-  const ratioPx2Pt = (96 / 72) * (viewportSize / 960);
-
   const slideScenes = scenes.filter((s) => s.content.type === 'slide');
   const slides = slideScenes.map((s) => (s.content as SlideContent).canvas);
+
+  // Playback can export before the editor has loaded the lesson into its store.
+  const editorSize = useCanvasStore.use.viewportSize();
+  const editorRatio = useCanvasStore.use.viewportRatio();
+  const viewportSize = slides[0]?.viewportSize ?? editorSize;
+  const viewportRatio = slides[0]?.viewportRatio ?? editorRatio;
+  const ratioPx2Inch = viewportSize / 10;
+  const ratioPx2Pt = ratioPx2Inch / 72;
 
   // The online classroom page the placeholder slides link to (button + QR
   // code). Anyone with the link can open a classroom, so no status lookup is
