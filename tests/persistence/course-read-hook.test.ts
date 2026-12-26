@@ -200,6 +200,60 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     expect((await media(OTHER)).headers.get('cache-control')).toBe('private, no-store');
   });
 
+  it('copies the media of a course as who copies it may read them', async () => {
+    // A course everyone may read, which names a file of one that READER may not.
+    const [naming, open] = ['open-1', 'open-2'];
+    const store = (id: string, cookie: string, src: string) =>
+      persistence(`/documents/${id}`, cookie, { method: 'PUT', body: courseWith(id, src) });
+    expect((await store(naming, OTHER, asset)).status).toBe(204);
+    const form = new FormData();
+    form.set('meta', new Blob(['{}'], { type: 'application/json' }));
+    form.set('bytes', new Blob([new Uint8Array([4, 5])], { type: 'image/png' }));
+    const uploaded = await persistence('/assets', OTHER, { method: 'POST', body: form });
+    const own = ((await uploaded.json()) as { id: string }).id;
+    expect((await store(open, OTHER, own)).status).toBe(204);
+    await configure({
+      async authorizeRead(context) {
+        asked(context);
+        const refused = context.principal.ownerId === `anon:${READER}`;
+        return { allow: !(refused && context.courseId === COURSE) };
+      },
+    });
+
+    const copied = async (id: string) => {
+      const answer = await copy(id, READER);
+      expect(answer.status).toBe(200);
+      const { id: copyId } = (await answer.json()) as { id: string };
+      const { rows } = await pool.query('SELECT data FROM document_scenes WHERE stage_id = $1', [
+        copyId,
+      ]);
+      const { content } = (rows as { data: ReturnType<typeof JSON.parse> }[])[0]!.data;
+      return content.canvas.elements[0].src as string;
+    };
+    const held = async () =>
+      (
+        await pool.query('SELECT id FROM asset_entries WHERE principal = $1', [
+          `owner:anon:${READER}`,
+        ])
+      ).rows;
+
+    // Named as before, like a file that is gone, and still not readable.
+    expect(await copied(naming)).toBe(asset);
+    expect(await held()).toEqual([]);
+    expect((await assetBytes(READER)).status).toBe(404);
+    // The host is told the reader as its request resolved it.
+    const aboutTheFile = asked.mock.calls.filter(([context]) => context.courseId === COURSE);
+    expect(aboutTheFile.length).toBeGreaterThan(0);
+    for (const [context] of aboutTheFile) {
+      expect(context.principal.ownerId).toBe(`anon:${READER}`);
+      expect(context.principal.channel).not.toBe('stored');
+    }
+
+    const fresh = await copied(open);
+    expect(fresh).not.toBe(own);
+    expect(await held()).toEqual([{ id: fresh }]);
+  });
+
   it('decides what the Runtime lets a reader do in a course', async () => {
     await refuseReader();
     const { authorizeCourseRead } = await import('@/lib/server/courses/access');
