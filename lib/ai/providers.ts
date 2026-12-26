@@ -2131,7 +2131,8 @@ function isKimiCodingBaseUrl(baseUrl?: string): boolean {
   if (!baseUrl) return false;
   try {
     const url = new URL(baseUrl.trim());
-    return url.hostname === 'api.kimi.com' && /^\/coding(?:\/|$)/.test(url.pathname);
+    const isKimiHost = url.hostname === 'api.kimi.com' || url.hostname === 'api.kimi.ai';
+    return isKimiHost && /^\/coding(?:\/|$)/.test(url.pathname);
   } catch {
     return false;
   }
@@ -2562,12 +2563,18 @@ export function getModel(config: ModelConfig): ModelWithInfo {
           // Kimi Coding forces thinking with a high server-side default effort
           // that can consume the entire output budget before any slide JSON is
           // emitted. State the catalog's lowest effort explicitly when no slot
-          // config was supplied; other endpoints stay unchanged.
+          // config was supplied; other endpoints stay unchanged. K3 aliases keep
+          // the catalog `max` default elsewhere, so use `low` for them on the
+          // Coding endpoint.
           const kimiCodingDefault =
             !thinkingFromContext &&
             catalogThinking?.control === 'effort' &&
             isKimiCodingBaseUrl(effectiveBaseUrl)
-              ? getDefaultThinkingConfig(catalogThinking)
+              ? getDefaultThinkingConfig(
+                  catalogThinking.effortValues.includes('low')
+                    ? { ...catalogThinking, defaultEffort: 'low' }
+                    : catalogThinking,
+                )
               : undefined;
           // Preserved-reasoning providers get the catalog default injected when
           // no caller supplied one, so the wire always states the thinking mode

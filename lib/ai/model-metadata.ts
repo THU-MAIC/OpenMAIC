@@ -163,7 +163,11 @@ const kimiK3Effort = effortCapability('openai', ['low', 'high', 'max'], 'max');
 // Kimi Coding (api.kimi.com/coding/v1) forces thinking on and defaults to a
 // high effort that can exhaust the output budget on slide prompts. Its
 // OpenAI-compatible endpoint controls depth through `reasoning_effort` only.
-const kimiCodingK32FlashEffort = effortCapability('openai', ['low', 'medium', 'high', 'max'], 'low');
+const kimiCodingK32FlashEffort = effortCapability(
+  'openai',
+  ['low', 'medium', 'high', 'max'],
+  'low',
+);
 const kimiCodingK3Effort = effortCapability('openai', ['low', 'high', 'max'], 'low');
 
 // TokenDance 网关统一 reasoning_effort（见 THINKING_CAPABILITIES 末尾的注释）

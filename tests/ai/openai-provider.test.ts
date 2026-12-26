@@ -872,6 +872,38 @@ describe('OpenAI provider defaults', () => {
       }
     });
 
+    it('sends reasoning_effort=low by default for K3 aliases on the Coding endpoint', async () => {
+      for (const [providerId, modelId] of [
+        ['kimi', 'k3'],
+        ['kimi', 'k3-256k'],
+        ['openai', 'k3'],
+      ] as const) {
+        const body = await captureInjectedRequestBody(
+          providerId,
+          modelId,
+          undefined,
+          kimiCodingUrl,
+          {
+            providerType: 'openai',
+          },
+        );
+        expect(body).toMatchObject({ reasoning_effort: 'low' });
+        expect(body).not.toHaveProperty('chat_template_kwargs');
+      }
+    });
+
+    it('sends reasoning_effort=low by default for the international Coding host', async () => {
+      const body = await captureInjectedRequestBody(
+        'openai',
+        'k3.2-flash',
+        undefined,
+        'https://api.kimi.ai/coding/v1',
+        { providerType: 'openai' },
+      );
+      expect(body).toMatchObject({ reasoning_effort: 'low' });
+      expect(body).not.toHaveProperty('chat_template_kwargs');
+    });
+
     it('does not inject a default effort off the Kimi Coding endpoint', async () => {
       const body = await captureInjectedRequestBody(
         'openai',
