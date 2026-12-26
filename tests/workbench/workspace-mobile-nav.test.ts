@@ -291,18 +291,20 @@ describe('the sign-in button of the phone bar', () => {
   it('is there while the host says nobody is signed in', async () => {
     const { container, root } = mount();
     const onSelect = vi.fn();
-    const bar = createElement(Mobile.WorkspaceMobileBar, {
-      onOpenMenu: vi.fn(),
-      onGoHome: vi.fn(),
-      onNewSession: vi.fn(),
-    });
-    const as = (signedIn: boolean) =>
+    const bar = (isMy = false) =>
+      createElement(Mobile.WorkspaceMobileBar, {
+        isMy,
+        onOpenMenu: vi.fn(),
+        onGoHome: vi.fn(),
+        onNewSession: vi.fn(),
+      });
+    const as = (signedIn: boolean, isMy?: boolean) =>
       createElement(
         WorkbenchShellExtensionsProvider,
         { value: { identity: { signedIn, signIn: { label: 'Log in', onSelect } } } },
-        bar,
+        bar(isMy),
       );
-    await act(async () => root.render(bar));
+    await act(async () => root.render(bar()));
     expect(q(container, 'pro-mobile-sign-in')).toBeNull();
     await act(async () => root.render(as(true)));
     expect(q(container, 'pro-mobile-sign-in')).toBeNull();
@@ -310,5 +312,8 @@ describe('the sign-in button of the phone bar', () => {
     expect(q(container, 'pro-mobile-sign-in')?.textContent).toBe('Log in');
     await act(async () => q(container, 'pro-mobile-sign-in')?.click());
     expect(onSelect).toHaveBeenCalledTimes(1);
+    // The "My" page has its own.
+    await act(async () => root.render(as(false, true)));
+    expect(q(container, 'pro-mobile-sign-in')).toBeNull();
   });
 });

@@ -29,11 +29,14 @@ import { cn } from '@/lib/utils/cn';
 const DESKTOP_QUERY = '(min-width: 768px)';
 export function WorkspaceMobileBar({
   isHome = false,
+  isMy = false,
   onOpenMenu,
   onGoHome,
   onNewSession,
 }: {
   readonly isHome?: boolean;
+  /** The page below has the sign-in button. */
+  readonly isMy?: boolean;
   readonly onOpenMenu: () => void;
   readonly onGoHome: () => void;
   readonly onNewSession: () => void;
@@ -42,7 +45,8 @@ export function WorkspaceMobileBar({
   const brand = useBrand();
   const extensions = useWorkbenchShellExtensions();
   const creation = shellDestination(extensions, 'newSessionView');
-  const signIn = extensions.identity?.signedIn === false ? extensions.identity.signIn : undefined;
+  const signIn =
+    !isMy && extensions.identity?.signedIn === false ? extensions.identity.signIn : undefined;
   return (
     <header
       data-testid="pro-mobile-bar"
