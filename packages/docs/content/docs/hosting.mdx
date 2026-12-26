@@ -1023,7 +1023,7 @@ participants) and refuses the merged-away account in its auth method. `OWNER_WRI
 
 ## Host extension hooks
 
-A host can add product behavior at four points without forking a route. They
+A host can add product behavior without forking a route. Hooks
 are registered once at startup alongside the owner auth methods, then
 sealed on first use (a second call, or a call after the
 server started using them, throws). A plain object or a class instance both
@@ -1648,3 +1648,42 @@ one made of its provider and task, the same after every restart.
 
 `wrapExecution` and this hook work together: `wrapExecution` sees a generation or
 an agent run as a whole, this hook each request inside it.
+
+### Model access for learner projects
+
+A project that declares model access can call a host's HTTPS endpoint from the
+regular code image. Register the same provider in both server processes.
+
+```ts
+// host/server.ts
+import { configureProjectModelProvider } from '@/lib/server/project-model';
+
+export const registerHost = () => {
+  configureProjectModelProvider({
+    baseUrl: () => 'https://models.example.org/api/v1',
+    issue: async (context) => ({ OPENAI_API_KEY: await issueScopedToken(context) }),
+    verify: assertTokenValid,
+  });
+};
+```
+
+Implement both helpers in the host. Each receives `studyId`, `environmentId`,
+`ownerId` and `stageId`. Return the same variables on retries for one environment.
+Only `OPENAI_API_KEY` is required from `issue`. The Runtime sets `OPENAI_BASE_URL`
+from `baseUrl()` (an HTTPS URL ending in `/v1`) and `OPENAI_MODEL` to `project`.
+You can supply additional variables. A missing or blank key or a conflicting
+value for either fixed variable stops preparation before allocation.
+
+Preparing an existing environment only verifies its token. Either hook can throw
+a `SandboxError` with a public refusal. For a custom code, use
+`hostErrorCode('PROJECT_TOKEN_EXPIRED')` from `@/runtime/contract/schema/error-codes`
+and [register the learner-facing sentence](#sentences-for-your-own-codes) in
+`host/web.tsx`. Other failures and the 10-second timeout
+return a generic retry message.
+
+The sandbox allows outbound traffic to the endpoint's **hostname** only. Use a
+dedicated domain because the network rule cannot restrict paths or ports.
+Learner code can read the variables, so issue a scoped token and keep upstream
+keys outside the sandbox. Verification sandboxes stay offline. Without a
+provider, model projects still require `OPENMAIC_PROJECT_MODEL_TEMPLATE` and
+its local relay.
