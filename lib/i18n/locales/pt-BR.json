@@ -912,6 +912,7 @@
     "gradingFailed": "A IA não conseguiu corrigir.",
     "gradeAgain": "Corrigir novamente",
     "submitFailed": "Não foi possível enviar as respostas. Elas estão salvas neste dispositivo.",
+    "attemptMoved": "Há uma tentativa mais recente. Envie suas respostas como uma nova tentativa.",
     "changed": "O quiz foi alterado. Recarregue a página."
   },
   "roundtable": {

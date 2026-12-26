@@ -4,10 +4,11 @@
  * so it can be tested.
  *
  * Answers are written to the device as they are given and sent shortly after.
- * Handing in sends them all, so nothing depends on a draft having arrived. When
- * the Runtime says that another tab or device went on with this quiz, this page
- * shows what is there instead of its own.
+ * Handing in sends them all, so nothing depends on a draft having arrived.
+ * If another attempt got there first, keep the submission for another try.
  */
+import isEqual from 'lodash/isEqual';
+
 import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { createLogger } from '@/lib/logger';
 import { getLearnerKey, isLearnersOwn, learnerTurn } from '@/lib/runtime/learner-key';
@@ -135,7 +136,7 @@ export class QuizSession {
       ]);
       if (turn !== this.turn) return;
       this.learner = learner;
-      this.show(attempts.get(this.options.sceneId), left);
+      this.show(attempts.get(this.options.sceneId), this.leftHere(left));
     } catch (error) {
       log.warn('The quiz could not be read:', error);
       if (turn === this.turn) this.set({ status: 'error' });
@@ -162,19 +163,26 @@ export class QuizSession {
     }
   }
 
-  private show(attempt: QuizAttempt | undefined, leftBefore?: QuizJournal | null): void {
+  /** `left` only while loading: later, what the device keeps may be another window's. */
+  private show(attempt: QuizAttempt | undefined, left: QuizJournal | null = null): void {
     const { stageId, sceneId, onReviewed } = this.options;
     const wasGrading = this.state.phase === 'grading' || this.state.phase === 'submitting';
-    const left = this.leftHere(leftBefore);
     const answering = !attempt || attempt.phase === 'answering';
     // Answers that could not be sent: to this attempt, or to one never begun there.
     const goesOn = left && (attempt ? left.attemptId === attempt.attemptId && answering : true);
-    const begins = left && attempt && !answering && left.previous === attempt.attemptId;
+    // To the one after this, or this result has other answers and got there first.
+    const handedIn = left && attempt && !answering && left.attemptId === attempt.attemptId;
+    const begins =
+      left &&
+      attempt &&
+      !answering &&
+      (left.previous === attempt.attemptId || !isEqual(left.answers, attempt.answers));
     if (left && !goesOn && !begins) clearJournal(stageId, sceneId);
     this.turn += 1;
     this.stopTimer();
     if (left && (goesOn || begins)) {
-      this.attemptId = attempt || isNewId(left.attemptId) ? left.attemptId : newAttemptId();
+      const keepsId = !handedIn && (attempt || isNewId(left.attemptId));
+      this.attemptId = keepsId ? left.attemptId : newAttemptId();
       this.previous = begins ? attempt!.attemptId : null;
       this.unsent = true;
       this.answer(left.answers);
@@ -205,7 +213,7 @@ export class QuizSession {
   }
 
   /** What this device could not send, unless another account left it. */
-  private leftHere(before: QuizJournal | null = null): QuizJournal | null {
+  private leftHere(before: QuizJournal | null): QuizJournal | null {
     const left = readJournal(this.options.stageId, this.options.sceneId) ?? before;
     return left && isLearnersOwn(left.learnerKey, this.learner) ? left : null;
   }
@@ -251,6 +259,8 @@ export class QuizSession {
   sendDraft({ leaving = false } = {}): Promise<void> {
     this.stopTimer();
     if (!this.unsent) return Promise.resolve();
+    // Another window may have kept its own answers there meanwhile.
+    if (leaving) this.keep();
     const write = async () => {
       const { attemptId, previous } = this;
       const { answers, phase } = this.state;
@@ -260,19 +270,28 @@ export class QuizSession {
         const keepalive = leaving && JSON.stringify(body).length < KEEPALIVE_CHARS;
         await quizRuntime.putQuizDraft(this.target(body), { keepalive });
       } catch (error) {
-        if (codeOf(error) === 'QUIZ_ATTEMPT_MOVED') await this.adopt(attemptId);
-        else log.warn('The answers could not be saved; they stay on this device:', error);
+        if (codeOf(error) === 'QUIZ_ATTEMPT_MOVED') {
+          // A submission queued behind this draft handles its own conflict.
+          if (this.state.phase !== 'answering' || this.state.failure === 'QUIZ_ATTEMPT_MOVED')
+            return;
+          // These answers are newer than the result that got there first.
+          const followed = await this.followLatest();
+          if (followed) await write();
+          else if (followed === false) await this.adopt(attemptId);
+        } else log.warn('The answers could not be saved; they stay on this device:', error);
         return;
       }
       if (this.attemptId !== attemptId || this.state.answers !== answers) return;
       this.unsent = false;
-      // The learner may have come back to the quiz meanwhile, and answered more.
-      const left = readJournal(this.options.stageId, this.options.sceneId);
-      if (left && JSON.stringify(left.answers) === JSON.stringify(answers)) {
-        clearJournal(this.options.stageId, this.options.sceneId);
-      }
+      this.clearArrived(answers);
     };
     return this.enqueue(write);
+  }
+
+  /** Not what was answered since, here or in another window. */
+  private clearArrived(answers: QuizAnswers): void {
+    const { stageId, sceneId } = this.options;
+    if (isEqual(readJournal(stageId, sceneId)?.answers, answers)) clearJournal(stageId, sceneId);
   }
 
   private enqueue(write: () => Promise<void>): Promise<void> {
@@ -302,6 +321,35 @@ export class QuizSession {
     this.unsent = false;
     clearJournal(this.options.stageId, this.options.sceneId);
     await this.load();
+  }
+
+  /**
+   * Make the answers here a new attempt after the latest result. False when
+   * there is none to follow: another window's draft is never replaced, and this
+   * very attempt may have been handed in there with the same answers. Nothing
+   * when it could not be read; the answers stay on this device.
+   */
+  private async followLatest(): Promise<boolean | undefined> {
+    const { attemptId } = this;
+    try {
+      const attempts = await loadQuizAttempts(this.options.stageId);
+      const latest = attempts.get(this.options.sceneId);
+      if (this.closed || this.attemptId !== attemptId) return false;
+      if (!latest || latest.phase === 'answering') return false;
+      if (isEqual(latest.answers, this.state.answers)) return false;
+      this.follow(latest.attemptId);
+      return true;
+    } catch (error) {
+      log.warn('The quiz could not be read again:', error);
+      return undefined;
+    }
+  }
+
+  /** The answers here become a new attempt, after the one given. */
+  private follow(previous: string): void {
+    this.previous = previous;
+    this.attemptId = newAttemptId();
+    this.keep();
   }
 
   /** Hand in the answers to the questions on the page now. */
@@ -341,12 +389,25 @@ export class QuizSession {
         const attempt = await send();
         // Left, or another account's page by now.
         if (this.closed || turn !== this.turn) return;
-        clearJournal(this.options.stageId, this.options.sceneId);
+        // This very attempt was handed in before with other answers, in another
+        // window say. These are not in it: they wait for another go, after it.
+        if (from === 'answering' && !isEqual(attempt.answers, this.state.answers)) {
+          this.follow(attempt.attemptId);
+          this.set({ phase: from, failure: 'QUIZ_ATTEMPT_MOVED' });
+          return;
+        }
+        this.clearArrived(attempt.answers);
         this.show(attempt);
       } catch (error) {
         if (turn !== this.turn) return;
         const code = codeOf(error);
-        if (code === 'QUIZ_ATTEMPT_MOVED') return this.adopt(attemptId);
+        if (code === 'QUIZ_ATTEMPT_MOVED') {
+          const followed = from !== 'reviewing' && (await this.followLatest());
+          if (turn !== this.turn) return;
+          if (followed === false) return this.adopt(attemptId);
+          this.set({ phase: from, failure: code });
+          return;
+        }
         log.warn('The quiz could not be handed in:', error);
         this.set({ phase: from, failure: code });
       }

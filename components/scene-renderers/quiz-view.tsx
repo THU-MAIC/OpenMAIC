@@ -687,14 +687,20 @@ function useQuizSession({ sceneId, stageId }: QuizViewProps) {
     reload();
     const leave = () => void session.sendDraft({ leaving: true });
     const back = () => void session.refresh();
+    const focus = () => {
+      const { phase, answers } = session.getState();
+      if (phase !== 'answering' || !Object.keys(answers).length) back();
+    };
     const change = () => (document.visibilityState === 'hidden' ? leave() : back());
     window.addEventListener('pagehide', leave);
     window.addEventListener('online', back);
+    window.addEventListener('focus', focus);
     window.addEventListener('auth-change', reload);
     document.addEventListener('visibilitychange', change);
     return () => {
       window.removeEventListener('pagehide', leave);
       window.removeEventListener('online', back);
+      window.removeEventListener('focus', focus);
       window.removeEventListener('auth-change', reload);
       document.removeEventListener('visibilitychange', change);
       session.close();
@@ -818,7 +824,9 @@ function QuizPage(props: QuizViewProps) {
               >
                 {failure === 'QUIZ_CHANGED'
                   ? t('quiz.changed')
-                  : errorText(t, failure, 'quiz.submitFailed')}
+                  : failure === 'QUIZ_ATTEMPT_MOVED'
+                    ? t('quiz.attemptMoved')
+                    : errorText(t, failure, 'quiz.submitFailed')}
               </p>
             )}
 

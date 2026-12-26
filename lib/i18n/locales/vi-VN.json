@@ -912,6 +912,7 @@
     "gradingFailed": "AI không chấm được.",
     "gradeAgain": "Chấm lại",
     "submitFailed": "Không nộp được câu trả lời. Câu trả lời đã được lưu trên thiết bị này.",
+    "attemptMoved": "Đã có lần làm bài mới hơn. Hãy gửi câu trả lời của bạn cho lần làm bài mới.",
     "changed": "Bài kiểm tra đã thay đổi. Hãy tải lại trang."
   },
   "roundtable": {

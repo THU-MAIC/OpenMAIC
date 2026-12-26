@@ -912,6 +912,7 @@
     "gradingFailed": "AI 批改失敗。",
     "gradeAgain": "重新批改",
     "submitFailed": "提交失敗，答案已儲存在本機。",
+    "attemptMoved": "已有更新的答卷。請重新提交目前的答案，開始新一次作答。",
     "changed": "測驗有更新，請重新整理頁面。"
   },
   "roundtable": {

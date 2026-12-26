@@ -1,3 +1,7 @@
+// @vitest-environment jsdom
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QuizView } from '@/components/scene-renderers/quiz-view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { QuizAttempt } from '@/lib/quiz/attempts';
@@ -8,6 +12,8 @@ import type { QuizQuestion } from '@/lib/types/stage';
  * of the real one: a write follows the attempt it says it follows, or is refused.
  */
 const identity = vi.hoisted(() => ({ learnerKey: 'user:a', known: true, turn: 0 }));
+vi.mock('@/components/audio/speech-button', () => ({ SpeechButton: () => null }));
+vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('@/lib/runtime/learner-key', async (original) => ({
   ...(await original<typeof import('@/lib/runtime/learner-key')>()),
   learnerTurn: () => identity.turn,
@@ -70,7 +76,7 @@ function answer(path: string, body: Record<string, unknown>): Response {
   if (path === 'draft') {
     if (same && server!.phase !== 'answering') return refuse(409, 'QUIZ_ATTEMPT_MOVED');
     server = { sceneId: 's1', attemptId, phase: 'answering', answers, updatedAt: 1 };
-  } else {
+  } else if (path !== 'submission' || !same || server!.phase === 'answering') {
     server = { ...graded(attemptId), ...(path === 'submission' ? { answers } : {}) };
   }
   return Response.json(server);
@@ -115,7 +121,7 @@ beforeEach(() => {
     removeItem: (key: string) => void storage.delete(key),
   };
   vi.stubGlobal('localStorage', localStorage);
-  vi.stubGlobal('window', { localStorage });
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   // As on a page that is not served over HTTPS.
   vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
   vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
@@ -138,6 +144,183 @@ afterEach(() => {
 });
 
 describe('a quiz on one page', () => {
+  it('reads the latest result on window focus while the page stays visible', async () => {
+    server = graded('first');
+    const root = createRoot(document.createElement('div'));
+    const load = vi.spyOn(QuizSession.prototype, 'load');
+    try {
+      await act(async () => {
+        root.render(createElement(QuizView, { stageId: 'c1', sceneId: 's1', questions }));
+      });
+      const quiz = load.mock.contexts[0] as QuizSession;
+      server = { ...graded('second'), answers: { q1: 'B', q2: 'elsewhere' } };
+      await act(async () => void window.dispatchEvent(new Event('focus')));
+      expect(quiz.getState().answers).toEqual(server.answers);
+
+      await act(async () => {
+        quiz.startOver();
+        quiz.start();
+        quiz.setAnswer('q2', 'here');
+        await quiz.sendDraft();
+      });
+      server = graded('third');
+      await act(async () => void window.dispatchEvent(new Event('focus')));
+      expect(quiz.getState().answers).toEqual({ q2: 'here' });
+    } finally {
+      act(() => root.unmount());
+      load.mockRestore();
+    }
+  });
+
+  it('keeps a refused submission for a new attempt after the latest result', async () => {
+    server = graded('first');
+    const quiz = await loaded();
+    server = graded('second');
+    quiz.startOver();
+    quiz.start();
+    quiz.setAnswer('q1', 'B');
+    quiz.setAnswer('q2', 'my answer');
+    await quiz.submit('en-US', questions);
+    const answers = { q1: 'B', q2: 'my answer' };
+    expect(quiz.getState()).toMatchObject({
+      phase: 'answering',
+      answers,
+      failure: 'QUIZ_ATTEMPT_MOVED',
+    });
+    expect(JSON.parse(storage.get(journal)!)).toMatchObject({ previous: 'second', answers });
+    expect(wrote('submission')).toHaveLength(1);
+    expect(reviewed).toBe(0);
+
+    await quiz.submit('en-US', questions);
+    const [refused, retry] = wrote('submission');
+    expect(retry!.body.attemptId).not.toBe(refused!.body.attemptId);
+    expect(retry!.body).toMatchObject({ previous: 'second', answers });
+    expect(quiz.getState()).toMatchObject({ phase: 'reviewing', answers, failure: null });
+    expect(storage.has(journal)).toBe(false);
+  });
+
+  it('keeps answers of an attempt begun again when another window handed one in first', async () => {
+    server = graded('first');
+    const quiz = await loaded();
+    server = graded('second');
+    quiz.startOver();
+    quiz.start();
+    quiz.setAnswer('q2', 'my answer');
+    await quiz.sendDraft();
+    expect(quiz.getState()).toMatchObject({ phase: 'answering', answers: { q2: 'my answer' } });
+    const [refused, retry] = wrote('draft');
+    expect(retry!.body.attemptId).not.toBe(refused!.body.attemptId);
+    expect(retry!.body).toMatchObject({ previous: 'second', answers: { q2: 'my answer' } });
+    expect(storage.has(journal)).toBe(false);
+  });
+
+  it('keeps answers given after this very attempt was handed in elsewhere', async () => {
+    server = graded('first');
+    const quiz = await loaded();
+    quiz.startOver();
+    quiz.start();
+    quiz.setAnswer('q2', 'here');
+    await quiz.sendDraft();
+    server = { ...graded(server!.attemptId), answers: { q1: 'B', q2: 'elsewhere' } };
+    quiz.setAnswer('q2', 'here again');
+    await quiz.sendDraft();
+    const handedIn = wrote('draft')[1]!.body.attemptId;
+    expect(quiz.getState()).toMatchObject({ phase: 'answering', answers: { q2: 'here again' } });
+    expect(wrote('draft')[2]!.body).toMatchObject({
+      previous: handedIn,
+      answers: { q2: 'here again' },
+    });
+    expect(storage.has(journal)).toBe(false);
+  });
+
+  it('shows the result when this very attempt was handed in elsewhere with the same answers', async () => {
+    const quiz = await loaded();
+    quiz.start();
+    quiz.setAnswer('q1', 'A');
+    await quiz.sendDraft();
+    server = graded(server!.attemptId);
+    quiz.setAnswer('q2', 'text');
+    await quiz.sendDraft();
+    expect(quiz.getState()).toMatchObject({ phase: 'reviewing', answers: server.answers });
+    expect(wrote('draft')).toHaveLength(2);
+    expect(storage.has(journal)).toBe(false);
+  });
+
+  it('keeps a submission without a network, also when the page is opened again after another window handed the attempt in', async () => {
+    const quiz = await loaded();
+    quiz.start();
+    quiz.setAnswer('q1', 'A');
+    await quiz.sendDraft();
+    quiz.setAnswer('q1', 'B');
+    offline = true;
+    await quiz.submit('en-US', questions);
+    quiz.close();
+    offline = false;
+    server = graded(server!.attemptId);
+    const handedIn = server.attemptId;
+    const next = await loaded();
+    expect(next.getState()).toMatchObject({ phase: 'answering', answers: { q1: 'B' } });
+    await settle();
+    expect(server).toMatchObject({ phase: 'answering', answers: { q1: 'B' } });
+    expect(server!.attemptId).not.toBe(handedIn);
+
+    // Nothing is begun when only the answer to the submission was lost.
+    storage.set(
+      journal,
+      JSON.stringify({
+        attemptId: 'x',
+        previous: null,
+        answers: graded('x').answers,
+        learnerKey: 'user:a',
+      }),
+    );
+    server = graded('x');
+    expect((await loaded()).getState().phase).toBe('reviewing');
+    expect(storage.has(journal)).toBe(false);
+  });
+
+  it('goes on with the draft of another window that refuses a submission', async () => {
+    server = graded('first');
+    const quiz = await loaded();
+    const elsewhere = { q1: 'B', q2: 'elsewhere' };
+    server = { ...graded('second'), phase: 'answering', answers: elsewhere, results: [] };
+    quiz.startOver();
+    quiz.start();
+    quiz.setAnswer('q1', 'B');
+    quiz.setAnswer('q2', 'here');
+    await quiz.submit('en-US', questions);
+    expect(quiz.getState()).toMatchObject({
+      phase: 'answering',
+      answers: elsewhere,
+      failure: null,
+    });
+    await quiz.submit('en-US', questions);
+    expect(wrote('submission')[1]!.body).toMatchObject({ attemptId: 'second', answers: elsewhere });
+    expect(quiz.getState()).toMatchObject({ phase: 'reviewing', failure: null });
+  });
+
+  it('keeps those answers on the device when the newer result cannot be read', async () => {
+    server = graded('first');
+    const quiz = await loaded();
+    server = graded('second');
+    quiz.startOver();
+    quiz.start();
+    quiz.setAnswer('q2', 'my answer');
+    const served = fetch;
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      const response = await served(input, init);
+      offline = true;
+      return response;
+    });
+    await quiz.sendDraft();
+    expect(quiz.getState()).toMatchObject({ phase: 'answering', answers: { q2: 'my answer' } });
+    expect(storage.has(journal)).toBe(true);
+    offline = false;
+    vi.stubGlobal('fetch', served);
+    await quiz.refresh();
+    await vi.waitFor(() => expect(server).toMatchObject({ answers: { q2: 'my answer' } }));
+  });
+
   it('is answered, handed in and graded, and leaves nothing on the device', async () => {
     const quiz = await loaded();
     expect(quiz.getState()).toMatchObject({ status: 'ready', phase: 'not_started' });
@@ -338,7 +521,7 @@ describe('a quiz on one page', () => {
     expect(ids.size).toBe(1);
   });
 
-  it('shows the result of another tab instead of writing over it', async () => {
+  it('begins a new attempt after the result of another tab', async () => {
     const [one, two] = [await loaded(), await loaded()];
     one.start();
     one.setAnswer('q1', 'A');
@@ -347,8 +530,100 @@ describe('a quiz on one page', () => {
     two.start();
     two.setAnswer('q1', 'B');
     await settle();
-    expect(two.getState()).toMatchObject({ phase: 'reviewing', answers: { q1: 'A', q2: 'text' } });
-    expect(server).toMatchObject({ phase: 'graded', answers: { q1: 'A' } });
+    expect(two.getState()).toMatchObject({ phase: 'answering', answers: { q1: 'B' } });
+    expect(wrote('draft').at(-1)!.body).toMatchObject({
+      previous: wrote('submission')[0]!.body.attemptId,
+      answers: { q1: 'B' },
+    });
+  });
+
+  it('keeps answers whose attempt another window handed in with other ones', async () => {
+    const one = await loaded();
+    one.start();
+    one.setAnswer('q1', 'A');
+    await settle();
+    // Goes on with the same draft.
+    const two = await loaded();
+    two.setAnswer('q1', 'B');
+    await one.submit('en-US', questions);
+    await two.submit('en-US', questions);
+    expect(two.getState()).toMatchObject({
+      phase: 'answering',
+      answers: { q1: 'B' },
+      failure: 'QUIZ_ATTEMPT_MOVED',
+    });
+    expect(JSON.parse(storage.get(journal)!)).toMatchObject({ answers: { q1: 'B' } });
+    expect(server).toMatchObject({ answers: { q1: 'A' } });
+    await two.submit('en-US', questions);
+    expect(two.getState()).toMatchObject({ phase: 'reviewing', answers: { q1: 'B' } });
+    expect(server).toMatchObject({ phase: 'graded', answers: { q1: 'B' } });
+  });
+
+  it.each([
+    ['changed the answers', 'A'],
+    ['handed in the shared draft', null],
+  ])('keeps a submission without a network when the other window %s', async (_, changed) => {
+    const one = await loaded();
+    one.start();
+    one.setAnswer('q2', 'shared');
+    await settle();
+    const two = await loaded();
+    two.setAnswer('q1', 'B');
+    offline = true;
+    await two.submit('en-US', questions);
+    offline = false;
+    if (changed) one.setAnswer('q1', changed);
+    await one.submit('en-US', questions);
+    const handedIn = server!.attemptId;
+    // The one that handed in shows its result, whatever the device keeps.
+    expect(one.getState().phase).toBe('reviewing');
+    await one.refresh();
+    expect(one.getState().phase).toBe('reviewing');
+
+    // Reloaded: its last request does not arrive.
+    offline = true;
+    two.close();
+    await settle();
+    offline = false;
+    await one.refresh();
+    expect(one.getState().phase).toBe('reviewing');
+    const next = await loaded();
+    expect(next.getState()).toMatchObject({
+      phase: 'answering',
+      answers: { q1: 'B', q2: 'shared' },
+    });
+    await settle();
+    expect(server).toMatchObject({ phase: 'answering', answers: { q1: 'B', q2: 'shared' } });
+    expect(server!.attemptId).not.toBe(handedIn);
+    expect(storage.has(journal)).toBe(false);
+  });
+
+  it('compares the answers of two windows that each began again', async () => {
+    server = graded('first');
+    const quiz = await loaded();
+    quiz.startOver();
+    quiz.start();
+    quiz.setAnswer('q1', 'A');
+    quiz.setAnswer('q2', 'text');
+    server = graded('second');
+    await settle();
+    expect(quiz.getState()).toMatchObject({ phase: 'reviewing', failure: null });
+    expect(server).toMatchObject({ attemptId: 'second', phase: 'graded' });
+    expect(storage.has(journal)).toBe(false);
+
+    quiz.startOver();
+    quiz.start();
+    quiz.setAnswer('q1', 'B');
+    offline = true;
+    quiz.close();
+    await settle();
+    offline = false;
+    server = graded('third');
+    const next = await loaded();
+    expect(next.getState()).toMatchObject({ phase: 'answering', answers: { q1: 'B' } });
+    await settle();
+    expect(wrote('draft').at(-1)!.body).toMatchObject({ previous: 'third', answers: { q1: 'B' } });
+    expect(server).toMatchObject({ phase: 'answering', answers: { q1: 'B' } });
   });
 
   it('has another go at what the model did not grade', async () => {

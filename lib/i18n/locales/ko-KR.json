@@ -912,6 +912,7 @@
     "gradingFailed": "AI가 채점하지 못했습니다.",
     "gradeAgain": "다시 채점",
     "submitFailed": "답안을 제출하지 못했습니다. 답안은 이 기기에 저장되어 있습니다.",
+    "attemptMoved": "더 최근에 제출한 답안이 있어요. 지금 답안을 새 시도로 제출하세요.",
     "changed": "퀴즈가 변경되었습니다. 페이지를 새로고침하세요."
   },
   "roundtable": {

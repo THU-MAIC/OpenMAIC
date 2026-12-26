@@ -912,6 +912,7 @@
     "gradingFailed": "La IA no pudo calificar esto.",
     "gradeAgain": "Calificar de nuevo",
     "submitFailed": "No se pudieron enviar las respuestas. Están guardadas en este dispositivo.",
+    "attemptMoved": "Hay un intento más reciente. Envía tus respuestas como un nuevo intento.",
     "changed": "El cuestionario cambió. Vuelve a cargar la página."
   },
   "roundtable": {

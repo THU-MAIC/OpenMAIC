@@ -912,6 +912,7 @@
     "gradingFailed": "The AI could not grade this.",
     "gradeAgain": "Grade again",
     "submitFailed": "Your answers could not be submitted. They are saved on this device.",
+    "attemptMoved": "There’s a newer attempt. Submit your answers as a new attempt.",
     "changed": "This quiz has changed. Reload the page."
   },
   "roundtable": {

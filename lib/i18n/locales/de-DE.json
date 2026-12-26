@@ -912,6 +912,7 @@
     "gradingFailed": "Die KI konnte das nicht bewerten.",
     "gradeAgain": "Erneut bewerten",
     "submitFailed": "Die Antworten konnten nicht abgegeben werden. Sie sind auf diesem Gerät gespeichert.",
+    "attemptMoved": "Es gibt einen neueren Versuch. Reiche deine Antworten als neuen Versuch ein.",
     "changed": "Das Quiz wurde geändert. Laden Sie die Seite neu."
   },
   "roundtable": {

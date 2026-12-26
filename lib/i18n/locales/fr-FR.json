@@ -912,6 +912,7 @@
     "gradingFailed": "L’IA n’a pas pu noter.",
     "gradeAgain": "Noter à nouveau",
     "submitFailed": "Les réponses n’ont pas pu être envoyées. Elles sont enregistrées sur cet appareil.",
+    "attemptMoved": "Une tentative plus récente existe. Envoyez vos réponses pour une nouvelle tentative.",
     "changed": "Le quiz a été modifié. Rechargez la page."
   },
   "roundtable": {
