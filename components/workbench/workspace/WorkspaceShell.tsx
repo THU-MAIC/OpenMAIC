@@ -2247,6 +2247,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
         <>
           <WorkspaceMobileBar
             isHome={render.home}
+            isMy={render.view === WORKSPACE_MY_VIEW}
             onOpenMenu={() => setMobileNavOpen(true)}
             onGoHome={goHome}
             onNewSession={openNewSession}
