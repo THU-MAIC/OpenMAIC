@@ -513,6 +513,7 @@
       "orUrl": "أو الصق رابط الملف",
       "urlPlaceholder": "https://…",
       "insert": "إدراج",
+      "invalidImage": "هذا الملف ليس صورة صالحة.",
       "invalidType": "نوع ملف غير مدعوم",
       "readFailed": "تعذرت قراءة الملف"
     },

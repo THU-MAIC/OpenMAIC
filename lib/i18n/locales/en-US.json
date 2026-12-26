@@ -513,6 +513,7 @@
       "orUrl": "or paste a file URL",
       "urlPlaceholder": "https://…",
       "insert": "Insert",
+      "invalidImage": "This file is not a valid image.",
       "invalidType": "Unsupported file type",
       "readFailed": "Unable to read file"
     },

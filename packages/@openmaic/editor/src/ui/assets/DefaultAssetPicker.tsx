@@ -56,23 +56,29 @@ export function DefaultAssetPicker({
   }, []);
 
   const isImage = accept.split(',').some((entry) => entry.trim().startsWith('image/'));
-  const deliver = async (src: string, ext?: string, previewSrc = src) => {
-    const dimensions = isImage ? await readImageDimensions(previewSrc) : undefined;
-    if (mountedRef.current) onPick({ src, ext, ...dimensions });
-  };
-
   const pickFile = async (file: File | undefined) => {
     if (!file) return;
+    if (isImage && !file.type && file.name.toLowerCase().endsWith('.svg')) {
+      file = new File([file], file.name, { type: 'image/svg+xml' });
+    }
     if (!matchesAccept(file, accept)) {
       onError?.({ code: 'asset-type-mismatch', message: labels.invalidType });
       return;
     }
     let preview: string | undefined;
     try {
+      let dimensions;
+      if (isImage) {
+        preview = URL.createObjectURL(file);
+        dimensions = await readImageDimensions(preview);
+        if (!mountedRef.current) return;
+        if (!dimensions) {
+          onError?.({ code: 'asset-type-mismatch', message: labels.invalidImage });
+          return;
+        }
+      }
       const src = await (fileToSrc ?? fileToDataUrl)(file);
-      // A host source can be an opaque id. Measure the original file locally.
-      if (fileToSrc && isImage) preview = URL.createObjectURL(file);
-      await deliver(src, extensionFrom(file.name), preview);
+      if (mountedRef.current) onPick({ src, ext: extensionFrom(file.name), ...dimensions });
     } catch (cause) {
       onError?.({ code: 'asset-read-failed', message: labels.readFailed, cause });
     } finally {
@@ -80,10 +86,11 @@ export function DefaultAssetPicker({
     }
   };
 
-  const pickUrl = () => {
+  const pickUrl = async () => {
     const src = url.trim();
     if (!src) return;
-    void deliver(src, extensionFrom(src));
+    const dimensions = isImage ? await readImageDimensions(src) : undefined;
+    if (mountedRef.current) onPick({ src, ext: extensionFrom(src), ...dimensions });
   };
 
   return (

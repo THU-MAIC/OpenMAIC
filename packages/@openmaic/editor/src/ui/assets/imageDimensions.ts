@@ -7,12 +7,8 @@ export function readImageDimensions(src: string): Promise<NaturalImageDimensions
   if (typeof Image === 'undefined') return Promise.resolve(undefined);
   return new Promise((resolve) => {
     const image = new Image();
-    image.onload = () =>
-      resolve(
-        image.naturalWidth > 0 && image.naturalHeight > 0
-          ? { width: image.naturalWidth, height: image.naturalHeight }
-          : undefined,
-      );
+    // A loaded SVG may lack intrinsic dimensions. Only a load error means it is unusable.
+    image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
     image.onerror = () => resolve(undefined);
     image.src = src;
   });

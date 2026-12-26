@@ -513,6 +513,7 @@
       "orUrl": "oder eine Datei-URL einfügen",
       "urlPlaceholder": "https://…",
       "insert": "Einfügen",
+      "invalidImage": "Diese Datei ist kein gültiges Bild.",
       "invalidType": "Nicht unterstützter Dateityp",
       "readFailed": "Datei konnte nicht gelesen werden"
     },

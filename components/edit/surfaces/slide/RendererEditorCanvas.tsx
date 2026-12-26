@@ -14,6 +14,7 @@ import type { EditorTransaction } from '@openmaic/editor/core';
 import { InsertToolbarSlot } from '@/components/edit/EditShell/FloatingInsertToolbar';
 import { useResolvedSlide } from '@/components/slide-renderer/use-resolved-slide';
 import { createElementId } from '@/lib/edit/element-id';
+import { toDataUri } from '@/lib/export/inline-assets-shared';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { putAsset } from '@/lib/media/asset-pool';
 import { useCanvasStore } from '@/lib/store/canvas';
@@ -23,6 +24,16 @@ import './classroom-editor.css';
 import { EDITABLE_ELEMENT_ID_PREFIX } from './renderer-element-dom';
 import { useSlideEditSession } from './slide-edit-session';
 import { useResolvedSlideContent } from './use-slide-surface';
+
+async function fileToSrc(file: File): Promise<string> {
+  // Stored SVGs are served as attachments, so keep them inline like PPTX imports.
+  if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+    // As much as an import keeps inline: base64 takes a third more, and one save at most 32 MiB.
+    if (file.size > 20 * 1024 * 1024) throw new RangeError('Asset too large');
+    return toDataUri(new Uint8Array(await file.arrayBuffer()), 'image/svg+xml');
+  }
+  return putAsset(file, { contentType: file.type });
+}
 
 export function RendererEditorCanvas() {
   useSyncCanvasViewportFromSlide();
@@ -90,7 +101,7 @@ export function RendererEditorCanvas() {
       locale,
       translate: translateEditor,
       createElementId,
-      fileToSrc: (file) => putAsset(file, { contentType: file.type }),
+      fileToSrc,
       onError: ({ message }) => toast.error(message),
       shortcutsEnabled: !pickTarget,
     }),

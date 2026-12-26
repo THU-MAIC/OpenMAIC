@@ -482,6 +482,7 @@
       "orUrl": "ou cole a URL do arquivo",
       "urlPlaceholder": "https://…",
       "insert": "Inserir",
+      "invalidImage": "Este arquivo não é uma imagem válida.",
       "invalidType": "Tipo de arquivo não compatível",
       "readFailed": "Não foi possível ler o arquivo"
     },

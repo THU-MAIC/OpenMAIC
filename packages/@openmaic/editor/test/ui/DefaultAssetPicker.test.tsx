@@ -69,6 +69,36 @@ describe('DefaultAssetPicker', () => {
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'asset-type-mismatch' }));
   });
 
+  it('rejects an unreadable image without a host', async () => {
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:local', revokeObjectURL: vi.fn() });
+    vi.stubGlobal(
+      'Image',
+      class {
+        onerror?: () => void;
+        set src(_value: string) {
+          this.onerror?.();
+        }
+      },
+    );
+    const onPick = vi.fn();
+    const onError = vi.fn();
+    const labels = resolveEditorLabels('en-US').asset;
+    const { container } = render(
+      <DefaultAssetPicker accept="image/*" labels={labels} onPick={onPick} onError={onError} />,
+    );
+    fireEvent.change(container.querySelector('input[type=file]')!, {
+      target: { files: [new File(['text'], 'lesson.png', { type: 'image/png' })] },
+    });
+
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith({
+        code: 'asset-type-mismatch',
+        message: labels.invalidImage,
+      }),
+    );
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
   it('includes natural image dimensions for aspect-ratio-aware insertion', async () => {
     class TestImage {
       naturalWidth = 1200;

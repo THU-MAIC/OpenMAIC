@@ -513,6 +513,7 @@
       "orUrl": "或粘贴文件 URL",
       "urlPlaceholder": "https://…",
       "insert": "插入",
+      "invalidImage": "此文件不是有效的图片。",
       "invalidType": "文件类型不受支持",
       "readFailed": "无法读取文件"
     },
