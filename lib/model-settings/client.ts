@@ -11,7 +11,6 @@
  * The types are imported from the server module as types only: nothing of it
  * runs in the browser.
  */
-import { CHATGPT_PLAN_API, CHATGPT_PLAN_PROVIDER_ID } from '@/lib/chatgpt-plan/shared';
 import { sendCommand } from '@/lib/utils/runtime-command';
 import {
   createRuntimeClient,
@@ -75,21 +74,9 @@ export type ApplyChange = (
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** The web routes that list an account's models, by the plan's id. */
-const ACCOUNT_MODELS_URLS: Readonly<Record<string, string>> = {
-  [CHATGPT_PLAN_PROVIDER_ID]: CHATGPT_PLAN_API.models,
-};
-
 /** The settings as the UI and the import of old browser settings know them. */
-function viewOf({ seq, providers, ...settings }: ModelSettings): ModelSettingsView {
-  return {
-    ...settings,
-    revision: seq === 0 ? null : seq,
-    providers: providers.map(({ accountPlan, ...provider }) => {
-      const accountModelsUrl = accountPlan && ACCOUNT_MODELS_URLS[accountPlan];
-      return accountModelsUrl ? { ...provider, accountModelsUrl } : provider;
-    }),
-  } as ModelSettingsView;
+function viewOf({ seq, ...settings }: ModelSettings): ModelSettingsView {
+  return { ...settings, revision: seq === 0 ? null : seq } as ModelSettingsView;
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -139,7 +126,7 @@ export function createModelSettingsClient(fetchImpl: Fetch) {
   function showView(next: ModelSettingsState) {
     setState(next);
     const view = next.view;
-    if (next.phase !== 'ready' || !view?.providers?.some((provider) => provider.accountModelsUrl))
+    if (next.phase !== 'ready' || !view?.providers?.some((provider) => provider.accountPlan))
       return;
     // A slow provider cannot hold up the settings or replace a newer workspace/view.
     const started = sequence;

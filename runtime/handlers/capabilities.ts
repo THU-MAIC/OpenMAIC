@@ -24,6 +24,7 @@ export const enabledFeatures = (): RuntimeFeature[] => [
   'profile',
   'preferences',
   'speech',
+  'plans',
 ];
 
 export const getCapabilities: OperationHandler<'getCapabilities'> = async ({ caller }) =>

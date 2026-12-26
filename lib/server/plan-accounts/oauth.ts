@@ -62,6 +62,8 @@ async function post(
 }
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+/** Whether the provider's text is a code to log, not something it echoes. */
+export const isErrorCode = (value: string) => /^[a-z_]{1,64}$/.test(value);
 const seconds = (value: unknown, fallback: number) =>
   typeof value === 'number' && value > 0 ? Math.ceil(value) : fallback;
 
@@ -85,9 +87,10 @@ export function authorizationUrl(
 function accessToken({ ok, status, body }: Answer): string {
   const token = text(body.access_token);
   if (ok && token) return token;
-  // The code alone: the rest of an answer may carry a credential.
+  // The code alone, when it is one: the rest of an answer may carry a credential.
+  const code = text(body.error);
   throw new PlanAccountProviderError(
-    `token endpoint answered HTTP ${status} (${text(body.error) ?? 'no error code'})`,
+    `token endpoint answered HTTP ${status} (${code && isErrorCode(code) ? code : 'no error code'})`,
   );
 }
 

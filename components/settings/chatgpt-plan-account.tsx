@@ -17,19 +17,22 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
-  CHATGPT_PLAN_API,
   chatGPTPlanFailureKey,
+  chatGPTPlanOutcomeKey,
   CHATGPT_USAGE_SETTINGS_URL,
-  type ChatGPTPlanModel,
-  type ChatGPTPlanSignInStart,
-  type ChatGPTPlanAttemptOutcome,
 } from '@/lib/chatgpt-plan/shared';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { errorText } from '@/lib/i18n/error-text';
 
 import type { ProviderFields } from './server-settings';
 
-import { callChatGPTPlan, useChatGPTPlanStatus } from '@/lib/chatgpt-plan/client';
+import {
+  askChatGPTPlan,
+  useChatGPTPlanStatus,
+  type ChatGPTPlanFailure,
+} from '@/lib/chatgpt-plan/client';
 import { modelSettingsClient } from '@/lib/model-settings/client';
+import type { PlanSignIn, PlanSignInOutcome } from '@/runtime/contract/generated/sdk';
 
 /**
  * The ChatGPT plan provider's account, in place of a key and an endpoint:
@@ -41,9 +44,9 @@ export function ChatGPTPlanAccount({
 }: {
   save?: (fields: ProviderFields) => Promise<unknown>;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { status, statusFailed, loadStatus } = useChatGPTPlanStatus(true);
-  const [pending, setPending] = useState<ChatGPTPlanSignInStart | null>(null);
+  const [pending, setPending] = useState<PlanSignIn | null>(null);
   const [pasting, setPasting] = useState(false);
   const [address, setAddress] = useState('');
   const [busy, setBusy] = useState<
@@ -54,15 +57,18 @@ export function ChatGPTPlanAccount({
   const [confirm, setConfirm] = useState<'disconnect' | 'forget' | null>(null);
 
   const failed = useCallback(
-    (answer: { reason?: string; error?: string; messageKey?: string }) => {
-      const connectionKey = chatGPTPlanFailureKey(answer.reason);
-      const key = answer.messageKey ?? (connectionKey && `settings.chatgptPlan.${connectionKey}`);
-      setError(
-        key
-          ? t(key, { defaultValue: answer.error })
-          : (answer.error ?? t('settings.chatgptPlan.errorFailed')),
-      );
+    ({ code, reason, messageKey }: ChatGPTPlanFailure) => {
+      const fallback = 'settings.chatgptPlan.errorFailed';
+      const connectionKey = chatGPTPlanFailureKey(reason);
+      const key = messageKey ?? (connectionKey && `settings.chatgptPlan.${connectionKey}`);
+      setError(key ? t(key, { defaultValue: t(fallback) }) : errorText(t, code, fallback));
     },
+    [t],
+  );
+
+  const notConnected = useCallback(
+    (outcome: PlanSignInOutcome['outcome']) =>
+      setError(t(`settings.chatgptPlan.${chatGPTPlanOutcomeKey(outcome) ?? 'errorFailed'}`)),
     [t],
   );
 
@@ -71,8 +77,8 @@ export function ChatGPTPlanAccount({
     async (refresh = false) => {
       setError('');
       setBusy('models');
-      const answer = await callChatGPTPlan<{ models: ChatGPTPlanModel[] }>(
-        refresh ? `${CHATGPT_PLAN_API.models}?refresh=1` : CHATGPT_PLAN_API.models,
+      const answer = await askChatGPTPlan((runtime, plan) =>
+        runtime.listPlanModels(refresh ? { plan, refresh } : { plan }),
       );
       setBusy(null);
       if (!answer.ok) {
@@ -105,7 +111,7 @@ export function ChatGPTPlanAccount({
   }, [loadStatus, syncModels]);
 
   const finishAttempt = useCallback(
-    async (outcome: ChatGPTPlanAttemptOutcome) => {
+    async (outcome: PlanSignInOutcome['outcome']) => {
       if (outcome === 'pending') return;
       if (outcome === 'connected' || outcome === 'sharing-disabled') {
         await connected();
@@ -114,27 +120,26 @@ export function ChatGPTPlanAccount({
       setPending(null);
       setAddress('');
       // A cancelled attempt needs no message; one that ended first says how.
-      if (outcome !== 'cancelled') failed({ reason: outcome });
+      if (outcome !== 'cancelled') notConnected(outcome);
     },
-    [connected, failed],
+    [connected, notConnected],
   );
 
   // Poll this attempt, even when a refused retry leaves the account in the same state.
   useEffect(() => {
-    if (!pending || pending.flow !== 'loopback') return;
+    if (!pending || pending.flow !== 'browser') return;
     const { attemptId, expiresAt } = pending;
     let active = true;
     let timer = setTimeout(check, 2000);
     async function check() {
-      const answer = await callChatGPTPlan<{ outcome: ChatGPTPlanAttemptOutcome }>(
-        CHATGPT_PLAN_API.attempt,
-        { attemptId },
+      const answer = await askChatGPTPlan((runtime, plan) =>
+        runtime.checkPlanSignIn({ plan, attemptId }),
       );
       if (!active) return;
       if (answer.ok && answer.data.outcome !== 'pending') {
         await finishAttempt(answer.data.outcome);
       } else if (Date.now() >= expiresAt) {
-        await finishAttempt('sign-in-expired');
+        await finishAttempt('expired');
       } else {
         if (!answer.ok) failed(answer);
         timer = setTimeout(check, 2000);
@@ -150,9 +155,9 @@ export function ChatGPTPlanAccount({
     if (!pending) return;
     setError('');
     setBusy('cancel');
-    const answer = await callChatGPTPlan<{ outcome: ChatGPTPlanAttemptOutcome }>(
-      CHATGPT_PLAN_API.attempt,
-      { attemptId: pending.attemptId, cancel: true },
+    const { attemptId } = pending;
+    const answer = await askChatGPTPlan((runtime, plan) =>
+      runtime.cancelPlanSignIn({ plan, attemptId }),
     );
     setBusy(null);
     if (!answer.ok) return failed(answer);
@@ -161,7 +166,7 @@ export function ChatGPTPlanAccount({
 
   const acceptNotice = async () => {
     setWelcome('saving');
-    const answer = await callChatGPTPlan(CHATGPT_PLAN_API.notice, {});
+    const answer = await askChatGPTPlan((runtime, plan) => runtime.acknowledgePlanNotice({ plan }));
     if (!answer.ok) return setWelcome('failed');
     setWelcome('dismissed');
     await loadStatus();
@@ -172,19 +177,18 @@ export function ChatGPTPlanAccount({
     setBusy('sign-in');
     // Opened within the click, so the browser lets it through; filled in below.
     const tab = window.open('', '_blank');
-    const answer = await callChatGPTPlan<{ signIn: ChatGPTPlanSignInStart }>(
-      CHATGPT_PLAN_API.signIn,
-      {},
+    const answer = await askChatGPTPlan((runtime, plan) =>
+      runtime.startPlanSignIn({ plan, body: { origin: window.location.origin, locale } }),
     );
     setBusy(null);
     if (!answer.ok) {
       tab?.close();
       return failed(answer);
     }
-    const start = answer.data.signIn;
+    const start = answer.data;
     if (tab) {
       tab.opener = null;
-      tab.location.href = start.authorizationUrl;
+      tab.location.href = start.url;
     }
     setPending(start);
     setPasting(start.flow === 'paste');
@@ -195,25 +199,24 @@ export function ChatGPTPlanAccount({
     setError('');
     setBusy('paste');
     const { attemptId } = pending;
-    const answer = await callChatGPTPlan(CHATGPT_PLAN_API.callback, { address, attemptId });
+    const answer = await askChatGPTPlan((runtime, plan) =>
+      runtime.completePlanSignIn({ plan, body: { address, attemptId } }),
+    );
     setBusy(null);
-    if (!answer.ok) {
-      // A mistyped URL can be corrected; a consumed authorization needs a new sign-in.
-      const attempt = await callChatGPTPlan<{ outcome: ChatGPTPlanAttemptOutcome }>(
-        CHATGPT_PLAN_API.attempt,
-        { attemptId },
-      );
-      if (attempt.ok && attempt.data.outcome !== 'pending')
-        await finishAttempt(attempt.data.outcome);
-      else failed(answer);
-      return;
-    }
-    await connected();
+    const outcome = answer.ok ? answer.data.outcome : undefined;
+    if (outcome === 'connected' || outcome === 'sharing-disabled') return connected();
+    // A mistyped URL can be corrected; a consumed authorization needs a new sign-in.
+    const attempt = await askChatGPTPlan((runtime, plan) =>
+      runtime.checkPlanSignIn({ plan, attemptId }),
+    );
+    if (attempt.ok && attempt.data.outcome !== 'pending') await finishAttempt(attempt.data.outcome);
+    else if (!answer.ok) failed(answer);
+    else notConnected(answer.data.outcome);
   };
 
   const disconnect = async () => {
     setBusy('disconnect');
-    const answer = await callChatGPTPlan<{ revoked: boolean }>(CHATGPT_PLAN_API.disconnect, {});
+    const answer = await askChatGPTPlan((runtime, plan) => runtime.disconnectPlan({ plan }));
     setBusy(null);
     if (!answer.ok) return failed(answer);
     if (!answer.data.revoked) toast.warning(t('settings.chatgptPlan.notRevoked'));
@@ -224,7 +227,9 @@ export function ChatGPTPlanAccount({
   const forgetRegistration = async () => {
     setError('');
     setBusy('forget');
-    const answer = await callChatGPTPlan(CHATGPT_PLAN_API.forget, {});
+    const answer = await askChatGPTPlan((runtime, plan) =>
+      runtime.forgetPlanRegistration({ plan }),
+    );
     setBusy(null);
     if (!answer.ok) return failed(answer);
     setWelcome('open');
@@ -290,7 +295,7 @@ export function ChatGPTPlanAccount({
   if (pending) {
     body = (
       <div className="space-y-3">
-        {pending.flow === 'loopback' && (
+        {pending.flow === 'browser' && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="size-4 shrink-0 animate-spin" />
             {t('settings.chatgptPlan.waiting')}
@@ -298,7 +303,7 @@ export function ChatGPTPlanAccount({
         )}
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <a
-            href={pending.authorizationUrl}
+            href={pending.url}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"

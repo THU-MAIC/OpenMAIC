@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   agentRules: false,
   output: 'standalone',
   // The browser's OAuth callback carries a single-use code and state in its query.
-  logging: { incomingRequests: { ignore: [/^\/auth\/callback(?:[/?]|$)/] } },
+  logging: { incomingRequests: { ignore: [/^\/(?:auth|oauth\/[^/?]+)\/callback(?:[/?]|$)/] } },
   env: {
     INTERACTIVE_ASSET_BASE_URL:
       process.env.INTERACTIVE_ASSET_BASE_URL?.trim() || '/vendor/interactive',

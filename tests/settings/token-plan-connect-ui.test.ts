@@ -363,18 +363,14 @@ describe('Token Plan → mainland and international sides', () => {
       providers: { personal: { preset: 'chatgpt-plan', models: ['listed'] } },
     });
     const view = viewOf(config);
-    view.providers.find(({ id }) => id === 'personal')!.accountModelsUrl =
-      '/api/chatgpt-plan/models';
+    view.providers.find(({ id }) => id === 'personal')!.accountPlan = 'chatgpt-plan';
     expect(settingsSections(view)).toMatchObject({
       shape: 'admin',
       tokenPlan: true,
       modelServices: [],
     });
     vi.stubGlobal('fetch', async () =>
-      Response.json({
-        success: true,
-        status: { available: true, state: 'disconnected', noticeAcknowledged: true },
-      }),
+      Response.json({ available: true, state: 'disconnected', noticeAcknowledged: true }),
     );
     try {
       mountView(view);

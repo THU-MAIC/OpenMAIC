@@ -86,6 +86,21 @@ import {
   registerImport,
 } from '@/runtime/handlers/imports';
 import {
+  acknowledgePlanNotice,
+  cancelPlanOrder,
+  cancelPlanSignIn,
+  checkPlanOrder,
+  checkPlanSignIn,
+  completePlanSignIn,
+  disconnectPlan,
+  forgetPlanRegistration,
+  getPlanConnection,
+  getPlanShop,
+  listPlanModels,
+  orderFromPlan,
+  startPlanSignIn,
+} from '@/runtime/handlers/plans';
+import {
   answerSessionQuestion,
   cancelSession,
   createSession,
@@ -262,6 +277,19 @@ const handlers: HandlerTable = {
   listVoices,
   registerVoice,
   deleteVoice,
+  getPlanConnection,
+  listPlanModels,
+  startPlanSignIn,
+  checkPlanSignIn,
+  cancelPlanSignIn,
+  completePlanSignIn,
+  acknowledgePlanNotice,
+  forgetPlanRegistration,
+  disconnectPlan,
+  getPlanShop,
+  orderFromPlan,
+  checkPlanOrder,
+  cancelPlanOrder,
 };
 
 /**
