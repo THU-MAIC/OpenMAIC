@@ -20,6 +20,8 @@ export interface FollowedRun {
   status: RunFollowStatus;
   /** True once the stream replayed everything the run logged before it attached. */
   caughtUp: boolean;
+  /** The refusal behind `signed-out`: what its sentence is chosen by. */
+  refusalCode?: string;
   /** Read the snapshot again and follow the events again (after a command). */
   refresh: () => Promise<void>;
 }
@@ -54,15 +56,17 @@ export function followRun(
   });
   void follower.start();
   // A page shown again reads the run at once (a throttled tab may have
-  // missed polls, or its stream may have dropped).
+  // missed polls, or its stream may have dropped); so does a sign-in.
   const onVisible = () => {
     if (document.visibilityState === 'visible') void follower.wake('visible');
   };
   document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('auth-change', onVisible);
   return {
     wake: (reason) => follower.wake(reason),
     close: () => {
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('auth-change', onVisible);
       follower.close();
     },
   };
@@ -98,6 +102,7 @@ export function useGenerationRun(
     view: value.view,
     status: runId ? value.status : 'missing',
     caughtUp: value.caughtUp,
+    refusalCode: value.refusalCode,
     refresh,
   };
 }

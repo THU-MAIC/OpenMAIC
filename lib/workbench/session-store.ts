@@ -27,6 +27,8 @@ import {
   contextBudgetHintKey,
   contextBudgetReason,
 } from '@/lib/agent/runtime/context-budget-error';
+import { getClientTranslation } from '@/lib/i18n';
+import { errorText } from '@/lib/i18n/error-text';
 import { SESSION_INTERRUPT_REASONS, SESSION_RESUME_REASONS } from '@/lib/agent-runtime/lifecycle';
 import { pageInsertCallsIn, PAGE_GENERATION_TOOLS } from './page-insert';
 import { isSkillLoadTool, skillLoadId } from './skill-load';
@@ -2205,6 +2207,34 @@ export function settleSessionStatus(sessionId: string, status: SessionStatus): v
   if (useWorkbenchStore.getState().sessionId === sessionId) {
     useWorkbenchStore.setState({ status });
   }
+}
+
+/**
+ * Say in the transcript that the sign-in has ended, and show nothing as going
+ * on: the page hears no more of it. A tool still running is left out, since how
+ * it ends is not known here. The answered function puts back what was shown,
+ * for the log to go on from.
+ */
+export function showSignedOut(code: string): () => void {
+  const { sessionId, status, replaying, chat, waitingKey } = useWorkbenchStore.getState();
+  const text = errorText(getClientTranslation, code, 'workbench.system.runFailed');
+  const settled = settleStreamingThinking(
+    chat.filter((node) => node.key !== waitingKey && node.toolState !== 'running'),
+    Date.now(),
+  ).map((node) =>
+    node.kind === 'assistant' && node.streaming ? { ...node, streaming: false } : node,
+  );
+  useWorkbenchStore.setState({
+    status: 'idle',
+    replaying: false,
+    waitingKey: null,
+    chat: [...settled, { key: 'signed-out', kind: 'system', tone: 'error', text, errorCode: code }],
+  });
+  return () => {
+    if (useWorkbenchStore.getState().sessionId === sessionId) {
+      useWorkbenchStore.setState({ status, replaying, chat, waitingKey });
+    }
+  };
 }
 
 /** A durable material asset selected in a workbench composer. */
