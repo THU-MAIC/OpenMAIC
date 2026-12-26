@@ -97,6 +97,7 @@ import {
   runConfigurationCheck,
 } from '@/lib/server/boot-configuration-error';
 import { createLogger } from '@/lib/logger';
+import { closeBeforeDatabase } from '@/lib/server/request-drain';
 
 const log = createLogger('Runtime');
 
@@ -296,8 +297,10 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
       process.off('exit', connectionFile.release);
       await listener.close();
     })());
-  // The workers drain on the same signals (instrumentation-node.ts); stop
-  // taking requests and end the open streams at once.
+  // The workers drain on the same signals (instrumentation-node.ts), and the
+  // database is closed after both; stop taking requests and end the open
+  // streams at once.
+  closeBeforeDatabase(close);
   const onSignal = () => void close();
   process.once('SIGTERM', onSignal);
   process.once('SIGINT', onSignal);

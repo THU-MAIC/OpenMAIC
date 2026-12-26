@@ -4,8 +4,9 @@
  * a fake, behind its HTTP API.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
-import { createServer, request as httpRequest, type Server } from 'node:http';
+import { createServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +14,7 @@ import path from 'node:path';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { ConnectionFile } from '@/runtime/contract/generated/sdk';
+import { createRuntimeClient, type ConnectionFile } from '@/runtime/contract/generated/sdk';
 
 import { closeLoopbackServers } from '../helpers/loopback-servers';
 import { startFakeModel, type AgentTurn } from '../kernel/server/_model';
@@ -396,6 +397,42 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     expect(await listed(id)).toBeUndefined();
     expect(await finished(['courses', 'show', id])).toMatchObject(refused('NOT_FOUND'));
   }, 60_000);
+
+  itOnPosix(
+    'answers a request that was under way when the runtime was stopped',
+    async () => {
+      const { url, token } = server.connection;
+      const content = Buffer.alloc(1024, 'tides ');
+      content.write('%PDF-1.7\n');
+      const client = createRuntimeClient({ baseUrl: url, token });
+      const { resource } = await client.registerMaterial({
+        idempotencyKey: 'half-sent',
+        body: { name: 'tides.pdf', bytes: content.byteLength },
+      });
+      const part = httpRequest(`${url}/v1/materials/${resource.id}/parts/1`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${token}`, 'content-length': content.byteLength },
+      });
+      const answered = once(part, 'response') as Promise<[IncomingMessage]>;
+      part.write(content.subarray(0, 512));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      server.child.kill('SIGTERM');
+      // Longer than the workers, which have nothing to do, take to stop.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      part.end(content.subarray(512));
+      const [response] = await answered;
+      response.resume();
+      expect(response.statusCode).toBe(200);
+
+      const answeredAt = Date.now();
+      await server.exited;
+      expect(Date.now() - answeredAt).toBeLessThan(3_000);
+      server = await serve();
+      expect((await finished(['materials', 'delete', resource.id, '--yes'])).code).toBe(0);
+    },
+    60_000,
+  );
 
   it('uploads files, also across a restart of the runtime, and teaches from one', async () => {
     const folder = path.join(directory, '我的 课件');

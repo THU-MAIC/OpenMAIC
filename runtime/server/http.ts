@@ -15,6 +15,7 @@ import {
 } from '@/runtime/contract';
 import type { RuntimeCredentials } from '@/runtime/extensions';
 import { createLogger } from '@/lib/logger';
+import { httpCloseGraceMs } from '@/lib/server/request-drain';
 import { serviceCallRefusal } from '@/lib/server/service-calls/refusal';
 import { withServiceCaller } from '@/lib/server/service-calls/scope';
 
@@ -85,10 +86,14 @@ export interface RuntimeHttpOptions {
   readonly handlers: HandlerTable;
 }
 
-/** `streams` holds the open streams: aborting one ends it. */
+/**
+ * `streams` holds the open streams: aborting one ends it. One that opens while
+ * the runtime is `stopping` ends at once.
+ */
 export function createRuntimeRequestListener(
   { authenticator, handlers }: RuntimeHttpOptions,
   streams = new Set<AbortController>(),
+  stopping = () => false,
 ) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const abort = new AbortController();
@@ -162,6 +167,7 @@ export function createRuntimeRequestListener(
           return;
         }
         streams.add(abort);
+        if (stopping()) abort.abort();
         await sendSse(res, result.frames, signal);
       });
     } catch (error) {
@@ -183,13 +189,6 @@ export function createRuntimeRequestListener(
 }
 
 /**
- * How long a stopping listener lets open answers finish: as long as the web
- * server lets open requests finish, whose forwarded commands these are. A
- * process that has drained earlier exits earlier.
- */
-const CLOSE_GRACE_MS = 10_000;
-
-/**
  * Node's default is 16 KiB for a browser's whole request. The web server
  * forwards a start with the browser's headers and adds its key and principal.
  */
@@ -197,17 +196,25 @@ const MAX_HEADER_BYTES = 32 * 1024;
 
 /**
  * Stop listening: the open streams end (their clients see the end of the
- * stream and reconnect with their cursor), other answers get a moment to
- * finish, and what is left is cut.
+ * stream and reconnect with their cursor), other answers get `graceMs` to
+ * finish, and what is left is cut: a caller that lost its connection sends the
+ * request again, one that got an error would not.
  */
-function closeListener(server: Server, streams: ReadonlySet<AbortController>): Promise<void> {
+function closeListener(
+  server: Server,
+  streams: ReadonlySet<AbortController>,
+  answers: ReadonlySet<ServerResponse>,
+  graceMs: number,
+): Promise<void> {
   return new Promise((resolve) => {
-    const cut = setTimeout(() => server.closeAllConnections(), CLOSE_GRACE_MS);
+    const cut = setTimeout(() => server.closeAllConnections(), graceMs);
     server.close(() => {
       clearTimeout(cut);
       resolve();
     });
     for (const stream of streams) stream.abort();
+    // A connection kept for a next request would hold the listener for seconds.
+    for (const answer of answers) answer.shouldKeepAlive = false;
     server.closeIdleConnections();
   });
 }
@@ -215,7 +222,8 @@ function closeListener(server: Server, streams: ReadonlySet<AbortController>): P
 export interface RuntimeListener {
   readonly server: Server;
   readonly address: AddressInfo;
-  close(): Promise<void>;
+  /** `graceMs`: how long open requests may finish; by default as long as the web server's. */
+  close(graceMs?: number): Promise<void>;
 }
 
 /** Listen and resolve once bound; rejects when the address cannot be bound. */
@@ -225,11 +233,14 @@ export function listen(
   port: number,
 ): Promise<RuntimeListener> {
   const streams = new Set<AbortController>();
-  const listener = createRuntimeRequestListener(options, streams);
-  const server = createServer(
-    { maxHeaderSize: MAX_HEADER_BYTES },
-    (req, res) => void listener(req, res),
-  );
+  const answers = new Set<ServerResponse>();
+  const listener = createRuntimeRequestListener(options, streams, () => !server.listening);
+  const server = createServer({ maxHeaderSize: MAX_HEADER_BYTES }, (req, res) => {
+    answers.add(res);
+    res.once('close', () => answers.delete(res));
+    if (!server.listening) res.shouldKeepAlive = false;
+    void listener(req, res);
+  });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen({ host, port }, () => {
@@ -237,7 +248,7 @@ export function listen(
       resolve({
         server,
         address: server.address() as AddressInfo,
-        close: () => closeListener(server, streams),
+        close: (graceMs = httpCloseGraceMs()) => closeListener(server, streams, answers, graceMs),
       });
     });
   });

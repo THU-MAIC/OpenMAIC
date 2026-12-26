@@ -73,7 +73,9 @@ export async function sendSse(
       if (!res.write(encodeSse(item))) await drained(res, signal);
       if (item.frame.type === 'caught_up') afterBacklog = setTimeout(ping, AFTER_BACKLOG_MS);
     }
-    res.end();
+    // Someone who does not read would hold a stopping runtime; the cursor brings the rest.
+    if (signal.aborted && res.writableNeedDrain) res.destroy();
+    else res.end();
   } finally {
     clearInterval(heartbeat);
     clearTimeout(afterBacklog);
