@@ -74,6 +74,8 @@ class FaultyPool implements ExtractionScenarioPool {
     };
   }
 
+  on() {}
+
   async end() {}
 }
 

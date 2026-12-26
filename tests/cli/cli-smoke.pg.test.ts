@@ -17,6 +17,7 @@ import type { ConnectionFile } from '@/runtime/contract/generated/sdk';
 
 import { closeLoopbackServers } from '../helpers/loopback-servers';
 import { startFakeModel, type AgentTurn } from '../kernel/server/_model';
+import { startDatabaseProxy, type DatabaseProxy } from './_database-proxy';
 
 const SCHEMA = 'openmaic_cli_smoke_test';
 const BOOT_TIMEOUT_MS = 90_000;
@@ -57,6 +58,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
   let file: string;
   let env: Record<string, string>;
   let admin: Pool;
+  /** Between the runtime and PostgreSQL. */
+  let database: DatabaseProxy;
   const children = new Map<ChildProcess, Promise<unknown>>();
   /** Every local token there was: none may be printed. */
   const tokens: string[] = [];
@@ -171,7 +174,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
         '',
       ].join('\n'),
     );
-    const databaseUrl = new URL(process.env.PG_CONTRACT_URL!);
+    database = await startDatabaseProxy(process.env.PG_CONTRACT_URL!);
+    const databaseUrl = new URL(database.url);
     databaseUrl.searchParams.set('options', `-c search_path=${SCHEMA}`);
     env = {
       PATH: process.env.PATH ?? '',
@@ -195,6 +199,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     for (const child of children.keys()) child.kill('SIGTERM');
     await Promise.all(children.values());
     await closeLoopbackServers();
+    await database?.close();
     await admin?.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
     await admin?.end();
     fs.rmSync(directory, { recursive: true, force: true });
@@ -496,6 +501,52 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     expect((await finished(['sessions', 'show', id])).stderr).toContain('NOT_FOUND');
     expect((await finished(['sessions', 'list'])).lines).toEqual([{ sessions: [] }]);
   }, 120_000);
+
+  it.each([
+    ['its connections are cut', 0],
+    ['the database is away for a while', 3_000],
+  ])(
+    'goes on with a course and a conversation after %s',
+    async (_, awayMs) => {
+      const asked = await finished(['sessions', 'new', 'Explain leaves', '--follow']);
+      const { id } = asked.lines[0]!.resource as { id: string };
+      const { question } = asked.lines.at(-1)!.snapshot as { question: { seq: number } };
+      const answer = ['sessions', 'answer', id, '--question', String(question.seq)];
+      const talking = openmaic([...answer, '--option=middle', '--follow']);
+      await expect.poll(() => talking.stdout(), { timeout: 30_000 }).toContain('Leaf 5 ');
+      const generating = openmaic([
+        ...['generate', 'Teach photosynthesis', '--follow', '--json'],
+        ...['--outline-review', 'auto'],
+      ]);
+      await printed(generating, 'outline_item');
+
+      const [out, err] = [server.stdout().length, server.stderr().length];
+      await database.interrupt(awayMs);
+
+      expect(await talking.exited).toBe(0);
+      // Whole and once, after what was already printed of it.
+      const text = talking.stdout().slice('> Middle school\n\n'.length);
+      expect(text.endsWith(`${LESSON}\n`)).toBe(true);
+      expect(LESSON.startsWith(text.slice(0, -`${LESSON}\n`.length).trimEnd())).toBe(true);
+      const { rows } = await admin.query(
+        `SELECT count(*)::int AS n FROM ${SCHEMA}.agent_session_events
+       WHERE session_id = $1 AND type = 'message_end' AND data::text LIKE '%Leaf 59 is green.%'`,
+        [id],
+      );
+      expect(rows).toEqual([{ n: 1 }]);
+
+      expect(await generating.exited).toBe(0);
+      const lines = generating.lines();
+      expectWholeLog(lines.slice(1, -1), lines.at(-1));
+
+      // The same process all along, which said once that the database was away.
+      expect(server.child.exitCode).toBeNull();
+      const log = server.stdout().slice(out) + server.stderr().slice(err);
+      expect(log.match(/No connection to the database/g)).toHaveLength(1);
+      expect(log.match(/Connected to the database again/g)).toHaveLength(1);
+    },
+    120_000,
+  );
 
   it('explains a wrong token without printing it', async () => {
     const wrong = path.join(directory, 'wrong.json');

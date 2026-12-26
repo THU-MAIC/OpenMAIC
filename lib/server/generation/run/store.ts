@@ -22,6 +22,7 @@ import type { Queryable } from '@openmaic/storage/document/pg';
 import { encodeJson } from '@openmaic/storage/pg-json';
 import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 
+import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 import { ensureGenerationRunSchema } from '@/lib/persistence/generation-runs';
 import { startOwnerMaterialExtractions } from '@/lib/persistence/owner-materials';
 import { hashRequest } from '@/lib/persistence/runtime-commands';
@@ -73,8 +74,17 @@ export class GenerationRunLeaseLostError extends Error {
   }
 }
 
+/**
+ * Whether this worker cannot go on with the run: it lost its lease, or the
+ * database. What it was doing then failed for no reason of its own, so the run
+ * is neither paused nor failed for it: the lease expires, and the next claim
+ * goes on from the last checkpoint.
+ */
 export function isGenerationRunLeaseLostError(error: unknown): boolean {
-  return error instanceof Error && error.name === 'GenerationRunLeaseLostError';
+  return (
+    (error instanceof Error && error.name === 'GenerationRunLeaseLostError') ||
+    isDatabaseConnectionError(error)
+  );
 }
 
 /** The owner already has as many active runs as the limit allows. */

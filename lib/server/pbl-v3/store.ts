@@ -1,4 +1,5 @@
 import 'server-only';
+import { underLockOf } from '@/lib/persistence/database-connection';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Pool, PoolClient } from 'pg';
@@ -747,7 +748,7 @@ export class LearningStore {
           'The learning session is busy. Retry after the current operation.',
           'STUDY_BUSY',
         );
-      return await fn();
+      return await underLockOf(db, fn);
     } finally {
       try {
         if (locked) await db!.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [key]);

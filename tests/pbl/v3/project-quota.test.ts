@@ -30,6 +30,7 @@ it('preserves storage-full errors from real allocation through the package route
   await db.waitReady;
   const pool = {
     query: (text: string, params?: unknown[]) => db.query(text, params),
+    on() {},
     connect: async () => ({
       query: (text: string, params?: unknown[]) => db.query(text, params),
       release() {},

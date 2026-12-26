@@ -23,6 +23,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { createLogger } from '@/lib/logger';
+import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import {
   getRenderServiceCapability,
@@ -387,7 +388,9 @@ export async function runClaimedRenderJob(
           if (!dispatching) local.abort();
         }
       })
-      .catch((error) => log.warn(`job ${job.id}: heartbeat failed`, error));
+      .catch((error) => {
+        if (!isDatabaseConnectionError(error)) log.warn(`job ${job.id}: heartbeat failed`, error);
+      });
   }, config.heartbeatIntervalMs);
   heartbeat.unref?.();
 
@@ -626,7 +629,7 @@ export function startRenderQueueRunner(
         }
       } while (rescan && !stopping);
     } catch (error) {
-      log.error('claim scan failed', error);
+      if (!isDatabaseConnectionError(error)) log.error('claim scan failed', error);
     } finally {
       scanning = false;
     }

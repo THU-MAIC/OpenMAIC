@@ -116,6 +116,7 @@ import { findDeletedUserSkill } from './user-skills';
 import { AgentMessageLogReader, listAgentUserMessages } from './user-messages';
 import { subscribeAgentEventWakeup } from './event-notify-bus';
 import { getBackgroundDocumentStore } from './owner-scoped-documents';
+import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 import { canonicalizeStoredOwner } from '@/lib/persistence/owner-merges';
 import { readSessionTurnAttributes } from '@/lib/persistence/session-turn-attributes';
 import type { GenerationExecutionContext } from '@/lib/server/generation-run-hooks';
@@ -170,7 +171,13 @@ export const MINIMAL_AGENT_TOOL_NAMES = new Set(['ask_user']);
  * when fetching is enabled, and untrusted-content policy always, and
  * the materials block always — static guidance, independent of the material set.
  */
+/**
+ * Whether this worker cannot go on with the session: it lost its lease, or the
+ * database. Without the database nothing more of the run can be recorded, so it
+ * stops as after a lost lease, and the next claim resumes from what is stored.
+ */
 function isLeaseLostError(error: unknown): boolean {
+  if (isDatabaseConnectionError(error)) return true;
   let current = error;
   const visited = new Set<unknown>();
   while (current && typeof current === 'object' && !visited.has(current)) {
@@ -1559,7 +1566,9 @@ async function executeSession(
           markLeaseLost();
         }
       })
-      .catch((error) => log.warn(`session ${id}: heartbeat failed`, error));
+      .catch((error) => {
+        if (!isDatabaseConnectionError(error)) log.warn(`session ${id}: heartbeat failed`, error);
+      });
   }, config.heartbeatIntervalMs);
   heartbeatTimer.unref?.();
 
@@ -3113,7 +3122,10 @@ export function startAgentRunner(
           at: Date.now(),
         }),
       )
-      .catch((error) => log.warn(`runner ${PROCESS_WORKER_ID}: capacity heartbeat failed`, error));
+      .catch((error) => {
+        if (isDatabaseConnectionError(error)) return;
+        log.warn(`runner ${PROCESS_WORKER_ID}: capacity heartbeat failed`, error);
+      });
   };
   speakCapacity();
   const capacityTimer = setInterval(() => speakCapacity(), config.heartbeatIntervalMs);
@@ -3163,7 +3175,9 @@ export function startAgentRunner(
         if (!claimed) break;
       }
     } catch (error) {
-      if (!retireIncompatibleRunner(ctx, error)) log.error('claim scan failed', error);
+      if (!retireIncompatibleRunner(ctx, error) && !isDatabaseConnectionError(error)) {
+        log.error('claim scan failed', error);
+      }
     } finally {
       scanning = false;
     }

@@ -142,10 +142,14 @@ describe('embedded persistence route', () => {
       .mockResolvedValue(undefined);
     const ensureDocumentSchema = vi.fn().mockResolvedValue(undefined);
     const failedPool = {
+      on: vi.fn(),
+      connect: vi.fn(),
       end: vi.fn().mockResolvedValue(undefined),
       query: vi.fn().mockResolvedValue({ rows: [] }),
     };
     const workingPool = {
+      on: vi.fn(),
+      connect: vi.fn(),
       end: vi.fn().mockResolvedValue(undefined),
       query: vi.fn().mockResolvedValue({ rows: [] }),
     };
@@ -264,6 +268,8 @@ describe('embedded persistence route', () => {
     vi.stubEnv('DATABASE_URL', 'postgres://asset-auth-test');
     const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
     const pool = {
+      on: vi.fn(),
+      connect: vi.fn(),
       end: vi.fn().mockResolvedValue(undefined),
       query: vi.fn().mockResolvedValue({ rows: [] }),
     };
@@ -319,6 +325,7 @@ describe('embedded persistence route', () => {
       release: vi.fn(),
     };
     const pool = {
+      on: vi.fn(),
       connect: async () => client,
       query: client.query,
       end: vi.fn().mockResolvedValue(undefined),
@@ -425,6 +432,8 @@ describe('embedded persistence route', () => {
       {
         poolFactory: () =>
           ({
+            on: vi.fn(),
+            connect: vi.fn(),
             end: vi.fn().mockResolvedValue(undefined),
             query: vi.fn().mockResolvedValue({ rows: [] }),
           }) as never,
@@ -519,6 +528,8 @@ describe('embedded persistence route', () => {
     vi.stubEnv('DATABASE_URL', 'postgres://asset-wiring-test');
     const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
     const pool = {
+      on: vi.fn(),
+      connect: vi.fn(),
       end: vi.fn().mockResolvedValue(undefined),
       query: vi.fn().mockResolvedValue({ rows: [] }),
     };
@@ -677,6 +688,8 @@ describe('embedded persistence route', () => {
       {
         poolFactory: () =>
           ({
+            on: vi.fn(),
+            connect: vi.fn(),
             end: vi.fn().mockResolvedValue(undefined),
             query: vi.fn().mockResolvedValue({ rows: [] }),
           }) as never,
@@ -756,6 +769,8 @@ describe('embedded persistence route', () => {
     vi.stubEnv('ASSET_S3_BUCKET', 'Invalid_Bucket');
     const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
     const poolFactory = vi.fn(() => ({
+      on: vi.fn(),
+      connect: vi.fn(),
       end: vi.fn().mockResolvedValue(undefined),
       query: vi.fn().mockResolvedValue({ rows: [] }),
     }));
@@ -840,6 +855,8 @@ describe('embedded persistence route', () => {
       {
         poolFactory: () =>
           ({
+            on: vi.fn(),
+            connect: vi.fn(),
             end: vi.fn().mockResolvedValue(undefined),
             query: vi.fn().mockResolvedValue({ rows: [] }),
           }) as never,
@@ -915,7 +932,12 @@ describe('embedded persistence route', () => {
       new Request('http://localhost/api/persistence/runtime/sessions', {}),
       {
         poolFactory: () =>
-          ({ end: vi.fn(), query: vi.fn().mockResolvedValue({ rows: [] }) }) as never,
+          ({
+            on: vi.fn(),
+            connect: vi.fn(),
+            end: vi.fn(),
+            query: vi.fn().mockResolvedValue({ rows: [] }),
+          }) as never,
       },
     );
 
@@ -994,6 +1016,8 @@ describe('embedded persistence route', () => {
     vi.stubEnv('DATABASE_URL', 'postgres://adapter-test');
     const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
     const pool = {
+      on: vi.fn(),
+      connect: vi.fn(),
       end: vi.fn().mockResolvedValue(undefined),
       query: vi.fn().mockResolvedValue({ rows: [] }),
     };
@@ -1059,6 +1083,8 @@ describe('embedded persistence route', () => {
   const readAdapterBody = async (path: string) => {
     const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
     const pool = {
+      on: vi.fn(),
+      connect: vi.fn(),
       end: vi.fn().mockResolvedValue(undefined),
       query: vi.fn().mockResolvedValue({ rows: [] }),
     };
@@ -1214,7 +1240,12 @@ describe('embedded persistence route', () => {
       }),
       {
         poolFactory: () =>
-          ({ end: vi.fn(), query: vi.fn().mockResolvedValue({ rows: [] }) }) as never,
+          ({
+            on: vi.fn(),
+            connect: vi.fn(),
+            end: vi.fn(),
+            query: vi.fn().mockResolvedValue({ rows: [] }),
+          }) as never,
       },
     );
 
@@ -1276,6 +1307,8 @@ describe('embedded persistence route', () => {
       {
         poolFactory: () =>
           ({
+            on: vi.fn(),
+            connect: vi.fn(),
             end: vi.fn().mockResolvedValue(undefined),
             query: vi.fn().mockResolvedValue({ rows: [] }),
           }) as never,
@@ -1641,6 +1674,8 @@ describe('embedded persistence route -- real handler boundary', () => {
     const deps = {
       poolFactory: () =>
         ({
+          on: vi.fn(),
+          connect: vi.fn(),
           end: vi.fn().mockResolvedValue(undefined),
           query: vi.fn().mockResolvedValue({ rows: [] }),
         }) as never,
@@ -1683,6 +1718,8 @@ describe('embedded persistence route -- real handler boundary', () => {
     const deps = {
       poolFactory: () =>
         ({
+          on: vi.fn(),
+          connect: vi.fn(),
           end: vi.fn().mockResolvedValue(undefined),
           query: vi.fn().mockResolvedValue({ rows: [] }),
         }) as never,

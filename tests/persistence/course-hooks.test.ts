@@ -22,6 +22,8 @@ class PGlitePool {
     return { query: (text: string, params?: unknown[]) => this.query(text, params), release() {} };
   }
 
+  on() {}
+
   async end() {
     await this.db.close();
   }

@@ -24,7 +24,7 @@ function named(name: string): Error {
 describe('schema check at startup', () => {
   const end = vi.fn(async () => {});
   const on = vi.fn();
-  const pool = { end, on } as unknown as Pool;
+  const pool = { end, on, connect: vi.fn() } as unknown as Pool;
   const poolFactory = vi.fn(() => pool);
 
   beforeEach(() => {
