@@ -20,6 +20,7 @@ import {
   type Provider,
 } from '@/lib/server/native-chat/turn-log';
 import type { Selection } from '@/lib/server/native-chat/turn-material';
+import { readPublishedWhiteboard } from '@/lib/server/native-chat/whiteboard-frame';
 import { applyWhiteboardRuntimeOperation } from '@/lib/whiteboard/runtime/fold';
 import {
   createWhiteboardRuntimeService,
@@ -45,6 +46,14 @@ const NOTHING = { receipts: 0, published: 0, boards: 0, lastSeq: null };
 
 type Input = Parameters<typeof publishWhiteboardEdit>[2];
 type Edit = { id: string; seq: number; event: number; payload: WhiteboardRuntimePayloadV1 };
+type Publication = Awaited<ReturnType<typeof publishWhiteboardEdit>>;
+
+const text = (value: string) => ({ type: 'text', messageId: randomUUID(), text: value, offset: 0 });
+const editEvent = (payload: WhiteboardRuntimePayloadV1, stepSeq = 0, runId = randomUUID()) => ({
+  type: 'whiteboard_edit',
+  attempt: { runId, stepSeq, attemptSeq: 0, toolCallId: randomUUID(), toolName: 'wb_draw_text' },
+  payload,
+});
 
 const added = (content: string): WhiteboardRuntimePayloadV1 => ({
   payloadVersion: 1,
@@ -142,36 +151,38 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     };
     const edits: Edit[] = [];
     for (const [stepSeq, payload] of payloads.entries()) {
-      const attempt = {
-        runId,
-        stepSeq,
-        attemptSeq: 0,
-        toolCallId: randomUUID(),
-        toolName: 'wb_draw_text',
-      };
-      const events = [...(stepSeq ? [] : [base]), { type: 'whiteboard_edit', attempt, payload }];
+      const events = [...(stepSeq ? [] : [base]), editEvent(payload, stepSeq, runId)];
       const seq = await write(instanceId, events);
       edits.push({ id: instanceId, seq, event: events.length - 1, payload });
     }
     return edits;
   }
-  const request = async (edit: Edit, override: Partial<Input> = {}): Promise<Input> => {
-    const { turnSeq, controlSeq, controllerId } = await inspectTurn(provider, scope(edit.id));
-    return {
-      stageId,
-      instanceId: edit.id,
-      controllerId,
-      commandId: randomUUID(),
-      turnSeq,
-      controlSeq,
-      seq: edit.seq,
-      event: edit.event,
-      ...override,
-    };
+  const control = async (id: string) => {
+    const { controllerId, turnSeq, controlSeq } = await inspectTurn(provider, scope(id));
+    return { commandId: randomUUID(), controllerId, turnSeq, controlSeq };
   };
+  const request = async (edit: Edit, override: Partial<Input> = {}): Promise<Input> => ({
+    stageId,
+    instanceId: edit.id,
+    ...(await control(edit.id)),
+    seq: edit.seq,
+    event: edit.event,
+    ...override,
+  });
   const send = (input: Input) => publishWhiteboardEdit(provider, principal, input);
   const publish = async (edit: Edit, override: Partial<Input> = {}) =>
     send(await request(edit, override));
+  const submit = (id: string, command: Parameters<typeof controlClassroomTurn>[3]) =>
+    controlClassroomTurn(provider, principal, id, command);
+  const confirmation = async ({ id, seq }: Publication) => {
+    const record = (await publications(id)).find((r) => r.seq + 1 === seq)!;
+    return {
+      ...(await control(id)),
+      type: 'progress' as const,
+      position: (await inspectTurn(provider, scope(id))).position,
+      display: { publicationSeq: seq, digest: record.payload.digest as string },
+    };
+  };
   const externalEdit = (expectedLastSeq: number | null) =>
     board().append({ stageId, expectedLastSeq, payload: added('OUTSIDE') });
 
@@ -222,11 +233,149 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
       digest: await sha256Canonical(state.whiteboard),
     });
 
+    await expect(publish(b, { commandId: key })).rejects.toThrow(TurnConflict);
+    await submit(id, await confirmation(first));
     // Another page draws after the first publication. B was rehearsed without it.
     const outside = await externalEdit(0);
     await expect(publish(b, { commandId: key })).rejects.toThrow(TurnConflict);
     expect(await board().read(stageId)).toEqual(outside.state);
     expect(await tally(id, key)).toEqual({ receipts: 0, published: 1, boards: 1, lastSeq: 1 });
+  });
+
+  it('gates text and publication across batches and within one batch, but allows a safe stop', async () => {
+    const { id } = await start();
+    const [a] = await rehearse(id, added('A'));
+    const second = editEvent(added('B'));
+    const seq = await write(id, [text('ABC'), second, text('D')]);
+    const b = { id, seq, event: 1, payload: second.payload };
+    const between = { seq, event: 0, offset: 3 };
+    const after = { seq, event: 2, offset: 0 };
+    const advance = async (position: typeof between) =>
+      submit(id, { ...(await control(id)), type: 'progress', position });
+
+    // B in the target batch must not hide A in the preceding batch.
+    await expect(advance({ ...between, offset: 0 })).rejects.toThrow(TurnConflict);
+    const first = await confirmation(await publish(a));
+    await expect(advance(between)).rejects.toThrow(TurnConflict);
+    await expect(submit(id, { ...first, position: between })).rejects.toThrow(TurnConflict);
+    await submit(id, first);
+    await advance({ ...between, offset: 0 });
+    await advance({ ...between, offset: 2 });
+    await expect(publish(b)).rejects.toThrow(TurnConflict);
+    await advance(between);
+    await expect(advance(after)).rejects.toThrow(TurnConflict);
+    await publish(b);
+    await expect(advance(after)).rejects.toThrow(TurnConflict);
+    await expect(
+      submit(id, {
+        ...(await control(id)),
+        type: 'replace',
+        position: after,
+        question: 'Next?',
+        selection,
+      }),
+    ).rejects.toThrow(TurnConflict);
+    await submit(id, { ...(await control(id)), type: 'stop', position: after });
+    expect(await inspectTurn(provider, scope(id))).toMatchObject({
+      status: 'stopped',
+      position: between,
+    });
+    expect(await publications(id)).toHaveLength(2);
+  });
+
+  it('requires the controlling page and exact frame, replaying a lost confirmation only once', async () => {
+    const { id } = await start();
+    const [a, b] = await rehearse(id, added('A'), added('B'));
+    const first = await publish(a);
+    const stale = await confirmation(first);
+    await submit(id, { ...(await control(id)), type: 'continue', controllerId: 'other' });
+    await expect(submit(id, stale)).rejects.toThrow(TurnConflict);
+    const ack = await confirmation(first);
+    await expect(submit(id, { ...ack, controllerId: 'page' })).rejects.toThrow(TurnConflict);
+    await expect(
+      submit(id, { ...ack, display: { ...ack.display, publicationSeq: first.seq - 1 } }),
+    ).rejects.toThrow(TurnConflict);
+    const wrong = { ...ack, display: { ...ack.display, digest: await sha256Canonical(null) } };
+    await expect(submit(id, wrong)).rejects.toThrow(TurnConflict);
+    await expect(publish(b)).rejects.toThrow(TurnConflict);
+    const receipt = await submit(id, ack);
+    await expect(submit(id, wrong)).rejects.toThrow(CommandKeyReusedError);
+    const next = await publish(b);
+    expect(await submit(id, ack)).toMatchObject({ duplicate: true, seq: receipt.seq });
+    const seq = await write(id, [text('Done')]);
+    const progress = {
+      ...(await control(id)),
+      type: 'progress' as const,
+      position: { seq, event: 0, offset: 4 },
+    };
+    await expect(submit(id, progress)).rejects.toThrow(TurnConflict);
+    await submit(id, await confirmation(next));
+    await submit(id, progress);
+    expect((await inspectTurn(provider, scope(id))).position).toEqual(progress.position);
+  });
+
+  it('carries a pending publication through interruption without reviving the unpublished tail', async () => {
+    const { id } = await start();
+    const [a, old] = await rehearse(id, added('A'), added('OLD'));
+    const first = await publish(a);
+    await halt(id);
+    await submit(id, { ...(await control(id)), type: 'continue', controllerId: 'new' });
+    const [fresh] = await rehearse(id, added('NEW'));
+    await expect(publish(fresh)).rejects.toThrow(TurnConflict);
+    await submit(id, await confirmation(first));
+    await expect(publish(old)).rejects.toThrow(TurnConflict);
+    await publish(fresh);
+    expect((await publications(id)).map((r) => r.payload.operationId)).toEqual([
+      a.payload.operationId,
+      fresh.payload.operationId,
+    ]);
+  });
+
+  it('reads the exact frame after an outside append and rejects a recreated board', async () => {
+    const { id } = await start();
+    const [a] = await rehearse(id, added('A'));
+    const receipt = await publish(a);
+    const { sessionId, whiteboard } = await board().read(stageId);
+    const read = () =>
+      readPublishedWhiteboard(provider, principal, {
+        stageId,
+        instanceId: id,
+        publicationSeq: receipt.seq,
+      });
+    await externalEdit(0);
+    const frame = await read();
+    expect(frame.whiteboard).toEqual(whiteboard);
+    expect(frame.digest).toBe(await sha256Canonical(whiteboard));
+    // Replace the board after the read snapshot but before delivery.
+    const authorize = courses.authorizeCourseRead;
+    vi.spyOn(courses, 'authorizeCourseRead')
+      .mockImplementationOnce(authorize)
+      .mockImplementationOnce(async (...args) => {
+        await provider.runtimeStore.deleteSession(sessionId!);
+        const outside = await externalEdit(null);
+        expect(outside.state).toMatchObject({ sessionId, lastSeq: 0 });
+        return authorize(...args);
+      });
+    await expect(read()).rejects.toThrow(TurnConflict);
+    await expect(submit(id, await confirmation(receipt))).rejects.toThrow(TurnConflict);
+    await submit(id, { ...(await control(id)), type: 'stop', position: null });
+    expect((await inspectTurn(provider, scope(id))).status).toBe('stopped');
+  });
+
+  it('refuses a second stroke on a recreated board even when the first frame looks identical', async () => {
+    const { id } = await start();
+    const [a, b] = await rehearse(id, added('A'), added('B'));
+    await submit(id, await confirmation(await publish(a)));
+    const original = await board().read(stageId);
+    await provider.runtimeStore.deleteSession(original.sessionId!);
+    const replacement = await board().append({
+      stageId,
+      expectedLastSeq: null,
+      payload: added('A'),
+    });
+    expect(replacement.state).toEqual(original);
+    await expect(publish(b)).rejects.toThrow(TurnConflict);
+    expect(await board().read(stageId)).toEqual(original);
   });
 
   it.each(['stop', 'replace', 'continue'] as const)(
@@ -381,6 +530,7 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
       lastSeq: 0,
     });
     await expect(publish(b, { commandId: r.commandId })).rejects.toThrow(CommandKeyReusedError);
+    await submit(id, await confirmation(results[0]));
     await publish(b);
 
     const { turnSeq, controlSeq } = await inspectTurn(provider, scope(id));
@@ -492,7 +642,7 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
   it('rechecks the board after waiting for a concurrent writer on the session row', async () => {
     const { id } = await start();
     const [a, b] = await rehearse(id, added('A'), added('B'));
-    await publish(a);
+    await submit(id, await confirmation(await publish(a)));
     const r = await request(b);
     const sessionId = whiteboardRuntimeSessionId(stageId, principal.ownerId);
     const payload = added('OUTSIDE');
