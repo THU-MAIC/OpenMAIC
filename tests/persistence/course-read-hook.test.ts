@@ -211,6 +211,42 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     await expect(read(OWNER)).resolves.toEqual({ owned: true });
   });
 
+  it('decides reading and saving where a learner is in a course', async () => {
+    const { getCourseProgress, putCourseProgress } = await import('@/runtime/handlers/courses');
+    const { principalFromStoredOwner } = await import('@/lib/server/identity/stored-owner');
+    const context = (cookie: string, id: string) =>
+      ({
+        caller: { principal: principalFromStoredOwner(`anon:${cookie}`) },
+        params: { id },
+        body: { sceneId: 'p1', actionIndex: 2 },
+      }) as never;
+    const read = (cookie: string, id = COURSE) => getCourseProgress(context(cookie, id));
+    const save = (cookie: string, id = COURSE) => putCourseProgress(context(cookie, id));
+    const saved = async () =>
+      (await pool.query("SELECT learner_key, data FROM runtime_sessions WHERE kind = 'playback'"))
+        .rows;
+
+    // Saved while it could still read the course: kept as it is, and not shown.
+    expect(await save(READER)).toMatchObject({ status: 200 });
+    const before = await saved();
+    expect(before).toHaveLength(1);
+    await refuseReader();
+    for (const attempt of [read, save]) {
+      const refused = await attempt(READER);
+      expect(refused).toMatchObject({ status: 404 });
+      expect(refused).toEqual(await attempt(READER, MISSING));
+    }
+    expect(await saved()).toEqual(before);
+
+    for (const cookie of [OTHER, OWNER]) {
+      expect(await save(cookie)).toMatchObject({ status: 200 });
+      expect(await read(cookie)).toMatchObject({
+        status: 200,
+        body: { position: { sceneId: 'p1', actionIndex: 2 } },
+      });
+    }
+  });
+
   it('decides a legacy shared file by the courses that name it, and leaves one no course names', async () => {
     await refuseReader();
     await pool.query("UPDATE asset_entries SET principal = 'shared' WHERE id = $1", [asset]);
