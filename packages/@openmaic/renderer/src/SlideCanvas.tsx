@@ -5,6 +5,7 @@ import { AnimatePresence } from 'motion/react';
 
 import type {
   PPTElement,
+  PPTElementLink,
   PPTImageElement,
   PPTShapeElement,
   PPTTableElement,
@@ -69,6 +70,11 @@ export interface SlideCanvasProps {
   /** Click handler invoked on any element. */
   onElementClick?: (element: PPTElement, event: React.MouseEvent) => void;
   /**
+   * Called when a link is clicked, of an element or within a text. A page of
+   * the deck is named by its slide id. Links do nothing without it.
+   */
+  onLinkClick?: (link: PPTElementLink) => void;
+  /**
    * Prefix used for each element root DOM id. Hosts that layer DOM-measured
    * overlays on top of the canvas can keep their existing id contract.
    */
@@ -111,6 +117,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
   const renderTable = props.renderTable;
   const videoInteractive = props.videoInteractive ?? ctx?.videoInteractive;
   const onElementClick = props.onElementClick ?? ctx?.onElementClick;
+  const { onLinkClick } = props;
   const elementIdPrefix = props.elementIdPrefix ?? 'slide-element-';
   const { className, dragOffsets, style } = props;
   const chrome = props.chrome ?? true;
@@ -233,6 +240,7 @@ export function SlideCanvas(props: SlideCanvasProps) {
                 renderTable={renderTable}
                 videoInteractive={videoInteractive}
                 onElementClick={onElementClick}
+                onLinkClick={onLinkClick}
                 idPrefix={elementIdPrefix}
                 dragOffset={dragOffsets?.get(element.id)}
               />

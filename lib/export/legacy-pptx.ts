@@ -59,7 +59,7 @@ type FormatColor = ReturnType<typeof formatColor>;
 
 // ── HTML → pptxgenjs TextProps ──
 
-function formatHTML(html: string, ratioPx2Pt: number) {
+function formatHTML(html: string, ratioPx2Pt: number, slideNumbers: ReadonlyMap<string, number>) {
   const ast = toAST(html);
   let bulletFlag = false;
   let indent = 0;
@@ -167,7 +167,16 @@ function formatHTML(html: string, ratioPx2Pt: number) {
         if (styleObj['font-weight']) options.bold = styleObj['font-weight'] === 'bold';
         if (styleObj['font-style']) options.italic = styleObj['font-style'] === 'italic';
         if (styleObj['font-family']) options.fontFace = styleObj['font-family'];
-        if (styleObj['href']) options.hyperlink = { url: styleObj['href'] };
+        if (styleObj['href']) {
+          const href = styleObj['href'];
+          const link = getLinkOption(
+            href.startsWith('#slide-')
+              ? { type: 'slide', target: href.slice('#slide-'.length) }
+              : { type: 'web', target: href },
+            slideNumbers,
+          );
+          if (link) options.hyperlink = link;
+        }
 
         if (bulletFlag && styleObj['list-type'] === 'ol') {
           options.bullet = {
@@ -625,7 +634,7 @@ export async function buildLegacyPptxBlob(
       if (!el) continue;
       // ── TEXT ──
       if (el.type === 'text') {
-        const textProps = formatHTML(el.content, ratioPx2Pt);
+        const textProps = formatHTML(el.content, ratioPx2Pt, slideNumbers);
         const options: pptxgen.TextPropsOptions = {
           x: el.left / ratioPx2Inch,
           y: el.top / ratioPx2Inch,
@@ -831,7 +840,7 @@ export async function buildLegacyPptxBlob(
 
         // Shape text overlay
         if (el.text) {
-          const textProps = formatHTML(el.text.content, ratioPx2Pt);
+          const textProps = formatHTML(el.text.content, ratioPx2Pt, slideNumbers);
           const textOptions: pptxgen.TextPropsOptions = {
             x: el.left / ratioPx2Inch,
             y: el.top / ratioPx2Inch,
