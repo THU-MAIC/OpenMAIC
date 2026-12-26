@@ -37,6 +37,8 @@ export interface RunFollowerState {
   status: RunFollowStatus;
   /** True once the stream replayed everything the run logged before it attached. */
   caughtUp: boolean;
+  /** The refusal behind `signed-out`: what its sentence is chosen by. */
+  refusalCode?: string;
 }
 
 /** The part of `EventSource` the follower uses. */
@@ -157,7 +159,7 @@ export class RunFollower {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.failures = 0;
-    this.publish({ status: 'signed-out' });
+    this.publish({ status: 'signed-out', refusalCode: code });
     return true;
   }
 

@@ -74,7 +74,7 @@ function GenerationPreviewContent() {
   const router = useRouter();
   const { t } = useI18n();
   const runId = useSearchParams().get('run');
-  const { view, status, caughtUp, refresh } = useGenerationRun(runId);
+  const { view, status, refusalCode, caughtUp, refresh } = useGenerationRun(runId);
   const capabilities = useModelCapabilities();
 
   // Sticky: true once the learner opens the review of a run that waits for
@@ -284,7 +284,7 @@ function GenerationPreviewContent() {
 
   const signedOut: ShownFailure | null =
     status === 'signed-out'
-      ? { text: errorText(t, 'UNAUTHENTICATED', 'generation.runLoadFailed') }
+      ? { text: errorText(t, refusalCode, 'generation.runLoadFailed') }
       : null;
 
   // The run cannot be read now; the page keeps trying, unless the sign-in has ended.

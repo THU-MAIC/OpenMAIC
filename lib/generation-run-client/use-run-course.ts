@@ -133,7 +133,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
   const loadedId = useStageStore((s) => s.stage?.id ?? null);
   const runId =
     input.ready && loadedId === input.classroomId ? runIdOfCourse(producer, producerRef) : null;
-  const { view, status, refresh } = useGenerationRun(runId, { notified: true });
+  const { view, status, refusalCode, refresh } = useGenerationRun(runId, { notified: true });
   // The page cannot follow the run until they sign in again: the next scene's
   // card says so, in place of generating on.
   const signedOut = status === 'signed-out';
@@ -301,7 +301,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
   return {
     runId: view ? runId : null,
     failure: signedOut
-      ? { step: null, message: '', errorCode: 'UNAUTHENTICATED', outlineId: nextOutlineId }
+      ? { step: null, message: '', errorCode: refusalCode, outlineId: nextOutlineId }
       : view?.state === 'paused' && view.error
         ? { ...view.error, outlineId: pausedOutline?.id ?? null }
         : null,

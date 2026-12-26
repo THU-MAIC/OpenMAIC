@@ -229,7 +229,11 @@ describe('RunFollower', () => {
     ]);
     await follower.start();
     sources[0]!.refuse('INVALID_CREDENTIAL');
-    expect(follower.current).toMatchObject({ status: 'signed-out', view: { state: 'generating' } });
+    expect(follower.current).toMatchObject({
+      status: 'signed-out',
+      refusalCode: 'INVALID_CREDENTIAL',
+      view: { state: 'generating' },
+    });
     await vi.advanceTimersByTimeAsync(300_000);
     expect(fetchSnapshot).toHaveBeenCalledTimes(1);
 

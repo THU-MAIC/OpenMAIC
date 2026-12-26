@@ -20,6 +20,8 @@ export interface FollowedRun {
   status: RunFollowStatus;
   /** True once the stream replayed everything the run logged before it attached. */
   caughtUp: boolean;
+  /** The refusal behind `signed-out`: what its sentence is chosen by. */
+  refusalCode?: string;
   /** Read the snapshot again and follow the events again (after a command). */
   refresh: () => Promise<void>;
 }
@@ -100,6 +102,7 @@ export function useGenerationRun(
     view: value.view,
     status: runId ? value.status : 'missing',
     caughtUp: value.caughtUp,
+    refusalCode: value.refusalCode,
     refresh,
   };
 }

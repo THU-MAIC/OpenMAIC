@@ -20,6 +20,7 @@ import { outline, snapshot } from '../generation-run-client/fixtures';
 const run = vi.hoisted(() => ({
   view: null as RunView | null,
   status: 'live',
+  refusalCode: undefined as string | undefined,
   refresh: vi.fn(),
   /** The outlines not produced yet: the first is the pending scene card. */
   generatingOutlines: [] as SceneOutline[],
@@ -29,7 +30,10 @@ const run = vi.hoisted(() => ({
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({
     t: (key: string, options?: { defaultValue?: string }) =>
-      key === 'errors.UNAUTHENTICATED' ? key : (options?.defaultValue ?? key),
+      // The last one is a sentence of the host's own.
+      ['errors.UNAUTHENTICATED', 'hostErrors:INVALID_CREDENTIAL'].includes(key)
+        ? key
+        : (options?.defaultValue ?? key),
   }),
 }));
 vi.mock('@/components/stage', () => ({
@@ -68,6 +72,7 @@ vi.mock('@/lib/generation-run-client/use-generation-run', () => ({
   useGenerationRun: (runId: string | null) => ({
     view: runId ? run.view : null,
     status: runId ? run.status : 'idle',
+    refusalCode: run.refusalCode,
     refresh: run.refresh,
   }),
 }));
@@ -246,15 +251,19 @@ describe('a paused run’s failure, in its classroom', () => {
 });
 
 describe('a course still being generated when the sign-in ends', () => {
-  it('says so on the next page, and follows the run again on Retry', async () => {
+  it.each([
+    ['UNAUTHENTICATED', 'errors.UNAUTHENTICATED'],
+    ['INVALID_CREDENTIAL', 'hostErrors:INVALID_CREDENTIAL'],
+  ])('says so on the next page (%s), and follows the run again on Retry', async (code, said) => {
     run.view = { ...pausedRun(), state: 'generating', error: null };
     run.generatingOutlines = [outline(2), outline(3)];
     const { rerender } = await renderClassroom();
     expect(useStageStore.getState().failedOutlines).toEqual([]);
 
     run.status = 'signed-out';
+    run.refusalCode = code;
     await rerender();
-    expect(run.stageProps?.generationFailureMessage).toBe('errors.UNAUTHENTICATED');
+    expect(run.stageProps?.generationFailureMessage).toBe(said);
     expect(useStageStore.getState().failedOutlines.map((o) => o.id)).toEqual(['o2']);
     run.refresh.mockClear();
     await (run.stageProps?.onRetryOutline as (id: string) => Promise<void>)('o2');
