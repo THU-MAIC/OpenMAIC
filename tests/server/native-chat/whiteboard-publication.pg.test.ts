@@ -174,13 +174,16 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     send(await request(edit, override));
   const submit = (id: string, command: Parameters<typeof controlClassroomTurn>[3]) =>
     controlClassroomTurn(provider, principal, id, command);
-  const confirmation = async ({ id, seq }: Publication) => {
+  const confirmation = async (
+    { id, seq }: Publication,
+    kind: 'displayed' | 'prepared' = 'displayed',
+  ) => {
     const record = (await publications(id)).find((r) => r.seq + 1 === seq)!;
     return {
       ...(await control(id)),
       type: 'progress' as const,
       position: (await inspectTurn(provider, scope(id))).position,
-      display: { publicationSeq: seq, digest: record.payload.digest as string },
+      frame: { kind, publicationSeq: seq, digest: record.payload.digest as string },
     };
   };
   const externalEdit = (expectedLastSeq: number | null) =>
@@ -287,15 +290,15 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     const { id } = await start();
     const [a, b] = await rehearse(id, added('A'), added('B'));
     const first = await publish(a);
-    const stale = await confirmation(first);
+    const stale = await confirmation(first, 'prepared');
     await submit(id, { ...(await control(id)), type: 'continue', controllerId: 'other' });
     await expect(submit(id, stale)).rejects.toThrow(TurnConflict);
     const ack = await confirmation(first);
     await expect(submit(id, { ...ack, controllerId: 'page' })).rejects.toThrow(TurnConflict);
     await expect(
-      submit(id, { ...ack, display: { ...ack.display, publicationSeq: first.seq - 1 } }),
+      submit(id, { ...ack, frame: { ...ack.frame, publicationSeq: first.seq - 1 } }),
     ).rejects.toThrow(TurnConflict);
-    const wrong = { ...ack, display: { ...ack.display, digest: await sha256Canonical(null) } };
+    const wrong = { ...ack, frame: { ...ack.frame, digest: await sha256Canonical(null) } };
     await expect(submit(id, wrong)).rejects.toThrow(TurnConflict);
     await expect(publish(b)).rejects.toThrow(TurnConflict);
     const receipt = await submit(id, ack);
@@ -312,6 +315,35 @@ describe.skipIf(!url)('Native whiteboard publication', () => {
     await submit(id, await confirmation(next));
     await submit(id, progress);
     expect((await inspectTurn(provider, scope(id))).position).toEqual(progress.position);
+  });
+
+  it('unlocks playback for a prepared frame without reporting it as displayed', async () => {
+    const { id } = await start();
+    const [a] = await rehearse(id, added('A'));
+    const payload = added('B');
+    const seq = await write(id, [text('Done'), editEvent(payload)]);
+    const ack = await confirmation(await publish(a), 'prepared');
+    const { frame } = ack;
+    await expect(
+      submit(id, { ...ack, frame: { ...frame, kind: 'closed' as never } }),
+    ).rejects.toThrow(TurnConflict);
+    await expect(
+      submit(id, { ...ack, frame: { ...frame, digest: await sha256Canonical(null) } }),
+    ).rejects.toThrow(TurnConflict);
+    await submit(id, ack);
+    await expect(submit(id, { ...ack, frame: { ...frame, kind: 'displayed' } })).rejects.toThrow(
+      CommandKeyReusedError,
+    );
+    const position = { seq, event: 0, offset: 4 };
+    await submit(id, { ...(await control(id)), type: 'progress', position });
+    const next = await confirmation(await publish({ id, seq, event: 1, payload }));
+    await submit(id, next);
+    const progress = (await records(id)).filter((r) => r.payload.type === 'progress');
+    expect(progress.map((r) => r.payload)).toMatchObject([
+      { command: { frame } },
+      { command: { position } },
+      { command: { frame: next.frame } },
+    ]);
   });
 
   it('carries a pending publication through interruption without reviving the unpublished tail', async () => {

@@ -21,7 +21,13 @@ import {
 } from './turn-log';
 
 // The caller names a publication receipt. Only the private chat log identifies the board.
-export type Display = { publicationSeq: number; digest: string };
+// Only an explicit manual close permits 'prepared': the exact frame is ready to reopen.
+// A hidden panel or failed frame restore alone never qualifies.
+export type FrameConfirmation = {
+  kind: 'displayed' | 'prepared';
+  publicationSeq: number;
+  digest: string;
+};
 
 async function publication(tx: Queryable, scope: Scope, seq: number, lock: boolean) {
   const chatId = NATIVE_CHAT_PREFIX + scope.instanceId;
@@ -47,19 +53,25 @@ async function publication(tx: Queryable, scope: Scope, seq: number, lock: boole
   return { id: record.id, frame };
 }
 
-export async function confirmDisplay(tx: Queryable, scope: Scope, turn: Locked, display: Display) {
+export async function confirmFrame(
+  tx: Queryable,
+  scope: Scope,
+  turn: Locked,
+  confirmation: FrameConfirmation,
+) {
   const { state } = turn;
   const seq = state.pendingDisplay;
   if (
     seq === undefined ||
-    display.publicationSeq !== seq + 1 ||
+    (confirmation.kind !== 'displayed' && confirmation.kind !== 'prepared') ||
+    confirmation.publicationSeq !== seq + 1 ||
     (state.status !== 'running' && state.status !== 'generated')
   )
     throw new TurnConflict();
   const { frame } = await publication(tx, scope, seq, true);
-  if (frame.digest !== display.digest || turnExpired(state, await clock(tx), scope.learnerKey))
+  if (frame.digest !== confirmation.digest || turnExpired(state, await clock(tx), scope.learnerKey))
     throw new TurnConflict();
-  state.displayedEdit = frame.source;
+  state.confirmedEdit = frame.source;
   delete state.pendingDisplay;
 }
 

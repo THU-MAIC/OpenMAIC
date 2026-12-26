@@ -136,8 +136,9 @@ export interface State {
   pendingTools: string[];
   historySeq: number | null;
   lastEdit?: EditSource;
-  displayedEdit?: EditSource;
-  /** Private publication record still awaiting display, even across a resume. */
+  /** Playback boundary only. The progress record distinguishes preparation from display. */
+  confirmedEdit?: EditSource;
+  /** Private publication record still awaiting frame confirmation, even across a resume. */
   pendingDisplay?: number;
   /** Latest publication and the cursor before its consecutive private records. */
   publication?: { seq: number; after: number };
