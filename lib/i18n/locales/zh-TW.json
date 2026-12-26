@@ -785,6 +785,7 @@
       "orUrl": "或貼上檔案 URL",
       "urlPlaceholder": "https://…",
       "insert": "插入",
+      "invalidImage": "此檔案不是有效的圖片。",
       "invalidType": "不支援此檔案類型",
       "readFailed": "無法讀取檔案"
     },

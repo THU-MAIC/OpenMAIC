@@ -525,6 +525,7 @@
       "orUrl": "o pega la URL del archivo",
       "urlPlaceholder": "https://…",
       "insert": "Insertar",
+      "invalidImage": "Este archivo no es una imagen válida.",
       "invalidType": "Tipo de archivo no compatible",
       "readFailed": "No se pudo leer el archivo"
     },

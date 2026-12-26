@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   pickTarget: null as unknown,
   lastRendererProps: undefined as EditableSlideCanvasWithUIProps | undefined,
   applyTransaction: vi.fn(),
+  putAsset: vi.fn().mockResolvedValue('ast_uploaded'),
   setActiveElementIdList: vi.fn(),
   setEditingElementId: vi.fn(),
   setCanvasScale: vi.fn(),
@@ -75,6 +76,8 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ locale: 'ja-JP', t: state.translate }),
 }));
 
+vi.mock('@/lib/media/asset-pool', () => ({ putAsset: state.putAsset }));
+
 vi.mock('@/lib/edit/element-id', () => ({
   createElementId: (type: string) => `app-${type}`,
 }));
@@ -120,6 +123,7 @@ import { SlideCanvas } from '@/components/edit/surfaces/slide/SlideCanvas';
 beforeEach(() => {
   state.pickTarget = null;
   state.lastRendererProps = undefined;
+  state.putAsset.mockClear();
   state.applyTransaction.mockReset();
   state.setActiveElementIdList.mockReset();
   state.setEditingElementId.mockReset();
@@ -149,6 +153,33 @@ describe('slide editor host bridge', () => {
       'app:edit.insert.textBox',
     );
     expect(state.lastRendererProps?.host?.createElementId?.('image')).toBe('app-image');
+  });
+
+  it.each([
+    ['diagram', 'image/svg+xml'],
+    ['diagram.SVG', ''],
+  ])('keeps %s inline with the SVG media type', async (name, type) => {
+    renderToStaticMarkup(createElement(SlideCanvas));
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><title>π</title></svg>';
+    const file = new File([svg], name, { type });
+    const src = await state.lastRendererProps!.host!.fileToSrc!(file);
+    expect(src).toBe(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
+    expect(state.putAsset).not.toHaveBeenCalled();
+  });
+
+  it('applies the asset upload size limit to inline SVGs', async () => {
+    renderToStaticMarkup(createElement(SlideCanvas));
+    const file = new File([], 'diagram.svg');
+    Object.defineProperty(file, 'size', { value: 20 * 1024 * 1024 + 1 });
+    await expect(state.lastRendererProps!.host!.fileToSrc!(file)).rejects.toThrow();
+    expect(state.putAsset).not.toHaveBeenCalled();
+  });
+
+  it('still uploads raster images', async () => {
+    renderToStaticMarkup(createElement(SlideCanvas));
+    const file = new File(['bytes'], 'photo.png', { type: 'image/png' });
+    expect(await state.lastRendererProps!.host!.fileToSrc!(file)).toBe('ast_uploaded');
+    expect(state.putAsset).toHaveBeenCalledWith(file, { contentType: file.type });
   });
 
   it('forwards transactions and controlled selection through generic callbacks', () => {

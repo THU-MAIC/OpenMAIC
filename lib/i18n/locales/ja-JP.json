@@ -525,6 +525,7 @@
       "orUrl": "またはファイル URL を貼り付け",
       "urlPlaceholder": "https://…",
       "insert": "挿入",
+      "invalidImage": "このファイルは有効な画像ではありません。",
       "invalidType": "サポートされていないファイル形式",
       "readFailed": "ファイルを読み込めません"
     },

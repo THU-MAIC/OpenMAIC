@@ -525,6 +525,7 @@
       "orUrl": "hoặc dán địa chỉ tệp",
       "urlPlaceholder": "https://…",
       "insert": "Chèn",
+      "invalidImage": "Tệp này không phải là hình ảnh hợp lệ.",
       "invalidType": "Định dạng tệp không được hỗ trợ",
       "readFailed": "Không đọc được tệp"
     },

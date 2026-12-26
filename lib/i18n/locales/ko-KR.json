@@ -525,6 +525,7 @@
       "orUrl": "또는 파일 URL 붙여넣기",
       "urlPlaceholder": "https://…",
       "insert": "삽입",
+      "invalidImage": "이 파일은 유효한 이미지가 아닙니다.",
       "invalidType": "지원하지 않는 파일 형식",
       "readFailed": "파일을 읽을 수 없습니다"
     },
