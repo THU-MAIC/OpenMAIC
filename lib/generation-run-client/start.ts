@@ -79,7 +79,8 @@ export async function startClassicRun(input: {
 
   const profile = useUserProfileStore.getState();
   const learnerProfile =
-    profile.nickname || profile.bio
+    // Empty here says that there is nothing to know, once the server's has been read.
+    profile.nickname || profile.bio || profile.ownerCopy?.saved
       ? {
           ...(profile.nickname ? { nickname: profile.nickname } : {}),
           ...(profile.bio ? { bio: profile.bio } : {}),

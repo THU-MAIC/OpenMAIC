@@ -1983,6 +1983,7 @@
     "clearCacheFailed": "清空緩存失敗，請重試",
     "persistUnavailable": "變更未被儲存：應用程式無法存取已儲存的資料。若重新整理後仍未恢復，請至設定中清除本機快取。",
     "persistChangesLost": "儲存已恢復，但在無法使用期間所做的變更未能儲存，已被上次儲存的版本覆蓋。",
+    "changesNotSaved": "最近的變更尚未儲存到伺服器。變更仍保留在此瀏覽器中，稍後會再次嘗試儲存。",
     "webSearchApiKeyPlaceholder": "輸入你的 Tavily API Key",
     "webSearchApiKeyPlaceholderServer": "已設定服務端密鑰，選填覆蓋",
     "webSearchServerConfigured": "已設定服務端 Tavily API Key",

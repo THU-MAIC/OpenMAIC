@@ -1983,6 +1983,7 @@
     "clearCacheFailed": "Không xóa được dữ liệu, vui lòng thử lại",
     "persistUnavailable": "Các thay đổi của bạn không được lưu vì ứng dụng không truy cập được vùng dữ liệu của nó. Nếu tải lại trang vẫn không đỡ, hãy xóa dữ liệu cục bộ trong Cài đặt.",
     "persistChangesLost": "Bộ lưu trữ đã hoạt động lại, nhưng những thay đổi bạn làm trong lúc nó gặp sự cố đã không lưu được và bị thay bằng bản lưu gần nhất.",
+    "changesNotSaved": "Những thay đổi mới nhất của bạn chưa được lưu trên máy chủ. Chúng vẫn ở trong trình duyệt này và sẽ được thử lưu lại sau.",
     "webSearchApiKeyPlaceholder": "Nhập khóa API tìm kiếm của bạn",
     "webSearchApiKeyPlaceholderServer": "Máy chủ đã có khóa, bạn có thể ghi đè nếu muốn",
     "webSearchServerConfigured": "Máy chủ đã cấu hình khóa API tìm kiếm",

@@ -13,6 +13,7 @@ import { I18nProvider } from '@/lib/hooks/use-i18n';
 import { Toaster } from '@/components/ui/sonner';
 import { AgentRegistryInit } from '@/components/agent-registry-init';
 import { ModelSettingsInit } from '@/components/model-settings-init';
+import { OwnerSettingsInit } from '@/components/owner-settings-init';
 import { StorageHealthNotice } from '@/components/storage-health-notice';
 import { AccessCodeGuard } from '@/components/access-code-guard';
 import {
@@ -116,7 +117,10 @@ export default async function RootLayout({
                 <AgentRegistryInit />
                 <ExporterSdkProvider enabled={isExporterSdkEnabled()}>
                   <NativeChatContext value={isPiNativeChildRuntimeEnabled()}>
-                    <AccessCodeGuard>{children}</AccessCodeGuard>
+                    <AccessCodeGuard>
+                      <OwnerSettingsInit />
+                      {children}
+                    </AccessCodeGuard>
                   </NativeChatContext>
                 </ExporterSdkProvider>
                 <Toaster position="top-center" />

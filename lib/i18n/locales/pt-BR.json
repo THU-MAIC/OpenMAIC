@@ -1983,6 +1983,7 @@
     "clearCacheFailed": "Falha ao limpar o cache, tente novamente",
     "persistUnavailable": "Suas alterações não estão sendo salvas porque o aplicativo não consegue acessar os dados armazenados. Se recarregar não resolver, limpe o cache local nas Configurações.",
     "persistChangesLost": "O armazenamento voltou a funcionar, mas as alterações feitas enquanto ele estava indisponível não puderam ser salvas e foram substituídas pela última versão salva.",
+    "changesNotSaved": "Suas últimas alterações ainda não foram salvas no servidor. Elas permanecem neste navegador, e uma nova tentativa será feita mais tarde.",
     "webSearchApiKeyPlaceholder": "Digite sua chave de API de busca",
     "webSearchApiKeyPlaceholderServer": "Chave configurada no servidor, opcionalmente sobreponha",
     "webSearchServerConfigured": "Chave de API de busca configurada no servidor",

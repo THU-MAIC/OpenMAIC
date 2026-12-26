@@ -1983,6 +1983,7 @@
     "clearCacheFailed": "Échec du vidage du cache, veuillez réessayer",
     "persistUnavailable": "Vos modifications ne sont pas enregistrées car l’application n’accède pas à ses données stockées. Si un rechargement ne suffit pas, videz le cache local dans les paramètres.",
     "persistChangesLost": "Le stockage fonctionne à nouveau, mais les modifications faites pendant l’indisponibilité n’ont pas pu être enregistrées et ont été remplacées par la dernière version sauvegardée.",
+    "changesNotSaved": "Vos dernières modifications ne sont pas encore enregistrées sur le serveur. Elles restent dans ce navigateur et une nouvelle tentative aura lieu plus tard.",
     "webSearchApiKeyPlaceholder": "Saisissez votre clé d’API de recherche",
     "webSearchApiKeyPlaceholderServer": "Clé du serveur configurée, remplacement facultatif",
     "webSearchServerConfigured": "Une clé d’API de recherche est configurée côté serveur",

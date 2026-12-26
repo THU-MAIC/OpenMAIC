@@ -173,10 +173,26 @@ openmaic skills remove my-notes
   that come with OpenMAIC cannot be removed.
 - `sessions new --skill <id>` takes the id that `skills list` shows.
 
+### Profile
+
+What the teachers and agents of new courses know about you. It is the profile of
+the web app.
+
+```bash
+openmaic profile show
+openmaic profile set --nickname "Ada" --bio "Grade 8, likes worked examples"
+openmaic profile set --bio ""                  # remove it
+```
+
+- `profile set` changes only what it names. The avatar is chosen in the web app.
+- `generate` uses the nickname and the bio as they are when it starts.
+- Under `PERSISTENCE_SHARED_OWNER_ID` several people are one owner, and each
+  browser keeps its own person's profile. Both commands say so and exit with 4.
+
 ### Whose library it is
 
-The CLI acts as the owner of this installation. Which library, conversations and
-skills the web app shows depends on how it runs:
+The CLI acts as the owner of this installation. Which library, conversations, skills
+and profile the web app shows depends on how it runs:
 
 | Web app | Library |
 | --- | --- |
@@ -211,6 +227,7 @@ else:
 | `models set`, `models test` | The `CommandReceipt`, the `ProviderCheck` |
 | `skills list` | The `SkillList` |
 | `skills add`, `remove` | The `CommandReceipt` |
+| `profile show`, `profile set` | The `Profile`, the `CommandReceipt` |
 | `runs follow`, and `generate --follow` after its receipt | Each `GenerationEvent`, then `{ "type": "snapshot", "snapshot": … }` with the state it ended in. When old events are no longer kept, the `resync` frame and the snapshot of that moment come first |
 
 The types are those of `runtime/contract/generated/sdk.ts`. Text for people

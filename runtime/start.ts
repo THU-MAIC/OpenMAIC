@@ -68,6 +68,7 @@ import { pblReportHandlers } from '@/runtime/handlers/pbl-report';
 import { pblStudyHandlers } from '@/runtime/handlers/pbl-studies';
 import { pblWorkspaceHandlers } from '@/runtime/handlers/pbl-workspace';
 import { streamNotifications } from '@/runtime/handlers/notifications';
+import { profileHandlers } from '@/runtime/handlers/profile';
 import {
   cancelRender,
   completeRender,
@@ -166,6 +167,7 @@ const handlers: HandlerTable = {
   ...pblReportHandlers,
   ...pblStudyHandlers,
   ...pblWorkspaceHandlers,
+  ...profileHandlers,
   getCapabilities,
   listGenerations,
   startGeneration,

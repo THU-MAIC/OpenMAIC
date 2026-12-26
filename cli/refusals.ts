@@ -11,7 +11,8 @@ export type Resource =
   | 'session'
   | 'material'
   | 'model-setting'
-  | 'skill';
+  | 'skill'
+  | 'profile';
 
 export const LIST_COMMAND: Record<Resource, string> = {
   generation: 'openmaic runs list',
@@ -21,6 +22,7 @@ export const LIST_COMMAND: Record<Resource, string> = {
   material: 'openmaic materials list',
   'model-setting': 'openmaic models list',
   skill: 'openmaic skills list',
+  profile: 'openmaic profile show',
 };
 
 type Explanation = readonly [problem: string, nextStep?: string];
@@ -41,6 +43,10 @@ const NOT_FOUND: Record<Resource, Explanation> = {
   material: NO_MATERIAL,
   'model-setting': ['There are no such settings'],
   skill: ['There is no such skill', `See the skills with: ${LIST_COMMAND.skill}`],
+  profile: [
+    'This installation keeps the profile in each browser',
+    'Change it there: several people share this installation as one user.',
+  ],
 };
 
 const FOLDER_NAME_TOO_LONG: Explanation = [
@@ -106,6 +112,10 @@ const EXPLANATIONS: Record<string, Explanation> = {
     `See what is locked with: ${LIST_COMMAND['model-setting']}`,
   ],
   UNKNOWN_SLOT: ['There is no such slot', `See them with: ${LIST_COMMAND['model-setting']}`],
+  CONFLICT: [
+    'The profile was changed somewhere else at the same moment, so nothing was saved',
+    'Run the command again.',
+  ],
   OWNER_RETIRED: [
     'This anonymous identity was merged into an account, which has its work now',
     'Nothing more can be done as this identity. Continue signed in to that account.',
@@ -122,6 +132,7 @@ const NAME_NOT_ALLOWED: Partial<Record<Resource, Explanation>> = {
   folder: FOLDER_NAME_TOO_LONG,
   session: ['The title is too long', 'It may have up to 120 characters.'],
   material: ['The name is too long', 'It may have up to 255 characters.'],
+  profile: ['The nickname or the bio is too long', 'Each may have up to 2,000 characters.'],
 };
 
 function explanation({ code, message }: RuntimeApiError, resource: Resource): Explanation {
@@ -131,7 +142,7 @@ function explanation({ code, message }: RuntimeApiError, resource: Resource): Ex
   }
   const known = Object.hasOwn(EXPLANATIONS, code)
     ? EXPLANATIONS[code]
-    : code === 'INVALID_REQUEST' && / at \/(name|title)$/.test(message)
+    : code === 'INVALID_REQUEST' && / at \/(name|title|nickname|bio)$/.test(message)
       ? NAME_NOT_ALLOWED[resource]
       : undefined;
   return known ?? ['The runtime refused this', `Details: ${plain(message)}`];

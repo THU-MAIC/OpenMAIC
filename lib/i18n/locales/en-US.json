@@ -1983,6 +1983,7 @@
     "clearCacheFailed": "Failed to clear cache, please try again",
     "persistUnavailable": "Your changes aren't being saved because the app can't access its stored data. If reloading doesn't help, clear the local cache in Settings.",
     "persistChangesLost": "Storage is working again, but changes you made while it was unavailable could not be saved and have been replaced by the last saved version.",
+    "changesNotSaved": "Your latest changes are not saved on the server yet. They stay in this browser, and saving will be tried again later.",
     "webSearchApiKeyPlaceholder": "Enter your search API key",
     "webSearchApiKeyPlaceholderServer": "Server key configured, optionally override",
     "webSearchServerConfigured": "Server-side search API key is configured",

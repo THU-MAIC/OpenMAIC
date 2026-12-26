@@ -1983,6 +1983,7 @@
     "clearCacheFailed": "No se pudo borrar la caché, inténtalo de nuevo",
     "persistUnavailable": "Tus cambios no se están guardando porque la aplicación no puede acceder a sus datos almacenados. Si recargar no ayuda, borra la caché local en Configuración.",
     "persistChangesLost": "El almacenamiento vuelve a funcionar, pero los cambios que hiciste mientras no estaba disponible no se pudieron guardar y se reemplazaron por la última versión guardada.",
+    "changesNotSaved": "Tus últimos cambios aún no se han guardado en el servidor. Permanecen en este navegador y más tarde se intentará guardarlos de nuevo.",
     "webSearchApiKeyPlaceholder": "Ingresa tu clave API de búsqueda",
     "webSearchApiKeyPlaceholderServer": "Clave del servidor configurada; puedes sobrescribirla opcionalmente",
     "webSearchServerConfigured": "La clave API de búsqueda está configurada en el servidor",
