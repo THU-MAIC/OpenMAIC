@@ -31,8 +31,9 @@ import {
   type RenderSnapshot,
 } from '@/runtime/contract/generated/sdk';
 import { newCommandId } from '@/lib/utils/command-id';
-import { pause, sendParts, untilAnswered } from '@/lib/utils/resumable-upload';
-import { isAnswerLost, sendCommand } from '@/lib/utils/runtime-command';
+import { followJob } from '@/lib/utils/follow-job';
+import { sendParts, untilAnswered } from '@/lib/utils/resumable-upload';
+import { sendCommand } from '@/lib/utils/runtime-command';
 import {
   NoScenesError,
   sanitizeFilename,
@@ -50,7 +51,6 @@ type BuildExportZipResult = import('@/lib/video-export-app/build-export-zip').Bu
 
 const log = createLogger('VideoRenderStore');
 
-const POLL_INTERVAL_MS = 3000;
 /** Long enough to be seen by someone who left the page to its own. */
 const READY_TOAST_MS = 15_000;
 /** Below this percent the extrapolated ETA is too noisy to show. */
@@ -225,30 +225,12 @@ function createEta(): (percent: number) => number | null {
   };
 }
 
-/**
- * Read the job until it has ended, telling `onProgress` where it is. The job
- * does not depend on this page: while the server cannot be reached, it is
- * asked again.
- */
-async function followJob(
+const followRender = (
   id: string,
   signal: AbortSignal,
   onProgress: (job: RenderSnapshot) => void,
-): Promise<RenderSnapshot> {
-  for (;;) {
-    const job = await runtime()
-      .getRenderSnapshot({ id }, { signal })
-      .catch((error: unknown) => {
-        if (isAnswerLost(error) || (error as RuntimeApiError).status === 503) return null;
-        throw error;
-      });
-    if (job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled') {
-      return job;
-    }
-    if (job && !signal.aborted) onProgress(job);
-    await pause(POLL_INTERVAL_MS, signal);
-  }
-}
+): Promise<RenderSnapshot> =>
+  followJob(() => runtime().getRenderSnapshot({ id }, { signal }), onProgress, signal);
 
 export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
   status: 'idle',
@@ -297,7 +279,7 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
     const eta = createEta();
     const show = (job: RenderSnapshot) => set({ ...progressOf(job, eta), jobId: job.id });
     show(active);
-    void followJob(active.id, signal, show)
+    void followRender(active.id, signal, show)
       .then((job) => {
         if (job.status === 'succeeded') {
           set({ status: 'succeeded', percent: 100, etaMs: 0, jobId: null, ready: job });
@@ -432,7 +414,7 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
       await untilAnswered(() => runtime().completeRender(complete, { signal }), signal);
       queued = true;
 
-      const job = await followJob(id, signal, (current) => {
+      const job = await followRender(id, signal, (current) => {
         const before = get().status;
         const progress = progressOf(current, eta);
         set(progress);

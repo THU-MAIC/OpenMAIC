@@ -47,6 +47,7 @@ vi.mock('@/lib/store/stage', () => ({
 }));
 
 import {
+  audioExists,
   regenerateSpeechAudio,
   resolveLegacySpeechAudioId,
   resolveSpeechAudioId,
@@ -72,6 +73,16 @@ describe('allocated speech audio identities', () => {
     // The workspace's tts slot resolves to a server provider.
     setModelSettingsViewForTests({ tts: { registryId: 'managed-tts' } });
     mocks.assetRefExists.mockReset().mockResolvedValue(false);
+  });
+
+  it('finds audio that only the asset pool has, as after an import', async () => {
+    const id = 'ast_imported';
+    expect(await audioExists(id)).toBe(false);
+    mocks.assetRefExists.mockResolvedValue(true);
+    expect(await audioExists(id)).toBe(true);
+    // A key of this browser's own table is never asked of the server.
+    expect(await audioExists('tts_s1_speech-1')).toBe(false);
+    expect(mocks.assetRefExists).not.toHaveBeenCalledWith('tts_s1_speech-1');
   });
 
   it('treats a missing action audioId as no current audio', () => {

@@ -15,6 +15,7 @@ export * from './schema/folders';
 export * from './schema/sessions';
 export * from './schema/materials';
 export * from './schema/renders';
+export * from './schema/imports';
 export * from './schema/notifications';
 export * from './schema/connection';
 export * from './schema/profile';

@@ -110,7 +110,7 @@ export interface SessionTurnContext {
 export interface UploadContext {
   /** The principal the request resolved to. */
   readonly principal: OwnerPrincipal;
-  /** The owner of the material (`principal.ownerId`). */
+  /** The owner of the file (`principal.ownerId`). */
   readonly ownerId: string;
   /** The file's name, as the owner chose it. */
   readonly name: string;
@@ -342,8 +342,10 @@ export interface GenerationRunHooks {
    */
   readonly authorizeSessionTurn?: (context: SessionTurnContext) => Promise<SessionTurnDecision>;
   /**
-   * May the owner upload this file? Called when an upload is registered, after
-   * the checks of its type and size and before anything is sent.
+   * May the owner upload this file? Called when the upload of a material, or of
+   * a course package to import (`application/zip`), is registered, after the
+   * checks of its type and size and before anything is sent. The attributes of
+   * an answer about a package are not kept.
    *
    * As for {@link authorizeSessionTurn}: it is asked outside any transaction,
    * the upload can still be refused after an `allow`, two requests at once with

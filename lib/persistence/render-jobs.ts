@@ -1,14 +1,22 @@
 /**
- * The table behind the durable video export queue; the queue itself lives in
- * `lib/server/render-queue/`. This module only owns the schema and the claim
- * step.
+ * The table behind the durable video export queue (`lib/server/render-queue/`)
+ * and the course imports (`lib/server/course-import/`). This module only owns
+ * the schema and the claim step.
  *
- * `render_jobs` holds one row per export. `owner_id` decides who may read,
- * download and cancel it. The uploaded archive and the rendered MP4 are kept
- * in 8 MiB parts under the job's own namespace of the asset byte store
- * (`AssetByteStore.withPrefix`); `input_parts` and `output_parts` list each
- * part's content hash and size, recorded before the part is written, so
- * cleanup can always find every byte a job stored.
+ * `render_jobs` holds one row per job, and `kind` says what it is: a `video`
+ * export or a `course-import`. Below is what the columns are for an export.
+ * An import has the same archive and lease, and no output: it goes from
+ * `queued` to `running`, `attempt` counts the times a worker took it, and the
+ * course it creates has the job's id. `stored_assets` maps each file of the
+ * package to the asset it was stored as, written in the transaction that
+ * stores it: an import that a restart interrupted goes on with the next file,
+ * and its files count once against the owner's storage.
+ *
+ * `owner_id` decides who may read, download and cancel it. The uploaded archive
+ * and the rendered MP4 are kept in 8 MiB parts under the job's own namespace of
+ * the asset byte store (`AssetByteStore.withPrefix`); `input_parts` and
+ * `output_parts` list each part's content hash and size, recorded before the
+ * part is written, so cleanup can always find every byte a job stored.
  *
  * The lease columns follow generation runs: a worker holds `lease_worker_id`
  * while it dispatches or follows the job, refreshes `lease_heartbeat_at`, and
@@ -53,6 +61,13 @@ WHEN ((OLD.owner_id, OLD.status, OLD.progress)
 EXECUTE FUNCTION openmaic_bump_render_job_seq();
 `;
 
+/** Version 3: course imports, which are uploaded, leased and swept as exports are. */
+const COURSE_IMPORTS = `
+ALTER TABLE render_jobs
+  ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'video',
+  ADD COLUMN IF NOT EXISTS stored_assets JSONB NOT NULL DEFAULT '{}'::jsonb;
+`;
+
 export const RENDER_JOB_MIGRATIONS: SchemaMigrationSet = {
   store: 'render-jobs',
   migrations: [
@@ -92,6 +107,7 @@ CREATE INDEX IF NOT EXISTS render_jobs_owner_active_idx
 `,
     },
     { version: 2, name: 'runtime_renders', up: RUNTIME_RENDERS },
+    { version: 3, name: 'course_imports', up: COURSE_IMPORTS },
   ],
 };
 
@@ -100,7 +116,7 @@ export async function ensureRenderJobSchema(queryable: Queryable): Promise<void>
   await applySchemaMigrations(queryable, RENDER_JOB_MIGRATIONS);
 }
 
-/** The claim step (`./owner-claims.ts`): an export under way finishes for the account. */
+/** The claim step (`./owner-claims.ts`): a job under way finishes for the account. */
 export async function rekeyRenderJobs(
   tx: Queryable,
   fromOwnerId: string,

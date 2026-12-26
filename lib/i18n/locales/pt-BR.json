@@ -248,21 +248,22 @@
   "import": {
     "classroom": "Importar Sala de Aula",
     "pptx": "Importar PPTX",
-    "parsing": "Lendo ZIP...",
     "parsingPptx": "Lendo PPTX...",
-    "validating": "Validando dados...",
-    "writingMedia": "Gravando arquivos de mídia...",
-    "writingCourse": "Gravando dados do curso...",
+    "uploading": "Enviando a sala de aula… {{percent}}%",
+    "importing": "Importando {{name}}…",
+    "leaveHint": "A importação continua se você sair desta página.",
     "success": "Sala de aula importada com sucesso",
     "pptxSuccess": "PPTX processado com sucesso ({{count}} slides, saída registrada no console)",
     "error": {
       "invalidZip": "Arquivo inválido. Selecione um arquivo .maic.zip válido.",
+      "damaged": "Este arquivo está incompleto ou corrompido. Exporte a sala de aula novamente e importe o novo arquivo.",
+      "newerVersion": "Esta sala de aula foi exportada de uma versão mais recente do OpenMAIC. Atualize o OpenMAIC e importe-a novamente.",
+      "tooLarge": "Esta sala de aula é grande demais. O arquivo pode ter até 1 GB, e cada imagem, áudio ou vídeo nele, até 200 MB.",
+      "storageFull": "Seu armazenamento está cheio. Exclua salas de aula ou materiais de que não precisa mais e tente novamente.",
+      "busy": "Há salas de aula demais sendo importadas. Tente novamente quando uma delas terminar.",
+      "failed": "Não foi possível importar a sala de aula. Tente novamente mais tarde.",
       "invalidPptx": "Falha ao processar o PPTX. Verifique se o arquivo é válido.",
-      "parserUnavailable": "A importação de PPTX está indisponível: o pacote do analisador não foi implantado. Execute install/sync novamente.",
-      "invalidManifest": "Arquivo inválido: manifest.json ausente ou corrompido.",
-      "missingData": "Arquivo inválido: dados obrigatórios do curso ausentes.",
-      "storageFull": "Falha na importação: armazenamento do navegador cheio. Tente apagar salas antigas.",
-      "mediaTooLarge": "Falha na importação: um arquivo de mídia desta sala é grande demais para o servidor. Use um arquivo menor na sala original e exporte-a novamente."
+      "parserUnavailable": "A importação de PPTX está indisponível: o pacote do analisador não foi implantado. Execute install/sync novamente."
     }
   },
   "chat": {

@@ -23,7 +23,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, notifications)
+├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, imports, notifications)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -200,7 +200,7 @@ defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 ## The contract
 
 Each business area is a resource: `generations`, `courses`, `folders`,
-`sessions`, `materials` with `material-folders`, `renders`. They follow the same pattern:
+`sessions`, `materials` with `material-folders`, `renders`, `imports`. They follow the same pattern:
 
 | Operation | Shape |
 | --- | --- |
@@ -433,6 +433,25 @@ browser. `GET /v1/renders` says whether this installation can render at all
   itself is removed.
 - **Errors.** `errorCode` says why an export failed. What the render service
   said about it is only in the server's log and table.
+
+### Course imports in the contract
+
+The `imports` resource turns a course package (`.maic.zip`) into a course of the
+owner (`lib/server/course-import/**`). It is uploaded and queued like a video
+export, and kept in the same table.
+
+- **One course or none.** The course is created in the transaction that ends the
+  import, under the id of the import, and appears in `courseId`. An import that
+  breaks off is taken up again, by another process too, and goes on with the
+  files it has not stored yet. After three attempts it fails.
+- **Limits.** A package has at most 1 GiB, 10,000 entries and 2 GiB unpacked, a
+  file in it 200 MB, and its manifest 64 MiB. An owner has at most three
+  unfinished imports, a deployment 20; a Runtime works on one at a time.
+- **The package is checked as a whole** before a file of it is stored: names out
+  of the package, duplicates, links and encrypted files are refused, and so is a
+  course that could not be saved. Nothing in it is written to disk or run.
+- **Errors.** `errorCode` says why an import failed; the same package would fail
+  again, unless it is `ASSET_QUOTA_EXCEEDED` or `IMPORT_FAILED`.
 
 ### Generation runs in the contract
 

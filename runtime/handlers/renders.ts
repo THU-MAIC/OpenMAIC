@@ -2,16 +2,15 @@
  * The `renders` resource: the owner's video exports. Another owner's export
  * answers the same 404 as an unknown one.
  */
+import type { ErrorCode } from '@/runtime/contract';
 import { json, refuse, type ErrorResult, type OperationHandler } from '@/runtime/server/handler';
 import type { AcceptedCommand } from '@/lib/persistence/runtime-commands';
 import { contentDisposition } from '@/lib/server/materials/original-response';
 import { readRenderParts, renderJobBytes } from '@/lib/server/render-queue/bytes';
 import {
-  cancelRenderOnce,
-  completeRenderOnce,
-  receiveRenderPart,
   registerRenderOnce,
   RenderCommandError,
+  renders,
   type RenderRefusal,
 } from '@/lib/server/render-queue/commands';
 import { readRenders, renderSnapshot } from '@/lib/server/render-queue/read';
@@ -19,20 +18,24 @@ import { readRenderJob, renderQueuePersistence } from '@/lib/server/render-queue
 
 import { commonRefusal, notFound, ownerCommand, unstorable } from './owner-command';
 
-const REFUSALS = {
-  RENDER_UNAVAILABLE: [501, 'This installation cannot render videos'],
-  RENDER_QUEUE_FULL: [429, 'The render queue is full; try again shortly'],
-  ACTIVE_RENDER_LIMIT: [429, 'A video export is already in progress'],
-  INVALID_SIZE: [413, 'The archive is too large'],
-  INVALID_PART: [400, 'The archive has no such part, or the part has another size or content'],
-  UPLOAD_INCOMPLETE: [409, 'Parts of the archive are missing'],
-} as const satisfies Record<Exclude<RenderRefusal, 'RENDER_NOT_FOUND'>, readonly [number, string]>;
+/** The others are a 404. */
+const REFUSALS: Partial<Record<RenderRefusal, readonly [number, ErrorCode, string]>> = {
+  RENDER_UNAVAILABLE: [501, 'RENDER_UNAVAILABLE', 'This installation cannot render videos'],
+  QUEUE_FULL: [429, 'RENDER_QUEUE_FULL', 'The render queue is full; try again shortly'],
+  OWNER_LIMIT: [429, 'ACTIVE_RENDER_LIMIT', 'A video export is already in progress'],
+  INVALID_SIZE: [413, 'INVALID_SIZE', 'The archive is too large'],
+  INVALID_PART: [
+    400,
+    'INVALID_PART',
+    'The archive has no such part, or the part has another size or content',
+  ],
+  UPLOAD_INCOMPLETE: [409, 'UPLOAD_INCOMPLETE', 'Parts of the archive are missing'],
+};
 
 function renderRefusal(error: unknown): ErrorResult | undefined {
   if (!(error instanceof RenderCommandError)) return undefined;
-  if (error.code === 'RENDER_NOT_FOUND') return notFound();
-  const [status, message] = REFUSALS[error.code];
-  return refuse(status, error.code, message);
+  const refusal = REFUSALS[error.code];
+  return refusal ? refuse(...refusal) : notFound();
 }
 
 const command = (idempotencyKey: string, apply: () => Promise<AcceptedCommand>) =>
@@ -40,7 +43,7 @@ const command = (idempotencyKey: string, apply: () => Promise<AcceptedCommand>) 
 
 async function readOwn(ownerId: string, id: string) {
   const { pool } = await renderQueuePersistence();
-  return { pool, job: await readRenderJob(pool, id, ownerId) };
+  return { pool, job: await readRenderJob(pool, 'video', id, ownerId) };
 }
 
 export const listRenders: OperationHandler<'listRenders'> = async ({ caller }) =>
@@ -61,7 +64,7 @@ export const putRenderPart: OperationHandler<'putRenderPart'> = async ({
 }) => {
   try {
     const number = Number(params.number);
-    const job = await receiveRenderPart(caller.principal, params.id!, number, body);
+    const job = await renders.receivePart(caller.principal, params.id!, number, body);
     return json(200, await renderSnapshot(job));
   } catch (error) {
     const refusal = renderRefusal(error) ?? commonRefusal(error);
@@ -74,14 +77,13 @@ export const completeRender: OperationHandler<'completeRender'> = ({
   caller,
   idempotencyKey,
   params,
-}) =>
-  command(idempotencyKey, () => completeRenderOnce(caller.principal, idempotencyKey, params.id!));
+}) => command(idempotencyKey, () => renders.complete(caller.principal, idempotencyKey, params.id!));
 
 export const cancelRender: OperationHandler<'cancelRender'> = ({
   caller,
   idempotencyKey,
   params,
-}) => command(idempotencyKey, () => cancelRenderOnce(caller.principal, idempotencyKey, params.id!));
+}) => command(idempotencyKey, () => renders.cancel(caller.principal, idempotencyKey, params.id!));
 
 export const getRenderSnapshot: OperationHandler<'getRenderSnapshot'> = async ({
   caller,

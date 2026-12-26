@@ -94,6 +94,7 @@ export async function registerNode(
         ['Agent runner', workers.agentRunner],
         ['Generation runner', workers.generationRunner],
         ['Render queue runner', workers.renderQueueRunner],
+        ['Course import runner', workers.courseImportRunner],
         ['Learning lifecycle', workers.learningLifecycle],
       ] as const;
       await Promise.all([

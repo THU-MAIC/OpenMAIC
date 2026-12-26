@@ -168,19 +168,25 @@ export async function writeRenderOutput(
   return total;
 }
 
-/** Read the parts back in order, checking each against its recorded hash and size. */
+/** Read one part back, checked against its recorded hash and size. */
+export async function readRenderPart(
+  store: AssetByteStore,
+  part: RenderJobPart,
+): Promise<Uint8Array> {
+  if (!/^sha256-[a-f0-9]{64}$/.test(part.hash)) throw new RenderPartCorruptError();
+  const data = await store.read(part.hash as Hash);
+  if (!data || data.byteLength !== part.bytes || hashOf(data) !== part.hash) {
+    throw new RenderPartCorruptError();
+  }
+  return data;
+}
+
+/** Read the parts back in order. */
 export async function* readRenderParts(
   store: AssetByteStore,
   recorded: readonly RenderJobPart[],
 ): AsyncGenerator<Uint8Array> {
-  for (const part of recorded) {
-    if (!/^sha256-[a-f0-9]{64}$/.test(part.hash)) throw new RenderPartCorruptError();
-    const data = await store.read(part.hash as Hash);
-    if (!data || data.byteLength !== part.bytes || hashOf(data) !== part.hash) {
-      throw new RenderPartCorruptError();
-    }
-    yield data;
-  }
+  for (const part of recorded) yield await readRenderPart(store, part);
 }
 
 /** Delete the parts (idempotent: a part already gone is fine). */

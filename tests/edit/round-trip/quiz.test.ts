@@ -16,7 +16,7 @@ import {
  * A quiz scene is NOT a PPTX citizen (`use-export-pptx` filters to slide
  * scenes). Its export target is the classroom ZIP manifest, which serializes
  * the full `scene.content` to JSON on export (`use-export-classroom`) and
- * reads it back verbatim on import (`use-import-classroom`). The gate: an
+ * reads it back verbatim on import (`lib/import/classroom-archive.ts`). The gate: an
  * edited `QuizContent` survives that JSON round-trip with every field intact
  * and no non-serializable values leaking in.
  */

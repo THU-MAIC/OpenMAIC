@@ -537,7 +537,8 @@ export async function runClaimedRenderJob(
 }
 
 /**
- * End abandoned uploads, delete finished jobs' inputs, and drop expired jobs
+ * For exports and imports alike, called by the runner of the imports: end
+ * abandoned uploads, delete finished jobs' inputs, and drop expired jobs
  * with their MP4s. Each batch is taken by the statement that changes the rows
  * (so a resumed upload or late write cannot race it) and its PostgreSQL parts
  * are deleted in the same transaction; an object store keeps its parts (see
@@ -656,10 +657,6 @@ export function startRenderQueueRunner(
   const config = configNow();
   const timer = setInterval(() => void scan(), config.scanIntervalMs);
   timer.unref?.();
-  const sweep = () =>
-    void sweepRenderJobs(configNow()).catch((error) => log.warn('render job sweep failed', error));
-  const sweepTimer = setInterval(sweep, config.sweepIntervalMs);
-  sweepTimer.unref?.();
   void scan();
   log.info(
     `render queue runner ${workerId} started (scan=${config.scanIntervalMs}ms, ` +
@@ -673,7 +670,6 @@ export function startRenderQueueRunner(
       stopping = true;
       if (runnerState[RUNNER_KEY] === handle) delete runnerState[RUNNER_KEY];
       clearInterval(timer);
-      clearInterval(sweepTimer);
       for (const execution of running.values()) execution.abort.abort();
       const deadline = Date.now() + (stopOptions?.timeoutMs ?? 15_000);
       while ((running.size > 0 || scanning) && Date.now() < deadline) {

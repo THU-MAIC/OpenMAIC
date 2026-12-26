@@ -27,7 +27,8 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 
 /**
  * Which slot of a media element these bytes are for. Recorded on the entry.
- * `audio` is a material's audio copied into a course (`use_material_media`).
+ * `audio` is a material's audio copied into a course (`use_material_media`), or
+ * that of an imported course.
  */
 export type GeneratedAssetKind = 'image' | 'video' | 'poster' | 'audio';
 
@@ -43,6 +44,8 @@ export interface StoreGeneratedAssetInput {
   bytes: Uint8Array;
   mimeType: string;
   kind: GeneratedAssetKind;
+  /** The length of audio, where it is known. */
+  durationSeconds?: number;
   /**
    * The store to allocate in. Defaults to this deployment's PostgreSQL asset
    * store. Injected by tests so the refusal branch can be exercised without a
@@ -163,7 +166,12 @@ export async function storeGeneratedAsset(
   // stage→asset fact is the reference table the document write maintains; this
   // is provenance on the entry itself, for a server-side writer that has no
   // other place to put it.
-  const meta = { contentType: input.mimeType, stageId: input.stageId, kind: input.kind };
+  const meta = {
+    contentType: input.mimeType,
+    stageId: input.stageId,
+    kind: input.kind,
+    ...(input.durationSeconds === undefined ? {} : { durationSeconds: input.durationSeconds }),
+  };
   // A `Buffer` from a bounded download is a `Uint8Array` over an
   // `ArrayBufferLike`, which `BlobPart` does not admit. This is a view over the
   // same bytes rather than a copy of them: a generated video is up to 200 MiB.

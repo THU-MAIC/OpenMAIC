@@ -248,21 +248,22 @@
   "import": {
     "classroom": "Nhập lớp học",
     "pptx": "Nhập PPTX",
-    "parsing": "Đang đọc ZIP…",
     "parsingPptx": "Đang đọc PPTX…",
-    "validating": "Đang kiểm tra dữ liệu…",
-    "writingMedia": "Đang ghi tệp phương tiện…",
-    "writingCourse": "Đang ghi dữ liệu bài học…",
+    "uploading": "Đang tải lớp học lên… {{percent}}%",
+    "importing": "Đang nhập {{name}}…",
+    "leaveHint": "Quá trình nhập vẫn tiếp tục nếu bạn rời trang này.",
     "success": "Đã nhập lớp học thành công",
     "pptxSuccess": "Đã đọc PPTX thành công ({{count}} slide, kết quả ghi ra console)",
     "error": {
       "invalidZip": "Tệp không hợp lệ. Vui lòng chọn tệp .maic.zip đúng định dạng.",
+      "damaged": "Tệp lớp học bị thiếu hoặc hỏng. Hãy xuất lại lớp học rồi nhập tệp mới.",
+      "newerVersion": "Lớp học này được xuất từ phiên bản OpenMAIC mới hơn. Hãy cập nhật OpenMAIC rồi nhập lại.",
+      "tooLarge": "Lớp học này quá lớn. Tệp lớp học tối đa 1 GB, mỗi hình ảnh, âm thanh hoặc video trong đó tối đa 200 MB.",
+      "storageFull": "Bộ nhớ của bạn đã đầy. Hãy xóa lớp học hoặc tài liệu không còn cần rồi thử lại.",
+      "busy": "Đang có quá nhiều lớp học được nhập. Hãy thử lại khi một lớp học đã xong.",
+      "failed": "Không nhập được lớp học. Vui lòng thử lại sau.",
       "invalidPptx": "Không đọc được PPTX. Vui lòng kiểm tra lại tệp.",
-      "parserUnavailable": "Không dùng được chức năng nhập PPTX: chưa triển khai gói bộ đọc. Hãy chạy lại install/sync.",
-      "invalidManifest": "Tệp lớp học không hợp lệ: thiếu hoặc hỏng manifest.json.",
-      "missingData": "Tệp lớp học không hợp lệ: thiếu dữ liệu bài học bắt buộc.",
-      "storageFull": "Nhập không thành công: bộ nhớ trình duyệt đã đầy. Hãy xóa bớt lớp học cũ.",
-      "mediaTooLarge": "Nhập không thành công: một tệp phương tiện trong lớp học này quá lớn đối với máy chủ. Hãy dùng tệp nhỏ hơn trong lớp học gốc rồi xuất lại."
+      "parserUnavailable": "Không dùng được chức năng nhập PPTX: chưa triển khai gói bộ đọc. Hãy chạy lại install/sync."
     }
   },
   "chat": {

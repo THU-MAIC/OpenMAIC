@@ -37,7 +37,7 @@ const OTHER_PACKAGES = new Set([
   ...['@joplin/turndown-plugin-gfm', '@mozilla/readability', '@napi-rs/canvas', 'diff', 'esbuild'],
   ...['ipaddr.js', 'js-yaml', 'jsonrepair', 'jszip', 'linkedom', 'lodash', 'nanoid', 'next'],
   ...['mdast-util-from-markdown', 'parse5', 'pdf-lib', 'prettier', 'react', 'server-only', 'sharp'],
-  ...['sonner', 'tldts', 'turndown', 'typebox', 'unpdf', 'zod'],
+  ...['sonner', 'tldts', 'turndown', 'typebox', 'unpdf', 'yauzl', 'zod'],
   // The application's own packages, and its database.
   ...['@openmaic/dsl', '@openmaic/generation', '@openmaic/geometry', '@openmaic/storage', 'pg'],
   // Send through the model they are given.
