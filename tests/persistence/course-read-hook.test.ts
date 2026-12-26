@@ -17,6 +17,8 @@ import type { CourseHooks } from '@/lib/server/persistence-hooks/types';
 class PGlitePool {
   constructor(readonly db: PGlite) {}
 
+  on() {}
+
   query(text: string, params?: unknown[]) {
     return this.db.query(text, params);
   }
