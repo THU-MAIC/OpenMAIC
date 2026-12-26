@@ -16,7 +16,11 @@ vi.mock('@openmaic/renderer', () => ({
     createElement(
       Fragment,
       null,
-      ...slide.elements.map((element) => renderVideo(element as PPTVideoElement)),
+      ...slide.elements.map((element) =>
+        element.type === 'audio'
+          ? createElement('audio', { src: element.src })
+          : renderVideo(element as PPTVideoElement),
+      ),
     ),
 }));
 
@@ -37,6 +41,28 @@ const strings = Object.fromEntries(
 ) as StandalonePlayerStrings;
 
 describe('SlideScene', () => {
+  it('passes a playable URL to the renderer for a slide audio key', () => {
+    const slide = { id: 's', elements: [{ type: 'audio', src: 'audio/clip.mp3' }] } as Slide;
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const media = {
+      resolve: (key: string) => (key === 'audio/clip.mp3' ? 'blob:clip' : undefined),
+    } as MediaLibrary;
+    act(() =>
+      root.render(
+        createElement(SlideScene, {
+          slide,
+          strings,
+          media,
+          videos: new VideoRegistry(),
+          onLinkClick: () => {},
+        }),
+      ),
+    );
+    expect(host.querySelector('audio')?.getAttribute('src')).toBe('blob:clip');
+    act(() => root.unmount());
+  });
+
   it('reports a video that fails to load to the media library, by its key', () => {
     const reportError = vi.fn();
     const media: MediaLibrary = {

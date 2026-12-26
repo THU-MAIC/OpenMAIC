@@ -31,17 +31,15 @@ export interface CourseSnapshot {
 }
 
 export interface SnapshotOptions {
-  /** With narration and videos; otherwise only what a page shows without playing. */
+  /** With narration and slide clips; otherwise only what a page shows without playing. */
   playback: boolean;
-  /** With the audio elements of slides, which the offline page cannot play. */
-  audioElements: boolean;
 }
 
 export async function courseSnapshot(
   { source: { stage, scenes }, signal }: ExportContext,
   course: CourseFiles,
   pages: InteractivePages,
-  { playback, audioElements }: SnapshotOptions,
+  { playback }: SnapshotOptions,
 ): Promise<CourseSnapshot> {
   const files = new Map<string, CourseFile>();
   const missing = new Set<string>();
@@ -62,8 +60,7 @@ export async function courseSnapshot(
   );
   const audio = playback
     ? entries.filter(
-        ({ kind, ref }) =>
-          kind === 'audio' && (spoken.has(ref) || (audioElements && !isConcreteMediaAddress(ref))),
+        ({ kind, ref }) => kind === 'audio' && (spoken.has(ref) || !isConcreteMediaAddress(ref)),
       )
     : [];
   const media = stored.filter(({ kind }) => kind !== 'audio' && (playback || kind !== 'video'));

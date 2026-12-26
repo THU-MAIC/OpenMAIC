@@ -823,8 +823,8 @@ describe('standalone HTML export media policy', () => {
     expect(notices.missingMedia).toBe(0);
   });
 
-  it('collects and counts only narration, not slide audio elements', async () => {
-    const scenes = standaloneFixtureScenes(STAGE_ID).map((scene) =>
+  function withSlideAudio(src: string) {
+    return standaloneFixtureScenes(STAGE_ID).map((scene) =>
       scene.type === 'slide'
         ? ({
             ...withSlideElements(
@@ -840,7 +840,7 @@ describe('standalone HTML export media policy', () => {
                     width: 10,
                     height: 10,
                     rotate: 0,
-                    src: 'aud-element',
+                    src,
                     fixedRatio: true,
                     color: '#000',
                     loop: false,
@@ -852,9 +852,62 @@ describe('standalone HTML export media policy', () => {
           } as Scene)
         : scene,
     );
-    // Neither is there: only the narration counts as missing.
-    const { notices } = await exportFixture({ narration: true }, scenes);
-    expect(notices.missingMedia).toBe(1);
+  }
+
+  it('counts a missing slide clip and missing narration once each', async () => {
+    const { notices, html } = await exportFixture(
+      { narration: true },
+      withSlideAudio('aud-element'),
+    );
+    expect(notices.missingMedia).toBe(2);
+    expect(html).not.toContain('aud-element');
+  });
+
+  it.each(['aud-element', 'https://cdn.example/clip.mp3', 'data:audio/mpeg;base64,SUQzKg=='])(
+    'embeds slide audio from %s and counts only missing narration',
+    async (src) => {
+      const bytes = Uint8Array.from([73, 68, 51, 42]);
+      const file = { mime: 'audio/mpeg', bytes };
+      if (src === 'aud-element') stored.set(src, file);
+      if (src.startsWith('https:')) online.set(src, file);
+      const { html, notices } = await exportFixture({ narration: true }, withSlideAudio(src));
+      const manifest = embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID);
+      const audio = slideOf(manifest).elements.find((e) => e.type === 'audio');
+      expect(audio?.src).toBeTruthy();
+      const table = embeddedJson<StandaloneMediaTable>(html, STANDALONE_MEDIA_TABLE_ELEMENT_ID);
+      expect(table[audio!.src]).toMatchObject({
+        mimeType: file.mime,
+        embedded: expect.any(String),
+      });
+      expect(html).toContain(Buffer.from(bytes).toString('base64'));
+      expect(html).not.toContain(src);
+      expect(notices.missingMedia).toBe(1);
+    },
+  );
+
+  it('skips slide audio without narration', async () => {
+    const src = 'https://cdn.example/clip.mp3';
+    const { html, notices } = await exportFixture({}, withSlideAudio(src));
+    expect(fetched).not.toContain(src);
+    expect(html).not.toContain(src);
+    expect(notices.missingMedia).toBe(0);
+  });
+
+  it('counts slide audio towards the single-file limit and links it in the ZIP', async () => {
+    const src = 'https://cdn.example/clip';
+    const bytes = new Uint8Array(1024 * 1024);
+    bytes.set([73, 68, 51, 42]);
+    online.set(src, { mime: 'application/octet-stream', bytes });
+    page.maxBytes = 2 * 1024 * 1024;
+    const file = await exportFixture({ narration: true }, withSlideAudio(src));
+    expect(file.zipped).toBe(true);
+    const zip = await JSZip.loadAsync(file.bytes);
+    const html = await zip.file('classroom.html')!.async('string');
+    const manifest = embeddedJson<ClassroomManifest>(html, STANDALONE_MANIFEST_ELEMENT_ID);
+    const audio = slideOf(manifest).elements.find((e) => e.type === 'audio')!;
+    const table = embeddedJson<StandaloneMediaTable>(html, STANDALONE_MEDIA_TABLE_ELEMENT_ID);
+    expect(table[audio.src]).toMatchObject({ mimeType: 'audio/mpeg', src: audio.src });
+    expect((await zip.file(audio.src)!.async('nodebuffer')).equals(bytes)).toBe(true);
   });
 });
 
@@ -978,7 +1031,7 @@ describe('prepareStandaloneManifest', () => {
       dataUris: new Map(),
       playback: {
         audio: new Set(['audio/audio-1.mp3']),
-        videos: new Map([['gen_vid_1', 'media/asset-1.mp4']]),
+        clips: new Map([['gen_vid_1', 'media/asset-1.mp4']]),
       },
     });
     const scene = prepared.scenes[0];

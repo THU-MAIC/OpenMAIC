@@ -53,11 +53,11 @@ const data: PlayerData = {
 let root: Root;
 let host: HTMLElement;
 
-function render() {
+function render(playerData = data) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  act(() => root.render(createElement(App, { data })));
+  act(() => root.render(createElement(App, { data: playerData })));
 }
 const overlay = () => host.querySelector('[data-testid=start-overlay]');
 const sceneIndex = () =>
@@ -113,6 +113,70 @@ it('pauses manual slide videos and frame media on explicit pause', () => {
     pauseVideos.mockRestore();
     pauseFrame.mockRestore();
   }
+});
+
+describe('standalone player slide audio', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+      },
+    );
+    const slide: ManifestScene = {
+      ...quiz('Slide'),
+      type: 'slide',
+      content: {
+        type: 'slide',
+        canvas: {
+          id: 'slide',
+          elements: [{ id: 'clip', type: 'audio', src: 'audio/clip.mp3' }],
+        },
+      } as ManifestScene['content'],
+    };
+    render({ ...data, scenes: [slide, ...scenes] });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function playingClip() {
+    const clip = host.querySelector('audio')!;
+    Object.defineProperty(clip, 'paused', { value: false });
+    clip.pause = vi.fn();
+    return clip;
+  }
+
+  const start = () =>
+    act(() => host.querySelector<HTMLElement>('[data-testid=start-playback]')!.click());
+  const toggle = () => host.querySelector<HTMLButtonElement>('[data-testid=play-toggle]')!;
+
+  it.each(['start', 'pause'])('pauses the clip on course %s', (action) => {
+    if (action === 'pause') start();
+    const clip = playingClip();
+    if (action === 'start') start();
+    else act(() => toggle().click());
+    expect(clip.pause).toHaveBeenCalledOnce();
+  });
+
+  it('pauses the course when a clip plays and pauses the clip on resume', () => {
+    start();
+    const clip = playingClip();
+    act(() => {
+      clip.dispatchEvent(new Event('play'));
+    });
+    expect(toggle().dataset.mode).toBe('paused');
+    expect(clip.pause).not.toHaveBeenCalled();
+    act(() => toggle().click());
+    expect(toggle().dataset.mode).toBe('playing');
+    expect(clip.pause).toHaveBeenCalledOnce();
+  });
+
+  it('pauses the clip when leaving the slide', () => {
+    const clip = playingClip();
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid=next]')!.click());
+    expect(clip.pause).toHaveBeenCalledOnce();
+  });
 });
 
 describe('standalone player Space key', () => {

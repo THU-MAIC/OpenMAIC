@@ -21,7 +21,6 @@ export async function* coursePackage(context: ExportContext): ExportFile {
   try {
     const { manifest, files, missing } = await courseSnapshot(context, course, pages, {
       playback: true,
-      audioElements: true,
     });
     // A package that could not be imported again is refused here, not there.
     for (const [path, { bytes }] of files) {

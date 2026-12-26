@@ -74,7 +74,14 @@ export function SlideScene({
   return (
     <div className="absolute inset-0 p-4">
       <SlideCanvas
-        slide={slide}
+        slide={{
+          ...slide,
+          elements: slide.elements.map((element) =>
+            element.type === 'audio'
+              ? { ...element, src: media.resolve(element.src) ?? '' }
+              : element,
+          ),
+        }}
         effects={effects}
         videoInteractive
         onLinkClick={onLinkClick}
