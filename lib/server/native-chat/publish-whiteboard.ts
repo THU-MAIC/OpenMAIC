@@ -30,7 +30,8 @@ type Publish = Source & {
   turnSeq: number;
   controlSeq: number;
 };
-type Published = {
+export type Published = {
+  framePin: string;
   boardSeq: number;
   sessionId: string;
   digest: BoardBase['digest'];
@@ -97,6 +98,7 @@ async function lookup(
       return { replay: Number(rows[0].seq) };
     }
   }
+  if (state.pendingDisplay !== undefined) throw new TurnConflict();
   return { edit, previous, turn, source };
 }
 
@@ -104,12 +106,13 @@ async function lookup(
 // the same turn owns its own base and never inherits unpublished edits.
 async function prepare(provider: Provider, scope: Scope, candidate: Candidate) {
   const { turn, source, edit, previous } = candidate;
-  const base: BoardBase | undefined = previous && {
+  let base: BoardBase | undefined = previous && {
     sessionId: previous.sessionId,
     lastSeq: previous.boardSeq,
     digest: previous.digest,
   };
   const start = previous?.source.seq ?? turn.state.turnSeq + 1;
+  let reachedText = false;
   for await (const { entry, seq } of records(
     provider.pool,
     scope,
@@ -119,20 +122,31 @@ async function prepare(provider: Provider, scope: Scope, candidate: Candidate) {
     new AbortController().signal,
     true,
   )) {
-    if (entry.state.executionId !== turn.state.executionId) throw new TurnConflict();
+    if (entry.state.executionId !== turn.state.executionId) break;
     if (entry.type !== 'output') continue;
     const begin = seq === previous?.source.seq ? previous.source.event + 1 : 0;
     const end = seq === source.seq ? source.event : entry.events.length;
-    for (const e of entry.events.slice(begin, end).reverse()) {
+    for (let event = end - 1; event >= begin; event--) {
+      const e = entry.events[event];
+      if (!reachedText && e.type === 'text' && e.text.length) {
+        const p = turn.state.position;
+        if (p?.seq !== seq || p.event !== event || p.offset !== e.text.length)
+          throw new TurnConflict();
+        reachedText = true;
+      }
       if (e.type === 'whiteboard_edit') throw new TurnConflict();
       if (e.type === 'whiteboard_base') {
         if (base) throw new TurnConflict();
-        return prepareBoardEdit(provider, scope, e, edit.payload);
+        base = e;
       }
     }
+    if (!previous && base && reachedText) break;
   }
   if (!base) throw new TurnConflict();
-  return prepareBoardEdit(provider, scope, base, edit.payload);
+  const ready = await prepareBoardEdit(provider, scope, base, edit.payload);
+  // Equal drawings do not prove that a dependent edit still targets the same board.
+  if (previous && previous.framePin !== ready.pin) throw new TurnConflict();
+  return ready;
 }
 
 // Internal publication only. A committed edit identifies a frame, not a
@@ -192,6 +206,7 @@ export async function publishWhiteboardEdit(
     // effects if it expired while this transaction held the chat lock.
     if (state.status === 'running' && turnExpired(state, await clock(tx), scope.learnerKey))
       throw new TurnConflict();
+    state.pendingDisplay = turn.seq + 1;
     state.publication = {
       seq: turn.seq + 1,
       after: state.publication?.seq === turn.seq ? state.publication.after : turn.seq,
