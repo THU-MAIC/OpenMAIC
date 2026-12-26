@@ -32,6 +32,23 @@ describe('DefaultAssetPicker', () => {
     });
   });
 
+  it('still returns a data URL without a host', async () => {
+    const onPick = vi.fn();
+    render(
+      <DefaultAssetPicker
+        accept="audio/*"
+        labels={resolveEditorLabels('en-US').asset}
+        onPick={onPick}
+      />,
+    );
+    fireEvent.drop(screen.getByText('Drop a file or click to choose'), {
+      dataTransfer: { files: [new File(['abc'], 'lesson.mp3', { type: 'audio/mpeg' })] },
+    });
+    await waitFor(() =>
+      expect(onPick).toHaveBeenCalledWith({ src: 'data:audio/mpeg;base64,YWJj', ext: 'mp3' }),
+    );
+  });
+
   it('rejects a file whose MIME type does not match accept', () => {
     const onPick = vi.fn();
     const onError = vi.fn();

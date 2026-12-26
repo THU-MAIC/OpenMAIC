@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useContext, useMemo } from 'react';
+import { toast } from 'sonner';
 import { SlideRendererProvider } from '@openmaic/renderer';
 import type { Selection } from '@openmaic/editor/react';
 import {
@@ -14,6 +15,7 @@ import { InsertToolbarSlot } from '@/components/edit/EditShell/FloatingInsertToo
 import { useResolvedSlide } from '@/components/slide-renderer/use-resolved-slide';
 import { createElementId } from '@/lib/edit/element-id';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { putAsset } from '@/lib/media/asset-pool';
 import { useCanvasStore } from '@/lib/store/canvas';
 import { useSyncCanvasViewportFromSlide } from '@/lib/store/sync-canvas-viewport';
 import { AnchoredTextBar } from './AnchoredTextBar';
@@ -88,6 +90,8 @@ export function RendererEditorCanvas() {
       locale,
       translate: translateEditor,
       createElementId,
+      fileToSrc: (file) => putAsset(file, { contentType: file.type }),
+      onError: ({ message }) => toast.error(message),
       shortcutsEnabled: !pickTarget,
     }),
     [locale, pickTarget, translateEditor],
