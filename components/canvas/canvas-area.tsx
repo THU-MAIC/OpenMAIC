@@ -189,12 +189,29 @@ export function CanvasArea({
     </div>
   );
 
+  const onQuiz = currentScene?.type === 'quiz';
+  // In the row over the page, or on a quiz, which never shows that row, in its bar.
+  const hostActions =
+    mobile && courseId && (courseActions || sceneActions) ? (
+      <div
+        className={cn('mobile-canvas-host', onQuiz && 'ms-auto shrink-0')}
+        // Whoever uses one is not done with the row: it stays until the next tap.
+        onClick={(event) => {
+          event.stopPropagation();
+          clearTimeout(mobileHideTimer.current);
+        }}
+      >
+        {currentScene && !isPendingScene ? sceneActions?.(courseId, currentScene.id) : null}
+        {courseActions?.({ id: courseId, name: courseName ?? '' })}
+      </div>
+    ) : null;
+
   return (
     <div
       data-mobile-canvas={mobile || undefined}
       className="w-full h-full flex flex-col bg-gray-50 dark:bg-gray-900 group/canvas"
     >
-      {mobile && currentScene?.type === 'quiz' && !whiteboardOpen && (
+      {mobile && onQuiz && !whiteboardOpen && (
         <div
           data-testid="mobile-quiz-navigation"
           className="flex h-11 shrink-0 items-center gap-1 bg-background px-1 text-foreground"
@@ -208,6 +225,7 @@ export function CanvasArea({
             <ArrowLeft size={20} aria-hidden="true" />
           </button>
           <span className="min-w-0 truncate pe-3 text-[13px] font-medium">{mobileCourseName}</span>
+          {hostActions}
         </div>
       )}
       {/* Slide area — takes remaining space */}
@@ -400,21 +418,7 @@ export function CanvasArea({
                 <span>{mobileCourseName}</span>
               </div>
               <div className="mobile-canvas-footer">
-                {courseId && (courseActions || sceneActions) ? (
-                  <div
-                    className="mobile-canvas-host"
-                    // Whoever uses one is not done with the row: it stays until the next tap.
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      clearTimeout(mobileHideTimer.current);
-                    }}
-                  >
-                    {currentScene && !isPendingScene
-                      ? sceneActions?.(courseId, currentScene.id)
-                      : null}
-                    {courseActions?.({ id: courseId, name: courseName ?? '' })}
-                  </div>
-                ) : null}
+                {!onQuiz && hostActions}
                 <button
                   type="button"
                   aria-label={t('mobileClassroom.captions')}

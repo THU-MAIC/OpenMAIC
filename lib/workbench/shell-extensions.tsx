@@ -212,7 +212,8 @@ export interface WorkbenchShellExtensions {
   readonly courseActions?: (course: { readonly id: string; readonly name: string }) => ReactNode;
   /**
    * Beside the page number while a course is shown, for the page on screen. On a
-   * phone at the start of the row a tap on the page brings up.
+   * phone at the start of the row a tap on the page brings up, or in the bar
+   * above a quiz.
    */
   readonly sceneActions?: (courseId: string, sceneId: string) => ReactNode;
   /** In the card at the end of a course, above its buttons. */

@@ -153,7 +153,9 @@ describe('sceneActions', () => {
 });
 
 describe('sceneActions and courseActions on a phone', () => {
-  const area = (props: { isPendingScene?: boolean; onPlayPause?: () => void } = {}) =>
+  const area = (
+    props: { isPendingScene?: boolean; onPlayPause?: () => void; currentScene?: never } = {},
+  ) =>
     createElement(CanvasArea, {
       mobile: true,
       hideToolbar: true,
@@ -210,6 +212,28 @@ describe('sceneActions and courseActions on a phone', () => {
 
     await render(area({ isPendingScene: true }), value);
     expect(row().querySelector('button')!.textContent).toBe('c1 Course');
+  });
+
+  it('are in the bar of a quiz, which never shows that row', async () => {
+    const pressed = vi.fn();
+    const value: WorkbenchShellExtensions = {
+      sceneActions: (courseId, sceneId) =>
+        createElement('button', { onClick: pressed }, `${courseId}/${sceneId}`),
+      courseActions: ({ id, name }) => createElement('button', null, `${id} ${name}`),
+    };
+    const quiz = { id: 'q1', type: 'quiz', content: { type: 'quiz', questions: [] } } as never;
+    const bar = () => document.querySelector('[data-testid="mobile-quiz-navigation"]')!;
+    const labels = (parent: Element) =>
+      [...parent.querySelectorAll('button')].map((button) => button.textContent);
+    await render(area({ currentScene: quiz }), value);
+    expect(chrome().dataset.visible).toBe('false');
+    expect(labels(bar())).toEqual(['', 'c1/q1', 'c1 Course']);
+    expect(labels(row())).toEqual(['', '']);
+    await act(async () => bar().querySelectorAll('button')[1].click());
+    expect(pressed).toHaveBeenCalledOnce();
+
+    await render(area({ currentScene: quiz }));
+    expect(labels(bar())).toEqual(['']);
   });
 
   it('are not in the playback toolbar as well', async () => {
