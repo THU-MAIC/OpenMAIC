@@ -24,6 +24,36 @@ describe('runtime contract', () => {
   const control = { turnSeq: 1, controlSeq: 2 };
   const position = { seq: 3, event: 0, offset: 1 };
 
+  it('lists only bounded opening summaries for a specified course', () => {
+    const { query, response } = operations.listClassroomChats;
+    const courseId = 'course';
+    for (const input of [
+      {},
+      { courseId: '' },
+      { courseId, limit: 0 },
+      { courseId, limit: 201 },
+      { courseId, limit: 1.5 },
+    ]) {
+      expect(Value.Check(query, input)).toBe(false);
+    }
+    expect(Value.Check(query, { courseId })).toBe(true);
+    expect(Value.Check(query, { courseId, limit: 200, cursor: 'opaque' })).toBe(true);
+    const opening = { courseId, id: 'chat', createdAt: 1 };
+    const question = { ...opening, kind: 'question', questionPreview: '🦊'.repeat(300) };
+    const discussion = { ...opening, kind: 'discussion', sceneId: 's', discussionActionId: 'd' };
+    expect(
+      Value.Check(response.schema, { chats: [question, discussion], nextCursor: 'next' }),
+    ).toBe(true);
+    for (const item of [
+      { ...question, questionPreview: '🦊'.repeat(301) },
+      { ...question, controllerToken },
+      { ...discussion, questionPreview: 'invented' },
+      { ...opening, kind: 'discussion' },
+    ]) {
+      expect(Value.Check(response.schema, { chats: [item] })).toBe(false);
+    }
+  });
+
   it('requires an explicit scene and agent selection and only opens discussions from a course action', () => {
     const start = operations.startClassroomChat.body;
     const base = { courseId: 'course', controllerToken };

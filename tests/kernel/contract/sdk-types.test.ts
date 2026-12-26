@@ -97,6 +97,7 @@ type SdkTypes = {
   PblStudy: Sdk.PblStudy;
   PblStudyFrame: Sdk.PblStudyFrame;
   PblStudyReceipt: Sdk.PblStudyReceipt;
+  ClassroomChatList: Sdk.ClassroomChatList;
   ClassroomChatPosition: Sdk.ClassroomChatPosition;
   ClassroomChatControllerToken: Sdk.ClassroomChatControllerToken;
   ClassroomChatSelection: Sdk.ClassroomChatSelection;
@@ -267,6 +268,10 @@ describe('runtime SDK types', () => {
       }),
     );
     typeOnly(async () => {
+      // @ts-expect-error classroom chat discovery is scoped to one course
+      await client.listClassroomChats({ limit: 1 });
+      const page = await client.listClassroomChats({ courseId: 'course' });
+      expectTypeOf(page).toEqualTypeOf<Sdk.ClassroomChatList>();
       const turn = await client.getClassroomChatSnapshot({ id: 'chat' });
       if (turn.kind === 'discussion') {
         expectTypeOf(turn.discussionActionId).toBeString();
