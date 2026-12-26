@@ -267,6 +267,10 @@ export async function seedAnonymousWork(h: ClaimHarness, owner = ANON): Promise<
      VALUES ($1, $1, 'running', 'multipart/form-data')`,
     [owner],
   );
+  await h.pool.query(
+    `INSERT INTO owner_profiles (owner_id, profile, profile_seq) VALUES ($1, '{"bio":"Hi"}', 3)`,
+    [owner],
+  );
   return { assetId, sessionId: session.id, skillId: skill.id };
 }
 
@@ -292,6 +296,7 @@ export async function rowsUnder(pool: ClaimScenarioPool, owner: string) {
     customAgents: await count('owner_agents WHERE owner_id = $1'),
     planAccountSignIns: await count('plan_account_sign_ins WHERE owner_id = $1'),
     renderJobs: await count('render_jobs WHERE owner_id = $1'),
+    ownerProfiles: await count('owner_profiles WHERE owner_id = $1'),
     // The retired ownership column, where an installation still has it.
     legacyDocumentOwners: (await hasLegacyOwnerColumn(pool))
       ? await count('document_stages WHERE owner_id = $1')
@@ -329,6 +334,7 @@ const NOTHING = {
   customAgents: 0,
   planAccountSignIns: 0,
   renderJobs: 0,
+  ownerProfiles: 0,
   legacyDocumentOwners: 0,
 };
 
@@ -402,6 +408,7 @@ export async function fullClaimScenario(h: ClaimHarness): Promise<void> {
       'custom-agents': 1,
       'plan-account-sign-ins': 1,
       'render-jobs': 1,
+      'owner-profiles': 1,
     },
   });
   expect(await rowsUnder(h.pool, ANON)).toEqual(NOTHING);

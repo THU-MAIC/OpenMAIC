@@ -99,7 +99,7 @@ async function connect(
 ): Promise<RuntimeClient> {
   const client = createRuntimeClient({ baseUrl: target.url, token: target.token });
   const { contractVersion, features } = await readCapabilities(client, target, options);
-  const feature = `${resource}s`;
+  const feature = resource === 'profile' ? resource : `${resource}s`;
   const problem =
     contractProblem(contractVersion) ??
     (features.includes(feature)

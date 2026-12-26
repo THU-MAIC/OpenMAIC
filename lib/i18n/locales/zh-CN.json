@@ -1983,6 +1983,7 @@
     "clearCacheFailed": "清空缓存失败，请重试",
     "persistUnavailable": "更改未被保存：应用无法访问已存储的数据。如果刷新后仍未恢复，请在设置中清除本地缓存。",
     "persistChangesLost": "存储已恢复，但在其不可用期间所做的更改未能保存，已被上次保存的版本覆盖。",
+    "changesNotSaved": "最近的更改尚未保存到服务器。更改仍保留在此浏览器中，稍后会再次尝试保存。",
     "webSearchApiKeyPlaceholder": "输入你的搜索 API Key",
     "webSearchApiKeyPlaceholderServer": "已配置服务端密钥，可选填覆盖",
     "webSearchServerConfigured": "服务端已配置搜索 API Key",

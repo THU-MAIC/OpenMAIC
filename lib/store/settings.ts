@@ -2,8 +2,10 @@
  * Settings Store
  *
  * The user's own preferences, persisted through the `@openmaic/storage`
- * KVStore in the `account` scope: playback, voice, speech input language,
- * agents and layout.
+ * KVStore in the `account` scope. How a person likes their courses (voice,
+ * speech input, playback, agents) belongs to the owner, on the server
+ * (`lib/owner-settings`), and is kept here as the browser's copy; volume and
+ * layout belong to the device and are only here.
  *
  * Model and provider configuration is not here. It lives on the server, in
  * the workspace's model settings (`/api/v1/model-settings`, RFC #1701); the client
@@ -23,6 +25,7 @@ import { ASR_PROVIDERS, CUSTOM_ASR_DEFAULT_LANGUAGES } from '@/lib/audio/constan
 import { ownedVoiceScope, voiceAccountScope } from '@/lib/audio/voice-account';
 import { modelSettingsClient } from '@/lib/model-settings/client';
 import { createKVPersistStorage, purgeLegacyPersistKey } from '@/lib/store/kv-persist';
+import type { OwnerCopy } from '@/lib/store/owner-copy';
 import {
   normalizeLegacyModelSettings,
   planModelSettingsImport,
@@ -30,6 +33,7 @@ import {
   type LegacyModelSettingsState,
 } from '@/lib/legacy-browser-import/model-settings';
 import { keepUnimported } from '@/lib/legacy-browser-import/model-settings-unimported';
+import type { Preferences } from '@/runtime/contract/schema/preferences';
 
 /** Persisted-blob version for zustand's `persist` `migrate` ladder. */
 const SETTINGS_PERSIST_VERSION = 7;
@@ -90,6 +94,13 @@ export function resolveASRLanguage(
   return exact || base || regional || languages[0] || 'auto';
 }
 
+/** The owner's preferences as they are compared and saved: the agent choice is one of them. */
+export type PersonPreferences = Omit<Preferences, 'seq' | 'voice' | 'agentMode' | 'agentIds'> & {
+  /** Null: none is chosen, or the chosen one was removed. */
+  voice?: Preferences['voice'] | null;
+  agents?: { mode: 'preset' | 'auto'; ids?: string[] };
+};
+
 export interface SettingsState {
   /**
    * The narration voice the user picked, and the speech provider (registry
@@ -142,6 +153,8 @@ export interface SettingsState {
    * a course without a roster, and on the home page.
    */
   presetAgentChoice: string[];
+  /** The server's side of the settings that belong to the person. */
+  ownerCopy?: OwnerCopy<PersonPreferences>;
 
   // Layout preferences (persisted via localStorage)
   sidebarCollapsed: boolean;
@@ -192,8 +205,8 @@ export interface SettingsState {
   setDockCollapsed: (collapsed: boolean) => void;
 }
 
-/** The persisted fields: everything but the actions. */
-const PERSISTED_FIELDS = [
+/** The settings that belong to the person: the owner's, on every device. */
+export const PERSON_FIELDS = [
   'ttsVoice',
   'ttsVoiceProviderId',
   'ttsVoiceAccount',
@@ -201,8 +214,6 @@ const PERSISTED_FIELDS = [
   'asrLanguage',
   'reviewOutlineEnabled',
   'autoConfirmRecommendedAnswer',
-  'ttsMuted',
-  'ttsVolume',
   'autoPlayLecture',
   'playbackSpeed',
   'selectedAgentIds',
@@ -211,6 +222,12 @@ const PERSISTED_FIELDS = [
   'agentVoiceOverrides',
   'agentSelectionIsUserSet',
   'presetAgentChoice',
+] as const satisfies readonly (keyof SettingsState)[];
+
+/** The settings of this device, which never leave it. */
+const DEVICE_FIELDS = [
+  'ttsMuted',
+  'ttsVolume',
   'sidebarCollapsed',
   'sidebarWidth',
   'chatAreaCollapsed',
@@ -219,6 +236,9 @@ const PERSISTED_FIELDS = [
   'dockCollapsed',
   'legacyModelSettings',
 ] as const satisfies readonly (keyof SettingsState)[];
+
+/** The persisted fields: everything but the actions. */
+const PERSISTED_FIELDS = [...PERSON_FIELDS, 'ownerCopy', ...DEVICE_FIELDS] as const;
 
 export type PersistedSettings = Pick<SettingsState, (typeof PERSISTED_FIELDS)[number]>;
 

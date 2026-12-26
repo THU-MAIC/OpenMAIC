@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.26.0';
+export const CONTRACT_VERSION = '0.27.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -1751,14 +1751,14 @@ export type Preferences = {
 export type UpdatePreferencesBody = {
   /** Refuse the change when the preferences are not at this `seq`. */
   expectedSeq?: number;
-  /** Who narrates, while the speech slot names this provider. */
+  /** Null removes the chosen voice. */
   voice?: {
     providerId: string;
     modelId?: string;
     voiceId: string;
     /** The account a private voice was chosen from. */
     account?: string;
-  };
+  } | null;
   speechSpeed?: number;
   /** Empty: detected, or the language of the app. */
   speechInputLanguage?: string;

@@ -96,6 +96,14 @@ const modelSettings: NotificationSource = {
   startsWith: 'changes',
 };
 
+/** The owner has one of each, so its kind is its id. */
+const ownerProfile = (type: 'profile' | 'preferences'): NotificationSource => ({
+  type,
+  select: `SELECT '${type}' AS id, ${type}_seq AS seq, updated_at FROM owner_profiles
+            WHERE owner_id = $1 AND ${type}_seq > 0`,
+  startsWith: 'changes',
+});
+
 export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   generations,
   courses,
@@ -108,4 +116,6 @@ export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   modelSettings,
   counted('skill'),
   counted('agent'),
+  ownerProfile('profile'),
+  ownerProfile('preferences'),
 ];

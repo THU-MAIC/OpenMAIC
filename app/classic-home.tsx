@@ -1690,6 +1690,9 @@ function GreetingBar({ reserveSpace = false }: { reserveSpace?: boolean }) {
   const [open, setOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+  const nameBefore = useRef('');
+  // What is being typed; without it the stored bio shows.
+  const [bioDraft, setBioDraft] = useState<string | null>(null);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -1713,12 +1716,14 @@ function GreetingBar({ reserveSpace = false }: { reserveSpace?: boolean }) {
 
   const startEditName = () => {
     setNameDraft(nickname);
+    nameBefore.current = nickname;
     setEditingName(true);
     setTimeout(() => nameInputRef.current?.focus(), 50);
   };
 
   const commitName = () => {
-    setNickname(nameDraft.trim());
+    // Unless it was edited, a name another device saved meanwhile stays.
+    if (nameDraft.trim() !== nameBefore.current) setNickname(nameDraft.trim());
     setEditingName(false);
   };
 
@@ -1942,8 +1947,12 @@ function GreetingBar({ reserveSpace = false }: { reserveSpace?: boolean }) {
 
                 {/* Bio */}
                 <UITextarea
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
+                  value={bioDraft ?? bio}
+                  onChange={(e) => {
+                    setBioDraft(e.target.value);
+                    setBio(e.target.value);
+                  }}
+                  onBlur={() => setBioDraft(null)}
                   placeholder={t('profile.bioPlaceholder')}
                   maxLength={200}
                   rows={2}

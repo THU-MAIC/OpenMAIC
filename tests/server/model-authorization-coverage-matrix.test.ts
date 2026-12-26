@@ -107,8 +107,13 @@ vi.mock('@/lib/persistence/workspace-model-config', async (original) => ({
 }));
 vi.mock('@/lib/server/materials/extractor-wake', () => ({ wakeOwnerMaterialExtractor: () => {} }));
 vi.mock('@/lib/server/generation/run/runner', () => ({ wakeGenerationRunner: () => {} }));
+vi.mock('@/lib/persistence/owner-profiles', async (original) => ({
+  ...(await original<typeof import('@/lib/persistence/owner-profiles')>()),
+  readOwnerProfilePart: async () => ({ seq: 0, value: {} }),
+}));
 vi.mock('@/lib/server/generation/run/store', async (original) => ({
   ...(await original<typeof import('@/lib/server/generation/run/store')>()),
+  provider: async () => ({ pool: {} }),
   createGenerationRun: async () => {
     mocks.admitted();
     return { id: 'run', state: 'preparing' };

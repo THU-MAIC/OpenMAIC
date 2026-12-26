@@ -16,6 +16,7 @@ import { LIBRARY_COMMANDS } from './library';
 import { MATERIAL_COMMANDS, MATERIAL_OPTIONS, materialsOf } from './materials';
 import { MODEL_COMMANDS } from './models';
 import { listText, nextStep, Output, outlineText, snapshotText, type Writer } from './output';
+import { PROFILE_COMMANDS } from './profile';
 import { LIST_COMMAND, type Resource } from './refusals';
 import { serve } from './serve';
 import { SESSION_COMMANDS } from './sessions';
@@ -107,7 +108,13 @@ const HELP = `Usage: openmaic <command> [options]
                                Only the SKILL.md is kept. Prints its id
   skills remove <name>         Remove a skill you added
 
-Whose courses, folders, materials, conversations, models and skills these are:
+  profile show                 What the teachers and agents know about you
+  profile set                  Change it; at least one of:
+      --nickname <name>        What they call you ("" removes it)
+      --bio <text>             What they should know about you ("" removes it)
+
+Whose courses, folders, materials, conversations, models, skills and profile
+these are:
   Those of this installation. The web app shows the same ones when it runs for a
   single user (OWNER_SINGLE_USER=true, the default under Docker Compose) or for
   one team (PERSISTENCE_SHARED_OWNER_ID). Otherwise each browser has its own:
@@ -286,10 +293,20 @@ const COMMANDS: Record<string, Command> = {
   ...LIBRARY_COMMANDS,
   ...MODEL_COMMANDS,
   ...SKILL_COMMANDS,
+  ...PROFILE_COMMANDS,
 };
 
 /** The first words of the commands named by two. */
-const GROUPS = ['runs', 'sessions', 'materials', 'courses', 'folders', 'models', 'skills'];
+const GROUPS = [
+  'runs',
+  'sessions',
+  'materials',
+  'courses',
+  'folders',
+  'models',
+  'skills',
+  'profile',
+];
 
 const GLOBAL_OPTIONS = {
   json: { type: 'boolean' },

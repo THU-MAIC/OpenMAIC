@@ -1983,6 +1983,7 @@
     "clearCacheFailed": "캐시 삭제에 실패했습니다. 다시 시도해 주세요",
     "persistUnavailable": "변경 사항이 저장되지 않고 있습니다. 앱이 저장된 데이터에 접근할 수 없습니다. 새로 고쳐도 해결되지 않으면 설정에서 로컬 캐시를 삭제하세요.",
     "persistChangesLost": "저장소가 복구되었지만 사용할 수 없는 동안 변경한 내용은 저장되지 못하고 마지막으로 저장된 버전으로 대체되었습니다.",
+    "changesNotSaved": "최근 변경 사항이 아직 서버에 저장되지 않았습니다. 변경 사항은 이 브라우저에 남아 있으며 나중에 다시 저장을 시도합니다.",
     "webSearchApiKeyPlaceholder": "검색 API 키를 입력하세요",
     "webSearchApiKeyPlaceholderServer": "서버 키가 설정되어 있습니다. 선택적으로 재정의할 수 있습니다",
     "webSearchServerConfigured": "서버 측 검색 API 키가 설정되어 있습니다",

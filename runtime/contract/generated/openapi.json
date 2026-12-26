@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.26.0",
+    "version": "0.27.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -15062,20 +15062,26 @@
             "description": "Refuse the change when the preferences are not at this `seq`."
           },
           "voice": {
-            "type": "object",
-            "required": ["providerId", "voiceId"],
-            "properties": {
-              "providerId": { "type": "string", "minLength": 1, "maxLength": 256 },
-              "modelId": { "type": "string", "minLength": 1, "maxLength": 256 },
-              "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 },
-              "account": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 256,
-                "description": "The account a private voice was chosen from."
-              }
-            },
-            "description": "Who narrates, while the speech slot names this provider."
+            "anyOf": [
+              {
+                "type": "object",
+                "required": ["providerId", "voiceId"],
+                "properties": {
+                  "providerId": { "type": "string", "minLength": 1, "maxLength": 256 },
+                  "modelId": { "type": "string", "minLength": 1, "maxLength": 256 },
+                  "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 },
+                  "account": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "The account a private voice was chosen from."
+                  }
+                },
+                "description": "Who narrates, while the speech slot names this provider."
+              },
+              { "type": "null" }
+            ],
+            "description": "Null removes the chosen voice."
           },
           "speechSpeed": { "type": "number", "minimum": 0.25, "maximum": 4 },
           "speechInputLanguage": {

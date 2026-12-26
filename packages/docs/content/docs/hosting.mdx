@@ -103,9 +103,12 @@ matching `DATABASE_URL` is commented in `.env.example`, and `pnpm db:down` stops
 it again.
 
 Configure models as usual (`openmaic.yml` with keys in `.env.local`, or Settings → Model Services). Course documents, folders,
-chat history and learner runtime sessions, and generated media are stored on
-the server. What stays in the browser is what belongs to the device and can be
-lost without losing a course: app settings and UI preferences, the playback
+chat history and learner runtime sessions, generated media, and the learner's
+profile and preferences (voice, speech input, playback, agents) are stored on
+the server; the browser keeps a copy of the last two. Under
+`PERSISTENCE_SHARED_OWNER_ID` they are only in each browser, since several people
+are one owner there. What stays in the browser is what belongs to the device and
+can be lost without losing a course: volume and layout, the playback
 position and the editor's current scene, the editor's undo history, a local
 cache of narration and media the server already stores (and bytes a full store
 refused, kept for a retry), PDF images staged during generation, and TTS voice
@@ -1041,6 +1044,8 @@ What moves, in this fixed order (a host adds its own tables with
    the account's, so the import continues for it.
 9. **Custom agents.** An agent id the account already uses keeps the
    account's agent.
+10. **The profile and the preferences**, each only if the account has none of its
+    own yet.
 
 Quotas are not applied to what moves: the account keeps everything, and if it
 is now above its asset, material, skill, agent or folder limit it cannot add more
@@ -1106,7 +1111,7 @@ owner auth methods:
 const { registerClaimParticipant } = await import('@/lib/persistence/owner-claims');
 registerClaimParticipant({
   name: 'course-notes',
-  order: 1000, // after core's 100-950; see lib/persistence/owner-claims.ts
+  order: 1000, // after core's 100-980; see lib/persistence/owner-claims.ts
   rekey: async (tx, fromOwnerId, toOwnerId) =>
     (
       await tx.query('UPDATE course_notes SET owner_id = $2 WHERE owner_id = $1 RETURNING 1', [

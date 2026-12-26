@@ -146,6 +146,7 @@ jobs:
             tests/kernel/server/notifications.pg.test.ts \
             tests/kernel/server/pbl-studies.pg.test.ts \
             tests/kernel/server/pbl-workspace.pg.test.ts \
+            tests/kernel/server/profile.pg.test.ts \
             tests/kernel/server/quizzes.pg.test.ts \
             tests/kernel/server/session-run-wrapping.pg.test.ts \
             tests/kernel/server/session-turn-admission.pg.test.ts \

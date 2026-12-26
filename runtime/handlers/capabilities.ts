@@ -21,6 +21,8 @@ export const enabledFeatures = (): RuntimeFeature[] => [
   'agents',
   'usage',
   'notifications',
+  'profile',
+  'preferences',
 ];
 
 export const getCapabilities: OperationHandler<'getCapabilities'> = async ({ caller }) =>
