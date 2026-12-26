@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { withoutImportedSizing } from '@/lib/edit/imported-slide';
 import { createHash } from 'node:crypto';
 import { Type } from 'typebox';
@@ -15,7 +17,7 @@ import {
   type SceneGenerationContext,
 } from '@openmaic/generation';
 
-import { putSceneBringingCurrent } from './document-writes';
+import { changeScene, putSceneBringingCurrent, sameContent } from './document-writes';
 import { persistStampedNarration } from './narration-writeback';
 import { draftRequired, pendingProjectGuard } from './project-tools';
 
@@ -180,6 +182,15 @@ function duplicateId(sessionId: string | undefined, callId: string) {
 
 function result(text: string, details: Record<string, unknown>, isError = false) {
   return { content: [{ type: 'text' as const, text }], details, ...(isError ? { isError } : {}) };
+}
+
+/** The user saved a change of the page, or deleted it, while the model worked on it. */
+function changedMeanwhile(sceneId: string) {
+  return result(
+    'Nothing was written: this page was changed or deleted by someone else meanwhile. Read it again before deciding what to do.',
+    { error: 'scene-changed', sceneId },
+    true,
+  );
 }
 
 function outlineFromScene(scene: Scene, snapshot: unknown): SceneOutline {
@@ -555,16 +566,25 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         sceneId: existing?.id ?? sceneIdFor(doc.scenes, params.order),
       });
       if (!built) return result('Page assembly failed; nothing was written.', {}, true);
-      const scene = withoutImportedSizing(built as Scene);
+      let scene = withoutImportedSizing(built as Scene);
       const runtimeFeedback = await interactiveRuntimeFeedback(
         deps.checkInteractiveRuntime,
         scene,
         doc.stage,
         signal ?? deps.abortSignal,
       );
-      await runStageMutation(signal, () =>
-        putSceneBringingCurrent(deps.store, params.stageId, scene),
-      );
+      const written = await runStageMutation(signal, async () => {
+        if (existing) {
+          // Written anew only over the page it was made from, and where that page is now.
+          return changeScene(deps.store, params.stageId, scene.id, (latest) =>
+            latest && sameContent(latest, existing) ? { ...scene, order: latest.order } : null,
+          );
+        }
+        await putSceneBringingCurrent(deps.store, params.stageId, scene);
+        return scene;
+      });
+      if (!written) return changedMeanwhile(scene.id);
+      scene = written;
       const skill = deps.getActiveSkill?.() ?? null;
       const afterWrite = await deps.store.loadDocument(params.stageId);
       const skillCheck = skillConstraintCheck(skill, afterWrite?.scenes ?? []);
@@ -640,10 +660,19 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       );
       if (!actions.length)
         return result('No known actions were generated; the page was unchanged.', {}, true);
-      const next = { ...scene, actions } as Scene;
-      await runStageMutation(signal, () =>
-        putSceneBringingCurrent(deps.store, params.stageId, next),
+      const next = await runStageMutation(signal, () =>
+        changeScene(
+          deps.store,
+          params.stageId,
+          scene.id,
+          // Actions the user wrote meanwhile are not replaced by ones that never saw them.
+          (latest) =>
+            latest && isDeepStrictEqual(latest.actions, scene.actions)
+              ? ({ ...latest, actions } as Scene)
+              : null,
+        ),
       );
+      if (!next) return changedMeanwhile(scene.id);
       deps.onCheckpoint({
         tool: 'generate_actions',
         stageId: params.stageId,

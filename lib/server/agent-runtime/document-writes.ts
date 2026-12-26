@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import type { Stage } from '@openmaic/dsl';
 import {
   DocumentVersionError,
@@ -5,6 +7,11 @@ import {
   type MaicDocument,
   type SceneLike,
 } from '@openmaic/storage';
+
+import type {
+  CourseChangeStore,
+  CreateOnlyDocumentStore,
+} from '@/lib/persistence/owner-bound-document-store';
 
 /**
  * Incremental scene writes land only in already-current documents (see the
@@ -25,15 +32,8 @@ import {
  *
  * Callers with a transaction-pinned store keep the fallback inside that
  * transaction and can apply the owner's full-document sanitizer on save.
- * For ordinary stores (reviewed in #1261), the fallback's reload → splice →
- * save spans two transactions, so a writer committing another scene inside
- * that window would be pruned by the snapshot save. Cross-session server
- * writers are excluded by the per-stage lease; the remaining competitor is
- * the browser autosave, which already replaces the whole document
- * last-writer-wins (the system's pre-existing document-level concurrency
- * model), and its data is periodic — the editor re-saves its live state on
- * the next tick. The window is one-shot per document: once the stamp is
- * current, every later write takes the `putScene` fast path.
+ * For ordinary stores the fallback's reload → splice → save spans two
+ * transactions; {@link changeScene} is the write that loses nothing.
  */
 export async function putSceneBringingCurrent<TScene extends SceneLike, TStage extends Stage>(
   store: DocumentStore<TScene, TStage>,
@@ -54,4 +54,50 @@ export async function putSceneBringingCurrent<TScene extends SceneLike, TStage e
     const snapshot = { ...doc, scenes };
     await store.saveDocument(prepareSnapshot ? prepareSnapshot(snapshot) : snapshot);
   }
+}
+
+/**
+ * Change one page as it is stored now: a tool works on a copy for seconds or
+ * minutes, and what the user saved meanwhile must not be put back. The
+ * owner-bound store reads and writes as one step (`mutateScene`); other stores
+ * have one writer. `change` gets null for a page that is gone and answers null
+ * to write nothing. Answers the page written.
+ */
+export async function changeScene<TScene extends SceneLike, TStage extends Stage>(
+  store: DocumentStore<TScene, TStage> &
+    Partial<Pick<CreateOnlyDocumentStore<TScene, TStage>, 'mutateScene'>>,
+  stageId: string,
+  sceneId: string,
+  change: (latest: TScene | null) => TScene | null,
+): Promise<TScene | null> {
+  if (!store.mutateScene) {
+    const latest = await store.loadDocument(stageId);
+    const next = change(latest?.scenes.find(({ id }) => id === sceneId) ?? null);
+    if (next) await putSceneBringingCurrent(store, stageId, next);
+    return next;
+  }
+  let written: TScene | null = null;
+  await store.mutateScene(stageId, sceneId, (latest) => (written = change(latest)), undefined, {
+    bringCurrent: true,
+  });
+  return written;
+}
+
+/** Whether a page still holds what it held, wherever it stands in the course now. */
+export function sameContent(left: SceneLike, right: SceneLike): boolean {
+  const content = (scene: SceneLike) => ({ ...scene, order: 0, createdAt: 0, updatedAt: 0 });
+  return isDeepStrictEqual(content(left), content(right));
+}
+
+/** {@link changeScene} for a change of the whole course. Null when there is no such course. */
+export async function changeDocument<TScene extends SceneLike, TStage extends Stage>(
+  store: DocumentStore<TScene, TStage> & Partial<CourseChangeStore<TScene, TStage>>,
+  stageId: string,
+  change: (latest: MaicDocument<TScene, TStage>) => MaicDocument<TScene, TStage> | null,
+): Promise<MaicDocument<TScene, TStage> | null> {
+  if (store.changeDocument) return store.changeDocument(stageId, change);
+  const latest = await store.loadDocument(stageId);
+  const next = latest && change(latest);
+  if (next) await store.saveDocument(next);
+  return next;
 }

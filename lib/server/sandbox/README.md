@@ -15,7 +15,8 @@ Desktop screenshot/input primitives remain optional.
 - `lib/sandbox/`: provider-neutral types and safe errors.
 - `lib/server/sandbox/`: configuration, provider, owner authorization, storage, opt-in agent tools.
 - `lib/persistence/sandbox-environments.ts`: lazy, versioned PostgreSQL tables.
-- `app/api/sandbox/`: the settings endpoint and the two endpoints the preview gateway calls.
+- `app/api/sandbox/`: the two endpoints the preview gateway calls. The Runtime serves the
+  settings (`runtime/handlers/`).
 - `components/sandbox/`: reusable ANSI terminal; its caller supplies the transport.
 - `scripts/sandbox-preview-gateway.mjs`: optional isolated HTTP/WS transport.
 
@@ -56,11 +57,14 @@ learner's environment. Unconfirmed releases continue to count toward capacity.
 
 ### In-app models
 
-Optional. Set `OPENMAIC_PROJECT_MODEL_TEMPLATE` only to a dedicated code template
-with a host-managed, sandbox-local model relay. Without this capability, the host rejects
-model-enabled designs. A declared model
-project cannot start in a generic template. Other projects and verification
-continue to use the regular code image.
+A [project model provider](../../../packages/docs/content/docs/hosting.mdx#model-access-for-learner-projects)
+supplies a scoped credential at creation, so the regular code image needs no local
+relay. Each connection checks its single allowed hostname and default deny rule.
+Verification stays offline.
+
+Without a provider, set `OPENMAIC_PROJECT_MODEL_TEMPLATE` only to a dedicated code
+template with a sandbox-local model relay. Without either option, the host rejects
+model-enabled designs.
 
 The operator supplies the relay. Keep Internet access disabled, use a
 host-controlled transport and provision a new limited credential per sandbox.
@@ -378,7 +382,7 @@ errors, signed URLs and credentials are not returned.
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| GET / PUT | `/api/sandbox/settings` | Installation-admin configuration; write-only API key, revision-checked save |
+| GET / POST | `/api/v1/sandbox-settings`, `/api/v1/sandbox-settings/update` | Installation-admin configuration, served by the Runtime; write-only API key, revision-checked save |
 
 There is no general endpoint for environments, files, commands, terminals, desktops or
 checkpoints. Features call `SandboxService` with the verified principal and expose their own

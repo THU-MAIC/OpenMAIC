@@ -4,6 +4,8 @@ export const MIN_REFERENCE_DURATION_SECONDS = 1;
 export const QWEN_MIN_REFERENCE_DURATION_SECONDS = 5;
 export const MINIMAX_MIN_REFERENCE_DURATION_SECONDS = 10;
 export const MAX_REFERENCE_DURATION_SECONDS = 60;
+/** The most a recording may hold once decoded; a speech service may take less. */
+export const MAX_RECORDING_BYTES = 25 * 1024 * 1024;
 
 export interface ValidatedReferenceAudio {
   durationSeconds: number;
@@ -19,6 +21,18 @@ export class InvalidReferenceAudioError extends Error {
       `Reference audio must be a 24 kHz mono PCM WAV file between ${minDurationSeconds} and ${MAX_REFERENCE_DURATION_SECONDS} seconds long`,
     );
     this.name = 'InvalidReferenceAudioError';
+  }
+}
+
+/** A reference sample this browser cannot use, for a reason other than {@link InvalidReferenceAudioError}. */
+export class ReferenceSampleError extends Error {
+  constructor(
+    readonly code: 'VOICE_SAMPLE_TOO_LARGE' | 'VOICE_SAMPLE_UNREADABLE',
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'ReferenceSampleError';
   }
 }
 

@@ -1,4 +1,5 @@
 import 'server-only';
+import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 import { createLearningLifecyclePass } from './lifecycle';
 import { recoverLearningReport } from './report';
 import {
@@ -48,14 +49,18 @@ export function startLearningLifecycle(run?: () => Promise<void>): Schedule | un
     // independently of the two slots used for sandbox maintenance.
     if (!executionsOnly && !run && !report) {
       report = recoverLearningReport()
-        .catch(() => console.warn('[pbl-lifecycle] Report recovery deferred.'))
+        .catch((error) => {
+          if (isDatabaseConnectionError(error)) return;
+          console.warn('[pbl-lifecycle] Report recovery deferred.');
+        })
         .finally(() => {
           report = undefined;
         });
     }
-    const maintenance = scan(executionsOnly).catch(() =>
-      console.warn('[pbl-lifecycle] Reconciliation unavailable; retrying.'),
-    );
+    const maintenance = scan(executionsOnly).catch((error) => {
+      if (isDatabaseConnectionError(error)) return;
+      console.warn('[pbl-lifecycle] Reconciliation unavailable; retrying.');
+    });
     const work = executionsOnly ? maintenance : Promise.all([report, maintenance]).then(() => {});
     pending.add(work);
     try {

@@ -43,7 +43,12 @@ import { answerHeaders, callRuntime, RuntimeUnavailableError, type RuntimeCall }
 type Forwarded<T> = { ok: true; value: T } | { ok: false; response: Response };
 
 /** What describes the Runtime's own answer, not the refusal it carries. */
-const ANSWER_ONLY = new Set(['content-type', 'cache-control', 'x-content-type-options']);
+const ANSWER_ONLY = new Set([
+  'content-type',
+  'content-length',
+  'cache-control',
+  'x-content-type-options',
+]);
 
 /** The Runtime's refusal in the routes' envelope, with the headers a host's refusal set. */
 async function legacyRefusal(answer: Response, responseHeaders: Headers): Promise<Response> {

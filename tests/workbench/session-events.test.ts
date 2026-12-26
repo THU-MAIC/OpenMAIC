@@ -140,7 +140,13 @@ describe('followSessionEvents', () => {
     },
   );
 
-  it.each(['NOT_FOUND', 'OWNER_RETIRED', 'NOT_IMPLEMENTED'])('ends for good on %s', (code) => {
+  it.each([
+    'NOT_FOUND',
+    'OWNER_RETIRED',
+    'NOT_IMPLEMENTED',
+    'INVALID_CREDENTIAL',
+    'UNAUTHENTICATED',
+  ])('ends for good on %s', (code) => {
     follow();
     sources[0].refuse(code);
     vi.advanceTimersByTime(60_000);

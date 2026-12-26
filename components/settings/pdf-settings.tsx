@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,8 +9,10 @@ import { PDF_PROVIDERS } from '@/lib/pdf/constants';
 import type { PDFProviderId } from '@/lib/pdf/types';
 import { getFormatLabelsForProviders } from '@/lib/document/mime';
 import { CheckCircle2, Loader2, Zap, XCircle } from 'lucide-react';
+import { testProvider } from '@/lib/model-settings/provider-checks';
 import { cn } from '@/lib/utils';
 import {
+  ProviderFailure,
   ApiKeyField,
   EndpointServerOnlyHint,
   ServerConfiguredNotice,
@@ -42,7 +44,7 @@ function getFeatureLabel(feature: string, t: (key: string) => string): string {
 export function PDFSettings({ view, apply, entry }: ServicePanelProps) {
   const { t } = useI18n();
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
-  const [testMessage, setTestMessage] = useState('');
+  const [testMessage, setTestMessage] = useState<ReactNode>('');
 
   const providerId = entry.registryId as PDFProviderId;
   const pdfProvider = PDF_PROVIDERS[providerId];
@@ -57,23 +59,12 @@ export function PDFSettings({ view, apply, entry }: ServicePanelProps) {
     setTestStatus('testing');
     setTestMessage('');
     try {
-      const response = await fetch('/api/verify-pdf-provider', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: entry.id }),
-      });
-      const data = await response.json();
-      if (data.success) {
-        setTestStatus('success');
-        setTestMessage(t('settings.connectionSuccess'));
-      } else {
-        setTestStatus('error');
-        setTestMessage(`${t('settings.connectionFailed')}: ${data.error}`);
-      }
-    } catch (err) {
+      await testProvider(entry.id, { capability: 'document' });
+      setTestStatus('success');
+      setTestMessage(t('settings.connectionSuccess'));
+    } catch (error) {
       setTestStatus('error');
-      const message = err instanceof Error ? err.message : String(err);
-      setTestMessage(`${t('settings.connectionFailed')}: ${message}`);
+      setTestMessage(<ProviderFailure error={error} />);
     }
   };
 
@@ -138,7 +129,7 @@ export function PDFSettings({ view, apply, entry }: ServicePanelProps) {
               <div className="flex items-center gap-2">
                 {testStatus === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0" />}
                 {testStatus === 'error' && <XCircle className="h-4 w-4 shrink-0" />}
-                <span className="break-all">{testMessage}</span>
+                <div className="min-w-0 break-words">{testMessage}</div>
               </div>
             </div>
           )}

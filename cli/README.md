@@ -134,10 +134,86 @@ openmaic folders delete <id>
   before the answer arrives, it is sent again with the same key, so it takes
   effect once.
 
+### Models
+
+Which provider and model does what: the model settings of the web app.
+
+```bash
+openmaic models list                             # providers, slots and what is locked
+openmaic models set llm deepseek:deepseek-v4-pro # the model of a slot
+openmaic models set video off                    # turn a slot off
+openmaic models test deepseek                    # try its stored key
+openmaic models test deepseek --model deepseek-v4-pro
+```
+
+- A slot without a model of its own uses that of the slot named in brackets. One
+  that is locked is fixed by the deployment.
+- `test` tries a language model of the provider: one that a slot uses, or else its
+  first. A provider without language models is tested for images, videos or
+  documents. It sends a small request, which may cost a little.
+- Keys are never printed. A provider and its key are added in the settings of the
+  web app or in `openmaic.yml`.
+
+### Skills
+
+What the agent of the workbench can be told to follow. The runtime offers them
+with `OPENMAIC_AGENT_RUNTIME_ENABLED=true`.
+
+```bash
+openmaic skills list                           # those of OpenMAIC, then yours
+openmaic skills add ./my-notes                 # a folder with a SKILL.md; prints its id
+openmaic skills add my-notes-skill.zip         # as downloaded from the web app
+openmaic skills remove my-notes
+```
+
+- A skill is the text of its `SKILL.md`, which begins with its `name` (as
+  `my-notes`), `title` and `description`. Other files of the folder or the zip
+  are not kept. The file may take 1 MB, and its text 64 KB.
+- A skill is never overwritten: remove the one that has the name first. Those
+  that come with OpenMAIC cannot be removed.
+- `sessions new --skill <id>` takes the id that `skills list` shows.
+
+### Profile
+
+What the teachers and agents of new courses know about you. It is the profile of
+the web app.
+
+```bash
+openmaic profile show
+openmaic profile set --nickname "Ada" --bio "Grade 8, likes worked examples"
+openmaic profile set --bio ""                  # remove it
+```
+
+- `profile set` changes only what it names. The avatar is chosen in the web app.
+- `generate` uses the nickname and the bio as they are when it starts.
+- Under `PERSISTENCE_SHARED_OWNER_ID` several people are one owner, and each
+  browser keeps its own person's profile. Both commands say so and exit with 4.
+
+### Exports
+
+```bash
+openmaic export <course-id>                    # the whole course as <name>.maic.zip
+openmaic export <course-id> -o backup.maic.zip # never over an existing file
+openmaic export <course-id> --format pptx      # or resource-pack, html, script-md, script-docx
+```
+
+- The runtime makes the file from the course as it is saved then; the command
+  waits for it and saves it. Media that is gone, and what the interactive pages
+  still load from the network, is said on stderr, or as `notices` with `--json`.
+- `pptx` and `resource-pack` have a slide for each quiz, project and interactive
+  page, unless you add `--slides-only`. `html` is one page that plays offline,
+  with the narration and videos if you add `--narration`; one that would be too
+  large to open is saved as a ZIP.
+- What such a file says besides the course is in the language of the terminal,
+  or in that of `--language <tag>`.
+- Import a course package with "Import Classroom" on the home page of the web app.
+- One course of a library is exported at a time. Ctrl-C ends the waiting, not
+  the export.
+
 ### Whose library it is
 
-The CLI acts as the owner of this installation. Which library and conversations
-the web app shows depends on how it runs:
+The CLI acts as the owner of this installation. Which library, conversations, skills
+and profile the web app shows depends on how it runs:
 
 | Web app | Library |
 | --- | --- |
@@ -168,6 +244,11 @@ else:
 | `courses list` | One `CourseList` with all courses, without `nextCursor` |
 | `courses show`, `folders list` | The `CourseSnapshot`, the `FolderList` |
 | The other `courses` and `folders` commands | The `CommandReceipt` |
+| `models list` | The `ModelSettings` |
+| `models set`, `models test` | The `CommandReceipt`, the `ProviderCheck` |
+| `skills list` | The `SkillList` |
+| `skills add`, `remove` | The `CommandReceipt` |
+| `profile show`, `profile set` | The `Profile`, the `CommandReceipt` |
 | `runs follow`, and `generate --follow` after its receipt | Each `GenerationEvent`, then `{ "type": "snapshot", "snapshot": … }` with the state it ended in. When old events are no longer kept, the `resync` frame and the snapshot of that moment come first |
 
 The types are those of `runtime/contract/generated/sdk.ts`. Text for people
@@ -182,7 +263,7 @@ as the runtime answered it.
 | 1 | Unexpected error, or `serve` could not start the runtime |
 | 2 | Wrong usage, a local file that cannot be read or written, or `courses delete`, `materials delete` or `sessions delete` without `--yes` |
 | 3 | No usable runtime: none is running, it did not come back, it refused the token, the connection file is unsafe or unreadable, or its contract does not fit this CLI |
-| 4 | The runtime refused the request, for example an unknown id, an outline that changed or a folder name that is taken |
+| 4 | The runtime refused the request, for example an unknown id, an outline that changed, a folder name that is taken or a file that is not a skill. `models test`: the provider did not work |
 | 5 | The generation followed paused on a failure, or ended without finishing its course. The agent followed failed or was stopped, or the conversation was deleted |
 | 6 | The agent followed waits for an answer |
 | 130 | Interrupted with Ctrl-C |

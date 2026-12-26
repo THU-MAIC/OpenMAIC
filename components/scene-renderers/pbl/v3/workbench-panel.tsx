@@ -1,4 +1,5 @@
 'use client';
+import { newRequestId } from '@/lib/sandbox/request-id';
 import { readPblJson } from '@/lib/pbl/v3/response';
 import type { CodePointer } from '@/lib/pbl/v3/conversation';
 import type { FileReference, FileChangeRange } from '@/lib/pbl/v3/file-reference';
@@ -276,7 +277,7 @@ export function LearningWorkbenchPanel({
       const result = await workbenchRequest<unknown>('/api/pbl/v3/workspace', {
         studyId: selected.id,
         command: {
-          id: crypto.randomUUID(),
+          id: newRequestId(),
           revision: selected.revision,
           environmentId: selected.environmentId,
           epoch: work?.epoch,
@@ -317,7 +318,7 @@ export function LearningWorkbenchPanel({
         return workbenchRequest('/api/pbl/v3/workspace', {
           studyId: latest.id,
           command: {
-            id: crypto.randomUUID(),
+            id: newRequestId(),
             revision: latest.revision,
             environmentId: latest.environmentId,
             action: 'input',

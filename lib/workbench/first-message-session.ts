@@ -14,7 +14,7 @@
  */
 import type { CourseRef } from './course-refs';
 import type { ElementRef } from './element-refs';
-import { workbenchSessions } from './session-client';
+import { workbenchSessions, type MessageCommand } from './session-client';
 import type { WorkbenchMaterial } from './session-store';
 
 export interface FirstMessageResult {
@@ -30,6 +30,7 @@ export async function startConversationWithFirstMessage({
 }: {
   readonly courseId?: string;
   readonly text: string;
+  readonly command?: MessageCommand;
   readonly materials?: readonly WorkbenchMaterial[];
   readonly elementRefs?: readonly ElementRef[];
   readonly courseRefs?: readonly CourseRef[];

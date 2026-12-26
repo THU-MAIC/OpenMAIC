@@ -6,22 +6,21 @@
  * Instructor starts with a more accurate proficiency tier than the
  * Planner-time static signals alone could produce.
  *
- * Quiz results live in the learner-partitioned RuntimeStore. The snapshot is built
+ * Quiz results live in the Runtime. The snapshot is built
  * on the client (in `hero.tsx` right before the GREETING request
  * fires) and **piggybacked** on the existing `/api/pbl/v2/open-task`
  * POST body as `priorQuizResults?: PriorQuizResult[]`. This avoids
  * introducing a new endpoint just for recalibration.
  *
  * Two pure helpers live here:
- *   - `buildQuizSnapshot(scenes)` — client-side, reads RuntimeStore
- *      for each prior quiz scene and returns the aggregated
- *      `PriorQuizResult[]`.
+ *   - `buildQuizSnapshot(scenes)` — client-side, reads the learner's attempts
+ *      and returns the aggregated `PriorQuizResult[]`.
  *   - `applyQuizSignalsToProject(project, results)` — server-side,
  *      folds the snapshot into `project.proficiencyAssessment`. Used
  *      by the `/api/pbl/v2/open-task` route handler.
  */
 
-import { loadQuizAttemptState, type QuizAttemptState } from '@/lib/quiz/runtime';
+import { loadQuizAttempts } from '@/lib/quiz/attempts';
 import type { Scene } from '@/lib/types/stage';
 import { createLogger } from '@/lib/logger';
 import { applyQuizSnapshot, ensureAssessment } from '../kernel/proficiency';
@@ -30,60 +29,43 @@ import type { PBLProjectV2, PriorQuizResult } from '../../types';
 
 const log = createLogger('PBLQuizSnapshot');
 
-/** Build a `PriorQuizResult[]` from the scenes preceding the PBL
- *  scene. Reads the current learner's RuntimeStore partition.
+/** Build a `PriorQuizResult[]` from the scenes preceding the PBL scene, from
+ *  the learner's latest attempts as the Runtime graded them.
  *
- *  - Only scenes the learner has actually submitted contribute;
- *    drafts/submissions without review and never-opened quizzes do
- *    not move the signal.
- *  - Short-answer questions without `hasAnswer` are counted as
- *    `unscoredCount` rather than wrong — the engine excludes them
- *    from the accuracy denominator. */
+ *  - Only graded quizzes contribute; drafts and never-opened quizzes do not
+ *    move the signal.
+ *  - A question that was not graded is counted as `unscoredCount` rather than
+ *    wrong — the engine excludes it from the accuracy denominator. */
 export async function buildQuizSnapshot(scenesBeforePbl: Scene[]): Promise<PriorQuizResult[]> {
-  const out: PriorQuizResult[] = [];
-  for (const scene of scenesBeforePbl) {
-    if (scene.type !== 'quiz' || scene.content.type !== 'quiz' || !scene.stageId) continue;
-    let state: QuizAttemptState | undefined;
-    try {
-      ({ state } = await loadQuizAttemptState({ stageId: scene.stageId, sceneId: scene.id }));
-    } catch (error) {
-      log.warn(`Failed to load quiz snapshot for scene ${scene.id}:`, error);
-      continue;
-    }
-    if (state?.phase !== 'reviewed') continue;
-    // `reviewed` means the learner has submitted AND seen the
-    // graded results — that's the only case where we have a
-    // trustworthy correctness signal.
-    const questions = scene.content.questions ?? [];
-    if (questions.length === 0) continue;
-
-    let correct = 0;
-    let incorrect = 0;
-    let unscored = 0;
-    for (const r of state.results ?? []) {
-      // `correct === null` for short-answer / non-auto-gradable
-      // questions: count as unscored, do not penalise.
-      if (r.correct === null) {
-        unscored++;
-      } else if (r.correct) {
-        correct++;
-      } else {
-        incorrect++;
-      }
-    }
-    const scored = correct + incorrect;
-    const accuracy = scored === 0 ? null : correct / scored;
-    out.push({
-      sceneId: scene.id,
-      sceneTitle: scene.title,
-      totalQuestions: questions.length,
-      correctCount: correct,
-      incorrectCount: incorrect,
-      unscoredCount: unscored,
-      accuracy,
-    });
+  const quizzes = scenesBeforePbl.filter((scene) => scene.type === 'quiz');
+  const stageId = quizzes.find((scene) => scene.stageId)?.stageId;
+  if (!stageId) return [];
+  let attempts: Awaited<ReturnType<typeof loadQuizAttempts>>;
+  try {
+    attempts = await loadQuizAttempts(stageId);
+  } catch (error) {
+    log.warn('Failed to load the quiz snapshot:', error);
+    return [];
   }
-  return out;
+  return quizzes.flatMap((scene) => {
+    const attempt = attempts.get(scene.id);
+    const results = attempt?.results ?? [];
+    if (attempt?.phase !== 'graded' || results.length === 0) return [];
+    const count = (status: string) => results.filter((result) => result.status === status).length;
+    const [correct, incorrect] = [count('correct'), count('incorrect')];
+    const scored = correct + incorrect;
+    return [
+      {
+        sceneId: scene.id,
+        sceneTitle: scene.title,
+        totalQuestions: attempt.questions?.length ?? results.length,
+        correctCount: correct,
+        incorrectCount: incorrect,
+        unscoredCount: results.length - scored,
+        accuracy: scored === 0 ? null : correct / scored,
+      },
+    ];
+  });
 }
 
 /** Server-side entry point: apply a freshly built quiz snapshot to

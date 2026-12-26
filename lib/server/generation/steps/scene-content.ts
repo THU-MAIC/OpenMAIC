@@ -238,7 +238,7 @@ export async function generateSceneContent(
     }
   }
 
-  // ── Media generation is handled client-side in parallel (media-orchestrator.ts) ──
+  // ── Media is generated apart from the content, by the run's media lane ──
   // The content generator receives placeholder IDs (gen_img_1, gen_vid_1) as-is.
   // resolveImageIds() in generation-pipeline.ts will keep these placeholders in elements.
   const generatedMediaMapping: ImageMapping = {};

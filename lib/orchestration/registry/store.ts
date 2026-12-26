@@ -3,7 +3,7 @@
  *
  * The agents this page knows, in memory: the built-in agents (code,
  * read-only), the owner's custom agents (read from and written to the server,
- * `/api/agents`), and the generated agents of the course on screen (mirrored
+ * `./client.ts`), and the generated agents of the course on screen (mirrored
  * from its stage document by `applyGeneratedAgentsToRegistry`, never stored
  * here). Nothing is kept in browser storage: the custom agents an earlier build
  * kept in localStorage are imported to the server in the background after the
@@ -32,8 +32,12 @@ import {
   fetchCustomAgents,
   updateCustomAgent,
 } from './client';
-import { customAgentFields, customAgentFieldsSchema, customAgentSchema } from './schema';
-import { isKnownTTSProviderId } from '@/lib/audio/constants';
+import {
+  customAgentFields,
+  customAgentFieldsSchema,
+  customAgentSchema,
+  type CustomAgent,
+} from './schema';
 import type { PendingLegacyAgent } from '@/lib/legacy-browser-import/agents-import';
 import type { GeneratedAgentConfig } from '@/lib/types/stage';
 import { USER_AVATAR } from '@/lib/types/roundtable';
@@ -79,11 +83,18 @@ function readOnlyError(id: string): Error {
   return new Error(`Agent ${id} is built in and cannot be changed`);
 }
 
-/** A custom agent as the server answered it, with a voice this app can use. */
+/** Keep portable bindings for resolution at playback, without accepting inherited keys. */
 function usableCustomAgent(agent: AgentConfig): AgentConfig {
-  if (!agent.voiceConfig || isKnownTTSProviderId(agent.voiceConfig.providerId)) return agent;
+  if (!agent.voiceConfig || !Object.hasOwn(Object.prototype, agent.voiceConfig.providerId))
+    return agent;
   const { voiceConfig: _unknownProvider, ...rest } = agent;
   return rest;
+}
+
+/** A custom agent the server just accepted. The next read of the list brings its own times. */
+function savedAgent(agent: CustomAgent, createdAt: Date, updatedAt: Date): AgentConfig {
+  const saved = { ...agent, isDefault: false, createdAt, updatedAt };
+  return usableCustomAgent(saved as AgentConfig);
 }
 
 let serverQueue: Promise<unknown> = Promise.resolve();
@@ -118,7 +129,11 @@ export const useAgentRegistry = create<AgentRegistryState>()((set, get) => {
       }
       if (isBuiltInAgentId(agent.id)) throw readOnlyError(agent.id);
       const custom = customAgentSchema.parse(customAgentFields(agent));
-      await enqueue(async () => put(usableCustomAgent(await createCustomAgent(custom))));
+      await enqueue(async () => {
+        await createCustomAgent(custom);
+        const now = new Date();
+        put(savedAgent(custom, now, now));
+      });
     },
 
     updateAgent: async (id, updates) => {
@@ -134,7 +149,8 @@ export const useAgentRegistry = create<AgentRegistryState>()((set, get) => {
         if (!latest) throw new Error(`Unknown agent ${id}`);
         const { id: _id, ...fields } = customAgentFields({ ...latest, ...updates, id });
         const parsed = customAgentFieldsSchema.parse(fields);
-        put(usableCustomAgent(await updateCustomAgent(id, parsed)));
+        await updateCustomAgent(id, parsed);
+        put(savedAgent({ ...parsed, id }, latest.createdAt, new Date()));
       });
     },
 
@@ -331,9 +347,7 @@ export function agentsToParticipants(
  * registry in memory only, so nothing written here becomes durable.
  * Clears previously loaded generated agents first (even when the new roster is
  * empty) so a prior classroom's roster cannot leak into the current one.
- * The contract keeps `voiceConfig.providerId` an open string; a binding whose
- * provider is not registered in this app is dropped here (the agent keeps its
- * voiceDesign, and the TTS path falls back at call time).
+ * Keep portable voice IDs until the active voice catalogue is known.
  * Returns the applied agent IDs.
  */
 export function applyGeneratedAgentsToRegistry(
@@ -357,7 +371,7 @@ export function applyGeneratedAgentsToRegistry(
       boundStageId: stageId,
       createdAt: new Date(now),
       updatedAt: new Date(now),
-      ...(voiceConfig && isKnownTTSProviderId(voiceConfig.providerId)
+      ...(voiceConfig && !Object.hasOwn(Object.prototype, voiceConfig.providerId)
         ? {
             voiceConfig: {
               providerId: voiceConfig.providerId,

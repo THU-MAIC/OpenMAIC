@@ -129,6 +129,18 @@ export async function fetchStageManifest(stageId: string): Promise<ManifestFetch
   }
 }
 
+/** Whether the course is there and someone else's: the Runtime answers 404 to a change of either. */
+export async function isCourseOfAnother(stageId: string): Promise<boolean> {
+  try {
+    const { owned } = await withReadTimeout((signal) =>
+      runtime.getCourseSnapshot({ id: stageId }, { signal }),
+    );
+    return owned === false;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Upper bound for ONE batch request — the server's own cap on `?ids=` (the
  * contract's limit on the scenes operation). The client chunks below it so a

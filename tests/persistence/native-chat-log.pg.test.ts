@@ -15,6 +15,7 @@ import {
   getServerPersistenceProvider,
   type ServerPersistenceProvider,
 } from '@/lib/persistence/server-provider';
+import { deleteCourseAs, saveCourseAs } from '../helpers/owner-courses';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const schema = `native_chat_test_${randomUUID().replaceAll('-', '')}`;
@@ -82,6 +83,8 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
     );
   }
 
+  const owner = () => ({ cookie: `anonymous_id=${learnerKey.slice('anon:'.length)}` });
+
   function session(id: string, kind = 'chat') {
     return {
       id,
@@ -99,7 +102,7 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
     stageId = randomUUID();
     learnerKey = `anon:${randomUUID()}`;
     sessionId = nativeId();
-    const saved = await call(`/documents/${stageId}`, 'PUT', {
+    await saveCourseAs(owner(), {
       stage: { id: stageId, name: stageId, createdAt: now, updatedAt: now },
       scenes: [],
       outline: {
@@ -110,7 +113,6 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
         updatedAt: now,
       },
     });
-    expect(saved.ok).toBe(true);
     await store.createSession(session(sessionId, NATIVE_CHAT_KIND));
   });
 
@@ -136,6 +138,38 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
       }
     }
     expect(await store.listSessions(stageId, learnerKey)).toMatchObject([{ id: sessionId }]);
+  });
+
+  it('leaves quiz attempts to the Runtime, except for a bound browser import', async () => {
+    const browserId = 'b'.repeat(32);
+    await bindLegacyImport(pool, browserId, learnerKey);
+    const importing = { [LEGACY_IMPORT_HEADER]: browserId };
+    const id = `quiz-attempt:${randomUUID()}`;
+    const init = session(id, 'quizAttempt');
+    const graded = {
+      ...record(id),
+      sceneId: 'quiz-1',
+      payload: { payloadVersion: 1, phase: 'reviewed', answers: {}, results: [] },
+    };
+
+    expect((await call(sessions, 'POST', init)).status).toBe(409);
+    expect(await store.getSession(id)).toBeUndefined();
+
+    expect((await call(sessions, 'POST', init, importing)).status).toBe(201);
+    // A page of an earlier version goes on with an attempt that is there.
+    for (const response of [
+      await call(`${pathFor(id)}/records`, 'POST', graded),
+      await call(`${pathFor(id)}/status`, 'PATCH', { status: 'completed', updatedAt: iso }),
+      await call(pathFor(id)),
+    ]) {
+      expect(response.status).toBe(404);
+    }
+    expect(await (await call(`${partition()}/sessions`)).json()).toEqual([]);
+    expect(await store.listRecords(id)).toEqual([]);
+
+    const imported = await call(`${pathFor(id)}/records`, 'POST', graded, importing);
+    expect(imported.status).toBe(201);
+    expect(await store.listRecords(id)).toHaveLength(1);
   });
 
   it('hides either reserved name on every generic session path and keeps V1 usable', async () => {
@@ -219,7 +253,7 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
     };
     expect(await ids()).toEqual(keep);
     await store.createSession(session('later'));
-    expect((await call(`/documents/${stageId}`, 'DELETE')).ok).toBe(true);
+    await deleteCourseAs(owner(), stageId);
     expect((await call(partition(), 'DELETE')).status).toBe(204);
     expect(await ids()).toEqual(keep);
     expect(await store.listRecords(sessionId)).toEqual([original]);
@@ -297,7 +331,7 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
     await store.createSession({ ...session(absent, NATIVE_CHAT_KIND), stageId: 'never-saved' });
     expect(await read({ stageId: 'never-saved', sessionId: absent })).toBeUndefined();
     expect(await read({ limit: 1 })).toMatchObject(page(1, 0));
-    expect((await call(`/documents/${stageId}`, 'DELETE')).ok).toBe(true);
+    await deleteCourseAs(owner(), stageId);
     expect(await read(resume)).toBeUndefined();
   });
 

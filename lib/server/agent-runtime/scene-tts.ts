@@ -5,6 +5,7 @@ import {
   agentToolBudgetRemainingMs,
   DEFAULT_AGENT_TOOL_TIMEOUT_MS,
 } from '@/lib/agent/runtime/tool-timeout';
+import { replacementRosterVoice, getEnabledProvidersWithVoices } from '@/lib/audio/voice-resolver';
 import { configuredDefaultVoice } from '@/lib/audio/provider-default-voice';
 import {
   authorizeMediaModel,
@@ -38,7 +39,7 @@ export interface SceneTtsFailure {
 
 /**
  * The one voice every line of this synthesis used. Narration is voiced by the
- * roster teacher's binding when it belongs to the tts slot's provider, and by
+ * roster teacher's binding when the tts slot can serve it, and by
  * the provider default otherwise; saying which is what lets the agent see that
  * a roster change did (or did not) reach the audio.
  */
@@ -271,6 +272,7 @@ function voiceReport(
   roster: SceneTtsInput['roster'],
   providerId: string,
   voice: string,
+  usedBinding: boolean,
 ): SceneTtsVoice {
   // The same teacher narratorVoice picks: the first bound one, else the first.
   const teacher =
@@ -278,8 +280,8 @@ function voiceReport(
     roster?.find((agent) => agent.role === 'teacher');
   const bound = teacher?.voiceConfig;
   const binding = `${providerId}::${voice}`;
-  if (bound?.providerId === providerId && bound.voiceId) {
-    return { binding, source: 'roster-teacher', teacher: teacher!.name };
+  if (usedBinding && teacher) {
+    return { binding, source: 'roster-teacher', teacher: teacher.name };
   }
   return {
     binding,
@@ -334,8 +336,7 @@ export function hasConfiguredTtsCapability(
 /** Server-configured narration synthesis into the stage's classroom-media path. */
 export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<SceneTtsSummary> {
   const startedAt = Date.now();
-  // The tts slot decides the provider; the narrator's bound voice applies
-  // only when it belongs to that provider.
+  // The tts slot decides the provider, including after a change of gateway.
   const connection = await serverMediaConnection('tts', input.ownerId);
   if (!hasConfiguredTtsCapability(connection)) {
     return { available: false, changed: false, generated: 0, skipped: 0, failed: [] };
@@ -344,12 +345,25 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
   const providerId = activeConnection.providerId as TTSProviderId;
   const bound = narratorVoice(input.roster);
   const apiKey = activeConnection.apiKey ?? '';
-  const voice =
-    bound?.providerId === providerId && bound.voiceId
+  const boundId =
+    bound?.providerId === providerId
       ? bound.voiceId
-      : configuredDefaultVoice(activeConnection.options, activeConnection.voices) ||
-        DEFAULT_TTS_VOICES[providerId as keyof typeof DEFAULT_TTS_VOICES] ||
-        '';
+      : bound &&
+        replacementRosterVoice(
+          bound,
+          getEnabledProvidersWithVoices({
+            [providerId]: {
+              isServerConfigured: true,
+              modelId: activeConnection.modelId,
+              voices: activeConnection.voices,
+            },
+          }),
+        )?.voiceId;
+  const voice =
+    boundId ||
+    configuredDefaultVoice(activeConnection.options, activeConnection.voices) ||
+    DEFAULT_TTS_VOICES[providerId as keyof typeof DEFAULT_TTS_VOICES] ||
+    '';
   const speaker = narratorSpeaker(input.roster);
   const model =
     activeConnection.modelId ??
@@ -515,7 +529,7 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
       generated,
       skipped,
       failed,
-      voice: voiceReport(input.roster, providerId, voice),
+      voice: voiceReport(input.roster, providerId, voice, !!boundId),
     };
   } finally {
     releaseProviderGate(held);

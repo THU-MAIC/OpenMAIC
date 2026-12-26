@@ -64,36 +64,21 @@ beforeEach(() => {
 });
 
 describe('stage document persistence', () => {
-  it('prepares runtime-backed scenes before saving the document snapshot', async () => {
+  it('hands over the pages as they are, with the learner’s part of a project', async () => {
     const inMemoryScene = makeSlideScene('in-memory');
-    const persistedScene = makeSlideScene('persisted');
     useStageStore.setState({ scenes: [inMemoryScene] });
-    prepareScenesMock.mockResolvedValueOnce([persistedScene]);
 
     const saved = await useStageStore.getState().saveToStorage();
 
     expect(saved).toBe(true);
-    expect(prepareScenesMock).toHaveBeenCalledWith('stage-1', [inMemoryScene]);
-    expect(prepareScenesMock.mock.invocationCallOrder[0]).toBeLessThan(
-      saveStageDataMock.mock.invocationCallOrder[0]!,
-    );
+    // The save stores that part, once: from a page without it, it would be erased.
+    expect(prepareScenesMock).not.toHaveBeenCalled();
     expect(saveStageDataMock).toHaveBeenCalledWith(
       'stage-1',
-      expect.objectContaining({ scenes: [persistedScene] }),
+      expect.objectContaining({ scenes: [inMemoryScene] }),
       expect.any(Number),
     );
     expect(useStageStore.getState().scenes).toEqual([inMemoryScene]);
-  });
-
-  it('does not save a stripped document when runtime synchronization fails', async () => {
-    const inMemoryScene = makeSlideScene('in-memory');
-    useStageStore.setState({ scenes: [inMemoryScene] });
-    prepareScenesMock.mockRejectedValueOnce(new Error('runtime unavailable'));
-
-    const saved = await useStageStore.getState().saveToStorage();
-
-    expect(saved).toBe(false);
-    expect(saveStageDataMock).not.toHaveBeenCalled();
   });
 
   it('treats a fence-dropped save as not durable: false, no chatSnapshot rebind, pending kept', async () => {
@@ -117,7 +102,6 @@ describe('stage document persistence', () => {
     // A queued edit a successful save would have cleared.
     useStageStore.getState().setCurrentSceneId(scene.id);
     const snapshotBefore = useStageStore.getState().chatSnapshot;
-    prepareScenesMock.mockResolvedValueOnce([scene]);
     saveStageDataMock.mockResolvedValueOnce('stale-dropped');
 
     const saved = await useStageStore.getState().saveToStorage();
@@ -132,6 +116,7 @@ describe('stage document persistence', () => {
       expect.arrayContaining([{ kind: 'currentScene' }]),
       expect.anything(),
       expect.any(Number),
+      undefined,
     );
   });
 });

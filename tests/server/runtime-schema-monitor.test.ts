@@ -12,6 +12,8 @@ const runtime = vi.hoisted(() => ({
   agentRefuse: undefined as unknown as (error: unknown) => Promise<void>,
   generationStart: vi.fn(),
   generationStop: vi.fn(async () => {}),
+  courseImportStop: vi.fn(async () => {}),
+  courseExportStop: vi.fn(async () => {}),
   agentStart: vi.fn(),
   poolEnd: vi.fn(async () => {}),
   exit: vi.fn(async () => {}),
@@ -27,6 +29,16 @@ vi.mock('@/lib/persistence/server-provider', () => ({
 }));
 vi.mock('@/lib/server/generation/run/runner', () => ({
   startGenerationRunner: runtime.generationStart,
+}));
+// Real workers would scan the stub database, and report that in whichever test runs by then.
+vi.mock('@/lib/server/course-import/runner', () => ({
+  startCourseImportRunner: () => ({ stop: runtime.courseImportStop }),
+}));
+vi.mock('@/lib/server/course-export/runner', () => ({
+  startCourseExportRunner: () => ({ stop: runtime.courseExportStop }),
+}));
+vi.mock('@/lib/server/materials/migrate-to-pool', () => ({
+  removeDeletedOriginals: async () => ({}),
 }));
 vi.mock('@/lib/server/agent-runtime/runner', () => ({ startAgentRunner: runtime.agentStart }));
 vi.mock('@/lib/server/legacy-classroom-import', () => ({
@@ -65,6 +77,7 @@ vi.mock('@/lib/server/agent-runtime/event-notify-bus', () => ({
 vi.mock('@/lib/server/boot-failure', () => ({ exitOnRuntimeSchemaRefusal: runtime.exit }));
 
 import { registerNode } from '@/lib/server/instrumentation-node';
+import { closeBeforeDatabase } from '@/lib/server/request-drain';
 
 let shutdownComplete: ReturnType<typeof Promise.withResolvers<void>>;
 let exit: ReturnType<typeof vi.spyOn>;
@@ -130,6 +143,8 @@ it.each([undefined, 'false'])(
     await runtime.refuse(error);
     expect(runtime.monitorStop).toHaveBeenCalledOnce();
     expect(runtime.generationStop).toHaveBeenCalledOnce();
+    expect(runtime.courseImportStop).toHaveBeenCalledOnce();
+    expect(runtime.courseExportStop).toHaveBeenCalledOnce();
     expect(runtime.poolEnd).toHaveBeenCalledOnce();
     expect(runtime.exit).toHaveBeenCalledWith(error);
     expect(runtime.generationStop.mock.invocationCallOrder[0]).toBeLessThan(
@@ -509,3 +524,21 @@ it('still exits for the original schema refusal if a cleanup step fails', async 
     shutdownComplete.resolve();
   }
 });
+
+it.each(['a signal', 'a schema refusal'])(
+  'closes the database only after the open requests, on %s',
+  async (reason) => {
+    const requests = Promise.withResolvers<void>();
+    const closeListener = vi.fn(() => requests.promise);
+    closeBeforeDatabase(closeListener);
+    await registerNode('standalone');
+    if (reason === 'a signal') runtime.terminate!();
+    else void runtime.refuse(new Error('database upgraded by a peer'));
+    await vi.waitFor(() => expect(runtime.generationStop).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(closeListener).toHaveBeenCalledOnce();
+    expect(runtime.poolEnd).not.toHaveBeenCalled();
+    requests.resolve();
+    await vi.waitFor(() => expect(runtime.poolEnd).toHaveBeenCalledOnce());
+  },
+);

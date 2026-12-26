@@ -55,6 +55,10 @@ class HookedPool {
     return this.pool.query(text, params);
   }
 
+  on(event: 'error', listener: (error: Error) => void) {
+    this.pool.on(event, listener);
+  }
+
   async connect() {
     const client = await this.pool.connect();
     const runHook = async (text: string) => {

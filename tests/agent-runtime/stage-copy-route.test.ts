@@ -928,11 +928,11 @@ describe('POST /api/stages/[id]/copy', () => {
     let firstAssetServed = false;
     let testingSecondOwner = false;
     mocks.resolveOwnedAsset.mockImplementation(
-      async (_ref: string, callerOwner: string, _conn: string, maxByteLength?: number) => {
+      async (_ref: string, reader: { ownerId: string }, _conn: string, maxByteLength?: number) => {
         recordedCaps.push(maxByteLength);
         if (
           !firstAssetServed &&
-          callerOwner === SOURCE_OWNER &&
+          reader.ownerId === 'user:owner-a' &&
           maxByteLength === MAX_IN_FLIGHT_COPY_BYTES
         ) {
           firstAssetServed = true;
@@ -976,7 +976,7 @@ describe('POST /api/stages/[id]/copy', () => {
 
     // After the first copy completes, the full aggregate budget is available again.
     mocks.resolveOwnedAsset.mockImplementationOnce(
-      async (_ref: string, _callerOwner: string, _conn: string, maxByteLength?: number) => {
+      async (_ref: string, _reader: unknown, _conn: string, maxByteLength?: number) => {
         recordedCaps.push(maxByteLength);
         return {
           status: 'resolved',
@@ -1035,7 +1035,7 @@ describe('POST /api/stages/[id]/copy', () => {
   it('releases aggregate in-flight media bytes when storing an asset is refused', async () => {
     const recordedCaps: Array<number | undefined> = [];
     mocks.resolveOwnedAsset.mockImplementationOnce(
-      async (_ref: string, _callerOwner: string, _conn: string, maxByteLength?: number) => {
+      async (_ref: string, _reader: unknown, _conn: string, maxByteLength?: number) => {
         recordedCaps.push(maxByteLength);
         return {
           status: 'resolved',
@@ -1054,7 +1054,7 @@ describe('POST /api/stages/[id]/copy', () => {
     expect(failed.status).toBe(507);
 
     mocks.resolveOwnedAsset.mockImplementationOnce(
-      async (_ref: string, _callerOwner: string, _conn: string, maxByteLength?: number) => {
+      async (_ref: string, _reader: unknown, _conn: string, maxByteLength?: number) => {
         recordedCaps.push(maxByteLength);
         return {
           status: 'resolved',

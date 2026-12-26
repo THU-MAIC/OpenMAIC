@@ -54,6 +54,24 @@ describe('BaseAudioElement preview control', () => {
     expect(isPressed('Play audio')).toBe('false');
   });
 
+  it('goes on after a pause, and starts another sound from its beginning', () => {
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'src', 'set');
+    const { rerender } = render(<BaseAudioElement elementInfo={audio} />);
+    const toggle = () => fireEvent.click(screen.getByRole('button'));
+
+    toggle();
+    toggle();
+    toggle();
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2);
+    expect(load.mock.calls).toEqual([[audio.src]]);
+
+    const other = 'https://cdn.example.com/other.mp3';
+    rerender(<BaseAudioElement elementInfo={{ ...audio, src: other }} />);
+    expect(isPressed('Play audio')).toBe('false');
+    toggle();
+    expect(load.mock.calls).toEqual([[audio.src], [other]]);
+  });
+
   it('can be paused by the page it is on, and the button follows', () => {
     const { container } = render(<BaseAudioElement elementInfo={audio} />);
     fireEvent.click(screen.getByRole('button', { name: 'Play audio' }));

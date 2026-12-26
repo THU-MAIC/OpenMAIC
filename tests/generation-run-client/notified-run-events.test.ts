@@ -20,6 +20,7 @@ class FakeSource implements RunEventSource {
   readonly listeners = new Map<string, Array<(message: MessageEvent<string>) => void>>();
   closed = false;
   readyState = 1;
+  refusalCode: string | null = null;
   constructor(readonly url: string) {}
   addEventListener(type: string, listener: (message: MessageEvent<string>) => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
@@ -36,7 +37,8 @@ class FakeSource implements RunEventSource {
   frame(seq: number, type: string, data: Record<string, unknown> = {}) {
     this.emit(type, { seq, type, data });
   }
-  refuse() {
+  refuse(code: string | null = null) {
+    this.refusalCode = code;
     this.readyState = 2;
     this.emit('error');
   }
@@ -87,6 +89,16 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('a run followed through the notifications', () => {
+  it('tells the follower that the sign-in has ended', async () => {
+    const { follower, streams, last } = setup();
+    await follower.start();
+    streams[0]!.refuse('INVALID_CREDENTIAL');
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(last().status).toBe('signed-out');
+    expect(streams).toHaveLength(1);
+    follower.close();
+  });
+
   it('reads its events when it is named, from where it stopped, and holds nothing in between', async () => {
     const run = setup();
     await run.follower.start();

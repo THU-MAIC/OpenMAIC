@@ -1,7 +1,7 @@
 import type { ConfiguredTTSVoice } from '@/lib/audio/types';
 /**
  * The model settings a workspace sees and edits (RFC #1701, tracked in #1725,
- * P2). This is the service behind `/api/model-config`: it reads the slot tree
+ * P2). This is the service behind `/v1/model-settings`: it reads the slot tree
  * with each slot's effective model, where it comes from (a server default,
  * the workspace's own choice, a lock, or a parent it follows) and whether it
  * is locked, and applies changes to the workspace layer. A slot in a locked
@@ -84,6 +84,7 @@ import {
 type Provider = NonNullable<ModelConfigFile['providers']>[string];
 
 export interface ProviderView {
+  name?: string;
   id: string;
   preset: string;
   /**
@@ -249,6 +250,7 @@ export type ModelSettingsChange =
     }
   | {
       kind: 'provider';
+      name?: string;
       id: string;
       preset: string;
       /** Omitted: keep the stored key. Empty string: remove it. */
@@ -599,6 +601,7 @@ export function modelSettingsView(
         preset: provider.preset,
         ...presetLabel(provider.preset),
         source: 'deployment' as const,
+        ...(provider.name ? { name: provider.name } : {}),
         ...(provider.models ? { models: [...provider.models] } : {}),
         ...(provider.modelContextWindows
           ? { modelContextWindows: { ...provider.modelContextWindows } }
@@ -624,6 +627,7 @@ export function modelSettingsView(
         preset: provider.preset,
         ...presetLabel(provider.preset),
         source: 'workspace' as const,
+        ...(provider.name ? { name: provider.name } : {}),
         ...(provider.baseUrl ? { baseUrl: viewEndpoint(provider.baseUrl) } : {}),
         ...(provider.models ? { models: [...provider.models] } : {}),
         ...(provider.modelContextWindows
@@ -997,7 +1001,9 @@ export async function applyModelSettingsChange(
         : existing?.preset === change.preset && !existing.baseUrl
           ? existing.unsupportedCapabilities
           : undefined;
+    const name = change.name?.trim() || existing?.name;
     const provider: Provider = {
+      ...(name ? { name } : {}),
       preset: change.preset,
       ...(apiKey ? { apiKey } : {}),
       ...(baseUrl ? { baseUrl } : {}),

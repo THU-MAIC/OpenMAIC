@@ -26,7 +26,8 @@ test('actual classroom component reference samples declared area state on send w
     if (path.includes('/chat') || path.includes('/generate') || path.includes('/tts'))
       return route.abort();
     // The model settings are the fixture's (a course model is set up).
-    if (path.startsWith('/api/model-config')) return route.fallback();
+    if (path.startsWith('/api/model-config') || path.startsWith('/api/v1/model-settings'))
+      return route.fallback();
     if (path === '/api/comfyui-workflows') return route.fulfill({ json: { workflows: [] } });
     await route.continue();
   });
@@ -172,7 +173,8 @@ test('missing AbortSignal.any still sends the classroom question without state',
     if (path.includes('/chat') || path.includes('/generate') || path.includes('/tts'))
       return route.abort();
     // The model settings are the fixture's (a course model is set up).
-    if (path.startsWith('/api/model-config')) return route.fallback();
+    if (path.startsWith('/api/model-config') || path.startsWith('/api/v1/model-settings'))
+      return route.fallback();
     if (path === '/api/comfyui-workflows') return route.fulfill({ json: { workflows: [] } });
     await route.continue();
   });

@@ -66,23 +66,21 @@ describe('an unrelated second owner never gets the data', () => {
       'nothing written',
       () => {
         server.failWith = (operation) =>
-          ['saveDocument', 'createFolder'].includes(operation) ? httpError(502, 'BAD') : undefined;
+          ['add', 'createFolder'].includes(operation) ? httpError(502, 'BAD') : undefined;
       },
     ],
     [
       'partially written',
       () => {
         server.failWith = (operation, subject) =>
-          operation === 'saveDocument' && subject === TABLES_COURSE
-            ? httpError(502, 'BAD')
-            : undefined;
+          operation === 'add' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
       },
     ],
     [
       'a 401',
       () => {
         server.failWith = (operation) =>
-          operation === 'saveDocument' ? httpError(401, 'INVALID_CREDENTIAL') : undefined;
+          operation === 'add' ? httpError(401, 'INVALID_CREDENTIAL') : undefined;
       },
     ],
     [
@@ -105,7 +103,7 @@ describe('an unrelated second owner never gets the data', () => {
       'a retirement nobody claimed into this owner',
       () => {
         server.failWith = (operation) =>
-          operation === 'saveDocument' ? httpError(403, 'OWNER_RETIRED') : undefined;
+          operation === 'add' ? httpError(403, 'OWNER_RETIRED') : undefined;
       },
     ],
   ];
@@ -136,7 +134,7 @@ describe('an unrelated second owner never gets the data', () => {
   it('does not count a course a host library lists for it', async () => {
     await seedLatestBrowser(storage);
     server.failWith = (operation, subject) =>
-      operation === 'saveDocument' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
+      operation === 'add' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
     await runLegacyBrowserImport(server.options(storage));
 
     server.failWith = () => undefined;
@@ -155,7 +153,7 @@ describe('an unrelated second owner never gets the data', () => {
   it('does not count a claim into a third owner', async () => {
     await seedLatestBrowser(storage);
     server.failWith = (operation, subject) =>
-      operation === 'saveDocument' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
+      operation === 'add' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
     await runLegacyBrowserImport(server.options(storage));
     server.failWith = () => undefined;
     await server.claim(OWNER_A, OWNER_C);
@@ -214,7 +212,7 @@ describe('the page owner and the cookie owner differ', () => {
   it('lands nothing under the cookie owner when the browser is bound to another', async () => {
     await seedLatestBrowser(storage);
     server.failWith = (operation, subject) =>
-      operation === 'saveDocument' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
+      operation === 'add' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
     await runLegacyBrowserImport(server.options(storage));
     server.failWith = () => undefined;
     // The page was loaded as A; B signed in in another tab without a claim.
@@ -230,7 +228,7 @@ describe('the page owner and the cookie owner differ', () => {
     // The switch lands between the run's binding and its first course write
     // (the gap between any check the client makes and the write).
     server.failWith = (operation) => {
-      if (operation === 'fenced:saveDocument') server.owner = OWNER_B;
+      if (operation === 'fenced:add') server.owner = OWNER_B;
       return undefined;
     };
 
@@ -290,7 +288,7 @@ describe('a claim carries the binding to the account', () => {
     await seedLatestBrowser(storage);
     await server.seedDocument(course(DOCS_COURSE, [{ id: 'theirs', order: 0 }]), OWNER_C);
     server.failWith = (operation, subject) =>
-      operation === 'saveDocument' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
+      operation === 'add' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
     const first = await runLegacyBrowserImport(server.options(storage));
     expect(first.status).toBe('pending');
     const fresh = freshStageId(DOCS_COURSE, first.ledger!.browserId);
@@ -306,7 +304,7 @@ describe('a claim carries the binding to the account', () => {
     await seedLatestBrowser(storage);
     await server.seedDocument(course(DOCS_COURSE, [{ id: 'theirs', order: 0 }]), OWNER_C);
     server.failWith = (operation, subject) =>
-      operation === 'saveDocument' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
+      operation === 'add' && subject === TABLES_COURSE ? httpError(502, 'BAD') : undefined;
     const first = await runLegacyBrowserImport(server.options(storage));
     const fresh = freshStageId(DOCS_COURSE, first.ledger!.browserId);
     server.deleted.add(fresh);

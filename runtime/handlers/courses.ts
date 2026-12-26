@@ -10,10 +10,13 @@ import { DEFAULT_COURSE_PAGE } from '@/runtime/contract';
 import { json, refuse, type OperationHandler } from '@/runtime/server/handler';
 import {
   CourseReadTooLargeError,
+  isStageIdTakenError,
   isStorableText,
 } from '@/lib/persistence/owner-bound-document-store';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import { addCourseOnce, InvalidCourseError } from '@/lib/server/courses/add';
 import { listReadableCourses, type CourseListPosition } from '@/lib/server/courses/access';
+import { editCourse as applyCourseEdit, InvalidCourseEditError } from '@/lib/server/courses/edit';
 import {
   createCourseOnce,
   deleteCourseOnce,
@@ -21,9 +24,10 @@ import {
   moveCourseOnce,
   renameCourseOnce,
 } from '@/lib/server/courses/keyed-commands';
+import { readLearningPosition, saveLearningPosition } from '@/lib/server/courses/progress';
 import { readCourseScenes, readCourseSnapshot } from '@/lib/server/courses/read';
 
-import { notFound, ownerCommand, unstorable } from './owner-command';
+import { commonRefusal, notFound, ownerCommand, unstorable } from './owner-command';
 
 async function database(): Promise<Queryable> {
   const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
@@ -107,6 +111,35 @@ export const getCourseScenes: OperationHandler<'getCourseScenes'> = async ({
   }
 };
 
+export const getCourseProgress: OperationHandler<'getCourseProgress'> = async ({
+  caller,
+  params,
+}) => {
+  try {
+    const position = await readLearningPosition(await database(), caller.principal, params.id!);
+    return json(200, { position });
+  } catch (error) {
+    if (error instanceof DocumentNotFoundError) return notFound();
+    throw error;
+  }
+};
+
+export const putCourseProgress: OperationHandler<'putCourseProgress'> = async ({
+  caller,
+  params,
+  body,
+}) => {
+  const refused = unstorable(body.sceneId);
+  if (refused) return refused;
+  try {
+    return json(200, { position: await saveLearningPosition(caller.principal, params.id!, body) });
+  } catch (error) {
+    const refusal = commonRefusal(error);
+    if (!refusal) throw error;
+    return refusal;
+  }
+};
+
 export const createCourse: OperationHandler<'createCourse'> = async ({
   caller,
   idempotencyKey,
@@ -125,6 +158,32 @@ export const createCourse: OperationHandler<'createCourse'> = async ({
   );
 };
 
+const TAKEN_BY = {
+  owner: ['COURSE_EXISTS', 'The course is there already'],
+  'owner-deleted': ['COURSE_DELETED', 'The course was deleted'],
+  other: ['COURSE_ID_TAKEN', 'The id belongs to another course'],
+} as const;
+
+export const addCourse: OperationHandler<'addCourse'> = async ({
+  caller,
+  idempotencyKey,
+  params,
+  body,
+}) =>
+  ownerCommand(
+    'course',
+    idempotencyKey,
+    () => addCourseOnce(caller.principal, idempotencyKey, params.id!, body),
+    (error) => {
+      if (error instanceof InvalidCourseError) return invalid(error.message);
+      if (isStageIdTakenError(error)) {
+        const [code, message] = TAKEN_BY[error.holder];
+        return refuse(409, code, message);
+      }
+      return undefined;
+    },
+  );
+
 export const renameCourse: OperationHandler<'renameCourse'> = async ({
   caller,
   idempotencyKey,
@@ -138,6 +197,17 @@ export const renameCourse: OperationHandler<'renameCourse'> = async ({
       renameCourseOnce(caller.principal, idempotencyKey, params.id!, name),
     )
   );
+};
+
+export const editCourse: OperationHandler<'editCourse'> = async ({ caller, params, body }) => {
+  try {
+    return json(200, await applyCourseEdit(caller.principal, params.id!, body));
+  } catch (error) {
+    if (error instanceof InvalidCourseEditError) return invalid(error.message);
+    const refusal = commonRefusal(error);
+    if (!refusal) throw error;
+    return refusal;
+  }
 };
 
 export const moveCourse: OperationHandler<'moveCourse'> = ({

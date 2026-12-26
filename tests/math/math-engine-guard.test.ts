@@ -18,7 +18,6 @@ const ALLOWLIST: Record<string, { kind: 'render-calls' | 'reviewed'; reason: str
     reason: 'agent whiteboard tool',
   },
   'lib/edit/slide-edit-elements.ts': { kind: 'render-calls', reason: 'slide latex elements' },
-  'lib/export/latex-to-omml.ts': { kind: 'render-calls', reason: 'legacy PPTX export via Temml' },
   'packages/@openmaic/exporter/src/latex-to-omml.ts': {
     kind: 'render-calls',
     reason: 'PPTX export via Temml',

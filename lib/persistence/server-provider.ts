@@ -16,9 +16,11 @@ import { validateAppScene, validateAppStage } from '@/lib/document-store/validat
 import { configuredLazyAssetByteStore } from '@/lib/persistence/asset-byte-store';
 import { resolveAssetPendingTtlMs } from '@/lib/persistence/asset-pending-ttl';
 import { resolveAssetQuotaBytes } from '@/lib/persistence/asset-quota';
+import { survivingPool } from '@/lib/persistence/database-connection';
 import { ensureLegacyClassroomImportSchema } from '@/lib/persistence/legacy-classroom-imports';
 import { ensureOwnerMaterialSchema } from '@/lib/persistence/owner-materials';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
+import { ensureOwnerProfileSchema } from '@/lib/persistence/owner-profiles';
 import { ensurePlanAccountSignInSchema } from '@/lib/persistence/plan-account-sign-ins';
 import { resolvePersistencePoolMax } from '@/lib/persistence/pool-size';
 import { ensureRuntimeCommandSchema } from '@/lib/persistence/runtime-commands';
@@ -91,7 +93,7 @@ async function createServerPersistenceProvider(
   // Same reason, same moment: the window an allocation has to be claimed by a
   // document before the collector expires it.
   const pendingTtlMs = resolveAssetPendingTtlMs();
-  const pool = poolFactory(connectionString);
+  const pool = survivingPool(poolFactory(connectionString));
   const queryable = pool as unknown as ConnectableQueryable;
   try {
     // One instance at a time: see withSchemaBootstrapLock. The ownership
@@ -110,6 +112,7 @@ async function createServerPersistenceProvider(
       await ensureOwnerAgentSchema(locked);
       await ensureRuntimeCommandSchema(locked);
       await ensurePlanAccountSignInSchema(locked);
+      await ensureOwnerProfileSchema(locked);
     });
     const withTransaction = nodePostgresTransaction(queryable);
     const byteStore = configuredLazyAssetByteStore(queryable);

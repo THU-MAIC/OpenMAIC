@@ -4,7 +4,8 @@
  * Four points where a host adds product behavior without forking a route:
  *
  * - {@link CourseHooks}: admit or refuse the creation of a course and attach
- *   attributes to it, and hear of it once it is created.
+ *   attributes to it, hear of it once it is created, and decide who besides
+ *   its owner may read it.
  * - {@link LibraryProvider}: which courses the Runtime's `GET /v1/courses` lists
  *   besides the owner's own.
  * - {@link BeforeAssetAllocate}: refuse an asset upload before anything is
@@ -75,8 +76,25 @@ export type CourseCreateDecision =
       readonly message?: string;
     };
 
+/** Who wants to read which course, as {@link CourseHooks.authorizeRead} is asked. */
+export interface CourseReadContext {
+  /**
+   * The reader. For a read that has no request (an agent run, the report of a
+   * project) it is known by its owner id alone: `channel` is `'stored'`, and
+   * roles a request would have brought are missing. Decide by `ownerId` where
+   * that matters.
+   */
+  readonly principal: OwnerPrincipal;
+  readonly courseId: string;
+  /** Who owns the course; never the reader. */
+  readonly ownerId: string;
+}
+
+/** The answer of {@link CourseHooks.authorizeRead}. */
+export type CourseReadDecision = { readonly allow: boolean };
+
 /**
- * A host's say in the creation of courses. It never receives core's database
+ * A host's say in the creation and the reading of courses. It never receives core's database
  * transaction: what must exist exactly when the course does goes into the
  * attributes, and the host writes its own tables on its own connection.
  */
@@ -108,6 +126,21 @@ export interface CourseHooks {
   onCreated?(
     event: CourseCreateContext & { readonly attributes: CourseAttributes },
   ): void | Promise<void>;
+  /**
+   * May this principal read this course of another owner? Without it, whoever
+   * knows a course's id may. A refusal answers as a course that does not
+   * exist, for the course, its state, a copy of it and its media.
+   *
+   * Also asked when a course names a file of the old shared partition that other
+   * courses use, so that a refused file cannot be read through a course of
+   * one's own.
+   *
+   * Not asked about an owner reading its own course, nor for a list. Asked at
+   * every read, so often more than once for one page of a course: once for
+   * each image and recording too. Keep it fast. A throw, a malformed answer or
+   * none within 5 seconds fails the read.
+   */
+  authorizeRead?(context: CourseReadContext): Promise<CourseReadDecision>;
 }
 
 /** What {@link LibraryProvider.list} is given. */
@@ -166,16 +199,15 @@ export interface AssetAllocateRequest {
  * Called for every request that stores asset bytes over
  * `/api/persistence/assets` -- an allocation (`POST /assets`) or a replace
  * (`PUT /assets/{id}/content`) -- after the owner is resolved and before the
- * upload body is read: no bytes are stored and no quota is counted yet. Project
- * packages a classroom import installs through `/api/pbl/v3/packages` are
- * admitted here too (`operation: 'create'`), once per request, after the body is
- * read and validated and before they are stored; a refusal fails that import.
+ * upload body is read: no bytes are stored and no quota is counted yet.
  * Resolve `undefined` to let the upload proceed, or a `Response` to answer the
  * request with it instead.
  *
- * Scope: HTTP uploads. Media an agent run generates on the server (images,
- * videos) is stored by the run directly; it is bounded by the per-owner quota
- * and by which generation tools the deployment enables, not by this hook.
+ * Scope: HTTP uploads. A course package is asked about as a whole instead
+ * (`authorizeUpload` of the generation run hooks). Media an agent run generates
+ * on the server (images, videos) is stored by the run directly; it is bounded
+ * by the per-owner quota and by which generation tools the deployment enables,
+ * not by this hook.
  */
 export type BeforeAssetAllocate = (
   principal: OwnerPrincipal,

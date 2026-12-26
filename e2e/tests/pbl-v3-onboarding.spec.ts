@@ -1306,9 +1306,9 @@ async function narratedProject(page: Page, learningEvents: Parameters<typeof pro
   header.writeUInt32LE(36 + pcm.length, 4);
   header.writeUInt32LE(pcm.length, 40);
   const base64 = Buffer.concat([header, pcm]).toString('base64');
-  await page.route('**/api/generate/tts', async (route) => {
+  await page.route('**/api/v1/speech', async (route) => {
     requested.push(route.request().postDataJSON().text);
-    await route.fulfill({ json: { base64, format: 'wav' } });
+    await route.fulfill({ json: { audio: base64, format: 'wav' } });
   });
   const fixture = await project(page, learningEvents, { started: true, explanationBoard: true });
   const show = async (entries: NarratedEntry[]) => {

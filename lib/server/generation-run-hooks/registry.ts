@@ -37,6 +37,7 @@ const FUNCTION_HOOKS = [
   'authorizeStart',
   'authorizeSessionTurn',
   'authorizeUpload',
+  'authorizeExport',
   'authorizeMaterial',
   'wrapExecution',
   'classifyFailure',

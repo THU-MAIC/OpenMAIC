@@ -1,7 +1,12 @@
 import { expect, test } from '../fixtures/base';
 import { createSettingsStorage } from '../fixtures/test-data/settings';
 import { ClassroomPage } from '../pages/classroom.page';
-import { seedServerDocument, setCurrentScene, uniqueStageId } from '../fixtures/server-seed';
+import {
+  gotoSettled,
+  seedServerDocument,
+  setCurrentScene,
+  uniqueStageId,
+} from '../fixtures/server-seed';
 
 const TEST_STAGE_PREFIX = 'e2e-interactive-component-reference';
 const SCENE_ID = 'scene-interactive-slider';
@@ -24,7 +29,7 @@ async function seedDatabase(page: import('@playwright/test').Page): Promise<stri
     localStorage.setItem('maic:account:settings-storage', settings);
   }, SETTINGS_STORAGE);
 
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoSettled(page, '/');
   const stageId = uniqueStageId(TEST_STAGE_PREFIX);
   const now = Date.now();
   await seedServerDocument(page, {

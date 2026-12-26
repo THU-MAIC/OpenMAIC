@@ -41,6 +41,13 @@ if (process.env.TEST_LOAD_LOCAL_ENV === '1') {
   }
 }
 
+// PGlite runs initdb in WASM, sometimes inside each test, sometimes in a hook.
+// Keep the real module and give only files importing it time for a cold start.
+vi.mock('@electric-sql/pglite', (importOriginal) => {
+  vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+  return importOriginal();
+});
+
 // `server-only` throws whenever it is imported outside a React Server
 // Components build, which is how Next keeps server modules out of client
 // bundles. Tests load those modules as the server does, so the marker is inert.

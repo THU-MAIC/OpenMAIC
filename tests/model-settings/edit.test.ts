@@ -185,6 +185,8 @@ describe('providers', () => {
     const view = makeView({ providers: [workspaceProvider('acme'), workspaceProvider('work')] });
     expect(providerLabel(view, 'acme')).toBe('Acme');
     expect(providerLabel(view, 'work')).toBe('work');
+    const custom = makeView({ providers: [{ ...workspaceProvider('qa'), name: 'QA Service' }] });
+    expect(providerLabel(custom, 'qa')).toBe('QA Service');
   });
 
   it('asks for a base URL and models only where the preset needs them', () => {

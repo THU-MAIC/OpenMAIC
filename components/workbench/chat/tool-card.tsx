@@ -22,6 +22,7 @@ import { Check, ChevronDown, ChevronRight, Loader2, X } from 'lucide-react';
 import type { ChatNode, PlannedPage } from '@/lib/workbench/session-store';
 import { defaultWorkbenchTranslator, type WorkbenchTranslator } from '@/lib/i18n/workbench';
 import { skillLabelForId, useAgentSkills } from '@/lib/workbench/agent-skills';
+import { fetchSkillContent } from '@/lib/workbench/agent-skills-client';
 import { wbStyles as styles } from './chat-styles';
 import { formatDurationBetween } from './format';
 import { formatToolPayload, isSkillLoadTool, presentTool } from './tool-presentation';
@@ -137,13 +138,8 @@ export function ToolCard({
     }
     setSkillContentLoading(true);
     setSkillContentError(false);
-    void fetch(`/api/agent/skills/${encodeURIComponent(createdSkillId)}`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`skill content request failed: ${response.status}`);
-        const body = (await response.json()) as { content?: unknown };
-        if (typeof body.content !== 'string') throw new Error('skill content is missing');
-        setLoadedSkillContent(body.content);
-      })
+    void fetchSkillContent(createdSkillId)
+      .then(setLoadedSkillContent)
       .catch(() => setSkillContentError(true))
       .finally(() => setSkillContentLoading(false));
   };

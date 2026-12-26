@@ -138,9 +138,14 @@ const noticeIncomplete = ({ out }: Context, id: string) =>
 async function uploadAll(context: Context, files: readonly LocalFile[]): Promise<string[]> {
   const registered: Registered[] = [];
   let completed = 0;
+  let current: LocalFile | undefined;
   try {
-    for (const file of files) registered.push(await register(context, file));
+    for (const file of files) {
+      current = file;
+      registered.push(await register(context, file));
+    }
     for (const file of registered) {
+      current = file;
       await sendContent(context, file);
       completed += 1;
     }
@@ -160,6 +165,14 @@ async function uploadAll(context: Context, files: readonly LocalFile[]): Promise
         () => false,
       );
       if (!answers && index >= completed) noticeIncomplete(context, id);
+    }
+    if (
+      files.length > 1 &&
+      current &&
+      error instanceof CliError &&
+      error.exitCode === EXIT.refused
+    ) {
+      throw new CliError(error.exitCode, `${plain(current.file)}: ${error.message}`);
     }
     throw error;
   }

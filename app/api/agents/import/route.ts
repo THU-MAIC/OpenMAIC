@@ -3,7 +3,7 @@
  * browser to the request owner's (the one-way legacy browser import,
  * `lib/legacy-browser-import/agents-import.ts`). Body: `{ agents }`.
  *
- * Each agent is checked like a create (`customAgentSchema`); one that fails,
+ * Each agent is checked with `customAgentSchema`; one that fails,
  * names a built-in id, or uses an id the owner already has (whose agent is
  * kept) is skipped with the reason, and the rest are imported in one
  * transaction. The importer sends at most `MAX_IMPORT_BATCH_AGENTS` agents in
@@ -24,10 +24,10 @@ import {
   MAX_IMPORT_BODY_BYTES,
   type CustomAgent,
 } from '@/lib/orchestration/registry/schema';
+import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import {
   agentsJsonError,
   agentsPool,
-  agentWriteErrorResponse,
   bodyTooLargeResponse,
   readCappedJson,
 } from '@/lib/server/agents/http';
@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
         { headers },
       );
     } catch (error) {
-      const refused = agentWriteErrorResponse(error, headers);
+      const refused = ownerWriteErrorResponse(error, headers);
       if (refused) return refused;
       throw error;
     }

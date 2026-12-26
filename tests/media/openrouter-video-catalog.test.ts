@@ -1,25 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { POST } from '@/app/api/generate/video/route';
 import { openRouterVideoOptions } from '@/lib/media/adapters/openrouter-video-catalog';
+import type { VideoGenerationOptions } from '@/lib/media/types';
+import { generateVideoStep } from '@/lib/server/generation/steps/video';
+import type { MediaConnection } from '@/lib/server/model-config/media';
 import { recordGenerationUsage } from '@/lib/server/usage-storage';
-import { jsonRequest } from '../server/generation-steps/helpers';
+import { testLogger } from '../server/generation-steps/helpers';
 
-const { send, slot } = vi.hoisted(() => ({
-  send: vi.fn(),
-  slot: {
-    providerId: 'openrouter-video',
-    modelId: '',
-    apiKey: 'test-key',
-    baseUrl: 'https://gateway.example/v1',
-    managed: false,
-    origin: 'configuration',
-  },
-}));
+const { send } = vi.hoisted(() => ({ send: vi.fn() }));
+const connection: MediaConnection = {
+  providerId: 'openrouter-video',
+  apiKey: 'test-key',
+  baseUrl: 'https://gateway.example/v1',
+  managed: false,
+  userEndpoint: false,
+  origin: 'configuration',
+};
 
-vi.mock('@/lib/server/model-config/media', async (original) => ({
-  ...(await original<typeof import('@/lib/server/model-config/media')>()),
-  resolveMediaSlot: async () => slot,
-}));
 vi.mock('@/lib/server/provider-fetch', () => ({ providerFetch: send }));
 vi.mock('@/lib/server/usage-storage', () => ({ recordGenerationUsage: vi.fn() }));
 
@@ -57,7 +53,7 @@ describe('OpenRouter video catalog', () => {
       };
       return Response.json({ data: allowed ? [row] : [] });
     };
-    const gateway = { ...config, baseUrl: slot.baseUrl, fetchImpl };
+    const gateway = { ...config, baseUrl: connection.baseUrl, fetchImpl };
     expect(await openRouterVideoOptions(gateway)).toMatchObject({
       durations: { values: [-1, 4] },
       resolutions: ['720p'],
@@ -69,12 +65,24 @@ describe('OpenRouter video catalog', () => {
   });
 });
 
-function generate(model: string, options = {}) {
-  slot.modelId = model;
-  return POST(
-    jsonRequest('http://localhost/api/generate/video', { prompt: 'A river', ...options }),
+function generate(modelId: string, options: Record<string, unknown> = {}) {
+  return generateVideoStep(
+    {
+      options: { prompt: 'A river', ...options } as VideoGenerationOptions,
+      connection: { ...connection, modelId },
+    },
+    { log: testLogger() },
   );
 }
+
+const refusal = (attempt: Promise<unknown>) =>
+  attempt.then(
+    () => expect.unreachable('the step accepted the options'),
+    (error: { reason?: string; message: string }) => {
+      expect(error.reason).toBe('invalid-options');
+      return error.message;
+    },
+  );
 
 describe('OpenRouter video submissions', () => {
   const submitted: unknown[] = [];
@@ -100,13 +108,9 @@ describe('OpenRouter video submissions', () => {
   });
 
   it('rejects unsupported values with the model’s choices before submitting a job', async () => {
-    const response = await generate(veo.id, {
-      duration: 5,
-      aspectRatio: '4:3',
-      resolution: '480p',
-    });
-    expect(response.status).toBe(400);
-    const { error } = await response.json();
+    const error = await refusal(
+      generate(veo.id, { duration: 5, aspectRatio: '4:3', resolution: '480p' }),
+    );
     expect(error).toContain('4, 6, 8 s');
     expect(error).toContain('16:9, 9:16');
     expect(error).toContain('720p, 1080p, 4k');
@@ -123,7 +127,7 @@ describe('OpenRouter video submissions', () => {
   });
 
   it('checks a non-seed model only on the fields it lists', async () => {
-    expect((await generate('other/model', { duration: 4 })).status).toBe(400);
+    await refusal(generate('other/model', { duration: 4 }));
     await generate('other/model', { duration: 3, aspectRatio: '2:1' });
     expect(submitted).toEqual([
       { model: 'other/model', prompt: 'A river', duration: 3, aspect_ratio: '2:1' },
@@ -131,9 +135,10 @@ describe('OpenRouter video submissions', () => {
   });
 
   it('rejects malformed options even when the catalog lists no choices', async () => {
-    const response = await generate('partial', { resolution: 123, aspectRatio: {}, duration: 2.5 });
-    expect(response.status).toBe(400);
-    expect((await response.json()).error).toMatch(/resolution.*aspect ratio.*duration/);
+    const error = await refusal(
+      generate('partial', { resolution: 123, aspectRatio: {}, duration: 2.5 }),
+    );
+    expect(error).toMatch(/resolution.*aspect ratio.*duration/);
     expect(submitted).toHaveLength(0);
   });
 
@@ -142,18 +147,18 @@ describe('OpenRouter video submissions', () => {
     const model = 'bytedance/seedance-2.5';
     await generate(model, { duration: -1 });
     expect(submitted).toEqual([{ model, prompt: 'A river', duration: -1 }]);
-    expect((await generate(veo.id, { duration: -1 })).status).toBe(400);
+    await refusal(generate(veo.id, { duration: -1 }));
   });
 
   it('lets a portrait-only model choose an omitted course ratio and estimates an unreadable clip', async () => {
     const model = 'portrait';
     const catalog = { data: [{ id: model, supported_aspect_ratios: ['9:21'] }] };
     send.mockResolvedValueOnce(Response.json(catalog));
-    await generate(model, { fromOutline: true });
+    await generate(model);
     expect(submitted).toEqual([{ model, prompt: 'A river' }]);
     send.mockResolvedValueOnce(Response.json(catalog));
-    const response = await generate(model, { aspectRatio: '9:21' });
-    expect((await response.json()).result).toMatchObject({ width: 720, height: 1680 });
+    const result = await generate(model, { aspectRatio: '9:21' });
+    expect(result).toMatchObject({ width: 720, height: 1680 });
   });
 
   it('keeps old defaults on a gateway without a catalog endpoint', async () => {
@@ -182,8 +187,7 @@ describe('OpenRouter video submissions', () => {
       .mockResolvedValueOnce(Response.json({ data: [veo] }))
       .mockResolvedValueOnce(Response.json({ id: 'job', status: 'completed' }))
       .mockResolvedValueOnce(new Response(new Uint8Array(clip)));
-    const response = await generate(veo.id);
-    return (await response.json()).result;
+    return generate(veo.id);
   }
 
   it('records the downloaded video track, even when the request omitted duration and resolution', async () => {

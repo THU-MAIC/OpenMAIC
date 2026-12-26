@@ -12,7 +12,6 @@ vi.mock('@/lib/device-storage/database', () => ({
 }));
 
 import {
-  deleteRegisteredVoice,
   ensureRegisteredVoice,
   registerVoiceFromReference,
 } from '@/lib/audio/voice-registration-client';
@@ -96,29 +95,40 @@ describe('ensureRegisteredVoice memoization', () => {
     await ensureRegisteredVoice('voxcpm-tts', { voiceDesign }, { ttsModelId: 'model-d' });
     const [, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     const body = JSON.parse(String(init.body));
-    for (const field of ['providerId', 'ttsModelId', 'ttsApiKey', 'ttsBaseUrl']) {
-      expect(body).not.toHaveProperty(field);
-    }
+    expect(Object.keys(body).sort()).toEqual(['design', 'voiceId']);
   });
 
-  it('registers and deletes a user voice without routing fields', async () => {
+  it('registers a user voice for the service it was recorded for, without a model or key', async () => {
     const f = okFetch();
     await registerVoiceFromReference('qwen-tts', {
       name: 'My voice',
       referenceAudio: new Blob(['wav'], { type: 'audio/wav' }),
+      expectedServiceId: 'speech',
+      expectedRevision: 4,
     });
-    expect(
-      JSON.parse(String((f.mock.calls[0] as unknown as [string, RequestInit])[1].body)),
-    ).toMatchObject({ expectedProviderId: 'qwen-tts' });
-    expect(
-      JSON.parse(String((f.mock.calls[0] as unknown as [string, RequestInit])[1].body)),
-    ).not.toHaveProperty('refText');
-    await deleteRegisteredVoice('qwen-tts', 'x');
-    for (const call of f.mock.calls as unknown as [string, RequestInit][]) {
-      const body = JSON.parse(String(call[1].body));
-      expect(body).not.toHaveProperty('providerId');
-      expect(body).not.toHaveProperty('ttsModelId');
-    }
-    expect(f).toHaveBeenCalledTimes(2);
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/v1/voices');
+    expect(JSON.parse(String(init.body))).toEqual({
+      provider: 'qwen-tts',
+      service: 'speech',
+      expectedSeq: 4,
+      voiceId: 'My voice',
+      referenceAudio: btoa('wav'),
+      mimeType: 'audio/wav',
+    });
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the inline prompt when the registration is refused', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({ error: { code: 'GENERATION_FAILED', message: 'x' } }, { status: 500 }),
+      ),
+    );
+    const voiceDesign = { identity: 'refused teacher', texture: 'warm', delivery: 'calm' };
+    await expect(
+      ensureRegisteredVoice('voxcpm-tts', { voiceDesign }, { ttsModelId: 'model-e' }),
+    ).resolves.toBeUndefined();
   });
 });

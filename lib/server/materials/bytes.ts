@@ -1,3 +1,4 @@
+import { getConfiguredMaterialByteStore } from '../persistence-hooks/registry';
 import { serverDataRoot } from '../runtime/data-root';
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -8,9 +9,17 @@ import { pipeline } from 'node:stream/promises';
 
 export type MaterialByteInput = Buffer | Uint8Array | Readable | ReadableStream<Uint8Array>;
 
+/**
+ * Where the files of materials outside the asset pool are kept, by path-like
+ * key: the originals and extraction results of materials uploaded before the
+ * pool, and what a conversation collects. A host may bring its own
+ * (`configureMaterialByteStore`, `lib/server/persistence-hooks/`).
+ */
 export interface MaterialByteStore {
   put(key: string, body: MaterialByteInput, mime?: string): Promise<void>;
+  /** Rejects when there is no such object. */
   get(key: string): Promise<Buffer>;
+  /** Resolves when the object is gone, also when there was none. */
   delete(key: string): Promise<void>;
   /** Delete every object whose key starts with `prefix` (a `/`-terminated folder). */
   deletePrefix(prefix: string): Promise<void>;
@@ -69,7 +78,7 @@ export class LocalMaterialByteStore implements MaterialByteStore {
 let sharedStore: MaterialByteStore | null = null;
 
 export function getMaterialByteStore(): MaterialByteStore {
-  sharedStore ??= new LocalMaterialByteStore();
+  sharedStore ??= getConfiguredMaterialByteStore() ?? new LocalMaterialByteStore();
   return sharedStore;
 }
 

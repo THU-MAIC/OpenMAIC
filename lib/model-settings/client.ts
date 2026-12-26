@@ -1,15 +1,24 @@
 /**
- * Client for the workspace model settings (`/api/model-config`, RFC #1701).
+ * Client for the workspace model settings: the `model-settings` resource of
+ * the Runtime contract, which the web server forwards under `/api/v1`.
  *
  * Everything the settings UI shows comes from the server's view: slots,
- * providers, presets and the revision to write against. This module keeps one
- * cached view per page and applies changes against its revision. A stale
- * revision (409 CONFLICT) or a slot the deployment has just locked reloads the
- * view, so the caller only has to tell the user.
+ * providers, presets and the revision to write against (the resource's `seq`).
+ * This module keeps one cached view per page and applies changes against its
+ * revision. A stale revision (409 CONFLICT) or a slot the deployment has just
+ * locked reloads the view, so the caller only has to tell the user.
  *
  * The types are imported from the server module as types only: nothing of it
  * runs in the browser.
  */
+import { CHATGPT_PLAN_API, CHATGPT_PLAN_PROVIDER_ID } from '@/lib/chatgpt-plan/shared';
+import { sendCommand } from '@/lib/utils/runtime-command';
+import {
+  createRuntimeClient,
+  RuntimeApiError,
+  type ModelSettings,
+  type ModelSettingsChange as RuntimeModelSettingsChange,
+} from '@/runtime/contract/generated/sdk';
 import { loadAccountModelDetails } from './account-models';
 import type {
   ModelSettingsChange,
@@ -28,8 +37,6 @@ export type {
   SlotView,
   TargetView,
 };
-
-export const MODEL_SETTINGS_ENDPOINT = '/api/model-config';
 
 export interface ModelSettingsState {
   /**
@@ -68,14 +75,24 @@ export type ApplyChange = (
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-async function errorBody(response: Response): Promise<{ code?: string; message?: string }> {
-  try {
-    const body = (await response.json()) as { error?: { code?: string; message?: string } };
-    return body.error ?? {};
-  } catch {
-    return {};
-  }
+/** The web routes that list an account's models, by the plan's id. */
+const ACCOUNT_MODELS_URLS: Readonly<Record<string, string>> = {
+  [CHATGPT_PLAN_PROVIDER_ID]: CHATGPT_PLAN_API.models,
+};
+
+/** The settings as the UI and the import of old browser settings know them. */
+function viewOf({ seq, providers, ...settings }: ModelSettings): ModelSettingsView {
+  return {
+    ...settings,
+    revision: seq === 0 ? null : seq,
+    providers: providers.map(({ accountPlan, ...provider }) => {
+      const accountModelsUrl = accountPlan && ACCOUNT_MODELS_URLS[accountPlan];
+      return accountModelsUrl ? { ...provider, accountModelsUrl } : provider;
+    }),
+  } as ModelSettingsView;
 }
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** A view's revision for ordering: none yet (null) is older than any. */
 function revisionOf(view: ModelSettingsView | null): number {
@@ -83,6 +100,8 @@ function revisionOf(view: ModelSettingsView | null): number {
 }
 
 export function createModelSettingsClient(fetchImpl: Fetch) {
+  // No token: the web server resolves the owner from the page's own identity.
+  const runtime = createRuntimeClient({ baseUrl: '/api', fetch: fetchImpl as typeof fetch });
   const idle: ModelSettingsState = { phase: 'idle', view: null };
   let state = idle;
   let loading: Promise<ModelSettingsState> | null = null;
@@ -132,19 +151,12 @@ export function createModelSettingsClient(fetchImpl: Fetch) {
 
   async function fetchView(): Promise<ModelSettingsState> {
     try {
-      const response = await fetchImpl(MODEL_SETTINGS_ENDPOINT, { cache: 'no-store' });
-      if (response.status === 404) return { phase: 'unavailable', view: null };
-      if (!response.ok) {
-        const { message } = await errorBody(response);
-        return { phase: 'error', view: state.view, error: message ?? `HTTP ${response.status}` };
-      }
-      return { phase: 'ready', view: (await response.json()) as ModelSettingsView };
+      return { phase: 'ready', view: viewOf(await runtime.getModelSettings()) };
     } catch (error) {
-      return {
-        phase: 'error',
-        view: state.view,
-        error: error instanceof Error ? error.message : String(error),
-      };
+      if (error instanceof RuntimeApiError && error.status === 404) {
+        return { phase: 'unavailable', view: null };
+      }
+      return { phase: 'error', view: state.view, error: messageOf(error) };
     }
   }
 
@@ -197,32 +209,34 @@ export function createModelSettingsClient(fetchImpl: Fetch) {
     return read;
   }
 
-  /** Interpret a write's answer before applying it to the originating workspace. */
-  async function write(view: ModelSettingsView, change: ModelSettingsChange): Promise<ApplyResult> {
+  /** Send a change; answers the revision it was saved as, or why it was not. */
+  async function write(
+    view: ModelSettingsView,
+    change: ModelSettingsChange,
+  ): Promise<{ ok: true; seq: number } | Extract<ApplyResult, { ok: false }>> {
+    const body = {
+      expectedSeq: view.revision ?? 0,
+      change: change as RuntimeModelSettingsChange,
+    };
     try {
-      const response = await fetchImpl(MODEL_SETTINGS_ENDPOINT, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ revision: view.revision, change }),
-      });
-      if (response.ok) return { ok: true, view: (await response.json()) as ModelSettingsView };
-      if (response.status === 404) {
+      const { seq } = await sendCommand('model-settings', (idempotencyKey) =>
+        runtime.updateModelSettings({ idempotencyKey, body }),
+      );
+      return { ok: true, seq };
+    } catch (error) {
+      const message = messageOf(error);
+      // A lost request or answer, or a server or gateway error, may have been saved.
+      if (!(error instanceof RuntimeApiError) || error.status >= 500) {
+        return { ok: false, reason: 'unconfirmed', message };
+      }
+      const { status, code } = error;
+      if (status === 404) {
         return { ok: false, reason: 'unavailable', message: 'Model settings are not available' };
       }
-      const { code, message = `HTTP ${response.status}` } = await errorBody(response);
-      // A server or gateway error may arrive after the write was saved.
-      if (response.status >= 500) return { ok: false, reason: 'unconfirmed', message };
-      if (response.status === 409) {
+      if (status === 409) {
         return { ok: false, reason: code === 'SLOT_LOCKED' ? 'locked' : 'conflict', code, message };
       }
-      return { ok: false, reason: response.status === 400 ? 'invalid' : 'failed', code, message };
-    } catch (error) {
-      // A lost request or truncated answer may also have been saved.
-      return {
-        ok: false,
-        reason: 'unconfirmed',
-        message: error instanceof Error ? error.message : String(error),
-      };
+      return { ok: false, reason: status === 400 ? 'invalid' : 'failed', code, message };
     }
   }
 
@@ -251,10 +265,15 @@ export function createModelSettingsClient(fetchImpl: Fetch) {
     const result = await write(view, change);
     if (owner !== workspace) return workspaceChanged;
     if (result.ok) {
-      // An answer older than a view read meanwhile does not replace it: the
-      // caller gets the view that is current.
-      if (newer(result.view)) adopt(result.view);
-      return { ok: true, view: state.view ?? result.view };
+      const { error } = await load({ fresh: true });
+      if (owner !== workspace) return workspaceChanged;
+      // The view that is current, which another change may have moved on.
+      if (state.view && revisionOf(state.view) >= result.seq) return { ok: true, view: state.view };
+      return {
+        ok: false,
+        reason: 'unconfirmed',
+        message: error ?? 'Could not load the settings',
+      };
     }
     if (result.reason === 'unavailable') {
       setState({ phase: 'unavailable', view: null });

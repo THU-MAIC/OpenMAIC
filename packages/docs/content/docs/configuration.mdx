@@ -344,18 +344,12 @@ A deployment that wants users to reach internal services declares those provider
 
 ### API clients and deprecated request fields
 
-In 1.7.0, the connection fields below return HTTP 400 with migration instructions, regardless of `allowUserKeys`. Use slots for normal calls, `provider` for saved-provider tests, and `previewProvider` / `previewModel` for previews. A PDF request may still select a local parser such as `unpdf`. Per-request thinking and Baidu sub-source selections are ignored.
+In 1.7.0, the connection fields below return HTTP 400 with migration instructions, regardless of `allowUserKeys`. Use slots for normal calls and `provider` for saved-provider tests. A PDF request may still select a local parser such as `unpdf`. Per-request thinking and Baidu sub-source selections are ignored.
 
 | Route | Retired fields |
 | --- | --- |
 | `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
-| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (without a saved provider) |
-| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
 | `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (remote only) |
-| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
-| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
 
 Generation requests no longer need to carry keys or model choices: browserless API calls such as `/api/generate-classroom` resolve through the same slots as the web app, for the workspace of the caller.
 
@@ -573,9 +567,6 @@ NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI=true
 # Show the video export entry point
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true
 
-# Show the experimental PPTX import entry point
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true
-
 # Docs site opened from the account menu (default: /docs on the same origin)
 NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 ```
@@ -584,13 +575,7 @@ Classroom chat always runs on Pi, which requires a model with tool (function) ca
 
 The old director-graph classroom chat has been removed, and `NEXT_PUBLIC_PI_CHAT_ENABLED` no longer selects a chat path. Remove it from your configuration: a production build accepts only unset, an empty string, `true` or `1` (exact match) and fails with migration guidance on any other value. With Docker Compose, the service `env_file` (`.env.local`) supplies runtime values, not build args.
 
-PPTX import is still experimental, and its parsed output is not yet fully integrated into the classroom data flow. All `NEXT_PUBLIC_*` variables above are build-time flags. Docker deployments must also pass them as build args; setting them only as container runtime environment variables is not sufficient.
-
-### Exporter SDK rollout
-
-The app uses `@openmaic/exporter` by default for PPTX, Resource Pack, standalone HTML, offline HTML ZIP, and classroom ZIP exports. To roll back to the original exporter, set the server runtime variable `OPENMAIC_ENABLE_EXPORTER_SDK=false` or `0`. Unset it or set it to `true` or `1` to restore the SDK.
-
-Restart the application instance and refresh the page to apply either change. The same build can run with either setting. For Docker Compose, set the variable in `.env.local` and apply it with `docker compose up -d --force-recreate openmaic`.
+All `NEXT_PUBLIC_*` variables above are build-time flags. Docker deployments must also pass them as build args; setting them only as container runtime environment variables is not sufficient.
 
 ## Other server options
 

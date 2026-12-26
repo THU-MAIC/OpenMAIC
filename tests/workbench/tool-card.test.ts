@@ -60,7 +60,7 @@ describe('create_skill tool card', () => {
 
     expect(button.getAttribute('aria-expanded')).toBe('true');
     expect(host.textContent).toContain(content);
-    expect(fetch).toHaveBeenCalledWith('/api/agent/skills/usk_1');
+    expect(vi.mocked(fetch).mock.calls[0]![0]).toBe('/api/v1/skills/usk_1');
   });
 
   it('uses durable result details without another request', async () => {

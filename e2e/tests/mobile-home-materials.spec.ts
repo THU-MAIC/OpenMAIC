@@ -247,7 +247,7 @@ test('parser changes while settings is open notify once and leave a transient ma
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('locale', 'en-US'));
   await mockApi.mockMaterials({ pollsUntilReady: 1 });
-  await page.route('**/api/generate-classroom/capabilities', (route) =>
+  await page.route('**/api/v1/generation-options', (route) =>
     route.fulfill({
       json: {
         success: true,
@@ -269,7 +269,7 @@ test('parser changes while settings is open notify once and leave a transient ma
     }),
   );
   let parser = 'mineru-cloud';
-  await page.route('**/api/model-config', (route) =>
+  await page.route('**/api/v1/model-settings', (route) =>
     route.fulfill({
       json: createModelSettingsView({ ...DEFAULT_MODEL_SETTINGS, media: { document: parser } }),
     }),
@@ -291,9 +291,9 @@ test('parser changes while settings is open notify once and leave a transient ma
     page.locator('[data-testid="course-material-chip"][data-status="ready"]'),
   ).toHaveCount(3);
   await options.getByRole('button', { name: 'Done', exact: true }).click();
-  // Settings reads the updated server view when its model section mounts.
-  parser = 'unpdf';
   await options.getByRole('button', { name: 'All settings', exact: true }).click();
+  // Changed in another tab: the page reads the settings when it is told so.
+  parser = 'unpdf';
   const toast = page.locator('[data-sonner-toast]');
   await expect(toast).toHaveCount(1);
   await expect(toast).toContainText("unpdf can't read this file type");
@@ -344,7 +344,7 @@ test('a late policy refusal does not restore a notice after returning from mater
   const responseGate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route('**/api/generate-classroom/capabilities', async (route) => {
+  await page.route('**/api/v1/generation-options', async (route) => {
     await responseGate;
     await route.fulfill({ status: 503, json: { error: 'Late policy refusal' } });
   });
@@ -353,7 +353,7 @@ test('a late policy refusal does not restore a notice after returning from mater
   await page.getByTestId('home-options-open').click();
   await page.getByTestId('course-material-button').click();
   const options = page.getByTestId('home-mobile-options');
-  const request = page.waitForRequest('**/api/generate-classroom/capabilities');
+  const request = page.waitForRequest('**/api/v1/generation-options');
   await options
     .locator('input[type="file"][multiple]')
     .setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') });

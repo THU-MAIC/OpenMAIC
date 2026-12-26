@@ -199,6 +199,9 @@ interface LocalParseOutput extends Omit<LocalParseResult, 'images' | 'texts' | '
 
 const outputFile = (directory: string) => join(directory, LOCAL_PARSE_FILES.output);
 
+/** The parser ran and could not read the file, which it would not another time either. */
+export class UnreadableFileError extends Error {}
+
 async function readReport(directory: string): Promise<LocalParseResult> {
   const report = JSON.parse(
     await readFile(join(directory, LOCAL_PARSE_FILES.report), 'utf8'),
@@ -206,7 +209,7 @@ async function readReport(directory: string): Promise<LocalParseResult> {
   if (!report.ok) {
     const { name, message, reasonCode } = report.error;
     if (reasonCode) throw new MaterialExtractionError(message, false, { reasonCode });
-    throw Object.assign(new Error(message), { name });
+    throw Object.assign(new UnreadableFileError(message), { name });
   }
   return report.result;
 }
@@ -355,7 +358,8 @@ export interface SlideMedia {
 /**
  * A presentation's first `maxSlides` slides in the course format, with their
  * layout. `storeMedia` gets their pictures, sounds and videos, each once and
- * one after the other, and answers what the slides refer to it by.
+ * one after the other, and answers what the slides refer to it by. With
+ * `refuseMore`, a longer presentation is refused before any of it is stored.
  *
  * Two things stay in the slides as data URLs: media where a course does not
  * look for stored media, such as the picture a shape is filled with, and an
@@ -366,12 +370,20 @@ export async function importPptxLocally(
   pptx: Uint8Array,
   {
     maxSlides,
+    refuseMore = false,
     storeMedia,
     ...caller
-  }: { maxSlides: number; storeMedia: (media: SlideMedia) => Promise<string> } & Caller,
+  }: {
+    maxSlides: number;
+    refuseMore?: boolean;
+    storeMedia: (media: SlideMedia) => Promise<string>;
+  } & Caller,
 ): Promise<{ pageCount: number; slides: Slide[] }> {
   return runLocalParser({ kind: 'pptx-slides' }, pptx, caller, async (directory) => {
     const { pageCount, media, texts } = await readReport(directory);
+    if (refuseMore && pageCount > maxSlides) {
+      throw tooComplex(`This file has ${pageCount} slides, more than ${maxSlides}`);
+    }
     const file = await open(outputFile(directory), 'r');
     try {
       let at = 0;

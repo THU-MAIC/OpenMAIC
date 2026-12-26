@@ -411,6 +411,24 @@ describe('runtime SDK client', () => {
     expect(file.bodyUsed).toBe(false);
   });
 
+  it('sends a PUT with a schema as JSON, and lets it outlive the page when asked', async () => {
+    const answer = { position: { sceneId: 'p1', actionIndex: 2, updatedAt: 1 } };
+    const fetch = vi.fn(async () => Response.json(answer));
+    const client = createRuntimeClient({ baseUrl: '/api', fetch: fetch as never });
+    const body = { sceneId: 'p1', actionIndex: 2 };
+    await expect(
+      client.putCourseProgress({ id: 'c1', body }, { keepalive: true }),
+    ).resolves.toEqual(answer);
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/v1/courses/c1/progress');
+    expect(init).toMatchObject({
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      keepalive: true,
+    });
+  });
+
   it('uses the custom JSON reader only for JSON, never for files or study events', async () => {
     const json = Response.json({ samples: [] });
     const file = new Response(new Uint8Array([0, 255]));

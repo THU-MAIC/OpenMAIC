@@ -5,13 +5,11 @@ import {
 } from '@/lib/classroom/progressive-load-policy';
 
 describe('progressive classroom policy', () => {
-  it('uses a bounded pane availability backoff', () => {
-    expect(Array.from({ length: 6 }, (_, attempt) => paneAvailabilityRetryDelay(attempt))).toEqual([
+  it('gives up on a course that is not there after about 7 seconds', () => {
+    expect(Array.from({ length: 4 }, (_, attempt) => paneAvailabilityRetryDelay(attempt))).toEqual([
       1_000,
       2_000,
       4_000,
-      8_000,
-      16_000,
       null,
     ]);
   });

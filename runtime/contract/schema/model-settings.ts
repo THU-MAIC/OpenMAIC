@@ -93,6 +93,7 @@ export const ProviderPresetView = Type.Object({
 export type ProviderPresetView = Static<typeof ProviderPresetView>;
 
 export const ConfiguredProvider = Type.Object({
+  name: Type.Optional(Type.String()),
   id: Type.String(),
   preset: Type.String(),
   presetName: Type.String(),
@@ -232,6 +233,7 @@ export const ModelSettingsChange = Type.Union([
   Type.Object(
     {
       kind: Type.Literal('provider'),
+      name: Type.Optional(Type.String({ minLength: 1 })),
       id: Id,
       preset: Id,
       apiKey: Type.Optional(

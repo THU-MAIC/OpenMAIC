@@ -20,6 +20,7 @@ import {
 const setLocale = vi.fn();
 const setTheme = vi.fn();
 vi.mock('@/lib/hooks/use-i18n', () => ({
+  I18nOverridesProvider: ({ children }: { children: React.ReactNode }) => children,
   useI18n: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
       options ? `${key}:${JSON.stringify(options)}` : key,
@@ -348,5 +349,19 @@ describe('actions, found by name', () => {
       'workspace-search-action-library',
       'workspace-search-action-settings',
     ]);
+  });
+});
+
+describe('entries the host hides', () => {
+  it('offers neither the settings nor the knowledge base, and does not search it', async () => {
+    vi.useFakeTimers();
+    await renderPalette({ hidden: ['settings', 'library'] });
+    expect(byTestId('workspace-search-action-my-courses')).not.toBeNull();
+    expect(byTestId('workspace-search-action-settings')).toBeNull();
+    expect(byTestId('workspace-search-action-library')).toBeNull();
+    await type('fractions');
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(search).not.toHaveBeenCalled();
+    expect(byTestId('workspace-search-group-materials')).toBeNull();
   });
 });

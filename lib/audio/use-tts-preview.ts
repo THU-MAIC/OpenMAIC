@@ -2,6 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { synthesizeSpeech } from '@/lib/speech-client';
 import { isBrowserTTSAbortError, playBrowserTTSPreview } from '@/lib/audio/browser-tts-preview';
 
 export interface TTSPreviewOptions {
@@ -13,7 +14,7 @@ export interface TTSPreviewOptions {
   providerId: string;
   voice: string;
   speed: number;
-  providerOptions?: unknown;
+  providerOptions?: object;
   /**
    * A saved provider to preview instead of the `tts` slot's (the settings'
    * test of a service), with an optional model: the server uses its stored
@@ -93,41 +94,26 @@ export function useTTSPreview() {
         }
 
         // API-based TTS
-        const body: Record<string, unknown> = {
+        const speech = await synthesizeSpeech({
           text: options.text,
-          audioId: 'preview',
-          ttsVoice: options.voice,
-          ttsSpeed: options.speed,
-        };
-        if (options.providerOptions) body.ttsProviderOptions = options.providerOptions;
-        if (options.previewProvider) {
-          body.previewProvider = options.previewProvider;
-          if (options.previewModel) body.previewModel = options.previewModel;
-        }
-
-        const res = await fetch('/api/generate/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
+          voice: options.voice,
+          speed: options.speed,
+          providerOptions: options.providerOptions && { ...options.providerOptions },
+          ...(options.previewProvider && {
+            preview: {
+              provider: options.previewProvider,
+              model: options.previewModel || undefined,
+            },
+          }),
         });
         if (isStale()) return;
-
-        const data = await res.json().catch(() => ({ error: res.statusText }));
-        if (isStale()) return;
-
-        if (!res.ok || !data.base64) {
-          const error = new Error(data.error || 'TTS preview failed') as Error & {
-            errorCode?: string;
-          };
-          if (typeof data.errorCode === 'string') error.errorCode = data.errorCode;
-          throw error;
-        }
+        if (!speech.audio) throw new Error('TTS preview failed');
 
         // Decode base64 → Blob → Object URL
-        const binaryStr = atob(data.base64);
+        const binaryStr = atob(speech.audio);
         const bytes = new Uint8Array(binaryStr.length);
         for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
-        const blob = new Blob([bytes], { type: `audio/${data.format || 'mp3'}` });
+        const blob = new Blob([bytes], { type: `audio/${speech.format || 'mp3'}` });
 
         if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
         const url = URL.createObjectURL(blob);

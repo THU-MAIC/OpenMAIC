@@ -1,4 +1,5 @@
 'use client';
+import { newRequestId } from '@/lib/sandbox/request-id';
 import { cn } from '@/lib/utils';
 import type { FileReference } from '@/lib/pbl/v3/file-reference';
 import { ApplicationPreview, ApplicationPreviewToggle } from './application-preview';
@@ -526,7 +527,7 @@ function PBLV3WorkspaceContent({
       let request = repeat ? retry.current : null;
       if (!request) {
         retry.current?.settleDelivery?.(false);
-        const id = crypto.randomUUID();
+        const id = newRequestId();
         // A failed worker can also have a partial answer the host will continue in place.
         const continuingReplyId =
           fourStage &&

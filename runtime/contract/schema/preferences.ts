@@ -16,23 +16,22 @@ const voice = {
   voiceId: VoiceId,
 };
 
+const Narrator = Type.Object(
+  {
+    ...voice,
+    account: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 256,
+        description: 'The account a private voice was chosen from.',
+      }),
+    ),
+  },
+  { description: 'Who narrates, while the speech slot names this provider.' },
+);
+
 /** What the owner chose; what they never chose is absent and the client's default. */
 const choices = {
-  voice: Type.Optional(
-    Type.Object(
-      {
-        ...voice,
-        account: Type.Optional(
-          Type.String({
-            minLength: 1,
-            maxLength: 256,
-            description: 'The account a private voice was chosen from.',
-          }),
-        ),
-      },
-      { description: 'Who narrates, while the speech slot names this provider.' },
-    ),
-  ),
   speechSpeed: Type.Optional(Speed),
   speechInputLanguage: Type.Optional(
     Type.String({ maxLength: 35, description: 'Empty: detected, or the language of the app.' }),
@@ -63,6 +62,7 @@ const choices = {
 
 export const Preferences = Type.Object({
   seq: Type.Integer({ minimum: 0, description: '0: the owner has not saved any yet.' }),
+  voice: Type.Optional(Narrator),
   ...choices,
 });
 export type Preferences = Static<typeof Preferences>;
@@ -74,6 +74,9 @@ export const UpdatePreferencesBody = Type.Object(
         minimum: 0,
         description: 'Refuse the change when the preferences are not at this `seq`.',
       }),
+    ),
+    voice: Type.Optional(
+      Type.Union([Narrator, Type.Null()], { description: 'Null removes the chosen voice.' }),
     ),
     ...choices,
   },

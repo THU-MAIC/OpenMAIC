@@ -68,12 +68,7 @@ const mockFetch = vi.fn() as Mock;
 vi.stubGlobal('fetch', mockFetch);
 
 function ttsResponse() {
-  return {
-    ok: true,
-    status: 200,
-    statusText: 'OK',
-    json: async () => ({ success: true, base64: btoa('audio-data'), format: 'wav' }),
-  };
+  return Response.json({ audio: btoa('audio-data'), format: 'wav' });
 }
 
 describe('server-backed narration storage', () => {

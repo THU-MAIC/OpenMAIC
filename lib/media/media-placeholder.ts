@@ -27,8 +27,8 @@
  * is written down rather than inferred from a regex.
  *
  * Applied unconditionally, in both persistence modes. Imported media is the
- * case worth naming: an import mints `nanoid()` ids, which carry no prefix,
- * and puts those bytes in the local media tables — never in the asset pool. So
+ * case worth naming: the import of earlier versions minted `nanoid()` ids, which
+ * carry no prefix, and put those bytes in the local media tables — never in the asset pool. So
  * skipping the pool for them changes nothing in browser-only mode either; the
  * lookup it replaces was an IndexedDB miss.
  */

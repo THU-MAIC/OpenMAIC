@@ -10,10 +10,9 @@ import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fie
 import { attachInteractiveState } from '@/lib/chat/pi/interactive-state-evidence';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { PiGeminiNativeRequiredError } from '@/lib/server/model-config/pi-gemini-route';
-import { SlotRequirementError } from '@/lib/server/model-config/llm';
+import { ModelConfigurationError, SlotRequirementError } from '@/lib/server/model-config/llm';
 
 import { NextRequest } from 'next/server';
-import { isProviderKeyRequired } from '@/lib/ai/providers';
 import {
   isCoursewareReferenceEnabled,
   isPiNativeChildRuntimeEnabled,
@@ -171,7 +170,6 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
 
     const {
       model: languageModel,
-      apiKey: resolvedApiKey,
       providerId,
       modelInfo,
       thinkingConfig: resolvedThinkingConfig,
@@ -183,9 +181,6 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
     });
 
     chatModel = providerId;
-    if (isProviderKeyRequired(providerId) && !resolvedApiKey) {
-      return apiError('MISSING_API_KEY', 401, 'API Key is required');
-    }
 
     const agentConfigs = resolveAgentConfigs(body);
     const resolvedAgentIds = new Set(agentConfigs.map((agent) => agent.id));
@@ -398,6 +393,9 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
         undefined,
         'gemini_native_required',
       );
+    }
+    if (error instanceof ModelConfigurationError && error.code === 'MISSING_API_KEY') {
+      return apiError(error.code, 401, 'API Key is required');
     }
     if (error instanceof SlotRequirementError) {
       return apiError(

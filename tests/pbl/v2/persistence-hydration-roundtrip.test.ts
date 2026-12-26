@@ -6,6 +6,7 @@ import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { extractLearnerState, stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
 import type { Scene, Stage } from '@/lib/types/stage';
 import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
+import { FakeCourseRuntime } from '@/tests/helpers/fake-course-runtime';
 import { inMemoryDocumentStore } from '@/tests/helpers/in-memory-document-store';
 
 const LEARNER_KEY = 'anon:persistence-roundtrip';
@@ -152,9 +153,10 @@ async function createHarness(label: string) {
 
   const documentStoreModule = await import('@/lib/document-store');
   const runtimeStoreModule = await import('@/lib/runtime/store');
-  const documentStore = documentStoreModule.getDocumentStore({
-    store: inMemoryDocumentStore(`pbl-persistence-roundtrip-documents-${label}`, documentIndexedDB),
-  });
+  const documentStore = inMemoryDocumentStore(
+    `pbl-persistence-roundtrip-documents-${label}`,
+    documentIndexedDB,
+  );
   const runtimeStore = new BrowserRuntimeStore({
     indexedDB: runtimeIndexedDB,
     dbName: `pbl-persistence-roundtrip-runtime-${label}`,
@@ -228,8 +230,13 @@ describe('PBL persistence boundary roundtrip', () => {
       stageId,
       order: 1,
     } as Scene;
-    const { documentStore } = await createHarness('incremental');
-    await documentStore.saveDocument({ stage, scenes: [designScene, untouchedLegacy] });
+    await createHarness('incremental');
+    const runtime = new FakeCourseRuntime();
+    runtime.seed(stage, [designScene, untouchedLegacy]);
+    vi.stubGlobal('fetch', runtime.fetch);
+    const documentStorage = await import('@/lib/document-store/store');
+    documentStorage.resetDocumentStorageForTests();
+    documentStorage.configureDocumentStorage({ store: runtime as never });
 
     const { saveStageDataIncremental } = await import('@/lib/utils/stage-storage');
     const { stageDeletionEpoch } = await import('@/lib/utils/deleted-stages');
@@ -238,7 +245,7 @@ describe('PBL persistence boundary roundtrip', () => {
       [{ kind: 'scene', sceneId }],
       {
         stage,
-        scenes: [learnerScene, untouchedLegacy],
+        scenes: [{ ...learnerScene, title: 'Renamed project' }, untouchedLegacy],
         currentSceneId: sceneId,
         chats: [],
         outline: { outlines: [], createdAt: 1, updatedAt: 1 },
@@ -246,11 +253,14 @@ describe('PBL persistence boundary roundtrip', () => {
       stageDeletionEpoch(stageId),
     );
 
-    const reloaded = await documentStore.loadDocument(stageId);
+    const reloaded = await runtime.loadDocument(stageId);
     expect(reloaded).not.toBeNull();
+    // The learner's part never leaves with the course, not even to be stripped there.
+    expect(JSON.stringify(runtime.edits)).not.toContain('That explanation is complete.');
     expect(pblProject(reloaded!.scenes[0]!)).toEqual(stripToDesignTemplate(project));
     expect(reloaded!.scenes[1]).toEqual(untouchedLegacy);
 
+    expect(reloaded!.scenes[0]!.title).toBe('Renamed project');
     const { hydratePBLScenesFromRuntime } = await import('@/lib/pbl/v2/runtime/hydration');
     const hydrated = await hydratePBLScenesFromRuntime(stageId, reloaded!.scenes);
     expect(extractLearnerState(pblProject(hydrated[0]!))).toEqual(extractLearnerState(project));

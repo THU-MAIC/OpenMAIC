@@ -1,6 +1,7 @@
 /**
  * Server-side resolution of an allocated asset id to its bytes, for an owner
- * already resolved (a generation run reading the images of its materials).
+ * already resolved (a generation run reading the images of its materials, a
+ * course copied for whoever asks).
  *
  * The resolution answers missing (no entry under this id that this owner may
  * read), too large (the recorded byte length exceeds the caller-supplied cap,
@@ -12,6 +13,8 @@
  */
 import { AssetNotFoundError, toAssetId } from '@openmaic/storage';
 
+import type { OwnerPrincipal } from '@/lib/server/identity/types';
+
 import { assetPrincipalForOwner, createOwnerAssetStore } from './owner-assets';
 import { getServerPersistenceProvider } from './server-provider';
 
@@ -21,7 +24,8 @@ type OwnedAssetResolution =
   | { status: 'too_large' };
 
 /**
- * Resolve an allocated asset id to its bytes as `ownerId` may read them.
+ * Resolve an allocated asset id to its bytes as `reader` may read them: the
+ * owner as its request resolved it, or only its id for work without a request.
  *
  * When `maxByteLength` is supplied, the store's identity read (`identify` —
  * the same call HEAD uses, carrying the recorded byte length without reading
@@ -32,16 +36,18 @@ type OwnedAssetResolution =
  */
 export async function resolveOwnedAsset(
   assetId: string,
-  ownerId: string,
+  reader: OwnerPrincipal | string,
   connectionString: string,
   maxByteLength: number | undefined,
 ): Promise<OwnedAssetResolution> {
+  const ownerId = typeof reader === 'string' ? reader : reader.ownerId;
   const assetPrincipal = assetPrincipalForOwner(ownerId);
 
   try {
     const provider = await getServerPersistenceProvider(connectionString);
     const assetStore = createOwnerAssetStore(provider.assetStore, {
       ownerId,
+      ...(typeof reader === 'string' ? {} : { reader }),
       queryable: provider.pool,
     });
     const ref = toAssetId(assetId);

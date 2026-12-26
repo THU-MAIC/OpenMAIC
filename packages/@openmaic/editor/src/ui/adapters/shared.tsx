@@ -21,6 +21,7 @@ export function renderAssetPicker(
     <DefaultAssetPicker
       accept={request.accept}
       labels={context.labels.asset}
+      fileToSrc={context.host.fileToSrc}
       onPick={request.onPick}
       onError={context.host.onError}
     />

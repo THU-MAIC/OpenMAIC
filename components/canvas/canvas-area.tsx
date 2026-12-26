@@ -21,8 +21,10 @@ import type { CanvasToolbarProps } from '@/components/canvas/canvas-toolbar';
 import type { Scene, StageMode } from '@/lib/types/stage';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { ContainBox } from '@/components/edit/ContainBox';
+import { useStageStore } from '@/lib/store';
 import { useInWorkbenchPanel } from '@/lib/workbench/panel-context';
-import type { PPTElement } from '@openmaic/dsl';
+import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
+import type { PPTElement, PPTElementLink } from '@openmaic/dsl';
 import type { WhiteboardElementReference } from '@/lib/types/chat';
 import { SlideElementPickOverlay } from '@/components/canvas/slide-element-pick-overlay';
 
@@ -46,6 +48,8 @@ interface CanvasAreaProps extends CanvasToolbarProps {
   readonly onPickWhiteboardElement?: (element: PPTElement) => void;
   readonly onPickElement?: (element: PPTElement) => void;
   readonly onCancelElementPick?: () => void;
+  /** A link on the slide was clicked. */
+  readonly onLinkClick?: (link: PPTElementLink) => void;
 }
 
 export function CanvasArea({
@@ -88,11 +92,15 @@ export function CanvasArea({
   onPickElement,
   onPickWhiteboardElement,
   onCancelElementPick,
+  onLinkClick,
 }: CanvasAreaProps) {
   const { t } = useI18n();
   const inWorkbenchPanel = useInWorkbenchPanel();
   const [mobileControls, setMobileControls] = useState(true);
   const [captions, setCaptions] = useState(false);
+  const { courseActions, sceneActions } = useWorkbenchShellExtensions();
+  const courseId = useStageStore((s) => s.stage?.id);
+  const courseName = useStageStore((s) => s.stage?.name);
   const mobileHideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const revealMobileControls = useCallback((autoHide: boolean) => {
     clearTimeout(mobileHideTimer.current);
@@ -141,6 +149,8 @@ export function CanvasArea({
   const handleSlideClick = useCallback(
     (e: React.MouseEvent) => {
       if (!showControls || (!mobile && isLiveSession) || currentScene?.type !== 'slide') return;
+      // The speaker of a slide plays its own sound, not the page.
+      if ((e.target as Element).closest('[data-audio-element]')) return;
       // Don't trigger page play/pause when clicking inside a video element's visual area.
       // Video elements may be visually covered by other slide elements (e.g. text),
       // so we check click coordinates against all video element bounding rects.
@@ -179,12 +189,29 @@ export function CanvasArea({
     </div>
   );
 
+  const onQuiz = currentScene?.type === 'quiz';
+  // In the row over the page, or on a quiz, which never shows that row, in its bar.
+  const hostActions =
+    mobile && courseId && (courseActions || sceneActions) ? (
+      <div
+        className={cn('mobile-canvas-host', onQuiz && 'ms-auto shrink-0')}
+        // Whoever uses one is not done with the row: it stays until the next tap.
+        onClick={(event) => {
+          event.stopPropagation();
+          clearTimeout(mobileHideTimer.current);
+        }}
+      >
+        {currentScene && !isPendingScene ? sceneActions?.(courseId, currentScene.id) : null}
+        {courseActions?.({ id: courseId, name: courseName ?? '' })}
+      </div>
+    ) : null;
+
   return (
     <div
       data-mobile-canvas={mobile || undefined}
       className="w-full h-full flex flex-col bg-gray-50 dark:bg-gray-900 group/canvas"
     >
-      {mobile && currentScene?.type === 'quiz' && !whiteboardOpen && (
+      {mobile && onQuiz && !whiteboardOpen && (
         <div
           data-testid="mobile-quiz-navigation"
           className="flex h-11 shrink-0 items-center gap-1 bg-background px-1 text-foreground"
@@ -198,6 +225,7 @@ export function CanvasArea({
             <ArrowLeft size={20} aria-hidden="true" />
           </button>
           <span className="min-w-0 truncate pe-3 text-[13px] font-medium">{mobileCourseName}</span>
+          {hostActions}
         </div>
       )}
       {/* Slide area — takes remaining space */}
@@ -234,7 +262,7 @@ export function CanvasArea({
           {currentScene && !whiteboardOpen && (
             <div className="absolute inset-0">
               <SceneProvider>
-                <SceneRenderer scene={currentScene} mode={mode} />
+                <SceneRenderer scene={currentScene} mode={mode} onLinkClick={onLinkClick} />
               </SceneProvider>
             </div>
           )}
@@ -289,6 +317,7 @@ export function CanvasArea({
                         <TechnicalDetails
                           code={generationFailureDetail?.errorCode}
                           message={generationFailureDetail?.message}
+                          onRetry={onRetryGeneration}
                         />
                       </div>
                     )}
@@ -389,6 +418,7 @@ export function CanvasArea({
                 <span>{mobileCourseName}</span>
               </div>
               <div className="mobile-canvas-footer">
+                {!onQuiz && hostActions}
                 <button
                   type="button"
                   aria-label={t('mobileClassroom.captions')}

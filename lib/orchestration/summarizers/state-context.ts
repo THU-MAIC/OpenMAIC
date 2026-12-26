@@ -207,14 +207,21 @@ export function buildStateContext(storeState: StatelessChatRequest['storeState']
               `  ${i + 1}. [${q.type}] ${q.question}`,
               `     Student answer: ${studentAnswer || '(empty)'}`,
               `     Correct answer: ${correctAnswer}`,
-              `     Verdict: ${verdict} (${earned}/${points} pts)`,
+              r?.status === 'ungraded'
+                ? `     Verdict: ${verdict} (the grader failed; this is not a wrong answer)`
+                : `     Verdict: ${verdict} (${earned}/${points} pts)`,
             ];
             if (q.analysis) entry.push(`     Reference analysis: ${q.analysis}`);
             if (r?.aiComment) entry.push(`     AI grader comment: ${r.aiComment}`);
             return entry.join('\n');
           });
           const score = quizResults.results.reduce((acc, r) => acc + (r.earned ?? 0), 0);
-          const total = questions.reduce((acc, q) => acc + (q.points ?? 1), 0);
+          // A question that was not graded counts neither way.
+          const total = questions.reduce(
+            (acc, q) =>
+              resultsById.get(q.id)?.status === 'ungraded' ? acc : acc + (q.points ?? 1),
+            0,
+          );
           lines.push(
             `Quiz results — the student JUST submitted (${score}/${total} pts). Use these to address THIS student's specific mistakes; do not re-teach what they already got right. Walk through wrong answers, acknowledge correct ones briefly, and tie feedback back to the underlying concept.\n${lineEntries.join('\n')}`,
           );

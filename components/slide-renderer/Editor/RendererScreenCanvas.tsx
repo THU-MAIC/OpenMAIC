@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
 import { useAnimate } from 'motion/react';
 import { SlideCanvas, SlideRendererProvider, type SlideEffects } from '@openmaic/renderer';
-import type { PPTImageElement, PPTVideoElement } from '@openmaic/dsl';
+import type { PPTElementLink, PPTImageElement, PPTVideoElement } from '@openmaic/dsl';
 import { Film, ImageOff, Paintbrush, RotateCcw, ShieldAlert, VideoOff } from 'lucide-react';
 import { useCanvasStore } from '@/lib/store';
 import { useSceneData, useSceneSelector } from '@/lib/contexts/scene-context';
@@ -45,7 +45,7 @@ export function PlaybackVideoContent({
   const showError = media?.resolution.kind === 'failed';
   const canRetry = mediaResolutionCanRetry(media?.resolution);
   // A refusal shows why instead of a Retry that would fail the same way.
-  const failureNotice = mediaFailureNotice(t, task?.errorCode);
+  const failureNotice = mediaFailureNotice(t, task?.errorCode, 'video');
 
   const finishVideo = useCallback(() => {
     const canvas = useCanvasStore.getState();
@@ -207,7 +207,7 @@ export function PlaybackImageContent({
   const state = getPlaybackImageState(media?.resolution ?? { kind: 'placeholder' });
   const canRetry = mediaResolutionCanRetry(media?.resolution);
   // A refusal shows why instead of a Retry that would fail the same way.
-  const failureNotice = mediaFailureNotice(t, task?.errorCode);
+  const failureNotice = mediaFailureNotice(t, task?.errorCode, 'image');
 
   if (state === 'pending') {
     return (
@@ -293,7 +293,11 @@ export function PlaybackImageContent({
   );
 }
 
-export function RendererScreenCanvas() {
+export function RendererScreenCanvas({
+  onLinkClick,
+}: {
+  readonly onLinkClick?: (link: PPTElementLink) => void;
+}) {
   const { sceneId } = useSceneData<SlideContent>();
   const slide = useSceneSelector<SlideContent, SlideContent['canvas']>((content) => content.canvas);
   const resolved = useResolvedSlideMedia(slide);
@@ -379,6 +383,7 @@ export function RendererScreenCanvas() {
           />
         )}
         videoInteractive
+        onLinkClick={onLinkClick}
         chrome
       />
     </SlideRendererProvider>

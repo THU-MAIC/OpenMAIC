@@ -12,6 +12,8 @@ export interface PlaybackCursor {
   sceneId: string;
   actionIndex: number;
   updatedAt: string;
+  /** Whose it is. Absent on one an earlier version kept. */
+  learnerKey?: string;
 }
 
 export interface LegacyPlaybackState {

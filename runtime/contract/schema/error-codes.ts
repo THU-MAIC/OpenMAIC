@@ -28,12 +28,17 @@ export const ERROR_CODES = {
   CONFLICT: 'generic',
 
   // Courses and folders.
+  COURSE_DELETED: 'generic',
+  COURSE_EXISTS: 'generic',
   COURSE_GENERATING: 'generic',
+  COURSE_ID_TAKEN: 'generic',
   COURSE_NOT_FOUND: 'generic',
   COURSE_TOO_LARGE: 'generic',
   COURSE_VERSION_UNSUPPORTED: 'generic',
   COURSE_COPY_UNSUPPORTED: 'generic',
   COPY_LIMIT_REACHED: 'generic',
+  QUIZ_ATTEMPT_MOVED: 'generic',
+  QUIZ_CHANGED: 'generic',
   FOLDER_NOT_FOUND: 'generic',
   FOLDER_NAME_EMPTY: 'generic',
   FOLDER_NAME_TOO_LONG: 'generic',
@@ -51,6 +56,7 @@ export const ERROR_CODES = {
 
   // Skills and agents.
   SKILL_INVALID: 'generic',
+  SKILL_NAME_INVALID: 'copy',
   SKILL_DUPLICATE: 'generic',
   SKILL_LIMIT_REACHED: 'generic',
   AGENT_EXISTS: 'generic',
@@ -123,6 +129,32 @@ export const ERROR_CODES = {
   CONTENT_MISMATCH: 'generic',
   ALREADY_PROCESSING: 'generic',
   NOT_PROCESSING: 'generic',
+
+  // Video exports: why one is refused, and why one failed.
+  RENDER_UNAVAILABLE: 'generic',
+  RENDER_QUEUE_FULL: 'generic',
+  ACTIVE_RENDER_LIMIT: 'generic',
+  RENDER_FAILED: 'generic',
+  RENDER_REJECTED: 'generic',
+  RENDER_LOST: 'generic',
+  UPLOAD_ABANDONED: 'generic',
+
+  // Course imports: why one is refused, and why one failed.
+  STORAGE_UNSUPPORTED: 'generic',
+  IMPORT_QUEUE_FULL: 'generic',
+  ACTIVE_IMPORT_LIMIT: 'generic',
+  IMPORT_INVALID_PACKAGE: 'generic',
+  IMPORT_INVALID_COURSE: 'generic',
+  IMPORT_UNSUPPORTED_VERSION: 'generic',
+  IMPORT_TOO_LARGE: 'generic',
+  IMPORT_FAILED: 'generic',
+
+  // Course exports: why one is refused, and why one failed.
+  EXPORT_QUEUE_FULL: 'generic',
+  ACTIVE_EXPORT_LIMIT: 'generic',
+  EXPORT_TOO_LARGE: 'generic',
+  EXPORT_PROJECT_UNAVAILABLE: 'generic',
+  EXPORT_FAILED: 'generic',
 
   // Generations.
   ACTIVE_RUN_LIMIT: 'copy',

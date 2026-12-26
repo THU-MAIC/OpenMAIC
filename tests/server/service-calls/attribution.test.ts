@@ -2,9 +2,8 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { POST as gradeQuiz } from '@/app/api/quiz-grade/route';
+import { POST as parse } from '@/app/api/parse-pdf/route';
 import { POST as openTask } from '@/app/api/pbl/v2/open-task/route';
-import { POST as transcribe } from '@/app/api/transcription/route';
 import {
   classifyHostFailure,
   runGenerationExecution,
@@ -26,8 +25,11 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
     headers,
     body: body instanceof FormData ? body : JSON.stringify(body),
   });
-const quiz = (headers?: Record<string, string>) =>
-  post('/api/quiz-grade', { question: 'Why tides?', userAnswer: 'The moon', points: 5 }, headers);
+const paper = (headers?: Record<string, string>) => {
+  const form = new FormData();
+  form.append('pdf', new File(['%PDF-1.4'], 'paper.pdf'), 'paper.pdf');
+  return post('/api/parse-pdf', form, headers);
+};
 
 beforeEach(() => {
   resetServiceCallsForTests();
@@ -38,9 +40,9 @@ beforeEach(() => {
       config: {
         providers: {
           llm: { preset: 'openrouter', apiKey: 'server-key', models: ['test-model'] },
-          asr: { preset: 'openai-whisper', apiKey: 'server-key', models: ['whisper-1'] },
+          paper: { preset: 'mineru-cloud', apiKey: 'server-key' },
         },
-        slots: { default: 'llm:test-model', classroom: 'llm:test-model', asr: 'asr:whisper-1' },
+        slots: { default: 'llm:test-model', classroom: 'llm:test-model', document: 'paper' },
       },
     },
   } as never);
@@ -54,9 +56,13 @@ afterEach(() => {
 describe('a request of a page', () => {
   it('calls the service for its owner, who keeps the identity minted for it', async () => {
     const calls = registerHost(async () => REFUSAL);
-    const response = await gradeQuiz(quiz());
+    const response = await parse(paper());
     expect(calls).toEqual([
-      expect.objectContaining({ kind: 'llm', purpose: 'quiz-grade', ownerId: expect.any(String) }),
+      expect.objectContaining({
+        kind: 'document',
+        purpose: 'document-parsing',
+        ownerId: expect.any(String),
+      }),
     ]);
     expect(calls[0].ownerId).toBeTruthy();
     expect(response.headers.get('set-cookie')).toBeTruthy();
@@ -64,27 +70,17 @@ describe('a request of a page', () => {
 
   it('names the course the page shows, with its headers but not its credentials', async () => {
     const calls = registerHost(async () => REFUSAL);
-    await gradeQuiz(quiz({ ...courseHeader('course/1 ü'), 'x-tenant': 'north', cookie: 'a=b' }));
-    await gradeQuiz(quiz({ [COURSE_HEADER]: '%' }));
+    await parse(paper({ ...courseHeader('course/1 ü'), 'x-tenant': 'north', cookie: 'a=b' }));
+    await parse(paper({ [COURSE_HEADER]: '%' }));
     expect(calls[0].courseId).toBe('course/1 ü');
     expect(calls[0].headers?.get('x-tenant')).toBe('north');
     expect(calls[0].headers?.has('cookie')).toBe(false);
     expect(calls[1]).not.toHaveProperty('courseId');
   });
 
-  it.each([
-    ['a quiz grade', () => gradeQuiz(quiz())],
-    [
-      'a transcription',
-      () => {
-        const form = new FormData();
-        form.append('audio', new File(['sound'], 'clip.mp3'), 'clip.mp3');
-        return transcribe(post('/api/transcription', form));
-      },
-    ],
-  ])('is answered with the refusal of the host: %s', async (_name, request) => {
+  it('is answered with the refusal of the host', async () => {
     registerHost(async () => REFUSAL);
-    const response = await request();
+    const response = await parse(paper());
     expect(response.status).toBe(402);
     expect(response.headers.get('retry-after')).toBe('60');
     expect(await response.json()).toMatchObject({

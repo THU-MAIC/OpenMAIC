@@ -5,30 +5,30 @@ import { createFakeDocumentStore } from './_fake-document-store';
 import { makeDocument, makeSlideScene } from './_stage-fixtures';
 
 /**
- * Two gates guard the persistence-touching routes, and each route must use the
- * right one:
+ * Two gates tell what a server can serve, and the persistence-touching routes
+ * must use the first:
  *
  *   - `persistence` (`isServerPersistenceConfigured()`, a DATABASE_URL): the
  *     course routes (`/api/stages/**`, `/api/stage-meta/**`).
  *     They need the database and nothing else, so they serve with the agent
  *     runtime on OR off.
  *   - `runtime` (`isAgentRuntimeConfigured()`, the flag AND a DATABASE_URL):
- *     agent features.
+ *     agent features. The Runtime gates its own (`/api/v1/sessions/**`,
+ *     `/api/v1/skills/**`); see the `sessions` and `skills` suites in `tests/kernel`.
  *
- * Neither may answer a 500 from a store that cannot connect: without a
- * DATABASE_URL both answer a clean 404. This suite drives the REAL
+ * The library may not answer a 500 from a store that cannot connect: without a
+ * DATABASE_URL it answers a clean 404. This suite drives the REAL
  * feature-flag predicates from the environment (no feature-flags mock) across
  * the four environment states:
  *
- *   - flag off, no DATABASE_URL  -> everything 404 (the browser-storage default)
- *   - flag on,  no DATABASE_URL  -> everything 404 (NOT 500)
- *   - flag off, DATABASE_URL set -> course routes serve; agent routes 404
- *   - flag on,  DATABASE_URL set -> everything serves
+ *   - flag off, no DATABASE_URL  -> the course routes 404 (the browser-storage default)
+ *   - flag on,  no DATABASE_URL  -> the course routes 404 (NOT 500)
+ *   - flag off, DATABASE_URL set -> the course routes serve
+ *   - flag on,  DATABASE_URL set -> the course routes serve
  *
  * The store seams are mocked (same facades as the per-route suites), so the
  * "serves" rows are exercised hermetically. A course route put back behind
- * the runtime gate fails the third row; an agent route moved to the
- * persistence gate fails it too.
+ * the runtime gate fails the third row. `GET /api/agent/runtime` reports both.
  */
 const ENV_KEYS = ['OPENMAIC_AGENT_RUNTIME_ENABLED', 'DATABASE_URL'] as const;
 
@@ -72,8 +72,7 @@ import { GET as getRoster } from '@/app/api/stages/[id]/roster/route';
 import { GET as getStageMeta } from '@/app/api/stage-meta/[stageId]/route';
 import { POST as postPublish } from '@/app/api/stages/[id]/publish/route';
 import { POST as postUnpublish } from '@/app/api/stages/[id]/unpublish/route';
-import { GET as getAgentSkills } from '@/app/api/agent/skills/route';
-import { GET as getSkillExport } from '@/app/api/skills/[id]/route';
+import { GET as getAgentRuntime } from '@/app/api/agent/runtime/route';
 
 interface RouteCase {
   name: string;
@@ -137,24 +136,6 @@ const ROUTES: RouteCase[] = [
         params(STAGE_ID),
       ),
     happyStatus: 200,
-  },
-];
-
-/**
- * Agent-only routes that must keep answering 404 whenever the runtime is not
- * configured — in particular with a DATABASE_URL and the flag off, where the
- * course routes above serve. Their serving behavior is covered by their own
- * suites; this list only pins the gate.
- */
-const AGENT_ONLY_ROUTES: { name: string; call: () => Promise<Response> }[] = [
-  {
-    name: 'GET /api/agent/skills',
-    call: () => getAgentSkills(new NextRequest('http://localhost/api/agent/skills')),
-  },
-  {
-    name: 'GET /api/skills/[id]',
-    call: () =>
-      getSkillExport(new NextRequest('http://localhost/api/skills/skill-1'), params('skill-1')),
   },
 ];
 
@@ -263,15 +244,13 @@ for (const state of STATES) {
       }
     });
 
-    if (!state.open.runtime) {
-      it.each(AGENT_ONLY_ROUTES.map((route) => [route.name, route] as const))(
-        '%s stays behind the agent runtime gate',
-        async (_name, route) => {
-          const response = await route.call();
-          expect(response.status).toBe(404);
-          await response.body?.cancel().catch(() => undefined);
-        },
-      );
-    }
+    it('GET /api/agent/runtime reports both gates', async () => {
+      const response = await getAgentRuntime();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        enabled: state.open.runtime,
+        persistence: state.open.persistence,
+      });
+    });
   });
 }

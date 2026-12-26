@@ -48,9 +48,10 @@ async function narrationCapabilities(ownerId: string) {
 export async function GET(req: NextRequest, { params }: Params) {
   if (!isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
+    const { ownerId } = principal;
     const { id } = await params;
-    const store = await getOwnerScopedDocumentStore(ownerId);
+    const store = await getOwnerScopedDocumentStore(principal);
     const document = await store.loadDocument(id);
     if (!document) return ownerNotFound(responseHeaders);
     const issues = collectServerCourseIssues(

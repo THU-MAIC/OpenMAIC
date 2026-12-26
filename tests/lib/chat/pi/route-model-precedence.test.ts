@@ -15,7 +15,6 @@ vi.mock('@/lib/ai/providers', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/ai/providers')>();
   return {
     ...actual,
-    isProviderKeyRequired: () => false,
     getModel: (args: Parameters<typeof actual.getModel>[0]) => {
       mocks.getModelCalls.push({ ...args });
       return actual.getModel(args);
@@ -119,6 +118,33 @@ describe('POST /api/chat/pi — classroom model precedence', () => {
       apiKey: 'sk-operator',
     });
     expectRuntimeModel('gpt-5.4');
+  });
+
+  it('streams a classroom answer from a keyless OpenAI-compatible model', async () => {
+    await deployment({
+      providers: { local: { preset: 'openai-compatible', baseUrl: 'https://llm.example.com/v1' } },
+      slots: { classroom: 'local:llama3.3' },
+    });
+    mocks.runPiDirectorLoop.mockImplementationOnce(({ send }) =>
+      send({ type: 'text_delta', data: { content: 'Hello' } }),
+    );
+    const { POST } = await import('@/app/api/chat/pi/route');
+    const response = await POST(makeRequest());
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('Hello');
+    expectRuntimeModel('llama3.3');
+  });
+
+  it('refuses OpenAI without a key before starting the classroom loop', async () => {
+    await deployment({
+      providers: { p: { preset: 'openai' } },
+      slots: { classroom: 'p:gpt-5.4' },
+    });
+    const { POST } = await import('@/app/api/chat/pi/route');
+    const response = await POST(makeRequest());
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ errorCode: 'MISSING_API_KEY' });
+    expect(mocks.runPiDirectorLoop).not.toHaveBeenCalled();
   });
 
   it('rejects a legacy model before resolving a provider', async () => {

@@ -1,6 +1,6 @@
 import 'server-only';
 import { projectModelEnabled } from './model-client';
-import { installGeneratedProjectPackage } from '../project-resolver';
+import { installProjectPackage } from '../project-resolver';
 import { applicationFiles, file, source as fileText } from './author';
 import {
   DraftConflict,
@@ -175,7 +175,7 @@ export async function publishProject(scope: DraftScope, revision: number, signal
   requireProjectModel(draft.source);
   const { bundle } = compileSource(draft.source);
   signal?.throwIfAborted();
-  const ref = await installGeneratedProjectPackage(scope.ownerId, bundle).catch(() => {
+  const ref = await installProjectPackage(scope.ownerId, bundle).catch(() => {
     signal?.throwIfAborted();
     throw new CodingProjectError(
       'Project verification passed but installation failed. Check available storage and retry this page.',

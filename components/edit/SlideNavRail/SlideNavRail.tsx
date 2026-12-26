@@ -1,5 +1,6 @@
 'use client';
 
+import { nanoid } from 'nanoid';
 import { Fragment, useCallback, useMemo } from 'react';
 import { Reorder } from 'motion/react';
 import { PageRail } from '@/components/stage/page-rail';
@@ -93,7 +94,7 @@ export function SlideNavRail({
           ? duplicateSlideScene(source, t('edit.nav.copySuffix'), newOrder)
           : {
               ...source,
-              id: crypto.randomUUID(),
+              id: nanoid(),
               title: `${source.title} ${t('edit.nav.copySuffix')}`,
               order: newOrder,
               createdAt: Date.now(),

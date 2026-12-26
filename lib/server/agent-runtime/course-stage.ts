@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
 
+import { classroomPageUrl } from '@/lib/classroom/scene-deep-link';
+import { configuredAppOrigin } from '@/lib/server/app-origin';
+
+export const DELETED_COURSE_MESSAGE =
+  'The user deleted this course. Stop working on it. Do not recreate or replace it unless the user explicitly asks.';
+
 /** Model-visible wording shared by every course-scoped tool schema. */
 export const COURSE_STAGE_ID_DESCRIPTION =
   'Target stage id obtained from create_stage or list_folder_stages.';
@@ -22,4 +28,9 @@ export function folderIdForCall(sessionId: string, callId: string): string {
     .update(`folder:${sessionId}:${callId}`, 'utf-8')
     .digest('base64url');
   return `folder-${digest.slice(0, 10)}`;
+}
+
+/** The address of a course, for the agent to link to it with: every tool that names a course gives it. */
+export function courseUrl(stageId: string): string {
+  return classroomPageUrl(configuredAppOrigin() ?? '', stageId);
 }

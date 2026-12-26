@@ -100,6 +100,20 @@ export const StartGenerationBody = Type.Object({
 });
 export type StartGenerationBody = Static<typeof StartGenerationBody>;
 
+const MediaElementId = Type.String({ minLength: 1, maxLength: 128 });
+
+/** The body of `POST /v1/generations/media`. */
+export const StartMediaGenerationBody = Type.Object({
+  courseId: Type.String({ minLength: 1 }),
+  elementIds: Type.Array(MediaElementId, {
+    minItems: 1,
+    maxItems: 100,
+    description:
+      'The images and videos to generate, by the `elementId` the course’s outline asks for them with.',
+  }),
+});
+export type StartMediaGenerationBody = Static<typeof StartMediaGenerationBody>;
+
 /** The input as the job stored it, with its defaults applied. */
 export const GenerationInput = Type.Object({
   requirement: Type.String(),
@@ -112,6 +126,15 @@ export const GenerationInput = Type.Object({
   voice: Type.Optional(NarrationVoice),
   releaseMaterials: Type.Optional(
     Type.Boolean({ description: 'Accepted from older clients; has no effect.' }),
+  ),
+  media: Type.Optional(
+    Type.Object(
+      { courseId: Type.String(), elementIds: Type.Array(Type.String()) },
+      {
+        description:
+          'Set for a media-only generation (`POST /v1/generations/media`); the other fields then say nothing.',
+      },
+    ),
   ),
 });
 export type GenerationInput = Static<typeof GenerationInput>;
@@ -276,6 +299,16 @@ export const GenerationListItem = Type.Omit(GenerationSnapshot, [
 ]);
 export type GenerationListItem = Static<typeof GenerationListItem>;
 
+export const ListGenerationsQuery = Type.Object({
+  courseId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description:
+        'Instead of the active generations: the media-only generations of this course with an image or video that is not in the course yet.',
+    }),
+  ),
+});
+
 /** `GET /v1/generations`. */
 export const GenerationList = Type.Object({
   generations: Type.Array(GenerationListItem, {
@@ -310,7 +343,7 @@ export type ConfirmOutlineBody = Static<typeof ConfirmOutlineBody>;
 export const RetryGenerationBody = Type.Object({
   media: Type.Optional(
     Type.Object(
-      { elementId: Type.String({ minLength: 1, maxLength: 128 }) },
+      { elementId: MediaElementId },
       { description: 'Retry this failed image or video only; nothing else runs again.' },
     ),
   ),

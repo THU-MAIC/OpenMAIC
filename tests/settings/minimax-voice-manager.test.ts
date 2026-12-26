@@ -23,8 +23,8 @@ const account = {
   refresh: vi.fn(),
 };
 vi.mock('@/lib/hooks/use-i18n', () => {
-  const t = (key: string, values?: Record<string, unknown>) =>
-    values ? [key, ...Object.values(values)].join(' ') : key;
+  const t = (key: string, { defaultValue, ...values }: Record<string, unknown> = {}) =>
+    defaultValue ?? [key, ...Object.values(values)].join(' ');
   return { useI18n: () => ({ t, locale: 'en-US' }) };
 });
 
@@ -228,7 +228,7 @@ async function createVoice() {
   await click('settings.voxcpmAddClone');
 }
 function registered() {
-  return Response.json({ success: true, providerId, voiceId });
+  return Response.json({ voiceId, registered: true });
 }
 function dialog() {
   const element = document.querySelector<HTMLElement>('[role=alertdialog]');
@@ -256,10 +256,10 @@ it.each([
     const catalogue = Promise.withResolvers<Response>();
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
       if (input === '/api/persistence/learner-key') return identity.promise;
-      if (String(input).startsWith('/api/generate/voice?')) return catalogue.promise;
+      if (String(input).startsWith('/api/v1/voices?')) return catalogue.promise;
       return fetchRequest(input, init);
     });
-    fetchRequest.mockResolvedValue(Response.json({ base64: 'AQI=', format: 'mp3' }));
+    fetchRequest.mockResolvedValue(Response.json({ audio: 'AQI=', format: 'mp3' }));
     function ClassroomVoice() {
       return createElement('output', null, useTTSSelection()?.voice);
     }
@@ -274,8 +274,8 @@ it.each([
     expect.soft(host.querySelector('output')?.textContent).toBe(expected);
     if (!listFailsFirst) await act(async () => failList());
     await click('settings.testTTS');
-    const request = fetchRequest.mock.calls.find(([input]) => input === '/api/generate/tts');
-    expect(JSON.parse(String(request?.[1]?.body)).ttsVoice).toBe(expected);
+    const request = fetchRequest.mock.calls.find(([input]) => input === '/api/v1/speech');
+    expect(JSON.parse(String(request?.[1]?.body)).voice).toBe(expected);
   },
 );
 
@@ -300,7 +300,7 @@ it('switches and stops row previews independently of the selected narrator', asy
     { id: 'teacher', name: 'Class narrator', kind: 'clone' },
     { id: 'guide', name: 'Museum guide', kind: 'designed' },
   ];
-  fetchRequest.mockImplementation(async () => Response.json({ base64: 'AQI=', format: 'mp3' }));
+  fetchRequest.mockImplementation(async () => Response.json({ audio: 'AQI=', format: 'mp3' }));
   await render();
   await waitForUI(() =>
     expect(host.querySelector('#account-voice-reference:enabled')).not.toBeNull(),
@@ -324,9 +324,10 @@ it('switches and stops row previews independently of the selected narrator', asy
 
   expect(pause).toHaveBeenCalledTimes(2);
   expect(button(preview, guide).disabled).toBe(false);
-  expect(
-    fetchRequest.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).ttsVoice),
-  ).toEqual(['teacher', 'guide']);
+  expect(fetchRequest.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).voice)).toEqual([
+    'teacher',
+    'guide',
+  ]);
   expect(useSettingsStore.getState().ttsVoice).toBe('teacher');
 });
 
@@ -337,7 +338,7 @@ it('discards a preview stopped while audio is still being generated', async () =
   await render();
   await click('settings.voxcpmPreviewVoice', row('Museum guide'));
   await click('settings.voxcpmStopPreview', row('Museum guide'));
-  await act(async () => finish(Response.json({ base64: 'AQI=', format: 'mp3' })));
+  await act(async () => finish(Response.json({ audio: 'AQI=', format: 'mp3' })));
   expect(play).not.toHaveBeenCalled();
   expect(host.textContent).not.toContain('settings.ttsTestSuccess');
   expect(fetchRequest).toHaveBeenCalledTimes(1);
@@ -350,22 +351,30 @@ it('rediscovers an activated clone after its pending preview is stopped and the 
   let finishList!: () => void;
   let finish!: () => void;
   fetchRequest.mockImplementation(async (input, init) => {
-    if (String(input).startsWith('/api/generate/voice?')) {
+    if (String(input).startsWith('/api/v1/voices?')) {
       if (holdNextList) {
         holdNextList = false;
         await new Promise<void>((resolve) => (finishList = resolve));
       }
-      const voices = activated ? [{ id: voiceId, name: 'Cloud narrator', kind: 'clone' }] : [];
-      return Response.json({ success: true, voices, canDeleteRemote: true });
+      const voices: AccountVoice[] = activated
+        ? [{ id: voiceId, name: 'Cloud narrator', kind: 'clone' }]
+        : [];
+      return Response.json({
+        voices: voices.map(({ canDeleteRemote, ...voice }) => ({
+          ...voice,
+          canDelete: canDeleteRemote,
+        })),
+        canDelete: true,
+      });
     }
-    if (input === '/api/generate/voice' && init?.method === 'POST') {
+    if (input === '/api/v1/voices' && init?.method === 'POST') {
       holdNextList = true;
       return registered();
     }
-    if (input === '/api/generate/tts') {
+    if (input === '/api/v1/speech') {
       await new Promise<void>((resolve) => (finish = resolve));
       activated = true;
-      return Response.json({ base64: 'AQI=', format: 'mp3' });
+      return Response.json({ audio: 'AQI=', format: 'mp3' });
     }
     throw new Error(`Unexpected request: ${input}`);
   });
@@ -407,14 +416,14 @@ it('saves the returned ID with the typed name and previews it only when requeste
   expect(profile).toMatchObject({ id: voiceId, providerId, name: friendlyName, kind: 'clone' });
   expect(JSON.stringify(profile)).not.toContain('anonymous-owner-secret');
   const [path, init] = fetchRequest.mock.calls[0];
-  expect(path).toBe('/api/generate/voice');
+  expect(path).toBe('/api/v1/voices');
   const wire = JSON.parse(String(init?.body));
   expect(wire).toMatchObject({
-    expectedProviderId: providerId,
-    expectedServiceId: 'my-minimax',
-    expectedRevision: 1,
+    provider: providerId,
+    service: 'my-minimax',
+    expectedSeq: 1,
   });
-  const wav = Buffer.from(wire.referenceAudioBase64, 'base64');
+  const wav = Buffer.from(wire.referenceAudio, 'base64');
   expect(wav.readUInt16LE(22)).toBe(1);
   expect(wav.readUInt32LE(24)).toBe(24_000);
   expect(wav.readUInt32LE(40)).toBe(10 * 24_000 * 2);
@@ -424,14 +433,14 @@ it('saves the returned ID with the typed name and previews it only when requeste
   await click('settings.serverConfig.useForNarration', row(friendlyName));
   expect(useSettingsStore.getState().ttsVoice).toBe(voiceId);
   expect(fetchRequest).toHaveBeenCalledTimes(1);
-  fetchRequest.mockResolvedValueOnce(Response.json({ base64: 'AQI=', format: 'mp3' }));
+  fetchRequest.mockResolvedValueOnce(Response.json({ audio: 'AQI=', format: 'mp3' }));
   account.refresh.mockImplementationOnce(() => {
     account.voices = [{ id: voiceId, name: 'Cloud name', kind: 'clone' }];
   });
   await click('settings.voxcpmPreviewVoice', row(friendlyName));
-  expect(fetchRequest.mock.calls[1]?.[0]).toBe('/api/generate/tts');
+  expect(fetchRequest.mock.calls[1]?.[0]).toBe('/api/v1/speech');
   expect(JSON.parse(String(fetchRequest.mock.calls[1]?.[1]?.body))).toMatchObject({
-    ttsVoice: voiceId,
+    voice: voiceId,
   });
 
   await render();
@@ -450,8 +459,29 @@ it('rejects a sub-ten-second upload before enrollment', async () => {
   duration = 9.99;
   await render();
   await createVoice();
-  await waitForUI(() => expect(host.querySelector('[role=alert]')?.textContent).toContain('10'));
+  await waitForUI(() =>
+    expect(host.querySelector('[role=alert]')?.textContent).toBe(
+      'settings.accountVoiceReferenceHint MiniMax 10',
+    ),
+  );
   expect(fetchRequest).not.toHaveBeenCalled();
+  expect(await db.voiceProfiles.count()).toBe(0);
+});
+
+it.each([
+  ['VOICE_SAMPLE_UNCLEAR', 'settings.voiceSampleUnclear'],
+  ['VOICE_ACCOUNT_FULL', 'settings.voiceAccountFull'],
+  ['GENERATION_FAILED', 'settings.voxcpmCloneSaveFailed'],
+])('says what to change about a sample refused with %s', async (code, sentence) => {
+  fetchRequest.mockResolvedValueOnce(
+    Response.json({ error: { code, message: 'The text of the server' } }, { status: 502 }),
+  );
+  await render();
+  await createVoice();
+  await waitForUI(() =>
+    expect(host.querySelector('[role=alert]')?.textContent).toContain(sentence),
+  );
+  expect(host.textContent).not.toContain('The text of the server');
   expect(await db.voiceProfiles.count()).toBe(0);
 });
 
@@ -516,25 +546,27 @@ it('confirms account deletion of a pending clone, keeps the local voice on refus
   expect(fetchRequest).toHaveBeenCalledTimes(1);
 
   fetchRequest.mockResolvedValueOnce(
-    Response.json({ error: 'MiniMax refused this deletion' }, { status: 403 }),
+    Response.json(
+      { error: { code: 'INVALID_REQUEST', message: 'MiniMax refused this deletion' } },
+      { status: 403 },
+    ),
   );
   await chooseVoiceAction(deleteLabel, row(friendlyName));
   await click(deleteLabel, dialog());
   await waitForUI(() =>
     expect(host.querySelector('[role=alert]')?.textContent).toContain(
-      'MiniMax refused this deletion',
+      'settings.accountVoiceDeleteFailed',
     ),
   );
   expect(await db.voiceProfiles.get(voiceId)).toBeDefined();
   expect(useSettingsStore.getState().ttsVoice).toBe(voiceId);
   const [path, init] = fetchRequest.mock.calls[1];
-  expect(path).toBe('/api/generate/voice');
-  expect(init?.method).toBe('DELETE');
+  expect(path).toBe(`/api/v1/voices/${voiceId}/delete`);
+  expect(init?.method).toBe('POST');
   expect(JSON.parse(String(init?.body))).toMatchObject({
-    providerId,
-    expectedServiceId: 'my-minimax',
-    expectedRevision: 1,
-    voiceId,
+    provider: providerId,
+    service: 'my-minimax',
+    expectedSeq: 1,
     kind: 'clone',
   });
 
@@ -562,13 +594,13 @@ it('preserves a newer narration selection when deletion of a designed cloud voic
   );
   await chooseVoiceAction(deleteLabel, row('Narrator'));
   await click(deleteLabel, dialog());
+  expect(fetchRequest.mock.calls[0]?.[0]).toBe('/api/v1/voices/designed-id/delete');
   expect(JSON.parse(String(fetchRequest.mock.calls[0]?.[1]?.body))).toMatchObject({
-    voiceId: 'designed-id',
     kind: 'designed',
   });
   await act(async () => {
     useSettingsStore.getState().setTTSVoice('second-choice', providerId);
-    finish(Response.json({ success: true, vendorDeleted: true }));
+    finish(Response.json({ voiceId }));
   });
   expect(useSettingsStore.getState().ttsVoice).toBe('second-choice');
   expect(account.refresh).toHaveBeenCalled();
@@ -580,7 +612,12 @@ it('retains a pending clone until MiniMax confirms deletion, then clears its sel
   await createVoice();
   await waitForUI(() => row(friendlyName));
   await click('settings.serverConfig.useForNarration', row(friendlyName));
-  fetchRequest.mockResolvedValueOnce(Response.json({ success: true, vendorDeleted: false }));
+  fetchRequest.mockResolvedValueOnce(
+    Response.json(
+      { error: { code: 'UPSTREAM_ERROR', message: 'The provider kept it' } },
+      { status: 502 },
+    ),
+  );
   await chooseVoiceAction(deleteLabel, row(friendlyName));
   await click(deleteLabel, dialog());
   await waitForUI(() =>
@@ -591,7 +628,7 @@ it('retains a pending clone until MiniMax confirms deletion, then clears its sel
   expect(await db.voiceProfiles.get(voiceId)).toBeDefined();
   expect(useSettingsStore.getState().ttsVoice).toBe(voiceId);
 
-  fetchRequest.mockResolvedValueOnce(Response.json({ success: true, vendorDeleted: true }));
+  fetchRequest.mockResolvedValueOnce(Response.json({ voiceId }));
   await chooseVoiceAction(deleteLabel, row(friendlyName));
   await click(deleteLabel, dialog());
   await waitForUI(() => expect(host.textContent).not.toContain(friendlyName));
@@ -646,7 +683,7 @@ it('hides saved voices and dismisses deletion when the browser signs into anothe
   expect(document.querySelector('[role=alertdialog]')).toBeNull();
   expect(await db.voiceProfiles.get(voiceId)).toBeDefined();
   expect(fetchRequest).toHaveBeenCalledTimes(2);
-  await act(async () => finish(Response.json({ base64: 'AQI=', format: 'mp3' })));
+  await act(async () => finish(Response.json({ audio: 'AQI=', format: 'mp3' })));
   expect(play).not.toHaveBeenCalled();
 
   learnerKey = 'anonymous-owner-secret';
@@ -663,17 +700,23 @@ it('keeps a new ElevenLabs clone playable until a complete personal list rules i
   const id = 'registered-voice';
   const requests: Array<ReturnType<typeof Promise.withResolvers<Response>>> = [];
   fetchRequest.mockImplementation(async (input, init) => {
-    if (String(input).startsWith('/api/generate/voice?')) {
+    if (String(input).startsWith('/api/v1/voices?')) {
       const request = Promise.withResolvers<Response>();
       requests.push(request);
       return request.promise;
     }
-    if (input === '/api/generate/voice' && init?.method === 'POST')
-      return Response.json({ success: true, voiceId: id });
+    if (input === '/api/v1/voices' && init?.method === 'POST')
+      return Response.json({ voiceId: id, registered: true });
     throw new Error(`Unexpected request: ${input}`);
   });
   const listed = (voices: AccountVoice[]) =>
-    Response.json({ success: true, voices, canDeleteRemote: true });
+    Response.json({
+      voices: voices.map(({ canDeleteRemote, ...voice }) => ({
+        ...voice,
+        canDelete: canDeleteRemote,
+      })),
+      canDelete: true,
+    });
   const selectable = () => button('settings.serverConfig.useForNarration', row(friendlyName));
   await render(elevenLabs);
   await act(async () => requests[0]!.resolve(listed([])));
@@ -696,7 +739,7 @@ it('keeps a new ElevenLabs clone playable until a complete personal list rules i
   const menu = await openVoiceMenu(row(friendlyName));
   expect(menu.textContent).toContain(unsaveLabel);
   expect(menu.textContent).not.toContain('settings.accountVoiceDeleteRemote');
-  expect(fetchRequest.mock.calls.some(([url]) => url === '/api/generate/tts')).toBe(false);
+  expect(fetchRequest.mock.calls.some(([url]) => url === '/api/v1/speech')).toBe(false);
 });
 
 it('enrolls an ElevenLabs clone and restricts provider deletion to confirmed owned voices', async () => {
@@ -714,17 +757,15 @@ it('enrolls an ElevenLabs clone and restricts provider deletion to confirmed own
   expect(button('settings.serverConfig.useForNarration', row('Saved library voice')).disabled).toBe(
     false,
   );
-  fetchRequest.mockResolvedValueOnce(
-    Response.json({ success: true, registered: true, voiceId: id }),
-  );
+  fetchRequest.mockResolvedValueOnce(Response.json({ voiceId: id, registered: true }));
   duration = 2;
   await createVoice();
   await waitForUI(() => row(friendlyName));
   const wire = JSON.parse(String(fetchRequest.mock.calls[0]?.[1]?.body));
   expect(wire).toMatchObject({
-    expectedProviderId: elevenLabs.registryId,
-    expectedServiceId: elevenLabs.alias,
-    expectedRevision: 1,
+    provider: elevenLabs.registryId,
+    service: elevenLabs.alias,
+    expectedSeq: 1,
   });
   await click('settings.serverConfig.useForNarration', row(friendlyName));
   expect(useSettingsStore.getState().ttsVoice).toBe(id);
@@ -741,14 +782,14 @@ it('enrolls an ElevenLabs clone and restricts provider deletion to confirmed own
   const deleteRemote = 'settings.accountVoiceDeleteRemote ElevenLabs';
   await chooseVoiceAction(deleteRemote, row('Account name'));
   expect(dialog().textContent).toContain('Account name');
-  fetchRequest.mockResolvedValueOnce(Response.json({ success: true, vendorDeleted: true }));
+  fetchRequest.mockResolvedValueOnce(Response.json({ voiceId }));
   await click(deleteRemote, dialog());
   await waitForUI(() => expect(fetchRequest).toHaveBeenCalledTimes(2));
-  const [, init] = fetchRequest.mock.calls[1]!;
-  expect(init?.method).toBe('DELETE');
+  const [path, init] = fetchRequest.mock.calls[1]!;
+  expect(path).toBe(`/api/v1/voices/${id}/delete`);
+  expect(init?.method).toBe('POST');
   expect(JSON.parse(String(init?.body))).toMatchObject({
-    providerId: elevenLabs.registryId,
-    voiceId: id,
+    provider: elevenLabs.registryId,
     kind: 'clone',
   });
 });
@@ -766,10 +807,7 @@ it.each([
   async ({ source, configuredVoices, discoverable }) => {
     const pending = 'unverifiedVoiceId';
     fetchRequest.mockResolvedValueOnce(
-      Response.json(
-        { success: true, registered: false, requiresVerification: true, voiceId: pending },
-        { status: 202 },
-      ),
+      Response.json({ registered: false, requiresVerification: true, voiceId: pending }),
     );
     await render({
       ...elevenLabs,
@@ -801,7 +839,7 @@ it.each(['workspace', 'deployment'] as const)(
     const configuredVoices = [{ id: 'allowed', name: 'Allowed narrator' }];
     await render({ ...elevenLabs, source, configuredVoices });
     expect(host.textContent).toContain('settings.elevenLabsVoiceCatalogueHint');
-    fetchRequest.mockResolvedValueOnce(Response.json({ success: true, voiceId: 'own-clone' }));
+    fetchRequest.mockResolvedValueOnce(Response.json({ voiceId: 'own-clone', registered: true }));
     await createVoice();
     await waitForUI(() => row(friendlyName));
     const saved = row(friendlyName);
@@ -819,10 +857,10 @@ it.each(['workspace', 'deployment'] as const)(
     );
     expect(remove).toBeDefined();
     await act(async () => remove!.click());
-    fetchRequest.mockResolvedValueOnce(Response.json({ success: true, vendorDeleted: true }));
+    fetchRequest.mockResolvedValueOnce(Response.json({ voiceId }));
     await click('settings.accountVoiceDeleteRemote ElevenLabs', dialog());
     await waitForUI(() => expect(host.textContent).not.toContain(friendlyName));
-    expect(fetchRequest.mock.calls[1]?.[1]?.method).toBe('DELETE');
+    expect(fetchRequest.mock.calls[1]?.[1]?.method).toBe('POST');
   },
 );
 
@@ -831,10 +869,12 @@ it('does not offer to re-enroll a created ElevenLabs voice when saving locally f
   const put = vi
     .spyOn(db.voiceProfiles, 'put')
     .mockRejectedValueOnce(new Error('Storage unavailable'));
-  fetchRequest.mockResolvedValueOnce(Response.json({ success: true, voiceId: 'created-voice' }));
+  fetchRequest.mockResolvedValueOnce(Response.json({ voiceId: 'created-voice', registered: true }));
   await createVoice();
   await waitForUI(() =>
-    expect(host.querySelector('[role=alert]')?.textContent).toContain('Storage unavailable'),
+    expect(host.querySelector('[role=alert]')?.textContent).toContain(
+      'settings.voxcpmCloneSaveFailed',
+    ),
   );
   expect(put).toHaveBeenCalled();
   expect(button('settings.voxcpmAddClone').disabled).toBe(true);

@@ -12,6 +12,7 @@ import {
   type AgentEventWakeupRoute,
 } from '@/lib/server/agent-runtime/event-notify-bus';
 import { createLogger } from '@/lib/logger';
+import { isDatabaseConnectionError } from '@/lib/persistence/database-connection';
 
 import { readGenerationRunEvents } from './store';
 import type { GenerationRunEvent } from './types';
@@ -117,7 +118,9 @@ export async function* followFrames<Frame>(
           return true;
         });
       } catch (error) {
-        log.warn('A stream read failed; it is tried again', error);
+        if (!isDatabaseConnectionError(error)) {
+          log.warn('A stream read failed; it is tried again', error);
+        }
       }
       for (const frame of batch) {
         if (signal.aborted) return;

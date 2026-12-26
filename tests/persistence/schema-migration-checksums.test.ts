@@ -215,6 +215,13 @@ const SHIPPED: readonly (readonly [
     '386bd0f52be4d39f64970194a0e45b339a9d480c7f5a7b0b828756434c54dc8d',
   ],
   [
+    'owner-profiles',
+    1,
+    'baseline',
+    true,
+    'bb9e79780dd177aaf250a89ee4ccc7cc6a04842baae762b84bc35f5b9b4b21c5',
+  ],
+  [
     'agent-session',
     1,
     'baseline',
@@ -542,6 +549,27 @@ const SHIPPED: readonly (readonly [
     'baseline',
     false,
     'a41e539f575c30beb0276d7479acd37664490f51d5bed0b95c181dfaae6d33c0',
+  ],
+  [
+    'render-jobs',
+    2,
+    'runtime_renders',
+    true,
+    '35b06fb0c891346f74b685997116a84c87ea9c7ec9dc872aeff50b3ed81fd09b',
+  ],
+  [
+    'render-jobs',
+    3,
+    'course_imports',
+    true,
+    'e85a8cce9c5bfccc9fe6f5a4b66e9fccb8346b8f710358fd2fac5eb2c5da3d64',
+  ],
+  [
+    'render-jobs',
+    4,
+    'course_exports',
+    true,
+    '088ed3673a7581899bebb31b86c9cee4edd90e5dae9d21f3ccc4a3f25c7a3b0d',
   ],
   [
     'chatgpt-plan',

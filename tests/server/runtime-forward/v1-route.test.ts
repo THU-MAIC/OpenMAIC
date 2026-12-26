@@ -197,7 +197,7 @@ describe('what a browser can send to the Runtime', () => {
     expect(JSON.stringify(request)).not.toMatch(/stolen|c3RvbGVu|admin|evil/);
   });
 
-  it('gives a start the page’s other headers, for the host’s hook, and any other call none', async () => {
+  it('gives a start, a confirmation and a Retry the page’s other headers, for the host’s hook, and any other call none', async () => {
     const headers = {
       cookie: `${cookie}; host_session=abc`,
       'x-host-tenant': 'school-7',
@@ -205,10 +205,12 @@ describe('what a browser can send to the Runtime', () => {
       'user-agent': 'browser/1',
     };
     await command('/generations', { requirement: 'x' }, headers);
+    await command(`/generations/${RUN}/confirm-outline`, { outlineRevision: 1 }, headers);
+    await command(`/generations/${RUN}/retry`, {}, headers);
     await command(`/generations/${RUN}/cancel`, {}, headers);
     await browser('/generations', { headers });
-    const [start, cancel, list] = received;
-    expect(start!.headers).toMatchObject(headers);
+    const [start, confirm, retry, cancel, list] = received;
+    for (const asked of [start!, confirm!, retry!]) expect(asked.headers).toMatchObject(headers);
     for (const other of [cancel!, list!]) {
       expect(other.headers).not.toHaveProperty('cookie');
       expect(other.headers).not.toHaveProperty('x-host-tenant');
@@ -295,6 +297,20 @@ describe('what a browser can send to the Runtime', () => {
     expect(received).toHaveLength(1);
   });
 
+  it('the JSON of a PUT that takes JSON, as JSON', async () => {
+    respond = (_req, res) => json(res, 200, { position: null });
+    const body = JSON.stringify({ sceneId: 'p1', actionIndex: 0 });
+    const response = await browser('/courses/c1/progress', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    expect(response.status).toBe(200);
+    expect(received[0]).toMatchObject({ method: 'PUT', url: '/v1/courses/c1/progress' });
+    expect(received[0]!.headers['content-type']).toBe('application/json');
+    expect(received[0]!.bytes.toString()).toBe(body);
+  });
+
   it('no body beyond the operation’s limit, declared or not', async () => {
     const chunk = new Uint8Array(1024 * 1024).fill(32);
     let pulled = 0;
@@ -355,6 +371,24 @@ describe('what comes back', () => {
     expect(JSON.stringify([...response.headers])).not.toContain(SERVICE_KEY);
   });
 
+  it.each([
+    ['a start', '/generations'],
+    ['a start of media', '/generations/media'],
+    ['a confirmation', `/generations/${RUN}/confirm-outline`],
+    ['a Retry', `/generations/${RUN}/retry`],
+    ['an export', '/renders'],
+  ])('a host’s 401 for %s, with the cookies that renew the sign-in', async (_name, path) => {
+    const error = { code: 'SIGN_IN_AGAIN', message: 'Your session ended' };
+    respond = (_req, res) =>
+      json(res, 401, { error }, { 'set-cookie': ['host_session=; Path=/; Max-Age=0', 'b=2'] });
+    const response = await command(path);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error });
+    expect(response.headers.getSetCookie()).toEqual(
+      expect.arrayContaining(['host_session=; Path=/; Max-Age=0', 'b=2']),
+    );
+  });
+
   it('503 while the Runtime is away or refuses the key, and its answers again after that', async () => {
     const unavailable = { error: { code: 'RUNTIME_UNAVAILABLE', message: expect.any(String) } };
     const previous = port;
@@ -365,12 +399,31 @@ describe('what comes back', () => {
     expect(await away.json()).toEqual(unavailable);
 
     await listen(previous);
-    respond = (_req, res) =>
-      json(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } });
-    const refused = await browser('/generations');
-    expect(refused.status).toBe(503);
-    expect(refused.headers.get('www-authenticate')).toBeNull();
-    expect(await refused.json()).toEqual(unavailable);
+    // The Runtime's own refusal, and that of a proxy in front of it.
+    for (const refuse of [
+      (res: ServerResponse) =>
+        json(
+          res,
+          401,
+          { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } },
+          { 'www-authenticate': 'Bearer' },
+        ),
+      (res: ServerResponse) => {
+        res.writeHead(401, { 'www-authenticate': 'Basic', 'content-type': 'text/html' });
+        res.end('<p>Log in</p>');
+      },
+    ]) {
+      respond = (_req, res) => refuse(res);
+      for (const send of [
+        () => browser('/generations'),
+        () => command(`/generations/${RUN}/retry`),
+      ]) {
+        const refused = await send();
+        expect(refused.status).toBe(503);
+        expect(refused.headers.get('www-authenticate')).toBeNull();
+        expect(await refused.json()).toEqual(unavailable);
+      }
+    }
 
     respond = (_req, res) => json(res, 200, { generations: [] });
     expect((await browser('/generations')).status).toBe(200);
@@ -421,6 +474,7 @@ describe('what comes back', () => {
         res.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
           'cache-control': 'no-cache, no-transform',
+          'x-accel-buffering': 'no',
         });
         res.write('id: 1\nevent: a\ndata: {}\n\n');
       };
@@ -433,6 +487,7 @@ describe('what comes back', () => {
     expect(received[0]!.headers['last-event-id']).toBe('41');
     expect(response.headers.get('content-type')).toContain('text/event-stream');
     expect(response.headers.get('cache-control')).toContain('no-transform');
+    expect(response.headers.get('x-accel-buffering')).toBe('no');
     const reader = response.body!.getReader();
     const next = async () => new TextDecoder().decode((await reader.read()).value);
     // Each frame arrives while the stream is open, not when it ends.
@@ -496,4 +551,47 @@ it('passes the checked page origin to application previews without the browser c
   expect(response.status).toBe(200);
   expect(received[0]?.headers.origin).toBe(origin);
   expect(received[0]?.headers.cookie).toBeUndefined();
+});
+
+describe('the sandbox settings', () => {
+  const change = (headers: Record<string, string>, body = '{"revision":0,"reset":true}') =>
+    browser('/sandbox-settings/update', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-openmaic-sandbox': '1', ...headers },
+      body,
+    });
+  const read = (headers: Record<string, string>) => browser('/sandbox-settings', { headers });
+
+  it.each([
+    ['a read without the header of the page', () => read({})],
+    [
+      'a read of another site',
+      () => read({ 'x-openmaic-sandbox': '1', 'sec-fetch-site': 'cross-site' }),
+    ],
+    ['a change without the header', () => change({ 'x-openmaic-sandbox': '' })],
+    ['a change of another origin', () => change({ origin: 'https://other.example' })],
+    ['a change of another site', () => change({ 'sec-fetch-site': 'cross-site' })],
+    ['a change that a form can send', () => change({ 'content-type': 'text/plain' })],
+  ])('refuse %s, and send nothing on', async (_, send) => {
+    const response = await send();
+    expect(response.status).toBe(403);
+    expect((await response.json()).error.code).toBe('SANDBOX_CSRF');
+    expect(received).toEqual([]);
+  });
+
+  it('go through for the page itself', async () => {
+    const page = { 'x-openmaic-sandbox': '1', 'sec-fetch-site': 'same-origin' };
+    expect((await read(page)).status).toBe(200);
+    expect((await change(page)).status).toBe(200);
+    expect(received.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      'GET /v1/sandbox-settings',
+      'POST /v1/sandbox-settings/update',
+    ]);
+  });
+
+  it('cap what a change may hold', async () => {
+    const body = JSON.stringify({ revision: 0, x: 'x'.repeat(70_000) });
+    expect((await change({}, body)).status).toBe(413);
+    expect(received).toEqual([]);
+  });
 });

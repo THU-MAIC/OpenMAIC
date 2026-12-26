@@ -9,11 +9,13 @@ import {
   type SandboxInfo,
 } from 'e2b';
 
+import { getProjectModelProvider, projectModelEndpoint } from '@/lib/server/project-model';
 import { SandboxError, sandboxConflict } from '@/lib/sandbox/errors';
 import {
   MAX_TEXT_FILE_BYTES,
   MAX_ASSESSMENT_SCRIPT_BYTES,
   type SandboxProvider,
+  type ProjectModelLaunch,
   type SandboxResource,
   type SandboxCommandInput,
   type SandboxCommandResult,
@@ -64,10 +66,15 @@ with tempfile.TemporaryFile() as script:
 export class E2BCompatibleSandboxProvider implements SandboxProvider {
   readonly capabilities = { pause: false, desktopStream: false } as const;
 
+  private readonly modelHost?: string;
+
   constructor(
     private readonly config: SandboxConfig,
     private readonly optionsPolicy: { offline?: boolean; model?: boolean } = {},
-  ) {}
+  ) {
+    const provider = optionsPolicy.model && !optionsPolicy.offline && getProjectModelProvider();
+    if (provider) this.modelHost = projectModelEndpoint(provider).hostname;
+  }
 
   private get options() {
     return {
@@ -90,14 +97,25 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
     );
   }
 
-  async create(operationId: string, profile: SandboxProfile): Promise<SandboxResource> {
+  async create(
+    operationId: string,
+    profile: SandboxProfile,
+    launch?: ProjectModelLaunch,
+  ): Promise<SandboxResource> {
     let template = profile === 'desktop' ? this.config.desktopTemplate : this.config.template;
+    if (launch && !this.optionsPolicy.model)
+      throw sandboxConflict('Unexpected project model configuration.');
     if (this.optionsPolicy.model) {
       if (profile === 'desktop' || this.optionsPolicy.offline)
         throw sandboxConflict('Project models require a dedicated code environment.');
-      // An operator-provided loopback proxy issues a scoped token per sandbox.
-      // Never forward a model provider key from the generation configuration.
-      template = process.env.OPENMAIC_PROJECT_MODEL_TEMPLATE?.trim() || '';
+      if (this.modelHost) {
+        if (launch?.hostname !== this.modelHost)
+          throw sandboxConflict('Project model configuration changed. Retry preparation.');
+      } else {
+        if (launch) throw sandboxConflict('Project model provider is unavailable.');
+        // The dedicated template supplies its own loopback relay.
+        template = process.env.OPENMAIC_PROJECT_MODEL_TEMPLATE?.trim() || '';
+      }
     }
     if (!template) throw sandboxConflict('Runtime template is not configured.');
     const options = {
@@ -108,7 +126,8 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
       ...((this.optionsPolicy.offline || this.optionsPolicy.model) && {
         allowInternetAccess: false,
       }),
-      network: { allowPublicTraffic: false },
+      network: { allowPublicTraffic: false, ...(launch && { allowOut: [launch.hostname] }) },
+      ...(launch && { envs: launch.envs }),
     };
     const sandbox =
       profile === 'desktop'
@@ -178,12 +197,17 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
         'Private sandbox ingress could not be confirmed. File access is refused.',
       );
     }
-    if (
-      (this.optionsPolicy.offline || this.optionsPolicy.model) &&
-      (info.network.allowOut?.length ||
-        (info.allowInternetAccess !== false && !info.network.denyOut?.includes('0.0.0.0/0')))
-    )
-      throw sandboxConflict('Offline sandbox isolation could not be confirmed.');
+    if (this.optionsPolicy.offline || this.optionsPolicy.model) {
+      const allowed = info.network.allowOut ?? [];
+      const matches = this.modelHost
+        ? allowed.length === 1 && allowed[0] === this.modelHost
+        : allowed.length === 0;
+      if (
+        !matches ||
+        (info.allowInternetAccess !== false && !info.network.denyOut?.includes('0.0.0.0/0'))
+      )
+        throw sandboxConflict('Offline sandbox isolation could not be confirmed.');
+    }
     // Reconnect must not extend a billable environment past its current lease.
     const remainingMs = Math.floor(info.endAt.getTime() - Date.now() - 1000);
     if (remainingMs < 1000) throw sandboxConflict('Sandbox lease is expiring.');

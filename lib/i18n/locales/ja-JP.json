@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "管理者にサービスの設定の確認を依頼してください。",
     "back": "戻る",
     "you": "あなた",
     "confirm": "確認",
@@ -9,11 +10,18 @@
     "retry": "再試行",
     "close": "閉じる"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "画像生成サービスが現在の API キーを拒否しました。設定を確認してください。",
+    "PROVIDER_NOT_FOUND": "画像生成サービスでこのモデルまたは API アドレスが見つかりません。設定を確認してください。",
+    "PROVIDER_UNREACHABLE": "画像生成サービスに接続できません。ネットワークと設定の API アドレスを確認するか、しばらくしてから再試行してください。",
+    "UPSTREAM_ERROR": "画像生成サービスがエラーを返しました。しばらくしてから再試行してください。"
+  },
   "errors": {
     "UNAUTHENTICATED": "ログインの有効期限が切れています。再度ログインしてください。",
     "RUNTIME_UNAVAILABLE": "サービスが応答していません。しばらくしてから再試行してください。",
     "OWNER_RETIRED": "現在のデータはお使いのアカウントに移行されました。続行するにはログインしてください。",
     "OWNER_BUSY": "別の変更を保存しています。しばらくしてから再試行してください。",
+    "SKILL_NAME_INVALID": "SKILL.md の名前は my-notes のように my- で始めてください。小文字の a–z と数字の 0–9 を使い、単語の間にはハイフンを 1 つだけ入れられます。全体で 64 文字以内にしてください。",
     "ACTIVE_RUN_LIMIT": "同時に生成できるコース数の上限に達しています。いずれかの完了後に再試行してください。",
     "MISSING_API_KEY": "このサービスの API キーが設定されていません。設定で入力してください。",
     "MODEL_CONFIG_INVALID": "モデルの構成に誤りがあります。設定を確認してください。",
@@ -104,6 +112,20 @@
     "exporting": "エクスポート中...",
     "exportSuccess": "エクスポートが完了しました",
     "exportFailed": "エクスポートに失敗しました",
+    "keepsExporting": "このページを閉じても、あとでここからファイルをダウンロードできます。",
+    "ready": "{{name}} の準備ができました",
+    "download": "ダウンロード",
+    "mediaMissing": "画像・音声・動画ファイル {{count}} 件を含められませんでした。",
+    "needsNetwork": "一部のインタラクティブページは {{hosts}} からコンテンツを読み込むため、インターネット接続が必要です。",
+    "error": {
+      "active": "別のエクスポートが進行中です。完了してからもう一度お試しください。",
+      "busy": "エクスポート中の教室が多すぎます。しばらくしてからもう一度お試しください。",
+      "tooLarge": "教室が大きすぎるためエクスポートできません。教室ファイルは 1 GB まで、その中の画像・音声・動画は 1 件あたり 200 MB までです。",
+      "projectUnavailable": "この教室のプロジェクトが利用できなくなったため、エクスポートできません。",
+      "unsaved": "最新の変更を保存できなかったため、エクスポートしませんでした。接続を確認して、もう一度お試しください。",
+      "slidesTooLarge": "スライド内のメディアが PowerPoint ファイルには大きすぎます。合計で 400 MB までです。",
+      "htmlTooLarge": "この授業はオフライン用ファイルには大きすぎます。ナレーションと動画ありで書き出した場合は、ナレーションなしでお試しください。"
+    },
     "classroomZip": "教室ZIPをエクスポート",
     "classroomZipDesc": "コース構造 + メディアファイル",
     "viewerCopyHint": "編集できるコピーが欲しい場合は、「{{zip}}」でダウンロードし、「{{courses}}」で「{{importLabel}}」してください。",
@@ -113,13 +135,8 @@
     "htmlWithNarrationDesc": "教室と同じように再生：ナレーション、字幕、動画クリップ",
     "htmlSilent": "ナレーションなし",
     "htmlSilentDesc": "ファイルが小さくなります：字幕は読み上げ時間の目安で進み、動画は含まれません",
-    "htmlLarge": "エクスポートしたファイルは {{size}} MB あり、開くのに時間がかかる場合があります。小さいファイルが必要な場合はナレーションなしでエクスポートしてください。",
-    "htmlLargeSilent": "書き出したファイルは {{size}} MB で、開くのに時間がかかる場合があります。",
-    "htmlTooLarge": "この授業は約 {{size}} MB になり、ZIP でも大きすぎて保存できません。ナレーションなしでエクスポートしてください。",
-    "htmlTooLargeSilent": "この授業の書き出しは約 {{size}} MB になり、大きすぎて保存できません。",
-    "htmlPageTooLarge": "画像とメディアを別ファイルにしても、この授業のページは約 {{size}} MB になり、確実に開くには大きすぎます。インタラクティブシーン内のメディアはページ内に残ります。ナレーションなしでエクスポートすると除外されます。",
-    "htmlPageTooLargeSilent": "画像とメディアを別ファイルにしても、この授業のページは約 {{size}} MB になり、確実に開くには大きすぎます。インタラクティブシーン内のメディアはページ内に残ります。",
-    "htmlZipFallback": "この授業は単一の HTML ファイルには大きすぎる（約 {{size}} MB）ため、ZIP として保存しました：classroom.html と、隣のフォルダーに画像とメディアが入っています。",
+    "htmlLarge": "書き出したファイルは {{size}} MB で、開くのに時間がかかる場合があります。",
+    "htmlZipFallback": "この授業は単一の HTML ファイルには大きすぎるため、ZIP として保存しました：classroom.html と、隣のフォルダーに画像とメディアが入っています。",
     "htmlZipFallbackDesc": "ZIP をすべて展開してから classroom.html を開いてください。",
     "htmlZipReadme": "まずこの ZIP ファイルをすべて展開し、classroom.html をウェブブラウザーで開いてください。フォルダー（images、audio、media）は classroom.html と同じ場所に置いたままにしてください。ページはそこから画像を表示し、ナレーションと動画を再生します。展開せずに ZIP 内から開くと、これらのファイルが見つかりません。",
     "htmlPlayer": {
@@ -170,10 +187,7 @@
     "scriptDocx": "スクリプトをダウンロード (.docx)",
     "scriptDocxDesc": "本物のWord文書（DOCX形式）",
     "slideFallback": "スライド {{order}}",
-    "textOnly": "スクリプトをエクスポート",
     "mediaPending": "メディアの生成完了を待っています",
-    "inlinePartial": "{{count}} 個の外部リソースをバンドルできませんでした。オフラインでは正しく表示されない可能性があります。",
-    "narrationMissing": "{{count}} 件のナレーションを含められませんでした。該当する台詞は読み上げ時間の目安で表示されます。",
     "video": "動画をエクスポート",
     "videoDesc": "自己完結型 Hyperframes プロジェクト（MP4 にレンダリング可能）",
     "videoNoScenes": "エクスポートできるシーンがありません。",
@@ -191,6 +205,9 @@
     "videoWarnings": "{{assets}} 個の素材が不足しており、エクスポートレポートに {{diagnostics}} 件の問題があります。",
     "videoSkippedClips": "{{count}} 本の動画を含められませんでした。該当スライドは静止画とナレーションのままです。",
     "videoMp4Success": "動画をレンダリングしました",
+    "videoDownloadMp4": "MP4 をダウンロード",
+    "videoKeepsRendering": "このページを閉じても、後でここから動画をダウンロードできます。",
+    "videoAvailableUntil": "{{time}} までダウンロードできます",
     "videoServiceUnavailable": "レンダーサービスが未設定です — ローカルレンダリング用にプロジェクト ZIP をダウンロードしました。",
     "videoResolution": "解像度",
     "videoFps": "フレームレート",
@@ -219,7 +236,6 @@
     "subtitlesEmpty": "字幕にできるナレーションがありません",
     "subtitlesFailed": "字幕のダウンロードに失敗しました",
     "noSlides": "エクスポート可能なスライドがありません",
-    "noSlidesSkipped": "このコースにスライドがないため、PPTX をスキップしました",
     "nothingToExport": "エクスポートできるものがありません",
     "placeholder": {
       "interactiveLabel": "インタラクティブ",
@@ -237,23 +253,21 @@
     }
   },
   "import": {
-    "classroom": "教室をインポート",
-    "pptx": "PPTX をインポート",
-    "parsing": "ZIP を解析中...",
-    "parsingPptx": "PPTX を解析中...",
-    "validating": "データを検証中...",
-    "writingMedia": "メディアファイルを書き込み中...",
-    "writingCourse": "コースデータを書き込み中...",
+    "classroom": "教室または PPTX をインポート",
+    "uploading": "{{name}} をアップロード中… {{percent}}%",
+    "importing": "{{name}} をインポート中…",
+    "leaveHint": "このページを離れてもインポートは続きます。",
     "success": "教室のインポートが完了しました",
-    "pptxSuccess": "PPTX を解析しました（{{count}} ページ、出力をコンソールに表示しました）",
     "error": {
-      "invalidZip": "無効なファイルです。有効な .maic.zip ファイルを選択してください。",
-      "invalidPptx": "PPTX の解析に失敗しました。ファイルが有効か確認してください。",
-      "parserUnavailable": "PPTX インポートは利用できません：パーサーがデプロイされていません。インストール／同期を再実行してください。",
-      "invalidManifest": "無効な教室ファイル：manifest.json が見つからないか破損しています。",
-      "missingData": "無効な教室ファイル：必要なコースデータが不足しています。",
-      "storageFull": "インポート失敗：ブラウザのストレージが一杯です。古い教室を削除してください。",
-      "mediaTooLarge": "インポート失敗：この教室のメディアファイルの1つが、サーバーで受け付けられるサイズを超えています。元の教室で小さいファイルに差し替えて、もう一度エクスポートしてください。"
+      "invalidZip": "無効なファイルです。.maic.zip または .pptx ファイルを選択してください。",
+      "damaged": "教室ファイルが不完全か破損しています。もう一度エクスポートしてからインポートしてください。",
+      "newerVersion": "この教室は新しいバージョンの OpenMAIC からエクスポートされています。OpenMAIC を更新してからインポートしてください。",
+      "tooLarge": "教室が大きすぎます。ファイル全体は 1 GB まで、含まれる画像・音声・動画は 1 つにつき 200 MB までです。",
+      "storageFull": "ストレージがいっぱいです。不要な教室や資料を削除してから、もう一度お試しください。",
+      "busy": "インポート中の教室が多すぎます。いずれかが完了してからお試しください。",
+      "failed": "教室をインポートできませんでした。しばらくしてからもう一度お試しください。",
+      "invalidPptx": "この PowerPoint ファイルを読み込めませんでした。PowerPoint で開いて .pptx 形式で保存し直してからインポートしてください。",
+      "pptxTooLarge": "この PowerPoint ファイルは大きすぎるか、300 枚を超えるスライドがあるため、インポートできません。画像や動画を圧縮するか、複数のファイルに分けてください。"
     }
   },
   "chat": {
@@ -501,6 +515,7 @@
       "orUrl": "またはファイル URL を貼り付け",
       "urlPlaceholder": "https://…",
       "insert": "挿入",
+      "invalidImage": "このファイルは有効な画像ではありません。",
       "invalidType": "サポートされていないファイル形式",
       "readFailed": "ファイルを読み込めません"
     },
@@ -894,7 +909,13 @@
     "aiGrading": "AIが採点中...",
     "aiGradingWait": "回答を分析しています。お待ちください",
     "quizReport": "クイズレポート",
-    "retry": "やり直す"
+    "retry": "やり直す",
+    "ungraded": "未採点",
+    "ungradedCount": "未採点：{{count}} 問",
+    "gradingFailed": "AI が採点できませんでした。",
+    "gradeAgain": "もう一度採点",
+    "submitFailed": "回答を送信できませんでした。回答はこの端末に保存されています。",
+    "changed": "テストが更新されました。ページを再読み込みしてください。"
   },
   "roundtable": {
     "teacher": "教師",
@@ -1367,8 +1388,8 @@
       "system": "システム"
     },
     "apiKey": "APIキー",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "このインスタンスのサーバーに暗号化して保存",
+    "credentialStorageHintDetail": "認証情報はこのインスタンスのサーバーに暗号化して保存されます。サーバーはこの情報を使って、ユーザーに代わってプロバイダーにリクエストを送信します。インスタンスの運営者は認証情報にアクセスできるため、信頼できるインスタンスでのみキーを入力してください。",
     "apiKeyDesc": "APIキーの設定",
     "apiBaseUrl": "APIエンドポイントURL",
     "apiBaseUrlDesc": "APIエンドポイントURLの設定",
@@ -1666,6 +1687,14 @@
     "accountVoiceDeleteRemote": "{{provider}} から削除",
     "accountVoiceDeleteConfirm": "{{provider}} アカウントから「{{name}}」を完全に削除しますか？ この音声を使用している授業や他のアプリでも利用できなくなります。",
     "accountVoiceDeleteFailed": "{{provider}} で音声の削除を確認できませんでした。",
+    "accountVoiceListFailed": "{{provider}} の音声を読み込めませんでした。",
+    "voiceSampleUnreadable": "この音声ファイルを読み取れませんでした。WAV や MP3 などの別のファイルを選択してください。",
+    "voiceSampleUnclear": "音声サービスがサンプルの声を認識できませんでした。雑音のない、より明瞭な録音を使用してください。",
+    "voiceSampleRejected": "音声サービスがこのサンプルを受け付けませんでした。別の録音でもう一度お試しください。",
+    "voiceAccountFull": "音声サービスのアカウントには、これ以上クローン音声を追加できません。そのアカウントで 1 つ削除してから、もう一度お試しください。",
+    "voiceAccountUnverified": "音声のクローンには認証済みのアカウントが必要です。音声サービスで認証を完了してから、もう一度お試しください。",
+    "voiceProcessing": "音声はまだ処理中です。しばらくしてからもう一度お試しください。",
+    "voiceServiceChanged": "設定の音声サービスが変更されました。ページを再読み込みして、もう一度お試しください。",
     "elevenLabsVoiceVerification": "「{{name}}」を作成しました。使用するには、ElevenLabs アカウントの所有者が音声認証を完了する必要があります。",
     "elevenLabsVoiceCatalogueHint": "このサービスでは設定済みの音声リストを使用します。新しいクローン音声を試聴または選択するには、音声 ID をプロバイダー設定の voices に追加するよう管理者に依頼してください。",
     "elevenLabsVerifiedVoiceCatalogue": "認証が完了したら、この ID をプロバイダー設定の voices に追加するよう管理者に依頼してください。",
@@ -1967,6 +1996,7 @@
     "clearCacheFailed": "キャッシュのクリアに失敗しました。もう一度お試しください",
     "persistUnavailable": "変更が保存されていません。アプリが保存済みデータにアクセスできません。再読み込みしても解決しない場合は、設定からローカルキャッシュを削除してください。",
     "persistChangesLost": "ストレージは復旧しましたが、利用できなかった間の変更は保存できず、最後に保存された内容に戻りました。",
+    "changesNotSaved": "最新の変更はまだサーバーに保存されていません。変更はこのブラウザに残り、後でもう一度保存を試みます。",
     "webSearchApiKeyPlaceholder": "検索APIキーを入力",
     "webSearchApiKeyPlaceholderServer": "サーバーキー設定済み、任意で上書き",
     "webSearchServerConfigured": "サーバー側で検索APIキーが設定済みです",
@@ -2297,6 +2327,15 @@
     "webSearchBaseUrl": "ベースURL",
     "webSearchSettings": "ウェブ検索",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "このサービスの API キーが設定されていません。入力してから再試行してください。",
+        "MODEL_CONFIG_INVALID": "モデルの構成に誤りがあります。確認してから再試行してください。",
+        "INVALID_URL": "API アドレスが無効です。確認してから再試行してください。",
+        "PROVIDER_DISABLED": "現在のモデルは利用できません。別のモデルを選択してください。",
+        "PROVIDER_AUTH_FAILED": "モデルサービスが現在の API キーを拒否しました。キーを確認してから再試行してください。",
+        "PROVIDER_NOT_FOUND": "モデルサービスでこのモデルまたは API アドレスが見つかりません。確認してから再試行してください。",
+        "PROVIDER_UNREACHABLE": "モデルサービスに接続できません。ネットワークと API アドレスを確認するか、しばらくしてから再試行してください。"
+      },
       "loading": "モデル設定を読み込み中…",
       "loadFailed": "モデル設定を読み込めませんでした：{{message}}",
       "retry": "再試行",
@@ -2320,7 +2359,6 @@
       "modelWhenInUse": "コースモデル設定でこのサービスを選ぶと使われます。",
       "planServer": "サーバーで設定済み",
       "providerIdHint": "「{{id}}」として保存",
-      "providerNameNeedsLatin": "名前に英字（a–z）か数字を含めてください。含まないと ID として保存できません。",
       "openaiCompatible": "OpenAI 互換",
       "notNarration": "このサービスはワークスペースのナレーションではありません。",
       "useForNarration": "ナレーションに使う",
@@ -2842,6 +2880,9 @@
       "searchPlaceholder": "マイコースを検索",
       "results": "検索結果",
       "allCourses": "すべてのコース",
+      "fromOthers": "ほかの人のコース",
+      "remove": "マイコースから外す",
+      "removeFailed": "外せませんでした。もう一度お試しください。",
       "emptyHint": "ホームでテーマを書くと、最初のクラスがここに表示されます。",
       "makeCourse": "クラスを作る",
       "pin": "トップに固定",
@@ -2962,7 +3003,10 @@
     },
     "mobile": {
       "openMenu": "ナビゲーションを開く",
-      "closeMenu": "ナビゲーションを閉じる"
+      "closeMenu": "ナビゲーションを閉じる",
+      "tabs": "メインナビゲーション",
+      "homeTab": "ホーム",
+      "myTab": "マイページ"
     }
   },
   "profile": {

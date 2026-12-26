@@ -52,6 +52,7 @@ vi.mock('@/lib/utils/stage-storage', () => ({
   renameFolder: vi.fn(),
   deleteFolder: vi.fn(),
   FolderNameError: class FolderNameError extends Error {},
+  LIBRARY_CHANGED_EVENT: 'openmaic:library-changed',
 }));
 vi.mock('@/lib/utils/folder-name-validation', () => ({
   displayNameWidth: (value: string) => value.length,

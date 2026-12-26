@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "Bitte die Administration, die Dienstkonfiguration zu prüfen.",
     "back": "Zurück",
     "you": "Du",
     "confirm": "Bestätigen",
@@ -9,11 +10,18 @@
     "retry": "Erneut versuchen",
     "close": "Schließen"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "Der Bilddienst hat den aktuellen API-Schlüssel abgelehnt. Prüfen Sie ihn in den Einstellungen.",
+    "PROVIDER_NOT_FOUND": "Der Bilddienst hat dieses Modell oder diese API-Adresse nicht gefunden. Prüfen Sie beides in den Einstellungen.",
+    "PROVIDER_UNREACHABLE": "Keine Verbindung zum Bilddienst. Prüfen Sie Ihr Netzwerk und die API-Adresse in den Einstellungen oder versuchen Sie es später erneut.",
+    "UPSTREAM_ERROR": "Der Bilddienst hat einen Fehler zurückgegeben. Versuchen Sie es später erneut."
+  },
   "errors": {
     "UNAUTHENTICATED": "Ihre Sitzung ist abgelaufen. Melden Sie sich erneut an.",
     "RUNTIME_UNAVAILABLE": "Der Dienst antwortet nicht. Versuchen Sie es später erneut.",
     "OWNER_RETIRED": "Die aktuellen Daten gehören jetzt zu Ihrem Konto. Melden Sie sich an, um fortzufahren.",
     "OWNER_BUSY": "Eine andere Änderung wird gerade gespeichert. Versuchen Sie es später erneut.",
+    "SKILL_NAME_INVALID": "Beginne den Namen in SKILL.md mit my-, etwa my-notes. Verwende a–z und 0–9 mit einzelnen Bindestrichen zwischen den Wörtern. Der ganze Name darf höchstens 64 Zeichen haben.",
     "ACTIVE_RUN_LIMIT": "Die maximale Anzahl gleichzeitig generierter Kurse ist erreicht. Versuchen Sie es erneut, sobald einer abgeschlossen ist.",
     "MISSING_API_KEY": "Für diesen Dienst ist kein API-Schlüssel konfiguriert. Tragen Sie ihn in den Einstellungen ein.",
     "MODEL_CONFIG_INVALID": "Die Modellkonfiguration ist ungültig. Prüfen Sie sie in den Einstellungen.",
@@ -104,6 +112,20 @@
     "exporting": "Wird exportiert...",
     "exportSuccess": "Export erfolgreich",
     "exportFailed": "Export fehlgeschlagen",
+    "keepsExporting": "Sie können diese Seite schließen und die Datei später hier herunterladen.",
+    "ready": "{{name}} ist fertig",
+    "download": "Herunterladen",
+    "mediaMissing": "{{count}} Bild-, Audio- oder Videodatei(en) konnten nicht aufgenommen werden.",
+    "needsNetwork": "Einige interaktive Seiten laden weiterhin Inhalte von {{hosts}} und brauchen dafür eine Internetverbindung.",
+    "error": {
+      "active": "Ein anderer Export läuft noch. Versuchen Sie es erneut, wenn er fertig ist.",
+      "busy": "Es werden gerade zu viele Kurse exportiert. Bitte versuchen Sie es in Kürze erneut.",
+      "tooLarge": "Dieser Kurs ist zu groß für den Export. Eine Kursdatei darf bis zu 1 GB groß sein, jedes Bild, Audio oder Video darin bis zu 200 MB.",
+      "projectUnavailable": "Ein Projekt in diesem Kurs ist nicht mehr verfügbar, daher kann der Kurs nicht exportiert werden.",
+      "unsaved": "Ihre letzten Änderungen konnten nicht gespeichert werden, daher wurde nichts exportiert. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+      "slidesTooLarge": "Die Medien auf den Folien sind zu groß für eine PowerPoint-Datei. Zusammen dürfen sie bis zu 400 MB groß sein.",
+      "htmlTooLarge": "Dieser Kurs ist zu groß für eine Offline-Datei. Falls Sie ihn mit Erzählung und Video exportiert haben, versuchen Sie es ohne Erzählung."
+    },
     "classroomZip": "Kurs-ZIP exportieren",
     "classroomZipDesc": "Kursstruktur + Mediendateien",
     "viewerCopyHint": "Eine bearbeitbare Kopie? Mit „{{zip}}“ herunterladen und dann unter „{{courses}}“ über „{{importLabel}}“ importieren.",
@@ -113,13 +135,8 @@
     "htmlWithNarrationDesc": "Spielt wie im Klassenzimmer ab: Sprecherton, Untertitel und Videoclips",
     "htmlSilent": "Ohne Sprecherton",
     "htmlSilentDesc": "Kleinere Datei: Untertitel im Lesetempo; Videos sind nicht enthalten",
-    "htmlLarge": "Die exportierte Datei ist {{size}} MB groß und öffnet sich möglicherweise langsam. Exportieren Sie ohne Sprecherton für eine kleinere Datei.",
-    "htmlLargeSilent": "Die exportierte Datei ist {{size}} MB groß und öffnet sich möglicherweise langsam.",
-    "htmlTooLarge": "Dieser Unterricht ergäbe einen Export von {{size}} MB – selbst als ZIP zu groß zum Speichern. Exportieren Sie stattdessen ohne Sprecherton.",
-    "htmlTooLargeSilent": "Dieser Kurs würde einen Export von {{size}} MB ergeben, zu groß zum Speichern.",
-    "htmlPageTooLarge": "Selbst mit Bildern und Medien als separaten Dateien wäre die Seite dieses Unterrichts etwa {{size}} MB groß – zu groß, um zuverlässig zu öffnen. Medien in interaktiven Szenen bleiben in der Seite; exportieren Sie ohne Sprecherton, um sie wegzulassen.",
-    "htmlPageTooLargeSilent": "Selbst wenn Bilder und Medien als eigene Dateien gespeichert werden, wäre die Seite dieses Kurses etwa {{size}} MB groß, zu groß, um zuverlässig geöffnet zu werden. Medien in interaktiven Szenen bleiben in der Seite.",
-    "htmlZipFallback": "Dieser Unterricht ist für eine einzelne HTML-Datei zu groß (etwa {{size}} MB) und wurde daher als ZIP gespeichert: classroom.html mit seinen Bildern und Medien in Ordnern daneben.",
+    "htmlLarge": "Die exportierte Datei ist {{size}} MB groß und öffnet sich möglicherweise langsam.",
+    "htmlZipFallback": "Dieser Unterricht ist für eine einzelne HTML-Datei zu groß und wurde daher als ZIP gespeichert: classroom.html mit seinen Bildern und Medien in Ordnern daneben.",
     "htmlZipFallbackDesc": "Entpacken Sie das gesamte ZIP und öffnen Sie dann classroom.html.",
     "htmlZipReadme": "Entpacken Sie zuerst diese gesamte ZIP-Datei und öffnen Sie dann classroom.html in einem Webbrowser. Lassen Sie die Ordner (images, audio, media) neben classroom.html: Die Seite zeigt daraus ihre Bilder und spielt Sprecherton und Videos ab. Direkt aus dem ZIP geöffnet, ohne zu entpacken, findet die Seite sie nicht.",
     "htmlPlayer": {
@@ -170,10 +187,7 @@
     "scriptDocx": "Skript herunterladen (.docx)",
     "scriptDocxDesc": "Echtes Word-Dokument im DOCX-Format",
     "slideFallback": "Folie {{order}}",
-    "textOnly": "Skript exportieren",
     "mediaPending": "Warten auf Fertigstellung der Medien",
-    "inlinePartial": "Externe Ressourcen konnten nicht vollständig eingebunden werden ({{count}}); der Kurs wird offline möglicherweise nicht korrekt angezeigt.",
-    "narrationMissing": "{{count}} Sprechertext(e) konnten nicht eingebunden werden; diese Zeilen werden nach Lesezeit getaktet.",
     "video": "Video exportieren",
     "videoDesc": "Eigenständiges Hyperframes-Projekt (als MP4 rendern)",
     "videoNoScenes": "Keine Szenen zum Exportieren verfügbar.",
@@ -191,6 +205,9 @@
     "videoWarnings": "Exportbericht — fehlende Ressourcen: {{assets}}, Probleme: {{diagnostics}}.",
     "videoSkippedClips": "Nicht enthaltene Videoclips: {{count}}. Die betroffenen Folien behalten Standbild und Sprechtext.",
     "videoMp4Success": "Video gerendert",
+    "videoDownloadMp4": "MP4 herunterladen",
+    "videoKeepsRendering": "Sie können diese Seite schließen und das Video später hier herunterladen.",
+    "videoAvailableUntil": "Verfügbar bis {{time}}",
     "videoServiceUnavailable": "Renderdienst nicht konfiguriert — das Projekt-ZIP wurde zum lokalen Rendern heruntergeladen.",
     "videoResolution": "Auflösung",
     "videoFps": "Bildrate",
@@ -219,7 +236,6 @@
     "subtitlesEmpty": "Keine Erzählspur zum Erstellen von Untertiteln vorhanden",
     "subtitlesFailed": "Untertitel konnten nicht heruntergeladen werden",
     "noSlides": "Keine Folien zum Exportieren",
-    "noSlidesSkipped": "Dieser Kurs enthält keine Folien — PPTX wurde übersprungen",
     "nothingToExport": "Nichts zu exportieren",
     "placeholder": {
       "interactiveLabel": "Interaktiv",
@@ -237,23 +253,21 @@
     }
   },
   "import": {
-    "classroom": "Kurs importieren",
-    "pptx": "PPTX importieren",
-    "parsing": "ZIP wird verarbeitet...",
-    "parsingPptx": "PPTX wird verarbeitet...",
-    "validating": "Daten werden überprüft...",
-    "writingMedia": "Mediendateien werden gespeichert...",
-    "writingCourse": "Kursdaten werden gespeichert...",
+    "classroom": "Kurs oder PPTX importieren",
+    "uploading": "{{name}} wird hochgeladen… {{percent}} %",
+    "importing": "{{name}} wird importiert…",
+    "leaveHint": "Der Import läuft weiter, wenn du diese Seite verlässt.",
     "success": "Kurs erfolgreich importiert",
-    "pptxSuccess": "PPTX erfolgreich verarbeitet (Folien: {{count}}; Ausgabe in der Konsole protokolliert)",
     "error": {
-      "invalidZip": "Ungültige Datei. Wähle eine gültige .maic.zip-Datei aus.",
-      "invalidPptx": "PPTX konnte nicht verarbeitet werden. Prüfe, ob die Datei gültig ist.",
-      "parserUnavailable": "Der PPTX-Import ist nicht verfügbar: Das Parser-Bundle wurde nicht bereitgestellt. Führe Installation/Synchronisierung erneut aus.",
-      "invalidManifest": "Ungültige Kursdatei: manifest.json fehlt oder ist beschädigt.",
-      "missingData": "Ungültige Kursdatei: Erforderliche Kursdaten fehlen.",
-      "storageFull": "Import fehlgeschlagen: Der Browserspeicher ist voll. Lösche alte Kurse.",
-      "mediaTooLarge": "Import fehlgeschlagen: Eine Mediendatei in diesem Kurs ist zu groß für den Server. Verwende im ursprünglichen Kurs eine kleinere Datei und exportiere ihn erneut."
+      "invalidZip": "Ungültige Datei. Wähle eine .maic.zip- oder .pptx-Datei aus.",
+      "damaged": "Diese Kursdatei ist unvollständig oder beschädigt. Exportiere den Kurs erneut und importiere die neue Datei.",
+      "newerVersion": "Dieser Kurs wurde mit einer neueren Version von OpenMAIC exportiert. Aktualisiere OpenMAIC und importiere ihn dann erneut.",
+      "tooLarge": "Dieser Kurs ist zu groß. Eine Kursdatei darf höchstens 1 GB groß sein, jedes Bild, Audio oder Video darin höchstens 200 MB.",
+      "storageFull": "Dein Speicher ist voll. Lösche Kurse oder Materialien, die du nicht mehr brauchst, und versuche es erneut.",
+      "busy": "Es werden gerade zu viele Kurse importiert. Versuche es erneut, wenn einer fertig ist.",
+      "failed": "Der Kurs konnte nicht importiert werden. Versuche es später erneut.",
+      "invalidPptx": "Diese PowerPoint-Datei konnte nicht gelesen werden. Öffne sie in PowerPoint, speichere sie als .pptx und importiere die neue Datei.",
+      "pptxTooLarge": "Diese PowerPoint-Datei ist zu groß für den Import oder hat mehr als 300 Folien. Komprimiere ihre Bilder und Videos oder teile sie in mehrere Dateien auf."
     }
   },
   "chat": {
@@ -501,6 +515,7 @@
       "orUrl": "oder eine Datei-URL einfügen",
       "urlPlaceholder": "https://…",
       "insert": "Einfügen",
+      "invalidImage": "Diese Datei ist kein gültiges Bild.",
       "invalidType": "Nicht unterstützter Dateityp",
       "readFailed": "Datei konnte nicht gelesen werden"
     },
@@ -894,7 +909,13 @@
     "aiGrading": "Die KI wertet aus...",
     "aiGradingWait": "Bitte warten, deine Antworten werden ausgewertet",
     "quizReport": "Quizbericht",
-    "retry": "Erneut versuchen"
+    "retry": "Erneut versuchen",
+    "ungraded": "Nicht bewertet",
+    "ungradedCount": "Nicht bewertet: {{count}}",
+    "gradingFailed": "Die KI konnte das nicht bewerten.",
+    "gradeAgain": "Erneut bewerten",
+    "submitFailed": "Die Antworten konnten nicht abgegeben werden. Sie sind auf diesem Gerät gespeichert.",
+    "changed": "Das Quiz wurde geändert. Laden Sie die Seite neu."
   },
   "roundtable": {
     "teacher": "LEHRKRAFT",
@@ -1367,8 +1388,8 @@
       "system": "System"
     },
     "apiKey": "API-Schlüssel",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "Verschlüsselt auf dem Server dieser Instanz gespeichert",
+    "credentialStorageHintDetail": "Ihre Zugangsdaten werden verschlüsselt auf dem Server dieser Instanz gespeichert. Der Server verwendet sie, um in Ihrem Namen Anfragen an den Anbieter zu senden. Der Betreiber kann auf die Zugangsdaten zugreifen. Geben Sie Ihre Schlüssel daher nur auf Instanzen ein, denen Sie vertrauen.",
     "apiKeyDesc": "API-Schlüssel konfigurieren",
     "apiBaseUrl": "API-Endpunkt-URL",
     "apiBaseUrlDesc": "API-Endpunkt-URL konfigurieren",
@@ -1666,6 +1687,14 @@
     "accountVoiceDeleteRemote": "Bei {{provider}} löschen",
     "accountVoiceDeleteConfirm": "„{{name}}“ dauerhaft aus deinem {{provider}}-Konto löschen? Kurse und andere Apps können diese Stimme dann nicht mehr verwenden.",
     "accountVoiceDeleteFailed": "{{provider}} hat die Löschung der Stimme nicht bestätigt.",
+    "accountVoiceListFailed": "Die Stimmen von {{provider}} konnten nicht geladen werden.",
+    "voiceSampleUnreadable": "Diese Audiodatei konnte nicht gelesen werden. Wählen Sie eine andere Datei, zum Beispiel WAV oder MP3.",
+    "voiceSampleUnclear": "Der Sprachdienst konnte die Stimme in dieser Aufnahme nicht erkennen. Verwenden Sie eine klarere Aufnahme ohne Hintergrundgeräusche.",
+    "voiceSampleRejected": "Der Sprachdienst hat diese Aufnahme nicht akzeptiert. Versuchen Sie es mit einer anderen Aufnahme erneut.",
+    "voiceAccountFull": "Im Konto des Sprachdienstes ist kein Platz für eine weitere geklonte Stimme. Löschen Sie dort eine und versuchen Sie es erneut.",
+    "voiceAccountUnverified": "Zum Klonen von Stimmen ist ein verifiziertes Konto erforderlich. Schließen Sie die Verifizierung beim Sprachdienst ab und versuchen Sie es erneut.",
+    "voiceProcessing": "Die Stimme wird noch verarbeitet. Versuchen Sie es in Kürze erneut.",
+    "voiceServiceChanged": "Der Sprachdienst in den Einstellungen hat sich geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
     "elevenLabsVoiceVerification": "„{{name}}“ wurde erstellt. Die Stimme muss im zugehörigen ElevenLabs-Konto verifiziert werden, bevor sie verwendet werden kann.",
     "elevenLabsVoiceCatalogueHint": "Dieser Dienst verwendet eine konfigurierte Stimmenliste. Damit du einen neuen Klon anhören oder auswählen kannst, muss die Administration seine ID zur Liste voices in den Anbietereinstellungen hinzufügen.",
     "elevenLabsVerifiedVoiceCatalogue": "Bitte die Administration nach der Verifizierung, diese ID zur Liste voices in den Anbietereinstellungen hinzuzufügen.",
@@ -1967,6 +1996,7 @@
     "clearCacheFailed": "Cache konnte nicht geleert werden. Versuche es erneut.",
     "persistUnavailable": "Deine Änderungen werden nicht gespeichert, da die App nicht auf ihren Datenspeicher zugreifen kann. Wenn ein Neuladen nicht hilft, leere den lokalen Cache in den Einstellungen.",
     "persistChangesLost": "Der Speicher funktioniert wieder. Änderungen, die du während des Ausfalls vorgenommen hast, konnten jedoch nicht gespeichert werden und wurden durch die zuletzt gespeicherte Version ersetzt.",
+    "changesNotSaved": "Deine letzten Änderungen sind noch nicht auf dem Server gespeichert. Sie bleiben in diesem Browser, und das Speichern wird später erneut versucht.",
     "webSearchApiKeyPlaceholder": "Such-API-Schlüssel eingeben",
     "webSearchApiKeyPlaceholderServer": "Serverschlüssel konfiguriert, optional überschreiben",
     "webSearchServerConfigured": "Serverseitiger Such-API-Schlüssel ist konfiguriert",
@@ -2297,6 +2327,15 @@
     "webSearchBaseUrl": "Basis-URL",
     "webSearchSettings": "Websuche",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "Für diesen Dienst ist kein API-Schlüssel konfiguriert. Tragen Sie ihn ein und versuchen Sie es erneut.",
+        "MODEL_CONFIG_INVALID": "Die Modellkonfiguration ist ungültig. Prüfen Sie sie und versuchen Sie es erneut.",
+        "INVALID_URL": "Die API-Adresse ist ungültig. Prüfen Sie sie und versuchen Sie es erneut.",
+        "PROVIDER_DISABLED": "Das aktuelle Modell ist nicht verfügbar. Wählen Sie ein anderes Modell.",
+        "PROVIDER_AUTH_FAILED": "Der Modelldienst hat den aktuellen API-Schlüssel abgelehnt. Prüfen Sie ihn und versuchen Sie es erneut.",
+        "PROVIDER_NOT_FOUND": "Der Modelldienst hat dieses Modell oder diese API-Adresse nicht gefunden. Prüfen Sie beides und versuchen Sie es erneut.",
+        "PROVIDER_UNREACHABLE": "Keine Verbindung zum Modelldienst. Prüfen Sie Ihr Netzwerk und die API-Adresse oder versuchen Sie es später erneut."
+      },
       "loading": "Modelleinstellungen werden geladen…",
       "loadFailed": "Die Modelleinstellungen konnten nicht geladen werden: {{message}}",
       "retry": "Erneut versuchen",
@@ -2320,7 +2359,6 @@
       "modelWhenInUse": "Wird verwendet, sobald dieser Dienst in der Kursmodell-Konfiguration ausgewählt ist.",
       "planServer": "Vom Server konfiguriert",
       "providerIdHint": "Gespeichert als „{{id}}“",
-      "providerNameNeedsLatin": "Der Name braucht mindestens einen Buchstaben a–z oder eine Ziffer, um als ID gespeichert zu werden.",
       "openaiCompatible": "OpenAI-kompatibel",
       "notNarration": "Dieser Dienst ist nicht die Sprachausgabe des Arbeitsbereichs.",
       "useForNarration": "Für die Sprachausgabe verwenden",
@@ -2842,6 +2880,9 @@
       "searchPlaceholder": "Meine Kurse durchsuchen",
       "results": "Suchergebnisse",
       "allCourses": "Alle Kurse",
+      "fromOthers": "Von anderen",
+      "remove": "Aus meinen Kursen entfernen",
+      "removeFailed": "Der Kurs konnte nicht entfernt werden. Bitte versuche es erneut.",
       "emptyHint": "Beschreibe auf der Startseite ein Thema, dann erscheint hier dein erster Kurs.",
       "makeCourse": "Kurs erstellen",
       "pin": "Oben anheften",
@@ -2962,7 +3003,10 @@
     },
     "mobile": {
       "openMenu": "Navigation öffnen",
-      "closeMenu": "Navigation schließen"
+      "closeMenu": "Navigation schließen",
+      "tabs": "Hauptnavigation",
+      "homeTab": "Startseite",
+      "myTab": "Mein Bereich"
     }
   },
   "profile": {

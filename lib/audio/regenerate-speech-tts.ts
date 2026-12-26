@@ -9,7 +9,9 @@ import { db } from '@/lib/device-storage/database';
 import { serverTTSAvailable } from '@/lib/audio/tts-selection';
 import { generateAndStoreTTS } from '@/lib/audio/narration-tts';
 import { useStageStore } from '@/lib/store/stage';
+import { mayNameAPoolAsset } from '@/lib/media/media-placeholder';
 import { resolveAudioBlob } from '@/lib/media/resolve-audio-bytes';
+import { assetRefExists } from '@/lib/media/use-asset-url';
 import { mayGenerateForStage } from '@/lib/classroom/generation-permission';
 
 /** Legacy deterministic Dexie key used before pool allocation. */
@@ -46,9 +48,10 @@ export function isManagedTtsActive(): boolean {
   return serverTTSAvailable();
 }
 
-/** True if an audio blob is cached under this exact audioId. */
+/** Whether there is audio under this exact audioId, in this browser or in the asset pool. */
 export async function audioExists(audioId: string): Promise<boolean> {
-  return !!(await db.audioFiles.get(audioId));
+  if (await db.audioFiles.get(audioId)) return true;
+  return mayNameAPoolAsset(audioId) && assetRefExists(audioId);
 }
 
 /** Existence for many audioIds in one IndexedDB round-trip. */

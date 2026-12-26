@@ -43,6 +43,11 @@ import {
   type ModelSettingsChange,
   type ModelSettingsView,
 } from '@/lib/model-settings/client';
+import {
+  MODEL_SETTINGS_UPDATE_URL,
+  MODEL_SETTINGS_URL,
+  modelSettingsAnswer,
+} from '../helpers/model-settings-view';
 import type { ModelConfigLayer } from '@/lib/server/model-config/resolve-slot';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import {
@@ -65,7 +70,7 @@ beforeAll(() => {
 });
 
 const roots: Root[] = [];
-/** What GET /api/model-config answers. */
+/** What reading the model settings answers. */
 let served: ModelSettingsView | null = null;
 
 beforeEach(() => {
@@ -74,10 +79,12 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) =>
-      String(input).includes('/api/model-config')
-        ? Response.json(served)
-        : // The agent runtime probe: off, so Skills is not listed.
-          Response.json({ enabled: false, runtimeEnabled: false }),
+      String(input) === MODEL_SETTINGS_URL
+        ? Response.json(served && modelSettingsAnswer(served))
+        : String(input).includes('/sandbox-settings')
+          ? Response.json({ error: { code: 'SANDBOX_SETTINGS_FORBIDDEN' } }, { status: 403 })
+          : // The agent runtime probe: off, so Skills is not listed.
+            Response.json({ enabled: false, runtimeEnabled: false }),
     ),
   );
 });
@@ -201,7 +208,8 @@ describe('the settings sections', () => {
             ],
           });
         }
-        if (path.endsWith('/api/model-config')) return Response.json(view);
+        if (path === MODEL_SETTINGS_URL) return Response.json(modelSettingsAnswer(view));
+        if (path.includes('/sandbox-settings')) return Response.json({}, { status: 403 });
         return Response.json({ enabled: false, runtimeEnabled: false });
       });
       const nav = await openDialog(view);
@@ -231,7 +239,7 @@ describe('the settings sections', () => {
       click(byText('settings.chatgptPlan.refreshModels'));
       await flush();
       expect(calls).toContain('GET /api/chatgpt-plan/models?refresh=1');
-      expect(calls).not.toContain('PUT /api/model-config');
+      expect(calls).not.toContain(`POST ${MODEL_SETTINGS_UPDATE_URL}`);
       expect(document.body.textContent).toContain('Updated account model');
       expect(document.body.textContent).not.toContain('Other account model');
       expect(document.body.textContent).not.toContain('settings.addNewModel');

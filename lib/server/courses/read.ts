@@ -10,7 +10,10 @@ import type { Queryable } from '@openmaic/storage/document/pg';
 import { readResourceRevisions } from '@/lib/persistence/resource-revisions';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import type { SceneBatch } from '@/lib/persistence/owner-bound-document-store';
-import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
+import {
+  getOwnerScopedDocumentStore,
+  ownerDocumentsRead,
+} from '@/lib/server/agent-runtime/owner-scoped-documents';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import type { AppScene } from '@/lib/types/stage';
 
@@ -82,9 +85,13 @@ export async function readCourseScenes(
   principal: OwnerPrincipal,
   courseId: string,
   sceneIds: readonly string[],
+  /** `db` is an open transaction. Reading on another connection could wait for one forever. */
+  { inTransaction = false } = {},
 ): Promise<SceneBatch<AppScene>> {
   await authorizeCourseRead(db, principal, courseId);
-  const store = await getOwnerScopedDocumentStore(principal);
+  const store = inTransaction
+    ? ownerDocumentsRead(db, principal)
+    : await getOwnerScopedDocumentStore(principal);
   const batch = await store.readScenes(courseId, sceneIds, {
     batchBytes: BATCH_BYTES,
     maxBytes: MAX_LOAD_BYTES,

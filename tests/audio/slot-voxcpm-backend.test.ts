@@ -72,7 +72,7 @@ describe('auto voices follow the backend', () => {
   } as unknown as AgentConfig;
 
   async function optionsFor(backend: string) {
-    const fetch = vi.fn(async () => Response.json({ voiceId: 'registered-1' }));
+    const fetch = vi.fn(async () => Response.json({ voiceId: 'registered-1', registered: true }));
     vi.stubGlobal('fetch', fetch);
     const options = await resolveAgentVoiceOptions(teacher, {
       providerId: 'voxcpm-tts',
@@ -84,7 +84,7 @@ describe('auto voices follow the backend', () => {
 
   it('registers the voice where the backend supports runtime registration', async () => {
     const { options, fetch } = await optionsFor('vllm-omni');
-    expect(fetch).toHaveBeenCalledWith('/api/generate/voice', expect.anything());
+    expect(fetch).toHaveBeenCalledWith('/api/v1/voices', expect.anything());
     expect(options).toMatchObject({ backend: 'vllm-omni', registeredVoiceId: 'registered-1' });
   });
 

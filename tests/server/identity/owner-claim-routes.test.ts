@@ -29,6 +29,8 @@ class PGlitePool {
     };
   }
 
+  on() {}
+
   async end() {
     await this.db.close();
   }
@@ -272,14 +274,6 @@ describe('claiming anonymous work through the routes', () => {
   });
 
   it('drops a retired anonymous cookie with every OWNER_RETIRED, so the browser recovers', async () => {
-    const { createUserSkill } = await import('@/lib/server/agent-runtime/user-skills');
-    vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
-    const skill = await createUserSkill(ANON, {
-      name: 'my-early',
-      title: 'Early',
-      description: 'Written before signing in',
-      content: 'Early.',
-    });
     const claimed = await claim(gateway('alice', { cookie: ANON_COOKIE, ...SAME_ORIGIN_JSON }));
     expect(claimed.status).toBe(200);
 
@@ -288,30 +282,24 @@ describe('claiming anonymous work through the routes', () => {
     // requests, without the host session.
     const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
     const save = await handlePersistenceRequest(
-      new Request('http://localhost/api/persistence/documents/stale-course', {
-        method: 'PUT',
+      new Request('http://localhost/api/persistence/runtime/sessions', {
+        method: 'POST',
         headers: { cookie: ANON_COOKIE, 'content-type': 'application/json' },
-        body: JSON.stringify(courseDocument('stale-course')),
+        body: JSON.stringify({
+          id: 'stale-session',
+          kind: 'chat',
+          stageId: 'stale-course',
+          learnerKey: ANON,
+          status: 'active',
+          createdAt: new Date(0).toISOString(),
+          updatedAt: new Date(0).toISOString(),
+        }),
       }),
       { poolFactory: () => pool as never },
     );
     expect(save.status).toBe(403);
     await expect(save.json()).resolves.toMatchObject({ error: { code: 'OWNER_RETIRED' } });
     expect(clearsAnonymousCookie(save)).toBe(true);
-
-    // A write by id to a row that moved says the same, not "not found".
-    const { DELETE } = await import('@/app/api/agent/skills/[id]/route');
-    const { NextRequest } = await import('next/server');
-    const removed = await DELETE(
-      new NextRequest(`http://localhost/api/agent/skills/${skill.id}`, {
-        method: 'DELETE',
-        headers: { cookie: ANON_COOKIE },
-      }),
-      { params: Promise.resolve({ id: skill.id }) },
-    );
-    expect(removed.status).toBe(403);
-    await expect(removed.json()).resolves.toMatchObject({ error: { code: 'OWNER_RETIRED' } });
-    expect(clearsAnonymousCookie(removed)).toBe(true);
 
     // Without the cookie, the next request is a fresh anonymous owner.
     const fresh = await handlePersistenceRequest(

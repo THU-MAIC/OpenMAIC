@@ -3,8 +3,9 @@
  * slot resolution and media connections to the TTS adapter: a VoxCPM
  * `backend` decides the endpoint the server synthesizes with.
  */
-import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { speechCall } from '../../helpers/speech-call';
 
 // Provider requests go through undici's fetch with a pinned dispatcher.
 const fetchMock = vi.hoisted(() => vi.fn());
@@ -128,7 +129,7 @@ describe('options through resolution', () => {
   });
 });
 
-describe('POST /api/generate/tts with a VoxCPM backend', () => {
+describe('speech with a VoxCPM backend', () => {
   async function synthesize(backend: string) {
     deployment(voxcpm(backend));
     vi.resetModules();
@@ -138,20 +139,14 @@ describe('POST /api/generate/tts with a VoxCPM backend', () => {
       legacy: false,
       notices: [],
     });
-    const { POST } = await import('@/app/api/generate/tts/route');
-    const response = await POST(
-      new NextRequest('http://localhost/api/generate/tts', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          text: 'Hello class',
-          audioId: 'a1',
-          ttsVoice: 'warm teacher',
-          // A client of an earlier build naming another backend: the slot's wins.
-          ttsProviderOptions: { backend: 'vllm-omni' },
-        }),
-      }),
-    );
+    const response = await speechCall('synthesizeSpeech', {
+      body: {
+        text: 'Hello class',
+        voice: 'warm teacher',
+        // A client of an earlier build naming another backend: the slot's wins.
+        providerOptions: { backend: 'vllm-omni' },
+      },
+    });
     expect(response.status).toBe(200);
     const [url] = fetchMock.mock.calls.at(-1) as unknown as [string];
     runtimeAgain.setDeploymentConfigForTests();
@@ -182,7 +177,7 @@ describe('voice registration follows the backend', () => {
     expect(registrationCapableProviderIds(connection('python-api'))).toEqual([]);
   });
 
-  it('POST /api/generate/voice refuses a backend without runtime registration', async () => {
+  it('registering refuses a backend without runtime registration', async () => {
     vi.resetModules();
     const runtimeAgain = await import('@/lib/server/model-config/runtime');
     runtimeAgain.setDeploymentConfigForTests({
@@ -190,17 +185,12 @@ describe('voice registration follows the backend', () => {
       legacy: false,
       notices: [],
     });
-    const { POST } = await import('@/app/api/generate/voice/route');
-    const response = await POST(
-      new NextRequest('http://localhost/api/generate/voice', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          voiceId: 'voice-1',
-          descriptor: { identity: 'teacher', texture: 'warm', delivery: 'calm' },
-        }),
-      }),
-    );
+    const response = await speechCall('registerVoice', {
+      body: {
+        voiceId: 'voice-1',
+        design: { identity: 'teacher', texture: 'warm', delivery: 'calm' },
+      },
+    });
     expect(response.status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
     runtimeAgain.setDeploymentConfigForTests();

@@ -4,25 +4,45 @@
  * limit applies, and the runner is woken for the run.
  */
 import { wakeOwnerMaterialExtractor } from '@/lib/server/materials/extractor-wake';
+import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
+import { GenerationStartRefusedError } from '@/lib/server/generation-run-hooks/runtime';
 import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 
-import { generationRunConfig } from './config';
 import type { ConfirmOutlineCommand, RetryCommand } from './input';
 import { wakeGenerationRunner } from './runner';
-import { GENERATION_MODEL_SLOTS } from './start';
 import {
+  admitRunCommand,
+  GENERATION_MODEL_SLOTS,
+  ownerRunLimits,
+  type StartRequest,
+} from './start';
+import {
+  CommandWouldApply,
   confirmGenerationRunOutline,
   retryGenerationRun,
+  type AdmittedCommandOptions,
   type CommandKey,
   type CommandResult,
+  type StoredRun,
 } from './store';
 
 /**
- * What {@link confirmGenerationRunOutline} and {@link retryGenerationRun} are
- * limited by. Models that are not authorized refuse the command, but not the
- * repeat of one accepted under an owner-wide key, which is known only later.
+ * Carry out a command that puts a run back to work, once the host's
+ * `authorizeStart` let it through. The host is asked outside of a transaction
+ * and only about a command that would be carried out: a repeat, a run the owner
+ * cannot see and a state that does not allow the command are answered without
+ * it. A refusal changes nothing, and its key can be used again.
+ *
+ * Models that are not authorized refuse the command, but not the repeat of one
+ * accepted under an owner-wide key, which is known only later.
  */
-async function commandLimits(ownerId: string, command: CommandKey) {
+async function admitted(
+  command: CommandKey & RetryCommand,
+  action: 'confirm-outline' | 'retry',
+  start: StartRequest,
+  apply: (options: AdmittedCommandOptions) => Promise<CommandResult | null>,
+): Promise<CommandResult | null> {
+  const { ownerId } = start.principal;
   let refusal: unknown;
   try {
     await assertWorkspaceModelsAuthorized(ownerId, GENERATION_MODEL_SLOTS);
@@ -30,17 +50,36 @@ async function commandLimits(ownerId: string, command: CommandKey) {
     if (!command.ownerWide) throw error;
     refusal = error;
   }
-  return { maxActiveRunsPerOwner: generationRunConfig().maxActiveRunsPerOwner, refusal };
+  const { maxActiveRunsPerOwner } = ownerRunLimits();
+  if (!getGenerationRunHooks().authorizeStart) return apply({ maxActiveRunsPerOwner, refusal });
+  let run: StoredRun;
+  try {
+    // Without the limit, which the host may set for this owner.
+    return await apply({ maxActiveRunsPerOwner: Infinity, refusal, dryRun: true });
+  } catch (error) {
+    if (!(error instanceof CommandWouldApply)) throw error;
+    run = error.run;
+  }
+  try {
+    const admission = await admitRunCommand(action, run, start, command.media);
+    const { attributes, limits } = admission!;
+    return await apply({ ...ownerRunLimits(limits), attributes });
+  } catch (error) {
+    if (!(error instanceof GenerationStartRefusedError)) throw error;
+    // The host does not refuse the repeat of a command accepted meanwhile.
+    return apply({ maxActiveRunsPerOwner, refusal: error });
+  }
 }
 
 /** Null for a run the owner cannot see; throws what the store and `startRefusal` name. */
 export async function confirmRunOutline(
   runId: string,
-  ownerId: string,
   command: ConfirmOutlineCommand & CommandKey,
+  request: StartRequest,
 ): Promise<CommandResult | null> {
-  const limits = await commandLimits(ownerId, command);
-  const result = await confirmGenerationRunOutline(runId, ownerId, command, limits);
+  const result = await admitted(command, 'confirm-outline', request, (options) =>
+    confirmGenerationRunOutline(runId, request.principal.ownerId, command, options),
+  );
   if (result) wakeGenerationRunner();
   return result;
 }
@@ -48,11 +87,12 @@ export async function confirmRunOutline(
 /** Null for a run the owner cannot see; throws what the store and `startRefusal` name. */
 export async function retryRun(
   runId: string,
-  ownerId: string,
   command: RetryCommand & CommandKey,
+  request: StartRequest,
 ): Promise<CommandResult | null> {
-  const limits = await commandLimits(ownerId, command);
-  const result = await retryGenerationRun(runId, ownerId, command, limits);
+  const result = await admitted(command, 'retry', request, (options) =>
+    retryGenerationRun(runId, request.principal.ownerId, command, options),
+  );
   if (result) {
     wakeGenerationRunner();
     // A Retry at the materials restarts their failed extractions.

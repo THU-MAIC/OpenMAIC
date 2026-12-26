@@ -2,14 +2,17 @@
  * User Profile Store
  *
  * Persists avatar, nickname & bio through the `@openmaic/storage` KVStore in
- * the `account` scope: this is the learner's own identity, exactly the data a
- * server-backed deployment is expected to carry across their devices.
+ * the `account` scope. It belongs to the owner, on the server
+ * (`lib/owner-settings`); this is the browser's copy, shown at the first paint
+ * and while the server is away.
  */
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 import { createKVPersistStorage, purgeLegacyPersistKey } from '@/lib/store/kv-persist';
+import type { OwnerCopy } from '@/lib/store/owner-copy';
+import type { Profile } from '@/runtime/contract/schema/profile';
 
 /**
  * Bound after the store exists; see `onWriteRefused` for why it is not inlined.
@@ -34,6 +37,7 @@ export interface UserProfileState {
   avatar: string;
   nickname: string;
   bio: string;
+  ownerCopy?: OwnerCopy<Omit<Profile, 'seq'>>;
   setAvatar: (avatar: string) => void;
   setNickname: (nickname: string) => void;
   setBio: (bio: string) => void;

@@ -169,6 +169,7 @@ export function WorkspaceRowMenu({
   onDelete,
   deleteAsksElsewhere = false,
   triggerClassName,
+  contentClassName,
 }: {
   readonly testId: string;
   readonly label: string;
@@ -182,6 +183,7 @@ export function WorkspaceRowMenu({
   readonly deleteAsksElsewhere?: boolean;
   /** Replaces the rail's trigger styling, for a host drawn differently. */
   readonly triggerClassName?: string;
+  readonly contentClassName?: string;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -219,7 +221,7 @@ export function WorkspaceRowMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="pro-popover w-40"
+        className={cn('pro-popover w-40', contentClassName)}
         onClick={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
       >

@@ -47,6 +47,7 @@ import {
 } from '@/lib/agent-runtime/lifecycle';
 import type { Scene } from '@/lib/types/stage';
 import type { CourseStore, CourseToolDeps } from './course-tools';
+import { changeScene } from './document-writes';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import { errorResult, MEDIA_TOOL_ERROR_REASONS } from './media-tool-result';
 import { runStageMutation } from './mutation-fence';
@@ -564,7 +565,7 @@ async function emitMediaReadyFrame(
  *      there is retired, generated or not: `sourceRef` prefers `mediaRef`, so
  *      whatever else sits there hides a video this element was deliberately
  *      bound to. A concrete URL is retired too — the importer round-trips one
- *      into `mediaRef` (`lib/import/use-import-classroom.ts:58-63`) and
+ *      into `mediaRef` (`lib/import/classroom-archive.ts`) and
  *      `patch_stage` accepts any string there
  *      (`course-edit/element-schema.ts:406`), so "no writer produces that
  *      shape" was simply false, and the shape hid the finished job.
@@ -739,25 +740,27 @@ export async function patchStageVideoPlaceholder(
   let patched = 0;
   for (const candidate of doc.scenes) {
     if (candidate.type !== 'slide') continue;
-    const scene = await store.getScene(stageId, candidate.id);
-    if (!scene || scene.type !== 'slide' || scene.content.type !== 'slide') continue;
-    const canvas = scene.content.canvas;
-    let touched = false;
-    const elements = canvas.elements.map((element) => {
-      // Every id lands in the one write: `putScene` is what commits a freshly
-      // allocated entry, so an id named by a second write would be a second
-      // chance to lose it.
-      const rewritten = rewriteVideoElementPlaceholder(stageId, element, ref, media);
-      if (rewritten.changed) touched = true;
-      return rewritten.element;
-    });
-    if (!touched) continue;
-    const next = {
-      ...scene,
-      content: { ...scene.content, canvas: { ...canvas, elements } },
-    } as Scene;
-    await runStageMutation(signal, () => store.putScene(stageId, next));
-    patched += 1;
+    const written = await runStageMutation(signal, () =>
+      changeScene(store, stageId, candidate.id, (scene) => {
+        if (scene?.type !== 'slide' || scene.content.type !== 'slide') return null;
+        const canvas = scene.content.canvas;
+        let touched = false;
+        const elements = canvas.elements.map((element) => {
+          // Every id lands in the one write: the write of the page is what
+          // commits a freshly allocated entry, so an id named by a second write
+          // would be a second chance to lose it.
+          const rewritten = rewriteVideoElementPlaceholder(stageId, element, ref, media);
+          if (rewritten.changed) touched = true;
+          return rewritten.element;
+        });
+        if (!touched) return null;
+        return {
+          ...scene,
+          content: { ...scene.content, canvas: { ...canvas, elements } },
+        } as Scene;
+      }),
+    );
+    if (written) patched += 1;
   }
   return patched;
 }

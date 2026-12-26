@@ -248,8 +248,8 @@ function enqueue<T>(
   return globalLockHeld ? enqueueInGlobalEpoch() : withChatStorageSharedLock(enqueueInGlobalEpoch);
 }
 
-// The browser provider invalidates its own cache on auth-change. The generic
-// learner-key singleton can still contain the previous account after a switch.
+// Asked anew each time: a save that waited its turn checks that it still is the
+// same learner's.
 async function chatLearnerKey(options: ChatStorageOptions): Promise<string> {
   if (options.learnerKey !== undefined) return options.learnerKey;
   if (options.kv) return getLearnerKey(options.kv);

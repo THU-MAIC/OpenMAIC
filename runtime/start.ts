@@ -8,16 +8,27 @@
  */
 import { CONTRACT_VERSION } from '@/runtime/contract';
 import type { RuntimeIdentity } from '@/runtime/extensions';
+import { createAgent, deleteAgent, listAgents, updateAgent } from '@/runtime/handlers/agents';
 import { getCapabilities } from '@/runtime/handlers/capabilities';
 import {
   createCourse,
   deleteCourse,
+  getCourseProgress,
   getCourseScenes,
   getCourseSnapshot,
   listCourses,
+  addCourse,
+  editCourse,
   moveCourse,
+  putCourseProgress,
   renameCourse,
 } from '@/runtime/handlers/courses';
+import {
+  listQuizAttempts,
+  putQuizDraft,
+  putQuizGrading,
+  putQuizSubmission,
+} from '@/runtime/handlers/quizzes';
 import { createFolder, deleteFolder, listFolders, renameFolder } from '@/runtime/handlers/folders';
 import {
   cancelGeneration,
@@ -27,6 +38,7 @@ import {
   listGenerations,
   retryGeneration,
   startGeneration,
+  startMediaGeneration,
   streamGenerationEvents,
 } from '@/runtime/handlers/generations';
 import {
@@ -46,10 +58,42 @@ import {
   renameMaterialFolder,
   stopMaterialProcessing,
 } from '@/runtime/handlers/materials';
+import {
+  checkProvider,
+  getModelSettings,
+  getProviderQuota,
+  listProviderModels,
+  updateModelSettings,
+} from '@/runtime/handlers/model-settings';
 import { pblReportHandlers } from '@/runtime/handlers/pbl-report';
 import { pblStudyHandlers } from '@/runtime/handlers/pbl-studies';
 import { pblWorkspaceHandlers } from '@/runtime/handlers/pbl-workspace';
 import { streamNotifications } from '@/runtime/handlers/notifications';
+import { profileHandlers } from '@/runtime/handlers/profile';
+import {
+  cancelRender,
+  completeRender,
+  getRenderContent,
+  getRenderSnapshot,
+  listRenders,
+  putRenderPart,
+  registerRender,
+} from '@/runtime/handlers/renders';
+import {
+  cancelExport,
+  getExportContent,
+  getExportSnapshot,
+  listExports,
+  startExport,
+} from '@/runtime/handlers/exports';
+import {
+  cancelImport,
+  completeImport,
+  getImportSnapshot,
+  listImports,
+  putImportPart,
+  registerImport,
+} from '@/runtime/handlers/imports';
 import {
   answerSessionQuestion,
   cancelSession,
@@ -61,6 +105,22 @@ import {
   sendSessionMessage,
   streamSessionEvents,
 } from '@/runtime/handlers/sessions';
+import { getSandboxSettings, updateSandboxSettings } from '@/runtime/handlers/sandbox-settings';
+import {
+  addSkill,
+  deleteSkill,
+  downloadSkill,
+  getSkill,
+  listSkills,
+} from '@/runtime/handlers/skills';
+import {
+  deleteVoice,
+  listVoices,
+  registerVoice,
+  synthesizeSpeech,
+  transcribe,
+} from '@/runtime/handlers/speech';
+import { getGenerationOptions, getUsage } from '@/runtime/handlers/usage';
 import type { Authenticator } from '@/runtime/server/auth';
 import {
   connectUrl,
@@ -85,6 +145,7 @@ import {
   runConfigurationCheck,
 } from '@/lib/server/boot-configuration-error';
 import { createLogger } from '@/lib/logger';
+import { closeBeforeDatabase } from '@/lib/server/request-drain';
 
 const log = createLogger('Runtime');
 
@@ -121,9 +182,11 @@ const handlers: HandlerTable = {
   ...pblReportHandlers,
   ...pblStudyHandlers,
   ...pblWorkspaceHandlers,
+  ...profileHandlers,
   getCapabilities,
   listGenerations,
   startGeneration,
+  startMediaGeneration,
   confirmGenerationOutline,
   holdGenerationOutline,
   retryGeneration,
@@ -134,7 +197,15 @@ const handlers: HandlerTable = {
   createCourse,
   getCourseSnapshot,
   getCourseScenes,
+  getCourseProgress,
+  putCourseProgress,
+  listQuizAttempts,
+  putQuizDraft,
+  putQuizSubmission,
+  putQuizGrading,
   renameCourse,
+  addCourse,
+  editCourse,
   moveCourse,
   deleteCourse,
   listFolders,
@@ -165,7 +236,48 @@ const handlers: HandlerTable = {
   createMaterialFolder,
   renameMaterialFolder,
   deleteMaterialFolder,
+  listRenders,
+  registerRender,
+  putRenderPart,
+  completeRender,
+  cancelRender,
+  getRenderSnapshot,
+  getRenderContent,
+  listImports,
+  registerImport,
+  putImportPart,
+  completeImport,
+  cancelImport,
+  getImportSnapshot,
+  startExport,
+  listExports,
+  getExportSnapshot,
+  getExportContent,
+  cancelExport,
+  listSkills,
+  addSkill,
+  getSkill,
+  downloadSkill,
+  deleteSkill,
+  listAgents,
+  createAgent,
+  updateAgent,
+  deleteAgent,
+  getUsage,
+  getGenerationOptions,
   streamNotifications,
+  getModelSettings,
+  updateModelSettings,
+  listProviderModels,
+  checkProvider,
+  getProviderQuota,
+  getSandboxSettings,
+  updateSandboxSettings,
+  synthesizeSpeech,
+  transcribe,
+  listVoices,
+  registerVoice,
+  deleteVoice,
 };
 
 /**
@@ -274,8 +386,10 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
       process.off('exit', connectionFile.release);
       await listener.close();
     })());
-  // The workers drain on the same signals (instrumentation-node.ts); stop
-  // taking requests and end the open streams at once.
+  // The workers drain on the same signals (instrumentation-node.ts), and the
+  // database is closed after both; stop taking requests and end the open
+  // streams at once.
+  closeBeforeDatabase(close);
   const onSignal = () => void close();
   process.once('SIGTERM', onSignal);
   process.once('SIGINT', onSignal);

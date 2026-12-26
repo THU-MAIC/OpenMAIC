@@ -21,6 +21,7 @@ import { claimOwner } from '@/lib/persistence/owner-claims';
 import {
   configureGenerationRunHooks,
   type GenerationStartContext,
+  type GenerationStartDecision,
 } from '@/lib/server/generation-run-hooks';
 import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
 import { openRunStreamsOf } from '@/lib/server/generation/run/sse';
@@ -232,7 +233,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       expect(
         await refusal(client.startGeneration({ idempotencyKey: 'other', body })),
       ).toMatchObject({ status: 429, code: 'ACTIVE_RUN_LIMIT' });
-      expect(authorizeStart).toHaveBeenCalledTimes(1);
+      // Asked first: its answer may set another limit.
+      expect(authorizeStart).toHaveBeenCalledTimes(2);
       authorizeStart.mockImplementation(async () => {
         throw new Error('must not be asked again');
       });
@@ -543,6 +545,220 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       expect(JSON.stringify(headers)).not.toContain(kernel.connection.token);
     }
     expect(await runCount(id)).toBe(0);
+  });
+
+  describe('a host that is asked about confirmations and Retries', () => {
+    const used = { allow: false as const, status: 402, code: 'QUOTA', message: 'Used up' };
+    /** What of a run a refused command must leave as it was. */
+    const stored = async (id: string) => ({
+      run: (await kernel.pool.query('SELECT * FROM generation_runs WHERE id = $1', [id])).rows,
+      events: await readGenerationRunEvents(id, 0),
+    });
+    const steps = {
+      'confirm-outline': async (client: RuntimeClient) => {
+        const id = await waiting(client);
+        return {
+          id,
+          send: (key: string) =>
+            client.confirmGenerationOutline({
+              id,
+              idempotencyKey: key,
+              body: { outlineRevision: 1 },
+            }),
+        };
+      },
+      retry: async (client: RuntimeClient) => {
+        const { resource } = await client.startGeneration({ idempotencyKey: 'start', body });
+        const { fakeServices } = await import('./_kernel');
+        const failing = fakeServices({
+          outline: async () => {
+            throw new Error('The model is down');
+          },
+        });
+        expect(await drive(resource.id, failing)).toBe('paused');
+        return {
+          id: resource.id,
+          send: (key: string) =>
+            client.retryGeneration({ id: resource.id, idempotencyKey: key, body: {} }),
+        };
+      },
+      'retry of one image': async (client: RuntimeClient) => {
+        const id = await waiting(client);
+        await client.confirmGenerationOutline({
+          id,
+          idempotencyKey: 'confirm',
+          body: { outlineRevision: 1 },
+        });
+        expect(await drive(id)).toBe('completed');
+        await kernel.pool.query(
+          "INSERT INTO generation_run_steps (run_id, step_id, output) VALUES ($1, 'media:img_1', $2)",
+          [id, { mediaType: 'image', status: 'failed', message: 'busy' }],
+        );
+        return {
+          id,
+          send: (key: string) =>
+            client.retryGeneration({
+              id,
+              idempotencyKey: key,
+              body: { media: { elementId: 'img_1' } },
+            }),
+        };
+      },
+    };
+
+    it.each(Object.keys(steps) as (keyof typeof steps)[])(
+      'changes nothing when it refuses the %s, and asks once about one it allows',
+      async (step) => {
+        const account = owner();
+        const asked: GenerationStartContext[] = [];
+        let answer: () => Promise<GenerationStartDecision> = async () => ({
+          allow: true,
+          attributes: { plan: 'first' },
+        });
+        configureGenerationRunHooks({
+          name: 'host',
+          authorizeStart: (context) => {
+            asked.push(context);
+            return answer();
+          },
+        });
+        const { id, send } = await steps[step](kernel.as(account));
+        const before = await stored(id);
+        asked.length = 0;
+
+        answer = async () => used;
+        expect(await refusal(send('k'))).toMatchObject({
+          status: 402,
+          code: 'QUOTA',
+          message: 'Used up',
+        });
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        answer = () => Promise.reject(new Error('The host is down'));
+        expect((await refusal(send('k'))).status).toBe(500);
+        vi.restoreAllMocks();
+        expect(await stored(id)).toEqual(before);
+
+        // The key was not used up.
+        answer = async () => ({ allow: true });
+        const receipt = await send('k');
+        expect(receipt.duplicate).toBe(false);
+        expect(asked).toHaveLength(3);
+        const media = step === 'retry of one image' && { media: { elementId: 'img_1' } };
+        expect(asked[2]).toMatchObject({
+          action: step === 'confirm-outline' ? step : 'retry',
+          runId: id,
+          ownerId: account,
+          principal: { ownerId: account },
+          input: { requirement: body.requirement },
+          attributes: { plan: 'first' },
+          ...media,
+        });
+        if (!media) expect(asked[2]).not.toHaveProperty('media');
+
+        answer = () => Promise.reject(new Error('must not be asked again'));
+        expect(await send('k')).toEqual({ ...receipt, duplicate: true });
+        expect(asked).toHaveLength(3);
+        // Left out, the attributes stay.
+        expect((await stored(id)).run[0].host_attributes).toEqual({ plan: 'first' });
+      },
+    );
+
+    it('is not asked about a run of somebody else or one the command does not fit', async () => {
+      const client = kernel.as(owner());
+      const id = await waiting(client);
+      const authorizeStart = vi.fn(async () => used);
+      resetGenerationRunHooksForTests();
+      configureGenerationRunHooks({ name: 'host', authorizeStart });
+      const confirm = (as: RuntimeClient, outlineRevision: number) =>
+        as.confirmGenerationOutline({ id, idempotencyKey: 'k', body: { outlineRevision } });
+      expect((await refusal(confirm(kernel.as(owner()), 1))).status).toBe(404);
+      expect(await refusal(confirm(client, 2))).toMatchObject({ code: 'RUN_STATE_CONFLICT' });
+      expect(
+        await refusal(client.retryGeneration({ id, idempotencyKey: 'r', body: {} })),
+      ).toMatchObject({ code: 'RUN_STATE_CONFLICT' });
+      expect(authorizeStart).not.toHaveBeenCalled();
+    });
+
+    it('replaces the attributes of the run when it gives new ones', async () => {
+      configureGenerationRunHooks({
+        name: 'host',
+        authorizeStart: async ({ action }) => ({ allow: true, attributes: { action } }),
+      });
+      const { id, send } = await steps['confirm-outline'](kernel.as(owner()));
+      expect((await stored(id)).run[0].host_attributes).toEqual({ action: 'start' });
+      await send('k');
+      expect((await stored(id)).run[0].host_attributes).toEqual({ action: 'confirm-outline' });
+    });
+  });
+
+  describe('the limits a host gives an owner', () => {
+    /** How many of `count` starts at once were let through; the others hit the limit. */
+    async function started(client: RuntimeClient, count: number) {
+      const answers = await Promise.allSettled(
+        Array.from({ length: count }, (_, n) =>
+          client.startGeneration({ idempotencyKey: `s${n}`, body }),
+        ),
+      );
+      for (const answer of answers) {
+        if (answer.status === 'rejected') {
+          expect(answer.reason).toMatchObject({ status: 429, code: 'ACTIVE_RUN_LIMIT' });
+        }
+      }
+      return answers.filter(({ status }) => status === 'fulfilled').length;
+    }
+
+    beforeEach(() => vi.stubEnv('OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER', '2'));
+
+    it('hold for that owner, for simultaneous starts too, and nobody else', async () => {
+      const [three, unlimited, other] = [owner(), owner(), owner()];
+      const limits: Record<string, number | null> = { [three]: 3, [unlimited]: null };
+      configureGenerationRunHooks({
+        name: 'host',
+        authorizeStart: async ({ ownerId }) => ({
+          allow: true,
+          ...(ownerId in limits && { limits: { maxActive: limits[ownerId] } }),
+        }),
+      });
+      expect(await started(kernel.as(three), 5)).toBe(3);
+      expect(await started(kernel.as(unlimited), 5)).toBe(5);
+      expect(await started(kernel.as(other), 5)).toBe(2);
+    });
+
+    it('hold for a confirmation', async () => {
+      const client = kernel.as(owner());
+      const id = await waiting(client);
+      let maxActive = 3;
+      resetGenerationRunHooksForTests();
+      configureGenerationRunHooks({
+        name: 'host',
+        authorizeStart: async () => ({ allow: true, limits: { maxActive } }),
+      });
+      expect(await started(client, 3)).toBe(3);
+      const confirm = () =>
+        client.confirmGenerationOutline({
+          id,
+          idempotencyKey: 'confirm',
+          body: { outlineRevision: 1 },
+        });
+      expect(await refusal(confirm())).toMatchObject({ status: 429, code: 'ACTIVE_RUN_LIMIT' });
+      maxActive = 4;
+      expect((await confirm()).duplicate).toBe(false);
+    });
+
+    it('hold for the courses that wait for their outline', async () => {
+      const client = kernel.as(owner());
+      await waiting(client);
+      let maxWaiting = 1;
+      resetGenerationRunHooksForTests();
+      configureGenerationRunHooks({
+        name: 'host',
+        authorizeStart: async () => ({ allow: true, limits: { maxWaiting } }),
+      });
+      const next = () => client.startGeneration({ idempotencyKey: 'next', body });
+      expect((await refusal(next())).status).toBe(429);
+      maxWaiting = 2;
+      expect((await next()).duplicate).toBe(false);
+    });
   });
 
   it('answers another owner’s generation exactly as an unknown one, everywhere', async () => {

@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.19.0';
+export const CONTRACT_VERSION = '0.33.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -205,7 +205,7 @@ export type ClassroomChatStreamFrame = ClassroomChatEvent | CaughtUpFrame | Resy
 /** Every non-2xx answer. */
 export type ErrorBody = {
   error: {
-    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own. */
+    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_QUEUE_FULL, ACTIVE_RENDER_LIMIT, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own. */
     code: string;
     /** Machine-readable detail, for example the cause of a file conflict. */
     reason?: string;
@@ -226,6 +226,9 @@ export type ResourceRef = {
     | 'session'
     | 'material'
     | 'material-folder'
+    | 'render'
+    | 'import'
+    | 'export'
     | 'pbl_study'
     | 'classroom_chat'
     | 'profile'
@@ -293,7 +296,7 @@ export type Capabilities = {
   contractVersion: string;
   /** The OpenMAIC release the runtime runs. */
   runtimeVersion: string;
-  /** Enabled features. Known names: generations, courses, folders, sessions, materials, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones. */
+  /** Enabled features. Known names: generations, courses, folders, sessions, materials, renders, imports, exports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones. */
   features: string[];
   /** The principal of the request, and how it was authenticated. */
   principal: CallerPrincipal;
@@ -344,6 +347,12 @@ export type StartGenerationBody = {
   };
 };
 
+export type StartMediaGenerationBody = {
+  courseId: string;
+  /** The images and videos to generate, by the `elementId` the course’s outline asks for them with. */
+  elementIds: string[];
+};
+
 export type GenerationInput = {
   requirement: string;
   materialIds: string[];
@@ -364,6 +373,11 @@ export type GenerationInput = {
   };
   /** Accepted from older clients; has no effect. */
   releaseMaterials?: boolean;
+  /** Set for a media-only generation (`POST /v1/generations/media`); the other fields then say nothing. */
+  media?: {
+    courseId: string;
+    elementIds: string[];
+  };
 };
 
 /** One planned scene. Other fields (design, quiz, interactive and PBL settings, media requests) are kept as the outline step wrote them. */
@@ -634,6 +648,83 @@ export type CourseScenes = {
   remaining: string[];
 };
 
+/** Where a learner left a course. */
+export type LearningPosition = {
+  /** The page. It may have been deleted since: then start from the first one. */
+  sceneId: string;
+  /** The step of the page’s lecture, from 0. It may be past the end of an edited page. */
+  actionIndex: number;
+  /** Milliseconds since 1970. */
+  updatedAt: number;
+};
+
+export type CourseProgress = {
+  /** null: nothing was saved yet. */
+  position: LearningPosition | null;
+};
+
+export type PutCourseProgressBody = {
+  sceneId: string;
+  actionIndex: number;
+};
+
+export type QuizResult = {
+  questionId: string;
+  /** ungraded: the model did not grade it. It has no score, and can be graded again. */
+  status: 'correct' | 'incorrect' | 'ungraded';
+  /** Points. 0 for an ungraded question. */
+  earned: number;
+  /** What the model says about the answer. */
+  comment?: string;
+  /** Why it is ungraded, where a cause is known. */
+  errorCode?: string;
+};
+
+export type QuizAttempt = {
+  /** The page of the quiz. */
+  sceneId: string;
+  attemptId: string;
+  /** grading: handed in, and the model reads the written answers. */
+  phase: 'answering' | 'grading' | 'graded';
+  answers: Record<string, string | string[]>;
+  /** Once graded: the questions that were answered, as the course format (`@openmaic/dsl`) defines them. The course may have changed since. */
+  questions?: Array<Record<string, unknown>>;
+  /** Once graded, in the order of `questions`. */
+  results?: QuizResult[];
+  /** Milliseconds since 1970. */
+  updatedAt: number;
+};
+
+export type QuizAttempts = {
+  /** The latest attempt at each quiz that was begun. */
+  attempts: QuizAttempt[];
+};
+
+export type PutQuizDraftBody = {
+  /** A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it. */
+  attemptId: string;
+  /** The attempt a new one follows, as last read; null when there was none. */
+  previous: string | null;
+  /** By question id: the value of the chosen option, a list of them where several may be right, or the text written. */
+  answers: Record<string, string | string[]>;
+};
+
+export type PutQuizSubmissionBody = {
+  /** A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it. */
+  attemptId: string;
+  /** The attempt a new one follows, as last read; null when there was none. */
+  previous: string | null;
+  /** By question id: the value of the chosen option, a list of them where several may be right, or the text written. */
+  answers: Record<string, string | string[]>;
+  /** The language tag of the comments on written answers. Without it, they are in the language of the question. */
+  language?: string;
+};
+
+export type PutQuizGradingBody = {
+  /** A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it. */
+  attemptId: string;
+};
+
 export type CreateCourseBody = {
   /** Surrounding space is dropped. */
   name: string;
@@ -643,6 +734,45 @@ export type CreateCourseBody = {
 export type RenameCourseBody = {
   /** Surrounding space is dropped. */
   name: string;
+};
+
+/** A whole course, as an export of one holds it. */
+export type AddCourseBody = {
+  /** The version of the format the content is in. An older one is brought up to date; without it the content is taken for the oldest. */
+  dslVersion?: string;
+  /** The course itself: `id`, as in the path, `name` and its settings. */
+  stage: Record<string, unknown>;
+  /** Its pages, each as `CourseScene.content`. */
+  scenes: Array<Record<string, unknown>>;
+  outline?: Record<string, unknown>;
+};
+
+/** A page is named once in all three lists. A page not named keeps its content and its position, unless a page written or moved here takes that position: it then goes after the last page. */
+export type EditCourseBody = {
+  /** Pages to change or to add. One the course does not have, also when it was removed meanwhile, is added whole at its `order`. */
+  scenes?: Array<{
+    id: string;
+    /** The whole page, as `CourseScene.content`. */
+    content: Record<string, unknown>;
+    /** The fields of `content` to set on the page as it is stored now; one that `content` lacks is dropped, and `type` and `content` are set together. The other fields stay as they are, whoever wrote them. Left out for a new page: all of them. */
+    changed?: string[];
+  }>;
+  /** Pages that get another position and keep the content they have, whoever wrote it last. One the course no longer has is left out. */
+  moved?: Array<{
+    id: string;
+    order: number;
+  }>;
+  /** Pages to remove. One the course no longer has counts as removed. */
+  removed?: string[];
+  /** Fields of the course itself to set, or to drop with null; the others stay as they are. Not `id`, `name` (rename the course instead), `createdAt` and `updatedAt`. */
+  stage?: Record<string, unknown>;
+  /** Fields of the outline to set, or to drop with null; the others stay. */
+  outline?: Record<string, unknown>;
+};
+
+export type EditedCourse = {
+  /** The `seq` of the course right after the edit, as its snapshot names it. */
+  seq: number;
 };
 
 export type MoveCourseBody = {
@@ -1023,6 +1153,169 @@ export type MaterialFolder = {
 
 export type MaterialFolderList = {
   folders: MaterialFolder[];
+};
+
+export type RenderStatus =
+  | 'uploading'
+  | 'queued'
+  | 'rendering'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled';
+
+export type RenderSnapshot = {
+  id: string;
+  seq: number;
+  courseId: string;
+  /** The file name of the video. */
+  name: string;
+  status: RenderStatus;
+  /** How much of it is rendered. */
+  progress: number;
+  /** While it is `queued`: how many are ahead of it. It is not part of what `seq` counts. */
+  queuePosition?: number;
+  /** Why it failed. Stable and machine-readable. */
+  errorCode?: string;
+  /** The size of the video, once it succeeded. */
+  bytes?: number;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Once it has ended: when it is removed, with its video, in milliseconds since 1970. */
+  expiresAt?: number;
+  /** Only while it is `uploading`. */
+  upload?: {
+    /** The size of every part but the last, which holds the rest. */
+    partBytes: number;
+    /** The parts received: go on with the one after them. They are not part of what `seq` counts. */
+    receivedParts: number;
+    /** When the upload is given up unless another part arrives, in milliseconds since 1970. */
+    expiresAt: number;
+  };
+};
+
+export type RenderList = {
+  /** Whether this installation can render videos now. */
+  available: boolean;
+  /** Whether there is room in the queue. */
+  accepting: boolean;
+  /** The owner’s, newest first, until they expire. */
+  renders: RenderSnapshot[];
+};
+
+export type RegisterRenderBody = {
+  courseId: string;
+  /** The file name the video gets, such as `Tides.mp4`. */
+  name: string;
+  /** The size of the archive. */
+  bytes: number;
+  fps: 24 | 30 | 60;
+  quality: 'draft' | 'standard' | 'high';
+};
+
+export type ImportStatus =
+  | 'uploading'
+  | 'queued'
+  | 'importing'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled';
+
+export type ImportSnapshot = {
+  id: string;
+  seq: number;
+  /** The file name. */
+  name: string;
+  status: ImportStatus;
+  /** How much of the file is stored, while it is `importing`. */
+  progress: number;
+  /** The course it became, once it succeeded. */
+  courseId?: string;
+  /** Why it failed. Stable and machine-readable. */
+  errorCode?: string;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Once it has ended: when it is removed from the list, in milliseconds since 1970. The course stays. */
+  expiresAt?: number;
+  /** Only while it is `uploading`. */
+  upload?: {
+    /** The size of every part but the last, which holds the rest. */
+    partBytes: number;
+    /** The parts received: go on with the one after them. They are not part of what `seq` counts. */
+    receivedParts: number;
+    /** When the upload is given up unless another part arrives, in milliseconds since 1970. */
+    expiresAt: number;
+  };
+};
+
+export type ImportList = {
+  /** The owner’s, newest first, until they expire. */
+  imports: ImportSnapshot[];
+};
+
+export type RegisterImportBody = {
+  /** The file name of the package, such as `Tides.maic.zip`. One that ends in `.pptx` is imported as a PowerPoint file, a page for each slide, and names the course. */
+  name: string;
+  /** The size of the file. */
+  bytes: number;
+  /** The folder to file the course in; none otherwise. */
+  folderId?: string | null;
+};
+
+export type ExportFormat =
+  | 'course-package'
+  | 'pptx'
+  | 'resource-pack'
+  | 'html'
+  | 'script-md'
+  | 'script-docx';
+
+export type ExportStatus = 'queued' | 'exporting' | 'succeeded' | 'failed' | 'cancelled';
+
+/** What the file lacks. */
+export type ExportNotices = {
+  /** Images, audio and videos of the course whose file is not there any more. */
+  missingMedia: number;
+  /** Where interactive pages load something from that could not be put into the file. They still need the network for it. */
+  unavailableHosts: string[];
+};
+
+export type ExportSnapshot = {
+  id: string;
+  seq: number;
+  courseId: string;
+  format: ExportFormat;
+  /** The name of the file. */
+  name: string;
+  status: ExportStatus;
+  /** How much of the course is in the file, while it is `exporting`. */
+  progress: number;
+  /** Why it failed. Stable and machine-readable. */
+  errorCode?: string;
+  /** The size of the file, once it succeeded. */
+  bytes?: number;
+  /** What the file lacks. */
+  notices?: ExportNotices;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Once it has ended: when it is removed, with its file, in milliseconds since 1970. */
+  expiresAt?: number;
+};
+
+export type ExportList = {
+  /** The owner’s, newest first, until they expire. */
+  exports: ExportSnapshot[];
+};
+
+export type StartExportBody = {
+  format: ExportFormat;
+  /** The language of what the file says besides the course, such as `en-US`, which is also what one OpenMAIC lacks becomes. */
+  language?: string;
+  /** Where the course is on the web. A `pptx`, `resource-pack` or `html` links there for what only works online. Without it the installation’s own address is used, where it has one. */
+  classroomUrl?: string;
+  /** Whether a `pptx` or `resource-pack` has a slide for each quiz, project and interactive page. True unless said otherwise. */
+  placeholders?: boolean;
+  /** Whether an `html` has the narration and videos in it. False unless said otherwise. */
+  narration?: boolean;
 };
 
 /** The resource moved on to `resourceSeq`. */
@@ -1527,14 +1820,14 @@ export type Preferences = {
 export type UpdatePreferencesBody = {
   /** Refuse the change when the preferences are not at this `seq`. */
   expectedSeq?: number;
-  /** Who narrates, while the speech slot names this provider. */
+  /** Null removes the chosen voice. */
   voice?: {
     providerId: string;
     modelId?: string;
     voiceId: string;
     /** The account a private voice was chosen from. */
     account?: string;
-  };
+  } | null;
   speechSpeed?: number;
   /** Empty: detected, or the language of the app. */
   speechInputLanguage?: string;
@@ -1611,6 +1904,7 @@ export type ProviderPresetView = {
 };
 
 export type ConfiguredProvider = {
+  name?: string;
   id: string;
   preset: string;
   presetName: string;
@@ -1753,6 +2047,7 @@ export type ModelSettingsChange =
     }
   | {
       kind: 'provider';
+      name?: string;
       id: string;
       preset: string;
       /** Left out: the stored key stays. Empty: it is removed. */
@@ -1975,6 +2270,8 @@ export type SynthesizeSpeechBody = {
   };
   /** true: a connection that times out is tried again, and the call ends when the caller goes away. */
   resumable?: boolean;
+  /** What a host adds to relate the call to its own records. OpenMAIC does not read it. At most 16 entries, names up to 64 characters, values up to 256. */
+  metadata?: Record<string, string>;
 };
 
 export type SynthesizedSpeech = {
@@ -1996,6 +2293,8 @@ export type TranscribeBody = {
     provider: string;
     model?: string;
   };
+  /** What a host adds to relate the call to its own records. OpenMAIC does not read it. At most 16 entries, names up to 64 characters, values up to 256. */
+  metadata?: Record<string, string>;
 };
 
 export type Transcription = {
@@ -2256,6 +2555,8 @@ export interface OperationInfo {
   query: readonly string[];
   command: boolean;
   answer: 'json' | 'sse' | 'bytes';
+  /** A `PUT` whose body is JSON, not raw bytes. */
+  json?: true;
 }
 
 export const OPERATIONS = {
@@ -2549,13 +2850,20 @@ export const OPERATIONS = {
   listGenerations: {
     method: 'GET',
     path: '/v1/generations',
-    query: [],
+    query: ['courseId'],
     command: false,
     answer: 'json',
   },
   startGeneration: {
     method: 'POST',
     path: '/v1/generations',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  startMediaGeneration: {
+    method: 'POST',
+    path: '/v1/generations/media',
     query: [],
     command: true,
     answer: 'json',
@@ -2659,6 +2967,13 @@ export const OPERATIONS = {
     answer: 'json',
   },
   createCourse: { method: 'POST', path: '/v1/courses', query: [], command: true, answer: 'json' },
+  addCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/create',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
   getCourseSnapshot: {
     method: 'GET',
     path: '/v1/courses/{id}/snapshot',
@@ -2673,11 +2988,64 @@ export const OPERATIONS = {
     command: false,
     answer: 'json',
   },
+  getCourseProgress: {
+    method: 'GET',
+    path: '/v1/courses/{id}/progress',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  putCourseProgress: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/progress',
+    query: [],
+    command: false,
+    answer: 'json',
+    json: true,
+  },
+  listQuizAttempts: {
+    method: 'GET',
+    path: '/v1/courses/{id}/quizzes',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  putQuizDraft: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/draft',
+    query: [],
+    command: false,
+    answer: 'json',
+    json: true,
+  },
+  putQuizSubmission: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/submission',
+    query: [],
+    command: false,
+    answer: 'json',
+    json: true,
+  },
+  putQuizGrading: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/grading',
+    query: [],
+    command: false,
+    answer: 'json',
+    json: true,
+  },
   renameCourse: {
     method: 'POST',
     path: '/v1/courses/{id}/rename',
     query: [],
     command: true,
+    answer: 'json',
+  },
+  editCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/edit',
+    query: [],
+    command: false,
     answer: 'json',
   },
   moveCourse: {
@@ -2896,6 +3264,102 @@ export const OPERATIONS = {
   deleteMaterialFolder: {
     method: 'POST',
     path: '/v1/material-folders/{id}/delete',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  listRenders: { method: 'GET', path: '/v1/renders', query: [], command: false, answer: 'json' },
+  registerRender: { method: 'POST', path: '/v1/renders', query: [], command: true, answer: 'json' },
+  putRenderPart: {
+    method: 'PUT',
+    path: '/v1/renders/{id}/parts/{number}',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  completeRender: {
+    method: 'POST',
+    path: '/v1/renders/{id}/complete',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  cancelRender: {
+    method: 'POST',
+    path: '/v1/renders/{id}/cancel',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getRenderSnapshot: {
+    method: 'GET',
+    path: '/v1/renders/{id}/snapshot',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  getRenderContent: {
+    method: 'GET',
+    path: '/v1/renders/{id}/content',
+    query: [],
+    command: false,
+    answer: 'bytes',
+  },
+  listImports: { method: 'GET', path: '/v1/imports', query: [], command: false, answer: 'json' },
+  registerImport: { method: 'POST', path: '/v1/imports', query: [], command: true, answer: 'json' },
+  putImportPart: {
+    method: 'PUT',
+    path: '/v1/imports/{id}/parts/{number}',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  completeImport: {
+    method: 'POST',
+    path: '/v1/imports/{id}/complete',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  cancelImport: {
+    method: 'POST',
+    path: '/v1/imports/{id}/cancel',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getImportSnapshot: {
+    method: 'GET',
+    path: '/v1/imports/{id}/snapshot',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  startExport: {
+    method: 'POST',
+    path: '/v1/courses/{id}/exports',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  listExports: { method: 'GET', path: '/v1/exports', query: [], command: false, answer: 'json' },
+  getExportSnapshot: {
+    method: 'GET',
+    path: '/v1/exports/{id}/snapshot',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  getExportContent: {
+    method: 'GET',
+    path: '/v1/exports/{id}/content',
+    query: [],
+    command: false,
+    answer: 'bytes',
+  },
+  cancelExport: {
+    method: 'POST',
+    path: '/v1/exports/{id}/cancel',
     query: [],
     command: true,
     answer: 'json',
@@ -3548,12 +4012,21 @@ export type PblApplicationRenewInput = {
 
 export type GetCapabilitiesInput = Record<string, never>;
 
-export type ListGenerationsInput = Record<string, never>;
+export type ListGenerationsInput = {
+  /** Instead of the active generations: the media-only generations of this course with an image or video that is not in the course yet. */
+  courseId?: string;
+};
 
 export type StartGenerationInput = {
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: StartGenerationBody;
+};
+
+export type StartMediaGenerationInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: StartMediaGenerationBody;
 };
 
 export type ConfirmGenerationOutlineInput = {
@@ -3649,6 +4122,13 @@ export type CreateCourseInput = {
   body: CreateCourseBody;
 };
 
+export type AddCourseInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: AddCourseBody;
+};
+
 export type GetCourseSnapshotInput = {
   id: string;
 };
@@ -3659,11 +4139,50 @@ export type GetCourseScenesInput = {
   ids: string;
 };
 
+export type GetCourseProgressInput = {
+  id: string;
+};
+
+export type PutCourseProgressInput = {
+  id: string;
+  body: PutCourseProgressBody;
+};
+
+export type ListQuizAttemptsInput = {
+  id: string;
+};
+
+export type PutQuizDraftInput = {
+  id: string;
+  /** The page of the quiz. */
+  sceneId: string;
+  body: PutQuizDraftBody;
+};
+
+export type PutQuizSubmissionInput = {
+  id: string;
+  /** The page of the quiz. */
+  sceneId: string;
+  body: PutQuizSubmissionBody;
+};
+
+export type PutQuizGradingInput = {
+  id: string;
+  /** The page of the quiz. */
+  sceneId: string;
+  body: PutQuizGradingBody;
+};
+
 export type RenameCourseInput = {
   id: string;
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: RenameCourseBody;
+};
+
+export type EditCourseInput = {
+  id: string;
+  body: EditCourseBody;
 };
 
 export type MoveCourseInput = {
@@ -3864,6 +4383,93 @@ export type RenameMaterialFolderInput = {
 };
 
 export type DeleteMaterialFolderInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type ListRendersInput = Record<string, never>;
+
+export type RegisterRenderInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: RegisterRenderBody;
+};
+
+export type PutRenderPartInput = {
+  id: string;
+  number: string;
+  body: BodyInit;
+};
+
+export type CompleteRenderInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type CancelRenderInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type GetRenderSnapshotInput = {
+  id: string;
+};
+
+export type GetRenderContentInput = {
+  id: string;
+};
+
+export type ListImportsInput = Record<string, never>;
+
+export type RegisterImportInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: RegisterImportBody;
+};
+
+export type PutImportPartInput = {
+  id: string;
+  number: string;
+  body: BodyInit;
+};
+
+export type CompleteImportInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type CancelImportInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type GetImportSnapshotInput = {
+  id: string;
+};
+
+export type StartExportInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: StartExportBody;
+};
+
+export type ListExportsInput = Record<string, never>;
+
+export type GetExportSnapshotInput = {
+  id: string;
+};
+
+export type GetExportContentInput = {
+  id: string;
+};
+
+export type CancelExportInput = {
   id: string;
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
@@ -4365,6 +4971,11 @@ export interface RuntimeClient {
   listGenerations(input?: ListGenerationsInput, options?: RequestOptions): Promise<GenerationList>;
   /** POST /v1/generations: Start generating a course. */
   startGeneration(input: StartGenerationInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/generations/media: Generate images and videos an existing course is still waiting for. */
+  startMediaGeneration(
+    input: StartMediaGenerationInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
   /** POST /v1/generations/{id}/confirm-outline: Confirm the outline the generation waits on, optionally edited. */
   confirmGenerationOutline(
     input: ConfirmGenerationOutlineInput,
@@ -4425,6 +5036,8 @@ export interface RuntimeClient {
   listCourses(input?: ListCoursesInput, options?: RequestOptions): Promise<CourseList>;
   /** POST /v1/courses: Create an empty course. */
   createCourse(input: CreateCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/courses/{id}/create: Add a course with its content, under an id the client chose. */
+  addCourse(input: AddCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** GET /v1/courses/{id}/snapshot: The current state of a course and its pages, without their content. */
   getCourseSnapshot(
     input: GetCourseSnapshotInput,
@@ -4432,8 +5045,28 @@ export interface RuntimeClient {
   ): Promise<CourseSnapshot>;
   /** GET /v1/courses/{id}/scenes: The content of some pages of a course. */
   getCourseScenes(input: GetCourseScenesInput, options?: RequestOptions): Promise<CourseScenes>;
+  /** GET /v1/courses/{id}/progress: Where the caller left a course. */
+  getCourseProgress(
+    input: GetCourseProgressInput,
+    options?: RequestOptions,
+  ): Promise<CourseProgress>;
+  /** PUT /v1/courses/{id}/progress: Save where the caller is in a course. */
+  putCourseProgress(
+    input: PutCourseProgressInput,
+    options?: RequestOptions,
+  ): Promise<CourseProgress>;
+  /** GET /v1/courses/{id}/quizzes: The caller’s attempts at the quizzes of a course. */
+  listQuizAttempts(input: ListQuizAttemptsInput, options?: RequestOptions): Promise<QuizAttempts>;
+  /** PUT /v1/courses/{id}/quizzes/{sceneId}/draft: Save the answers given so far, or begin an attempt. */
+  putQuizDraft(input: PutQuizDraftInput, options?: RequestOptions): Promise<QuizAttempt>;
+  /** PUT /v1/courses/{id}/quizzes/{sceneId}/submission: Hand a quiz in. */
+  putQuizSubmission(input: PutQuizSubmissionInput, options?: RequestOptions): Promise<QuizAttempt>;
+  /** PUT /v1/courses/{id}/quizzes/{sceneId}/grading: Have the ungraded questions of an attempt graded again. */
+  putQuizGrading(input: PutQuizGradingInput, options?: RequestOptions): Promise<QuizAttempt>;
   /** POST /v1/courses/{id}/rename: Rename a course. */
   renameCourse(input: RenameCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/courses/{id}/edit: Change the pages, the outline or the settings of a course at once. */
+  editCourse(input: EditCourseInput, options?: RequestOptions): Promise<EditedCourse>;
   /** POST /v1/courses/{id}/move: File a course in a folder, or in none. */
   moveCourse(input: MoveCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** POST /v1/courses/{id}/delete: Delete a course for good. */
@@ -4529,6 +5162,51 @@ export interface RuntimeClient {
     input: DeleteMaterialFolderInput,
     options?: RequestOptions,
   ): Promise<CommandReceipt>;
+  /** GET /v1/renders: Whether videos can be rendered, and the owner’s video exports. */
+  listRenders(input?: ListRendersInput, options?: RequestOptions): Promise<RenderList>;
+  /** POST /v1/renders: Register a video export. */
+  registerRender(input: RegisterRenderInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** PUT /v1/renders/{id}/parts/{number}: Send one part of the archive. */
+  putRenderPart(input: PutRenderPartInput, options?: RequestOptions): Promise<RenderSnapshot>;
+  /** POST /v1/renders/{id}/complete: Complete the upload, and queue the export. */
+  completeRender(input: CompleteRenderInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/renders/{id}/cancel: Cancel an export, or give up its upload. */
+  cancelRender(input: CancelRenderInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/renders/{id}/snapshot: The current state of a video export. */
+  getRenderSnapshot(
+    input: GetRenderSnapshotInput,
+    options?: RequestOptions,
+  ): Promise<RenderSnapshot>;
+  /** GET /v1/renders/{id}/content: The rendered video. */
+  getRenderContent(input: GetRenderContentInput, options?: RequestOptions): Promise<Response>;
+  /** GET /v1/imports: The owner’s course imports. */
+  listImports(input?: ListImportsInput, options?: RequestOptions): Promise<ImportList>;
+  /** POST /v1/imports: Register a course package to import. */
+  registerImport(input: RegisterImportInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** PUT /v1/imports/{id}/parts/{number}: Send one part of the package. */
+  putImportPart(input: PutImportPartInput, options?: RequestOptions): Promise<ImportSnapshot>;
+  /** POST /v1/imports/{id}/complete: Complete the upload, and start the import. */
+  completeImport(input: CompleteImportInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/imports/{id}/cancel: Cancel an import, or give up its upload. */
+  cancelImport(input: CancelImportInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/imports/{id}/snapshot: The current state of a course import. */
+  getImportSnapshot(
+    input: GetImportSnapshotInput,
+    options?: RequestOptions,
+  ): Promise<ImportSnapshot>;
+  /** POST /v1/courses/{id}/exports: Export a course as a file. */
+  startExport(input: StartExportInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/exports: The owner’s course exports. */
+  listExports(input?: ListExportsInput, options?: RequestOptions): Promise<ExportList>;
+  /** GET /v1/exports/{id}/snapshot: The current state of a course export. */
+  getExportSnapshot(
+    input: GetExportSnapshotInput,
+    options?: RequestOptions,
+  ): Promise<ExportSnapshot>;
+  /** GET /v1/exports/{id}/content: The file. */
+  getExportContent(input: GetExportContentInput, options?: RequestOptions): Promise<Response>;
+  /** POST /v1/exports/{id}/cancel: Cancel an export. */
+  cancelExport(input: CancelExportInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** GET /v1/notifications: Which resources of the owner changed, and their latest sequence numbers. Each frame's data is a NotificationFrame. */
   streamNotifications(
     input?: StreamNotificationsInput,
@@ -4671,6 +5349,8 @@ export interface RuntimeClientOptions {
 
 export interface RequestOptions {
   signal?: AbortSignal;
+  /** Let the request finish when the page is left. Browsers limit its body to 64 KiB. */
+  keepalive?: boolean;
 }
 
 /** A non-2xx answer. */
@@ -4678,13 +5358,15 @@ export class RuntimeApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly reason?: string;
+  readonly messageKey?: string;
 
-  constructor(status: number, code: string, message: string, reason?: string) {
+  constructor(status: number, code: string, message: string, reason?: string, messageKey?: string) {
     super(message);
     this.name = 'RuntimeApiError';
     this.status = status;
     this.code = code;
     this.reason = reason;
+    this.messageKey = messageKey;
   }
 }
 
@@ -4698,6 +5380,7 @@ export function encodePrincipal(principal: Principal): string {
 
 async function errorOf(response: Response): Promise<RuntimeApiError> {
   let reason: string | undefined;
+  let messageKey: string | undefined;
   let code = `HTTP_${response.status}`;
   let message = response.statusText || code;
   try {
@@ -4705,12 +5388,13 @@ async function errorOf(response: Response): Promise<RuntimeApiError> {
     if (body.error && typeof body.error.code === 'string') {
       code = body.error.code;
       if (typeof body.error.reason === 'string') reason = body.error.reason;
+      if (typeof body.error.messageKey === 'string') messageKey = body.error.messageKey;
       message = typeof body.error.message === 'string' ? body.error.message : code;
     }
   } catch {
     // Not an ErrorBody: keep the status.
   }
-  return new RuntimeApiError(response.status, code, message, reason);
+  return new RuntimeApiError(response.status, code, message, reason, messageKey);
 }
 
 /**
@@ -4785,7 +5469,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
     if (operation.command) headers[IDEMPOTENCY_KEY_HEADER] = String(input.idempotencyKey);
     if (operation.answer === 'sse') headers.accept = 'text/event-stream';
     let body: BodyInit | undefined;
-    if (operation.method === 'POST') {
+    if (operation.method === 'POST' || operation.json) {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(input.body ?? {});
     } else if (operation.method === 'PUT') {
@@ -4797,6 +5481,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
       headers,
       body,
       signal: request.signal,
+      ...(request.keepalive ? { keepalive: true } : {}),
     });
     if (!response.ok) throw await errorOf(response);
     if (operation.answer !== 'json') return response;

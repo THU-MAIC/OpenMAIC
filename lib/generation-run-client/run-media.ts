@@ -5,9 +5,9 @@
  * for it (keyed by the placeholder the outline gave it): pending and
  * generating show the skeleton, done shows the asset, a failure shows the
  * placeholder with Retry, `GENERATION_DISABLED` the disabled placeholder.
- * The run's `media` states map onto those tasks one to one, and a Retry on a
- * course a run produces is the run's media retry command, not a provider call
- * from the browser.
+ * The run's `media` states map onto those tasks one to one, and a Retry is a
+ * command to the server: the media retry of the run that produces the course,
+ * or a media-only run for a course no run produced.
  */
 import { getClientTranslation } from '@/lib/i18n';
 import { isRetryableMediaFailure } from '@/lib/media/media-failure';
@@ -129,7 +129,7 @@ export function applyRunMedia(
 type RunMediaRetry = (elementId: string) => Promise<void>;
 const retries = new Map<string, RunMediaRetry>();
 
-/** Route the media Retry of a course to its run while the classroom follows it. */
+/** What generates a course's media again while its classroom is open. */
 export function registerRunMediaRetry(stageId: string, retry: RunMediaRetry): () => void {
   retries.set(stageId, retry);
   return () => {
@@ -137,7 +137,7 @@ export function registerRunMediaRetry(stageId: string, retry: RunMediaRetry): ()
   };
 }
 
-/** The run's media Retry for a course, when a run produces it. */
+/** The open classroom's media Retry for a course. */
 export function runMediaRetryFor(stageId: string | undefined): RunMediaRetry | undefined {
   return stageId ? retries.get(stageId) : undefined;
 }

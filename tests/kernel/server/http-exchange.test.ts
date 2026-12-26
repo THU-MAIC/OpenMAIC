@@ -2,8 +2,9 @@
  * What the HTTP transport does around a handler: reading and checking the
  * request, encoding a stream, and letting go of it. The handlers are stand-ins.
  */
+import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getDefaultHighWaterMark } from 'node:stream';
 
 import { Value } from 'typebox/value';
@@ -83,6 +84,15 @@ function send(base: string, path: string, init: RequestInit = {}) {
   return fetch(base + path, { ...init, headers });
 }
 
+const post = (base: string, body: BodyInit, headers: Record<string, string> = {}) =>
+  send(base, '/v1/generations', {
+    method: 'POST',
+    headers: { 'idempotency-key': 'k', ...headers },
+    body,
+    // What `fetch` asks for a streamed body.
+    ...({ duplex: 'half' } as object),
+  });
+
 /** The answer to a body of `length` bytes that is announced and never sent. */
 const declare = (base: string, method: string, path: string, length: number) =>
   new Promise<number>((resolve, reject) => {
@@ -109,14 +119,6 @@ describe('a command request', () => {
       seq: 1,
     }),
   );
-  const post = (base: string, body: BodyInit, headers: Record<string, string> = {}) =>
-    send(base, '/v1/generations', {
-      method: 'POST',
-      headers: { 'idempotency-key': 'k', ...headers },
-      body,
-      // What `fetch` asks for a streamed body.
-      ...({ duplex: 'half' } as object),
-    });
 
   afterEach(() => void start.mockClear());
 
@@ -255,6 +257,20 @@ describe('raw bytes', () => {
     expect((await send(base, PART, { method: 'POST' })).headers.get('allow')).toBe('PUT');
   });
 
+  it('are not what a PUT with a schema takes: it is checked as any JSON body', async () => {
+    const put = vi.fn(async ({ body }: RuntimeRequestContext<'putCourseProgress'>) =>
+      json<'putCourseProgress'>(200, { position: { ...body, updatedAt: 1 } }),
+    );
+    const base = await serve({ putCourseProgress: put });
+    const save = (body: string) => send(base, '/v1/courses/c1/progress', { method: 'PUT', body });
+    expect((await save('{')).status).toBe(400);
+    expect((await save('{"sceneId":"p1","actionIndex":-1}')).status).toBe(400);
+    expect(put).not.toHaveBeenCalled();
+    expect(await (await save('{"sceneId":"p1","actionIndex":3}')).json()).toEqual({
+      position: { sceneId: 'p1', actionIndex: 3, updatedAt: 1 },
+    });
+  });
+
   it('are answered whole, with the headers of the handler', async () => {
     const bytes = new Uint8Array([0, 255, 13, 10]);
     const base = await serve({
@@ -285,6 +301,7 @@ describe('a stream request', () => {
     });
     const response = await send(base, `${RUN}/events`);
     expect(response.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
+    expect(response.headers.get('x-accel-buffering')).toBe('no');
     expect(await response.text()).toBe(
       `id: 4\nevent: research_sources\ndata: ${JSON.stringify(event(4, 'two\nlines').frame)}\n\n` +
         'event: caught_up\ndata: {"type":"caught_up","from":3,"seq":4}\n\n',
@@ -390,6 +407,78 @@ describe('a stream request', () => {
     expect(state.ended).toBe(true);
     // A clean end, not a cut connection.
     expect((await read).length).toBeGreaterThan(2);
+  });
+
+  it('does not wait for the reader of a stream that stopped reading', async () => {
+    const { state, handlers } = endless('x'.repeat(64 * 1024));
+    const base = await serve(handlers);
+    const req = httpRequest(`${base}${RUN}/events`, {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    req.on('error', () => undefined).end();
+    const [res] = (await once(req, 'response')) as [IncomingMessage];
+    res.on('error', () => undefined).pause();
+    // Until the runtime waits for the reader.
+    let taken = -1;
+    await vi.waitFor(
+      () => {
+        const before = taken;
+        taken = state.taken;
+        expect(taken).toBe(before);
+      },
+      { ...UNTIL, interval: 200 },
+    );
+    const began = performance.now();
+    await listener!.close();
+    expect(performance.now() - began).toBeLessThan(900);
+    req.destroy();
+  });
+
+  it('ends a stream that was still being opened when the listener closed', async () => {
+    const { handlers } = endless();
+    const opening = Promise.withResolvers<void>();
+    const streamGenerationEvents = vi.fn(async (context) => {
+      await opening.promise;
+      return handlers.streamGenerationEvents!(context);
+    }) as unknown as NonNullable<HandlerTable['streamGenerationEvents']>;
+    const base = await serve({ streamGenerationEvents });
+    const response = send(base, `${RUN}/events`);
+    await vi.waitFor(() => expect(streamGenerationEvents).toHaveBeenCalledOnce(), UNTIL);
+    const closed = listener!.close();
+    opening.resolve();
+    const began = performance.now();
+    await (await response).text();
+    await closed;
+    expect(performance.now() - began).toBeLessThan(900);
+  });
+
+  it('lets an open request finish when the listener closes, and keeps no connection', async () => {
+    const answer = Promise.withResolvers<void>();
+    const startGeneration = vi.fn(async () => {
+      await answer.promise;
+      return refuse(409, 'CONFLICT', 'Answered');
+    });
+    const base = await serve({ startGeneration });
+    const sent = post(base, JSON.stringify({ requirement: 'Teach' }));
+    await vi.waitFor(() => expect(startGeneration).toHaveBeenCalledOnce(), UNTIL);
+    const closed = listener!.close();
+    answer.resolve();
+    const began = performance.now();
+    expect((await sent).status).toBe(409);
+    await closed;
+    expect(performance.now() - began).toBeLessThan(900);
+  });
+
+  it('cuts a request that does not finish in time, without an answer', async () => {
+    const startGeneration = vi.fn(() => new Promise<never>(() => {}));
+    const base = await serve({ startGeneration });
+    const sent = post(base, JSON.stringify({ requirement: 'Teach' })).catch(
+      (error: unknown) => error,
+    );
+    await vi.waitFor(() => expect(startGeneration).toHaveBeenCalledOnce(), UNTIL);
+    await listener!.close(50);
+    // What `fetch` throws for a lost connection: the caller sends it again.
+    expect(await sent).toBeInstanceOf(TypeError);
   });
 
   it('keeps an idle stream alive with comments', async () => {

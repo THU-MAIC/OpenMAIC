@@ -1,4 +1,4 @@
-import { isScriptExportReady } from '@/lib/export/use-export-script';
+import { isExportReady } from '@/lib/export/export-ready';
 import type { MediaTask } from '@/lib/store/media-generation';
 
 /**
@@ -7,10 +7,10 @@ import type { MediaTask } from '@/lib/store/media-generation';
  * clip that is not there yet and says so.
  */
 export function isVideoExportReady(
-  stageState: Parameters<typeof isScriptExportReady>[0],
+  stageState: Parameters<typeof isExportReady>[0],
   mediaTasks: Record<string, Pick<MediaTask, 'status' | 'type'>>,
 ): boolean {
-  return isScriptExportReady(
+  return isExportReady(
     stageState,
     Object.fromEntries(Object.entries(mediaTasks).filter(([, task]) => task.type !== 'video')),
   );

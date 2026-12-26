@@ -17,6 +17,9 @@ import type { MaterialChapter } from '@/lib/types/material-chapters';
  *
  * The status lives where the public view already shows it, in the
  * `extraction` JSONB (`{ status }`): idle, pending, running, done or failed.
+ * Its private `startedAt` records the first claim since the last explicit
+ * start. A server can hand back even the first claim, resetting the count
+ * to zero without starting a new extraction.
  * The rest is private (`./owner-materials.ts` lists the columns):
  *
  * - `extraction_token`: the current claim. Every claim mints a fresh one and
@@ -354,7 +357,9 @@ export async function claimNextOwnerMaterialExtraction(
        )
        UPDATE owner_material AS material
           SET extraction = CASE WHEN material.extraction_claims < $4::int
-                THEN $5::jsonb ELSE $6::jsonb END,
+                THEN $5::jsonb || jsonb_build_object('startedAt',
+                  COALESCE(material.extraction->'startedAt', to_jsonb($3::double precision)))
+                ELSE material.extraction || $6::jsonb END,
               extraction_token = CASE WHEN material.extraction_claims < $4::int
                 THEN $2::text ELSE NULL END,
               extraction_claims = CASE WHEN material.extraction_claims < $4::int
@@ -426,7 +431,7 @@ export async function releaseOwnerMaterialExtractionClaim(
 ): Promise<void> {
   await queryable.query(
     `UPDATE owner_material
-        SET extraction = $3::jsonb, extraction_token = NULL, extraction_lease_at = NULL,
+        SET extraction = extraction || $3::jsonb, extraction_token = NULL, extraction_lease_at = NULL,
             extraction_claims = GREATEST(extraction_claims - 1, 0)
       WHERE ${CURRENT_CLAIM}`,
     [claim.materialId, claim.token, statusJson('pending')],
@@ -459,7 +464,7 @@ export async function settleOwnerMaterialExtractionFailure(
     ];
   const result = await queryable.query<{ status: string }>(
     `UPDATE owner_material
-        SET extraction = CASE WHEN $4::boolean AND extraction_claims < $5::int
+        SET extraction = extraction || CASE WHEN $4::boolean AND extraction_claims < $5::int
               THEN $6::jsonb ELSE $7::jsonb END,
             extraction_error = $3::text, extraction_token = NULL,
             extraction_lease_at = CASE WHEN $4::boolean AND extraction_claims < $5::int
@@ -637,7 +642,8 @@ export async function publishOwnerMaterialExtraction(
     };
     await tx.query(
       `UPDATE owner_material
-          SET extraction = $2::jsonb, extraction_result = $3::jsonb, extraction_cache_key = $4,
+          SET extraction = extraction || $2::jsonb, extraction_result = $3::jsonb,
+              extraction_cache_key = $4,
               extraction_token = NULL, extraction_lease_at = NULL, extraction_error = NULL
         WHERE id = $1`,
       [

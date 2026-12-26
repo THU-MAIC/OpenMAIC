@@ -25,11 +25,17 @@ import {
   type Parsed,
 } from '@/lib/server/generation/run/input';
 import { readGenerationRunDetails } from '@/lib/server/generation/run/snapshot';
-import { startGenerationRunOnce, startRefusal } from '@/lib/server/generation/run/start';
+import { startMediaGenerationOnce } from '@/lib/server/generation/run/media-start';
+import {
+  startGenerationRunOnce,
+  startRefusal,
+  type StartRequest,
+} from '@/lib/server/generation/run/start';
 import {
   discardGenerationRun,
   holdGenerationRunOutline,
   listActiveGenerationRuns,
+  listCourseMediaRuns,
   readGenerationRun,
   RunCommandConflictError,
   runSnapshot,
@@ -44,6 +50,7 @@ import {
 } from '@/lib/server/generation/run/stream';
 
 import { headersOf, requestHeaders } from './hook-headers';
+import { commonRefusal, unstorable } from './owner-command';
 import { takeStreamSlot } from './stream-slot';
 
 const notFound = () => refuse(404, 'NOT_FOUND', 'Not found');
@@ -73,7 +80,11 @@ async function command(
       return refuse(409, code, error.message);
     }
     const refusal = startRefusal(error);
-    if (!refusal) throw error;
+    if (!refusal) {
+      const common = commonRefusal(error);
+      if (common) return common;
+      throw error;
+    }
     return refuse(
       refusal.status,
       refusal.code,
@@ -107,14 +118,26 @@ const keyOf = ({
 });
 
 /** The request the host's `authorizeStart` hook is given. */
-const hookRequest = (headers: RuntimeRequestContext['headers']) =>
-  new Request('http://localhost/v1/generations', {
+const hookRequest = (
+  { caller, headers }: Pick<RuntimeRequestContext, 'caller' | 'headers'>,
+  path = '',
+): StartRequest => ({
+  principal: caller.principal,
+  request: new Request(`http://localhost/v1/generations${path}`, {
     method: 'POST',
     headers: requestHeaders(headers),
-  });
+  }),
+  origin: 'generation-runs',
+});
 
-export const listGenerations: OperationHandler<'listGenerations'> = async ({ caller }) => {
-  const runs = await listActiveGenerationRuns(caller.principal.ownerId);
+export const listGenerations: OperationHandler<'listGenerations'> = async ({ caller, query }) => {
+  const { ownerId } = caller.principal;
+  const refusal = unstorable(query.courseId);
+  if (refusal) return refusal;
+  const runs =
+    query.courseId === undefined
+      ? await listActiveGenerationRuns(ownerId)
+      : await listCourseMediaRuns(ownerId, query.courseId);
   const config = generationRunConfig();
   return json(200, {
     generations: runs.map(runSnapshot),
@@ -128,16 +151,28 @@ export const listGenerations: OperationHandler<'listGenerations'> = async ({ cal
 export const startGeneration: OperationHandler<'startGeneration'> = (context) =>
   command(context, () =>
     parsed(parseRunInput(context.body), async (input) => {
-      const { principal } = context.caller;
-      const { runId, seq, duplicate } = await startGenerationRunOnce(
-        principal.ownerId,
+      const { runId, seq, state, duplicate } = await startGenerationRunOnce(
+        context.caller.principal.ownerId,
         input,
         context.idempotencyKey,
-        { principal, request: hookRequest(context.headers), origin: 'generation-runs' },
+        hookRequest(context),
       );
-      return { id: runId, seq, state: 'preparing', duplicate };
+      return { id: runId, seq, state, duplicate };
     }),
   );
+
+export const startMediaGeneration: OperationHandler<'startMediaGeneration'> = (context) =>
+  command(context, async () => {
+    const { courseId, elementIds } = context.body;
+    const refusal = unstorable(courseId, ...elementIds);
+    if (refusal) return refusal;
+    const { runId, seq, state, duplicate } = await startMediaGenerationOnce(
+      { courseId, elementIds },
+      context.idempotencyKey,
+      hookRequest(context, '/media'),
+    );
+    return { id: runId, seq, state, duplicate };
+  });
 
 export const confirmGenerationOutline: OperationHandler<'confirmGenerationOutline'> = (context) =>
   command(context, () => {
@@ -146,7 +181,11 @@ export const confirmGenerationOutline: OperationHandler<'confirmGenerationOutlin
     return parsed(parseConfirmOutline({ ...context.body, ...key }), async (value) =>
       accepted(
         id,
-        await confirmRunOutline(id, context.caller.principal.ownerId, { ...value, ...key }),
+        await confirmRunOutline(
+          id,
+          { ...value, ...key },
+          hookRequest(context, `/${id}/confirm-outline`),
+        ),
       ),
     );
   });
@@ -156,7 +195,7 @@ export const retryGeneration: OperationHandler<'retryGeneration'> = (context) =>
     const id = context.params.id!;
     const key = keyOf(context);
     return parsed(parseRetry({ ...context.body, ...key }), async (value) =>
-      accepted(id, await retryRun(id, context.caller.principal.ownerId, { ...value, ...key })),
+      accepted(id, await retryRun(id, { ...value, ...key }, hookRequest(context, `/${id}/retry`))),
     );
   });
 

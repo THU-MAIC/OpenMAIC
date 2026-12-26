@@ -76,9 +76,7 @@ describe('applyGeneratedAgentsToRegistry', () => {
     });
   });
 
-  it('drops a voice binding whose provider is unknown, keeping the agent and its voiceDesign', () => {
-    // The contract keeps providerId an open string; a document (e.g. from an
-    // imported ZIP) can carry junk. It must not reach the TTS path via a cast.
+  it('keeps a portable voice binding for lookup after the provider changes', () => {
     const voiceDesign = { identity: 'warm', texture: 'low', delivery: 'calm' };
     const ids = applyGeneratedAgentsToRegistry('stage-1', [
       makeConfig('gen-a', {
@@ -88,7 +86,10 @@ describe('applyGeneratedAgentsToRegistry', () => {
     ]);
     expect(ids).toEqual(['gen-a']);
     const agent = useAgentRegistry.getState().getAgent('gen-a');
-    expect(agent?.voiceConfig).toBeUndefined();
+    expect(agent?.voiceConfig).toEqual({
+      providerId: 'definitely-not-a-tts-provider',
+      voiceId: 'v1',
+    });
     expect(agent?.voiceDesign).toEqual(voiceDesign);
   });
 

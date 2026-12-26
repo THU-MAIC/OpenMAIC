@@ -6,7 +6,7 @@ import {
   isSafeArchivePath,
   STORED_ZIP_MAX_BYTES,
   STORED_ZIP_MAX_ENTRIES,
-} from '@/lib/export/standalone-html/stored-zip';
+} from '@openmaic/exporter/zip';
 
 const bytesOf = (text: string) => new TextEncoder().encode(text);
 

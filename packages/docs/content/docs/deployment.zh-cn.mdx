@@ -46,11 +46,10 @@ docker compose up --build
 docker exec -u root <container> chown -R 1001:1001 /app/data
 ```
 
-`NEXT_PUBLIC_*` 功能开关会在 Docker 构建时注入，不能只写在运行时的 `.env.local` 中。例如启用视频导出和实验性 PPTX 导入：
+`NEXT_PUBLIC_*` 功能开关会在 Docker 构建时注入，不能只写在运行时的 `.env.local` 中。例如启用视频导出：
 
 ```bash
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true \
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true \
 docker compose --profile video-export up --build
 ```
 

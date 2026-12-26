@@ -3,7 +3,10 @@ import { parseHTML } from 'linkedom';
 import { act, createElement } from 'react';
 import type { Root } from 'react-dom/client';
 const mocked = vi.hoisted(() => ({ request: vi.fn(), t: (key: string) => key }));
-vi.mock('@/components/sandbox/client', () => ({ sandboxRequest: mocked.request }));
+vi.mock('@/components/sandbox/client', () => ({
+  readSandboxSettings: mocked.request,
+  saveSandboxSettings: mocked.request,
+}));
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: mocked.t }) }));
 vi.mock('next/link', () => ({ default: 'a' }));
 import { SandboxSettings } from '@/components/settings/sandbox-settings';
@@ -68,7 +71,7 @@ it('saves edited fields without reading or submitting the inherited key', async 
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
   });
   await act(async () => button('save').click());
-  expect(mocked.request).toHaveBeenLastCalledWith('/api/sandbox/settings', 'PUT', {
+  expect(mocked.request).toHaveBeenLastCalledWith({
     revision: 0,
     fields: { ...view().fields, template: 'updated-code' },
   });
@@ -105,7 +108,7 @@ it('resets web overrides using the current revision without resubmitting a secre
     .mockResolvedValueOnce({ ...view(), revision: 4 });
   await act(async () => root.render(createElement(SandboxSettings)));
   await act(async () => button('reset').click());
-  expect(mocked.request).toHaveBeenLastCalledWith('/api/sandbox/settings', 'PUT', {
+  expect(mocked.request).toHaveBeenLastCalledWith({
     revision: 3,
     reset: true,
   });

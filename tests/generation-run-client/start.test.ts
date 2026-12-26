@@ -23,6 +23,7 @@ vi.mock('@/lib/audio/tts-selection', () => ({ ttsSelection: () => null }));
 import { startClassicRun } from '@/lib/generation-run-client/start';
 import type { ModelCapabilities } from '@/lib/model-settings/capabilities';
 import { useSettingsStore } from '@/lib/store/settings';
+import { useUserProfileStore } from '@/lib/store/user-profile';
 
 const start = () =>
   startClassicRun({
@@ -60,5 +61,16 @@ describe('the outline review a classic run is started with', () => {
     useSettingsStore.setState({ reviewOutlineEnabled: false });
     await start();
     expect(started.inputs.map((input) => input.outlineReview)).toEqual(['wait', 'countdown']);
+  });
+});
+
+describe('the profile a classic run is started with', () => {
+  it('is empty only once the one on the server has been read', async () => {
+    const empty = { nickname: '', avatar: '', bio: '' };
+    await start();
+    useUserProfileStore.setState({ ownerCopy: { owner: 'o', saved: { seq: 1, values: empty } } });
+    await start();
+    useUserProfileStore.setState({ ownerCopy: undefined });
+    expect(started.inputs.map((input) => input.learnerProfile)).toEqual([undefined, {}]);
   });
 });

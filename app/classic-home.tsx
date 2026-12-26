@@ -63,7 +63,7 @@ import {
   courseGenerationUsable,
   requireModelCapabilities,
 } from '@/lib/model-settings/capabilities';
-import { discardGenerationRun, runErrorText } from '@/lib/generation-run-client/api';
+import { discardGenerationRun, RunApiError, runErrorText } from '@/lib/generation-run-client/api';
 import { RunStartRefusedError, startClassicRun } from '@/lib/generation-run-client/start';
 import {
   useCourseMaterials,
@@ -98,6 +98,7 @@ import {
   type DeleteFolderMode,
 } from '@/lib/utils/stage-storage';
 import { apiRenameStage } from '@/lib/live/server-api';
+import { useCourseMove } from '@/lib/workbench/use-course-move';
 import type { FolderRecord } from '@/lib/types/folder';
 import { displayNameWidth, FOLDER_NAME_MAX_WIDTH } from '@/lib/utils/folder-name-validation';
 import { FolderCard } from '@/components/discovery/folder-card';
@@ -116,19 +117,16 @@ import { ThumbnailSkeleton } from '@/components/discovery/thumbnail-skeleton';
 import { useNearViewport } from '@/lib/hooks/use-near-viewport';
 import { SpeechButton } from '@/components/audio/speech-button';
 import { useImportClassroom } from '@/lib/import/use-import-classroom';
-import { isPptxImportEnabled, shouldShowVocationalTestUi } from '@/lib/config/feature-flags';
-import { useImportPptx } from '@/lib/import/use-import-pptx';
+import { shouldShowVocationalTestUi } from '@/lib/config/feature-flags';
 import { InteractiveModeButton } from '@/components/generation/interactive-mode-button';
+import { useIsHidden, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
+import { ErrorAction } from '@/components/error-action';
+import { useBrand } from '@/lib/brand/brand-context';
 
 const log = createLogger('Home');
 
 const RECENT_OPEN_STORAGE_KEY = 'recentClassroomsOpen';
 const INTERACTIVE_MODE_STORAGE_KEY = 'interactiveModeEnabled';
-
-// PPTX import is still scaffolding: `useImportPptx` has no `onImported` consumer
-// yet, so the flow only logs the parsed slides. Hide the entry point behind a
-// flag until it's wired end-to-end, so the UI doesn't expose a no-op button.
-const PPTX_IMPORT_ENABLED = isPptxImportEnabled();
 
 interface FormState {
   requirement: string;
@@ -195,6 +193,9 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     `animate-in fill-mode-both ease-out motion-reduce:animate-none ${classes}`;
   const showVocationalTestUi = shouldShowVocationalTestUi();
   const [form, setForm] = useState<FormState>(initialFormState);
+  const settingsHidden = useIsHidden('settings');
+  const { classicHome: slots } = useWorkbenchShellExtensions();
+  const brand = useBrand();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<
     import('@/lib/types/settings').SettingsSection | undefined
@@ -233,7 +234,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   }, []);
 
   const [themeOpen, setThemeOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; code?: string } | null>(null);
   // True while the Generate click starts the run. Doubles as the guard flag
   // that freezes the course material set for the duration of the start and as
   // the switch that disables the toolbar's add/remove/Retry affordances, so
@@ -320,38 +321,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     read: loadLibrary,
   });
 
-  // Capture the active folder when an import starts so the imported course
-  // lands in that folder, not whichever folder is active when the async import
-  // resolves (the user may have navigated away in the meantime).
-  const importFolderRef = useRef<string | undefined>(undefined);
-  const handleImportSuccess = async (importedStageId: string) => {
-    const folderId = importFolderRef.current;
-    importFolderRef.current = undefined;
-    // File the imported course into the folder that was active when the
-    // import began, before refreshing the list so the card appears in place.
-    if (folderId) {
-      try {
-        await setStageFolder(importedStageId, folderId);
-      } catch (err) {
-        log.error('Failed to assign imported course to folder:', err);
-        toast.error(t('classroom.moveFailed'));
-      }
-    }
-    await loadClassrooms();
-  };
   const { importing, fileInputRef, triggerFileSelect, handleFileChange } =
-    useImportClassroom(handleImportSuccess);
-  const triggerImport = () => {
-    importFolderRef.current = currentFolderId;
-    triggerFileSelect();
-  };
-
-  const {
-    importing: pptxImporting,
-    fileInputRef: pptxFileInputRef,
-    triggerFileSelect: triggerPptxFileSelect,
-    handleFileChange: handlePptxFileChange,
-  } = useImportPptx();
+    useImportClassroom(currentFolderId);
 
   // Behind an access-code gate these reads are refused (401) until the code
   // is accepted, and a refused load would surface as a persistence error.
@@ -371,8 +342,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // not thrash as each lands independently.
     void Promise.all([loadClassrooms(), loadFolders()]).finally(() => setHydrated(true));
 
-    // Courses can arrive in the background (the one-way import of what this
-    // browser stored before persistence moved to the server).
+    // Courses can arrive in the background: an imported package, and what this
+    // browser stored before persistence moved to the server.
     const onLibraryChanged = () => {
       void Promise.all([loadClassrooms(), loadFolders()]);
     };
@@ -485,6 +456,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       await loadClassrooms();
     }
   };
+
+  const moveCourse = useCourseMove(folders, handleMoveCourse);
 
   // From the move-menu's "new folder" entry: remember the course, then open the
   // folder dialog. The actual create+move happens in handleCreateFolder once the
@@ -615,7 +588,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // surfaces through the toolbar's single Configure-Provider affordance.
     if (preparingGenerate) return;
     if (!form.requirement.trim()) {
-      setError(t('upload.requirementRequired'));
+      setError({ text: t('upload.requirementRequired') });
       return;
     }
 
@@ -645,8 +618,11 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       log.error('Error starting generation:', err);
       setError(
         err instanceof RunStartRefusedError
-          ? t(err.reason, err.values)
-          : runErrorText(err, t, 'upload.generateFailed'),
+          ? { text: t(err.reason, err.values) }
+          : {
+              text: runErrorText(err, t, 'upload.generateFailed'),
+              code: err instanceof RunApiError ? err.errorCode : undefined,
+            },
       );
     } finally {
       // Unfreeze the set once prep settles (navigation unmounts this page, so
@@ -713,10 +689,14 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       materialNotice={materialNotice}
       onMaterialClose={clearMaterialNotice}
       materialsLocked={preparingGenerate}
-      onSettingsOpen={(section) => {
-        setSettingsSection(section);
-        setSettingsOpen(true);
-      }}
+      onSettingsOpen={
+        settingsHidden
+          ? undefined
+          : (section) => {
+              setSettingsSection(section);
+              setSettingsOpen(true);
+            }
+      }
     />
   );
 
@@ -729,19 +709,10 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       <input
         ref={fileInputRef}
         type="file"
-        accept=".zip"
+        accept=".zip,.pptx"
         onChange={handleFileChange}
         className="hidden"
       />
-      {PPTX_IMPORT_ENABLED && (
-        <input
-          ref={pptxFileInputRef}
-          type="file"
-          accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
-          onChange={handlePptxFileChange}
-          className="hidden"
-        />
-      )}
       {mobile && (
         <button
           type="button"
@@ -825,19 +796,30 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           )}
         </div>
 
-        <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
-
-        {/* Settings Button */}
-        <div className="home-desktop-settings relative">
-          <button
-            aria-label={t('settings.title')}
-            onClick={() => setSettingsOpen(true)}
-            className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
-          >
-            <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
-          </button>
-        </div>
+        {slots?.tools ? (
+          <>
+            <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
+            {slots.tools}
+          </>
+        ) : null}
+        {!settingsHidden ? (
+          <>
+            <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
+            <div className="home-desktop-settings relative">
+              <button
+                aria-label={t('settings.title')}
+                onClick={() => setSettingsOpen(true)}
+                className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
+              >
+                <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
+              </button>
+            </div>
+          </>
+        ) : null}
       </div>
+      {slots?.corner && !mobile ? (
+        <div className="fixed top-4 left-4 z-50">{slots.corner}</div>
+      ) : null}
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={(open) => {
@@ -868,14 +850,37 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       >
         {/* ── Logo ── */}
         <div className="home-brand relative">
-          <img
-            src="/logo-horizontal.png"
-            alt="OpenMAIC"
-            className={cn(
-              'h-12 md:h-16 mb-2 -ml-2 md:-ml-3',
-              heroEnter('fade-in zoom-in-90 duration-500 delay-100'),
-            )}
-          />
+          {brand.logoHasWordmark ? (
+            <img
+              src={brand.logoSrc}
+              alt={brand.productName}
+              className={cn(
+                'h-12 md:h-16 mb-2 -ml-2 md:-ml-3',
+                heroEnter('fade-in zoom-in-90 duration-500 delay-100'),
+              )}
+            />
+          ) : (
+            // A mark without a wordmark gets the product name beside it, as on the workspace home.
+            <div
+              className={cn(
+                'home-brand-lockup mb-2 flex items-center gap-3',
+                heroEnter('fade-in zoom-in-90 duration-500 delay-100'),
+              )}
+            >
+              <img src={brand.markSrc} alt="" className="size-12 md:size-16" />
+              <span
+                className="text-2xl font-semibold tracking-tight md:text-3xl"
+                style={{ color: brand.themeColor }}
+              >
+                {brand.productName}
+              </span>
+            </div>
+          )}
+          {slots?.badge ? (
+            <div className="absolute start-full top-0 ms-1.5 mt-2.5 md:ms-2 md:mt-3.5">
+              {slots.badge}
+            </div>
+          ) : null}
         </div>
 
         {mobile && <h1 className="home-mobile-heading">{t('home.mobileTitle')}</h1>}
@@ -1069,9 +1074,16 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="home-error mt-3 w-full p-3 bg-destructive/10 border border-destructive/20 rounded-lg"
+              className="home-error mt-3 flex w-full flex-wrap items-center justify-end gap-x-4 gap-y-2 rounded-xl border bg-card px-4 py-3 text-card-foreground dark:bg-input/30"
             >
-              <p className="text-sm text-destructive">{error}</p>
+              <div className="flex min-w-0 flex-1 basis-48 items-start gap-2.5">
+                <AlertCircle
+                  className="mt-0.5 size-4 shrink-0 text-destructive"
+                  aria-hidden="true"
+                />
+                <p className="min-w-0 break-words text-sm">{error.text}</p>
+              </div>
+              <ErrorAction code={error.code} onRetry={handleGenerate} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -1256,7 +1268,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
 
             <button
               data-testid="home-course-import"
-              onClick={triggerImport}
+              onClick={triggerFileSelect}
               disabled={importing}
               className="group/import grid grid-cols-[auto_0fr] hover:grid-cols-[auto_1fr] items-center gap-1 rounded-full px-1.5 py-0.5 text-[12px] text-muted-foreground/35 hover:text-muted-foreground/70 hover:bg-muted/50 transition-all duration-200 cursor-pointer"
             >
@@ -1265,18 +1277,6 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                 {t('import.classroom')}
               </span>
             </button>
-            {PPTX_IMPORT_ENABLED && (
-              <button
-                onClick={triggerPptxFileSelect}
-                disabled={pptxImporting}
-                className="group/import-pptx grid grid-cols-[auto_0fr] hover:grid-cols-[auto_1fr] items-center gap-1 rounded-full px-1.5 py-0.5 text-[12px] text-muted-foreground/35 hover:text-muted-foreground/70 hover:bg-muted/50 transition-all duration-200 cursor-pointer"
-              >
-                <Presentation className="size-3" />
-                <span className="overflow-hidden opacity-0 group-hover/import-pptx:opacity-100 transition-opacity duration-200 whitespace-nowrap">
-                  {t('import.pptx')}
-                </span>
-              </button>
-            )}
             {/* New folder — round icon button, matches the import/upload affordances. */}
             {!currentFolderId && !isSearching && (
               <button
@@ -1404,7 +1404,10 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                               onOpen={() => setCurrentFolderId(folder.id)}
                               onRename={handleRenameFolder(folder)}
                               onDelete={(mode) => confirmDeleteFolder(folder, mode)}
-                              onDropCourse={(stageId) => handleMoveCourse(stageId, folder.id)}
+                              onDropCourse={(stageId) => {
+                                const course = classrooms.find(({ id }) => id === stageId);
+                                if (course) void moveCourse(course, folder.id);
+                              }}
                             />
                           </motion.div>
                         ))}
@@ -1471,7 +1474,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                                   variant={mobile ? 'items' : 'icon'}
                                   folders={folders}
                                   currentFolderId={classroom.folderId}
-                                  onMove={(folderId) => handleMoveCourse(classroom.id, folderId)}
+                                  onMove={(folderId) => void moveCourse(classroom, folderId)}
                                   onCreateAndMove={handleCreateAndMove(classroom.id)}
                                 />
                                 {/* Search view: show the owning folder as a badge. */}
@@ -1582,17 +1585,19 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                       label={t('toolbar.interactiveModeLabel')}
                       onPressedChange={(pressed) => updateForm('interactiveMode', pressed)}
                     />
-                    <button
-                      type="button"
-                      className="flex h-11 items-center gap-2 text-sm"
-                      onClick={() => {
-                        setMobileOptionsOpen(false);
-                        setSettingsOpen(true);
-                      }}
-                    >
-                      <Settings size={18} />
-                      {t('home.allSettings')}
-                    </button>
+                    {!settingsHidden ? (
+                      <button
+                        type="button"
+                        className="flex h-11 items-center gap-2 text-sm"
+                        onClick={() => {
+                          setMobileOptionsOpen(false);
+                          setSettingsOpen(true);
+                        }}
+                      >
+                        <Settings size={18} />
+                        {t('home.allSettings')}
+                      </button>
+                    ) : null}
                     <p className="text-xs text-muted-foreground">{t('home.examplesLabel')}</p>
                     <div className="flex flex-wrap gap-2">
                       {['home.examplePython', 'home.exampleFourier'].map((key) => (
@@ -1632,7 +1637,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           libraryUnavailable ? 'pt-5' : 'pt-12',
         )}
       >
-        OpenMAIC Open Source Project
+        {slots?.footer ?? 'OpenMAIC Open Source Project'}
       </div>
     </div>
   );
@@ -1657,6 +1662,9 @@ function GreetingBar({ reserveSpace = false }: { reserveSpace?: boolean }) {
   const [open, setOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+  const nameBefore = useRef('');
+  // What is being typed; without it the stored bio shows.
+  const [bioDraft, setBioDraft] = useState<string | null>(null);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -1680,12 +1688,14 @@ function GreetingBar({ reserveSpace = false }: { reserveSpace?: boolean }) {
 
   const startEditName = () => {
     setNameDraft(nickname);
+    nameBefore.current = nickname;
     setEditingName(true);
     setTimeout(() => nameInputRef.current?.focus(), 50);
   };
 
   const commitName = () => {
-    setNickname(nameDraft.trim());
+    // Unless it was edited, a name another device saved meanwhile stays.
+    if (nameDraft.trim() !== nameBefore.current) setNickname(nameDraft.trim());
     setEditingName(false);
   };
 
@@ -1909,8 +1919,12 @@ function GreetingBar({ reserveSpace = false }: { reserveSpace?: boolean }) {
 
                 {/* Bio */}
                 <UITextarea
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
+                  value={bioDraft ?? bio}
+                  onChange={(e) => {
+                    setBioDraft(e.target.value);
+                    setBio(e.target.value);
+                  }}
+                  onBlur={() => setBioDraft(null)}
                   placeholder={t('profile.bioPlaceholder')}
                   maxLength={200}
                   rows={2}

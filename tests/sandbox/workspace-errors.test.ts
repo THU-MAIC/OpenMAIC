@@ -3,8 +3,13 @@ import { createInstance } from 'i18next';
 import en from '@/lib/i18n/locales/en-US.json';
 import zh from '@/lib/i18n/locales/zh-CN.json';
 vi.mock('server-only', () => ({}));
-const translation = vi.hoisted(() => ({ t: (key: string): string => key }));
-vi.mock('@/lib/i18n', () => ({ getClientTranslation: (key: string) => translation.t(key) }));
+const translation = vi.hoisted(() => ({
+  t: (key: string, _options?: Record<string, unknown>): string => key,
+}));
+vi.mock('@/lib/i18n', () => ({
+  getClientTranslation: (key: string, options?: Record<string, unknown>) =>
+    translation.t(key, options),
+}));
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: vi.fn() }));
 vi.mock('@/lib/store/stage', () => ({ useStageStore: vi.fn() }));
 vi.mock('@/components/scene-renderers/pbl/v2/markdown-text', () => ({ MarkdownText: vi.fn() }));
@@ -31,7 +36,7 @@ beforeAll(async () => {
       'zh-CN': { translation: zh },
     },
   });
-  translation.t = (key) => i18n.t(key);
+  translation.t = (key, options) => i18n.t(key, options);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -124,4 +129,16 @@ it('uses a localized fallback for unknown reasons, legacy errors and a lost conn
     const lost = await client('/api/test').catch((error: unknown) => error);
     expect(lost).toMatchObject({ name: 'TypeError', message: zh.sandbox.requestFailed });
   }
+});
+
+it('shows the host sentence for a project model refusal and preserves the status and code', async () => {
+  await i18n.changeLanguage('en-US');
+  const code = 'PROJECT_TOKEN_EXPIRED';
+  const message = 'Save a checkpoint and recreate the environment.';
+  i18n.addResource('en-US', 'hostErrors', code, message);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ error: { code, message: 'diagnostic' } }, { status: 409 })),
+  );
+  await expect(pblRequest('/api/test')).rejects.toMatchObject({ status: 409, code, message });
 });

@@ -179,9 +179,15 @@ it.each([
   ['its content', 'POST /v1/materials/m2/complete', 1, 'CONTENT_MISMATCH', true],
 ] as const)('keeps no file when one is refused for %s', async (_, at, nth, reason, uploads) => {
   const requests = await refusing(at, nth, 409, reason);
-  const files = [file, file, file].flatMap((name) => ['--file', name]);
+  const refused = path.join(directory, '拒绝 2.pdf');
+  fs.copyFileSync(file, refused);
+  const files = (uploads ? [file, refused, file] : [file, file, refused]).flatMap((name) => [
+    '--file',
+    name,
+  ]);
   const { code, stdout, stderr } = await openmaic(['generate', 'Teach it', ...files]);
   expect({ code, stdout }).toEqual({ code: EXIT.refused, stdout: '' });
+  expect(stderr).toContain('拒绝 2.pdf:');
   expect(stderr).toContain(reason);
   expect(stderr).not.toContain('Give it up');
   const sent = requests.map((request) => request.at);

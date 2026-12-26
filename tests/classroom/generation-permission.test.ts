@@ -6,8 +6,6 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setModelSettingsViewForTests } from '../helpers/model-settings-view';
-
 const mocks = vi.hoisted(() => ({
   mediaDelete: vi.fn(),
   mediaGet: vi.fn(),
@@ -31,6 +29,7 @@ import {
   resetGenerationPermissionsForTests,
 } from '@/lib/classroom/generation-permission';
 import { withGenerationPermission } from '@/lib/media/resolve-media-ref';
+import { registerRunMediaRetry } from '@/lib/generation-run-client/run-media';
 import { retryMediaTask } from '@/lib/media/media-orchestrator';
 import { useMediaGenerationStore } from '@/lib/store/media-generation';
 
@@ -91,11 +90,6 @@ describe('retryMediaTask honours the same permission', () => {
     resetGenerationPermissionsForTests();
     mocks.mediaDelete.mockReset().mockResolvedValue(undefined);
     mocks.mediaGet.mockReset().mockResolvedValue(undefined);
-    // The workspace's image and video slots resolve to a provider.
-    setModelSettingsViewForTests({
-      image: { registryId: 'seedream' },
-      video: { registryId: 'seedance' },
-    });
     useMediaGenerationStore.setState({
       tasks: {
         gen_img_x: {
@@ -112,41 +106,26 @@ describe('retryMediaTask honours the same permission', () => {
     });
   });
 
-  it('does not touch the task or its cache row for a viewer', async () => {
+  it('asks for nothing and does not touch the task for a viewer', async () => {
+    const generate = vi.fn();
+    const unregister = registerRunMediaRetry(stageId, generate);
+
     await retryMediaTask('gen_img_x');
 
+    expect(generate).not.toHaveBeenCalled();
     expect(mocks.mediaDelete).not.toHaveBeenCalled();
     expect(useMediaGenerationStore.getState().tasks.gen_img_x?.status).toBe('failed');
+    unregister();
   });
 
   it('proceeds once the sidecar names this viewer the owner', async () => {
     noteStageGenerationOwnership(stageId, 'owner');
-    const fetchMock = vi.fn().mockRejectedValue(new Error('provider unreachable'));
-    vi.stubGlobal('fetch', fetchMock);
+    const generate = vi.fn(async () => {});
+    const unregister = registerRunMediaRetry(stageId, generate);
 
     await retryMediaTask('gen_img_x');
 
-    expect(mocks.mediaDelete).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalled();
-    vi.unstubAllGlobals();
-  });
-
-  it('leaves the task alone when the model settings cannot be read', async () => {
-    noteStageGenerationOwnership(stageId, 'owner');
-    // Nothing read yet, and every read fails.
-    setModelSettingsViewForTests(null);
-    const fetchMock = vi.fn().mockRejectedValue(new TypeError('offline'));
-    vi.stubGlobal('fetch', fetchMock);
-
-    await retryMediaTask('gen_img_x');
-
-    // Not marked "generation disabled": unknown settings are no refusal.
-    expect(useMediaGenerationStore.getState().tasks.gen_img_x).toMatchObject({
-      status: 'failed',
-      error: 'transient',
-    });
-    expect(mocks.mediaDelete).not.toHaveBeenCalled();
-    expect(fetchMock.mock.calls.every(([url]) => url === '/api/model-config')).toBe(true);
-    vi.unstubAllGlobals();
+    expect(generate).toHaveBeenCalledExactlyOnceWith('gen_img_x');
+    unregister();
   });
 });

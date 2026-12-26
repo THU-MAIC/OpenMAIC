@@ -12,8 +12,10 @@ import {
   operationUrl,
   PRINCIPAL_HEADER,
   type OperationId,
+  type OperationInfo,
 } from '@/runtime/contract/generated/sdk';
 import { KEY_SCOPE_HEADER, SERVICE_KEY_ENV } from '@/runtime/server/service-key';
+import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { createLogger } from '@/lib/logger';
 
@@ -38,7 +40,7 @@ export interface RuntimeCall {
   readonly headers?: Readonly<Record<string, string | undefined>>;
   /** The browser's request headers. Used only for what a host's hook reads them for. */
   readonly caller?: Headers;
-  /** JSON, or the bytes of a `PUT`. */
+  /** JSON, or the bytes of a `PUT` that takes those. */
   readonly body?: BodyInit;
   /** Ends the call, and an open stream, when the browser goes away. */
   readonly signal?: AbortSignal;
@@ -94,29 +96,43 @@ export function callerHeaders(headers: Headers): Headers {
   return without(headers, NOT_FROM_THE_CALLER);
 }
 
-const NOT_FROM_THE_RUNTIME = new Set([
-  ...CONNECTION_HEADERS,
-  // `fetch` has decoded the body.
-  'content-encoding',
-  'content-length',
-  'date',
+const NOT_FROM_THE_RUNTIME = new Set([...CONNECTION_HEADERS, 'content-encoding', 'date']);
+
+/** The commands `authorizeStart` is asked about. */
+const ADMITTED_WITH_COOKIES: ReadonlySet<OperationId> = new Set<OperationId>([
+  'startGeneration',
+  'startMediaGeneration',
+  'confirmGenerationOutline',
+  'retryGeneration',
 ]);
 
 /**
- * The commands `authorizeSessionTurn` and `authorizeUpload` are asked about.
- * They are not given the cookies.
+ * What a hook of the host other than `authorizeStart` is told the page's
+ * headers for. It is not given the cookies.
  */
-const ADMITTED_BY_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
+const TOLD_TO_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
+  // `authorizeSessionTurn` and `authorizeUpload`.
   'createSession',
   'sendSessionMessage',
   'answerSessionQuestion',
   'registerMaterial',
+  'registerImport',
+  // The service call hook, for a call made while the page waits.
+  'checkProvider',
+  'synthesizeSpeech',
+  'transcribe',
+  'listVoices',
+  'registerVoice',
+  'deleteVoice',
 ]);
 
 function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
   if (!caller) return new Headers();
-  if (operationId === 'startGeneration') return callerHeaders(caller);
-  if (!ADMITTED_BY_THE_HOST.has(operationId)) return new Headers();
+  if (ADMITTED_WITH_COOKIES.has(operationId)) return callerHeaders(caller);
+  if (operationId === 'registerRender' && getGenerationRunHooks().authorizeExport) {
+    return callerHeaders(caller);
+  }
+  if (!TOLD_TO_THE_HOST.has(operationId)) return new Headers();
   const headers = callerHeaders(caller);
   headers.delete('cookie');
   return headers;
@@ -124,7 +140,23 @@ function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
 
 /** The Runtime's response headers to pass on. */
 export function answerHeaders(response: Response): Headers {
-  return without(response.headers, NOT_FROM_THE_RUNTIME);
+  const headers = without(response.headers, NOT_FROM_THE_RUNTIME);
+  // `fetch` has decoded an encoded body: its length is another one.
+  if (response.headers.has('content-encoding')) headers.delete('content-length');
+  return headers;
+}
+
+/**
+ * Whether a 401 is about the request, such as a host's refusal, and not about
+ * this server's key: that one carries the Runtime's own challenge
+ * (`runtime/server/http.ts`), or comes from a proxy in front of the Runtime
+ * and is no JSON.
+ */
+function isRefusalOfTheCaller({ headers }: Response): boolean {
+  return (
+    headers.get('www-authenticate') !== 'Bearer' &&
+    headers.get('content-type')?.startsWith('application/json') === true
+  );
 }
 
 /**
@@ -133,14 +165,14 @@ export function answerHeaders(response: Response): Headers {
  */
 export async function callRuntime(call: RuntimeCall): Promise<Response> {
   const endpoint = runtimeEndpoint();
-  const { method } = OPERATIONS[call.operationId];
+  const { method, json }: OperationInfo = OPERATIONS[call.operationId];
   const headers = hookHeaders(call);
   for (const [name, value] of Object.entries(call.headers ?? {})) {
     if (value === undefined) headers.delete(name);
     else headers.set(name, value);
   }
   if (call.body !== undefined) {
-    const type = method === 'PUT' ? 'application/octet-stream' : 'application/json';
+    const type = method === 'PUT' && !json ? 'application/octet-stream' : 'application/json';
     headers.set('content-type', type);
   }
   const { ownerId, kind, roles, assurance } = call.principal;
@@ -162,8 +194,7 @@ export async function callRuntime(call: RuntimeCall): Promise<Response> {
     if (!call.signal?.aborted) log.warn(`${call.operationId}: the Runtime is unreachable:`, error);
     throw new RuntimeUnavailableError(error);
   }
-  if (response.status === 401) {
-    // About this server's key, not the browser's identity, which was resolved.
+  if (response.status === 401 && !isRefusalOfTheCaller(response)) {
     void response.body?.cancel().catch(() => {});
     log.error(
       `The Runtime refused this server's credentials: ${SERVICE_KEY_ENV} must be the same on both`,

@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "관리자에게 서비스 구성 확인을 요청하세요.",
     "back": "뒤로",
     "you": "나",
     "confirm": "확인",
@@ -9,11 +10,18 @@
     "retry": "다시 시도",
     "close": "닫기"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "이미지 서비스가 현재 API 키를 거부했습니다. 설정에서 확인하세요.",
+    "PROVIDER_NOT_FOUND": "이미지 서비스에서 이 모델 또는 API 주소를 찾을 수 없습니다. 설정에서 확인하세요.",
+    "PROVIDER_UNREACHABLE": "이미지 서비스에 연결할 수 없습니다. 네트워크와 설정의 API 주소를 확인하거나 나중에 다시 시도하세요.",
+    "UPSTREAM_ERROR": "이미지 서비스에서 오류를 반환했습니다. 나중에 다시 시도하세요."
+  },
   "errors": {
     "UNAUTHENTICATED": "로그인이 만료되었습니다. 다시 로그인하세요.",
     "RUNTIME_UNAVAILABLE": "서비스가 응답하지 않습니다. 나중에 다시 시도하세요.",
     "OWNER_RETIRED": "현재 데이터가 사용자 계정으로 이전되었습니다. 계속하려면 로그인하세요.",
     "OWNER_BUSY": "다른 변경 사항을 저장하고 있습니다. 나중에 다시 시도하세요.",
+    "SKILL_NAME_INVALID": "SKILL.md의 이름은 my-notes처럼 my-로 시작하세요. 소문자 a–z와 숫자 0–9만 쓰고 단어 사이에는 하이픈을 하나만 넣으세요. 전체 이름은 64자 이내여야 합니다.",
     "ACTIVE_RUN_LIMIT": "동시에 생성할 수 있는 강의 수에 도달했습니다. 하나가 완료된 후 다시 시도하세요.",
     "MISSING_API_KEY": "이 서비스의 API 키가 설정되지 않았습니다. 설정에서 입력하세요.",
     "MODEL_CONFIG_INVALID": "모델 구성이 올바르지 않습니다. 설정에서 확인하세요.",
@@ -104,6 +112,20 @@
     "exporting": "내보내는 중...",
     "exportSuccess": "내보내기 완료",
     "exportFailed": "내보내기 실패",
+    "keepsExporting": "이 페이지를 닫아도 나중에 여기에서 파일을 다운로드할 수 있습니다.",
+    "ready": "{{name}} 파일이 준비되었습니다",
+    "download": "다운로드",
+    "mediaMissing": "이미지, 오디오 또는 동영상 파일 {{count}}개를 포함하지 못했습니다.",
+    "needsNetwork": "일부 인터랙티브 페이지는 {{hosts}}에서 콘텐츠를 불러오므로 인터넷 연결이 필요합니다.",
+    "error": {
+      "active": "다른 내보내기가 진행 중입니다. 완료된 후 다시 시도하세요.",
+      "busy": "내보내는 중인 교실이 너무 많습니다. 잠시 후 다시 시도하세요.",
+      "tooLarge": "교실이 너무 커서 내보낼 수 없습니다. 교실 파일은 최대 1GB, 그 안의 이미지, 오디오, 동영상은 각각 최대 200MB까지 가능합니다.",
+      "projectUnavailable": "이 교실의 프로젝트를 더 이상 사용할 수 없어 내보낼 수 없습니다.",
+      "unsaved": "최근 변경 사항을 저장하지 못해 내보내지 않았습니다. 연결을 확인하고 다시 시도하세요.",
+      "slidesTooLarge": "슬라이드의 미디어가 PowerPoint 파일에 담기에는 너무 큽니다. 모두 합쳐 최대 400MB까지 가능합니다.",
+      "htmlTooLarge": "이 수업은 오프라인 파일로 만들기에는 너무 큽니다. 내레이션과 동영상을 포함해 내보냈다면 내레이션 없이 다시 시도해 보세요."
+    },
     "classroomZip": "교실 ZIP 내보내기",
     "classroomZipDesc": "강좌 구조 + 미디어 파일",
     "viewerCopyHint": "편집할 수 있는 사본이 필요하면 “{{zip}}”로 내려받은 뒤 “{{courses}}”에서 “{{importLabel}}”을 사용하세요.",
@@ -113,13 +135,8 @@
     "htmlWithNarrationDesc": "강의실처럼 재생: 내레이션, 자막, 동영상 클립",
     "htmlSilent": "내레이션 없음",
     "htmlSilentDesc": "더 작은 파일: 읽기 시간에 맞춰 자막 표시, 동영상은 포함되지 않음",
-    "htmlLarge": "내보낸 파일 크기가 {{size}} MB여서 여는 데 시간이 걸릴 수 있습니다. 더 작은 파일이 필요하면 내레이션 없이 내보내세요.",
-    "htmlLargeSilent": "내보낸 파일은 {{size}} MB이며 열리는 데 시간이 걸릴 수 있습니다.",
-    "htmlTooLarge": "이 강의는 약 {{size}} MB로 ZIP으로도 너무 커서 저장할 수 없습니다. 내레이션 없이 내보내세요.",
-    "htmlTooLargeSilent": "이 수업의 내보내기는 약 {{size}} MB가 되어 저장하기에는 너무 큽니다.",
-    "htmlPageTooLarge": "이미지와 미디어를 별도 파일로 저장해도 이 강의의 페이지는 약 {{size}} MB로, 안정적으로 열기에는 너무 큽니다. 인터랙티브 장면 안의 미디어는 페이지에 남습니다. 내레이션 없이 내보내면 제외됩니다.",
-    "htmlPageTooLargeSilent": "이미지와 미디어를 별도 파일로 저장해도 이 수업의 페이지는 약 {{size}} MB가 되어 안정적으로 열기에는 너무 큽니다. 인터랙티브 장면 안의 미디어는 페이지에 그대로 남습니다.",
-    "htmlZipFallback": "이 강의는 단일 HTML 파일로 저장하기에 너무 커서(약 {{size}} MB) ZIP으로 저장했습니다: classroom.html과 그 옆 폴더의 이미지 및 미디어가 들어 있습니다.",
+    "htmlLarge": "내보낸 파일은 {{size}} MB이며 열리는 데 시간이 걸릴 수 있습니다.",
+    "htmlZipFallback": "이 강의는 단일 HTML 파일로 저장하기에 너무 커서 ZIP으로 저장했습니다: classroom.html과 그 옆 폴더의 이미지 및 미디어가 들어 있습니다.",
     "htmlZipFallbackDesc": "ZIP 전체를 압축 해제한 다음 classroom.html을 여세요.",
     "htmlZipReadme": "먼저 이 ZIP 파일 전체를 압축 해제한 다음 웹 브라우저에서 classroom.html을 여세요. 폴더(images, audio, media)는 classroom.html 옆에 그대로 두어야 합니다. 페이지가 이 폴더에서 이미지를 표시하고 내레이션과 동영상을 재생합니다. 압축을 풀지 않고 ZIP 안에서 바로 열면 파일을 찾지 못합니다.",
     "htmlPlayer": {
@@ -170,10 +187,7 @@
     "scriptDocx": "대본 다운로드 (.docx)",
     "scriptDocxDesc": "DOCX 형식의 실제 Word 문서",
     "slideFallback": "슬라이드 {{order}}",
-    "textOnly": "스크립트 내보내기",
     "mediaPending": "미디어 생성이 완료되기를 기다리는 중",
-    "inlinePartial": "{{count}}개의 외부 에셋을 번들에 포함할 수 없어 오프라인에서 강좌가 올바르게 표시되지 않을 수 있습니다.",
-    "narrationMissing": "내레이션 {{count}}개를 포함하지 못했습니다. 해당 대사는 읽기 시간에 맞춰 표시됩니다.",
     "video": "동영상 내보내기",
     "videoDesc": "독립형 Hyperframes 프로젝트(MP4로 렌더링 가능)",
     "videoNoScenes": "내보낼 장면이 없습니다.",
@@ -191,6 +205,9 @@
     "videoWarnings": "{{assets}}개의 에셋이 누락되었고 내보내기 보고서에 {{diagnostics}}개의 문제가 있습니다.",
     "videoSkippedClips": "동영상 {{count}}개를 포함하지 못했습니다. 해당 슬라이드는 정지 화면과 내레이션으로 유지됩니다.",
     "videoMp4Success": "동영상이 렌더링되었습니다",
+    "videoDownloadMp4": "MP4 다운로드",
+    "videoKeepsRendering": "이 페이지를 닫아도 나중에 여기에서 동영상을 다운로드할 수 있습니다.",
+    "videoAvailableUntil": "{{time}}까지 다운로드 가능",
     "videoServiceUnavailable": "렌더 서비스가 구성되지 않았습니다 — 로컬 렌더링용 프로젝트 ZIP을 다운로드했습니다.",
     "videoResolution": "해상도",
     "videoFps": "프레임 속도",
@@ -219,7 +236,6 @@
     "subtitlesEmpty": "자막으로 만들 내레이션이 없습니다",
     "subtitlesFailed": "자막 다운로드 실패",
     "noSlides": "내보낼 슬라이드가 없습니다",
-    "noSlidesSkipped": "이 코스에 슬라이드가 없어 PPTX를 건너뛰었습니다",
     "nothingToExport": "내보낼 항목이 없습니다",
     "placeholder": {
       "interactiveLabel": "인터랙티브",
@@ -237,23 +253,21 @@
     }
   },
   "import": {
-    "classroom": "교실 가져오기",
-    "pptx": "PPTX 가져오기",
-    "parsing": "ZIP 파싱 중...",
-    "parsingPptx": "PPTX 파싱 중...",
-    "validating": "데이터 검증 중...",
-    "writingMedia": "미디어 파일 저장 중...",
-    "writingCourse": "강좌 데이터 저장 중...",
+    "classroom": "교실 또는 PPTX 가져오기",
+    "uploading": "{{name}} 업로드 중… {{percent}}%",
+    "importing": "{{name}} 가져오는 중…",
+    "leaveHint": "이 페이지를 나가도 가져오기는 계속됩니다.",
     "success": "교실을 성공적으로 가져왔습니다",
-    "pptxSuccess": "PPTX 파싱 완료 (슬라이드 {{count}}개, 결과는 콘솔에서 확인)",
     "error": {
-      "invalidZip": "유효하지 않은 파일입니다. 올바른 .maic.zip 파일을 선택하세요.",
-      "invalidPptx": "PPTX 파싱에 실패했습니다. 파일이 유효한지 확인하세요.",
-      "parserUnavailable": "PPTX 가져오기를 사용할 수 없습니다: 파서 번들이 배포되지 않았습니다. install/sync를 다시 실행하세요.",
-      "invalidManifest": "유효하지 않은 교실 파일: manifest.json이 없거나 손상되었습니다.",
-      "missingData": "유효하지 않은 교실 파일: 필수 강좌 데이터가 없습니다.",
-      "storageFull": "가져오기 실패: 브라우저 저장 공간이 가득 찼습니다. 오래된 교실을 삭제해 보세요.",
-      "mediaTooLarge": "가져오기 실패: 이 교실의 미디어 파일 하나가 너무 커서 서버에서 받을 수 없습니다. 원래 교실에서 더 작은 파일로 바꾼 뒤 다시 내보내세요."
+      "invalidZip": "유효하지 않은 파일입니다. .maic.zip 또는 .pptx 파일을 선택하세요.",
+      "damaged": "교실 파일이 불완전하거나 손상되었습니다. 다시 내보낸 후 가져오세요.",
+      "newerVersion": "이 교실은 더 새로운 버전의 OpenMAIC에서 내보냈습니다. OpenMAIC을 업데이트한 후 가져오세요.",
+      "tooLarge": "교실이 너무 큽니다. 파일 전체는 1GB, 포함된 이미지·오디오·동영상은 각각 200MB까지 가능합니다.",
+      "storageFull": "저장 공간이 가득 찼습니다. 필요 없는 교실이나 자료를 삭제한 후 다시 시도하세요.",
+      "busy": "가져오는 중인 교실이 너무 많습니다. 하나가 끝난 후 다시 시도하세요.",
+      "failed": "교실을 가져오지 못했습니다. 나중에 다시 시도하세요.",
+      "invalidPptx": "이 PowerPoint 파일을 읽을 수 없습니다. PowerPoint에서 열어 .pptx로 저장한 후 새 파일을 가져오세요.",
+      "pptxTooLarge": "이 PowerPoint 파일은 너무 크거나 슬라이드가 300장을 넘어 가져올 수 없습니다. 이미지와 동영상을 압축하거나 여러 파일로 나누세요."
     }
   },
   "chat": {
@@ -501,6 +515,7 @@
       "orUrl": "또는 파일 URL 붙여넣기",
       "urlPlaceholder": "https://…",
       "insert": "삽입",
+      "invalidImage": "이 파일은 유효한 이미지가 아닙니다.",
       "invalidType": "지원하지 않는 파일 형식",
       "readFailed": "파일을 읽을 수 없습니다"
     },
@@ -894,7 +909,13 @@
     "aiGrading": "AI가 채점 중...",
     "aiGradingWait": "잠시만 기다려주세요, 답변을 분석하고 있어요",
     "quizReport": "퀴즈 결과",
-    "retry": "다시 풀기"
+    "retry": "다시 풀기",
+    "ungraded": "미채점",
+    "ungradedCount": "미채점 {{count}}문항",
+    "gradingFailed": "AI가 채점하지 못했습니다.",
+    "gradeAgain": "다시 채점",
+    "submitFailed": "답안을 제출하지 못했습니다. 답안은 이 기기에 저장되어 있습니다.",
+    "changed": "퀴즈가 변경되었습니다. 페이지를 새로고침하세요."
   },
   "roundtable": {
     "teacher": "선생님",
@@ -1367,8 +1388,8 @@
       "system": "시스템"
     },
     "apiKey": "API 키",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "이 인스턴스의 서버에 암호화하여 저장",
+    "credentialStorageHintDetail": "인증 정보는 이 인스턴스의 서버에 암호화되어 저장됩니다. 서버는 이 정보를 사용해 사용자를 대신하여 제공업체에 요청을 보냅니다. 인스턴스 운영자가 인증 정보에 접근할 수 있으므로 신뢰할 수 있는 인스턴스에만 키를 입력하세요.",
     "apiKeyDesc": "API 키를 설정하세요",
     "apiBaseUrl": "API 엔드포인트 URL",
     "apiBaseUrlDesc": "API 엔드포인트 URL을 설정하세요",
@@ -1666,6 +1687,14 @@
     "accountVoiceDeleteRemote": "{{provider}}에서 삭제",
     "accountVoiceDeleteConfirm": "{{provider}} 계정에서 “{{name}}” 음성을 영구적으로 삭제할까요? 이 음성을 사용하는 수업과 다른 앱에서도 더 이상 사용할 수 없습니다.",
     "accountVoiceDeleteFailed": "{{provider}}에서 음성 삭제를 확인하지 못했습니다.",
+    "accountVoiceListFailed": "{{provider}} 음성을 불러오지 못했습니다.",
+    "voiceSampleUnreadable": "이 오디오 파일을 읽을 수 없습니다. WAV나 MP3 같은 다른 파일을 선택하세요.",
+    "voiceSampleUnclear": "음성 서비스가 샘플의 목소리를 알아듣지 못했습니다. 배경 소음이 없는 더 또렷한 녹음을 사용하세요.",
+    "voiceSampleRejected": "음성 서비스가 이 샘플을 받아들이지 않았습니다. 다른 녹음으로 다시 시도하세요.",
+    "voiceAccountFull": "음성 서비스 계정에 복제 음성을 더 추가할 수 없습니다. 해당 계정에서 하나를 삭제한 후 다시 시도하세요.",
+    "voiceAccountUnverified": "음성 복제에는 인증된 계정이 필요합니다. 음성 서비스에서 인증을 완료한 후 다시 시도하세요.",
+    "voiceProcessing": "음성을 아직 처리하고 있습니다. 잠시 후 다시 시도하세요.",
+    "voiceServiceChanged": "설정의 음성 서비스가 변경되었습니다. 페이지를 새로 고친 후 다시 시도하세요.",
     "elevenLabsVoiceVerification": "“{{name}}” 음성을 만들었습니다. ElevenLabs 계정 소유자가 음성 인증을 완료한 후 사용할 수 있습니다.",
     "elevenLabsVoiceCatalogueHint": "이 서비스는 설정된 음성 목록을 사용합니다. 새로 복제한 음성을 미리 듣거나 선택하려면 관리자에게 해당 ID를 제공업체 설정의 voices 목록에 추가해 달라고 요청하세요.",
     "elevenLabsVerifiedVoiceCatalogue": "인증이 끝나면 관리자에게 이 ID를 제공업체 설정의 voices 목록에 추가해 달라고 요청하세요.",
@@ -1967,6 +1996,7 @@
     "clearCacheFailed": "캐시 삭제에 실패했습니다. 다시 시도해 주세요",
     "persistUnavailable": "변경 사항이 저장되지 않고 있습니다. 앱이 저장된 데이터에 접근할 수 없습니다. 새로 고쳐도 해결되지 않으면 설정에서 로컬 캐시를 삭제하세요.",
     "persistChangesLost": "저장소가 복구되었지만 사용할 수 없는 동안 변경한 내용은 저장되지 못하고 마지막으로 저장된 버전으로 대체되었습니다.",
+    "changesNotSaved": "최근 변경 사항이 아직 서버에 저장되지 않았습니다. 변경 사항은 이 브라우저에 남아 있으며 나중에 다시 저장을 시도합니다.",
     "webSearchApiKeyPlaceholder": "검색 API 키를 입력하세요",
     "webSearchApiKeyPlaceholderServer": "서버 키가 설정되어 있습니다. 선택적으로 재정의할 수 있습니다",
     "webSearchServerConfigured": "서버 측 검색 API 키가 설정되어 있습니다",
@@ -2297,6 +2327,15 @@
     "webSearchBaseUrl": "기본 URL",
     "webSearchSettings": "웹 검색",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "이 서비스의 API 키가 설정되지 않았습니다. 입력한 후 다시 시도하세요.",
+        "MODEL_CONFIG_INVALID": "모델 구성이 올바르지 않습니다. 확인한 후 다시 시도하세요.",
+        "INVALID_URL": "API 주소가 유효하지 않습니다. 확인한 후 다시 시도하세요.",
+        "PROVIDER_DISABLED": "현재 모델을 사용할 수 없습니다. 다른 모델을 선택하세요.",
+        "PROVIDER_AUTH_FAILED": "모델 서비스가 현재 API 키를 거부했습니다. 확인한 후 다시 시도하세요.",
+        "PROVIDER_NOT_FOUND": "모델 서비스에서 이 모델 또는 API 주소를 찾을 수 없습니다. 확인한 후 다시 시도하세요.",
+        "PROVIDER_UNREACHABLE": "모델 서비스에 연결할 수 없습니다. 네트워크와 API 주소를 확인하거나 나중에 다시 시도하세요."
+      },
       "loading": "모델 설정을 불러오는 중…",
       "loadFailed": "모델 설정을 불러올 수 없습니다: {{message}}",
       "retry": "다시 시도",
@@ -2320,7 +2359,6 @@
       "modelWhenInUse": "코스 모델 설정에서 이 서비스를 선택하면 사용됩니다.",
       "planServer": "서버에서 구성됨",
       "providerIdHint": "\"{{id}}\"(으)로 저장",
-      "providerNameNeedsLatin": "이름에 영문자(a–z) 또는 숫자를 포함해야 ID로 저장할 수 있습니다.",
       "openaiCompatible": "OpenAI 호환",
       "notNarration": "이 서비스는 워크스페이스의 내레이션이 아닙니다.",
       "useForNarration": "내레이션에 사용",
@@ -2842,6 +2880,9 @@
       "searchPlaceholder": "내 코스 검색",
       "results": "검색 결과",
       "allCourses": "전체 코스",
+      "fromOthers": "다른 사람의 코스",
+      "remove": "내 코스에서 제거",
+      "removeFailed": "제거하지 못했습니다. 다시 시도해 주세요.",
       "emptyHint": "홈에서 주제를 적으면 첫 수업이 여기에 나타납니다.",
       "makeCourse": "수업 만들기",
       "pin": "맨 위에 고정",
@@ -2962,7 +3003,10 @@
     },
     "mobile": {
       "openMenu": "탐색 열기",
-      "closeMenu": "탐색 닫기"
+      "closeMenu": "탐색 닫기",
+      "tabs": "기본 탐색",
+      "homeTab": "홈",
+      "myTab": "마이"
     }
   },
   "profile": {

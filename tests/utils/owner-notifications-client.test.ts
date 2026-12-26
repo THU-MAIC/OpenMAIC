@@ -56,7 +56,7 @@ function setup() {
     );
     return { seen, ...watching };
   };
-  return { streams, watch };
+  return { hub, streams, watch };
 }
 
 const turn = () => vi.advanceTimersByTimeAsync(0);
@@ -85,6 +85,29 @@ describe('the shared notification stream', () => {
     second.close();
     await turn();
     expect(streams[0]!.closed).toBe(true);
+  });
+
+  it('opens again for everyone who listens when another owner signs in', async () => {
+    const { hub, streams, watch } = setup();
+    const first = watch();
+    const second = watch();
+    streams[0]!.emit('caught_up');
+    hub.ownerChanged();
+    expect(streams).toHaveLength(2);
+    expect(streams[0]!.closed).toBe(true);
+    expect(first.live()).toBe(false);
+
+    streams[0]!.changed('stage-a', 7);
+    streams[1]!.emit('caught_up');
+    streams[1]!.changed('stage-b', 1);
+    expect(first.seen).toEqual(['caught up', 'caught up', 'stage-b@1']);
+    expect(second.seen).toEqual(first.seen);
+
+    first.close();
+    second.close();
+    await turn();
+    hub.ownerChanged();
+    expect(streams).toHaveLength(2);
   });
 
   it('stays open when one listener makes way for the next', async () => {

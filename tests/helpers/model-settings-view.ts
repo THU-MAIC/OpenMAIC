@@ -5,6 +5,7 @@
 import { MODEL_SLOTS, type SlotId } from '@/lib/config/model-slots';
 import type { ModelSettingsView } from '@/lib/model-settings/client';
 import { modelSettingsClient } from '@/lib/model-settings/client';
+import type { CommandReceipt, ModelSettings } from '@/runtime/contract/generated/sdk';
 
 export interface TestSlotTarget {
   /** The registry id the slot's provider serves the capability with. */
@@ -56,3 +57,26 @@ export function setModelSettingsViewForTests(
 ): void {
   modelSettingsClient.adopt(slots ? modelSettingsViewFor(slots) : null);
 }
+
+/** Where the browser reads the settings, and where it sends a change. */
+export const MODEL_SETTINGS_URL = '/api/v1/model-settings';
+export const MODEL_SETTINGS_UPDATE_URL = '/api/v1/model-settings/update';
+
+/** The view as the Runtime answers it. */
+export function modelSettingsAnswer({ revision, providers, ...view }: ModelSettingsView) {
+  return {
+    ...view,
+    seq: revision ?? 0,
+    providers: providers.map(({ accountModelsUrl, ...provider }) =>
+      accountModelsUrl ? { ...provider, accountPlan: 'chatgpt-plan' } : provider,
+    ),
+  } as ModelSettings;
+}
+
+/** What the Runtime answers to a change that it saved as `seq`. */
+export const modelSettingsReceipt = (seq: number): CommandReceipt => ({
+  idempotencyKey: 'key',
+  duplicate: false,
+  resource: { type: 'model-settings', id: 'model-settings' },
+  seq,
+});

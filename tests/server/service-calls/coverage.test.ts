@@ -34,12 +34,14 @@ const SERVICE_DIRECTORIES =
   /^(app\/api|runtime|lib\/(ai|audio|media|media-parse|pdf|server|web-fetch|web-search))\//;
 /** Packages that send nothing to a paid service by themselves. An SDK that does belongs above. */
 const OTHER_PACKAGES = new Set([
-  ...['@joplin/turndown-plugin-gfm', '@mozilla/readability', '@napi-rs/canvas', 'diff', 'esbuild'],
+  ...['@joplin/turndown-plugin-gfm', '@mozilla/readability', '@napi-rs/canvas', 'diff', 'docx'],
+  ...['esbuild', 'i18next'],
   ...['ipaddr.js', 'js-yaml', 'jsonrepair', 'jszip', 'linkedom', 'lodash', 'nanoid', 'next'],
   ...['mdast-util-from-markdown', 'parse5', 'pdf-lib', 'prettier', 'react', 'server-only', 'sharp'],
-  ...['sonner', 'tldts', 'turndown', 'typebox', 'unpdf', 'zod'],
+  ...['sonner', 'tldts', 'turndown', 'typebox', 'unpdf', 'yauzl', 'zod'],
   // The application's own packages, and its database.
-  ...['@openmaic/dsl', '@openmaic/generation', '@openmaic/geometry', '@openmaic/storage', 'pg'],
+  ...['@openmaic/dsl', '@openmaic/exporter', '@openmaic/generation', '@openmaic/geometry'],
+  ...['@openmaic/storage', 'pg'],
   // Send through the model they are given.
   ...['ai', '@earendil-works/pi-agent-core'],
   // The sandbox of the deployment, and the keys a plan's sign-in is checked with.
@@ -67,11 +69,10 @@ const SENDERS: Record<string, string> = {
   'lib/chatgpt-plan/client.ts': IN_BROWSER,
   'lib/classroom/stage-meta-client.ts': IN_BROWSER,
   'lib/course-library-client.ts': IN_BROWSER,
+  'lib/course-saving/course-saver.ts': IN_BROWSER,
   'lib/document/extractors/local-media.ts': 'a model run in this process loads its files',
   'lib/export/inline-assets.ts': IN_BROWSER,
-  'lib/export/legacy-pptx.ts': IN_BROWSER,
   'lib/export/proxied-fetch.ts': IN_BROWSER,
-  'lib/export/sdk-pptx.ts': IN_BROWSER,
   'lib/generation-run-client/api.ts': IN_BROWSER,
   'lib/legacy-browser-import/agents-import.ts': IN_BROWSER,
   'lib/legacy-browser-import/model-settings-import.ts': IN_BROWSER,
@@ -81,17 +82,23 @@ const SENDERS: Record<string, string> = {
   'lib/media/fetch-media-url.ts': IN_BROWSER,
   'lib/media/media-fetch.ts':
     'the fallback of an adapter called without a transport; every server caller passes one',
-  'lib/media/media-orchestrator.ts': IN_BROWSER,
   'lib/media/resolve-audio-bytes.ts': IN_BROWSER,
   'lib/media/resolve-stored-bytes.ts': IN_BROWSER,
   'lib/model-settings/client.ts': IN_BROWSER,
+  'lib/model-settings/provider-checks.ts': IN_BROWSER,
   'lib/orchestration/registry/client.ts': IN_BROWSER,
+  'lib/owner-settings/stores.ts': IN_BROWSER,
   'lib/pdf/alidocmind-client.ts': 'the SDK signs and sends, inside `serviceSdkCall`',
   'lib/pdf/pdf-providers.ts': 'downloads the images of a parsed document from their storage',
   'lib/persistence/asset-byte-store.ts': "the deployment's own object storage",
   'lib/persistence/bootstrap.ts': IN_BROWSER,
+  'lib/playback/position.ts': IN_BROWSER,
+  'lib/quiz/attempts.ts': IN_BROWSER,
   'lib/server/audio-provider-fetch.ts': 'the provider transport: sends inside `serviceFetch`',
   'lib/server/chatgpt-plan/model.ts': 'the SDK sends through `inferenceFetch`',
+  'lib/server/course-export/assets.ts': "streams signed reads from the deployment's object storage",
+  'lib/server/course-export/files.ts': 'decodes a data URL',
+  'lib/server/course-export/offline-page.ts': 'decodes a data URL',
   'lib/server/fetch-with-redirect-validation.ts':
     'follows redirects for the transports, which pass the hook before it',
   'lib/server/fetch-with-timeout.ts': 'used by no service',
@@ -100,6 +107,7 @@ const SENDERS: Record<string, string> = {
   'lib/server/pinned-dispatcher.ts': 'the address checks of the transports; sends nothing',
   'lib/server/proxy-fetch.ts': 'the proxy transport: sends inside `serviceFetch`',
   'lib/server/runtime-forward/forward.ts': "the application's own Runtime",
+  'lib/speech-client.ts': IN_BROWSER,
   'lib/utils/audio-player.ts': IN_BROWSER,
   'lib/utils/course-thumbnail-cache.ts': IN_BROWSER,
   'lib/utils/fetch-event-source.ts': IN_BROWSER,
@@ -112,6 +120,7 @@ const SENDERS: Record<string, string> = {
   'lib/web-fetch/providers/jina.ts': 'timeouts for `proxyFetch`',
   'lib/web-fetch/providers/kimi.ts': 'timeouts for `proxyFetch`',
   'lib/web-search/claude.ts': 'the SDK sends through `proxyFetch`',
+  'lib/workbench/agent-skills-client.ts': IN_BROWSER,
   'lib/workbench/guide-course.ts': IN_BROWSER,
   'lib/workbench/material-library-client.ts': IN_BROWSER,
   'lib/workbench/session-client.ts': IN_BROWSER,
@@ -141,9 +150,6 @@ const RENDERER = { reason: "the deployment's own render service" };
 
 /** Files that send through a transport: the file whose service call they run in, or why in none. */
 const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }> = {
-  'app/api/verify-image-provider/route.ts': { calledBy: 'lib/server/media/image-registry.ts' },
-  'app/api/verify-pdf-provider/route.ts': { calledBy: 'app/api/verify-pdf-provider/route.ts' },
-  'app/api/verify-video-provider/route.ts': { calledBy: 'lib/server/media/video-registry.ts' },
   'lib/audio/asr-providers.ts': { calledBy: 'lib/audio/asr-providers.ts' },
   'lib/audio/elevenlabs-voice-registration.ts': { calledBy: 'lib/audio/voice-registration.ts' },
   'lib/audio/minimax-voice-registration.ts': { calledBy: 'lib/audio/voice-registration.ts' },
@@ -164,6 +170,9 @@ const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }>
   'lib/server/chatgpt-plan/http.ts': TRANSPORT,
   'lib/server/chatgpt-plan/model.ts': { calledBy: 'lib/ai/llm.ts' },
   'lib/server/chatgpt-plan/oauth.ts': { reason: 'signs in to a plan' },
+  'lib/server/course-export/public-files.ts': {
+    reason: 'loads what a course names by its address',
+  },
   'lib/server/generation/run/services.ts': RESULT,
   'lib/server/generation/steps/image.ts': { calledBy: 'lib/server/media/image-registry.ts' },
   'lib/server/generation/steps/video.ts': { calledBy: 'lib/server/media/video-registry.ts' },
@@ -172,7 +181,11 @@ const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }>
   'lib/server/materials/inline-images.ts': RESULT,
   'lib/server/media-provider-fetch.ts': TRANSPORT,
   'lib/server/media/video-registry.ts': { calledBy: 'lib/server/media/video-registry.ts' },
+  'lib/server/model-config/document-check.ts': {
+    calledBy: 'lib/server/model-config/document-check.ts',
+  },
   'lib/server/model-config/llm.ts': { calledBy: 'lib/ai/llm.ts' },
+  'lib/server/model-config/provider-checks.ts': { calledBy: 'lib/server/media/image-registry.ts' },
   'lib/server/model-fetch.ts': { reason: 'lists the models of a provider' },
   'lib/server/plan-accounts/oauth.ts': { reason: 'signs in to a plan' },
   'lib/server/plan-accounts/olive-checkout.ts': { reason: 'buys a plan' },
@@ -208,9 +221,6 @@ const REACHES_A_SERVICE = [
   'savedMediaConnection',
 ];
 const NAMES_THE_OWNER = ['withRequestServiceCaller', 'answerForOwner'];
-const ROUTES_WITHOUT_CALLS: Record<string, string> = {
-  'app/api/generate-classroom/capabilities/route.ts': 'only tells what is configured',
-};
 
 let sources: SourceFile[];
 beforeAll(() => {
@@ -297,6 +307,6 @@ describe('the service call hook', () => {
         some(calls, REACHES_A_SERVICE) &&
         !some(calls, NAMES_THE_OWNER),
     );
-    expect(routes).toEqual(Object.keys(ROUTES_WITHOUT_CALLS));
+    expect(routes).toEqual([]);
   });
 });

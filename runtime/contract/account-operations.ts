@@ -381,7 +381,8 @@ export const accountOperations = {
     tag: 'speech',
     summary: 'Speak a text',
     body: SynthesizeSpeechBody,
-    maxBodyBytes: SETTINGS_BODY_BYTES,
+    // The settings of a cloned voice may hold the recording it was made from.
+    maxBodyBytes: AUDIO_BODY_BYTES,
     response: ok(SynthesizedSpeech, 'The audio'),
     errors: [400, 403, 413, 429, 500, 502, 503],
   },
@@ -441,7 +442,7 @@ export const accountOperations = {
     tag: 'skills',
     summary: 'Add a skill of the owner',
     description:
-      'The receipt names it. 400 SKILL_INVALID, 409 SKILL_DUPLICATE for a name that is taken, 409 SKILL_LIMIT_REACHED.',
+      'The receipt names it. 400 SKILL_NAME_INVALID for an invalid name or SKILL_INVALID for other file errors, 409 SKILL_DUPLICATE for a name that is taken, 409 SKILL_LIMIT_REACHED.',
     body: AddSkillBody,
     maxBodyBytes: SKILL_BODY_BYTES,
     command: true,

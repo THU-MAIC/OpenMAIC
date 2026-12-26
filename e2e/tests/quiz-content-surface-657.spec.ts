@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { ClassroomPage } from '../pages/classroom.page';
 import { createSettingsStorage } from '../fixtures/test-data/settings';
 import type { QuizQuestion } from '../../lib/types/stage';
-import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
+import { gotoSettled, seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 
 const SETTINGS_STORAGE = createSettingsStorage({ sidebarCollapsed: false });
 
@@ -26,7 +26,7 @@ async function seedQuiz(page: Page, prefix: string, questions: QuizQuestion[]): 
   await page.addInitScript((settings) => {
     localStorage.setItem('maic:account:settings-storage', settings);
   }, SETTINGS_STORAGE);
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoSettled(page, '/');
   const stageId = uniqueStageId(prefix);
   const now = Date.now();
   await seedServerDocument(page, {
@@ -152,15 +152,6 @@ test.describe('Quiz content surface (#657)', () => {
       },
     ]);
 
-    // Deterministic AI grading for the short-answer question.
-    await page.route('**/api/quiz-grade', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ score: 1, comment: 'Well phrased.' }),
-      }),
-    );
-
     const classroom = new ClassroomPage(page);
     await classroom.goto(STAGE);
     await classroom.waitForLoaded();
@@ -227,9 +218,16 @@ test.describe('Quiz content surface (#657)', () => {
     await expect(submit).toBeEnabled();
     await submit.click();
 
-    // Grading completes → reviewing. All three correct → 3 / 3.
-    await expect(page.getByText('/ 3')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByText(/3\s+correct/i)).toBeVisible();
+    // The Runtime grades the choices at once. There is no model here, so the
+    // written answer stays ungraded, outside the score, and can be graded again.
+    await expect(page.getByText('/ 2')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/2\s+correct/i)).toBeVisible();
+    await expect(page.getByText('Not graded: 1')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Grade again' })).toBeVisible();
+
+    // The result is kept: a reload shows it again.
+    await page.reload();
+    await expect(page.getByText('Not graded: 1')).toBeVisible({ timeout: 10_000 });
 
     await testInfo.attach('playback-results', {
       body: await page.screenshot(),

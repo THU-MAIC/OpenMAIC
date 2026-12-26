@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import type { ManifestScene } from '@/lib/export/classroom-zip-types';
 import { PlaybackController, type PlaybackState } from './controller';
 import { createMediaLibrary, firstLinkedImage, type MediaLibrary } from './media-library';
@@ -6,6 +13,8 @@ import { NarrationPlayer, VideoRegistry, WidgetChannel } from './media-ports';
 
 export interface Playback {
   state: PlaybackState;
+  sceneRef: RefObject<HTMLElement | null>;
+  pauseForMedia(): void;
   /** A file shipped next to the page (the ZIP variant) could not be loaded. */
   linkedMediaMissing: boolean;
   media: MediaLibrary;
@@ -27,12 +36,19 @@ export function usePlayback(
   index: number,
   navigate: (index: number) => void,
 ): Playback {
+  const sceneRef = useRef<HTMLElement>(null);
   const navigateRef = useRef(navigate);
   useEffect(() => {
     navigateRef.current = navigate;
   }, [navigate]);
 
-  const { controller, media, narration, videos, widgets } = useMemo(() => {
+  const pauseSlideAudio = useCallback(() => {
+    sceneRef.current?.querySelectorAll('audio').forEach((audio) => {
+      if (!audio.paused) audio.pause();
+    });
+  }, []);
+
+  const { controller, media, narration, videos, widgets, pauseForMedia } = useMemo(() => {
     const media = createMediaLibrary(document, { linkedImage: firstLinkedImage(scenes) });
     const narration = new NarrationPlayer(media);
     const videos = new VideoRegistry();
@@ -49,13 +65,21 @@ export function usePlayback(
         sendWidgetMessage: (type, payload) => widgets.send(type, payload),
       },
     });
-    widgets.onMediaPlay = () => controller.pause();
-    videos.setUserHooks({
-      onUserPause: () => controller.pause(),
-      onUserPlay: () => controller.play(),
-    });
-    return { controller, media, narration, videos, widgets };
+    const pauseForMedia = () => controller.pause();
+    widgets.onMediaPlay = pauseForMedia;
+    return { controller, media, narration, videos, widgets, pauseForMedia };
   }, [scenes]);
+
+  useEffect(() => {
+    videos.setUserHooks({
+      onUserPause: pauseForMedia,
+      onUserPlay: () => {
+        pauseSlideAudio();
+        controller.play();
+      },
+    });
+    return () => videos.setUserHooks(null);
+  }, [controller, pauseForMedia, pauseSlideAudio, videos]);
 
   useEffect(
     () => () => {
@@ -77,27 +101,32 @@ export function usePlayback(
   const linkedMediaMissing = useSyncExternalStore(media.subscribe, media.linkedMediaMissing);
   useEffect(() => media.probeLinkedMedia(), [media]);
 
+  const pauseManualMedia = useCallback(() => {
+    pauseSlideAudio();
+    videos.pauseManual();
+    widgets.pauseMedia();
+  }, [pauseSlideAudio, videos, widgets]);
+
   const play = useCallback(() => {
     narration.prime();
-    videos.pauseManual();
-    widgets.pauseMedia();
+    pauseManualMedia();
     controller.play();
-  }, [controller, narration, videos, widgets]);
+  }, [controller, narration, pauseManualMedia]);
   const toggle = useCallback(() => {
     narration.prime();
-    videos.pauseManual();
-    widgets.pauseMedia();
+    pauseManualMedia();
     controller.toggle();
-  }, [controller, narration, videos, widgets]);
+  }, [controller, narration, pauseManualMedia]);
   const pause = useCallback(() => {
-    videos.pauseManual();
-    widgets.pauseMedia();
+    pauseManualMedia();
     controller.pause();
-  }, [controller, videos, widgets]);
+  }, [controller, pauseManualMedia]);
   const dismissDiscussion = useCallback(() => controller.dismissDiscussion(), [controller]);
 
   return {
     state,
+    sceneRef,
+    pauseForMedia,
     linkedMediaMissing,
     media,
     videos,

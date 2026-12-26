@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "請聯絡管理員檢查服務設定。",
     "back": "返回",
     "you": "你",
     "confirm": "確定",
@@ -9,11 +10,18 @@
     "retry": "重試",
     "close": "關閉"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "圖片服務拒絕了目前的 API 金鑰，請前往設定檢查。",
+    "PROVIDER_NOT_FOUND": "圖片服務未找到該模型或 API 位址，請前往設定核對。",
+    "PROVIDER_UNREACHABLE": "無法連線至圖片服務，請檢查網路及設定中的 API 位址，或稍後重試。",
+    "UPSTREAM_ERROR": "圖片服務傳回異常，請稍後重試。"
+  },
   "errors": {
     "UNAUTHENTICATED": "登入已失效，請重新登入。",
     "RUNTIME_UNAVAILABLE": "服務暫時無回應，請稍後重試。",
     "OWNER_RETIRED": "目前的資料已歸入您的帳號，請登入後繼續。",
     "OWNER_BUSY": "另一項變更正在儲存，請稍後重試。",
+    "SKILL_NAME_INVALID": "SKILL.md 中的名稱必須以 my- 開頭，例如 my-notes。只能用小寫字母 a–z 和數字 0–9，單字之間可用一個連字號。總長度不能超過 64 個字元。",
     "ACTIVE_RUN_LIMIT": "同時生成的課程數已達上限，請等待其中一門完成後重試。",
     "MISSING_API_KEY": "尚未設定該服務的 API 金鑰，請前往設定填寫。",
     "MODEL_CONFIG_INVALID": "模型設定有誤，請前往設定檢查。",
@@ -104,6 +112,20 @@
     "exporting": "正在匯出...",
     "exportSuccess": "匯出成功",
     "exportFailed": "匯出失敗",
+    "keepsExporting": "可以關閉頁面，稍後回到這裡下載檔案。",
+    "ready": "{{name}} 已可下載",
+    "download": "下載",
+    "mediaMissing": "有 {{count}} 個圖片、音訊或影片檔案未能包含在內。",
+    "needsNetwork": "部分互動頁面仍需連線從 {{hosts}} 載入內容。",
+    "error": {
+      "active": "另一個匯出仍在進行，請等它完成後再試。",
+      "busy": "正在匯出的課堂過多，請稍後重試。",
+      "tooLarge": "課堂過大，無法匯出。整個檔案不能超過 1 GB，其中每個圖片、音訊或影片不能超過 200 MB。",
+      "projectUnavailable": "課堂中的一個專案已無法使用，因此無法匯出。",
+      "unsaved": "最新的修改未能儲存，因此沒有匯出。請檢查網路連線後重試。",
+      "slidesTooLarge": "幻燈片中的媒體過大，無法放入 PowerPoint 檔案，總大小不能超過 400 MB。",
+      "htmlTooLarge": "課堂過大，無法匯出為離線檔案。如果匯出時包含了旁白和影片，請改用不含旁白的匯出。"
+    },
     "classroomZip": "匯出課堂 ZIP",
     "classroomZipDesc": "課程結構 + 媒體檔案",
     "viewerCopyHint": "想要一份可以編輯的副本？先「{{zip}}」，再到「{{courses}}」裡「{{importLabel}}」。",
@@ -113,13 +135,8 @@
     "htmlWithNarrationDesc": "像課堂一樣播放：旁白、字幕和影片片段",
     "htmlSilent": "不含旁白",
     "htmlSilentDesc": "檔案更小：依閱讀時間顯示字幕，不含影片",
-    "htmlLarge": "匯出的檔案大小為 {{size}} MB，開啟可能較慢。如需較小的檔案，請選擇不含旁白匯出。",
-    "htmlLargeSilent": "匯出的檔案大小為 {{size}} MB，開啟可能較慢。",
-    "htmlTooLarge": "此課堂匯出後約為 {{size}} MB，即使封裝為 ZIP 也過大，無法儲存。請改用不含旁白匯出。",
-    "htmlTooLargeSilent": "此課堂匯出後約為 {{size}} MB，過大，無法儲存。",
-    "htmlPageTooLarge": "即使圖片和媒體已另存為單獨檔案，此課堂的頁面仍約為 {{size}} MB，過大而無法可靠開啟。互動場景中的媒體會保留在頁面內；請改用不含旁白匯出以移除這些媒體。",
-    "htmlPageTooLargeSilent": "即使圖片和媒體另存為獨立檔案，此課堂的頁面仍約為 {{size}} MB，過大，無法可靠開啟。互動場景中的媒體會保留在頁面內。",
-    "htmlZipFallback": "此課堂過大（約 {{size}} MB），無法儲存為單一 HTML 檔案，已改為 ZIP 匯出：classroom.html 及其旁邊資料夾中的圖片和媒體檔案。",
+    "htmlLarge": "匯出的檔案大小為 {{size}} MB，開啟可能較慢。",
+    "htmlZipFallback": "此課堂過大，無法儲存為單一 HTML 檔案，已改為 ZIP 匯出：classroom.html 及其旁邊資料夾中的圖片和媒體檔案。",
     "htmlZipFallbackDesc": "請先完整解壓縮 ZIP，再開啟 classroom.html。",
     "htmlZipReadme": "請先完整解壓縮此 ZIP 檔案，再用網頁瀏覽器開啟 classroom.html。images、audio、media 等資料夾必須與 classroom.html 放在一起：頁面從中顯示圖片並播放旁白和影片。若未解壓縮而直接在 ZIP 內開啟，頁面將找不到這些檔案。",
     "htmlPlayer": {
@@ -170,10 +187,7 @@
     "scriptDocx": "下載演講稿 (.docx)",
     "scriptDocxDesc": "真正的 Word DOCX 文件",
     "slideFallback": "投影片 {{order}}",
-    "textOnly": "匯出演講稿",
     "mediaPending": "等待媒體產生完成",
-    "inlinePartial": "{{count}} 個外部資源無法打包，課程可能無法在離線狀態下正常顯示。",
-    "narrationMissing": "{{count}} 段旁白未能包含，這些台詞將依閱讀時間顯示。",
     "video": "匯出影片",
     "videoDesc": "自包含 Hyperframes 專案（可渲染為 MP4）",
     "videoNoScenes": "沒有可匯出的場景",
@@ -191,6 +205,9 @@
     "videoWarnings": "影片警告：缺少 {{assets}} 個素材，匯出報告有 {{diagnostics}} 個問題。",
     "videoSkippedClips": "有 {{count}} 段影片無法放入匯出的影片，對應頁面保留靜態畫面和講解。",
     "videoMp4Success": "MP4 影片已就緒",
+    "videoDownloadMp4": "下載 MP4",
+    "videoKeepsRendering": "可以關閉頁面，稍後回到這裡下載影片。",
+    "videoAvailableUntil": "{{time}} 前可下載",
     "videoServiceUnavailable": "未設定渲染服務 — 已下載專案 ZIP 供本機渲染。",
     "videoResolution": "解析度",
     "videoFps": "FPS",
@@ -219,7 +236,6 @@
     "subtitlesEmpty": "沒有可產生字幕的旁白",
     "subtitlesFailed": "字幕下載失敗",
     "noSlides": "無可匯出的幻燈片",
-    "noSlidesSkipped": "此課程沒有投影片 — 已略過 PPTX",
     "nothingToExport": "沒有可匯出的內容",
     "placeholder": {
       "interactiveLabel": "互動頁面",
@@ -237,23 +253,21 @@
     }
   },
   "import": {
-    "classroom": "匯入課堂",
-    "pptx": "匯入 PPTX",
-    "parsing": "正在解析 ZIP...",
-    "parsingPptx": "正在解析 PPTX...",
-    "validating": "正在驗證資料...",
-    "writingMedia": "正在寫入媒體檔案...",
-    "writingCourse": "正在寫入課程資料...",
+    "classroom": "匯入課堂或 PPTX",
+    "uploading": "正在上傳 {{name}}… {{percent}}%",
+    "importing": "正在匯入 {{name}}…",
+    "leaveHint": "可以離開此頁面，匯入會繼續。",
     "success": "課堂匯入成功",
-    "pptxSuccess": "PPTX 解析成功（{{count}} 張投影片，輸出已記錄至主控台）",
     "error": {
-      "invalidZip": "檔案無效，請選擇有效的 .maic.zip 檔案。",
-      "invalidPptx": "PPTX 解析失敗，請檢查檔案是否有效。",
-      "parserUnavailable": "PPTX 匯入功能不可用：解析器套件未部署，請重新執行安裝/同步。",
-      "invalidManifest": "課堂檔案無效：manifest.json 遺失或損毀。",
-      "missingData": "課堂檔案無效：缺少必要的課程資料。",
-      "storageFull": "匯入失敗：瀏覽器儲存空間已滿，請嘗試清除舊課堂。",
-      "mediaTooLarge": "匯入失敗：課堂裡有一個媒體檔案過大，伺服器無法接收。請在原課堂中換成較小的檔案，再重新匯出。"
+      "invalidZip": "檔案無效，請選擇 .maic.zip 或 .pptx 檔案。",
+      "damaged": "課堂檔案不完整或已損毀，請重新匯出後再匯入。",
+      "newerVersion": "這個課堂由較新版本的 OpenMAIC 匯出，請升級後再匯入。",
+      "tooLarge": "課堂檔案過大。整個檔案不能超過 1 GB，其中每個圖片、音訊或影片不能超過 200 MB。",
+      "storageFull": "儲存空間已滿，請刪除不再需要的課堂或資料後重試。",
+      "busy": "正在匯入的課堂過多，請等其中一個完成後再試。",
+      "failed": "課堂匯入失敗，請稍後重試。",
+      "invalidPptx": "無法讀取這個 PowerPoint 檔案。請用 PowerPoint 開啟並另存為 .pptx，再匯入新檔案。",
+      "pptxTooLarge": "這個 PowerPoint 檔案過大或超過 300 頁，無法匯入。請壓縮其中的圖片和影片，或拆成幾個檔案。"
     }
   },
   "chat": {
@@ -761,6 +775,7 @@
       "orUrl": "或貼上檔案 URL",
       "urlPlaceholder": "https://…",
       "insert": "插入",
+      "invalidImage": "此檔案不是有效的圖片。",
       "invalidType": "不支援此檔案類型",
       "readFailed": "無法讀取檔案"
     },
@@ -894,7 +909,13 @@
     "aiGrading": "AI 正在批改中...",
     "aiGradingWait": "請稍候，正在分析你的答案",
     "quizReport": "答題報告",
-    "retry": "重新答題"
+    "retry": "重新答題",
+    "ungraded": "未批改",
+    "ungradedCount": "{{count}} 題未批改",
+    "gradingFailed": "AI 批改失敗。",
+    "gradeAgain": "重新批改",
+    "submitFailed": "提交失敗，答案已儲存在本機。",
+    "changed": "測驗有更新，請重新整理頁面。"
   },
   "roundtable": {
     "teacher": "教師",
@@ -1666,6 +1687,14 @@
     "accountVoiceDeleteRemote": "從 {{provider}} 刪除",
     "accountVoiceDeleteConfirm": "確定要從你的 {{provider}} 帳戶永久刪除「{{name}}」嗎？使用這個音色的課程和其他應用程式將無法再使用它。",
     "accountVoiceDeleteFailed": "{{provider}} 尚未確認音色已刪除。",
+    "accountVoiceListFailed": "無法載入 {{provider}} 的音色。",
+    "voiceSampleUnreadable": "無法讀取此音訊檔案，請改用 WAV 或 MP3 等格式的檔案。",
+    "voiceSampleUnclear": "語音服務無法辨認樣本中的人聲，請使用更清晰、沒有背景噪音的錄音。",
+    "voiceSampleRejected": "語音服務未接受此樣本，請換一段錄音後重試。",
+    "voiceAccountFull": "語音服務帳戶的複製音色數量已達上限，請先在該帳戶中刪除一個再重試。",
+    "voiceAccountUnverified": "複製音色需要已驗證的帳戶，請先在語音服務完成驗證再重試。",
+    "voiceProcessing": "音色仍在處理中，請稍後重試。",
+    "voiceServiceChanged": "設定中的語音服務已變更，請重新整理頁面後重試。",
     "elevenLabsVoiceVerification": "音色「{{name}}」已建立，須由 ElevenLabs 帳戶擁有者完成驗證後才能使用。",
     "elevenLabsVoiceCatalogueHint": "此服務使用已設定的音色清單。如要試聽或選取新複製的音色，請讓設定管理員將其 ID 加入服務的 voices 設定。",
     "elevenLabsVerifiedVoiceCatalogue": "完成驗證後，請讓設定管理員將此 ID 加入服務的 voices 設定。",
@@ -1967,6 +1996,7 @@
     "clearCacheFailed": "清空緩存失敗，請重試",
     "persistUnavailable": "變更未被儲存：應用程式無法存取已儲存的資料。若重新整理後仍未恢復，請至設定中清除本機快取。",
     "persistChangesLost": "儲存已恢復，但在無法使用期間所做的變更未能儲存，已被上次儲存的版本覆蓋。",
+    "changesNotSaved": "最近的變更尚未儲存到伺服器。變更仍保留在此瀏覽器中，稍後會再次嘗試儲存。",
     "webSearchApiKeyPlaceholder": "輸入你的 Tavily API Key",
     "webSearchApiKeyPlaceholderServer": "已設定服務端密鑰，選填覆蓋",
     "webSearchServerConfigured": "已設定服務端 Tavily API Key",
@@ -2297,6 +2327,15 @@
     "webSearchBaseUrl": "Base URL",
     "webSearchSettings": "網路搜尋",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "尚未設定該服務的 API 金鑰，請填寫後重試。",
+        "MODEL_CONFIG_INVALID": "模型設定有誤，請檢查後重試。",
+        "INVALID_URL": "API 位址無效，請檢查後重試。",
+        "PROVIDER_DISABLED": "目前的模型無法使用，請更換其他模型。",
+        "PROVIDER_AUTH_FAILED": "模型服務拒絕了目前的 API 金鑰，請檢查後重試。",
+        "PROVIDER_NOT_FOUND": "模型服務未找到該模型或 API 位址，請核對後重試。",
+        "PROVIDER_UNREACHABLE": "無法連線至模型服務，請檢查網路和 API 位址，或稍後重試。"
+      },
       "loading": "正在載入模型設定…",
       "loadFailed": "無法載入模型設定：{{message}}",
       "retry": "重試",
@@ -2320,7 +2359,6 @@
       "modelWhenInUse": "在「課程模型設定」中選用此服務後生效。",
       "planServer": "由伺服器設定",
       "providerIdHint": "儲存為「{{id}}」",
-      "providerNameNeedsLatin": "名稱需包含英文字母或數字，否則無法轉換為 id 儲存。",
       "openaiCompatible": "OpenAI 相容",
       "notNarration": "此服務不是目前工作區的旁白語音。",
       "useForNarration": "用作旁白語音",
@@ -2842,6 +2880,9 @@
       "searchPlaceholder": "搜尋我的課程",
       "results": "搜尋結果",
       "allCourses": "全部課程",
+      "fromOthers": "來自他人",
+      "remove": "從我的課程移除",
+      "removeFailed": "移除失敗，請重試",
       "emptyHint": "在首頁說一句想學的內容，第一堂課就會出現在這裡。",
       "makeCourse": "做一堂課",
       "pin": "置頂",
@@ -2962,7 +3003,10 @@
     },
     "mobile": {
       "openMenu": "開啟導覽",
-      "closeMenu": "關閉導覽"
+      "closeMenu": "關閉導覽",
+      "tabs": "底部導覽",
+      "homeTab": "首頁",
+      "myTab": "我的"
     }
   },
   "profile": {

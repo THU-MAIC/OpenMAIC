@@ -699,6 +699,24 @@
     --ws-home-chrome: 48px;
   }
 
+  /* The composer rests at the bottom of the first screen, over the tab bar. */
+  .ws-canvas[data-bottom-composer] > .ws-home-content {
+    display: flex;
+    min-height: 100%;
+    flex-direction: column;
+    padding-bottom: 0;
+
+    > .ws-home-first {
+      flex: 1 0 auto;
+      gap: 32px;
+      padding-bottom: 16px;
+    }
+
+    .ws-home-composer {
+      margin-top: auto;
+    }
+  }
+
   /* Keep the header, lockup and editor in one frame as Safari pans over the keyboard. */
   .ws-root[data-home-keyboard]:has(.ws-home-composer:focus-within) {
     position: fixed;
@@ -3148,4 +3166,71 @@
   .ws-classroom-pane .classroom-pane-loading-speech {
     display: none;
   }
+}
+
+/* ── The phone's bottom tabs, and the My page behind the last one ───────── */
+.ws-mobile-tabs {
+  flex-shrink: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding: 4px max(16px, var(--safe-area-right)) max(8px, var(--safe-area-bottom))
+    max(16px, var(--safe-area-left));
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--background) 88%, transparent);
+  backdrop-filter: blur(16px);
+}
+
+.ws-mobile-tab {
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 12px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ws-mobile-tab[aria-current='page'] {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.ws-mobile-my {
+  overscroll-behavior: contain;
+  padding: 16px max(16px, var(--safe-area-right)) 24px max(16px, var(--safe-area-left));
+}
+
+.ws-mobile-my-entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding-block: 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.ws-mobile-my-sign-out {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--background);
+  color: var(--destructive);
+  font-size: 14px;
+}
+
+:is(.ws-mobile-tab, .ws-mobile-my-entry, .ws-mobile-my-sign-out):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }

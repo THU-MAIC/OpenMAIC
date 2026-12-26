@@ -16,6 +16,7 @@ import type {
   TableCell,
   ChartType,
   SlideBackground,
+  PPTElementLink,
   PPTShapeElement,
   PPTLineElement,
   PPTImageElement,
@@ -435,6 +436,23 @@ export async function transformParsedToSlides(
     shadow: theme.shadow,
   };
 
+  // Known before the first page is built, since a link may go to a later one.
+  const slideIds = json.slides.map(() => nanoid(10));
+  /** A link of the parsed deck, with a page named by the id of its slide. */
+  const elementLink = (href: string | undefined): PPTElementLink | undefined => {
+    if (!href) return undefined;
+    const page = /^#slide-(\d+)$/.exec(href);
+    if (!page) return { type: 'web', target: href };
+    const target = slideIds[Number(page[1]) - 1];
+    return target ? { type: 'slide', target } : undefined;
+  };
+  /** The same for the links within a text. */
+  const linkPagesById = (html: string) =>
+    html.replace(/<a href="#slide-(\d+)"/g, (tag, page) => {
+      const id = slideIds[Number(page) - 1];
+      return id ? `<a href="#slide-${id}"` : tag;
+    });
+
   const slides: Slide[] = [];
   // base64 图片上传改为并发
   const limitUpload = createConcurrencyLimiter(6);
@@ -486,7 +504,7 @@ export async function transformParsedToSlides(
     }
 
     const slide: Slide = {
-      id: nanoid(10),
+      id: slideIds[slideIndex],
       viewportSize: viewportWidth,
       viewportRatio: slideViewportRatio,
       theme: slideTheme,
@@ -499,6 +517,7 @@ export async function transformParsedToSlides(
       const sortedElements = elements.sort((a, b) => a.order - b.order);
 
       for (const el of sortedElements) {
+        const firstMade = slide.elements.length;
         const originWidth = el.width || 1;
         const originHeight = el.height || 1;
         const originLeft = el.left;
@@ -1571,12 +1590,22 @@ export async function transformParsedToSlides(
           }));
           await parseElements(elements);
         }
+        const link = elementLink((el as { link?: string }).link);
+        if (link) for (const made of slide.elements.slice(firstMade)) made.link = link;
       }
     };
     // layoutElements 先渲染（z-index 小），slide elements 后渲染（z-index 大）
     // 与 PPTX 分层规则一致：slide 层永远在 layout 层上方
     await parseElements(item.layoutElements);
     await parseElements(item.elements);
+    for (const element of slide.elements) {
+      if (element.type === 'text') element.content = linkPagesById(element.content);
+      else if (element.type === 'shape' && element.text) {
+        element.text.content = linkPagesById(element.text.content);
+      } else if (element.type === 'table') {
+        for (const cell of element.data.flat()) cell.text = linkPagesById(cell.text);
+      }
+    }
     slides.push(slide);
   }
 

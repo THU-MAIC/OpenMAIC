@@ -28,6 +28,7 @@ import { DocumentNotFoundError, DocumentVersionError } from '@openmaic/storage';
 
 import { putSceneBringingCurrent } from '@/lib/server/agent-runtime/document-writes';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { hostAllowsCourseRead } from '@/lib/server/persistence-hooks/course-read';
 import {
   BACKGROUND_CREATE_REFUSED_MESSAGE,
   CREATE_REFUSED,
@@ -38,7 +39,7 @@ import { getPersistenceHooks } from '@/lib/server/persistence-hooks/registry';
 import type { DocumentActor } from '@/lib/server/persistence-hooks/types';
 import { sanitizeSceneContent } from '@/lib/server/sanitize-scene-content';
 
-import { assetReferencePrincipalsForOwner } from './owner-assets';
+import { assetReferencePrincipalsForOwner, writeWithinReadableAssets } from './owner-assets';
 import { refuseSecondGuideCourse } from './guide-courses';
 import {
   queryableFor,
@@ -83,7 +84,7 @@ interface OwnerBoundStoreOptions {
   generationRunId?: string;
   /**
    * The principal the request writing through this store was resolved to.
-   * Passed to the create hooks; absent for a background agent run, which
+   * Passed to the course hooks; absent for a background agent run, which
    * knows only the owner id. Must be the principal of `ownerId`.
    */
   principal?: OwnerPrincipal;
@@ -132,6 +133,8 @@ export interface PendingOperation {
    * ownership row's mirror of that flag is set in the same transaction.
    */
   completesGeneration?: boolean;
+  /** Set by a read's gate: who owns the course it found. */
+  courseOwnerId?: string;
 }
 
 /**
@@ -171,6 +174,34 @@ function outlineCompletesGeneration(outline: unknown): boolean {
   );
 }
 
+function patchedFields(current: object, patch: FieldPatch | undefined): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries({ ...current, ...patch }).filter(([, value]) => value !== null),
+  );
+}
+
+/** The stored page with the changed fields of `scene`. What a page holds depends on its type. */
+function changedPage<TScene extends SceneLike>(
+  stored: TScene,
+  scene: TScene,
+  changed: readonly string[],
+): TScene {
+  const names = new Set([...changed, 'updatedAt']);
+  if (names.has('type') || names.has('content')) names.add('type').add('content');
+  const from = scene as unknown as Record<string, unknown>;
+  const patch = Object.fromEntries([...names].map((name) => [name, from[name] ?? null]));
+  return { ...patchedFields(stored, patch), id: stored.id, stageId: stored.stageId } as TScene;
+}
+
+/** What a producer recorded beside the plan stays, as in any save of the outline. */
+function patchedOutline(current: unknown, patch: FieldPatch, now: number) {
+  const outline = typeof current === 'object' && current !== null ? current : {};
+  return {
+    ...patchedFields({ outlines: [], createdAt: now, ...outline }, patch),
+    updatedAt: now,
+  };
+}
+
 /** What a scene write may add to its transaction. */
 export interface MutationOptions {
   /**
@@ -198,7 +229,11 @@ export interface CreateDocumentOptions {
 export class StageIdTakenError extends Error {
   readonly code = 'STAGE_ID_TAKEN' as const;
 
-  constructor(readonly stageId: string) {
+  constructor(
+    readonly stageId: string,
+    /** Who has it: this owner, still or until it was deleted, or someone else. */
+    readonly holder: 'owner' | 'owner-deleted' | 'other',
+  ) {
     super(`a course with the id ${JSON.stringify(stageId)} already exists`);
     this.name = 'StageIdTakenError';
   }
@@ -229,7 +264,25 @@ export interface CreateOnlyDocumentStore<TScene extends SceneLike, TStage extend
     sceneId: string,
     mutate: (scene: TScene | null) => TScene | null,
     after?: SceneMutationHook,
+    options?: SceneMutationOptions,
   ): Promise<boolean>;
+  /**
+   * `mutateScene` for the course's own fields: null leaves them as they are. A
+   * course an older version stored is migrated with the write.
+   */
+  mutateStage(
+    stageId: string,
+    mutate: (stage: TStage) => TStage | null,
+    after?: SceneMutationHook,
+  ): Promise<boolean>;
+}
+
+export interface SceneMutationOptions {
+  /**
+   * Migrate a course an older version stored together with this write. Without
+   * it such a course refuses the write (`DocumentVersionError`).
+   */
+  bringCurrent?: boolean;
 }
 
 /** What {@link StageRowStore.renameStage} writes. */
@@ -237,6 +290,44 @@ export interface StageRename {
   name: string;
   /** Replaces the description; absent leaves it as it is. */
   description?: string;
+}
+
+export interface CourseChangeStore<TScene extends SceneLike, TStage extends Stage> {
+  /**
+   * Read the current document and save what `change` makes of it, in one
+   * transaction that holds the course's ownership row, so nothing another writer
+   * saves is lost in between. `change` may run again and must not wait for
+   * anything; null leaves the course as it is. Answers what was saved, or null.
+   */
+  changeDocument(
+    stageId: string,
+    change: (document: MaicDocument<TScene, TStage>) => MaicDocument<TScene, TStage> | null,
+  ): Promise<MaicDocument<TScene, TStage> | null>;
+}
+
+/** Fields to set; one that is null is dropped, one that is absent stays. */
+export type FieldPatch<T = Record<string, unknown>> = { readonly [K in keyof T]?: T[K] | null };
+
+/** A change of a course that is applied whole (see {@link CourseEditStore}). */
+export interface CourseEdit<TScene extends SceneLike> {
+  /** `changed`: the fields to set on the page as it is stored; all of them when absent. */
+  readonly scenes: readonly { readonly scene: TScene; readonly changed?: readonly string[] }[];
+  readonly moved: readonly { readonly id: string; readonly order: number }[];
+  readonly removed: readonly string[];
+  readonly stage?: FieldPatch;
+  readonly outline?: FieldPatch;
+}
+
+export interface CourseEditStore<TScene extends SceneLike> {
+  /**
+   * Apply an edit whose content the caller has checked to the course as it is
+   * stored now. Each page it names is written once, which raises that page's
+   * revision by one; a page to write that is not there is added, and one that is
+   * gone is neither moved nor removed. A page it does not name is written only
+   * when another takes its position, and then goes after the last one. A course
+   * of an older format is brought up to date first.
+   */
+  editDocument(stageId: string, edit: CourseEdit<TScene>): Promise<void>;
 }
 
 /** The stage row alone, without the course's scenes. */
@@ -347,12 +438,15 @@ async function openCourseIn(
       [courseId],
     );
     if (occupied.rows[0]?.exists) {
-      if (operation.exclusive) throw new StageIdTakenError(courseId);
+      if (operation.exclusive) throw new StageIdTakenError(courseId, 'other');
       throw new StageAccessError(courseId, ownerId, 'reserved-document');
     }
     return;
   }
-  if (operation.exclusive) throw new StageIdTakenError(courseId);
+  if (operation.exclusive) {
+    const own = row.deleted_at === null ? 'owner' : 'owner-deleted';
+    throw new StageIdTakenError(courseId, row.owner_id === ownerId ? own : 'other');
+  }
   if (row.owner_id !== ownerId) throw new StageAccessError(courseId, ownerId, 'foreign');
   if (row.deleted_at !== null && operation.mode !== 'delete') {
     throw new StageAccessError(courseId, ownerId, 'tombstoned');
@@ -390,7 +484,7 @@ async function finishCreateIn(
     // so it must be the transaction that created the course. Anything
     // else is a broken invariant: refuse rather than commit without
     // the rows `inTransaction` owes.
-    if (!created) throw new StageIdTakenError(courseId);
+    if (!created) throw new StageIdTakenError(courseId, 'owner');
     await operation.exclusive.inTransaction?.(tx.db);
   }
 }
@@ -403,6 +497,8 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     DocumentFolderStore,
     CreateOnlyDocumentStore<TScene, TStage>,
     SceneBatchStore<TScene>,
+    CourseChangeStore<TScene, TStage>,
+    CourseEditStore<TScene>,
     StageRowStore<TStage>
 {
   constructor(
@@ -411,6 +507,8 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     private readonly runTransaction: WithTransaction,
     private readonly runWrite: WithWriteTransaction,
     private readonly ownerId: string,
+    /** Whom a read is for: the request's principal, or the owner id alone. */
+    private readonly reader: OwnerPrincipal | string,
     /** The same store, pinned to one already-open transaction. See its use. */
     private readonly pinnedToTransaction: (queryable: Queryable) => PgDocumentStore<TScene, TStage>,
   ) {}
@@ -536,6 +634,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     sceneId: string,
     mutate: (scene: TScene | null) => TScene | null,
     after?: SceneMutationHook,
+    { bringCurrent = false }: SceneMutationOptions = {},
   ): Promise<boolean> {
     return this.tagged({ stageId, mode: 'mutate', content: true }, () =>
       this.runTransaction(async (queryable) => {
@@ -549,7 +648,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
           const content = (
             scene as SceneLike & { content?: { type?: string; projectV3?: unknown } }
           ).content;
-          if (content?.type === 'pbl' && content.projectV3) {
+          if (bringCurrent || (content?.type === 'pbl' && content.projectV3)) {
             // Publish the draft against a migrated document on this transaction.
             await putSceneBringingCurrent(pinned, stageId, scene, sanitizedDocument);
           } else {
@@ -558,6 +657,154 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         }
         await after?.(queryable, next !== null);
         return next !== null;
+      }),
+    );
+  }
+
+  mutateStage(
+    stageId: string,
+    mutate: (stage: TStage) => TStage | null,
+    after?: SceneMutationHook,
+  ): Promise<boolean> {
+    return this.tagged({ stageId, mode: 'mutate', content: true }, () =>
+      this.runTransaction(async (queryable) => {
+        const pinned = this.pinnedToTransaction(queryable);
+        const document = await pinned.loadDocument(stageId);
+        const next = document && mutate(document.stage);
+        if (next) {
+          try {
+            await pinned.putStage(stageId, sanitizeSceneContent(next));
+          } catch (error) {
+            if (!(error instanceof DocumentVersionError) || error.kind !== 'not-current') {
+              throw error;
+            }
+            await pinned.saveDocument(sanitizedDocument({ ...document, stage: next }));
+          }
+        }
+        await after?.(queryable, Boolean(next));
+        return Boolean(next);
+      }),
+    );
+  }
+
+  changeDocument(
+    stageId: string,
+    change: (document: MaicDocument<TScene, TStage>) => MaicDocument<TScene, TStage> | null,
+  ): Promise<MaicDocument<TScene, TStage> | null> {
+    return this.tagged({ stageId, mode: 'mutate', content: true }, () =>
+      this.runTransaction(async (queryable) => {
+        const pinned = this.pinnedToTransaction(queryable);
+        const latest = await pinned.loadDocument(stageId);
+        const next = latest && change(sanitizedDocument(latest));
+        if (!next) return null;
+        const document = sanitizedDocument(next);
+        await pinned.saveDocument(document);
+        if (outlineCompletesGeneration(document.outline)) {
+          await markStageGenerationComplete(queryable, stageId);
+        }
+        return document;
+      }),
+    );
+  }
+
+  async editDocument(stageId: string, edit: CourseEdit<TScene>): Promise<void> {
+    this.assertStorableId(stageId);
+    await this.tagged({ stageId, mode: 'mutate', content: true }, () =>
+      this.runTransaction(async (queryable) => {
+        // The gate holds the course's ownership row, which every other write of
+        // the course takes too: what is read here is what is written to.
+        const pinned = this.pinnedToTransaction(queryable);
+        const readStage = async () => {
+          const { rows: stages } = await queryable.query<{ data: unknown }>(
+            'SELECT data FROM document_stages WHERE id = $1',
+            [stageId],
+          );
+          if (!stages[0]) throw new DocumentNotFoundError(stageId, 'the course has no document');
+          const { data } = stages[0];
+          return (typeof data === 'string' ? JSON.parse(data) : data) as Record<string, unknown>;
+        };
+        let stage = await readStage();
+        if (needsMigration(stage)) {
+          // Pages are written one by one only in the current format.
+          await pinned.saveDocument(sanitizedDocument((await pinned.loadDocument(stageId))!));
+          stage = await readStage();
+        }
+        const { rows } = await queryable.query<{ id: string; scene_order: string }>(
+          'SELECT id, scene_order::text AS scene_order FROM document_scenes WHERE stage_id = $1',
+          [stageId],
+        );
+        const stored = new Map(rows.map((row) => [row.id, Number(row.scene_order)]));
+
+        const written = new Map<string, TScene>();
+        const removed = new Set(edit.removed.filter((id) => stored.has(id)));
+        const orders = new Map(
+          edit.moved.filter(({ id }) => stored.has(id)).map(({ id, order }) => [id, order]),
+        );
+        /** The pages this edit gives a position, and those positions. */
+        const placed = new Set(orders.keys());
+        const taken = new Set(orders.values());
+        /** Pages it only meant to change, which were removed meanwhile. */
+        const restored: [string, number][] = [];
+        for (const { scene, changed } of edit.scenes) {
+          const latest = changed && (await pinned.getScene(stageId, scene.id));
+          const page = sanitizeSceneContent(latest ? changedPage(latest, scene, changed) : scene);
+          written.set(page.id, page);
+          if (!changed || changed.includes('order')) {
+            placed.add(page.id);
+            taken.add(page.order);
+          } else if (!latest) {
+            restored.push([page.id, page.order]);
+          }
+        }
+        const others = [...stored]
+          .filter(([id]) => !placed.has(id) && !removed.has(id))
+          .sort(([, a], [, b]) => a - b);
+        let last = Math.max(0, ...taken, ...[...restored, ...others].map(([, order]) => order));
+        const goLast = (id: string) => {
+          last += 1;
+          const page = written.get(id);
+          if (page) written.set(id, { ...page, order: last });
+          else orders.set(id, last);
+        };
+        for (const [id, order] of restored) {
+          if (taken.has(order)) goLast(id);
+          else taken.add(order);
+        }
+        for (const [id, order] of others) if (taken.has(order)) goLast(id);
+
+        const now = Date.now();
+        for (const id of removed) await pinned.deleteScene(stageId, id);
+        for (const [id, order] of orders) {
+          await queryable.query(
+            `UPDATE document_scenes
+                SET scene_order = $3::float8,
+                    data = jsonb_set(data, '{order}', to_jsonb($3::float8))
+              WHERE stage_id = $1 AND id = $2`,
+            [stageId, id, order],
+          );
+        }
+        for (const scene of written.values()) await pinned.putScene(stageId, scene);
+        if (orders.size + removed.size + written.size > 0 || edit.stage || edit.outline) {
+          const { [DSL_VERSION_KEY]: _version, ...current } = stage;
+          const next = { ...patchedFields(current, edit.stage), updatedAt: now };
+          await pinned.putStage(stageId, sanitizeSceneContent(next) as unknown as TStage);
+        }
+        if (edit.outline) {
+          const { rows: outlines } = await queryable.query<{ data: unknown }>(
+            'SELECT data FROM document_outlines WHERE stage_id = $1',
+            [stageId],
+          );
+          const raw = outlines[0]?.data;
+          const outline = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          await queryable.query(
+            `INSERT INTO document_outlines (stage_id, data) VALUES ($1, $2::jsonb)
+             ON CONFLICT (stage_id) DO UPDATE SET data = EXCLUDED.data`,
+            [stageId, JSON.stringify(patchedOutline(outline, edit.outline, now))],
+          );
+        }
+        if (outlineCompletesGeneration(edit.outline)) {
+          await markStageGenerationComplete(queryable, stageId);
+        }
       }),
     );
   }
@@ -766,13 +1013,27 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     );
   }
 
+  /**
+   * A course a host does not let this owner read is null, as a missing one.
+   * The host is asked once the read's transaction ended, so a slow answer
+   * holds neither its connection nor the course's row.
+   */
   private async readGated<T>(stageId: string, body: () => Promise<T>): Promise<T | null> {
+    const operation: PendingOperation = { stageId, mode: 'read' };
+    let found: T;
     try {
-      return await this.tagged({ stageId, mode: 'read' }, body);
+      found = await this.tagged(operation, body);
     } catch (error) {
       if (error instanceof StageAccessError) return null;
       throw error;
     }
+    const { courseOwnerId } = operation;
+    if (courseOwnerId === undefined) return null;
+    const allowed = await hostAllowsCourseRead(this.reader, {
+      courseId: stageId,
+      ownerId: courseOwnerId,
+    });
+    return allowed ? found : null;
   }
 
   /**
@@ -865,6 +1126,8 @@ export function createOwnerBoundDocumentStore<
   DocumentFolderStore &
   CreateOnlyDocumentStore<TScene, TStage> &
   SceneBatchStore<TScene> &
+  CourseChangeStore<TScene, TStage> &
+  CourseEditStore<TScene> &
   StageRowStore<TStage> {
   const operations = new OperationScope();
   if (options.principal && options.principal.ownerId !== options.ownerId) {
@@ -884,10 +1147,11 @@ export function createOwnerBoundDocumentStore<
 
   const read = async <T>(
     db: Queryable,
-    courseId: string | undefined,
+    operation: PendingOperation | undefined,
     body: (queryable: Queryable) => Promise<T>,
   ): Promise<T> => {
-    if (courseId) {
+    const courseId = operation?.stageId;
+    if (operation && courseId) {
       const { rows } = await db.query<RawOwnershipRow>(
         'SELECT owner_id, deleted_at FROM stage_meta WHERE stage_id = $1 FOR SHARE',
         [courseId],
@@ -896,6 +1160,7 @@ export function createOwnerBoundDocumentStore<
       if (rows[0].deleted_at !== null) {
         throw new StageAccessError(courseId, options.ownerId, 'tombstoned');
       }
+      operation.courseOwnerId = rows[0].owner_id;
     }
     return body(db);
   };
@@ -907,7 +1172,11 @@ export function createOwnerBoundDocumentStore<
   ): Promise<T> => {
     const { stageId } = operation;
     if (stageId) await openCourseIn(tx, stageId, operation, options.generationRunId);
-    const result = await body(tx.db);
+    const reader = options.principal ?? options.ownerId;
+    const result =
+      operation.content && stageId
+        ? await writeWithinReadableAssets(tx.db, stageId, reader, () => body(tx.db))
+        : await body(tx.db);
     if (operation.content && stageId) {
       const { assertDocumentProjectsInstalled } = await import('./pbl-projects');
       await assertDocumentProjectsInstalled(tx.db, stageId, options.ownerId);
@@ -935,7 +1204,7 @@ export function createOwnerBoundDocumentStore<
     // Read before the first await, from this call's own context (see `tagged`).
     const operation = operations.current();
     if (operation && operation.mode !== 'read') return withWrite((tx) => body(tx.db));
-    const run = (db: Queryable) => read(db, operation?.stageId, body);
+    const run = (db: Queryable) => read(db, operation, body);
     return joined ? run(joined.db) : runTransaction(pool, run);
   };
 
@@ -991,6 +1260,7 @@ export function createOwnerBoundDocumentStore<
     withTransaction,
     withWrite,
     options.ownerId,
+    options.principal ?? options.ownerId,
     pinnedToTransaction,
   );
 }

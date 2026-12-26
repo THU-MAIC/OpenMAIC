@@ -16,7 +16,6 @@ const serverExceptions = [
   'identity/anonymous-cookie.ts -> next/headers',
   'identity/resolve.ts -> next/headers',
   'media-origin.ts -> next/server',
-  'render-queue/routes.ts -> next/server',
   'resolve-model.ts -> next/server',
 ];
 
@@ -91,7 +90,6 @@ const runtimeExceptions = [
   'lib/server/identity/anonymous-cookie.ts: next/headers',
   'lib/server/identity/resolve.ts: next/headers',
   'lib/store/canvas.ts: client, zustand',
-  'lib/store/known-scenes.ts: client',
   'lib/store/kv-persist.ts: client',
   'lib/store/media-generation.ts: client, zustand',
   'lib/store/persist-health.ts: client',
@@ -100,6 +98,7 @@ const runtimeExceptions = [
   'lib/store/stage.ts: client, zustand',
   'lib/store/user-profile.ts: client, zustand, zustand/middleware',
   'lib/utils/create-selectors.ts: zustand',
+  'lib/workbench/stage-freshness.ts: client',
 ];
 
 function hasClientDirective(file: string) {

@@ -38,10 +38,16 @@ import {
   saveAccountVoice,
   useAllVoiceProfiles,
 } from '@/lib/audio/voxcpm-voices';
+import { speechRuntime } from '@/lib/speech-client';
+import { errorText } from '@/lib/i18n/error-text';
+import { createLogger } from '@/lib/logger';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useSettingsStore } from '@/lib/store/settings';
 import { cn } from '@/lib/utils';
+import { voiceFailureText } from './voice-failure-text';
 import { VoicePreviewButton } from './voice-preview-button';
+
+const log = createLogger('AccountVoices');
 
 interface AccountVoiceManagerProps {
   providerId: 'minimax-tts' | 'elevenlabs-tts';
@@ -79,6 +85,9 @@ function AccountVoiceEditor({
   const { t } = useI18n();
   const isMiniMax = providerId === 'minimax-tts';
   const provider = isMiniMax ? 'MiniMax' : 'ElevenLabs';
+  const minSeconds = isMiniMax
+    ? MINIMAX_MIN_REFERENCE_DURATION_SECONDS
+    : MIN_REFERENCE_DURATION_SECONDS;
   const hasVoiceCatalogue = !!configuredVoices?.length;
   const discoversAccountVoices = personalKey && !hasVoiceCatalogue;
   const canDeleteRemote = personalKey && account.canDeleteRemote;
@@ -141,6 +150,11 @@ function AccountVoiceEditor({
     if (confirmId && !confirming?.canDelete) setConfirmId(null);
   }, [confirmId, confirming]);
 
+  const failureText = (error: unknown, fallbackKey: string) => {
+    log.error('Voice request failed:', error);
+    return voiceFailureText(t, error, fallbackKey, { provider, minSeconds });
+  };
+
   const clearSample = () => {
     setName('');
     setFile(null);
@@ -180,7 +194,7 @@ function AccountVoiceEditor({
         clearSample();
         setVerification({ id: error.voiceId, name: name.trim() });
       } else {
-        setError(error instanceof Error ? error.message : String(error));
+        setError(failureText(error, 'settings.voxcpmCloneSaveFailed'));
       }
     } finally {
       if (mounted.current) setOperation(null);
@@ -195,25 +209,16 @@ function AccountVoiceEditor({
     try {
       if (atProvider) {
         if (!canDeleteRemote || !row.canDelete) return;
-        const response = await fetch('/api/generate/voice', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            providerId,
-            expectedServiceId: serviceId,
-            expectedRevision: settingsRevision,
-            voiceId: id,
+        if (row.kind === 'system') return;
+        await speechRuntime.deleteVoice({
+          id,
+          body: {
+            provider: providerId,
+            service: serviceId,
+            expectedSeq: settingsRevision,
             kind: row.kind,
-          }),
+          },
         });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || data.success !== true || data.vendorDeleted !== true) {
-          throw new Error(
-            typeof data.error === 'string'
-              ? data.error
-              : t('settings.accountVoiceDeleteFailed', { provider }),
-          );
-        }
         if (mounted.current) account.refresh();
       }
       if (row.local && local.accountScope) {
@@ -238,7 +243,7 @@ function AccountVoiceEditor({
         state.setTTSVoice('', providerId);
       }
     } catch (error) {
-      if (mounted.current) setError(error instanceof Error ? error.message : String(error));
+      if (mounted.current) setError(failureText(error, 'settings.accountVoiceDeleteFailed'));
     } finally {
       if (mounted.current) setOperation(null);
     }
@@ -248,11 +253,7 @@ function AccountVoiceEditor({
     <section className="space-y-3">
       <h3 className="text-base font-semibold">{t('settings.accountVoiceTitle', { provider })}</h3>
       <p id="account-voice-reference-hint" className="text-xs text-muted-foreground">
-        {t('settings.accountVoiceReferenceHint', {
-          minSeconds: isMiniMax
-            ? MINIMAX_MIN_REFERENCE_DURATION_SECONDS
-            : MIN_REFERENCE_DURATION_SECONDS,
-        })}
+        {t('settings.accountVoiceReferenceHint', { minSeconds })}
       </p>
       {!isMiniMax && hasVoiceCatalogue && (
         <p className="text-xs text-muted-foreground">
@@ -430,7 +431,10 @@ function AccountVoiceEditor({
       ) : null}
       {(error || local.error || account.error) && (
         <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
-          {error || local.error || account.error}
+          {error ||
+            local.error ||
+            (account.error &&
+              errorText(t, account.error, 'settings.accountVoiceListFailed', { provider }))}
           {(local.error || account.error) && (
             <Button
               type="button"

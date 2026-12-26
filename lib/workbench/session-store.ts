@@ -27,6 +27,8 @@ import {
   contextBudgetHintKey,
   contextBudgetReason,
 } from '@/lib/agent/runtime/context-budget-error';
+import { getClientTranslation } from '@/lib/i18n';
+import { errorText } from '@/lib/i18n/error-text';
 import { SESSION_INTERRUPT_REASONS, SESSION_RESUME_REASONS } from '@/lib/agent-runtime/lifecycle';
 import { pageInsertCallsIn, PAGE_GENERATION_TOOLS } from './page-insert';
 import { isSkillLoadTool, skillLoadId } from './skill-load';
@@ -159,6 +161,11 @@ export interface ChatNode {
    * the bubble's receipt is read back from the log, never reconstructed.
    */
   courseRefs?: CourseRef[];
+  /**
+   * Finished assistant nodes only: the event that ended the message. Unlike
+   * `key`, the same whether the message was watched live or read back.
+   */
+  messageId?: string;
   /** Assistant / thinking nodes only: still receiving deltas. */
   streaming?: boolean;
   /** System markers only. */
@@ -181,6 +188,8 @@ export interface ChatNode {
   detail?: string;
   /** System notices only: the code of the failure, which its sentence is chosen by. */
   errorCode?: string;
+  /** The notice of a message that did not go, which is never in the log: sends it again. */
+  onRetry?: () => void;
   /**
    * System notices only: what the user can DO about it, one short clause on
    * its own line. Separate from `text` so the summary stays a statement of
@@ -1671,10 +1680,12 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       const streamIdx = assistantIndex(chat, next.assistantKey ?? state.assistantKey);
       if (streamIdx >= 0) {
         chat = text
-          ? chat.map((n, i) => (i === streamIdx ? { ...n, text, streaming: false } : n))
+          ? chat.map((n, i) =>
+              i === streamIdx ? { ...n, text, streaming: false, messageId: key } : n,
+            )
           : chat.filter((_, i) => i !== streamIdx);
       } else if (text && canCreate) {
-        chat = [...chat, { key, kind: 'assistant', text, at: event.ts }];
+        chat = [...chat, { key, messageId: key, kind: 'assistant', text, at: event.ts }];
       }
       next.chat = withStreamingPageInserts(chat, data.message, event.ts, true);
       next.thinkingKey = null;
@@ -2205,6 +2216,34 @@ export function settleSessionStatus(sessionId: string, status: SessionStatus): v
   if (useWorkbenchStore.getState().sessionId === sessionId) {
     useWorkbenchStore.setState({ status });
   }
+}
+
+/**
+ * Say in the transcript that the sign-in has ended, and show nothing as going
+ * on: the page hears no more of it. A tool still running is left out, since how
+ * it ends is not known here. The answered function puts back what was shown,
+ * for the log to go on from.
+ */
+export function showSignedOut(code: string): () => void {
+  const { sessionId, status, replaying, chat, waitingKey } = useWorkbenchStore.getState();
+  const text = errorText(getClientTranslation, code, 'workbench.system.runFailed');
+  const settled = settleStreamingThinking(
+    chat.filter((node) => node.key !== waitingKey && node.toolState !== 'running'),
+    Date.now(),
+  ).map((node) =>
+    node.kind === 'assistant' && node.streaming ? { ...node, streaming: false } : node,
+  );
+  useWorkbenchStore.setState({
+    status: 'idle',
+    replaying: false,
+    waitingKey: null,
+    chat: [...settled, { key: 'signed-out', kind: 'system', tone: 'error', text, errorCode: code }],
+  });
+  return () => {
+    if (useWorkbenchStore.getState().sessionId === sessionId) {
+      useWorkbenchStore.setState({ status, replaying, chat, waitingKey });
+    }
+  };
 }
 
 /** A durable material asset selected in a workbench composer. */

@@ -28,6 +28,8 @@ export interface EditorHostCapabilities {
   readonly locale?: EditorLocale;
   readonly translate?: EditorTranslate;
   readonly createElementId?: (type: PPTElement['type']) => string;
+  /** Convert a local file to a document source. The default picker falls back to a data URL when omitted. */
+  readonly fileToSrc?: (file: File) => Promise<string>;
   readonly renderAssetPicker?: (request: EditorAssetPickerRequest) => ReactNode;
   readonly onError?: (error: EditorError) => void;
   readonly shortcutsEnabled?: boolean;
@@ -37,6 +39,7 @@ export interface ResolvedEditorHostCapabilities {
   readonly locale: EditorLocale;
   readonly translate?: EditorTranslate;
   readonly createElementId: (type: PPTElement['type']) => string;
+  readonly fileToSrc?: EditorHostCapabilities['fileToSrc'];
   readonly renderAssetPicker?: (request: EditorAssetPickerRequest) => ReactNode;
   readonly onError?: (error: EditorError) => void;
   readonly shortcutsEnabled: boolean;
@@ -56,6 +59,7 @@ export function resolveEditorHost(
     locale: host.locale ?? 'en-US',
     translate: host.translate,
     createElementId: host.createElementId ?? createDefaultElementId,
+    fileToSrc: host.fileToSrc,
     renderAssetPicker: host.renderAssetPicker,
     onError: host.onError,
     shortcutsEnabled: host.shortcutsEnabled ?? true,

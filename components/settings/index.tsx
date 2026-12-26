@@ -9,7 +9,7 @@ import { useAgentRuntimeAvailable } from '@/lib/hooks/use-agent-runtime-availabl
 import { settingsSections } from '@/lib/model-settings/shape';
 import { useModelSettingsView } from '@/lib/model-settings/use-model-settings';
 import { cn } from '@/lib/utils';
-import { sandboxRequest } from '@/components/sandbox/client';
+import { readSandboxSettings } from '@/components/sandbox/client';
 import { SandboxSettings } from './sandbox-settings';
 import { GeneralSettings } from './general-settings';
 import { SkillSettings } from './skill-settings';
@@ -54,8 +54,8 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
 
   // Navigation
   const [requestedSection, setActiveSection] = useState<SettingsSection>('token-plan');
-  // Skills are served by the agent runtime (`/api/agent/skills` 404s without
-  // it), so the section is offered only once the server says the runtime is
+  // Skills are served by the agent runtime (without it the server refuses
+  // them), so the section is offered only once the server says the runtime is
   // available. Until then — and on a deployment without it — the item is
   // hidden, and a request to open it lands on the first section instead.
   const skillsAvailable = useAgentRuntimeAvailable();
@@ -64,7 +64,7 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
     if (!open) return;
     let current = true;
     // The same server-side deployment/admin gate protects both discovery and writes.
-    sandboxRequest('/api/sandbox/settings').then(
+    readSandboxSettings().then(
       () => {
         if (current) setSandboxSettingsAvailable(true);
       },

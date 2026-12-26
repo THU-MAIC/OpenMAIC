@@ -123,11 +123,12 @@ const PLAN_BY_PRESET = new Map(
 );
 
 /**
- * A service's name: a plan's own name; a built-in service's name for its
+ * A service's name: the saved name, a plan's own name, a built-in service's name for its
  * entry (a provider named after it included); else the provider's preset and
  * id ("OpenAI-compatible · gateway"), so two accounts of one service stay apart.
  */
 export function entryName(entry: ServiceEntry, capability: SlotCapability, t: T): string {
+  if (entry.provider?.name) return entry.provider.name;
   if (entry.metadata && (!entry.provider || entry.serviceId))
     return entry.metadata.nameKey
       ? translated(t, entry.metadata.nameKey, entry.metadata.name)

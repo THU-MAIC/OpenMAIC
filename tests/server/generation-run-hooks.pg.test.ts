@@ -351,7 +351,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
       origin: 'generate-classroom',
     });
 
-    // The owner's run limit refuses first: the host is not asked about it.
+    // The owner's run limit is the installation's when the host gives none.
     const active = await pool.query<{ n: string }>(
       `SELECT count(*) AS n FROM generation_runs
         WHERE owner_id = $1 AND state IN ('preparing', 'outlining', 'generating')`,
@@ -360,7 +360,8 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     process.env.OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER = active.rows[0]!.n;
     const limited = await post('/api/generation-runs', { requirement: 'Over the limit' });
     expect(limited.status).toBe(429);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
+    expect(await readGenerationRun(calls[2]!.runId, OWNER)).toBeNull();
   });
 
   it("answers a refused start with the host's status, code and headers, and creates no run", async () => {

@@ -15,6 +15,7 @@ import {
   MAX_COMMAND_BYTES,
   MAX_ASSESSMENT_SCRIPT_BYTES,
   type SandboxProvider,
+  type ProjectModelLaunch,
   type SandboxCommandResult,
   type DesktopAction,
 } from '@/lib/sandbox/types';
@@ -270,7 +271,12 @@ export class SandboxService {
     return publicEnvironment(await this.binding(id));
   }
 
-  async create(requestId: unknown, workspaceId: unknown, profile: unknown = 'code') {
+  async create(
+    requestId: unknown,
+    workspaceId: unknown,
+    profile: unknown = 'code',
+    launch?: ProjectModelLaunch,
+  ) {
     assertSandboxId(requestId);
     if (profile !== 'code' && profile !== 'desktop')
       throw sandboxInvalid('Unknown runtime profile.');
@@ -323,7 +329,7 @@ export class SandboxService {
     }
     let resource;
     try {
-      resource = await this.provider.create(row.id, row.profile);
+      resource = await this.provider.create(row.id, row.profile, launch);
     } catch {
       // Even an apparent failure can hide a successful allocation. No second create.
       return publicEnvironment(await this.store.transition(row, ['creating'], 'unknown'));

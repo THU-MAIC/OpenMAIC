@@ -86,7 +86,9 @@ export function UserProfileCard({
   const setNickname = useUserProfileStore((s) => s.setNickname);
   const setBio = useUserProfileStore((s) => s.setBio);
 
-  const [bioDraft, setBioDraft] = useState(bio);
+  // What is being typed; without it the stored bio shows, also when another
+  // device changes it.
+  const [bioDraft, setBioDraft] = useState<string | null>(null);
   const bioPending = useRef<string | null>(null);
   const bioTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedRef = useRef(onSaved);
@@ -106,6 +108,7 @@ export function UserProfileCard({
   useEffect(() => flushBio, [flushBio]);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+  const nameBefore = useRef('');
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -122,11 +125,13 @@ export function UserProfileCard({
 
   const startEditName = () => {
     setNameDraft(nickname);
+    nameBefore.current = nickname;
     setEditingName(true);
   };
 
   const commitName = () => {
-    if (nameDraft.trim() !== nickname) {
+    // Unless it was edited, a name another device saved meanwhile stays.
+    if (nameDraft.trim() !== nameBefore.current) {
       setNickname(nameDraft.trim());
       onSaved?.();
     }
@@ -307,14 +312,17 @@ export function UserProfileCard({
 
       {/* Bio input */}
       <Textarea
-        value={bioDraft}
+        value={bioDraft ?? bio}
         onChange={(e) => {
           setBioDraft(e.target.value);
           bioPending.current = e.target.value;
           if (bioTimer.current) clearTimeout(bioTimer.current);
           bioTimer.current = setTimeout(flushBio, PROFILE_BIO_SAVE_DELAY_MS);
         }}
-        onBlur={flushBio}
+        onBlur={() => {
+          flushBio();
+          setBioDraft(null);
+        }}
         placeholder={t('profile.bioPlaceholder')}
         maxLength={200}
         rows={3}

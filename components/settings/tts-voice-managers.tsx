@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { createLogger } from '@/lib/logger';
 import { useTTSPreview } from '@/lib/audio/use-tts-preview';
 import {
   getVoxCPMProviderOptions,
@@ -45,7 +46,11 @@ import {
   getVoxCPMProfileVoiceId,
   voxCPMBackendSupportsReferenceAudio,
 } from '@/lib/audio/voxcpm';
+import { QWEN_MIN_REFERENCE_DURATION_SECONDS } from '@/lib/audio/wav-validate';
+import { voiceFailureText } from './voice-failure-text';
 import { VoicePreviewButton } from './voice-preview-button';
+
+const log = createLogger('VoiceClone');
 
 export function VoxCPMVoiceManager() {
   const { t, locale } = useI18n();
@@ -122,9 +127,8 @@ export function VoxCPMVoiceManager() {
               setCloneFile(file);
               if (!cloneName.trim()) setCloneName(t('settings.voxcpmRecordedVoiceName'));
             } catch (error) {
-              toast.error(
-                error instanceof Error ? error.message : t('settings.voxcpmRecordingFailed'),
-              );
+              log.error('Reading a recorded sample failed:', error);
+              toast.error(voiceFailureText(t, error, 'settings.voxcpmRecordingFailed'));
             }
           }
           recordingChunksRef.current = [];
@@ -232,9 +236,8 @@ export function VoxCPMVoiceManager() {
       setCloneFile(file);
     } catch (error) {
       setCloneFile(null);
-      toast.error(
-        error instanceof Error ? error.message : t('settings.voxcpmReferenceAudioInvalid'),
-      );
+      log.error('Reading a sample failed:', error);
+      toast.error(voiceFailureText(t, error, 'settings.voxcpmReferenceAudioInvalid'));
     }
   };
 
@@ -256,7 +259,8 @@ export function VoxCPMVoiceManager() {
       setCloneFile(null);
       toast.success(t('settings.voxcpmCloneSaved'));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('settings.voxcpmCloneSaveFailed'));
+      log.error('Saving a cloned voice failed:', error);
+      toast.error(voiceFailureText(t, error, 'settings.voxcpmCloneSaveFailed'));
     } finally {
       setSaving(null);
     }
@@ -538,6 +542,11 @@ export function QwenVoiceCloneManager({ cloneTarget }: { cloneTarget?: string })
     recordingStreamRef.current = null;
   };
 
+  const failureText = (error: unknown) =>
+    voiceFailureText(t, error, 'settings.qwenCloneSaveFailed', {
+      minSeconds: QWEN_MIN_REFERENCE_DURATION_SECONDS,
+    });
+
   const normalizeFile = async (file: File): Promise<File> => {
     const normalized = await normalizeQwenReferenceAudio(file, file.name);
     return new File([normalized.blob], normalized.name, { type: normalized.mimeType });
@@ -552,7 +561,8 @@ export function QwenVoiceCloneManager({ cloneTarget }: { cloneTarget?: string })
       setReferenceFile(await normalizeFile(file));
     } catch (error) {
       setReferenceFile(null);
-      toast.error(error instanceof Error ? error.message : t('settings.qwenCloneSaveFailed'));
+      log.error('Reading a sample failed:', error);
+      toast.error(failureText(error));
     }
   };
 
@@ -592,7 +602,8 @@ export function QwenVoiceCloneManager({ cloneTarget }: { cloneTarget?: string })
               );
             }
           } catch (error) {
-            toast.error(error instanceof Error ? error.message : t('settings.qwenCloneSaveFailed'));
+            log.error('Reading a recorded sample failed:', error);
+            toast.error(failureText(error));
           } finally {
             recordingChunksRef.current = [];
             setIsRecording(false);
@@ -651,7 +662,8 @@ export function QwenVoiceCloneManager({ cloneTarget }: { cloneTarget?: string })
       setReferenceFile(null);
       toast.success(t('settings.qwenCloneSaved'));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('settings.qwenCloneSaveFailed'));
+      log.error('Saving a cloned voice failed:', error);
+      toast.error(failureText(error));
     } finally {
       setSaving(false);
     }
@@ -706,9 +718,9 @@ export function QwenVoiceCloneManager({ cloneTarget }: { cloneTarget?: string })
   };
 
   const handleDelete = async (voiceId: string) => {
-    const vendorDeleted = await deleteVoice(voiceId);
+    await deleteVoice(voiceId);
     setRecloneVerdict(voiceId, undefined);
-    if (!vendorDeleted) toast.warning(t('settings.qwenCloneDeleteWarning'));
+    toast.warning(t('settings.qwenCloneDeleteWarning'));
     if (ttsVoiceProviderId === 'qwen-tts' && ttsVoice === voiceId) {
       setTTSVoice(DEFAULT_TTS_VOICES['qwen-tts'], 'qwen-tts');
     }

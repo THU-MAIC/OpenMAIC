@@ -170,6 +170,7 @@ const modelEntrySchema = z.union([
 
 const rawProviderSchema = z
   .object({
+    name: z.string().trim().min(1).optional(),
     preset: z.string().min(1),
     apiKey: z.string().min(1).optional(),
     baseUrl: z.url().optional(),

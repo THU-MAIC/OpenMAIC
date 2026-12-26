@@ -50,6 +50,10 @@ declare class PptxGenJS {
 	 * @type {boolean}
 	 */
 	rtlMode: boolean
+	/**
+	 * Draws the PNG preview of an SVG data URI as a PNG data URI, for hosts without a canvas
+	 */
+	rasterizeSvg?: (svg: string) => Promise<string | undefined>
 
 	// Presentation Metadata
 	/**

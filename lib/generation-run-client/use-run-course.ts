@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { hasLearnerSceneChange, setServerGeneratingStage, useStageStore } from '@/lib/store/stage';
+import { courseSaver } from '@/lib/course-saving/savers';
 import { useModelCapabilities } from '@/lib/model-settings/use-model-settings';
 import { useClassroomHref } from '@/lib/workbench/shell-extensions';
 import { fetchScenesByIds, fetchStageManifest } from '@/lib/workbench/stage-freshness';
@@ -25,7 +26,7 @@ import type { SceneOutline } from '@/lib/types/generation';
 
 import { RunApiError, runErrorText } from './api';
 import { retryPausedRun, retryRunMedia } from './commands';
-import { applyRunMedia, registerRunMediaRetry } from './run-media';
+import { applyRunMedia, registerRunMediaRetry, type RunMediaSlots } from './run-media';
 import { courseFenced, mergeServerScenes, RunCourseSceneSync } from './run-course';
 import { isFinishedRunState, type RunView } from './types';
 import { useGenerationRun } from './use-generation-run';
@@ -80,11 +81,37 @@ export function generationStatusOfRun(
 }
 
 /** The scene of the store that holds a media element (by its placeholder). */
-function sceneHoldingElement(elementId: string): string | null {
+export function sceneHoldingElement(elementId: string): string | null {
   for (const scene of useStageStore.getState().scenes) {
     if (JSON.stringify(scene.content).includes(`"${elementId}"`)) return scene.id;
   }
   return null;
+}
+
+/**
+ * Show the media states of a course's run, and read again the scenes in which
+ * it placed an image or a video. `placed` holds the assets already seen.
+ */
+export function mirrorRunMedia(
+  stageId: string,
+  media: RunView['media'],
+  slots: RunMediaSlots,
+  placed: Record<string, string>,
+  sync: RunCourseSceneSync | null,
+): void {
+  const changed: string[] = [];
+  for (const [elementId, state] of Object.entries(media)) {
+    if (state.status === 'done' && placed[elementId] !== state.assetId) {
+      placed[elementId] = state.assetId ?? '';
+      const sceneId = sceneHoldingElement(elementId);
+      if (sceneId) changed.push(sceneId);
+    }
+  }
+  applyRunMedia(stageId, media, slots);
+  if (changed.length > 0 && sync) {
+    sync.markChanged(changed);
+    void sync.sync();
+  }
 }
 
 export function useRunCourse(input: { classroomId: string; ready: boolean }): {
@@ -96,9 +123,9 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
    * the run's preview while its outline waits). Null otherwise.
    */
   generation: { status: CourseRunStatus; href: string } | null;
-  /** The paused run's failure; cleared while the run proceeds. */
+  /** The paused run's failure, or that the sign-in has ended; cleared while the run proceeds. */
   failure: RunCourseFailure | null;
-  /** Retry the failed scene of a paused run. */
+  /** Retry the failed scene of a paused run, or following the run after a sign-in. */
   retryOutline: (outlineId: string) => Promise<void>;
 } {
   const producer = useStageStore((s) => s.outlineProducer);
@@ -107,7 +134,11 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
   const loadedId = useStageStore((s) => s.stage?.id ?? null);
   const runId =
     input.ready && loadedId === input.classroomId ? runIdOfCourse(producer, producerRef) : null;
-  const { view, status, refresh } = useGenerationRun(runId, { notified: true });
+  const { view, status, refusalCode, refresh } = useGenerationRun(runId, { notified: true });
+  // The page cannot follow the run until they sign in again: the next scene's
+  // card says so, in place of generating on.
+  const signedOut = status === 'signed-out';
+  const nextOutlineId = useStageStore((s) => s.generatingOutlines[0]?.id ?? null);
   const capabilities = useModelCapabilities();
   const viewRef = useRef<RunView | null>(null);
   useEffect(() => {
@@ -138,6 +169,8 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
           (sceneId) => pblScenes.has(sceneId) || hasLearnerSceneChange(stageId, sceneId),
         );
         if (patch) useStageStore.setState(patch);
+        // What later edits of these scenes are compared with.
+        for (const scene of scenes) courseSaver(stageId)?.recordServerPage(scene);
       },
       onWarn: (message, error) => log.warn(`${message}:`, error),
     });
@@ -201,19 +234,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
   const lastMedia = useRef<Record<string, string>>({});
   useEffect(() => {
     if (!view) return;
-    const changed: string[] = [];
-    for (const [elementId, state] of Object.entries(view.media)) {
-      if (state.status === 'done' && lastMedia.current[elementId] !== state.assetId) {
-        lastMedia.current[elementId] = state.assetId ?? '';
-        const sceneId = sceneHoldingElement(elementId);
-        if (sceneId) changed.push(sceneId);
-      }
-    }
-    applyRunMedia(input.classroomId, view.media, slots);
-    if (changed.length > 0 && sync) {
-      sync.markChanged(changed);
-      void sync.sync();
-    }
+    mirrorRunMedia(input.classroomId, view.media, slots, lastMedia.current, sync);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- slots is derived each render
   }, [view?.media, input.classroomId, sync, slots.image, slots.video]);
 
@@ -225,10 +246,12 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     const completed = view.state === 'completed';
     useStageStore.setState({
       generationStatus: generationStatusOfRun(view.state),
-      failedOutlines: failedOutlinesOfRun(view, outlines),
+      failedOutlines: signedOut
+        ? store.generatingOutlines.slice(0, 1)
+        : failedOutlinesOfRun(view, outlines),
       ...(completed ? { generationComplete: true, generatingOutlines: [] } : {}),
     });
-  }, [view?.state, view?.error, view?.skippedScenes, view?.outline]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view?.state, view?.error, view?.skippedScenes, view?.outline, signedOut]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Media Retry is the run's command while this classroom follows the run.
   useEffect(() => {
@@ -236,7 +259,12 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     return registerRunMediaRetry(input.classroomId, async (elementId) => {
       const current = viewRef.current;
       if (!current) throw new Error('The generation run is not loaded');
-      await retryRunMedia(current, elementId);
+      try {
+        await retryRunMedia(current, elementId);
+      } catch (error) {
+        toast.error(runErrorText(error, getClientTranslation, 'generation.mediaGenerationFailed'));
+        throw error;
+      }
       // Follow the run again for the retried item.
       await refresh();
     });
@@ -244,6 +272,10 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
 
   const retryOutline = useCallback(
     async (outlineId: string) => {
+      if (signedOut) {
+        await refresh();
+        return;
+      }
       const current = viewRef.current;
       if (!current || current.state !== 'paused') return;
       const outlines = current.outline?.outlines ?? useStageStore.getState().outlines;
@@ -266,7 +298,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
       }
       await refresh();
     },
-    [refresh],
+    [refresh, signedOut],
   );
 
   const classroomHref = useClassroomHref();
@@ -276,8 +308,9 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     : null;
   return {
     runId: view ? runId : null,
-    failure:
-      view?.state === 'paused' && view.error
+    failure: signedOut
+      ? { step: null, message: '', errorCode: refusalCode, outlineId: nextOutlineId }
+      : view?.state === 'paused' && view.error
         ? { ...view.error, outlineId: pausedOutline?.id ?? null }
         : null,
     generation:

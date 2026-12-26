@@ -21,8 +21,14 @@ vi.mock('@/lib/server/model-config/runtime', async (original) => ({
   assertWorkspaceModelsAuthorized: vi.fn(async () => {}),
 }));
 
+vi.mock('@/lib/persistence/owner-profiles', async (original) => ({
+  ...(await original<typeof import('@/lib/persistence/owner-profiles')>()),
+  readOwnerProfilePart: async () => ({ seq: 0, value: {} }),
+}));
+
 vi.mock('@/lib/server/generation/run/store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/generation/run/store')>()),
+  provider: async () => ({ pool: {} }),
   createGenerationRun: mocks.createGenerationRun,
   readGenerationRunWithMedia: mocks.readGenerationRunWithMedia,
 }));
@@ -210,6 +216,8 @@ describe('POST /api/generate-classroom', () => {
         id: expect.stringMatching(/^run-/),
         maxActiveRunsPerOwner: 2,
         maxWaitingRunsPerOwner: 10,
+        // Without a stored profile the prepared input is the request's.
+        prepared: expect.not.objectContaining({ learnerProfile: expect.anything() }),
       },
     );
     expect(mocks.wakeGenerationRunner).toHaveBeenCalledTimes(1);

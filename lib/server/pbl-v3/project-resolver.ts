@@ -8,7 +8,7 @@ import {
 } from '@/lib/persistence/server-provider';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { resolveAssetPendingTtlMs } from '@/lib/persistence/asset-pending-ttl';
-import { fenceOwnerWrite, forwardOwnerWrite } from '@/lib/persistence/owner-merges';
+import { canonicalizeOwner, forwardOwnerWrite } from '@/lib/persistence/owner-merges';
 import { SandboxError, sandboxInvalid } from '@/lib/sandbox/errors';
 import { installedProject, type InstalledProject } from './catalog';
 import { canonicalJson, packageBuiltin, sha256, validateProjectPackage } from './project-package';
@@ -22,32 +22,22 @@ export const projectUnavailable = () =>
   );
 const provider = () => getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
 
+/**
+ * Keep a validated project package as an asset of the owner, once per content.
+ * Generation and course imports call it in the background, so it follows an
+ * owner whose work was claimed into an account meanwhile.
+ */
 export async function installProjectPackage(
-  ownerId: string,
-  input: unknown,
-  persistence?: ServerPersistenceProvider,
-): Promise<PBLV3Reference> {
-  return installPackage(ownerId, input, persistence, false);
-}
-
-/** Background generation can outlive a claim. Interactive imports must still fence retired owners. */
-export async function installGeneratedProjectPackage(ownerId: string, input: unknown) {
-  return installPackage(ownerId, input, undefined, true);
-}
-
-async function installPackage(
   initialOwner: string,
   input: unknown,
-  persistence: ServerPersistenceProvider | undefined,
-  background: boolean,
+  persistence?: ServerPersistenceProvider,
 ): Promise<PBLV3Reference> {
   const { bundle } = validateProjectPackage(input);
   const bytes = canonicalJson(bundle),
     hash = `sha256-${sha256(bytes)}`;
   const store = persistence ?? (await provider());
   return store.withTransaction(async (db) => {
-    const ownerId = background ? await forwardOwnerWrite(db, initialOwner) : initialOwner;
-    if (!background) await fenceOwnerWrite(db, ownerId);
+    const ownerId = await forwardOwnerWrite(db, initialOwner);
     // A claim can bring two identical installations into this partition. Prefer
     // the one that can restore editing when this owner reimports the archive.
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
@@ -190,13 +180,27 @@ async function resolveAuthorizedProject(
   return { ...project, ref };
 }
 
+/**
+ * A project of a course, for its package. Exports call it in the background, so it
+ * follows an owner whose work was claimed into an account meanwhile.
+ */
 export async function exportProjectPackage(
-  ownerId: string,
+  initialOwner: string,
   stageId: string,
   ref: PBLV3Reference,
 ): Promise<PBLProjectPackage> {
-  const project = await resolveProject(ownerId, stageId, ref);
-  return project.coursePackage?.bundle ?? packageBuiltin(project);
+  let ownerId = initialOwner;
+  for (;;) {
+    try {
+      const project = await resolveProject(ownerId, stageId, ref);
+      return project.coursePackage?.bundle ?? packageBuiltin(project);
+    } catch (error) {
+      if (!(error instanceof SandboxError) || error.code !== 'PBL_PROJECT_UNAVAILABLE') throw error;
+      const now = await canonicalizeOwner((await provider()).pool, ownerId);
+      if (now === ownerId) throw error;
+      ownerId = now;
+    }
+  }
 }
 
 export function bindPackageReferences<T extends { content: unknown }>(

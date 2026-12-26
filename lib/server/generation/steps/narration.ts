@@ -2,9 +2,7 @@ import { getVoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
 import { configuredDefaultVoice } from '@/lib/audio/provider-default-voice';
 /**
  * Narration: synthesize one speech line through the tts slot's provider.
- * Moved from POST /api/generate/tts, which keeps resolving the slot (with the
- * request's deprecated provider fields) and mapping provider errors to its
- * responses.
+ * Callers resolve the slot and map provider errors to their own answers.
  */
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
 import { generateTTS, type TTSGenerationResult } from '@/lib/audio/tts-providers';

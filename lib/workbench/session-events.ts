@@ -6,10 +6,11 @@
  * A dropped connection is opened again by the source itself, from the last
  * event it had. A refusal closes the source for good, though it may well pass
  * (too many streams, a Runtime that restarts), so this opens a new one after a
- * backoff, from the last event as well. Only a conversation that is not, or no
- * longer, this owner's ends it.
+ * backoff, from the last event as well. What ends it is a conversation that is
+ * not, or no longer, this owner's, and a sign-in that ended.
  */
 import type { RunEventSource } from '@/lib/generation-run-client/follower';
+import { isSignedOut } from '@/lib/i18n/error-text';
 import { FetchEventSource, type FetchEventSourceOptions } from '@/lib/utils/fetch-event-source';
 import {
   operationUrl,
@@ -119,7 +120,7 @@ export function followSessionEvents(
       }
       source = null;
       const code = current.refusalCode ?? null;
-      if (FINAL_REFUSALS.has(code ?? '')) {
+      if (FINAL_REFUSALS.has(code ?? '') || isSignedOut(code)) {
         closed = true;
         handlers.onRefused(code, true);
         return;

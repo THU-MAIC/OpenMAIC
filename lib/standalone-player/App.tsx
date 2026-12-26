@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   CircleAlert,
   ChevronLeft,
@@ -14,7 +14,9 @@ import {
   Play,
   Presentation,
 } from 'lucide-react';
+import type { PPTElementLink } from '@openmaic/dsl';
 import type { ManifestScene } from '@/lib/export/classroom-zip-types';
+import { followSlideLink } from '@/lib/slide-links';
 import type { PlayerData } from './read-data';
 import {
   applyNavigation,
@@ -53,10 +55,12 @@ function SceneView({
   scene,
   data,
   playback,
+  onLinkClick,
 }: {
   scene: ManifestScene;
   data: PlayerData;
   playback: Playback;
+  onLinkClick: (link: PPTElementLink) => void;
 }) {
   const { strings, classroomUrl } = data.config;
   const content = scene.content;
@@ -69,6 +73,7 @@ function SceneView({
           effects={playback.state.view.effects}
           media={playback.media}
           videos={playback.videos}
+          onLinkClick={onLinkClick}
         />
       );
     case 'interactive':
@@ -150,9 +155,9 @@ export function App({ data }: { data: PlayerData }) {
     [goTo, index, count],
   );
   const playback = usePlayback(scenes, index, goTo);
+  const { sceneRef } = playback;
   const { mode, started, view } = playback.state;
   const [captionsOn, setCaptionsOn] = useState(true);
-  const mainRef = useRef<HTMLElement>(null);
   const playing = mode === 'playing';
   const playLabel = playing
     ? strings.pause
@@ -168,7 +173,7 @@ export function App({ data }: { data: PlayerData }) {
       const scrollsScene =
         (scenes[index]?.type === 'quiz' || scenes[index]?.type === 'pbl') &&
         !!target &&
-        !!mainRef.current?.contains(target);
+        !!sceneRef.current?.contains(target);
       if (
         !scrollsScene &&
         isPlaybackToggleKey({
@@ -222,7 +227,7 @@ export function App({ data }: { data: PlayerData }) {
       window.removeEventListener('keyup', onMediaKey, capture);
       window.removeEventListener('keydown', onKey);
     };
-  }, [navigate, playback, scenes, index]);
+  }, [navigate, playback, scenes, index, sceneRef]);
 
   useEffect(() => {
     const onHash = () => {
@@ -286,7 +291,10 @@ export function App({ data }: { data: PlayerData }) {
             it on narrow or short ones (see `.caption-bar`). */}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <main
-            ref={mainRef}
+            ref={sceneRef}
+            onPlayCapture={(event) => {
+              if (event.target instanceof HTMLAudioElement) playback.pauseForMedia();
+            }}
             className="relative min-h-0 min-w-0 flex-1"
             data-testid="scene"
             data-scene-index={index}
@@ -294,7 +302,12 @@ export function App({ data }: { data: PlayerData }) {
           >
             {scene ? (
               <SceneErrorBoundary key={index} message={strings.unsupportedScene}>
-                <SceneView scene={scene} data={data} playback={playback} />
+                <SceneView
+                  scene={scene}
+                  data={data}
+                  playback={playback}
+                  onLinkClick={(link) => followSlideLink(link, scenes, goTo)}
+                />
               </SceneErrorBoundary>
             ) : (
               <UnavailableScene message={strings.emptyClassroom} />

@@ -619,7 +619,6 @@ export const defaultRunStepServices: RunStepServices = {
   async generateImage(_ownerId, input, ctx) {
     const connections = [addressed('image', input.connection.providerId, input.connection)];
     return hidingConnections(connections, async () => {
-      // What a media Retry sends POST /api/generate/image.
       const result = await generateImageStep(
         {
           options: {
@@ -653,10 +652,8 @@ export const defaultRunStepServices: RunStepServices = {
   async generateVideo(_ownerId, input, ctx) {
     const connections = [addressed('video', input.connection.providerId, input.connection)];
     return hidingConnections(connections, async () => {
-      // What a media Retry sends POST /api/generate/video.
       const result = await generateVideoStep(
         {
-          fromOutline: true,
           options: {
             prompt: input.request.prompt,
             aspectRatio: input.request.aspectRatio,

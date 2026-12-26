@@ -139,6 +139,32 @@ describe.skipIf(!contractUrl)('agent event NOTIFY delivery', () => {
     expect(sessionWake).toHaveBeenCalledTimes(2);
   });
 
+  it('wakes for what a lost connection missed, and for every event after it', async () => {
+    const before = sessionWake.mock.calls.length;
+    const listeners = `FROM pg_stat_activity
+      WHERE datname = current_database() AND application_name = 'openmaic-agent-notify-bus'`;
+    const append = (text: string) =>
+      store.appendControlEvent('session-notify', {
+        ts: Date.now(),
+        type: 'message_update',
+        data: { text },
+      });
+    const { rows } = await pool.query(`SELECT pid, pg_terminate_backend(pid) ${listeners}`);
+    expect(rows).toHaveLength(1);
+    // Nobody listens now, so this notification is lost.
+    await append('missed');
+    await waitForWake(sessionWake, before + 1);
+
+    await expect
+      .poll(async () => (await pool.query(`SELECT pid ${listeners} AND state = 'idle'`)).rows, {
+        timeout: 5_000,
+      })
+      .toHaveLength(1);
+    const reconnected = sessionWake.mock.calls.length;
+    await append('after');
+    await waitForWake(sessionWake, reconnected + 1);
+  });
+
   it('never wakes on a rolled-back append (NOTIFY delivers only at commit)', async () => {
     const before = sessionWake.mock.calls.length;
     await expect(

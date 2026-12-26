@@ -18,6 +18,7 @@ import {
   type OwnerScopedDocumentStore,
 } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import type { AppDocument } from '@/lib/document-store/persistence-types';
 import { FolderNameError, validateFolderName } from '@/lib/utils/folder-name-validation';
 
 import { authorizeCourseWriteIn } from './access';
@@ -68,6 +69,21 @@ export function createCourseOnce(
   return once(principal, command, async (documents, tx) =>
     courseReceipt(tx, (await createCourseIn(documents, course)).id),
   );
+}
+
+/** Create the course `document` holds, under its own id. */
+export function createCourseWithIdOnce(
+  principal: OwnerPrincipal,
+  key: string,
+  document: AppDocument,
+  request: unknown,
+): Promise<AcceptedCommand> {
+  const { id } = document.stage;
+  const command = { type: 'course', action: 'add', target: id, key, request };
+  return once(principal, command, async (documents, tx) => {
+    await documents.createDocument(document);
+    return courseReceipt(tx, id);
+  });
 }
 
 export function renameCourseOnce(

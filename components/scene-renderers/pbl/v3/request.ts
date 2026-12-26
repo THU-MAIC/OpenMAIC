@@ -1,3 +1,5 @@
+import { getClientTranslation } from '@/lib/i18n';
+import { hostErrorText } from '@/lib/i18n/error-text';
 import { readPblJson } from '@/lib/pbl/v3/response';
 import { sandboxErrorMessage } from '@/lib/sandbox/error-message';
 import { rethrowConnectionLoss, SandboxRequestError } from '@/components/sandbox/client';
@@ -17,7 +19,7 @@ export async function pblRequest<T>(
   const data = await readPblJson(response);
   if (!response.ok)
     throw new SandboxRequestError(
-      sandboxErrorMessage(data.error),
+      hostErrorText(getClientTranslation, data.error?.code) ?? sandboxErrorMessage(data.error),
       response.status,
       data.error?.code,
       data.error?.reason,

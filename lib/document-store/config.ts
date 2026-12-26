@@ -10,17 +10,23 @@ export interface DocumentStorageValidators {
   validateStage: StageValidator;
 }
 
-export type DocumentStoreFactory = (
-  validators: DocumentStorageValidators,
-) => DocumentStore<AppScene, AppStage>;
+/**
+ * What the browser does with the document store: it reads courses. Courses are
+ * written through the Runtime (`lib/course-saving`).
+ */
+export type CourseReader = Pick<
+  DocumentStore<AppScene, AppStage>,
+  'loadDocument' | 'getScene' | 'listDocuments'
+>;
+
+export type DocumentStoreFactory = (validators: DocumentStorageValidators) => CourseReader;
 
 export interface DocumentStorageOptions {
   /**
-   * A DocumentStore instance, or a factory evaluated lazily until it first
-   * succeeds. Factories receive the app validators and must inject them into
-   * server-backed stores so every backend preserves the app write boundary.
+   * A store, or a factory evaluated lazily until it first succeeds. Factories
+   * receive the app validators.
    */
-  store?: DocumentStore<AppScene, AppStage> | DocumentStoreFactory;
+  store?: CourseReader | DocumentStoreFactory;
 }
 
 let options: DocumentStorageOptions | undefined;
@@ -39,10 +45,8 @@ let resolutionStarted = false;
  * configured store, document storage does not resolve.
  *
  * A store factory is called lazily by `getDocumentStore()` until it first
- * succeeds. It receives `validateAppScene` and `validateAppStage`; inject those
- * validators into a server-backed store (for example, `HttpDocumentStore`) so
- * the app's widened scene union and stage rules remain enforced at the client
- * write boundary.
+ * succeeds. It receives `validateAppScene` and `validateAppStage`, which
+ * `HttpDocumentStore` asks for.
  *
  * Dev-mode limitation: configuration and consumer caches live in separate
  * modules, so partial HMR replacement can fragment their module-level state.
@@ -103,7 +107,7 @@ export function resetDocumentStorageForTests(): void {
 }
 
 /** @internal Resolve and seal the configured store override, if any. */
-export function resolveConfiguredDocumentStore(): DocumentStore<AppScene, AppStage> | undefined {
+export function resolveConfiguredDocumentStore(): CourseReader | undefined {
   resolutionStarted = true;
   const configured = options?.store;
   return typeof configured === 'function'

@@ -279,18 +279,12 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # 選填：openmaic.yml 的其他�
 
 ### API 呼叫端與已棄用的請求欄位
 
-從 1.7.0 起，下列連線欄位一律回傳附遷移說明的 HTTP 400，不受 `allowUserKeys` 影響。一般呼叫使用插槽，測試已儲存的供應商使用 `provider`，預覽使用 `previewProvider` / `previewModel`。PDF 請求仍可選擇 `unpdf` 等本機剖析器。逐次請求的思考設定及百度子來源會被忽略。
+從 1.7.0 起，下列連線欄位一律回傳附遷移說明的 HTTP 400，不受 `allowUserKeys` 影響。一般呼叫使用插槽，測試已儲存的供應商使用 `provider`。PDF 請求仍可選擇 `unpdf` 等本機剖析器。逐次請求的思考設定及百度子來源會被忽略。
 
 | 路由 | 退役欄位 |
 | --- | --- |
 | `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
-| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (未指定已儲存供應商時) |
-| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
 | `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (僅遠端) |
-| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
-| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
 
 生成請求不再需要攜帶 key 或模型選擇：`/api/generate-classroom` 等無瀏覽器 API 呼叫會依呼叫端所在的工作區，透過與 Web 端相同的插槽解析模型。
 
@@ -508,9 +502,6 @@ NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI=true
 # 顯示影片匯出入口
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true
 
-# 顯示實驗性 PPTX 匯入入口
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true
-
 # 帳戶選單「文件」開啟的文件站網址（預設同源 /docs）
 NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 ```
@@ -519,7 +510,7 @@ NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 
 舊版 director-graph 課堂對話已移除，`NEXT_PUBLIC_PI_CHAT_ENABLED` 不再選擇對話鏈路。請從設定中刪除此變數：production 建置只接受未設定、空字串、`true` 或 `1`（精確比對），其他任何值都會建置失敗並提示遷移方式。使用 Docker Compose 時，服務的 `env_file`（`.env.local`）提供的是執行時值，不會進入建置參數。
 
-PPTX 匯入目前仍是實驗性入口，解析結果尚未完整整合至課堂資料流。以上 `NEXT_PUBLIC_*` 變數都是建置時開關；Docker 部署還需要透過 build args 傳入，不能只寫在容器執行時環境變數中。
+以上 `NEXT_PUBLIC_*` 變數都是建置時開關；Docker 部署還需要透過 build args 傳入，不能只寫在容器執行時環境變數中。
 
 ## 其他伺服器端選項
 

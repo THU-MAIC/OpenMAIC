@@ -156,7 +156,7 @@ function stubFetch() {
         folderReads += 1;
         return folders();
       }
-      if (url.pathname === '/api/generate-classroom/capabilities') return json({ materials: {} });
+      if (url.pathname === '/api/v1/generation-options') return json({ materials: {} });
       if (url.pathname === '/api/v1/materials') {
         libraryCalls.push(url.searchParams);
         return library(url.searchParams);

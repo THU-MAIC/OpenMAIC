@@ -100,6 +100,12 @@ export interface GenerationRunInput {
   voice?: { providerId: string; voiceId: string; speed?: number };
   /** Accepted for older clients; successful uploads are retained regardless. */
   releaseMaterials?: boolean;
+  /**
+   * Set for a media-only run (see `./media-start.ts`): the images and videos
+   * of an existing course it generates. It runs no step, and the fields above
+   * say nothing.
+   */
+  media?: { courseId: string; elementIds: string[] };
 }
 
 /** The outline a run generated, as last confirmed or edited. */

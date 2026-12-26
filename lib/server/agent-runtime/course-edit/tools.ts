@@ -14,6 +14,7 @@ import type {
   SlideContent,
 } from '@/lib/types/stage';
 import { matchOutlineEntries } from '../course-outline-union';
+import { changeDocument } from '../document-writes';
 import { persistStampedNarration } from '../narration-writeback';
 import {
   createBlankScene,
@@ -399,20 +400,14 @@ function result(text: string, details: Record<string, unknown>, isError = false)
   return { content: [{ type: 'text' as const, text }], details, ...(isError ? { isError } : {}) };
 }
 
-/** Reload, apply one mutation, save — so a concurrent edit of another page is kept. */
+/** Apply one mutation to the course as it is stored now, so nothing saved meanwhile is lost. */
 export async function persistLatestDocument(
   deps: CourseToolDeps,
   stageId: string,
   signal: AbortSignal | undefined,
   mutate: (doc: CourseDocument) => CourseDocument,
 ): Promise<CourseDocument | null> {
-  return runStageMutation(signal, async () => {
-    const latest = await deps.store.loadDocument(stageId);
-    if (!latest) return null;
-    const next = mutate(latest);
-    await deps.store.saveDocument(next);
-    return next;
-  });
+  return runStageMutation(signal, () => changeDocument(deps.store, stageId, mutate));
 }
 
 function resolveScene(scenes: readonly Scene[], target: { sceneId?: string; order?: number }) {

@@ -137,6 +137,22 @@ describe('material tool presentation', () => {
     expect(JSON.stringify(presentation)).not.toContain('mat_private_wire_id');
   });
 
+  it('labels pooled images without exposing their ids', () => {
+    const presentation = presentTool(
+      toolNode({
+        toolName: 'read_material',
+        toolArgs: { materialId: 'ast_private' },
+        toolState: 'failed',
+      }),
+    );
+    expect(presentation).toMatchObject({
+      label: translate('workbench.tool.label.viewImage'),
+      errorText: translate('workbench.tool.error.viewImage'),
+      hidePayload: true,
+    });
+    expect(JSON.stringify(presentation)).not.toContain('ast_private');
+  });
+
   // #1880: only the call itself failing is an error; a file that failed to
   // parse is part of a successful result.
   it('keeps a successful listing with a failed file a success, with no error text', () => {

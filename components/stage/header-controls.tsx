@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
@@ -27,15 +27,15 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { useStageStore } from '@/lib/store';
 import { useMediaGenerationStore } from '@/lib/store/media-generation';
-import { useExportPPTX } from '@/lib/export/use-export-pptx';
-import { useExportClassroom } from '@/lib/export/use-export-classroom';
-import { classroomHasPlaybackMedia, useExportHtml } from '@/lib/export/use-export-html';
-import { isScriptExportReady, useExportScript } from '@/lib/export/use-export-script';
+import { exportCourse, resumeExports } from '@/lib/export/export-course';
+import { hasPlaybackMedia, isExportReady } from '@/lib/export/export-ready';
 import { isVideoExportEnabled } from '@/lib/config/feature-flags';
 import { showViewerCopyHint } from '@/lib/export/copy-hint';
 import { isWorkbenchEnabled } from '@/lib/config/feature-flags';
+import { useExportBusy } from '@/lib/store/export-busy';
 import { useVideoRenderStore } from '@/lib/store/video-render';
 import { isVideoExportReady } from '@/lib/video-export-app/export-ready';
+import { useResumeRender } from '@/lib/video-export-app/use-render-video';
 import { CircularProgress } from '@/components/ui/circular-progress';
 import { VideoExportDialog } from './video-export-dialog';
 import { LanguageSwitcher } from '../language-switcher';
@@ -51,7 +51,9 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import type { StageMode } from '@/lib/types/stage';
+import type { StartExportBody } from '@/runtime/contract/generated/sdk';
 import { ClassroomModeSwitch } from '@/components/workbench/ClassroomModeSwitch';
+import { useIsHidden, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 
 function useSafeRouter() {
   try {
@@ -162,9 +164,11 @@ export function HeaderControls({
   showCourseActions = true,
   variant = 'default',
 }: HeaderControlsProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { theme, setTheme } = useTheme();
   const router = useSafeRouter();
+  const { courseActions } = useWorkbenchShellExtensions();
+  const settingsHidden = useIsHidden('settings');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [videoDialogOpen, setVideoDialogOpen] = useState(false);
   const [copying, setCopying] = useState(false);
@@ -239,11 +243,19 @@ export function HeaderControls({
   const failedOutlines = useStageStore((s) => s.failedOutlines);
   const isOwner = useStageStore((s) => s.isOwner);
   const mediaTasks = useMediaGenerationStore((s) => s.tasks);
-  const { exporting: isExporting, exportPPTX, exportResourcePack } = useExportPPTX();
-  const { exporting: isExportingZip, exportClassroomZip } = useExportClassroom();
-  const { exporting: isExportingHtml, exportStandaloneHtml } = useExportHtml();
-  const { exporting: isExportingScript, exportScriptDocx, exportScriptMd } = useExportScript();
+  const exporting = useExportBusy();
+  const latestT = useRef(t);
+  useEffect(() => {
+    latestT.current = t;
+  }, [t]);
+  useEffect(() => resumeExports((key, options) => latestT.current(key, options)), []);
+  const exportAs = (what: Pick<StartExportBody, 'format' | 'placeholders' | 'narration'>) => {
+    if (!stage?.id) return;
+    const classroomUrl = `${window.location.origin}/classroom/${encodeURIComponent(stage.id)}`;
+    void exportCourse(stage.id, { ...what, language: locale, classroomUrl }, t);
+  };
   const videoExportEnabled = isVideoExportEnabled();
+  useResumeRender(videoExportEnabled ? stage?.id : undefined);
   // Video render lives in a global store so its progress ring stays on the
   // export button even after the menu closes / scenes switch mid-render.
   const videoRendering = useVideoRenderStore(
@@ -259,19 +271,18 @@ export function HeaderControls({
   // Keep the original full-generation gate for the export menu. Script files
   // are text-only, but the latest review confirmed that this menu intentionally
   // stays unavailable until all media tasks have completed or failed.
-  const canExport = isScriptExportReady({ scenes, generatingOutlines, failedOutlines }, mediaTasks);
+  const canExport = isExportReady({ scenes, generatingOutlines, failedOutlines }, mediaTasks);
   // The video export is the exception for videos: it skips the ones still
   // generating and says so, so they do not hold it back.
   const canExportVideo =
     videoExportEnabled &&
     isVideoExportReady({ scenes, generatingOutlines, failedOutlines }, mediaTasks);
   const canOpenExportMenu = canExport || canExportVideo;
-  const anyExporting = isExporting || isExportingZip || isExportingHtml || isExportingScript;
   const exportLabel = canExport
     ? t('export.pptx')
     : t(canExportVideo ? 'export.video' : 'share.notReady');
   // Only read while the menu is open: the scan walks every scene's actions.
-  const htmlHasPlaybackMedia = exportMenuOpen && classroomHasPlaybackMedia(scenes);
+  const htmlHasPlaybackMedia = exportMenuOpen && hasPlaybackMedia(scenes);
 
   const compact = variant === 'compact';
   const editChecked = mode === 'edit';
@@ -322,17 +333,17 @@ export function HeaderControls({
     <DropdownMenu modal={false} open={exportMenuOpen} onOpenChange={setExportMenuOpen}>
       <DropdownMenuTrigger asChild>
         <button
-          disabled={!canOpenExportMenu || anyExporting}
-          title={anyExporting ? t('export.exporting') : exportLabel}
+          disabled={!canOpenExportMenu || exporting}
+          title={exporting ? t('export.exporting') : exportLabel}
           className={cn(
             'shrink-0 p-2 rounded-full transition-all',
-            canOpenExportMenu && !anyExporting
+            canOpenExportMenu && !exporting
               ? 'text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm'
               : 'text-gray-300 dark:text-gray-600 cursor-not-allowed opacity-50',
           )}
           aria-label={exportLabel}
         >
-          {anyExporting ? (
+          {exporting ? (
             <Loader2 className="w-4 h-4 animate-spin" />
           ) : videoRendering ? (
             // Persistent ring: video render runs in the background; keep it
@@ -358,14 +369,14 @@ export function HeaderControls({
           <DropdownMenuSubContent className="min-w-[240px]">
             <ExportMenuItem
               disabled={!canExport}
-              onSelect={() => exportPPTX({ includePlaceholders: true })}
+              onSelect={() => exportAs({ format: 'pptx', placeholders: true })}
               icon={<FileDown className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />}
               label={t('export.withPlaceholders')}
               description={t('export.withPlaceholdersDesc')}
             />
             <ExportMenuItem
               disabled={!canExport}
-              onSelect={() => exportPPTX({ includePlaceholders: false })}
+              onSelect={() => exportAs({ format: 'pptx', placeholders: false })}
               icon={<FileDown className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />}
               label={t('export.slidesOnly')}
               description={t('export.slidesOnlyDesc')}
@@ -389,22 +400,22 @@ export function HeaderControls({
           <DropdownMenuSubContent className="min-w-[240px]">
             <ExportMenuItem
               disabled={!canExport}
-              onSelect={() => exportResourcePack({ includePlaceholders: true })}
+              onSelect={() => exportAs({ format: 'resource-pack', placeholders: true })}
               icon={<Package className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />}
               label={t('export.packWithPlaceholders')}
               description={t('export.withPlaceholdersDesc')}
             />
             <ExportMenuItem
               disabled={!canExport}
-              onSelect={() => exportResourcePack({ includePlaceholders: false })}
+              onSelect={() => exportAs({ format: 'resource-pack', placeholders: false })}
               icon={<Package className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />}
               label={t('export.packSlidesOnly')}
             />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <ExportMenuItem
-          disabled={!canExport || isExportingZip}
-          onSelect={exportClassroomZip}
+          disabled={!canExport}
+          onSelect={() => exportAs({ format: 'course-package' })}
           title={canExport ? undefined : t('export.mediaPending')}
           icon={<Archive className="w-4 h-4 text-gray-400 shrink-0" />}
           label={t('export.classroomZip')}
@@ -435,8 +446,8 @@ export function HeaderControls({
             ).map((variant) => (
               <ExportMenuItem
                 key={variant}
-                disabled={!canExport || isExportingHtml}
-                onSelect={() => exportStandaloneHtml({ includeNarration: variant === 'narration' })}
+                disabled={!canExport}
+                onSelect={() => exportAs({ format: 'html', narration: variant === 'narration' })}
                 icon={<FileCode className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />}
                 label={t(
                   variant === 'narration' ? 'export.htmlWithNarration' : 'export.htmlSilent',
@@ -461,15 +472,15 @@ export function HeaderControls({
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="min-w-[240px]">
             <ExportMenuItem
-              disabled={!canExport || isExportingScript}
-              onSelect={exportScriptMd}
+              disabled={!canExport}
+              onSelect={() => exportAs({ format: 'script-md' })}
               icon={<NotebookText className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />}
               label={t('export.scriptMd')}
               description={t('export.scriptMdDesc')}
             />
             <ExportMenuItem
-              disabled={!canExport || isExportingScript}
-              onSelect={exportScriptDocx}
+              disabled={!canExport}
+              onSelect={() => exportAs({ format: 'script-docx' })}
               icon={
                 <NotebookText
                   className="w-4 h-4 text-gray-400 dark:text-gray-500"
@@ -600,15 +611,19 @@ export function HeaderControls({
           </DropdownMenu>
 
           {/* Settings */}
-          <button
-            onClick={() => setSettingsOpen(true)}
-            className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
-            aria-label={t('settings.title')}
-          >
-            <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
-          </button>
+          {!settingsHidden ? (
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
+              aria-label={t('settings.title')}
+            >
+              <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
+            </button>
+          ) : null}
         </div>
       ) : null}
+
+      {showCourseActions && stage?.id ? courseActions?.({ id: stage.id, name: stage.name }) : null}
 
       {/* Viewer course creation / copy actions:
           - Both `makeOwnCourseHref` and `showCopyAction`: single "Make your own course"

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
+import { voiceHttpError, VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
 import type { AccountVoice } from '@/lib/audio/types';
 import type {
   VoiceRegistrationAdapter,
@@ -69,7 +69,10 @@ async function fetchVoiceResponse<T>(
   );
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error(`ElevenLabs voice request failed (HTTP ${response.status}).`);
+    throw voiceHttpError(
+      response.status,
+      `ElevenLabs voice request failed (HTTP ${response.status}).`,
+    );
   }
   const data = schema.safeParse(await response.json().catch(() => undefined));
   if (!data.success) throw new Error('Invalid ElevenLabs voice response.');

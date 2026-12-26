@@ -3,6 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useCallback, useState, type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Slide } from '@openmaic/dsl';
+import {
+  applyEditorTransaction,
+  createEditorHistory,
+  redoEditorTransaction,
+  undoEditorTransaction,
+} from '../../src/core';
 import type { EditableSlideCanvasProps, Selection } from '../../src/react/types';
 import type {
   TextEditCommand,
@@ -272,6 +278,7 @@ afterEach(() => {
   canvasMock.latestProps = null;
   canvasMock.activeController = null;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('EditableSlideCanvasWithUI canonical host', () => {
@@ -447,6 +454,148 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
         operations: [{ type: 'element.deleteMany', elementIds: ['text-1'] }],
       }),
     );
+  });
+
+  function mockImageLoad(success = true) {
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:local', revokeObjectURL });
+    vi.stubGlobal(
+      'Image',
+      class {
+        naturalWidth = 320;
+        naturalHeight = 180;
+        onload?: () => void;
+        onerror?: () => void;
+        set src(value: string) {
+          if (!success) {
+            this.onerror?.();
+            return;
+          }
+          expect(value).toBe('blob:local');
+          this.onload?.();
+        }
+      },
+    );
+    return revokeObjectURL;
+  }
+
+  it.each(['Insert image', 'Replace image'])(
+    'rejects a renamed text file on %s',
+    async (action) => {
+      const revokeObjectURL = mockImageLoad(false);
+      const fileToSrc = vi.fn().mockResolvedValue('ast_uploaded');
+      const onError = vi.fn();
+      const replace = action === 'Replace image';
+      const { baseElement, onTransaction } = renderEditor({
+        host: { fileToSrc, onError },
+        initialSelection: replace ? { elementIds: ['image-1'], primaryId: 'image-1' } : undefined,
+      });
+      fireEvent.click(await screen.findByRole('button', { name: action }));
+      const files = [new File(['plain text'], 'lesson.png', { type: 'image/png' })];
+      if (replace) {
+        fireEvent.change(baseElement.querySelector('input[type=file]')!, { target: { files } });
+      } else {
+        fireEvent.drop(screen.getByText('Drop a file or click to choose'), {
+          dataTransfer: { files },
+        });
+      }
+      await waitFor(() =>
+        expect(onError).toHaveBeenCalledWith({
+          code: 'asset-type-mismatch',
+          message: 'This file is not a valid image.',
+        }),
+      );
+      expect(fileToSrc).not.toHaveBeenCalled();
+      expect(onTransaction).not.toHaveBeenCalled();
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:local');
+    },
+  );
+
+  it('previews a dropped SVG with an empty MIME type as an image', async () => {
+    const fileToSrc = vi.fn().mockResolvedValue('data:image/svg+xml;base64,PHN2Zy8+');
+    const { onTransaction } = renderEditor({ host: { fileToSrc } });
+    mockImageLoad();
+    fireEvent.click(await screen.findByRole('button', { name: 'Insert image' }));
+    fireEvent.drop(screen.getByText('Drop a file or click to choose'), {
+      dataTransfer: { files: [new File(['<svg/>'], 'diagram.SVG')] },
+    });
+    await waitFor(() => expect(onTransaction).toHaveBeenCalledTimes(1));
+    expect(fileToSrc).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/svg+xml' }));
+  });
+
+  it.each([
+    ['Insert image', 'image/png', 'png', 'choose'],
+    ['Insert image', 'image/png', 'png', 'drop'],
+    ['Replace image', 'image/png', 'png', 'choose'],
+    ['Insert video', 'video/mp4', 'mp4', 'drop'],
+    ['Insert audio', 'audio/mpeg', 'mp3', 'choose'],
+  ])('%s (%s, %s, %s) writes the stored file id', async (action, mime, ext, method) => {
+    const file = new File(['bytes'], 'lesson.' + ext, { type: mime });
+    const fileToSrc = vi.fn().mockResolvedValue('ast_uploaded');
+    const replace = action === 'Replace image';
+    const { baseElement, onTransaction } = renderEditor({
+      host: { fileToSrc },
+      initialSelection: replace ? { elementIds: ['image-1'], primaryId: 'image-1' } : undefined,
+    });
+    const revokeObjectURL = mockImageLoad();
+    fireEvent.click(await screen.findByRole('button', { name: action }));
+    if (method === 'drop') {
+      fireEvent.drop(screen.getByText('Drop a file or click to choose'), {
+        dataTransfer: { files: [file] },
+      });
+    } else {
+      fireEvent.change(baseElement.querySelector('input[type=file]')!, {
+        target: { files: [file] },
+      });
+    }
+    await waitFor(() => expect(onTransaction).toHaveBeenCalledTimes(1));
+    expect(fileToSrc).toHaveBeenCalledWith(file);
+    const transaction = onTransaction.mock.calls[0][0];
+    const original = createEditorHistory({ type: 'slide', canvas: slide });
+    const edited = applyEditorTransaction(original, transaction);
+    const undone = undoEditorTransaction(edited);
+    expect(undone.present).toEqual(original.present);
+    expect(redoEditorTransaction(undone).present).toEqual(edited.present);
+    expect(fileToSrc).toHaveBeenCalledTimes(1);
+    const [operation] = transaction.operations;
+    if (replace) {
+      expect(operation).toMatchObject({
+        type: 'element.update',
+        elementId: 'image-1',
+        patch: { src: 'ast_uploaded' },
+      });
+    } else {
+      expect(operation).toMatchObject({
+        type: 'element.add',
+        element: {
+          type: mime.split('/')[0],
+          src: 'ast_uploaded',
+          ...(ext === 'png' ? { width: 320, height: 180 } : { ext }),
+        },
+      });
+    }
+    if (ext === 'png') expect(revokeObjectURL).toHaveBeenCalledWith('blob:local');
+  });
+
+  it('reports a failed upload without inserting anything', async () => {
+    mockImageLoad();
+    const onError = vi.fn();
+    const { onTransaction } = renderEditor({
+      host: { fileToSrc: vi.fn().mockRejectedValue(new Error('upload failed')), onError },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Insert image' }));
+    fireEvent.drop(screen.getByText('Drop a file or click to choose'), {
+      dataTransfer: { files: [new File(['bytes'], 'lesson.png', { type: 'image/png' })] },
+    });
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code: 'asset-read-failed',
+          message: 'Unable to read file',
+        }),
+      ),
+    );
+    expect(onTransaction).not.toHaveBeenCalled();
   });
 
   it('keeps the image replacement picker outside the toolbar visible without host styles', async () => {

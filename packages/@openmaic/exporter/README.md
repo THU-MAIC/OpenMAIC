@@ -22,7 +22,8 @@ const pptx = await exportPptx(slides, {
 the default viewport. The result is a `Blob`. Inline assets can be embedded
 directly. Supply `fetchAsset` to embed bytes for external or storage-backed
 references. A browser host can optionally provide a video poster capture
-callback.
+callback. In Node, supply `rasterizeSvg` to draw the PNG that goes next to each
+SVG for viewers that cannot show SVG.
 
 ## Portable classrooms
 

@@ -26,6 +26,7 @@ import { LEGACY_CLASSROOM_IMPORT_MIGRATIONS } from './legacy-classroom-imports';
 import { LEGACY_IMPORT_BINDING_MIGRATIONS } from './legacy-import-bindings';
 import { OWNER_MATERIAL_MIGRATIONS } from './owner-materials';
 import { OWNER_MERGE_MIGRATIONS } from './owner-merges';
+import { OWNER_PROFILE_MIGRATIONS } from './owner-profiles';
 import { RESOURCE_REVISION_MIGRATIONS } from './resource-revisions';
 import { RUNTIME_COMMAND_MIGRATIONS } from './runtime-commands';
 import { SANDBOX_ENVIRONMENT_MIGRATIONS } from './sandbox-environments';
@@ -53,6 +54,7 @@ export const APP_SCHEMA_STORES: readonly SchemaMigrationSet[] = [
   OWNER_AGENT_MIGRATIONS,
   RUNTIME_COMMAND_MIGRATIONS,
   PLAN_ACCOUNT_SIGN_IN_MIGRATIONS,
+  OWNER_PROFILE_MIGRATIONS,
   AGENT_SESSION_PG_MIGRATIONS,
   AGENT_SESSION_MATERIAL_PG_MIGRATIONS,
   SESSION_MATERIAL_LINK_MIGRATIONS,

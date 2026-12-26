@@ -910,10 +910,8 @@ export async function inlineHtmlAssets(
   return { html: out, report, unresolved: unresolvedAssetUrls(out) };
 }
 
-/** Keep library and proxy resolution in the host for both export paths. */
-export async function inlineExportHtmlAssets(html: string, options?: InlineOptions, useSdk = true) {
-  if (!useSdk) return inlineHtmlAssets(html, options);
-
+/** Keep library and proxy resolution in the host. */
+export async function inlineExportHtmlAssets(html: string, options?: InlineOptions) {
   const exporter = await import('@openmaic/exporter/html');
   return exporter.inlineHtmlAssets(prepareInteractiveHtml(html, options?.baseUrl), {
     fetchAsset: options?.fetcher ?? createAssetFetcher(options),

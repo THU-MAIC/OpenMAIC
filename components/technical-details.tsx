@@ -3,20 +3,40 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
+import { ErrorAction } from '@/components/error-action';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { cn } from '@/lib/utils';
 
 /**
- * The code and original text of a failure, closed until it is asked for, below
- * the sentence that explains it: the disclosure of the workbench's notices
+ * Below the sentence that explains a failure: the host's action for its code, then
+ * the code and original text, closed until they are asked for: the disclosure of the workbench's notices
  * (`components/workbench/chat/system-node.tsx`) on the app's own colors.
  */
-export function TechnicalDetails({ code, message }: { code?: string; message?: string }) {
+export function TechnicalDetails({
+  code,
+  message,
+  onRetry,
+  align = 'center',
+}: {
+  code?: string;
+  message?: string;
+  /** What the page's own retry does, for the host's action. */
+  onRetry?: () => void;
+  /** Where the sentence above is aligned. */
+  align?: 'center' | 'start';
+}) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const detail = [code, message].filter(Boolean).join('\n');
   if (!detail) return null;
   return (
-    <div className="flex w-full flex-col items-center gap-1">
+    <div
+      className={cn(
+        'flex w-full flex-col gap-1',
+        align === 'start' ? 'items-start' : 'items-center',
+      )}
+    >
+      <ErrorAction code={code} onRetry={onRetry} />
       <button
         type="button"
         aria-expanded={open}

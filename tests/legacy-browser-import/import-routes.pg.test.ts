@@ -21,6 +21,7 @@ import { freshStageId } from '@/lib/legacy-browser-import/ids';
 import { LEDGER_KEY, loadLedger } from '@/lib/legacy-browser-import/ledger';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 
+import { deleteCourseAs, saveCourseAs } from '../helpers/owner-courses';
 import { startTestRuntime } from '../helpers/web-runtime';
 import { MemoryStorage, NOW, course, dumpLegacyDatabases, freshBrowser } from './harness';
 import { DOCS_COURSE, GEN_IMAGE, NARRATION, TABLES_COURSE, seedLatestBrowser } from './fixtures';
@@ -90,6 +91,8 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
         : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
     });
   }
+
+  const owner = () => ({ cookie: `anonymous_id=${cookie}` });
 
   async function libraryIds(): Promise<string[]> {
     const body = (await (await call('/api/v1/courses')).json()) as { courses: { id: string }[] };
@@ -206,13 +209,12 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
     const audioId = docs.scenes[1]!.actions![0]!.audioId!;
     expect(await assetText(audioId)).toBe(Buffer.from(await NARRATION.arrayBuffer()).toString());
 
-    // Runtime, as the runtime contract serves it to this learner.
-    const sessions = (await (
-      await call(
-        `/api/persistence/runtime/stages/${DOCS_COURSE}/learners/${encodeURIComponent(OWNER_A)}/sessions`,
-      )
-    ).json()) as { kind: string }[];
-    expect(sessions.map((session) => session.kind).sort()).toEqual(['quizAttempt', 'whiteboard']);
+    // The learner's records. Quiz attempts are served by the Runtime only.
+    const sessions = await pool.query<{ kind: string }>(
+      'SELECT kind FROM runtime_sessions WHERE stage_id = $1 AND learner_key = $2 ORDER BY kind',
+      [DOCS_COURSE, OWNER_A],
+    );
+    expect(sessions.rows.map((row) => row.kind)).toEqual(['quizAttempt', 'whiteboard']);
 
     // Folders and membership, as the library lists them.
     const folders = (await (await call('/api/v1/folders')).json()) as {
@@ -241,15 +243,7 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
 
   it('imports under a fresh id when another owner holds the course id', async () => {
     cookie = COOKIE_B;
-    expect(
-      (
-        await call(
-          `/api/persistence/documents/${DOCS_COURSE}`,
-          'PUT',
-          course(DOCS_COURSE, [{ id: 'theirs', order: 0 }]),
-        )
-      ).status,
-    ).toBeLessThan(300);
+    await saveCourseAs(owner(), course(DOCS_COURSE, [{ id: 'theirs', order: 0 }]));
     cookie = COOKIE_A;
     await seedLatestBrowser(storage);
 
@@ -266,18 +260,8 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
   });
 
   it('leaves a course this owner deleted on the server deleted', async () => {
-    expect(
-      (
-        await call(
-          `/api/persistence/documents/${DOCS_COURSE}`,
-          'PUT',
-          course(DOCS_COURSE, [{ id: 'mine', order: 0 }]),
-        )
-      ).status,
-    ).toBeLessThan(300);
-    expect((await call(`/api/persistence/documents/${DOCS_COURSE}`, 'DELETE')).status).toBeLessThan(
-      300,
-    );
+    await saveCourseAs(owner(), course(DOCS_COURSE, [{ id: 'mine', order: 0 }]));
+    await deleteCourseAs(owner(), DOCS_COURSE);
     await seedLatestBrowser(storage);
 
     const outcome = await runLegacyBrowserImport({ storage, locks: null, now: () => NOW });
@@ -291,11 +275,9 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
 
   it('imports nothing for a second owner of the same browser', async () => {
     await seedLatestBrowser(storage);
-    // Owner A's run binds the browser, then stops on its first course write.
-    let failed = false;
+    // Owner A's run binds the browser, then cannot write its courses.
     onRequest = (method, path) => {
-      if (!failed && method === 'PUT' && path.startsWith('/api/persistence/documents/')) {
-        failed = true;
+      if (method === 'POST' && path.endsWith('/create')) {
         throw new TypeError('Failed to fetch');
       }
     };
@@ -318,7 +300,7 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
     // Another tab signs in as an unrelated owner right before the first
     // course is written: the server resolves B for that write.
     onRequest = (method, path) => {
-      if (method === 'PUT' && path.startsWith('/api/persistence/documents/')) cookie = COOKIE_B;
+      if (method === 'POST' && path.endsWith('/create')) cookie = COOKIE_B;
     };
 
     const outcome = await runLegacyBrowserImport({ storage, locks: null, now: () => NOW });
@@ -333,9 +315,7 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
   it('keeps an existing server course and fills in its media only', async () => {
     const synced = course(DOCS_COURSE, [{ id: 'docs-scene-2', order: 0, imageRef: 'gen_img_1' }]);
     synced.stage.name = 'Kept';
-    expect(
-      (await call(`/api/persistence/documents/${DOCS_COURSE}`, 'PUT', synced)).status,
-    ).toBeLessThan(300);
+    await saveCourseAs(owner(), synced);
     await seedLatestBrowser(storage);
 
     await runLegacyBrowserImport({ storage, locks: null, now: () => NOW });

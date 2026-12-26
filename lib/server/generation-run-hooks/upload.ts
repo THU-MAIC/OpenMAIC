@@ -1,4 +1,7 @@
-/** How the registration of an upload calls `authorizeUpload` (`lib/server/materials/keyed-commands.ts`). */
+/**
+ * How the registration of an upload calls `authorizeUpload`
+ * (`lib/server/materials/keyed-commands.ts`, `lib/server/course-import/commands.ts`).
+ */
 import { askHost, withoutCredentials } from './admission';
 import { getGenerationRunHooks } from './registry';
 import type { GenerationRunAttributes, UploadContext } from './types';

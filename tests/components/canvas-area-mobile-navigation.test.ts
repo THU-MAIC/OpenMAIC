@@ -8,7 +8,10 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),
 }));
 vi.mock('@/lib/workbench/panel-context', () => ({ useInWorkbenchPanel: () => false }));
-vi.mock('@/components/stage/scene-renderer', () => ({ SceneRenderer: () => null }));
+vi.mock('@/components/stage/scene-renderer', () => ({
+  SceneRenderer: () =>
+    createElement('div', { 'data-audio-element': '' }, createElement('button', { id: 'speaker' })),
+}));
 vi.mock('@/lib/contexts/scene-context', () => ({
   SceneProvider: ({ children }: { children: ReactNode }) => children,
 }));
@@ -128,4 +131,42 @@ describe('Phone control recovery', () => {
       }
     },
   );
+});
+
+it('leaves the lecture alone when the speaker of a slide is clicked', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const onPlayPause = vi.fn();
+  act(() =>
+    root.render(
+      createElement(CanvasArea, {
+        currentScene: {
+          id: 's',
+          type: 'slide',
+          title: 'Page',
+          content: { type: 'slide' },
+        } as Scene,
+        currentSceneIndex: 0,
+        scenesCount: 1,
+        mode: 'playback',
+        engineState: 'playing',
+        whiteboardOpen: false,
+        onPlayPause,
+        onPrevSlide: vi.fn(),
+        onNextSlide: vi.fn(),
+        onWhiteboardClose: vi.fn(),
+      }),
+    ),
+  );
+  const speaker = host.querySelector<HTMLButtonElement>('#speaker')!;
+  act(() => speaker.click());
+  expect(onPlayPause).not.toHaveBeenCalled();
+  // Next to the speaker, a click still plays and pauses the page.
+  act(() => speaker.parentElement!.parentElement!.click());
+  expect(onPlayPause).toHaveBeenCalledOnce();
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
 });

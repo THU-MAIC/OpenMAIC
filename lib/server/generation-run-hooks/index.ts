@@ -12,6 +12,8 @@
  * Server-only. See `./types.ts` for what each hook is given and when it runs.
  */
 export type {
+  ExportContext,
+  ExportDecision,
   GenerationExecutionContext,
   GenerationFailureClassification,
   GenerationRunAttributes,

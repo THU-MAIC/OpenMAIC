@@ -91,6 +91,9 @@
   margin: 0;
   animation: none;
 }
+.home-page[data-mobile='true'] .home-brand-lockup img {
+  width: 48px;
+}
 .home-mobile-heading {
   font-size: 23px;
   line-height: 32px;
@@ -213,7 +216,7 @@
 }
 .home-page[data-mobile='true'] .home-error {
   flex-shrink: 0;
-  max-height: 80px;
+  max-height: 120px;
   overflow: auto;
 }
 .home-page[data-mobile='true'] .home-footer {

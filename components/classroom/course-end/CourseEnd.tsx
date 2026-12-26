@@ -8,7 +8,7 @@
  * Under two seconds and never in the way: its buttons work from the first frame, and a
  * click or Esc during the sequence skips to its end.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ListChecks, ListX, RotateCcw, X, type LucideIcon } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { CompleteSummary } from '@/lib/classroom/complete-summary';
@@ -31,6 +31,7 @@ export function CourseEnd({
   courseName,
   pageCount,
   blurBehind,
+  section,
   onAction,
   onDismiss,
 }: {
@@ -39,6 +40,8 @@ export function CourseEnd({
   readonly pageCount: number;
   /** Blur what is behind. A live iframe is costly to blur, so it is only dimmed. */
   readonly blurBehind: boolean;
+  /** What the host adds above the buttons. */
+  readonly section?: ReactNode;
   readonly onAction: (action: CourseEndAction) => void;
   readonly onDismiss: () => void;
 }) {
@@ -189,6 +192,15 @@ export function CourseEnd({
             </>
           ) : null}
         </div>
+        {section ? (
+          <div
+            className="ce-up relative mt-4"
+            style={{ '--ce-d': '.5s' } as React.CSSProperties}
+            data-testid="course-end-host-section"
+          >
+            {section}
+          </div>
+        ) : null}
         <div className="ce-actions ce-up" style={{ '--ce-d': '.34s' } as React.CSSProperties}>
           {actions.map((action, index) => {
             const Icon = ACTION_ICON[action];

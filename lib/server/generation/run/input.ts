@@ -160,12 +160,12 @@ export function parseRunInput(raw: unknown): Parsed<GenerationRunInput> {
     if (!nickname.ok) return nickname;
     const bio = optionalText(value.bio, 'learnerProfile.bio', MAX_PROFILE_FIELD_CHARS);
     if (!bio.ok) return bio;
-    if (nickname.value || bio.value) {
-      learnerProfile = {
-        ...(nickname.value ? { nickname: nickname.value } : {}),
-        ...(bio.value ? { bio: bio.value } : {}),
-      };
-    }
+    // Kept when it is empty: the start then says that there is nothing to know,
+    // and the owner's stored profile does not take its place.
+    learnerProfile = {
+      ...(nickname.value ? { nickname: nickname.value } : {}),
+      ...(bio.value ? { bio: bio.value } : {}),
+    };
   }
 
   const releaseMaterials = optionalBoolean(body.releaseMaterials, 'releaseMaterials');

@@ -14,7 +14,7 @@ import {
 } from '@/runtime/contract/generated/sdk';
 import type { FolderRecord } from '@/lib/types/folder';
 import { FolderNameError, validateFolderName } from '@/lib/utils/folder-name-validation';
-import { sendCommand } from '@/lib/utils/runtime-command';
+import { requestDeadline, sendCommand } from '@/lib/utils/runtime-command';
 
 /** The most a page of the list may hold: the library is always read whole. */
 const COURSES_PER_PAGE = 500;
@@ -83,7 +83,7 @@ export function createCourseLibraryClient(fetchImpl: typeof fetch) {
     async deleteCourse(id: string): Promise<void> {
       try {
         await sendCommand('delete-course', (idempotencyKey) =>
-          runtime.deleteCourse({ id, idempotencyKey }),
+          runtime.deleteCourse({ id, idempotencyKey }, { signal: requestDeadline() }),
         );
       } catch (error) {
         if (!isNotFound(error)) throw error;

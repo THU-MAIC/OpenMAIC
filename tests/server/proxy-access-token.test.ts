@@ -110,7 +110,7 @@ describe('retired provider request headers', () => {
     'returns 400 with migration instructions for %s',
     async (name) => {
       vi.stubEnv('ACCESS_CODE', '');
-      const request = new NextRequest('http://localhost/api/generate/image', {
+      const request = new NextRequest('http://localhost/api/generate/tts', {
         method: 'POST',
         headers: { [name]: 'not-for-the-response' },
       });

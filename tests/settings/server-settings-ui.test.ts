@@ -3,21 +3,29 @@
 /**
  * The settings panels (Token Plan, Model Services, Course Model) on the
  * server's model configuration, driven through their components: what each
- * action sends to `/api/model-config`, what the server's locks disable, and
+ * action sends to the Runtime's model settings, what the server's locks disable, and
  * that no other request carries a key.
  *
  * The i18n hook returns keys (with interpolated values appended) and the
  * select primitive renders as a native <select>, so the flows can be driven
  * without a layout engine. Popovers and switches render for real.
  */
+import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import { act, createElement, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({
-    t: (key: string, options?: Record<string, unknown>) =>
-      options ? [key, ...Object.values(options)].join('|') : key,
+    t: (key: string, options?: Record<string, unknown>) => {
+      if (options?.fallbackLng === false) {
+        const found = key
+          .split('.')
+          .reduce<unknown>((group, name) => (group as Record<string, unknown>)?.[name], zhCN);
+        return found ?? options.defaultValue;
+      }
+      return options ? [key, ...Object.values(options)].join('|') : key;
+    },
     locale: 'en-US',
     setLocale: () => {},
   }),
@@ -98,6 +106,12 @@ import {
 } from '@/lib/model-settings/client';
 import { serviceEntries } from '@/lib/model-settings/services';
 
+import {
+  MODEL_SETTINGS_UPDATE_URL,
+  MODEL_SETTINGS_URL,
+  modelSettingsAnswer,
+  modelSettingsReceipt,
+} from '../helpers/model-settings-view';
 import { chatPreset, makeView, withLlm, workspaceProvider } from '../model-settings/fixtures';
 
 (
@@ -591,6 +605,20 @@ describe('Model Services → provider changes', () => {
     }
   });
 
+  it('shows a custom name in the service list and panel', () => {
+    const view = makeView({ providers: [{ ...workspaceProvider('qa'), name: 'QA Service' }] });
+    const { apply } = recordingApply(() => view);
+    mount(
+      createElement(ModelServicesPanel, { view, apply, tab: 'providers', onTabChange: () => {} }),
+    );
+    expect(document.querySelector('button[aria-pressed="true"]')?.textContent).toContain(
+      'QA Service',
+    );
+    expect(document.querySelector('.overflow-y-auto.p-4 p.truncate')?.textContent).toBe(
+      'QA Service',
+    );
+  });
+
   it("shows the server's providers read-only and says what only the server can set up", () => {
     const view = makeView({
       providers: [{ ...workspaceProvider('operator'), source: 'deployment', key: undefined }],
@@ -658,18 +686,17 @@ describe('Model Services → provider changes', () => {
     });
     const added = { ...view, revision: 1, providers: [workspaceProvider('acme')] };
     const calls: { url: string; init?: RequestInit }[] = [];
+    let written = false;
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      if (url === '/api/model-config') {
-        return new Response(JSON.stringify(init?.method === 'PUT' ? added : view), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
+      if (url === MODEL_SETTINGS_UPDATE_URL) {
+        written = true;
+        return Response.json(modelSettingsReceipt(1), { status: 202 });
       }
-      return new Response(JSON.stringify({ success: true }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      if (url === MODEL_SETTINGS_URL) {
+        return Response.json(modelSettingsAnswer(written ? added : view));
+      }
+      return Response.json({ message: 'Connection successful' });
     });
     vi.stubGlobal('fetch', fetchMock);
     const client = createModelSettingsClient(fetchMock);
@@ -688,13 +715,13 @@ describe('Model Services → provider changes', () => {
     click(byText('settings.testConnection'));
     await flush();
 
-    const verify = calls.find((call) => call.url === '/api/verify-model');
+    const verify = calls.find((call) => call.url === '/api/v1/providers/acme/check');
     expect(JSON.parse(String(verify?.init?.body))).toEqual({
-      provider: 'acme',
+      capability: 'chat',
       model: 'acme-large',
     });
     for (const call of calls) {
-      const isWrite = call.url === '/api/model-config' && call.init?.method === 'PUT';
+      const isWrite = call.url === MODEL_SETTINGS_UPDATE_URL;
       const text = `${call.url} ${String(call.init?.body ?? '')} ${JSON.stringify(call.init?.headers ?? {})}`;
       if (!isWrite) {
         expect(text).not.toContain('sk-secret-9876');
@@ -845,8 +872,8 @@ describe("the server's providers wherever chat models are offered", () => {
       'fetch',
       vi.fn(async (path) =>
         Response.json(
-          path === '/api/model-config'
-            ? view
+          path === MODEL_SETTINGS_URL
+            ? modelSettingsAnswer(view)
             : { success: true, status: { available: true, state, noticeAcknowledged: true } },
         ),
       ),
@@ -1068,6 +1095,8 @@ describe('TTS panel → Gemini TTS', () => {
   });
 });
 
+const FAILURE = zhCN.settings.serverConfig.failure;
+
 describe('review fixes', () => {
   it('makes the browser speech the narration from an empty workspace', async () => {
     const browserTts: PresetView = {
@@ -1112,6 +1141,55 @@ describe('review fixes', () => {
       { kind: 'slots', set: { tts: 'browser-native-tts' } },
     ]);
     expect(bases).toEqual([1, 2]);
+  });
+
+  it.each([
+    ['testConnection', 'PROVIDER_AUTH_FAILED', FAILURE.PROVIDER_AUTH_FAILED],
+    ['testConnection', 'RATE_LIMITED', zhCN.errors.RATE_LIMITED],
+    ['fetchModels', 'PROVIDER_UNREACHABLE', FAILURE.PROVIDER_UNREACHABLE],
+    ['fetchModels', 'PROVIDER_AUTH_FAILED', zhCN.settings.fetchModelsAuthError],
+    ['fetchModels', 'PROVIDER_NOT_FOUND', zhCN.settings.fetchModelsNoEndpoint],
+    ['fetchModels', 'UNKNOWN', 'settings.fetchModelsFailed'],
+  ])('localizes %s failures for %s and keeps the details', async (button, code, sentence) => {
+    const view = makeView({ providers: [workspaceProvider('acme')] });
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ error: { code, message: 'Server diagnostic' } }, { status: 403 }),
+    );
+    const entry = serviceEntries(view, 'chat', ['acme'])[0];
+    mount(createElement(ProviderConfigPanel, { view, apply: vi.fn(), entry }));
+    click(byText('settings.' + button));
+    await flush();
+    expect(document.body.textContent).toContain(sentence);
+    expect(document.body.textContent).not.toContain('Server diagnostic');
+    click(byText('workbench.system.technicalDetails'));
+    expect(document.body.textContent).toContain('Server diagnostic');
+  });
+
+  it.each([
+    ['MISSING_API_KEY', FAILURE.MISSING_API_KEY],
+    ['GENERATION_FAILED', 'settings.ttsTestFailed'],
+  ])('explains a failed speech test for %s and keeps the details', async (code, sentence) => {
+    const preset: PresetView = {
+      ...chatPreset,
+      id: 'openai-tts',
+      name: 'OpenAI TTS',
+      capabilities: { tts: { models: [], registryId: 'openai-tts' } },
+    };
+    const view = makeView({
+      presets: [preset],
+      providers: [workspaceProvider('openai-tts', preset)],
+    });
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ error: { code, message: 'Server diagnostic' } }, { status: 500 }),
+    );
+    const entry = serviceEntries(view, 'tts', ['openai-tts'])[0];
+    mount(createElement(TTSSettings, { view, apply: vi.fn(), entry }));
+    click(document.querySelector<HTMLElement>('button.w-32')!);
+    await flush();
+    expect(document.body.textContent).toContain(sentence);
+    expect(document.body.textContent).not.toContain('Server diagnostic');
+    click(byText('workbench.system.technicalDetails'));
+    expect(document.body.textContent).toContain('Server diagnostic');
   });
 
   it('does not report fetched models as added when saving them is refused', async () => {

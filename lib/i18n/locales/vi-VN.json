@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "Hãy nhờ quản trị viên kiểm tra cấu hình dịch vụ.",
     "back": "Quay lại",
     "you": "Bạn",
     "confirm": "Xác nhận",
@@ -9,11 +10,18 @@
     "retry": "Thử lại",
     "close": "Đóng"
   },
+  "imageErrors": {
+    "PROVIDER_AUTH_FAILED": "Dịch vụ tạo ảnh đã từ chối khóa API hiện tại. Vui lòng kiểm tra trong phần cài đặt.",
+    "PROVIDER_NOT_FOUND": "Dịch vụ tạo ảnh không tìm thấy mô hình hoặc địa chỉ API này. Vui lòng kiểm tra trong phần cài đặt.",
+    "PROVIDER_UNREACHABLE": "Không thể kết nối với dịch vụ tạo ảnh. Vui lòng kiểm tra mạng và địa chỉ API trong phần cài đặt, hoặc thử lại sau.",
+    "UPSTREAM_ERROR": "Dịch vụ tạo ảnh trả về lỗi. Vui lòng thử lại sau."
+  },
   "errors": {
     "UNAUTHENTICATED": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
     "RUNTIME_UNAVAILABLE": "Dịch vụ không phản hồi. Vui lòng thử lại sau.",
     "OWNER_RETIRED": "Dữ liệu hiện tại đã được chuyển vào tài khoản của bạn. Vui lòng đăng nhập để tiếp tục.",
     "OWNER_BUSY": "Một thay đổi khác đang được lưu. Vui lòng thử lại sau.",
+    "SKILL_NAME_INVALID": "Trong SKILL.md, hãy bắt đầu tên bằng my-, ví dụ my-notes. Dùng chữ thường a–z và chữ số 0–9, chỉ dùng một dấu gạch nối giữa các từ. Toàn bộ tên dài tối đa 64 ký tự.",
     "ACTIVE_RUN_LIMIT": "Đã đạt số khóa học tối đa được tạo cùng lúc. Vui lòng thử lại sau khi một khóa hoàn tất.",
     "MISSING_API_KEY": "Dịch vụ này chưa được cấu hình khóa API. Vui lòng thêm khóa trong phần cài đặt.",
     "MODEL_CONFIG_INVALID": "Cấu hình mô hình không hợp lệ. Vui lòng kiểm tra trong phần cài đặt.",
@@ -104,6 +112,20 @@
     "exporting": "Đang xuất…",
     "exportSuccess": "Xuất thành công",
     "exportFailed": "Xuất không thành công",
+    "keepsExporting": "Bạn có thể đóng trang này và tải tệp xuống tại đây sau.",
+    "ready": "{{name}} đã sẵn sàng",
+    "download": "Tải xuống",
+    "mediaMissing": "Không thể đưa vào {{count}} tệp hình ảnh, âm thanh hoặc video.",
+    "needsNetwork": "Một số trang tương tác vẫn tải nội dung từ {{hosts}} và cần kết nối internet.",
+    "error": {
+      "active": "Một lượt xuất khác vẫn đang chạy. Hãy thử lại khi hoàn tất.",
+      "busy": "Có quá nhiều lớp học đang được xuất. Vui lòng thử lại sau ít phút.",
+      "tooLarge": "Lớp học này quá lớn để xuất. Tệp lớp học có thể tối đa 1 GB, mỗi hình ảnh, âm thanh hoặc video tối đa 200 MB.",
+      "projectUnavailable": "Một dự án trong lớp học này không còn khả dụng nên không thể xuất lớp học.",
+      "unsaved": "Không thể lưu các thay đổi mới nhất nên lớp học chưa được xuất. Hãy kiểm tra kết nối và thử lại.",
+      "slidesTooLarge": "Nội dung đa phương tiện trên các slide quá lớn cho một tệp PowerPoint. Tổng cộng có thể tối đa 400 MB.",
+      "htmlTooLarge": "Lớp học này quá lớn cho một tệp ngoại tuyến. Nếu bạn đã xuất kèm lời thuyết minh và video, hãy thử xuất không kèm lời thuyết minh."
+    },
     "classroomZip": "Xuất lớp học dạng ZIP",
     "classroomZipDesc": "Cấu trúc bài học + tệp phương tiện",
     "viewerCopyHint": "Muốn có bản sao để chỉnh sửa? Tải về bằng “{{zip}}”, rồi dùng “{{importLabel}}” trong {{courses}}.",
@@ -113,13 +135,8 @@
     "htmlWithNarrationDesc": "Phát như trong lớp học: lời dẫn, phụ đề và đoạn video",
     "htmlSilent": "Không có lời dẫn",
     "htmlSilentDesc": "Tệp nhỏ hơn: phụ đề theo tốc độ đọc; không kèm video",
-    "htmlLarge": "Tệp đã xuất có dung lượng {{size}} MB và có thể mở chậm. Hãy xuất không có lời dẫn để có tệp nhỏ hơn.",
-    "htmlLargeSilent": "Tệp đã xuất có dung lượng {{size}} MB và có thể mở chậm.",
-    "htmlTooLarge": "Lớp học này sẽ tạo bản xuất khoảng {{size}} MB, quá lớn để lưu ngay cả dưới dạng ZIP. Hãy xuất không có lời dẫn.",
-    "htmlTooLargeSilent": "Lớp học này sẽ tạo ra bản xuất {{size}} MB, quá lớn để lưu.",
-    "htmlPageTooLarge": "Ngay cả khi hình ảnh và phương tiện được lưu thành tệp riêng, trang của lớp học này vẫn khoảng {{size}} MB, quá lớn để mở ổn định. Phương tiện trong các cảnh tương tác vẫn nằm trong trang; hãy xuất không có lời dẫn để loại bỏ chúng.",
-    "htmlPageTooLargeSilent": "Ngay cả khi hình ảnh và phương tiện được lưu thành tệp riêng, trang của lớp học này vẫn khoảng {{size}} MB, quá lớn để mở ổn định. Phương tiện trong các cảnh tương tác vẫn nằm trong trang.",
-    "htmlZipFallback": "Lớp học này quá lớn cho một tệp HTML (khoảng {{size}} MB) nên đã được lưu dưới dạng ZIP: classroom.html cùng hình ảnh và phương tiện trong các thư mục bên cạnh.",
+    "htmlLarge": "Tệp đã xuất có dung lượng {{size}} MB và có thể mở chậm.",
+    "htmlZipFallback": "Lớp học này quá lớn cho một tệp HTML nên đã được lưu dưới dạng ZIP: classroom.html cùng hình ảnh và phương tiện trong các thư mục bên cạnh.",
     "htmlZipFallbackDesc": "Hãy giải nén toàn bộ tệp ZIP rồi mở classroom.html.",
     "htmlZipReadme": "Trước tiên hãy giải nén toàn bộ tệp ZIP này, sau đó mở classroom.html trong trình duyệt web. Giữ các thư mục (images, audio, media) cạnh classroom.html: trang hiển thị hình ảnh và phát lời dẫn, video từ các thư mục đó. Nếu mở trực tiếp trong ZIP mà không giải nén, trang sẽ không tìm thấy chúng.",
     "htmlPlayer": {
@@ -170,10 +187,7 @@
     "scriptDocx": "Tải kịch bản (.docx)",
     "scriptDocxDesc": "Tài liệu Word thực ở định dạng DOCX",
     "slideFallback": "Trang chiếu {{order}}",
-    "textOnly": "Xuất kịch bản",
     "mediaPending": "Đang chờ tạo xong phương tiện",
-    "inlinePartial": "Có {{count}} tài nguyên ngoài không gói được; bài học có thể hiển thị không đúng khi ngoại tuyến.",
-    "narrationMissing": "Không thể đưa {{count}} đoạn thuyết minh vào tệp; các câu này sẽ hiển thị theo thời gian đọc.",
     "video": "Xuất video",
     "videoDesc": "Dự án Hyperframes độc lập (kết xuất ra MP4)",
     "videoNoScenes": "Không có cảnh nào để xuất.",
@@ -191,6 +205,9 @@
     "videoWarnings": "Thiếu {{assets}} tài nguyên và có {{diagnostics}} vấn đề trong báo cáo xuất.",
     "videoSkippedClips": "Không thể đưa {{count}} đoạn video vào; các trang đó giữ hình tĩnh và lời giảng.",
     "videoMp4Success": "Đã kết xuất video",
+    "videoDownloadMp4": "Tải MP4 xuống",
+    "videoKeepsRendering": "Bạn có thể đóng trang này và tải video xuống tại đây sau.",
+    "videoAvailableUntil": "Tải được đến {{time}}",
     "videoServiceUnavailable": "Chưa cấu hình dịch vụ kết xuất — đã tải về tệp ZIP dự án để bạn kết xuất tại máy.",
     "videoResolution": "Độ phân giải",
     "videoFps": "Tốc độ khung hình",
@@ -219,7 +236,6 @@
     "subtitlesEmpty": "Không có lời giảng để tạo phụ đề",
     "subtitlesFailed": "Tải phụ đề không thành công",
     "noSlides": "Không có slide nào để xuất",
-    "noSlidesSkipped": "Bài học này không có slide — đã bỏ qua PPTX",
     "nothingToExport": "Không có gì để xuất",
     "placeholder": {
       "interactiveLabel": "Tương tác",
@@ -237,23 +253,21 @@
     }
   },
   "import": {
-    "classroom": "Nhập lớp học",
-    "pptx": "Nhập PPTX",
-    "parsing": "Đang đọc ZIP…",
-    "parsingPptx": "Đang đọc PPTX…",
-    "validating": "Đang kiểm tra dữ liệu…",
-    "writingMedia": "Đang ghi tệp phương tiện…",
-    "writingCourse": "Đang ghi dữ liệu bài học…",
+    "classroom": "Nhập lớp học hoặc PPTX",
+    "uploading": "Đang tải {{name}} lên… {{percent}}%",
+    "importing": "Đang nhập {{name}}…",
+    "leaveHint": "Quá trình nhập vẫn tiếp tục nếu bạn rời trang này.",
     "success": "Đã nhập lớp học thành công",
-    "pptxSuccess": "Đã đọc PPTX thành công ({{count}} slide, kết quả ghi ra console)",
     "error": {
-      "invalidZip": "Tệp không hợp lệ. Vui lòng chọn tệp .maic.zip đúng định dạng.",
-      "invalidPptx": "Không đọc được PPTX. Vui lòng kiểm tra lại tệp.",
-      "parserUnavailable": "Không dùng được chức năng nhập PPTX: chưa triển khai gói bộ đọc. Hãy chạy lại install/sync.",
-      "invalidManifest": "Tệp lớp học không hợp lệ: thiếu hoặc hỏng manifest.json.",
-      "missingData": "Tệp lớp học không hợp lệ: thiếu dữ liệu bài học bắt buộc.",
-      "storageFull": "Nhập không thành công: bộ nhớ trình duyệt đã đầy. Hãy xóa bớt lớp học cũ.",
-      "mediaTooLarge": "Nhập không thành công: một tệp phương tiện trong lớp học này quá lớn đối với máy chủ. Hãy dùng tệp nhỏ hơn trong lớp học gốc rồi xuất lại."
+      "invalidZip": "Tệp không hợp lệ. Vui lòng chọn tệp .maic.zip hoặc .pptx.",
+      "damaged": "Tệp lớp học bị thiếu hoặc hỏng. Hãy xuất lại lớp học rồi nhập tệp mới.",
+      "newerVersion": "Lớp học này được xuất từ phiên bản OpenMAIC mới hơn. Hãy cập nhật OpenMAIC rồi nhập lại.",
+      "tooLarge": "Lớp học này quá lớn. Tệp lớp học tối đa 1 GB, mỗi hình ảnh, âm thanh hoặc video trong đó tối đa 200 MB.",
+      "storageFull": "Bộ nhớ của bạn đã đầy. Hãy xóa lớp học hoặc tài liệu không còn cần rồi thử lại.",
+      "busy": "Đang có quá nhiều lớp học được nhập. Hãy thử lại khi một lớp học đã xong.",
+      "failed": "Không nhập được lớp học. Vui lòng thử lại sau.",
+      "invalidPptx": "Không đọc được tệp PowerPoint này. Hãy mở bằng PowerPoint, lưu thành .pptx rồi nhập tệp mới.",
+      "pptxTooLarge": "Tệp PowerPoint này quá lớn để nhập hoặc có hơn 300 trang chiếu. Hãy nén hình ảnh và video hoặc chia thành nhiều tệp."
     }
   },
   "chat": {
@@ -501,6 +515,7 @@
       "orUrl": "hoặc dán địa chỉ tệp",
       "urlPlaceholder": "https://…",
       "insert": "Chèn",
+      "invalidImage": "Tệp này không phải là hình ảnh hợp lệ.",
       "invalidType": "Định dạng tệp không được hỗ trợ",
       "readFailed": "Không đọc được tệp"
     },
@@ -894,7 +909,13 @@
     "aiGrading": "AI đang chấm…",
     "aiGradingWait": "Vui lòng đợi, đang phân tích câu trả lời của bạn",
     "quizReport": "Báo cáo kết quả",
-    "retry": "Làm lại"
+    "retry": "Làm lại",
+    "ungraded": "Chưa chấm",
+    "ungradedCount": "Chưa chấm: {{count}}",
+    "gradingFailed": "AI không chấm được.",
+    "gradeAgain": "Chấm lại",
+    "submitFailed": "Không nộp được câu trả lời. Câu trả lời đã được lưu trên thiết bị này.",
+    "changed": "Bài kiểm tra đã thay đổi. Hãy tải lại trang."
   },
   "roundtable": {
     "teacher": "GIẢNG VIÊN",
@@ -1367,8 +1388,8 @@
       "system": "Theo hệ thống"
     },
     "apiKey": "Khóa API",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "Được mã hóa và lưu trên máy chủ của bản triển khai này",
+    "credentialStorageHintDetail": "Thông tin xác thực được mã hóa và lưu trên máy chủ của bản triển khai này. Máy chủ dùng thông tin đó để gửi yêu cầu đến nhà cung cấp thay bạn. Người vận hành có thể truy cập thông tin này, vì vậy bạn chỉ nên nhập khóa trên các bản triển khai bạn tin tưởng.",
     "apiKeyDesc": "Thiết lập khóa API của bạn",
     "apiBaseUrl": "Địa chỉ API",
     "apiBaseUrlDesc": "Thiết lập địa chỉ endpoint API của bạn",
@@ -1666,6 +1687,14 @@
     "accountVoiceDeleteRemote": "Xóa khỏi {{provider}}",
     "accountVoiceDeleteConfirm": "Xóa vĩnh viễn “{{name}}” khỏi tài khoản {{provider}} của bạn? Các lớp học và ứng dụng khác sẽ không còn sử dụng được giọng nói này.",
     "accountVoiceDeleteFailed": "{{provider}} chưa xác nhận đã xóa giọng nói.",
+    "accountVoiceListFailed": "Không thể tải các giọng nói của {{provider}}.",
+    "voiceSampleUnreadable": "Không thể đọc tệp âm thanh này. Hãy chọn tệp khác, chẳng hạn WAV hoặc MP3.",
+    "voiceSampleUnclear": "Dịch vụ giọng nói không nhận ra giọng trong mẫu này. Hãy dùng bản ghi rõ hơn, không có tiếng ồn nền.",
+    "voiceSampleRejected": "Dịch vụ giọng nói không chấp nhận mẫu này. Hãy thử lại với bản ghi khác.",
+    "voiceAccountFull": "Tài khoản dịch vụ giọng nói không còn chỗ cho giọng nhân bản khác. Hãy xóa một giọng trong tài khoản đó rồi thử lại.",
+    "voiceAccountUnverified": "Nhân bản giọng nói yêu cầu tài khoản đã xác minh. Hãy hoàn tất xác minh với dịch vụ giọng nói rồi thử lại.",
+    "voiceProcessing": "Giọng nói vẫn đang được xử lý. Vui lòng thử lại sau ít phút.",
+    "voiceServiceChanged": "Dịch vụ giọng nói trong phần cài đặt đã thay đổi. Hãy tải lại trang rồi thử lại.",
     "elevenLabsVoiceVerification": "Đã tạo giọng nói “{{name}}”. Chủ tài khoản ElevenLabs cần xác minh giọng nói này trước khi có thể sử dụng.",
     "elevenLabsVoiceCatalogueHint": "Dịch vụ này dùng danh sách giọng nói đã cấu hình. Để nghe thử hoặc chọn giọng mới nhân bản, hãy nhờ quản trị viên thêm ID của giọng vào danh sách voices trong cấu hình nhà cung cấp.",
     "elevenLabsVerifiedVoiceCatalogue": "Sau khi xác minh, hãy nhờ quản trị viên thêm ID này vào danh sách voices trong cấu hình nhà cung cấp.",
@@ -1967,6 +1996,7 @@
     "clearCacheFailed": "Không xóa được dữ liệu, vui lòng thử lại",
     "persistUnavailable": "Các thay đổi của bạn không được lưu vì ứng dụng không truy cập được vùng dữ liệu của nó. Nếu tải lại trang vẫn không đỡ, hãy xóa dữ liệu cục bộ trong Cài đặt.",
     "persistChangesLost": "Bộ lưu trữ đã hoạt động lại, nhưng những thay đổi bạn làm trong lúc nó gặp sự cố đã không lưu được và bị thay bằng bản lưu gần nhất.",
+    "changesNotSaved": "Những thay đổi mới nhất của bạn chưa được lưu trên máy chủ. Chúng vẫn ở trong trình duyệt này và sẽ được thử lưu lại sau.",
     "webSearchApiKeyPlaceholder": "Nhập khóa API tìm kiếm của bạn",
     "webSearchApiKeyPlaceholderServer": "Máy chủ đã có khóa, bạn có thể ghi đè nếu muốn",
     "webSearchServerConfigured": "Máy chủ đã cấu hình khóa API tìm kiếm",
@@ -2297,6 +2327,15 @@
     "webSearchBaseUrl": "Địa chỉ gốc",
     "webSearchSettings": "Tìm trên web",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "Dịch vụ này chưa được cấu hình khóa API. Vui lòng thêm khóa rồi thử lại.",
+        "MODEL_CONFIG_INVALID": "Cấu hình mô hình không hợp lệ. Vui lòng kiểm tra rồi thử lại.",
+        "INVALID_URL": "Địa chỉ API không hợp lệ. Vui lòng kiểm tra rồi thử lại.",
+        "PROVIDER_DISABLED": "Mô hình hiện tại không khả dụng. Vui lòng chọn mô hình khác.",
+        "PROVIDER_AUTH_FAILED": "Dịch vụ mô hình đã từ chối khóa API hiện tại. Vui lòng kiểm tra rồi thử lại.",
+        "PROVIDER_NOT_FOUND": "Dịch vụ mô hình không tìm thấy mô hình hoặc địa chỉ API này. Vui lòng kiểm tra rồi thử lại.",
+        "PROVIDER_UNREACHABLE": "Không thể kết nối với dịch vụ mô hình. Vui lòng kiểm tra mạng và địa chỉ API, hoặc thử lại sau."
+      },
       "loading": "Đang tải cài đặt mô hình…",
       "loadFailed": "Không tải được cài đặt mô hình: {{message}}",
       "retry": "Thử lại",
@@ -2320,7 +2359,6 @@
       "modelWhenInUse": "Được dùng khi dịch vụ này được chọn trong cấu hình mô hình khóa học.",
       "planServer": "Do máy chủ cấu hình",
       "providerIdHint": "Lưu với tên \"{{id}}\"",
-      "providerNameNeedsLatin": "Tên cần có ít nhất một chữ cái a–z hoặc chữ số để được lưu làm ID.",
       "openaiCompatible": "Tương thích OpenAI",
       "notNarration": "Dịch vụ này không phải giọng thuyết minh của không gian làm việc.",
       "useForNarration": "Dùng cho thuyết minh",
@@ -2842,6 +2880,9 @@
       "searchPlaceholder": "Tìm trong khóa học của tôi",
       "results": "Kết quả tìm kiếm",
       "allCourses": "Tất cả khóa học",
+      "fromOthers": "Của người khác",
+      "remove": "Xóa khỏi khóa học của tôi",
+      "removeFailed": "Không thể xóa khỏi danh sách. Vui lòng thử lại.",
       "emptyHint": "Mô tả một chủ đề ở trang chủ, bài học đầu tiên của bạn sẽ xuất hiện ở đây.",
       "makeCourse": "Tạo bài học",
       "pin": "Ghim lên đầu",
@@ -2962,7 +3003,10 @@
     },
     "mobile": {
       "openMenu": "Mở điều hướng",
-      "closeMenu": "Đóng điều hướng"
+      "closeMenu": "Đóng điều hướng",
+      "tabs": "Điều hướng chính",
+      "homeTab": "Trang chủ",
+      "myTab": "Cá nhân"
     }
   },
   "profile": {

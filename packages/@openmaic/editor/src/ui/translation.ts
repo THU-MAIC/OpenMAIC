@@ -27,6 +27,7 @@ export type EditorTranslationKey =
   | 'asset.orUrl'
   | 'asset.urlPlaceholder'
   | 'asset.insert'
+  | 'asset.invalidImage'
   | 'asset.invalidType'
   | 'asset.readFailed'
   | 'element.toolbar'

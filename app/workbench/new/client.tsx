@@ -11,10 +11,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  commandFailureCode,
   commandFailureText,
   isUnknownSkill,
   workbenchSessions,
 } from '@/lib/workbench/session-client';
+import { ErrorAction } from '@/components/error-action';
 import type { WorkbenchMaterial } from '@/lib/workbench/session-store';
 import type { CourseRef } from '@/lib/workbench/course-refs';
 import { workspaceHref } from '@/lib/workbench/workspace-panes';
@@ -48,7 +50,7 @@ export function WorkbenchLaunchBridge() {
   const searchParams = useSearchParams();
   const { t } = useI18n();
   const launched = useRef<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; code?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [skillOverride, setSkillOverride] = useState<string | null | undefined>(undefined);
   const intent = useMemo<LegacyLaunchIntent | null>(() => {
@@ -97,21 +99,26 @@ export function WorkbenchLaunchBridge() {
           setAttempt((current) => current + 1);
           return;
         }
-        setError(commandFailureText(cause, t, 'workbench.launch.createFailed'));
+        setError({
+          text: commandFailureText(cause, t, 'workbench.launch.createFailed'),
+          code: commandFailureCode(cause),
+        });
       });
   }, [attempt, intent, router, skill, t]);
 
   if (error) {
+    const retry = () => {
+      setError(null);
+      setAttempt((current) => current + 1);
+    };
     return (
       <main className="flex min-h-screen w-full flex-col items-center justify-center gap-4 bg-background px-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
+        <p className="text-sm text-destructive">{error.text}</p>
+        <ErrorAction code={error.code} onRetry={retry} />
         <button
           type="button"
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
-          onClick={() => {
-            setError(null);
-            setAttempt((current) => current + 1);
-          }}
+          onClick={retry}
         >
           {t('common.retry')}
         </button>

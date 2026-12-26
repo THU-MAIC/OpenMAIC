@@ -3,16 +3,19 @@
  * background extraction of uploaded materials, and the messages that put the
  * agent of the workbench to work.
  *
- * Seven points where a host adds behavior around generation without forking
+ * Eight points where a host adds behavior around generation without forking
  * the run engine, for example to meter usage, enforce a quota or keep an
  * audit trail:
  *
  * - {@link GenerationRunHooks.authorizeStart}: admit or refuse a run before it
- *   exists, and attach attributes to it.
+ *   exists and before its owner puts it to work again, attach attributes to it
+ *   and say how many courses that owner may have in progress.
  * - {@link GenerationRunHooks.authorizeSessionTurn}: admit or refuse a message
  *   to the agent before it is posted, and attach attributes to it.
  * - {@link GenerationRunHooks.authorizeUpload}: admit or refuse a file before
  *   it is uploaded, and attach attributes to it.
+ * - {@link GenerationRunHooks.authorizeExport}: admit or refuse a video export
+ *   before its archive is uploaded.
  * - {@link GenerationRunHooks.authorizeMaterial}: admit or refuse an uploaded
  *   file, and then the text found in it, before anything uses them.
  * - {@link GenerationRunHooks.wrapExecution}: run every claimed execution inside
@@ -26,6 +29,7 @@
  * `register()` (see `./registry.ts`). With nothing registered, generation
  * behaves exactly as it did before the hooks existed.
  */
+import type { RegisterRenderBody } from '@/runtime/contract/schema/renders';
 import type { GenerationRunInput } from '@/lib/server/generation/run/types';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
@@ -38,22 +42,37 @@ export type GenerationRunAttributes = Readonly<Record<string, string>>;
 
 /**
  * The route a run was started from. The Runtime's `POST /v1/generations` starts
- * the same run as `POST /api/generation-runs` and is reported as that one.
+ * the same run as `POST /api/generation-runs` and is reported as that one, and
+ * so is its `POST /v1/generations/media`.
  */
 export type GenerationStartOrigin = 'generation-runs' | 'generate-classroom';
 
 /** What {@link GenerationRunHooks.authorizeStart} is given. */
 export interface GenerationStartContext {
-  /** The id the run will have if it is created. */
+  /**
+   * What the owner asked for: a new run (`start`), to go on with a confirmed
+   * outline (`confirm-outline`), or to do again what failed (`retry`). An
+   * outline that confirms itself and a run that goes on after a restart are
+   * not asked about.
+   */
+  readonly action: 'start' | 'confirm-outline' | 'retry';
+  /** The run; for a `start`, the id it will have if it is created. */
   readonly runId: string;
+  /** For a `retry` of one image or video only: which. Nothing else of the run is done again. */
+  readonly media?: { readonly elementId: string };
+  /** What was attached to the run before; none for a `start`. */
+  readonly attributes?: GenerationRunAttributes;
   /** The principal the request resolved to. */
   readonly principal: OwnerPrincipal;
-  /** The owner the run is created under (`principal.ownerId`). */
+  /** The owner of the run (`principal.ownerId`). */
   readonly ownerId: string;
-  /** The validated run input. */
+  /**
+   * The validated run input; after the `start`, the one the run was created with.
+   * With `media`, the run only generates those images and videos of a course.
+   */
   readonly input: Readonly<GenerationRunInput>;
   /**
-   * The start request, for its headers. Its body was already read. For a start
+   * The request, for its headers. Its body was already read. For a start
    * through the Runtime it carries that request's headers, without the
    * credential and principal headers the Runtime authenticated it by.
    */
@@ -61,12 +80,29 @@ export interface GenerationStartContext {
   readonly origin: GenerationStartOrigin;
 }
 
+/**
+ * How many courses one owner may have at once: a whole number from 1, or `null`
+ * for no limit. One that is left out is the installation's own
+ * (`OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER`, `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER`).
+ */
+export interface GenerationRunLimits {
+  /** In progress. Applies to a start, a confirmation and a Retry of the run. */
+  readonly maxActive?: number | null;
+  /** Waiting for their outline to be confirmed. Applies to a start. */
+  readonly maxWaiting?: number | null;
+}
+
 /** The answer of {@link GenerationRunHooks.authorizeStart}. */
 export type GenerationStartDecision =
   | {
       readonly allow: true;
-      /** Kept on the run (at most 8 KiB as JSON). */
+      /**
+       * Kept on the run (at most 8 KiB as JSON). After the `start`, they
+       * replace the ones it has; left out, those stay.
+       */
       readonly attributes?: GenerationRunAttributes;
+      /** The owner's limits for this request. */
+      readonly limits?: GenerationRunLimits;
     }
   | {
       readonly allow: false;
@@ -105,11 +141,25 @@ export interface SessionTurnContext {
   readonly headers: Headers;
 }
 
+/** What {@link GenerationRunHooks.authorizeExport} is given. */
+export interface ExportContext {
+  readonly principal: OwnerPrincipal;
+  /** The id the export will have if it is registered. */
+  readonly renderId: string;
+  readonly options: Readonly<RegisterRenderBody>;
+  /** The request headers as for authorizeStart through the Runtime. */
+  readonly headers: Headers;
+}
+
+export type ExportDecision =
+  | { readonly allow: true }
+  | Extract<GenerationStartDecision, { allow: false }>;
+
 /** What {@link GenerationRunHooks.authorizeUpload} is given. */
 export interface UploadContext {
   /** The principal the request resolved to. */
   readonly principal: OwnerPrincipal;
-  /** The owner of the material (`principal.ownerId`). */
+  /** The owner of the file (`principal.ownerId`). */
   readonly ownerId: string;
   /** The file's name, as the owner chose it. */
   readonly name: string;
@@ -307,7 +357,8 @@ export interface GenerationRunHooks {
   readonly name: string;
   /**
    * May this start create a run? Called for a start on
-   * `POST /api/generation-runs` and `POST /api/generate-classroom`, after
+   * `POST /api/generation-runs`, `POST /api/generate-classroom` and the
+   * media-only `POST /v1/generations/media` (when it creates a run), after
    * every built-in check (the body, the required models, the materials and
    * agents, the owner's run limits).
    *
@@ -340,8 +391,10 @@ export interface GenerationRunHooks {
    */
   readonly authorizeSessionTurn?: (context: SessionTurnContext) => Promise<SessionTurnDecision>;
   /**
-   * May the owner upload this file? Called when an upload is registered, after
-   * the checks of its type and size and before anything is sent.
+   * May the owner upload this file? Called when the upload of a material, or of
+   * a course package to import (`application/zip`), is registered, after the
+   * checks of its type and size and before anything is sent. The attributes of
+   * an answer about a package are not kept.
    *
    * As for {@link authorizeSessionTurn}: it is asked outside any transaction,
    * the upload can still be refused after an `allow`, two requests at once with
@@ -350,6 +403,9 @@ export interface GenerationRunHooks {
    * none within 5 seconds (a `500`) there is no material.
    */
   readonly authorizeUpload?: (context: UploadContext) => Promise<SessionTurnDecision>;
+
+  /** Before a video export is registered, outside the transaction that takes its slot. */
+  readonly authorizeExport?: (context: ExportContext) => Promise<ExportDecision>;
   /**
    * May this file be used? Asked in the background about every upload: first
    * about the file (`original`), then about the text read from it (`text`),

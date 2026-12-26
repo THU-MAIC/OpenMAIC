@@ -1,4 +1,3 @@
-import { isProviderKeyRequired } from '@/lib/ai/providers';
 import { isPiNativeChildSpotlightEnabled } from '@/lib/config/feature-flags';
 import { SLIDE_ACTIONS } from '@/lib/orchestration/registry/types';
 import type { AcceptedCommand } from '@/lib/persistence/runtime-commands';
@@ -26,12 +25,11 @@ interface Host {
 }
 
 async function resources(workspaceId: string | null) {
-  const { model, providerId, apiKey, thinkingConfig, modelInfo } = await resolveModel({
+  const { model, thinkingConfig, modelInfo } = await resolveModel({
     stage: 'chat-adapter',
     requireToolCalling: true,
     workspaceId,
   });
-  if (isProviderKeyRequired(providerId) && !apiKey) throw new Error('API key is required');
   const nativeWebSearchConfig = await resolveClassroomWebSearchConfig(workspaceId);
   // Page reading is optional. A missing connection must not select a fallback provider.
   const connection = await resolveWebFetchCapability(workspaceId).catch(() => null);
