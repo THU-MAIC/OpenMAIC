@@ -216,7 +216,7 @@
 }
 .home-page[data-mobile='true'] .home-error {
   flex-shrink: 0;
-  max-height: 80px;
+  max-height: 120px;
   overflow: auto;
 }
 .home-page[data-mobile='true'] .home-footer {
