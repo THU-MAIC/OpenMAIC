@@ -15,7 +15,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  mutateDocument: vi.fn(),
   saveStageDataIncremental: vi.fn(),
   saveStageData: vi.fn(),
   putAsset: vi.fn(),
@@ -23,7 +22,9 @@ const mocks = vi.hoisted(() => ({
   audioPut: vi.fn(),
 }));
 
-vi.mock('@/lib/document-store', () => ({ mutateDocument: mocks.mutateDocument }));
+vi.mock('@/lib/document-store/store', () => ({
+  getDocumentStore: () => ({ loadDocument: async () => null }),
+}));
 vi.mock('@/lib/utils/stage-storage', () => ({
   saveStageDataIncremental: mocks.saveStageDataIncremental,
   saveStageData: mocks.saveStageData,
@@ -210,7 +211,6 @@ function cachedRow(overrides: Record<string, unknown> = {}): Record<string, unkn
 describe('adopting cached narration', () => {
   beforeEach(() => {
     resetGenerationPermissionsForTests();
-    mocks.mutateDocument.mockReset();
     mocks.saveStageData.mockReset().mockResolvedValue(undefined);
     mocks.saveStageDataIncremental.mockReset().mockResolvedValue(undefined);
     mocks.putAsset.mockReset().mockResolvedValue('ast_narration');
@@ -228,23 +228,7 @@ describe('adopting cached narration', () => {
     resetGenerationPermissionsForTests();
   });
 
-  /** Run the funnel against a document that holds the same derived reference. */
-  function serveDocument(ref: string = derivedRef): {
-    putScene: ReturnType<typeof vi.fn>;
-    scenes: Scene[];
-  } {
-    const scenes = [sceneWithSpeech(ref)];
-    const putScene = vi.fn().mockResolvedValue(undefined);
-    mocks.mutateDocument.mockImplementation(
-      async (_stageId: string, work: (document: unknown, store: unknown) => Promise<void>) => {
-        await work({ scenes, stage: { id: stageId } }, { putScene, putStage: vi.fn() });
-      },
-    );
-    return { putScene, scenes };
-  }
-
   it('stores the cached clip and rewrites the reference, without a provider call', async () => {
-    const { putScene, scenes } = serveDocument();
     mocks.audioGet.mockResolvedValue(cachedRow());
 
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 1, unbacked: 0 });
@@ -257,10 +241,12 @@ describe('adopting cached narration', () => {
     // The derived id IS the local key: that is what made it usable before
     // allocation existed.
     expect(mocks.audioGet).toHaveBeenCalledWith(derivedRef);
-    expect(putScene).toHaveBeenCalledTimes(1);
-    expect(audioIdOf(scenes[0])).toBe('ast_narration');
-    // And the live store, whose snapshot the next save flushes.
     expect(audioIdOf(useStageStore.getState().scenes[0])).toBe('ast_narration');
+    // Saved as any edit of the page is.
+    expect(mocks.saveStageDataIncremental).toHaveBeenCalledTimes(1);
+    const [, dirty, saved] = mocks.saveStageDataIncremental.mock.calls[0]!;
+    expect(dirty).toEqual([{ kind: 'scene', sceneId: 'scene-1' }]);
+    expect(audioIdOf(saved.scenes[0])).toBe('ast_narration');
     // Mirrored locally under the new id so this browser needs no download.
     expect(mocks.audioPut).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'ast_narration', originAudioId: derivedRef, stageId }),
@@ -274,13 +260,12 @@ describe('adopting cached narration', () => {
   // another's clip in one browser. Adopting it would write that clip into the
   // shared document permanently, for every device and every visitor.
   it('refuses a row that belongs to another course', async () => {
-    serveDocument();
     mocks.audioGet.mockResolvedValue(cachedRow({ stageId: 'another-course' }));
 
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 0, unbacked: 1 });
 
     expect(mocks.putAsset).not.toHaveBeenCalled();
-    expect(mocks.mutateDocument).not.toHaveBeenCalled();
+    expect(mocks.saveStageDataIncremental).not.toHaveBeenCalled();
     expect(audioIdOf(useStageStore.getState().scenes[0])).toBe(derivedRef);
   });
 
@@ -288,7 +273,6 @@ describe('adopting cached narration', () => {
   // feature exists for, so they cannot simply be refused. They are admitted on
   // the other evidence the row carries.
   it('adopts a legacy row with no stage whose text matches the action', async () => {
-    serveDocument();
     mocks.audioGet.mockResolvedValue(cachedRow({ stageId: undefined, text: 'Welcome' }));
 
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 1, unbacked: 0 });
@@ -305,7 +289,6 @@ describe('adopting cached narration', () => {
   it('adopts a row of the real legacy shape when its key cannot collide', async () => {
     const uniqueRef = 'tts_s1_action_a1b2c3d4';
     useStageStore.setState({ scenes: [sceneWithSpeech(uniqueRef)] });
-    serveDocument(uniqueRef);
     mocks.audioGet.mockResolvedValue({
       id: uniqueRef,
       blob: new Blob(['real-legacy-narration'], { type: 'audio/mp3' }),
@@ -327,7 +310,6 @@ describe('adopting cached narration', () => {
   it('refuses a text-less legacy row whose key an import could have minted', async () => {
     const importedRef = 'tts_s1_speech-scene-p1';
     useStageStore.setState({ scenes: [sceneWithSpeech(importedRef)] });
-    serveDocument(importedRef);
     mocks.audioGet.mockResolvedValue({
       id: importedRef,
       blob: new Blob(['someone-elses-narration'], { type: 'audio/mp3' }),
@@ -345,7 +327,6 @@ describe('adopting cached narration', () => {
   it('adopts a collidable key when the row does record the matching text', async () => {
     const importedRef = 'tts_s1_speech-scene-p1';
     useStageStore.setState({ scenes: [sceneWithSpeech(importedRef)] });
-    serveDocument(importedRef);
     mocks.audioGet.mockResolvedValue(
       cachedRow({ id: importedRef, stageId: undefined, text: 'Welcome' }),
     );
@@ -361,7 +342,6 @@ describe('adopting cached narration', () => {
   ])('refuses a collidable legacy row %s', async (_name, overrides) => {
     const importedRef = 'tts_s1_speech-scene-p1';
     useStageStore.setState({ scenes: [sceneWithSpeech(importedRef)] });
-    serveDocument(importedRef);
     mocks.audioGet.mockResolvedValue(
       cachedRow({ id: importedRef, stageId: undefined, ...overrides }),
     );
@@ -377,7 +357,6 @@ describe('adopting cached narration', () => {
   it('refuses another course\u2019s row even under an uncollidable key', async () => {
     const uniqueRef = 'tts_s1_action_a1b2c3d4';
     useStageStore.setState({ scenes: [sceneWithSpeech(uniqueRef)] });
-    serveDocument(uniqueRef);
     mocks.audioGet.mockResolvedValue(cachedRow({ id: uniqueRef, stageId: 'another-course' }));
 
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 0, unbacked: 1 });
@@ -387,7 +366,6 @@ describe('adopting cached narration', () => {
   });
 
   it('leaves a concrete address alone rather than treating it as a local key', async () => {
-    serveDocument();
     useStageStore.setState({ scenes: [sceneWithSpeech('/classroom-media/course/clip.mp3')] });
 
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 0, unbacked: 0 });
@@ -399,7 +377,6 @@ describe('adopting cached narration', () => {
   // the loop stops between clips: a course left mid-adoption must not have the
   // rest of its deck allocated against it, or its document lock taken for them.
   it('stops between clips when the course is left', async () => {
-    serveDocument();
     mocks.audioGet.mockResolvedValue(cachedRow());
     const controller = new AbortController();
     controller.abort();
@@ -413,7 +390,6 @@ describe('adopting cached narration', () => {
   });
 
   it('does not write back a clip whose course was switched during the upload', async () => {
-    serveDocument();
     mocks.audioGet.mockResolvedValue(cachedRow());
     mocks.putAsset.mockImplementation(async () => {
       // The author moved on while the bytes were in flight.
@@ -423,11 +399,10 @@ describe('adopting cached narration', () => {
 
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 0, unbacked: 1 });
 
-    expect(mocks.mutateDocument).not.toHaveBeenCalled();
+    expect(mocks.saveStageDataIncremental).not.toHaveBeenCalled();
   });
 
   it('leaves a line whose bytes this browser does not have', async () => {
-    serveDocument();
     mocks.audioGet.mockResolvedValue(undefined);
 
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 0, unbacked: 1 });
@@ -437,18 +412,16 @@ describe('adopting cached narration', () => {
   });
 
   it('does nothing for a viewer who is not the owner', async () => {
-    serveDocument();
     mocks.audioGet.mockResolvedValue(cachedRow());
     noteStageGenerationOwnership(stageId, 'not-owner');
 
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 0, unbacked: 0 });
 
     expect(mocks.putAsset).not.toHaveBeenCalled();
-    expect(mocks.mutateDocument).not.toHaveBeenCalled();
+    expect(mocks.saveStageDataIncremental).not.toHaveBeenCalled();
   });
 
   it('does nothing while ownership is still unresolved', async () => {
-    serveDocument();
     mocks.audioGet.mockResolvedValue(cachedRow());
     noteStageGenerationOwnership(stageId, 'unresolved');
 
@@ -458,7 +431,6 @@ describe('adopting cached narration', () => {
   });
 
   it('reads nothing for a course whose narration is already allocated', async () => {
-    serveDocument();
     useStageStore.setState({ scenes: [sceneWithSpeech('ast_already')] });
 
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 0, unbacked: 0 });
@@ -468,7 +440,6 @@ describe('adopting cached narration', () => {
   });
 
   it('refuses to write into a course this browser no longer has open', async () => {
-    serveDocument();
     mocks.audioGet.mockResolvedValue(cachedRow());
     useStageStore.setState({ stage: { id: 'another-course' } as never });
 
@@ -495,13 +466,6 @@ describe('adopting cached narration', () => {
         { id: 'speech-2', type: 'speech', text: 'And then', audioId: secondRef },
       ],
     } as unknown as Scene;
-    const documentScenes = [structuredClone(twoLines)];
-    const putScene = vi.fn().mockResolvedValue(undefined);
-    mocks.mutateDocument.mockImplementation(
-      async (_stageId: string, work: (document: unknown, store: unknown) => Promise<void>) => {
-        await work({ scenes: documentScenes, stage: { id: stageId } }, { putScene });
-      },
-    );
     useStageStore.setState({ scenes: [twoLines] });
     mocks.audioGet.mockImplementation(async (id: string) =>
       cachedRow({ id, text: id === derivedRef ? 'Welcome' : 'And then' }),
@@ -540,7 +504,6 @@ describe('adopting cached narration', () => {
   // rather than being handed the first run, whose signal may be the one that
   // was just aborted.
   it('queues a second caller behind the run in flight', async () => {
-    serveDocument();
     mocks.audioGet.mockResolvedValue(cachedRow());
     let release!: () => void;
     const inFlight = new Promise<void>((resolve) => {
@@ -569,7 +532,6 @@ describe('adopting cached narration', () => {
   // never adopts again for the rest of the session.
   it('queues one rescan however many callers arrive behind a run', async () => {
     useStageStore.setState({ scenes: [twoLineScene()] });
-    serveDocument();
     mocks.audioGet.mockImplementation(async (id: string) =>
       cachedRow({ id, text: id === derivedRef ? 'Welcome' : 'And then' }),
     );
@@ -614,7 +576,6 @@ describe('adopting cached narration', () => {
   // and that surface is latched, so it would never ask again.
   it('runs the shared rescan while any of its callers is still there', async () => {
     useStageStore.setState({ scenes: [twoLineScene()] });
-    serveDocument();
     mocks.audioGet.mockImplementation(async (id: string) =>
       cachedRow({ id, text: id === derivedRef ? 'Welcome' : 'And then' }),
     );
@@ -650,7 +611,6 @@ describe('adopting cached narration', () => {
 
   it('stops the shared rescan once every caller has left', async () => {
     useStageStore.setState({ scenes: [twoLineScene()] });
-    serveDocument();
     mocks.audioGet.mockImplementation(async (id: string) =>
       cachedRow({ id, text: id === derivedRef ? 'Welcome' : 'And then' }),
     );
@@ -696,7 +656,6 @@ describe('adopting cached narration', () => {
     // clips behind it that are no smaller are skipped without one.
     const sizes = [5000, 5000, 4000, 6000, 3000, 3000];
     useStageStore.setState({ scenes: [sizedScene(sizes)] });
-    serveDocument();
     mocks.audioGet.mockImplementation(async (id: string) =>
       cachedRow({ id, blob: sizedBlob(sizeOfRef(id, sizes)) }),
     );
@@ -720,7 +679,6 @@ describe('adopting cached narration', () => {
   it('still attempts a clip smaller than the one that was refused', async () => {
     const sizes = [900, 100, 950];
     useStageStore.setState({ scenes: [sizedScene(sizes)] });
-    serveDocument();
     mocks.audioGet.mockImplementation(async (id: string) =>
       cachedRow({ id, blob: sizedBlob(sizeOfRef(id, sizes)) }),
     );
@@ -744,7 +702,6 @@ describe('adopting cached narration', () => {
   it('does not let an unrelated failure stop the next clip being attempted', async () => {
     const sizes = [500, 900];
     useStageStore.setState({ scenes: [sizedScene(sizes)] });
-    serveDocument();
     mocks.audioGet.mockImplementation(async (id: string) =>
       cachedRow({ id, blob: sizedBlob(sizeOfRef(id, sizes)) }),
     );
@@ -763,7 +720,6 @@ describe('adopting cached narration', () => {
   // the load.
   it('answers a same-size clip from an earlier refusal in the same load', async () => {
     useStageStore.setState({ scenes: [twoLineScene()] });
-    serveDocument();
     mocks.audioGet.mockImplementation(async (id: string) => cachedRow({ id, text: 'Welcome' }));
     mocks.putAsset.mockRejectedValue(quotaRefusal());
 
@@ -777,7 +733,6 @@ describe('adopting cached narration', () => {
 
   it('converts the whole course on the first load after the ceiling is raised', async () => {
     useStageStore.setState({ scenes: [twoLineScene()] });
-    serveDocument();
     mocks.audioGet.mockImplementation(async (id: string) => cachedRow({ id, text: 'Welcome' }));
     mocks.putAsset.mockRejectedValue(quotaRefusal());
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 0, unbacked: 2 });
@@ -798,7 +753,6 @@ describe('adopting cached narration', () => {
   // refuses the long opening clip and holds every short one behind it.
   it('converts the clips that fit behind one that does not', async () => {
     useStageStore.setState({ scenes: [threeLineScene()] });
-    serveDocument();
     servePartiallyFullStore();
 
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 2, unbacked: 1 });
@@ -814,7 +768,6 @@ describe('adopting cached narration', () => {
   // which after the first load is normally the whole cost of a full store.
   it('re-attempts only the clip that did not fit, once per load', async () => {
     useStageStore.setState({ scenes: [threeLineScene()] });
-    serveDocument();
     servePartiallyFullStore();
     await adoptCachedNarration(stageId);
     mocks.putAsset.mockClear();
@@ -835,7 +788,6 @@ describe('adopting cached narration', () => {
   // clips behind it are unaffected by it.
   it('skips a clip that belongs elsewhere and converts the rest', async () => {
     useStageStore.setState({ scenes: [twoLineScene()] });
-    serveDocument();
     // The first clip's row names another course; the second is this course's.
     mocks.audioGet.mockImplementation(async (id: string) =>
       cachedRow({ id, stageId: id === derivedRef ? 'another-course' : stageId }),
@@ -847,7 +799,6 @@ describe('adopting cached narration', () => {
   });
 
   it('counts a clip whose storage fails as unbacked, and keeps its derived id', async () => {
-    serveDocument();
     mocks.audioGet.mockResolvedValue(cachedRow());
     mocks.putAsset.mockRejectedValue(new Error('the store is full'));
 

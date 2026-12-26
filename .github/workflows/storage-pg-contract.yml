@@ -155,7 +155,9 @@ jobs:
             tests/server/materials/uploads.pg.test.ts \
             tests/server/legacy-classroom-import.pg.test.ts \
             tests/persistence/exclusive-create-invariant.pg.test.ts \
-            tests/store/whole-document-save-unseen-scenes.pg.test.ts
+            tests/course-saving/scenarios.pg.test.ts \
+            tests/course-saving/two-writers.pg.test.ts \
+            tests/course-saving/unseen-pages.pg.test.ts
 
   # Run in parallel so real Next starts do not consume the storage job's timeout.
   local-postgres:

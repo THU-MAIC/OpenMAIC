@@ -67,6 +67,7 @@ const SENDERS: Record<string, string> = {
   'lib/chatgpt-plan/client.ts': IN_BROWSER,
   'lib/classroom/stage-meta-client.ts': IN_BROWSER,
   'lib/course-library-client.ts': IN_BROWSER,
+  'lib/course-saving/course-saver.ts': IN_BROWSER,
   'lib/document/extractors/local-media.ts': 'a model run in this process loads its files',
   'lib/export/inline-assets.ts': IN_BROWSER,
   'lib/export/legacy-pptx.ts': IN_BROWSER,

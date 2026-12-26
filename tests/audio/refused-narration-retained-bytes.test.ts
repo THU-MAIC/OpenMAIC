@@ -31,7 +31,6 @@ const mocks = vi.hoisted(() => ({
   mediaGet: vi.fn(),
   mediaDelete: vi.fn(),
   poolPut: vi.fn(),
-  mutateDocument: vi.fn(),
   saveStageData: vi.fn(),
   saveStageDataIncremental: vi.fn(),
   isTTSProviderEnabled: vi.fn(),
@@ -44,7 +43,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/store/settings', () => ({
   useSettingsStore: { getState: mocks.settingsState },
 }));
-vi.mock('@/lib/document-store', () => ({ mutateDocument: mocks.mutateDocument }));
+vi.mock('@/lib/document-store/store', () => ({
+  getDocumentStore: () => ({ loadDocument: async () => null }),
+}));
 vi.mock('@/lib/utils/stage-storage', () => ({
   saveStageData: mocks.saveStageData,
   saveStageDataIncremental: mocks.saveStageDataIncremental,
@@ -143,17 +144,6 @@ function modelAudioTable(): Map<string, Record<string, unknown>> {
   return rows;
 }
 
-/** Run the narration funnel against a document holding the same reference. */
-function serveDocument(scenes: Scene[]): Mock {
-  const putScene = vi.fn().mockResolvedValue(undefined);
-  mocks.mutateDocument.mockImplementation(
-    async (_stageId: string, work: (document: unknown, store: unknown) => Promise<void>) => {
-      await work({ scenes, stage: { id: stageId } }, { putScene, putStage: vi.fn() });
-    },
-  );
-  return putScene;
-}
-
 describe('narration refused for want of room', () => {
   beforeEach(() => {
     resetGenerationPermissionsForTests();
@@ -162,7 +152,6 @@ describe('narration refused for want of room', () => {
     mocks.audioGet.mockReset().mockResolvedValue(undefined);
     mocks.audioPut.mockReset().mockResolvedValue(undefined);
     mocks.audioDelete.mockReset().mockResolvedValue(undefined);
-    mocks.mutateDocument.mockReset();
     mocks.saveStageData.mockReset().mockResolvedValue(undefined);
     mocks.saveStageDataIncremental.mockReset().mockResolvedValue(undefined);
     mocks.mediaPut.mockReset().mockResolvedValue(undefined);
@@ -225,8 +214,6 @@ describe('narration refused for want of room', () => {
 
     // The next load. The ceiling has moved, so the store takes it now.
     mocks.poolPut.mockResolvedValue('ast_narration_allocated');
-    const documentScenes = [scene];
-    const putScene = serveDocument(documentScenes);
     useStageStore.setState({ scenes: [scene] as never });
 
     await expect(adoptCachedNarration(stageId)).resolves.toEqual({ adopted: 1, unbacked: 0 });
@@ -236,8 +223,7 @@ describe('narration refused for want of room', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
     const [uploaded] = mocks.poolPut.mock.calls[1] as [Blob];
     await expect(uploaded.text()).resolves.toBe('narration-bytes');
-    expect(putScene).toHaveBeenCalledTimes(1);
-    expect(audioIdOf(documentScenes[0])).toBe('ast_narration_allocated');
+    expect(mocks.saveStageDataIncremental).toHaveBeenCalledTimes(1);
     expect(audioIdOf(useStageStore.getState().scenes[0] as Scene)).toBe('ast_narration_allocated');
   });
 

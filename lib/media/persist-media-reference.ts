@@ -6,19 +6,9 @@
  * Under server-backed persistence the document outlives the browser, so a
  * generation placeholder left in place is a permanent instruction to every
  * later reader to generate the same media again. This is the single write-back
- * funnel: it goes through the same document store the rest of the app writes
- * through, inside `mutateDocument`, which re-reads the current document under
- * the per-stage document lock.
- *
- * What that lock buys, exactly: the Web Locks API serializes this rewrite
- * against other writers **in this browser**, so a save running in another tab
- * of the same profile cannot interleave with the read-modify-write. It says
- * nothing about other browsers or devices, which is precisely the world a
- * shared document lives in. Against a concurrent editor elsewhere the write is
- * last-write-wins over the whole scene, because `putScene` sends the scene
- * object and the store has no conditional write to send it under. Reload-then-
- * write narrows the window to the round trip; closing it needs a compare-and-
- * swap the document contract does not have yet.
+ * funnel: it reads the current document and saves the rewrite as the editor
+ * does (`lib/course-saving`): only the fields of a page it changed are set, so
+ * what another writer left in the others stays.
  *
  * The live stage store is updated with the same rewrite and the rewritten units
  * are marked dirty. Marking matters: an autosave round captures its snapshot
@@ -36,7 +26,8 @@
  */
 import { mutateDocument, type DocumentMigrationDeps } from '@/lib/document-store';
 import { createLogger } from '@/lib/logger';
-import { markStagePersistenceDirty, useStageStore } from '@/lib/store/stage';
+import { changeStoredCourse } from '@/lib/course-saving/stored-course';
+import { flushStageSave, markStagePersistenceDirty, useStageStore } from '@/lib/store/stage';
 import type { Scene } from '@/lib/types/stage';
 import type { PendingChange } from '@/lib/utils/stage-storage';
 
@@ -158,6 +149,45 @@ export async function persistGeneratedMediaReference(
     recordMediaAllocation(allocation);
   };
 
+  if (!deps.store) {
+    // The course on screen is saved as any edit of it is.
+    if (applyToLiveStage(stageId, rewrite)) {
+      recordMediaAllocation(allocation);
+      await flushStageSave().catch((error: unknown) => {
+        throw new MediaReferenceWriteBackError(error, true);
+      });
+      return 'written';
+    }
+    let changing = false;
+    try {
+      const written = await changeStoredCourse(stageId, ({ stage, scenes }) => {
+        const changed = [
+          ...scenes.map((scene) => rewriteSceneMediaReference(scene, rewrite)),
+          rewriteStageMediaReference(stage, rewrite),
+        ].some(Boolean);
+        if (changed) {
+          changing = true;
+          recordMediaAllocation(allocation);
+        }
+        return changed;
+      });
+      // Looked at again after the read: the slide may have come on screen since.
+      if (applyToLiveStage(stageId, rewrite) || written) {
+        recordMediaAllocation(allocation);
+        return 'written';
+      }
+    } catch (error) {
+      const placedLive = applyToLiveStage(stageId, rewrite);
+      if (placedLive) recordMediaAllocation(allocation);
+      else if (changing) recordPendingMediaAllocation(allocation);
+      throw new MediaReferenceWriteBackError(error, placedLive || changing);
+    }
+    recordPendingMediaAllocation(allocation);
+    log.info(
+      `No slot of stage ${stageId} references ${allocation.placeholderRef} yet; holding the allocation until its scene arrives.`,
+    );
+    return 'held';
+  }
   try {
     await mutateDocument(
       stageId,

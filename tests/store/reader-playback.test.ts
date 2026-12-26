@@ -1,4 +1,3 @@
-import { HttpDocumentStoreError } from '@openmaic/storage';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { ActionEngine } from '@/lib/action/engine';
@@ -9,6 +8,7 @@ import { flushStageSave, useStageStore, writePendingChangesForUnload } from '@/l
 import type { Scene } from '@/lib/types/stage';
 import type { AudioPlayer } from '@/lib/utils/audio-player';
 import { saveStageData, saveStageDataIncremental } from '@/lib/utils/stage-storage';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock('sonner', () => ({ toast: { error: toastError } }));
@@ -83,7 +83,7 @@ it('still saves an owner edit and the lecture board', async () => {
 
 it('warns an editor when the server refuses a previously permitted save', async () => {
   useStageStore.getState().setViewerAccess({ isOwner: true });
-  const refusal = new HttpDocumentStoreError(403, 'FORBIDDEN', 'no');
+  const refusal = new RuntimeApiError(403, 'FORBIDDEN', 'no');
   vi.mocked(saveStageDataIncremental).mockRejectedValueOnce(refusal);
   createStageAPI(useStageStore).stage.update({ description: 'Edited' });
   await expect(flushStageSave()).rejects.toBe(refusal);

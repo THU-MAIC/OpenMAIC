@@ -1,38 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * The direct write the stage store makes while the page unloads: no read of
- * the document before writing, keepalive requests, and a body budget that
- * defers what does not fit.
+ * The edit the stage store sends while the page unloads: one keepalive request
+ * started at once, or none and a warning that leaving loses the change.
  */
-const { accessDocument, loadDocument, mutateDocument, putScene, putStage, moveToPage } = vi.hoisted(
-  () => {
-    const store = {
-      putScene: vi.fn(),
-      putStage: vi.fn(),
-      saveDocument: vi.fn().mockResolvedValue(undefined),
-    };
-    const loadDocument = vi.fn();
-    return {
-      loadDocument,
-      accessDocument: vi.fn(async () => ({ document: loadDocument(), readOnlyLegacy: false })),
-      mutateDocument: vi.fn(
-        async (
-          _stageId: string,
-          callback: (document: unknown, documentStore: typeof store) => Promise<void>,
-        ) => callback(loadDocument(), store),
-      ),
-      putScene: store.putScene,
-      putStage: store.putStage,
-      moveToPage: vi.fn().mockResolvedValue(undefined),
-    };
-  },
-);
+const { moveToPage, server } = vi.hoisted(() => ({
+  moveToPage: vi.fn().mockResolvedValue(undefined),
+  server: { loadDocument: async (_id: string): Promise<unknown> => null },
+}));
 
 vi.mock('@/lib/document-store', () => ({
-  accessDocument,
-  mutateDocument,
-  getDocumentStore: () => ({ putScene, putStage, loadDocument }),
+  accessDocument: async (id: string) => ({
+    document: await server.loadDocument(id),
+    readOnlyLegacy: false,
+  }),
+  getDocumentStore: () => server,
 }));
 vi.mock('@/lib/playback/position', () => ({
   loadPosition: vi.fn().mockResolvedValue(null),
@@ -53,25 +35,27 @@ vi.mock('@/lib/utils/chat-storage', () => ({
 }));
 
 import {
-  UNLOAD_KEEPALIVE_BUDGET_BYTES,
   loadStageData,
-  resetUnloadWriteStateForTests,
   saveStageDataIncremental,
   writeStageChangesForUnload,
+  type PendingChange,
   type StageStoreData,
 } from '@/lib/utils/stage-storage';
 import { markStageDeleted, stageDeletionEpoch } from '@/lib/utils/deleted-stages';
+import { KEEPALIVE_BUDGET_BYTES } from '@/lib/course-saving/course-saver';
+import { resetCourseSaversForTests } from '@/lib/course-saving/savers';
 import type { Scene, Stage } from '@/lib/types/stage';
+import { FakeCourseRuntime } from '@/tests/helpers/fake-course-runtime';
 
 const stage: Stage = { id: 'stage-1', name: 'Stage', createdAt: 1, updatedAt: 1 };
 
-function slide(id: string, text = ''): Scene {
+function slide(id: string, text = '', order = 1): Scene {
   return {
     id,
     stageId: 'stage-1',
     type: 'slide',
     title: id,
-    order: 1,
+    order,
     content: {
       type: 'slide',
       canvas: {
@@ -109,211 +93,148 @@ function data(scenes: Scene[]): StageStoreData {
   return { stage, scenes, currentSceneId: scenes[0]?.id ?? null, chats: [] };
 }
 
-/** This page loaded the course, so it knows the document is on the server. */
-async function loadCourse(scenes: Scene[]): Promise<void> {
-  loadDocument.mockReturnValue({ stage, scenes, outline: undefined });
+let runtime: FakeCourseRuntime;
+
+async function openCourse(scenes: Scene[]): Promise<void> {
+  runtime.seed(stage, scenes);
   await loadStageData('stage-1');
-  loadDocument.mockClear();
-  accessDocument.mockClear();
 }
 
+const unload = (changes: PendingChange[], held: StageStoreData) =>
+  writeStageChangesForUnload('stage-1', changes, held, stageDeletionEpoch('stage-1'));
+
+const editOf = (sceneId: string): PendingChange => ({ kind: 'scene', sceneId });
+
 beforeEach(() => {
-  resetUnloadWriteStateForTests();
-  loadDocument.mockReset();
-  mutateDocument.mockClear();
-  putScene.mockReset().mockResolvedValue(undefined);
-  putStage.mockReset().mockResolvedValue(undefined);
+  runtime = new FakeCourseRuntime();
+  server.loadDocument = runtime.loadDocument;
+  resetCourseSaversForTests();
+  vi.stubGlobal('fetch', runtime.fetch);
   moveToPage.mockReset().mockResolvedValue(undefined);
 });
 
 describe('writeStageChangesForUnload', () => {
-  it('writes the changed scene and stage with keepalive and without reading the document', async () => {
-    const scenes = [slide('scene-1'), slide('scene-2')];
-    await loadCourse(scenes);
+  it('sends the changed scene and stage in one keepalive edit, started at once', async () => {
+    const scenes = [slide('scene-1'), slide('scene-2', '', 2)];
+    await openCourse(scenes);
 
-    const result = writeStageChangesForUnload(
-      'stage-1',
-      [{ kind: 'scene', sceneId: 'scene-2' }, { kind: 'stage' }, { kind: 'currentScene' }],
-      data(scenes),
-      stageDeletionEpoch('stage-1'),
-    );
-
-    // The requests start synchronously: an unload handler gets no later turn.
-    expect(putScene).toHaveBeenCalledOnce();
-    expect(putScene.mock.calls[0]).toEqual([
-      'stage-1',
-      expect.objectContaining({ id: 'scene-2', stageId: 'stage-1' }),
-      { keepalive: true },
-    ]);
-    expect(putStage).toHaveBeenCalledWith('stage-1', expect.objectContaining({ id: 'stage-1' }), {
-      keepalive: true,
+    const result = unload([editOf('scene-2'), { kind: 'stage' }, { kind: 'currentScene' }], {
+      ...data([scenes[0]!, slide('scene-2', 'typed', 2)]),
+      stage: { ...stage, style: 'plain' },
     });
+
+    // The request starts synchronously: an unload handler gets no later turn.
+    expect(runtime.exchanges).toEqual([{ kind: 'edit', courseId: 'stage-1', keepalive: true }]);
     expect(moveToPage).toHaveBeenCalledWith('stage-1', 'scene-1');
-    expect(loadDocument).not.toHaveBeenCalled();
-    expect(mutateDocument).not.toHaveBeenCalled();
-    expect(result.deferred).toEqual([]);
+    expect(result.losesChanges).toBe(false);
     expect(result.sent).toHaveLength(3);
     await expect(result.settled).resolves.toBe(true);
+    expect(JSON.stringify(runtime.scene('stage-1', 'scene-2'))).toContain('typed');
+    expect(runtime.stage('stage-1').style).toBe('plain');
   });
 
-  it('also knows the document after this page saved it', async () => {
-    const scenes = [slide('scene-1')];
-    loadDocument.mockReturnValue({ stage, scenes, outline: undefined });
-    await saveStageDataIncremental(
-      'stage-1',
-      [{ kind: 'scene', sceneId: 'scene-1' }],
-      data(scenes),
-      stageDeletionEpoch('stage-1'),
-    );
-    putScene.mockClear();
-
-    const result = writeStageChangesForUnload(
-      'stage-1',
-      [{ kind: 'scene', sceneId: 'scene-1' }],
-      data(scenes),
-      stageDeletionEpoch('stage-1'),
-    );
-    expect(result.deferred).toEqual([]);
-    expect(putScene).toHaveBeenCalledWith('stage-1', expect.anything(), { keepalive: true });
+  it('sends a page that was added and one that was removed', async () => {
+    const scenes = [slide('scene-1'), slide('scene-2', '', 2)];
+    await openCourse(scenes);
+    const result = unload([{ kind: 'structure' }], data([scenes[0]!, slide('scene-3', '', 3)]));
+    expect(result.losesChanges).toBe(false);
+    await expect(result.settled).resolves.toBe(true);
+    expect(runtime.scenes('stage-1').map(({ id }) => id)).toEqual(['scene-1', 'scene-3']);
   });
 
-  it('defers a document this page has not seen on the server', () => {
-    const scenes = [slide('scene-1')];
-    const result = writeStageChangesForUnload(
-      'stage-1',
-      [{ kind: 'scene', sceneId: 'scene-1' }, { kind: 'stage' }],
-      data(scenes),
-      stageDeletionEpoch('stage-1'),
-    );
-    expect(putScene).not.toHaveBeenCalled();
-    expect(putStage).not.toHaveBeenCalled();
-    expect(result.deferred).toEqual([{ kind: 'scene', sceneId: 'scene-1' }, { kind: 'stage' }]);
+  it('says that leaving loses changes of a course it has not seen on the server', () => {
+    const result = unload([editOf('scene-1'), { kind: 'stage' }], data([slide('scene-1')]));
+    expect(result).toMatchObject({ sent: [], losesChanges: true });
+    expect(runtime.exchanges).toEqual([]);
   });
 
-  it('defers structural and outline changes, which need the whole document', async () => {
-    const scenes = [slide('scene-1')];
-    await loadCourse(scenes);
-    const result = writeStageChangesForUnload(
-      'stage-1',
-      [{ kind: 'structure' }, { kind: 'outline' }, { kind: 'chats' }],
-      data(scenes),
-      stageDeletionEpoch('stage-1'),
-    );
-    expect(result.deferred).toEqual([{ kind: 'structure' }, { kind: 'outline' }]);
-    // Chats are learner runtime, left to the regular save; nothing is sent.
-    expect(result.sent).toEqual([]);
+  it('leaves the chats to the regular save', async () => {
+    await openCourse([slide('scene-1')]);
+    const result = unload([{ kind: 'chats' }], data([slide('scene-1')]));
+    expect(result).toMatchObject({ sent: [], losesChanges: false });
   });
 
-  it('holds back every document change of the course when one needs the whole document', async () => {
-    const scenes = [slide('scene-1'), slide('scene-2')];
-    await loadCourse(scenes);
-    const result = writeStageChangesForUnload(
-      'stage-1',
-      [
-        { kind: 'structure' },
-        { kind: 'scene', sceneId: 'scene-1' },
-        { kind: 'stage' },
-        { kind: 'currentScene' },
-      ],
-      data(scenes),
-      stageDeletionEpoch('stage-1'),
-    );
-    expect(putScene).not.toHaveBeenCalled();
-    expect(putStage).not.toHaveBeenCalled();
-    expect(result.deferred).toEqual([
-      { kind: 'structure' },
-      { kind: 'scene', sceneId: 'scene-1' },
-      { kind: 'stage' },
-    ]);
-    // The device-local reading position is not part of the document.
-    expect(result.sent).toEqual([{ kind: 'currentScene' }]);
+  it('does not send a project, whose learner state must sync before the write', async () => {
+    const project = (title: string) =>
+      ({ ...slide('scene-pbl'), title, type: 'pbl', content: { type: 'pbl' } }) as unknown as Scene;
+    await openCourse([project('before')]);
+    const result = unload([editOf('scene-pbl')], data([project('after')]));
+    expect(result).toMatchObject({ sent: [], losesChanges: true });
+    expect(runtime.edits).toEqual([]);
   });
 
-  it('defers a project scene, whose learner state must sync before the write', async () => {
-    const project = { ...slide('scene-pbl'), content: { type: 'pbl' } } as unknown as Scene;
-    await loadCourse([project]);
-    const result = writeStageChangesForUnload(
-      'stage-1',
-      [{ kind: 'scene', sceneId: 'scene-pbl' }],
-      data([project]),
-      stageDeletionEpoch('stage-1'),
-    );
-    expect(putScene).not.toHaveBeenCalled();
-    expect(result.deferred).toEqual([{ kind: 'scene', sceneId: 'scene-pbl' }]);
-  });
-
-  it('sends what fits the keepalive budget and defers the rest', async () => {
-    const third = Math.floor(UNLOAD_KEEPALIVE_BUDGET_BYTES / 3);
-    const scenes = [
-      slide('scene-1', 'a'.repeat(third)),
-      slide('scene-2', 'b'.repeat(third)),
-      slide('scene-3', 'c'.repeat(third)),
-    ];
-    await loadCourse(scenes);
-
-    const result = writeStageChangesForUnload(
-      'stage-1',
-      scenes.map((scene) => ({ kind: 'scene', sceneId: scene.id })),
-      data(scenes),
-      stageDeletionEpoch('stage-1'),
-    );
-
-    expect(putScene).toHaveBeenCalledTimes(2);
-    expect(result.sent).toEqual([
-      { kind: 'scene', sceneId: 'scene-1' },
-      { kind: 'scene', sceneId: 'scene-2' },
-    ]);
-    expect(result.deferred).toEqual([{ kind: 'scene', sceneId: 'scene-3' }]);
+  it('sends nothing when the changes do not fit the keepalive budget together', async () => {
+    await openCourse([slide('scene-1')]);
+    const large = slide('scene-1', 'a'.repeat(KEEPALIVE_BUDGET_BYTES));
+    const result = unload([editOf('scene-1')], data([large]));
+    expect(result).toMatchObject({ sent: [], losesChanges: true });
+    expect(runtime.edits).toEqual([]);
   });
 
   it('counts requests still in flight against the budget, and frees it once they settle', async () => {
-    const big = slide('scene-1', 'x'.repeat(Math.floor(UNLOAD_KEEPALIVE_BUDGET_BYTES * 0.6)));
-    await loadCourse([big]);
+    const big = (id: string, order: number, letter: string) =>
+      slide(id, letter.repeat(Math.floor(KEEPALIVE_BUDGET_BYTES * 0.6)), order);
+    await openCourse([]);
     let finish!: () => void;
-    putScene.mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const change = [{ kind: 'scene', sceneId: 'scene-1' }] as const;
+    runtime.before = () => new Promise<void>((resolve) => (finish = resolve));
 
-    const first = writeStageChangesForUnload('stage-1', change, data([big]), 0);
-    const second = writeStageChangesForUnload('stage-1', change, data([big]), 0);
-    expect(first.deferred).toEqual([]);
-    expect(second.deferred).toEqual([{ kind: 'scene', sceneId: 'scene-1' }]);
+    const first = unload([{ kind: 'structure' }], data([big('scene-1', 1, 'a')]));
+    expect(first.losesChanges).toBe(false);
+    const second = unload([{ kind: 'structure' }], data([big('scene-2', 2, 'b')]));
+    expect(second).toMatchObject({ sent: [], losesChanges: true });
 
+    runtime.before = undefined;
     finish();
-    await first.settled;
-    const third = writeStageChangesForUnload('stage-1', change, data([big]), 0);
-    expect(third.deferred).toEqual([]);
+    await expect(first.settled).resolves.toBe(true);
+    const third = unload(
+      [{ kind: 'structure' }],
+      data([big('scene-1', 1, 'a'), big('scene-2', 2, 'b')]),
+    );
+    expect(third.losesChanges).toBe(false);
+    await expect(third.settled).resolves.toBe(true);
+  });
+
+  it('warns while a save on its way holds an older copy of the page', async () => {
+    await openCourse([slide('scene-1')]);
+    const held: (() => void)[] = [];
+    runtime.before = () => new Promise<void>((resolve) => void held.push(resolve));
+    const save = saveStageDataIncremental(
+      'stage-1',
+      [editOf('scene-1')],
+      data([slide('scene-1', 'older')]),
+      stageDeletionEpoch('stage-1'),
+    );
+    await vi.waitFor(() => expect(runtime.exchanges).toHaveLength(1));
+
+    // Whichever of two that say the same arrives last, the page is as it is here.
+    expect(unload([editOf('scene-1')], data([slide('scene-1', 'older')])).losesChanges).toBe(false);
+    expect(unload([editOf('scene-1')], data([slide('scene-1', 'newer')])).losesChanges).toBe(true);
+
+    runtime.before = undefined;
+    held.forEach((go) => go());
+    await save;
   });
 
   it('reports a failed request as unsettled', async () => {
-    const scenes = [slide('scene-1')];
-    await loadCourse(scenes);
-    putScene.mockRejectedValueOnce(new Error('offline'));
-    const result = writeStageChangesForUnload(
-      'stage-1',
-      [{ kind: 'scene', sceneId: 'scene-1' }],
-      data(scenes),
-      0,
-    );
+    await openCourse([slide('scene-1')]);
+    runtime.before = () => {
+      throw new TypeError('Failed to fetch');
+    };
+    const result = unload([editOf('scene-1')], data([slide('scene-1', 'typed')]));
     await expect(result.settled).resolves.toBe(false);
   });
 
   it('writes nothing for a deleted course', async () => {
-    const scenes = [slide('scene-1')];
-    await loadCourse(scenes);
+    await openCourse([slide('scene-1')]);
     const epoch = stageDeletionEpoch('stage-1');
     markStageDeleted('stage-1');
     const result = writeStageChangesForUnload(
       'stage-1',
-      [{ kind: 'scene', sceneId: 'scene-1' }],
-      data(scenes),
+      [editOf('scene-1')],
+      data([slide('scene-1', 'typed')]),
       epoch,
     );
-    expect(putScene).not.toHaveBeenCalled();
+    expect(runtime.edits).toEqual([]);
     expect(result.sent).toEqual([]);
   });
 });

@@ -82,8 +82,9 @@ clients written against them, on top of the contract
 The course list, and renaming, moving and deleting courses and folders, go
 through one client, `lib/course-library-client.ts`. It reads every page of the
 list before it answers, and sends a command whose answer was lost once more with
-the same `Idempotency-Key`. Opening and saving a course still use
-`/api/persistence/**` and `/api/stages/{id}/**`.
+the same `Idempotency-Key`. Opening a course still uses
+`/api/persistence/**` and `/api/stages/{id}/**`; saving one goes through
+`POST /v1/courses/{id}/edit` (`lib/course-saving`).
 
 A page holds one notification stream (`lib/owner-notifications-client.ts`), and
 the course lists, the open course, the generation that produces it and the model
