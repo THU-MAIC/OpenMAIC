@@ -342,6 +342,25 @@ describe('read_stage', () => {
     });
   });
 
+  it('keeps image asset ids in slide and quiz source for read_material', async () => {
+    const doc = course();
+    const canvas = (doc.scenes[0]!.content as SlideContent).canvas;
+    Object.assign(canvas, {
+      background: { type: 'image', image: { src: 'ast_background' } },
+      elements: [
+        { type: 'image', id: 'figure', src: 'ast_figure' },
+        { type: 'shape', id: 'shape', pattern: 'ast_pattern' },
+      ],
+    });
+    (doc.scenes[1]!.content as QuizContent).questions[0]!.question = 'Identify ![figure](ast_quiz)';
+    const read = tool(dslTools(state(doc).store), 'read_stage');
+    const source = async (order: number) =>
+      textOf(await read.execute('read', { path: `/scenes/${order}`, detail: 'source' }));
+    const slide = await source(1);
+    for (const id of ['ast_figure', 'ast_background', 'ast_pattern']) expect(slide).toContain(id);
+    expect(await source(2)).toContain('ast_quiz');
+  });
+
   it('leaves untruncated results free of the pagination hint', async () => {
     const current = state();
     const read = tool(dslTools(current.store), 'read_stage');

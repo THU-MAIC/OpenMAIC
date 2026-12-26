@@ -49,6 +49,7 @@
  *    through the markdown renderer and never through `dangerouslySetInnerHTML`.
  *    (Assistant TEXT is markdown; tool output is not.)
  */
+import { mayNameAPoolAsset } from '@/lib/media/media-placeholder';
 import { isPageInsert } from '@/lib/workbench/page-insert';
 import {
   AudioLines,
@@ -470,6 +471,14 @@ export function presentTool(
       };
 
     case 'read_material':
+      if (mayNameAPoolAsset(str(args.materialId)))
+        return {
+          icon: ImageIcon,
+          label: t('workbench.tool.label.viewImage'),
+          chips,
+          hidePayload: true,
+          ...(failed ? { errorText: t('workbench.tool.error.viewImage') } : {}),
+        };
       return {
         icon: BookOpen,
         label: t('workbench.tool.label.readMaterial'),

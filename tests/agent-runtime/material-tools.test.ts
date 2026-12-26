@@ -1496,6 +1496,31 @@ describe('chapter navigation in read_material', () => {
   });
 });
 
+it('rejects URLs and pending images without fetching or resolving them', async () => {
+  const resolveMaterial = vi.fn();
+  const read = tool(
+    buildMaterialTools({ sessionId: 'ses_1', imageAssetOwnerId: 'owner', resolveMaterial }),
+    'read_material',
+  );
+  const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected fetch'));
+  try {
+    for (const [materialId, reason] of [
+      ['https://example.org/image.png', 'cannot be fetched'],
+      ['gen_img_1', 'not been generated'],
+    ] as const) {
+      const result = await read.execute('read', { materialId } as never);
+      expect(result).toMatchObject({
+        isError: true,
+        content: [{ type: 'text', text: expect.stringContaining(reason) }],
+      });
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(resolveMaterial).not.toHaveBeenCalled();
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
 describe('read_material on images', () => {
   const picture = (width = 40, height = 20) =>
     sharp({ create: { width, height, channels: 3, background: '#3366cc' } })
