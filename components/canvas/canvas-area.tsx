@@ -141,6 +141,8 @@ export function CanvasArea({
   const handleSlideClick = useCallback(
     (e: React.MouseEvent) => {
       if (!showControls || (!mobile && isLiveSession) || currentScene?.type !== 'slide') return;
+      // The speaker of a slide plays its own sound, not the page.
+      if ((e.target as Element).closest('[data-audio-element]')) return;
       // Don't trigger page play/pause when clicking inside a video element's visual area.
       // Video elements may be visually covered by other slide elements (e.g. text),
       // so we check click coordinates against all video element bounding rects.

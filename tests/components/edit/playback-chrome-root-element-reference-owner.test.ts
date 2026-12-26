@@ -490,6 +490,17 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
     expect(mocks.enginePause).toHaveBeenCalledOnce();
   });
 
+  it('pauses playing narration, not the sound, when the speaker of a slide starts', async () => {
+    mocks.engineMode = 'playing';
+    await renderOwner();
+    const audio = document.createElement('audio');
+    audio.pause = vi.fn();
+    container.querySelector('[data-playback-stage]')!.append(audio);
+    act(() => void audio.dispatchEvent(new Event('play')));
+    expect(mocks.enginePause).toHaveBeenCalledOnce();
+    expect(audio.pause).not.toHaveBeenCalled();
+  });
+
   it.each(['video', 'audio'] as const)(
     'pauses manual slide %s and the active frame on classroom pause',
     async (tag) => {
@@ -510,6 +521,18 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
       expect(mocks.hiddenFrameMessage).not.toHaveBeenCalled();
     },
   );
+
+  it('pauses the sound of a slide when a question is sent before the lecture has started', async () => {
+    mocks.engineMode = 'idle';
+    await renderOwner();
+    const audio = document.createElement('audio');
+    Object.defineProperty(audio, 'paused', { value: false });
+    audio.pause = vi.fn();
+    container.querySelector('[data-playback-stage]')!.append(audio);
+    const send = mocks.roundtableProps!.onMessageSend as (message: string) => void;
+    await act(async () => send('Why?'));
+    expect(audio.pause).toHaveBeenCalledOnce();
+  });
 
   it('notifies only the current frame before speech without awaiting a reply', async () => {
     mocks.sendFrameMessage.mockReturnValue(new Promise(() => {}));
