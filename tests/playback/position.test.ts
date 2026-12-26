@@ -1,9 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const identity = vi.hoisted(() => ({ learnerKey: 'user-a' }));
+const identity = vi.hoisted(() => ({
+  learnerKey: 'user-a',
+  turn: 0,
+  /** What the next question for the key waits for. */
+  answer: null as Promise<string> | null,
+}));
 vi.mock('@/lib/runtime/learner-key', async (original) => ({
   ...(await original<typeof import('@/lib/runtime/learner-key')>()),
-  currentLearnerKey: async () => identity.learnerKey,
+  learnerTurn: () => identity.turn,
+  getLearnerKey: () => {
+    const answer = identity.answer ?? Promise.resolve(identity.learnerKey);
+    identity.answer = null;
+    return answer;
+  },
 }));
 
 type Position = { sceneId: string; actionIndex: number; updatedAt: number };
@@ -84,7 +94,8 @@ describe('the position in a course', () => {
   });
 
   it('is sent at once with a page, and at most every ten seconds while it plays', async () => {
-    const { flushPositions, moveToPage, moveToStep } = await page();
+    const { flushPositions, loadPosition, moveToPage, moveToStep } = await page();
+    await loadPosition(course);
     await moveToPage(course, 'p2');
     await settle();
     expect(sent).toEqual([at('p2')]);
@@ -161,6 +172,7 @@ describe('the position in a course', () => {
     sent = [];
 
     identity.learnerKey = 'user-b';
+    identity.turn += 1;
     listeners['auth-change']!();
     expect(currentPosition(course)).toBeNull();
     flushPositions();
@@ -170,6 +182,32 @@ describe('the position in a course', () => {
     await moveToPage(course, 'p1');
     await settle();
     expect(sent).toEqual([at('p1')]);
+  });
+
+  it('takes no late answer about the last account for the one that took over', async () => {
+    leave(cursorKey, { ...at('p2', 3), updatedAt: '2026-12-25T09:00:00Z', learnerKey: 'user-a' });
+    const { loadPosition } = await page();
+    let late = (_key: string) => {};
+    identity.answer = new Promise((resolve) => (late = resolve));
+    const before = loadPosition(course);
+    await settle();
+    identity.learnerKey = 'user-b';
+    identity.turn += 1;
+    listeners['auth-change']!();
+    let answered = (_response: Response) => {};
+    failure = () => new Promise((resolve) => (answered = resolve));
+    const after = loadPosition(course);
+    await settle();
+    late('user-a');
+    await settle();
+    failure = null;
+    answered(Response.json({ position: null }));
+    expect(await before).toBeNull();
+    expect(await after).toBeNull();
+    await settle();
+    expect(sent).toEqual([]);
+    // It waits for whoever left it.
+    expect(kept(cursorKey)).toMatchObject(at('p2', 3));
   });
 
   it('sends what is left when the network is back', async () => {

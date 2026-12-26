@@ -194,6 +194,16 @@ export function stageDeletionEpoch(stageId: string): number {
 }
 
 /**
+ * Make every write captured so far stale without deleting the stage: somebody
+ * signed in or out, and it is not for the next person to store.
+ */
+export function dropCapturedStageWrites(stageId: string): void {
+  const state = stageDeletionStates.get(stageId);
+  if (state) state.epoch += 1;
+  else stageDeletionStates.set(stageId, { epoch: 1, deleted: false, unsettledCascades: 0 });
+}
+
+/**
  * True when a write whose data was captured under `capturedEpoch` must be
  * dropped: the stage is currently deleted, or a deletion happened after the
  * capture (epoch mismatch — stale even if a restore has since lifted the

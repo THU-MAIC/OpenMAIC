@@ -70,6 +70,7 @@ import {
   readActionResumeState,
   saveActionResumePosition,
 } from '@/lib/playback/action-resume';
+import { learnerTurn } from '@/lib/runtime/learner-key';
 import { currentPosition, flushPositions, loadPosition, moveToStep } from '@/lib/playback/position';
 import { ActionEngine } from '@/lib/action/engine';
 import { createAudioPlayer } from '@/lib/utils/audio-player';
@@ -420,9 +421,10 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       [currentScene?.stageId, stage?.id],
     );
 
+    const [turn] = useState(learnerTurn);
     const saveSceneResumePosition = useCallback(
       (sceneId: string | null | undefined, actionIndex: number | null | undefined) => {
-        if (!sceneId || typeof window === 'undefined') return;
+        if (!sceneId || typeof window === 'undefined' || turn !== learnerTurn()) return;
         const scene = scenes.find((s) => s.id === sceneId);
         const actions = scene?.actions ?? [];
         if (!scene || actions.length === 0) return;
@@ -451,7 +453,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         }
         saveActionResumePosition(window.sessionStorage, actionResumeStorageKey, sceneId, position);
       },
-      [actionResumeStorageKey, scenes],
+      [actionResumeStorageKey, scenes, turn],
     );
 
     const clearSceneResumePosition = useCallback(

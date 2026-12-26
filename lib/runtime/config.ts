@@ -25,8 +25,7 @@ let resolutionStarted = false;
  * A store factory is called lazily by `getRuntimeStore()` until it first
  * succeeds. The configured learner-key provider is invoked only on first
  * resolution; concurrent callers share that resolution and its first resolved
- * value is retained for the client session. Identity changes mid-session are
- * the application layer's responsibility (reload or a `mergeLearner` flow).
+ * value is retained until somebody signs in or out (`auth-change`).
  *
  * Dev-mode limitation: configuration and consumer caches live in separate
  * modules, so partial HMR replacement can fragment their module-level state.

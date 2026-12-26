@@ -7,6 +7,7 @@ import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { resolvePBLContent, upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
 import { normalizeProjectRuntime } from '@/lib/pbl/v2/operations/kernel/progress';
 import { transitionProjectUiPhase } from '@/lib/pbl/v2/operations/kernel/runtime-events';
+import { learnerTurn } from '@/lib/runtime/learner-key';
 import { useStageStore } from '@/lib/store/stage';
 import { PBLV2Hero } from './pbl/v2/hero';
 import { PBLV2Workspace } from './pbl/v2/workspace';
@@ -23,6 +24,9 @@ interface PBLRendererProps {
 
 export function PBLRenderer({ content, mode: _mode, sceneId }: PBLRendererProps) {
   const { t } = useI18n();
+  // Answers of the instructor may arrive after this page is gone, and are kept
+  // then too, but not in the project of who signed in meanwhile.
+  const [turn] = useState(learnerTurn);
 
   const resolvedProjectV2 = useMemo(() => {
     // null is treated like absent: stored scenes predating projectV2 validation
@@ -50,6 +54,7 @@ export function PBLRenderer({ content, mode: _mode, sceneId }: PBLRendererProps)
         sceneId={sceneId}
         projectV2={resolvedProjectV2}
         onProjectV2Change={(next) => {
+          if (turn !== learnerTurn()) return;
           useStageStore.getState().updateScene(sceneId, {
             content: {
               ...content,

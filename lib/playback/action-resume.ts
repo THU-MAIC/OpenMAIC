@@ -85,6 +85,17 @@ export function clearActionResumePosition(
   writeActionResumeState(storage, storageKey, state);
 }
 
+/** Forget the steps of every course: they are of the learner before. */
+export function forgetActionResume(storage: Storage): void {
+  try {
+    for (const key of Object.keys(storage)) {
+      if (key.startsWith(`${STORAGE_PREFIX}:`)) storage.removeItem(key);
+    }
+  } catch {
+    // Session storage may be unavailable. Resume is best-effort.
+  }
+}
+
 export function getValidActionResumePosition(
   state: StoredActionResumeState,
   sceneId: string,

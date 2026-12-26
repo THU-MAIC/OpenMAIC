@@ -7,10 +7,11 @@ import type { QuizQuestion } from '@/lib/types/stage';
  * One quiz on one page against a stand-in for the Runtime that keeps the rules
  * of the real one: a write follows the attempt it says it follows, or is refused.
  */
-const identity = vi.hoisted(() => ({ learnerKey: 'user:a', known: true }));
+const identity = vi.hoisted(() => ({ learnerKey: 'user:a', known: true, turn: 0 }));
 vi.mock('@/lib/runtime/learner-key', async (original) => ({
   ...(await original<typeof import('@/lib/runtime/learner-key')>()),
-  currentLearnerKey: async () => {
+  learnerTurn: () => identity.turn,
+  getLearnerKey: async () => {
     if (!identity.known) throw new Error('503');
     return identity.learnerKey;
   },
@@ -264,6 +265,42 @@ describe('a quiz on one page', () => {
     await settle();
     expect(quiz.getState()).toMatchObject({ phase: 'not_started', answers: {} });
     expect(wrote('draft')).toEqual([]);
+  });
+
+  it.each([
+    ['reloads the quiz', (quiz: QuizSession) => void quiz.load()],
+    ['leaves the page', (quiz: QuizSession) => quiz.close()],
+  ])('sends nothing that still waits once another account is signed in and %s', async (_, go) => {
+    const quiz = await loaded();
+    // A draft that is still under way, and fails.
+    const answered = globalThis.fetch;
+    let fail = (_error: Error) => {};
+    vi.stubGlobal('fetch', () => new Promise((_resolve, reject) => (fail = reject)));
+    quiz.start();
+    quiz.setAnswer('q2', 'of a');
+    await settle();
+    void quiz.submit('en-US', questions);
+    vi.stubGlobal('fetch', answered);
+    identity.learnerKey = 'user:b';
+    identity.turn += 1;
+    go(quiz);
+    fail(new TypeError('Failed to fetch'));
+    await settle();
+    expect(requests).toEqual([]);
+    expect(server).toBeNull();
+  });
+
+  it('does not send the last answers of the account before when the page is left', async () => {
+    const quiz = await loaded();
+    quiz.start();
+    quiz.setAnswer('q2', 'of a');
+    identity.learnerKey = 'user:b';
+    identity.turn += 1;
+    quiz.close();
+    await settle();
+    expect(requests).toEqual([]);
+    // They wait on the device for whoever gave them.
+    expect(JSON.parse(storage.get(journal)!)).toMatchObject({ learnerKey: 'user:a' });
   });
 
   it('takes over only what the learner left', async () => {

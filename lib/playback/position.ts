@@ -12,7 +12,7 @@ import { clearCurrentScene, loadCurrentScene } from '@/lib/document-store/curren
 import { createLogger } from '@/lib/logger';
 import { clearCursor, loadCursor, saveCursor, type PlaybackCursor } from '@/lib/playback/cursor';
 import { PENDING_SCENE_ID } from '@/lib/playback/pending-scene';
-import { currentLearnerKey, isLearnersOwn } from '@/lib/runtime/learner-key';
+import { getLearnerKey, isLearnersOwn, learnerTurn } from '@/lib/runtime/learner-key';
 import { createRuntimeClient, RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 const log = createLogger('LearningPosition');
@@ -43,6 +43,17 @@ interface Course {
 
 /** Whose positions this page keeps, once the server has said. */
 let learner: string | undefined;
+
+/** Ask who the learner is. An answer that comes after another account took over is not kept. */
+async function askLearner(): Promise<void> {
+  const turn = learnerTurn();
+  try {
+    const key = await getLearnerKey();
+    if (turn === learnerTurn()) learner = key;
+  } catch {
+    // Not known: nothing is kept on the device until it is.
+  }
+}
 
 const courses = new Map<string, Course>();
 
@@ -83,14 +94,14 @@ async function savedPosition(courseId: string) {
 export async function loadPosition(courseId: string): Promise<LearningPosition | null> {
   const course = courseOf(courseId);
   const before = course.position;
+  const turn = learnerTurn();
   const [left, saved] = await Promise.all([
     unsentPosition(courseId).catch(() => null),
     savedPosition(courseId),
-    currentLearnerKey().then(
-      (key) => (learner = key),
-      () => undefined,
-    ),
+    askLearner(),
   ]);
+  // Read for the last account: the course is opened again for the one now.
+  if (turn !== learnerTurn()) return null;
   const unsent = left && isLearnersOwn(left.learnerKey, learner) ? left : null;
   if (saved !== undefined) course.saved = saved;
   // The learner has moved while it was read.
@@ -130,10 +141,13 @@ async function note(courseId: string, position: LearningPosition, now: boolean):
   const course = courseOf(courseId);
   if (same(course.position, position)) return;
   course.position = position;
-  const unsent = { ...position, updatedAt: new Date().toISOString(), learnerKey: learner };
-  await saveCursor(courseId, unsent).catch((error) =>
-    log.warn(`The position in course ${courseId} could not be kept:`, error),
-  );
+  // On the device only when it is known whose it is: anybody would take it over.
+  if (learner) {
+    const unsent = { ...position, updatedAt: new Date().toISOString(), learnerKey: learner };
+    await saveCursor(courseId, unsent).catch((error) =>
+      log.warn(`The position in course ${courseId} could not be kept:`, error),
+    );
+  }
   if (now) void send(courseId);
   else course.timer ??= setTimeout(() => void send(courseId), PLAYING_SAVE_MS);
 }
@@ -209,10 +223,7 @@ function forgetLearner(): void {
   for (const { timer } of courses.values()) if (timer) clearTimeout(timer);
   courses.clear();
   learner = undefined;
-  void currentLearnerKey().then(
-    (key) => (learner = key),
-    () => undefined,
-  );
+  void askLearner();
 }
 
 if (typeof window !== 'undefined') {

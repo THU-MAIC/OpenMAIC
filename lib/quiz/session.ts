@@ -10,7 +10,7 @@
  */
 import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { createLogger } from '@/lib/logger';
-import { currentLearnerKey, isLearnersOwn } from '@/lib/runtime/learner-key';
+import { getLearnerKey, isLearnersOwn, learnerTurn } from '@/lib/runtime/learner-key';
 import type { QuizQuestion } from '@/lib/types/stage';
 
 import { loadQuizAttempts, quizRuntime, type QuizAttempt, type QuizResult } from './attempts';
@@ -97,6 +97,8 @@ export class QuizSession {
   private turn = 0;
   private closed = false;
   private learner: string | undefined;
+  /** Who was signed in when the quiz was read, as {@link learnerTurn} counts. */
+  private readFor = learnerTurn();
 
   constructor(private readonly options: QuizSessionOptions) {}
 
@@ -116,6 +118,7 @@ export class QuizSession {
   /** Read the quiz, also when another account takes over the page. */
   async load(): Promise<void> {
     this.closed = false;
+    this.readFor = learnerTurn();
     // What is not sent yet stays on the device, for whoever gave it.
     this.stopTimer();
     this.unsent = false;
@@ -128,7 +131,7 @@ export class QuizSession {
       const [attempts, learner] = await Promise.all([
         loadQuizAttempts(this.options.stageId),
         // Without it, answers kept on the device could not be told from another account's.
-        currentLearnerKey(),
+        getLearnerKey(),
       ]);
       if (turn !== this.turn) return;
       this.learner = learner;
@@ -273,8 +276,13 @@ export class QuizSession {
   }
 
   private enqueue(write: () => Promise<void>): Promise<void> {
+    const { readFor } = this;
+    // The request goes out as whoever is signed in by then: only for the same learner.
+    const run = async () => {
+      if (readFor === learnerTurn()) await write();
+    };
     const quiz = JSON.stringify([this.options.stageId, this.options.sceneId]);
-    const next = (writing.get(quiz) ?? Promise.resolve()).then(write);
+    const next = (writing.get(quiz) ?? Promise.resolve()).then(run);
     const settled = next
       .catch(() => {})
       .then(() => {

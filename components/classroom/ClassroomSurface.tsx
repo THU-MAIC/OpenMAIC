@@ -35,6 +35,7 @@ import { NativeChatContext } from './native-chat-context';
 import { useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { useNarrationAdoption } from '@/lib/audio/use-narration-adoption';
 import { createLogger } from '@/lib/logger';
+import { learnerTurn } from '@/lib/runtime/learner-key';
 import { MediaStageProvider } from '@/lib/contexts/media-stage-context';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
@@ -65,8 +66,15 @@ type ClassroomLoadOutcome = 'loaded' | 'unavailable' | 'absent' | 'failed' | 'ca
 // The pane asks a few more times for a course that is not there; media
 // conversion and ordinary failures never enter this schedule.
 export function ClassroomSurface(props: { classroomId: string; variant?: 'page' | 'pane' }) {
+  // Somebody signed in or out on this page: open the course again, for them.
+  const [turn, setTurn] = useState(learnerTurn);
+  useEffect(() => {
+    const change = () => setTurn(learnerTurn());
+    window.addEventListener('auth-change', change);
+    return () => window.removeEventListener('auth-change', change);
+  }, []);
   return (
-    <PblActivityProvider classroomId={props.classroomId}>
+    <PblActivityProvider key={turn} classroomId={props.classroomId}>
       <ClassroomSurfaceContent {...props} />
     </PblActivityProvider>
   );
