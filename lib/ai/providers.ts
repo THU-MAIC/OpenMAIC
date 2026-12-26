@@ -2571,7 +2571,7 @@ export function getModel(config: ModelConfig): ModelWithInfo {
             catalogThinking?.control === 'effort' &&
             isKimiCodingBaseUrl(effectiveBaseUrl)
               ? getDefaultThinkingConfig(
-                  catalogThinking.effortValues.includes('low')
+                  catalogThinking.effortValues?.includes('low')
                     ? { ...catalogThinking, defaultEffort: 'low' }
                     : catalogThinking,
                 )
