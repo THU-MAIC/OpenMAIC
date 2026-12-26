@@ -1249,3 +1249,115 @@ describe('capabilities the account behind a key does not have', () => {
     expect(rekeyed.providers?.go?.unsupportedCapabilities).toBeUndefined();
   });
 });
+
+describe('multi-host token plan endpoints (#2750)', () => {
+  const arkPlan = {
+    chat: 'https://ark.cn-beijing.volces.com/api/plan/v3',
+    image: 'https://ark.cn-beijing.volces.com/api/plan/v3',
+    video: 'https://ark.cn-beijing.volces.com/api/plan/v3',
+    webSearch: 'https://open.feedcoopapi.com',
+    tts: 'https://openspeech.bytedance.com/api/v3/plan/tts',
+  };
+
+  beforeEach(() => deployment({}));
+
+  it('exposes each capability endpoint on the volcengine-ark preset view', () => {
+    const ark = modelSettingsView(null).presets.find((preset) => preset.id === 'volcengine-ark');
+    expect(ark).toMatchObject({
+      customEndpoint: false,
+      capabilityBaseUrls: arkPlan,
+    });
+  });
+
+  it('keeps a single-host token plan’s chat API Host override', () => {
+    const minimax = modelSettingsView(null).presets.find((preset) => preset.id === 'minimax');
+    expect(minimax).toMatchObject({ customEndpoint: true });
+    expect(minimax).not.toHaveProperty('customEndpoint', false);
+  });
+
+  it('refuses an explicit global baseUrl on a multi-host token plan', async () => {
+    await expect(
+      applyModelSettingsChange(null, {
+        kind: 'provider',
+        id: 'volcengine-ark',
+        preset: 'volcengine-ark',
+        apiKey: 'ark-plan-key',
+        baseUrl: 'https://1.1.1.1/v1',
+      }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_PROVIDER',
+      message: expect.stringMatching(/different endpoint/i),
+    });
+  });
+
+  it('creates a multi-host token plan without a baseUrl', async () => {
+    const created = await applyModelSettingsChange(null, {
+      kind: 'provider',
+      id: 'volcengine-ark',
+      preset: 'volcengine-ark',
+      apiKey: 'ark-plan-key',
+    });
+    expect(created.providers?.['volcengine-ark']).toEqual({
+      preset: 'volcengine-ark',
+      apiKey: 'ark-plan-key',
+    });
+  });
+
+  it('still stores a custom baseUrl on openai-compatible', async () => {
+    const created = await applyModelSettingsChange(null, {
+      kind: 'provider',
+      id: 'relay',
+      preset: 'openai-compatible',
+      apiKey: 'sk-1',
+      baseUrl: 'https://1.1.1.1/v1',
+    });
+    expect(created.providers?.relay).toMatchObject({
+      preset: 'openai-compatible',
+      baseUrl: 'https://1.1.1.1/v1',
+    });
+  });
+
+  it('strips a stale global baseUrl when the API key is edited', async () => {
+    const stale = {
+      providers: {
+        'volcengine-ark': {
+          preset: 'volcengine-ark',
+          apiKey: 'ark-old-key',
+          baseUrl: 'https://1.1.1.1/v1',
+        },
+      },
+    };
+    const healed = await applyModelSettingsChange(stale, {
+      kind: 'provider',
+      id: 'volcengine-ark',
+      preset: 'volcengine-ark',
+      apiKey: 'ark-new-key',
+    });
+    expect(healed.providers?.['volcengine-ark']).toEqual({
+      preset: 'volcengine-ark',
+      apiKey: 'ark-new-key',
+    });
+  });
+
+  it('clears a stale global baseUrl when the client sends null', async () => {
+    const stale = {
+      providers: {
+        'volcengine-ark': {
+          preset: 'volcengine-ark',
+          apiKey: 'ark-plan-key',
+          baseUrl: 'https://1.1.1.1/v1',
+        },
+      },
+    };
+    const cleared = await applyModelSettingsChange(stale, {
+      kind: 'provider',
+      id: 'volcengine-ark',
+      preset: 'volcengine-ark',
+      baseUrl: null,
+    });
+    expect(cleared.providers?.['volcengine-ark']).toEqual({
+      preset: 'volcengine-ark',
+      apiKey: 'ark-plan-key',
+    });
+  });
+});

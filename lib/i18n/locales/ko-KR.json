@@ -2309,6 +2309,7 @@
       "serverOnlyPolicy": "이 서버는 워크스페이스가 자체 서비스를 추가하도록 허용하지 않습니다. 서버 관리자에게 문의하세요.",
       "endpointServerOnly": "이 서비스는 공식 엔드포인트로 연결됩니다. 다른 엔드포인트는 서버 설정에서만 지정할 수 있습니다.",
       "endpointChatOnly": "자체 엔드포인트를 사용하면 이 서비스는 언어 모델에만 사용됩니다.",
+      "multiHostEndpoints": "이 플랜은 기능마다 다른 엔드포인트를 사용하므로 단일 API Host를 변경할 수 없습니다.",
       "keyStored": "서버에 키가 저장되어 있습니다({{mask}}).",
       "keyStoredPlaceholder": "저장된 키 {{mask}} — 새 키를 입력하면 교체됩니다",
       "keyUnreadable": "저장된 키를 더 이상 읽을 수 없습니다. 다시 입력하세요.",

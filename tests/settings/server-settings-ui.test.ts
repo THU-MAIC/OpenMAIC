@@ -85,9 +85,12 @@ import { ModelServicesPanel } from '@/components/settings/model-services';
 import { ModelMap } from '@/components/settings/models/model-map';
 import { SlotPicker } from '@/components/settings/models/slot-picker';
 import { llmPickerGroups } from '@/components/settings/use-llm-picker-groups';
+import { ImageSettings } from '@/components/settings/image-settings';
 import { ProviderConfigPanel } from '@/components/settings/provider-config-panel';
 import { TokenPlanSettings } from '@/components/settings/token-plan-settings';
 import { TTSSettings } from '@/components/settings/tts-settings';
+import { VideoSettings } from '@/components/settings/video-settings';
+import { WebSearchSettings } from '@/components/settings/web-search-settings';
 import {
   createModelSettingsClient,
   modelSettingsClient,
@@ -1193,5 +1196,135 @@ describe('review fixes', () => {
     } finally {
       modelSettingsClient.adopt(null);
     }
+  });
+});
+
+describe('multi-host token plan endpoints (#2750)', () => {
+  const arkPlanUrls = {
+    chat: 'https://ark.cn-beijing.volces.com/api/plan/v3',
+    image: 'https://ark.cn-beijing.volces.com/api/plan/v3',
+    video: 'https://ark.cn-beijing.volces.com/api/plan/v3',
+    webSearch: 'https://open.feedcoopapi.com',
+    tts: 'https://openspeech.bytedance.com/api/v3/plan/tts',
+  };
+
+  const arkPreset: PresetView = {
+    id: 'volcengine-ark',
+    name: '火山方舟 Agent Plan',
+    kind: 'token-plan',
+    capabilities: {
+      chat: {
+        registryId: 'doubao',
+        models: [{ id: 'doubao-seed-2.1-pro', name: 'doubao-seed-2.1-pro' }],
+      },
+      image: {
+        registryId: 'seedream',
+        models: [{ id: 'doubao-seedream-5.0-pro', name: 'doubao-seedream-5.0-pro' }],
+      },
+      video: {
+        registryId: 'seedance',
+        models: [{ id: 'doubao-seedance-2.0-mini', name: 'doubao-seedance-2.0-mini' }],
+      },
+      webSearch: { registryId: 'doubao', models: [] },
+      tts: { registryId: 'doubao-tts', models: [{ id: 'seed-tts-2.0', name: 'seed-tts-2.0' }] },
+    },
+    requiresBaseUrl: false,
+    customEndpoint: false,
+    recommended: {},
+    capabilityBaseUrls: arkPlanUrls,
+  };
+
+  function arkView(): ModelSettingsView {
+    return makeView({
+      presets: [arkPreset],
+      providers: [workspaceProvider('volcengine-ark', arkPreset)],
+    });
+  }
+
+  function arkEntry(capability: 'chat' | 'image' | 'video' | 'tts' | 'webSearch') {
+    const registryId =
+      capability === 'chat' || capability === 'webSearch'
+        ? 'doubao'
+        : capability === 'image'
+          ? 'seedream'
+          : capability === 'video'
+            ? 'seedance'
+            : 'doubao-tts';
+    const entry = serviceEntries(arkView(), capability, [registryId]).find(
+      (item) => item.id === 'volcengine-ark',
+    );
+    if (!entry) throw new Error(`No volcengine-ark entry for ${capability}`);
+    return entry;
+  }
+
+  it('shows the plan chat endpoint and no global API Host override', () => {
+    const view = arkView();
+    const { apply, changes } = recordingApply(() => view);
+    mount(
+      createElement(ProviderConfigPanel, {
+        view,
+        apply,
+        entry: arkEntry('chat'),
+      }),
+    );
+
+    expect(document.body.textContent).toContain(`${arkPlanUrls.chat}/chat/completions`);
+    expect(document.body.textContent).not.toContain(
+      'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
+    );
+    expect(document.body.querySelector('input[name="llm-base-url-volcengine-ark"]')).toBeNull();
+    expect(document.body.textContent).toContain('settings.serverConfig.multiHostEndpoints');
+    // Read-only multi-host plans match the other read-only Settings tabs:
+    // only the muted Request URL line and the explanation, no separate URL line.
+    const standaloneUrlLines = [...document.body.querySelectorAll('p')].filter(
+      (el) => el.textContent?.trim() === arkPlanUrls.chat,
+    );
+    expect(standaloneUrlLines).toEqual([]);
+    expect(document.body.querySelector('p.text-sm.font-mono')).toBeNull();
+
+    const host = document.body.querySelector('input[name="llm-base-url-volcengine-ark"]');
+    if (host) {
+      type(host as HTMLElement, 'https://ark.cn-beijing.volces.com/api/v3');
+      blur(host as HTMLElement);
+    }
+    expect(changes.filter((change) => change.kind === 'provider' && 'baseUrl' in change)).toEqual(
+      [],
+    );
+  });
+
+  it('shows the plan image and video endpoints instead of the registry host', () => {
+    const view = arkView();
+    const { apply } = recordingApply(() => view);
+    mount(createElement(ImageSettings, { view, apply, entry: arkEntry('image') }));
+    expect(document.body.textContent).toContain(arkPlanUrls.image);
+    expect(document.body.textContent).not.toMatch(
+      /settings\.requestUrl: https:\/\/ark\.cn-beijing\.volces\.com(?!\/api\/plan\/v3)/,
+    );
+
+    unmountAll();
+    mount(createElement(VideoSettings, { view, apply, entry: arkEntry('video') }));
+    expect(document.body.textContent).toContain(arkPlanUrls.video);
+  });
+
+  it('shows the plan TTS and web-search endpoints', () => {
+    const view = arkView();
+    const { apply } = recordingApply(() => view);
+    mount(createElement(TTSSettings, { view, apply, entry: arkEntry('tts') }));
+    expect(document.body.textContent).toContain(arkPlanUrls.tts);
+    expect(document.body.textContent).not.toContain(
+      'https://openspeech.bytedance.com/api/v3/tts/unidirectional',
+    );
+
+    unmountAll();
+    mount(createElement(WebSearchSettings, { view, apply, entry: arkEntry('webSearch') }));
+    expect(document.body.textContent).toContain(arkPlanUrls.webSearch);
+  });
+
+  it('keeps a single-host chat API Host field editable', () => {
+    const view = makeView({ providers: [workspaceProvider('acme')] });
+    const { apply } = recordingApply(() => view);
+    const entry = serviceEntries(view, 'chat', ['acme'])[0];
+    mount(createElement(ProviderConfigPanel, { view, apply, entry }));
+    expect(document.body.querySelector('input[name="llm-base-url-acme"]')).not.toBeNull();
   });
 });

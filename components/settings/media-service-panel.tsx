@@ -57,6 +57,8 @@ export function MediaServicePanel({
   const provider = entry.provider;
   const editable = entry.state === 'workspace' || entry.state === 'available';
   const endpointEditable = editable && !!entry.preset?.customEndpoint;
+  const requestBaseUrl =
+    provider?.baseUrl ?? entry.preset?.capabilityBaseUrls?.[kind] ?? defaultBaseUrl;
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '');
   const [testLoading, setTestLoading] = useState(false);
   const [testStatus, setTestStatus] = useState<'idle' | 'success' | 'error'>('idle');
@@ -181,9 +183,9 @@ export function MediaServicePanel({
               </>
             ) : (
               <>
-                {defaultBaseUrl && (
+                {requestBaseUrl && (
                   <p className="text-xs text-muted-foreground break-all">
-                    {t('settings.requestUrl')}: {defaultBaseUrl}
+                    {t('settings.requestUrl')}: {requestBaseUrl}
                   </p>
                 )}
                 <EndpointServerOnlyHint />

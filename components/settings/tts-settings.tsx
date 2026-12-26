@@ -176,6 +176,8 @@ export function TTSSettings({ view, apply, entry }: ServicePanelProps) {
   const save = (apiKey: string) => saveServiceProvider(view, apply, entry, { apiKey }, t);
   // Azure Speech takes its official endpoint for the region the key belongs to.
   const regionalEndpoint = regionalEndpointTemplate('tts', providerId);
+  const requestBaseUrl =
+    entry.provider?.baseUrl ?? entry.preset?.capabilityBaseUrls?.tts ?? ttsProvider?.defaultBaseUrl;
 
   const handleTestTTS = async (voice = effectiveVoice) => {
     const request = ++previewRequest.current;
@@ -273,10 +275,10 @@ export function TTSSettings({ view, apply, entry }: ServicePanelProps) {
                 />
               ) : (
                 <>
-                  {ttsProvider?.defaultBaseUrl && (
+                  {requestBaseUrl && (
                     <p className="text-xs text-muted-foreground break-all">
-                      {t('settings.requestUrl')}: {ttsProvider.defaultBaseUrl}
-                      {ttsProvider.endpointPath ?? ''}
+                      {t('settings.requestUrl')}: {requestBaseUrl}
+                      {ttsProvider?.endpointPath ?? ''}
                     </p>
                   )}
                   <EndpointServerOnlyHint />

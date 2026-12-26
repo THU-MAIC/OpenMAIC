@@ -46,6 +46,7 @@ import {
   verifySavedModel,
 } from './server-settings';
 import { cn } from '@/lib/utils';
+import { hasMultipleEndpointHosts } from '@/lib/utils/endpoint-hosts';
 
 /**
  * A language model service: its key (write-only), its endpoint where the
@@ -74,8 +75,12 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
   );
   // A provider's own model list narrows (or names) what it serves.
   const pinned = !!provider?.models?.length;
-  // Only the workspace's own endpoint may be changed, and only for chat services.
-  const endpointEditable = editable && !!entry.preset?.customEndpoint;
+  const presetChatBaseUrl = entry.preset?.capabilityBaseUrls?.chat;
+  const multiHost = hasMultipleEndpointHosts(Object.values(entry.preset?.capabilityBaseUrls ?? {}));
+  // Only the workspace's own endpoint may be changed, and only for chat
+  // services whose preset lives on one host. A multi-host token plan cannot
+  // take a single API Host: it would override search, TTS and media too.
+  const endpointEditable = editable && !!entry.preset?.customEndpoint && !multiHost;
 
   const save = useCallback(
     (fields: ProviderFields) => saveServiceProvider(view, apply, entry, fields, t),
@@ -179,7 +184,29 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
   };
 
   const placeholderUrl =
-    registry?.baseUrlPlaceholder || registry?.defaultBaseUrl || 'https://api.example.com/v1';
+    registry?.baseUrlPlaceholder ||
+    presetChatBaseUrl ||
+    registry?.defaultBaseUrl ||
+    'https://api.example.com/v1';
+
+  const requestEndpointPath = (() => {
+    switch (registry?.type) {
+      case 'openai':
+        return '/chat/completions';
+      case 'azure':
+        return '/v1/responses?api-version=v1';
+      case 'anthropic':
+        return '/messages';
+      case 'google':
+        return '/models/[model]';
+      default:
+        return '';
+    }
+  })();
+  const requestBaseUrl = (baseUrl || presetChatBaseUrl || registry?.defaultBaseUrl || '').replace(
+    /\/$/,
+    '',
+  );
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -259,79 +286,72 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
             )}
           </div>
 
-          {/* API Host */}
-          {endpointEditable && (
+          {/* API Host: editable for a single-host chat service; read-only
+              when a token plan names a per-capability endpoint. */}
+          {editable && (endpointEditable || presetChatBaseUrl) && (
             <div className="space-y-2">
               <Label>{t('settings.apiHost')}</Label>
-              <Input
-                name={`llm-base-url-${entry.id}`}
-                type="url"
-                autoComplete="off"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                placeholder={placeholderUrl}
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                onBlur={() => commitBaseUrl(baseUrl)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitBaseUrl(baseUrl);
-                }}
-                className="h-8"
-              />
-              {registry?.alternateBaseUrls && registry.alternateBaseUrls.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {registry.alternateBaseUrls.map((alt) => {
-                    const active = (baseUrl || registry.defaultBaseUrl) === alt.url;
-                    return (
-                      <button
-                        key={alt.url}
-                        type="button"
-                        onClick={() => {
-                          // The default endpoint is no endpoint of the provider's own.
-                          const next = alt.url === registry.defaultBaseUrl ? '' : alt.url;
-                          setBaseUrl(next);
-                          commitBaseUrl(next);
-                        }}
-                        className={cn(
-                          'px-2 py-0.5 text-xs rounded-md border transition-colors',
-                          active
-                            ? 'bg-primary text-primary-foreground border-primary'
-                            : 'bg-background text-muted-foreground border-border hover:bg-muted',
-                        )}
-                      >
-                        {t(alt.label)}
-                      </button>
-                    );
-                  })}
-                </div>
+              {endpointEditable ? (
+                <>
+                  <Input
+                    name={`llm-base-url-${entry.id}`}
+                    type="url"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder={placeholderUrl}
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    onBlur={() => commitBaseUrl(baseUrl)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') commitBaseUrl(baseUrl);
+                    }}
+                    className="h-8"
+                  />
+                  {registry?.alternateBaseUrls && registry.alternateBaseUrls.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {registry.alternateBaseUrls.map((alt) => {
+                        const active =
+                          (baseUrl || presetChatBaseUrl || registry.defaultBaseUrl) === alt.url;
+                        return (
+                          <button
+                            key={alt.url}
+                            type="button"
+                            onClick={() => {
+                              // The default endpoint is no endpoint of the provider's own.
+                              const next =
+                                alt.url === (presetChatBaseUrl || registry.defaultBaseUrl)
+                                  ? ''
+                                  : alt.url;
+                              setBaseUrl(next);
+                              commitBaseUrl(next);
+                            }}
+                            className={cn(
+                              'px-2 py-0.5 text-xs rounded-md border transition-colors',
+                              active
+                                ? 'bg-primary text-primary-foreground border-primary'
+                                : 'bg-background text-muted-foreground border-border hover:bg-muted',
+                            )}
+                          >
+                            {t(alt.label)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              ) : null}
+              {requestBaseUrl ? (
+                <p className="text-xs text-muted-foreground break-all">
+                  {t('settings.requestUrl')}: {requestBaseUrl + requestEndpointPath}
+                </p>
+              ) : null}
+              {multiHost && (
+                <p className="text-xs text-muted-foreground">
+                  {t('settings.serverConfig.multiHostEndpoints')}
+                </p>
               )}
-              {(() => {
-                const effectiveBaseUrl = baseUrl || registry?.defaultBaseUrl || '';
-                if (!effectiveBaseUrl) return null;
-                let endpointPath = '';
-                switch (registry?.type) {
-                  case 'openai':
-                    endpointPath = '/chat/completions';
-                    break;
-                  case 'azure':
-                    endpointPath = '/v1/responses?api-version=v1';
-                    break;
-                  case 'anthropic':
-                    endpointPath = '/messages';
-                    break;
-                  case 'google':
-                    endpointPath = '/models/[model]';
-                    break;
-                  default:
-                    endpointPath = '';
-                }
-                return (
-                  <p className="text-xs text-muted-foreground break-all">
-                    {t('settings.requestUrl')}: {effectiveBaseUrl + endpointPath}
-                  </p>
-                );
-              })()}
               {provider?.baseUrl && Object.keys(provider.capabilities).length === 1 && (
                 <p className="text-xs text-muted-foreground">
                   {t('settings.serverConfig.endpointChatOnly')}

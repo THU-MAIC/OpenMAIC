@@ -40,6 +40,7 @@ import {
   type ProviderPreset,
 } from '@/lib/config/provider-presets';
 import { validateClientBaseUrl, validatePublicUrlForSSRF } from '@/lib/server/ssrf-guard';
+import { hasMultipleEndpointHosts } from '@/lib/utils/endpoint-hosts';
 import {
   presetOfficialRegionalEndpoint,
   presetRegionalEndpointTemplate,
@@ -153,8 +154,15 @@ export interface PresetView {
   /**
    * Whether a workspace provider of this preset may set its own base URL: any
    * for chat, the official regional one for a regional service (Azure Speech).
+   * False when the preset's capability endpoints span more than one hostname.
    */
   customEndpoint: boolean;
+  /**
+   * Per-capability endpoints the preset names (token plans). The settings
+   * show these instead of each registry's default when the provider has no
+   * `baseUrl` of its own.
+   */
+  capabilityBaseUrls?: Partial<Record<SlotCapability, string>>;
   /**
    * A regional service's official endpoint, with `<region>` for the region
    * (`https://<region>.tts.speech.microsoft.com`): the only endpoint it takes.
@@ -443,6 +451,23 @@ function officialEndpointOf(provider: Pick<Provider, 'preset' | 'baseUrl'>): str
     : undefined;
 }
 
+/** The endpoints a preset names per capability, omitting capabilities that use the registry default. */
+function capabilityBaseUrlsOf(preset: ProviderPreset): Partial<Record<SlotCapability, string>> {
+  const urls: Partial<Record<SlotCapability, string>> = {};
+  for (const [capability, target] of Object.entries(preset.capabilities) as [
+    SlotCapability,
+    NonNullable<ProviderPreset['capabilities'][SlotCapability]>,
+  ][]) {
+    if (target.baseUrl) urls[capability] = target.baseUrl;
+  }
+  return urls;
+}
+
+/** True when a single `provider.baseUrl` cannot cover every capability endpoint. */
+function presetHasMultipleEndpointHosts(preset: ProviderPreset): boolean {
+  return hasMultipleEndpointHosts(Object.values(capabilityBaseUrlsOf(preset)));
+}
+
 function workspacePresetProblem(preset: ProviderPreset): string | undefined {
   if (preset.capabilities.chat?.registryId === 'bedrock') {
     return 'Amazon Bedrock can only be configured by the deployment (openmaic.yml)';
@@ -698,6 +723,8 @@ export function modelSettingsView(
     ? PROVIDER_PRESETS.filter((preset) => !workspacePresetProblem(preset)).map((preset) => {
         const capabilities = capabilityModels(preset);
         const regionalEndpoint = presetRegionalEndpointTemplate(preset);
+        const capabilityBaseUrls = capabilityBaseUrlsOf(preset);
+        const multiHost = presetHasMultipleEndpointHosts(preset);
         return {
           id: preset.id,
           name: preset.name,
@@ -705,9 +732,11 @@ export function modelSettingsView(
           capabilities,
           requiresBaseUrl: needsOwnEndpoint(preset),
           customEndpoint:
-            Boolean(preset.capabilities.chat) ||
-            preset.id === OPENAI_COMPATIBLE_IMAGE_PRESET_ID ||
-            regionalEndpoint !== undefined,
+            !multiHost &&
+            (Boolean(preset.capabilities.chat) ||
+              preset.id === OPENAI_COMPATIBLE_IMAGE_PRESET_ID ||
+              regionalEndpoint !== undefined),
+          ...(Object.keys(capabilityBaseUrls).length ? { capabilityBaseUrls } : {}),
           ...(regionalEndpoint ? { regionalEndpoint } : {}),
           // Only what can be assigned: a capability the operator switched off is out.
           recommended: Object.fromEntries(
@@ -923,8 +952,28 @@ export async function applyModelSettingsChange(
         : change.apiKey === ''
           ? undefined
           : change.apiKey;
-    const typedBaseUrl =
-      change.baseUrl === undefined ? existing?.baseUrl : (change.baseUrl ?? undefined);
+    const changePreset = getProviderPreset(change.preset);
+    const refusesGlobalEndpoint =
+      changePreset !== undefined && presetHasMultipleEndpointHosts(changePreset);
+    if (
+      refusesGlobalEndpoint &&
+      changePreset &&
+      typeof change.baseUrl === 'string' &&
+      change.baseUrl.trim()
+    ) {
+      throw new ModelSettingsError(
+        'INVALID_PROVIDER',
+        `${changePreset.name} uses a different endpoint for each capability, so a single API Host cannot be set`,
+      );
+    }
+    // A multi-host plan cannot keep a stored global override: omit/null (and
+    // any other edit that does not send a new URL) drops it so a stale value
+    // does not keep overriding search, TTS and media.
+    const typedBaseUrl = refusesGlobalEndpoint
+      ? undefined
+      : change.baseUrl === undefined
+        ? existing?.baseUrl
+        : (change.baseUrl ?? undefined);
     // An official regional endpoint is stored in its normalised form.
     const baseUrl =
       (typedBaseUrl && officialEndpointOf({ preset: change.preset, baseUrl: typedBaseUrl })) ||

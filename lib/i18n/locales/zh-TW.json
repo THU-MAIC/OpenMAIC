@@ -2309,6 +2309,7 @@
       "serverOnlyPolicy": "此伺服器不允許工作區新增自己的服務，請聯絡伺服器管理員。",
       "endpointServerOnly": "此服務使用其官方位址；只有伺服器設定可以改為其他位址。",
       "endpointChatOnly": "使用自訂位址時，此服務僅用於語言模型。",
+      "multiHostEndpoints": "此方案的各項能力使用各自的介面位址，因此無法設定統一的 API Host。",
       "keyStored": "伺服器上已保存金鑰（{{mask}}）。",
       "keyStoredPlaceholder": "已保存金鑰 {{mask}}，輸入新金鑰即可取代",
       "keyUnreadable": "已保存的金鑰無法再讀取，請重新輸入。",

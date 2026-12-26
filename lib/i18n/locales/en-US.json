@@ -2309,6 +2309,7 @@
       "serverOnlyPolicy": "This server does not let workspaces add their own services. Ask the server's administrator.",
       "endpointServerOnly": "This service is reached at its own endpoint; only the server's configuration can point it elsewhere.",
       "endpointChatOnly": "With its own endpoint, this service is used for language models only.",
+      "multiHostEndpoints": "This plan reaches each capability at its own endpoint, so a single API Host cannot be changed.",
       "keyStored": "A key is saved on the server ({{mask}}).",
       "keyStoredPlaceholder": "Saved key {{mask}} — type a new one to replace it",
       "keyUnreadable": "The saved key can no longer be read. Enter it again.",

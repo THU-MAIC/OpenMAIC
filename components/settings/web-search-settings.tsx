@@ -43,6 +43,10 @@ export function WebSearchSettings({ view, apply, entry }: ServicePanelProps) {
     if (trimmed.endsWith(provider.endpointPath)) return trimmed;
     return `${trimmed}${provider.endpointPath}`;
   };
+  const requestBaseUrl =
+    entry.provider?.baseUrl ??
+    entry.preset?.capabilityBaseUrls?.webSearch ??
+    provider?.defaultBaseUrl;
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -86,9 +90,9 @@ export function WebSearchSettings({ view, apply, entry }: ServicePanelProps) {
 
           <div className="space-y-2">
             <Label className="text-sm">{t('settings.webSearchBaseUrl')}</Label>
-            {provider.defaultBaseUrl && (
+            {requestBaseUrl && (
               <p className="text-xs text-muted-foreground break-all">
-                {t('settings.requestUrl')}: {buildRequestUrl(provider.defaultBaseUrl)}
+                {t('settings.requestUrl')}: {buildRequestUrl(requestBaseUrl)}
               </p>
             )}
             <EndpointServerOnlyHint />

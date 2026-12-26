@@ -2309,6 +2309,7 @@
       "serverOnlyPolicy": "Este servidor no permite que los espacios de trabajo agreguen sus propios servicios. Consulta al administrador del servidor.",
       "endpointServerOnly": "Este servicio se usa en su propio endpoint; solo la configuración del servidor puede indicar otro.",
       "endpointChatOnly": "Con su propio endpoint, este servicio se usa solo para modelos de lenguaje.",
+      "multiHostEndpoints": "Este plan usa un endpoint distinto para cada capacidad, por lo que no se puede cambiar un solo API Host.",
       "keyStored": "Hay una clave guardada en el servidor ({{mask}}).",
       "keyStoredPlaceholder": "Clave guardada {{mask}}: escribe una nueva para reemplazarla",
       "keyUnreadable": "La clave guardada ya no se puede leer. Ingrésala de nuevo.",

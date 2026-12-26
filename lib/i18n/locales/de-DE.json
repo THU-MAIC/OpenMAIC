@@ -2309,6 +2309,7 @@
       "serverOnlyPolicy": "Dieser Server erlaubt Arbeitsbereichen keine eigenen Dienste. Wenden Sie sich an die Serveradministration.",
       "endpointServerOnly": "Dieser Dienst wird über seinen eigenen Endpunkt erreicht; nur die Serverkonfiguration kann einen anderen festlegen.",
       "endpointChatOnly": "Mit eigenem Endpunkt wird dieser Dienst nur für Sprachmodelle verwendet.",
+      "multiHostEndpoints": "Dieser Plan verwendet für jede Fähigkeit einen eigenen Endpunkt; ein einzelner API-Host kann nicht geändert werden.",
       "keyStored": "Auf dem Server ist ein Schlüssel gespeichert ({{mask}}).",
       "keyStoredPlaceholder": "Gespeicherter Schlüssel {{mask}} – neuen eingeben, um ihn zu ersetzen",
       "keyUnreadable": "Der gespeicherte Schlüssel kann nicht mehr gelesen werden. Geben Sie ihn erneut ein.",
