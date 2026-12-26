@@ -260,24 +260,21 @@
     }
   },
   "import": {
-    "classroom": "Kurs importieren",
-    "pptx": "PPTX importieren",
-    "parsingPptx": "PPTX wird verarbeitet...",
-    "uploading": "Kurs wird hochgeladen… {{percent}} %",
+    "classroom": "Kurs oder PPTX importieren",
+    "uploading": "{{name}} wird hochgeladen… {{percent}} %",
     "importing": "{{name}} wird importiert…",
     "leaveHint": "Der Import läuft weiter, wenn du diese Seite verlässt.",
     "success": "Kurs erfolgreich importiert",
-    "pptxSuccess": "PPTX erfolgreich verarbeitet (Folien: {{count}}; Ausgabe in der Konsole protokolliert)",
     "error": {
-      "invalidZip": "Ungültige Datei. Wähle eine gültige .maic.zip-Datei aus.",
+      "invalidZip": "Ungültige Datei. Wähle eine .maic.zip- oder .pptx-Datei aus.",
       "damaged": "Diese Kursdatei ist unvollständig oder beschädigt. Exportiere den Kurs erneut und importiere die neue Datei.",
       "newerVersion": "Dieser Kurs wurde mit einer neueren Version von OpenMAIC exportiert. Aktualisiere OpenMAIC und importiere ihn dann erneut.",
       "tooLarge": "Dieser Kurs ist zu groß. Eine Kursdatei darf höchstens 1 GB groß sein, jedes Bild, Audio oder Video darin höchstens 200 MB.",
       "storageFull": "Dein Speicher ist voll. Lösche Kurse oder Materialien, die du nicht mehr brauchst, und versuche es erneut.",
       "busy": "Es werden gerade zu viele Kurse importiert. Versuche es erneut, wenn einer fertig ist.",
       "failed": "Der Kurs konnte nicht importiert werden. Versuche es später erneut.",
-      "invalidPptx": "PPTX konnte nicht verarbeitet werden. Prüfe, ob die Datei gültig ist.",
-      "parserUnavailable": "Der PPTX-Import ist nicht verfügbar: Das Parser-Bundle wurde nicht bereitgestellt. Führe Installation/Synchronisierung erneut aus."
+      "invalidPptx": "Diese PowerPoint-Datei konnte nicht gelesen werden. Öffne sie in PowerPoint, speichere sie als .pptx und importiere die neue Datei.",
+      "pptxTooLarge": "Diese PowerPoint-Datei ist zu groß für den Import oder hat mehr als 300 Folien. Komprimiere ihre Bilder und Videos oder teile sie in mehrere Dateien auf."
     }
   },
   "chat": {

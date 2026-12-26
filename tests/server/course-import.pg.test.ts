@@ -14,6 +14,22 @@ const mocks = vi.hoisted(() => ({
   beforeStore: null as null | (() => Promise<void>),
   /** A host's byte store without isolated namespaces. */
   hostBytes: false,
+  /** Reads a PowerPoint file instead of the parser, which is a built program of its own. */
+  presentation: vi.fn(),
+  documentLimit: undefined as number | undefined,
+}));
+vi.mock('@/lib/server/materials/upload-limits', async (importOriginal) => {
+  const limits = await importOriginal<typeof import('@/lib/server/materials/upload-limits')>();
+  return {
+    ...limits,
+    get MATERIAL_DOCUMENT_UPLOAD_LIMIT() {
+      return mocks.documentLimit ?? limits.MATERIAL_DOCUMENT_UPLOAD_LIMIT;
+    },
+  };
+});
+vi.mock('@/lib/document/local-parser/run', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/document/local-parser/run')>()),
+  importPptxLocally: mocks.presentation,
 }));
 vi.mock('@/lib/persistence/asset-byte-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/persistence/asset-byte-store')>();
@@ -40,12 +56,15 @@ vi.mock('@/lib/server/store-generated-asset', async (importOriginal) => {
   };
 });
 
+import { UnreadableFileError, type SlideMedia } from '@/lib/document/local-parser/run';
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import { importCourse } from '@/lib/server/course-import/import';
 import { startCourseImportRunner } from '@/lib/server/course-import/runner';
 import { configureGenerationRunHooks, type UploadContext } from '@/lib/server/generation-run-hooks';
 import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
+import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
+import { MATERIAL_DOCUMENT_UPLOAD_LIMIT } from '@/lib/server/materials/upload-limits';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { packageBuiltin } from '@/lib/server/pbl-v3/project-package';
 import type { RenderQueueConfig } from '@/lib/server/render-queue/config';
@@ -93,8 +112,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
   const start = (config = {}) => {
     runner = startCourseImportRunner({ config: { ...FAST, ...config } });
   };
-  const register = async (bytes: number, as = client, folderId?: string) => {
-    const body = { name: 'Tides.maic.zip', bytes, ...(folderId ? { folderId } : {}) };
+  const register = async (
+    bytes: number,
+    as = client,
+    folderId?: string,
+    name = 'Tides.maic.zip',
+  ) => {
+    const body = { name, bytes, ...(folderId ? { folderId } : {}) };
     return (await as.registerImport({ idempotencyKey: newKey(), body })).resource.id;
   };
   const send = async (id: string, bytes: Buffer<ArrayBuffer>, as = client) => {
@@ -104,8 +128,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
     }
   };
   /** A package registered, sent and queued. */
-  const submit = async (bytes: Buffer<ArrayBuffer>, as = client, folderId?: string) => {
-    const id = await register(bytes.byteLength, as, folderId);
+  const submit = async (
+    bytes: Buffer<ArrayBuffer>,
+    as = client,
+    folderId?: string,
+    name?: string,
+  ) => {
+    const id = await register(bytes.byteLength, as, folderId, name);
     await send(id, bytes, as);
     await as.completeImport({ id, idempotencyKey: newKey() });
     return id;
@@ -541,6 +570,104 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
     } finally {
       mocks.hostBytes = false;
     }
+  });
+
+  describe('of a PowerPoint file', () => {
+    // Two parts, so that they are put together again.
+    const FILE = randomBytes(RENDER_PART_BYTES + 100);
+    const send = (as = client) => submit(FILE, as, undefined, 'The tides.pptx');
+    type Reads = { storeMedia: (media: SlideMedia) => Promise<string>; signal: AbortSignal };
+    const image = (src: string) => ({ id: src, type: 'image', fixedRatio: true, src, ...BOX });
+    const BOX = { left: 0, top: 0, width: 100, height: 100, rotate: 0 };
+    const PNG = { kind: 'image', mimeType: 'image/png', bytes: IMAGE } as const;
+
+    it('makes a page of each slide, with its media and its notes as narration', async () => {
+      mocks.presentation.mockImplementation(async (file: Buffer, { storeMedia }: Reads) => {
+        expect(file.equals(FILE)).toBe(true);
+        const first = { ...slide([image(await storeMedia(PNG))]), script: ' Look  up. ' };
+        return { pageCount: 2, slides: [first, slide([])] };
+      });
+      start();
+      const { courseId } = await ended(await send(), 'succeeded');
+      const { rows } = await pool.query(
+        'SELECT data FROM document_scenes WHERE stage_id = $1 ORDER BY scene_order',
+        [courseId],
+      );
+      expect(rows.map(({ data }) => data.title)).toEqual(['Look up.', 'Slide 2']);
+      expect(rows[0].data.actions).toMatchObject([{ type: 'speech', text: 'Look up.' }]);
+      const { src } = rows[0].data.content.canvas.elements[0];
+      expect(await count('document_asset_refs WHERE asset_id = $1', [src])).toBe(1);
+      expect(await courses()).toMatchObject([{ id: courseId, name: 'The tides' }]);
+      const { generationComplete } = await client.getCourseSnapshot({ id: courseId! });
+      expect(generationComplete).toBe(true);
+    });
+
+    it.each([
+      [new UnreadableFileError('No ZIP'), 'IMPORT_INVALID_PPTX'],
+      [
+        new MaterialExtractionError('Too much', false, { reasonCode: 'too_complex' }),
+        'IMPORT_PPTX_TOO_LARGE',
+      ],
+      [{ pageCount: 0, slides: [] }, 'IMPORT_INVALID_PPTX'],
+    ])('makes no course of what cannot be one: %s', async (answer, errorCode) => {
+      mocks.presentation.mockReset();
+      if (answer instanceof Error) mocks.presentation.mockRejectedValue(answer);
+      else mocks.presentation.mockResolvedValue(answer);
+      start();
+      expect(await ended(await send(), 'failed')).toMatchObject({ errorCode });
+      expect(mocks.presentation).toHaveBeenCalledOnce();
+      expect(mocks.presentation.mock.calls[0]![1]).toMatchObject({
+        maxSlides: 300,
+        refuseMore: true,
+      });
+      expect(await courses()).toEqual([]);
+    });
+
+    it('reads it again where the parser broke down, and stores its media once', async () => {
+      mocks.presentation
+        .mockReset()
+        .mockImplementationOnce(async (_, { storeMedia }: Reads) => {
+          await storeMedia(PNG);
+          throw new MaterialExtractionError('Killed', true);
+        })
+        .mockImplementation(async (_, { storeMedia }: Reads) => ({
+          pageCount: 1,
+          slides: [slide([image(await storeMedia(PNG))])],
+        }));
+      start();
+      await ended(await send(), 'succeeded');
+      expect(await courses()).toHaveLength(1);
+      expect(await assets()).toBe(1);
+    });
+
+    it.each([false, true])(
+      'replays an accepted upload after the limit falls (host: %s)',
+      async (host) => {
+        if (host)
+          configureGenerationRunHooks({
+            name: 'host',
+            authorizeUpload: async () => ({ allow: true }),
+          });
+        const body = { name: 'Tides.pptx', bytes: 10 };
+        const request = { idempotencyKey: newKey(), body };
+        const first = await client.registerImport(request);
+        mocks.documentLimit = 9;
+        try {
+          expect((await client.registerImport(request)).resource).toEqual(first.resource);
+          expect(await refusal(client.registerImport({ idempotencyKey: newKey(), body }))).toEqual({
+            status: 413,
+            code: 'INVALID_SIZE',
+          });
+        } finally {
+          mocks.documentLimit = undefined;
+        }
+      },
+    );
+
+    it('may be as large as a material', async () => {
+      const tooLarge = register(MATERIAL_DOCUMENT_UPLOAD_LIMIT + 1, client, undefined, 'a.PPTX');
+      expect(await refusal(tooLarge)).toEqual({ status: 413, code: 'INVALID_SIZE' });
+    });
   });
 
   it('shows an import to nobody else', async () => {

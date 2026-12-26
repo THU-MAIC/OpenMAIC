@@ -117,8 +117,7 @@ import { ThumbnailSkeleton } from '@/components/discovery/thumbnail-skeleton';
 import { useNearViewport } from '@/lib/hooks/use-near-viewport';
 import { SpeechButton } from '@/components/audio/speech-button';
 import { useImportClassroom } from '@/lib/import/use-import-classroom';
-import { isPptxImportEnabled, shouldShowVocationalTestUi } from '@/lib/config/feature-flags';
-import { useImportPptx } from '@/lib/import/use-import-pptx';
+import { shouldShowVocationalTestUi } from '@/lib/config/feature-flags';
 import { InteractiveModeButton } from '@/components/generation/interactive-mode-button';
 import { useIsHidden, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 import { ErrorAction } from '@/components/error-action';
@@ -128,11 +127,6 @@ const log = createLogger('Home');
 
 const RECENT_OPEN_STORAGE_KEY = 'recentClassroomsOpen';
 const INTERACTIVE_MODE_STORAGE_KEY = 'interactiveModeEnabled';
-
-// PPTX import is still scaffolding: `useImportPptx` has no `onImported` consumer
-// yet, so the flow only logs the parsed slides. Hide the entry point behind a
-// flag until it's wired end-to-end, so the UI doesn't expose a no-op button.
-const PPTX_IMPORT_ENABLED = isPptxImportEnabled();
 
 interface FormState {
   requirement: string;
@@ -329,13 +323,6 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
 
   const { importing, fileInputRef, triggerFileSelect, handleFileChange } =
     useImportClassroom(currentFolderId);
-
-  const {
-    importing: pptxImporting,
-    fileInputRef: pptxFileInputRef,
-    triggerFileSelect: triggerPptxFileSelect,
-    handleFileChange: handlePptxFileChange,
-  } = useImportPptx();
 
   // Behind an access-code gate these reads are refused (401) until the code
   // is accepted, and a refused load would surface as a persistence error.
@@ -722,19 +709,10 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       <input
         ref={fileInputRef}
         type="file"
-        accept=".zip"
+        accept=".zip,.pptx"
         onChange={handleFileChange}
         className="hidden"
       />
-      {PPTX_IMPORT_ENABLED && (
-        <input
-          ref={pptxFileInputRef}
-          type="file"
-          accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
-          onChange={handlePptxFileChange}
-          className="hidden"
-        />
-      )}
       {mobile && (
         <button
           type="button"
@@ -1299,18 +1277,6 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                 {t('import.classroom')}
               </span>
             </button>
-            {PPTX_IMPORT_ENABLED && (
-              <button
-                onClick={triggerPptxFileSelect}
-                disabled={pptxImporting}
-                className="group/import-pptx grid grid-cols-[auto_0fr] hover:grid-cols-[auto_1fr] items-center gap-1 rounded-full px-1.5 py-0.5 text-[12px] text-muted-foreground/35 hover:text-muted-foreground/70 hover:bg-muted/50 transition-all duration-200 cursor-pointer"
-              >
-                <Presentation className="size-3" />
-                <span className="overflow-hidden opacity-0 group-hover/import-pptx:opacity-100 transition-opacity duration-200 whitespace-nowrap">
-                  {t('import.pptx')}
-                </span>
-              </button>
-            )}
             {/* New folder — round icon button, matches the import/upload affordances. */}
             {!currentFolderId && !isSearching && (
               <button

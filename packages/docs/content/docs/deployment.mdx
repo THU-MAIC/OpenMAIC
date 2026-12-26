@@ -46,11 +46,10 @@ The image creates the volume's data directory with the runtime user's ownership,
 docker exec -u root <container> chown -R 1001:1001 /app/data
 ```
 
-`NEXT_PUBLIC_*` feature flags are injected at Docker build time and cannot be set only in the runtime `.env.local`. For example, to enable video export and experimental PPTX import:
+`NEXT_PUBLIC_*` feature flags are injected at Docker build time and cannot be set only in the runtime `.env.local`. For example, to enable video export:
 
 ```bash
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true \
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true \
 docker compose --profile video-export up --build
 ```
 

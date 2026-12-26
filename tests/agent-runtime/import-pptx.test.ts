@@ -17,11 +17,10 @@ import {
   IMPORT_PPTX_TOOL_NAME,
   MAX_IMPORT_SLIDES,
   PPTX_MIME,
-  slidesToScenes,
-  titleFromSlide,
   isPptxMaterial,
   type ImportPptxToolDeps,
 } from '@/lib/server/agent-runtime/import-pptx';
+import { slidesToScenes, titleFromSlide } from '@/lib/import/slides-to-scenes';
 import { MATERIAL_DOCUMENT_UPLOAD_LIMIT } from '@/lib/server/materials/upload-limits';
 import { AssetStorageFullError } from '@/lib/server/store-generated-asset';
 import { materialsPromptBlock } from '@/lib/server/agent-runtime/material-prompt';

@@ -260,24 +260,21 @@
     }
   },
   "import": {
-    "classroom": "Importer une classe",
-    "pptx": "Importer un PPTX",
-    "parsingPptx": "Analyse du PPTX…",
-    "uploading": "Envoi de la classe… {{percent}} %",
+    "classroom": "Importer une classe ou un PPTX",
+    "uploading": "Envoi de {{name}}… {{percent}} %",
     "importing": "Import de {{name}}…",
     "leaveHint": "L’importation continue si vous quittez cette page.",
     "success": "Classe importée avec succès",
-    "pptxSuccess": "PPTX analysé avec succès ({{count}} diapositives, résultat consigné dans la console)",
     "error": {
-      "invalidZip": "Fichier invalide. Veuillez sélectionner un fichier .maic.zip valide.",
+      "invalidZip": "Fichier invalide. Veuillez sélectionner un fichier .maic.zip ou .pptx.",
       "damaged": "Ce fichier de classe est incomplet ou endommagé. Exportez à nouveau la classe, puis importez le nouveau fichier.",
       "newerVersion": "Cette classe a été exportée depuis une version plus récente d’OpenMAIC. Mettez OpenMAIC à jour, puis importez-la à nouveau.",
       "tooLarge": "Cette classe est trop volumineuse. Un fichier de classe peut atteindre 1 Go, et chaque image, son ou vidéo qu’il contient 200 Mo.",
       "storageFull": "Votre espace de stockage est plein. Supprimez les classes ou les supports dont vous n’avez plus besoin, puis réessayez.",
       "busy": "Trop de classes sont en cours d’import. Réessayez lorsque l’une d’elles sera terminée.",
       "failed": "La classe n’a pas pu être importée. Réessayez plus tard.",
-      "invalidPptx": "Échec de l’analyse du PPTX. Vérifiez que le fichier est valide.",
-      "parserUnavailable": "L’import PPTX est indisponible : le module d’analyse n’est pas déployé. Relancez l’installation ou la synchronisation."
+      "invalidPptx": "Ce fichier PowerPoint n’a pas pu être lu. Ouvrez-le dans PowerPoint, enregistrez-le au format .pptx, puis importez le nouveau fichier.",
+      "pptxTooLarge": "Ce fichier PowerPoint est trop volumineux pour être importé ou compte plus de 300 diapositives. Compressez ses images et ses vidéos ou divisez-le en plusieurs fichiers."
     }
   },
   "chat": {

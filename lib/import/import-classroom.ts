@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Importing a course package. The page only sends it: the Runtime creates the
+ * Importing a course package or a PowerPoint file. The page only sends it: the Runtime creates the
  * course (`imports` of the Runtime contract), also when the page is reloaded or
  * closed meanwhile. The toasts and the following are not a component's, so
  * they stay when the user goes to another page of the app.
@@ -29,8 +29,9 @@ const SENTENCES: Record<string, string> = {
   IMPORT_INVALID_PACKAGE: 'import.error.invalidZip',
   IMPORT_INVALID_COURSE: 'import.error.damaged',
   IMPORT_UNSUPPORTED_VERSION: 'import.error.newerVersion',
+  IMPORT_INVALID_PPTX: 'import.error.invalidPptx',
+  IMPORT_PPTX_TOO_LARGE: 'import.error.pptxTooLarge',
   IMPORT_TOO_LARGE: 'import.error.tooLarge',
-  INVALID_SIZE: 'import.error.tooLarge',
   ASSET_QUOTA_EXCEEDED: 'import.error.storageFull',
   ACTIVE_IMPORT_LIMIT: 'import.error.busy',
   IMPORT_QUEUE_FULL: 'import.error.busy',
@@ -86,19 +87,20 @@ export function resumeImports(t: Translate): void {
   for (const id of untold.all()) void follow(id, t);
 }
 
-/** Send the package; resolves once the import no longer needs the page, or has failed. */
+/** Send the file; resolves once the import no longer needs the page, or has failed. */
 export async function importClassroom(file: File, folderId: string | undefined, t: Translate) {
+  const { name } = file;
   const upload = new AbortController();
   const { signal } = upload;
-  const toastId = toast.loading(t('import.uploading', { percent: 0 }));
+  const toastId = toast.loading(t('import.uploading', { name, percent: 0 }));
   const show = (sent: number) =>
-    toast.loading(t('import.uploading', { percent: Math.floor(sent * 100) }), {
+    toast.loading(t('import.uploading', { name, percent: Math.floor(sent * 100) }), {
       id: toastId,
       action: { label: t('common.cancel'), onClick: () => upload.abort() },
     });
   let registered: string | undefined;
   try {
-    const body = { name: file.name, bytes: file.size, folderId: folderId ?? null };
+    const body = { name, bytes: file.size, folderId: folderId ?? null };
     const { resource } = await sendCommand('import-course', (idempotencyKey) =>
       runtime().registerImport({ idempotencyKey, body }, { signal }),
     );
@@ -132,10 +134,11 @@ export async function importClassroom(file: File, folderId: string | undefined, 
       toast.dismiss(toastId);
       return;
     }
-    log.error('Uploading the course package failed:', error);
+    log.error('Uploading the course failed:', error);
     const { status, code } = error instanceof RuntimeApiError ? error : {};
     // A proxy in front of the server answers 413 too.
-    const text = failureText(t, status === 413 ? 'INVALID_SIZE' : code);
+    const tooLarge = /\.pptx$/i.test(name) ? 'IMPORT_PPTX_TOO_LARGE' : 'IMPORT_TOO_LARGE';
+    const text = failureText(t, status === 413 ? tooLarge : code);
     toast.error(text, { id: toastId, action: undefined });
   }
 }

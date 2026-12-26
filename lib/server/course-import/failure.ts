@@ -1,6 +1,6 @@
 import { JobFailure } from '@/lib/server/render-queue/job-errors';
 
-/** Why a package cannot become a course: the `errorCode` of its import. */
+/** Why a file cannot become a course: the `errorCode` of its import. */
 export type ImportFailureCode =
   /** Not a readable ZIP archive, or one with entries a course package never has. */
   | 'IMPORT_INVALID_PACKAGE'
@@ -10,6 +10,10 @@ export type ImportFailureCode =
   | 'IMPORT_UNSUPPORTED_VERSION'
   /** One file, or everything together, is larger than an import may be. */
   | 'IMPORT_TOO_LARGE'
+  /** Not a PowerPoint file that can be read, or one without slides. */
+  | 'IMPORT_INVALID_PPTX'
+  /** The PowerPoint file has too many slides, or takes too long or too much memory to read. */
+  | 'IMPORT_PPTX_TOO_LARGE'
   | 'ASSET_QUOTA_EXCEEDED';
 
 export class ImportFailure extends JobFailure {

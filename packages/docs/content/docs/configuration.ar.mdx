@@ -505,9 +505,6 @@ NEXT_PUBLIC_SHOW_VOCATIONAL_TEST_UI=true
 # عرض مدخل تصدير الفيديو
 NEXT_PUBLIC_ENABLE_VIDEO_EXPORT=true
 
-# عرض مدخل استيراد PPTX التجريبي
-NEXT_PUBLIC_ENABLE_PPTX_IMPORT=true
-
 # موقع التوثيق الذي يفتحه عنصر «التوثيق» في قائمة الحساب (الافتراضي /docs على النطاق نفسه)
 NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 ```
@@ -516,7 +513,7 @@ NEXT_PUBLIC_DOCS_URL=https://docs.example.com
 
 أُزيلت محادثة الصف القديمة المبنية على director-graph، ولم يعد `NEXT_PUBLIC_PI_CHAT_ENABLED` يختار مسار المحادثة. احذف هذا المتغير من إعداداتك: لا يقبل بناء production إلا ترك المتغير غير مضبوط، أو سلسلة فارغة، أو `true`، أو `1` (مطابقة تامة)، ويفشل مع إرشادات الانتقال عند أي قيمة أخرى. في Docker Compose، يوفّر `env_file` الخاص بالخدمة (`.env.local`) قيم وقت التشغيل، لا وسائط البناء.
 
-استيراد PPTX لا يزال تجريبيًا، والنتائج لم تُدمج بالكامل في تدفق بيانات الصف. جميع متغيرات `NEXT_PUBLIC_*` هي مفاتيح بناء؛ عند نشر Docker، يجب تمريرها كـ build args، لا يمكن فقط تعيينها في بيئة الحاوية.
+جميع متغيرات `NEXT_PUBLIC_*` هي مفاتيح بناء؛ عند نشر Docker، يجب تمريرها كـ build args، لا يمكن فقط تعيينها في بيئة الحاوية.
 
 ## خيارات خادم أخرى
 

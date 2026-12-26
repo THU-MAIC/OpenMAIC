@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.29.0';
+export const CONTRACT_VERSION = '0.30.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -1212,10 +1212,10 @@ export type ImportStatus =
 export type ImportSnapshot = {
   id: string;
   seq: number;
-  /** The file name of the package. */
+  /** The file name. */
   name: string;
   status: ImportStatus;
-  /** How much of the package is stored, while it is `importing`. */
+  /** How much of the file is stored, while it is `importing`. */
   progress: number;
   /** The course it became, once it succeeded. */
   courseId?: string;
@@ -1242,9 +1242,9 @@ export type ImportList = {
 };
 
 export type RegisterImportBody = {
-  /** The file name of the package, such as `Tides.maic.zip`. */
+  /** The file name of the package, such as `Tides.maic.zip`. One that ends in `.pptx` is imported as a PowerPoint file, a page for each slide, and names the course. */
   name: string;
-  /** The size of the package. */
+  /** The size of the file. */
   bytes: number;
   /** The folder to file the course in; none otherwise. */
   folderId?: string | null;

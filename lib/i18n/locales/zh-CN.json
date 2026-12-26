@@ -260,24 +260,21 @@
     }
   },
   "import": {
-    "classroom": "导入课堂",
-    "pptx": "导入 PPTX",
-    "parsingPptx": "正在解析 PPTX...",
-    "uploading": "正在上传课堂… {{percent}}%",
+    "classroom": "导入课堂或 PPTX",
+    "uploading": "正在上传 {{name}}… {{percent}}%",
     "importing": "正在导入 {{name}}…",
     "leaveHint": "可以离开此页面，导入会继续。",
     "success": "课堂导入成功",
-    "pptxSuccess": "PPTX 解析成功（共 {{count}} 页，输出已打印到控制台）",
     "error": {
-      "invalidZip": "无效文件，请选择有效的 .maic.zip 文件。",
+      "invalidZip": "无效文件，请选择 .maic.zip 或 .pptx 文件。",
       "damaged": "课堂文件不完整或已损坏，请重新导出后再导入。",
       "newerVersion": "这个课堂由更新版本的 OpenMAIC 导出，请升级后再导入。",
       "tooLarge": "课堂文件过大。整个文件不能超过 1 GB，其中每个图片、音频或视频不能超过 200 MB。",
       "storageFull": "存储空间已满，请删除不再需要的课堂或资料后重试。",
       "busy": "正在导入的课堂过多，请等其中一个完成后再试。",
       "failed": "课堂导入失败，请稍后重试。",
-      "invalidPptx": "PPTX 解析失败，请检查文件是否有效。",
-      "parserUnavailable": "PPTX 导入不可用：解析器未部署。请重新执行安装/同步步骤。"
+      "invalidPptx": "无法读取这个 PowerPoint 文件。请用 PowerPoint 打开并另存为 .pptx，再导入新文件。",
+      "pptxTooLarge": "这个 PowerPoint 文件过大或超过 300 页，无法导入。请压缩其中的图片和视频，或拆成几个文件。"
     }
   },
   "chat": {

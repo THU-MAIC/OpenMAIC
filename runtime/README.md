@@ -478,9 +478,9 @@ browser. `GET /v1/renders` says whether this installation can render at all
 
 ### Course imports in the contract
 
-The `imports` resource turns a course package (`.maic.zip`) into a course of the
-owner (`lib/server/course-import/**`). It is uploaded and queued like a video
-export, and kept in the same table.
+The `imports` resource turns a course package (`.maic.zip`) or a PowerPoint file
+into a course of the owner (`lib/server/course-import/**`). It is uploaded and
+queued like a video export, and kept in the same table.
 
 - **One course or none.** The course is created in the transaction that ends the
   import, under the id of the import, and appears in `courseId`. An import that
@@ -492,7 +492,11 @@ export, and kept in the same table.
 - **The package is checked as a whole** before a file of it is stored: names out
   of the package, duplicates, links and encrypted files are refused, and so is a
   course that could not be saved. Nothing in it is written to disk or run.
-- **Errors.** `errorCode` says why an import failed; the same package would fail
+- **PowerPoint.** A file named `.pptx` becomes a course with a page for each
+  slide, named as the file is, with the speaker notes as narration. It is read in
+  the same separate process as a material, may be as large as one
+  (`MATERIALS_MAX_DOCUMENT_BYTES`) and has at most 300 slides.
+- **Errors.** `errorCode` says why an import failed; the same file would fail
   again, unless it is `ASSET_QUOTA_EXCEEDED` or `IMPORT_FAILED`.
 
 ### Course exports in the contract

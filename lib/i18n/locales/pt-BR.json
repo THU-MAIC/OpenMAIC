@@ -260,24 +260,21 @@
     }
   },
   "import": {
-    "classroom": "Importar Sala de Aula",
-    "pptx": "Importar PPTX",
-    "parsingPptx": "Lendo PPTX...",
-    "uploading": "Enviando a sala de aula… {{percent}}%",
+    "classroom": "Importar Sala de Aula ou PPTX",
+    "uploading": "Enviando {{name}}… {{percent}}%",
     "importing": "Importando {{name}}…",
     "leaveHint": "A importação continua se você sair desta página.",
     "success": "Sala de aula importada com sucesso",
-    "pptxSuccess": "PPTX processado com sucesso ({{count}} slides, saída registrada no console)",
     "error": {
-      "invalidZip": "Arquivo inválido. Selecione um arquivo .maic.zip válido.",
+      "invalidZip": "Arquivo inválido. Selecione um arquivo .maic.zip ou .pptx.",
       "damaged": "Este arquivo está incompleto ou corrompido. Exporte a sala de aula novamente e importe o novo arquivo.",
       "newerVersion": "Esta sala de aula foi exportada de uma versão mais recente do OpenMAIC. Atualize o OpenMAIC e importe-a novamente.",
       "tooLarge": "Esta sala de aula é grande demais. O arquivo pode ter até 1 GB, e cada imagem, áudio ou vídeo nele, até 200 MB.",
       "storageFull": "Seu armazenamento está cheio. Exclua salas de aula ou materiais de que não precisa mais e tente novamente.",
       "busy": "Há salas de aula demais sendo importadas. Tente novamente quando uma delas terminar.",
       "failed": "Não foi possível importar a sala de aula. Tente novamente mais tarde.",
-      "invalidPptx": "Falha ao processar o PPTX. Verifique se o arquivo é válido.",
-      "parserUnavailable": "A importação de PPTX está indisponível: o pacote do analisador não foi implantado. Execute install/sync novamente."
+      "invalidPptx": "Não foi possível ler este arquivo do PowerPoint. Abra-o no PowerPoint, salve como .pptx e importe o novo arquivo.",
+      "pptxTooLarge": "Este arquivo do PowerPoint é grande demais para importar ou tem mais de 300 slides. Compacte as imagens e os vídeos ou divida-o em vários arquivos."
     }
   },
   "chat": {
