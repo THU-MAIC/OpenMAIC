@@ -1,14 +1,7 @@
 'use client';
 
-import { setExportBusy, useExportBusy } from '@/lib/store/export-busy';
-import { useCallback } from 'react';
-import { saveAs } from 'file-saver';
-import { toast } from 'sonner';
-import { useStageStore } from '@/lib/store/stage';
-import { useI18n } from '@/lib/hooks/use-i18n';
 import {
   CLASSROOM_ZIP_FORMAT_VERSION,
-  CLASSROOM_ZIP_EXTENSION,
   manifestAgentFromConfig,
   type ClassroomManifest,
   type ManifestStage,
@@ -23,11 +16,13 @@ import {
   collectMediaFiles,
   collectVideoPosters,
   actionsToManifest,
+} from './classroom-zip-utils';
+import {
   audioArchivePath,
   collectLegacyAudioForExport,
   legacyAudioMediaIndexEntry,
-} from './classroom-zip-utils';
-import { createLogger } from '@/lib/logger';
+} from './archive-media-files';
+import { fetchMediaUrl } from '@/lib/media/fetch-media-url';
 import { buildStageAssetManifest } from '@/lib/media/asset-manifest';
 import {
   inlineExportHtmlAssets,
@@ -36,11 +31,9 @@ import {
   type InlineReport,
 } from './inline-assets';
 import { createProxiedFetch } from './proxied-fetch';
-import { useExporterSdk } from './exporter-sdk-provider';
 import type { SceneContent, Scene, Stage } from '@/lib/types/stage';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
 import { accessDocument, type DocumentMigrationDeps } from '@/lib/document-store';
-import { attachClassroomProjects } from '@/lib/pbl/v3/package-client';
 
 export async function inlineSceneContent(
   content: SceneContent,
@@ -53,8 +46,6 @@ export async function inlineSceneContent(
   const { html, report } = await inlineExportHtmlAssets(content.html, options, useSdk);
   return { content: { ...content, html }, report };
 }
-
-const log = createLogger('ExportClassroom');
 
 /**
  * One consistent export snapshot of a classroom: the portable manifest plus
@@ -81,8 +72,6 @@ export interface ClassroomExportSnapshot {
 /** What a snapshot collects; every payload is collected by default. */
 export interface ClassroomExportSnapshotOptions {
   useExporterSdk?: boolean;
-  /** Include runnable course templates; briefing-only formats omit private project resources. */
-  pblProjects?: boolean;
   /** Collect narration audio: stored rows and legacy audio URLs. */
   audio?: boolean;
   /**
@@ -102,14 +91,6 @@ export interface ClassroomExportSnapshotOptions {
    * their assets. When false, those sources are left as they are.
    */
   interactiveMedia?: boolean;
-}
-
-/** The archive a classroom export produces, ready to save. */
-export interface ClassroomExportZip {
-  zip: Blob;
-  fileName: string;
-  inlineFailures: InlineReport['failed'];
-  missingAudioCount: number;
 }
 
 /** File-system-safe base name for an exported classroom. */
@@ -221,7 +202,10 @@ export async function buildClassroomExportSnapshot(
     blobs: legacyAudioBlobs,
     fullyRescuedAudioIds,
   } = includeAudio
-    ? await collectLegacyAudioForExport(exportScenes, audioIdToPath)
+    ? await collectLegacyAudioForExport(exportScenes, audioIdToPath, async (url) => {
+        const response = await fetchMediaUrl(url, 15_000);
+        return response.ok ? response.blob() : null;
+      })
     : {
         audioUrlToPath: new Map<string, string>(),
         blobs: [],
@@ -349,7 +333,6 @@ export async function buildClassroomExportSnapshot(
   for (const video of posterOnlyVideos) {
     videoPosters.set(video.sourceRef, video.poster);
   }
-  if (options.pblProjects !== false) await attachClassroomProjects(stage.id, manifest, files);
 
   return {
     manifest,
@@ -359,101 +342,4 @@ export async function buildClassroomExportSnapshot(
     inlineFailures: aggregateReport.failed,
     missingAudioCount,
   };
-}
-
-/**
- * Build the classroom ZIP from one consistent export snapshot
- * ({@link buildClassroomExportSnapshot}).
- */
-export async function buildClassroomExportZip(
-  stage: Stage,
-  scenes: Scene[],
-  deps: DocumentMigrationDeps = {},
-  useSdk = true,
-): Promise<ClassroomExportZip> {
-  const snapshot = await buildClassroomExportSnapshot(stage, scenes, deps, {
-    useExporterSdk: useSdk,
-  });
-  const zipBlob = useSdk
-    ? await (
-        await import('@openmaic/exporter/zip')
-      ).exportClassroomZip(snapshot.manifest, snapshot.files)
-    : await buildLegacyClassroomZip(snapshot);
-
-  return {
-    zip: zipBlob,
-    fileName: `${classroomExportBaseName(snapshot.stageName)}${CLASSROOM_ZIP_EXTENSION}`,
-    inlineFailures: snapshot.inlineFailures,
-    missingAudioCount: snapshot.missingAudioCount,
-  };
-}
-
-async function buildLegacyClassroomZip({
-  manifest,
-  files,
-}: ClassroomExportSnapshot): Promise<Blob> {
-  const JSZip = (await import('jszip')).default;
-  const zip = new JSZip();
-  zip.file('manifest.json', JSON.stringify(manifest, null, 2));
-  for (const [path, blob] of files) {
-    zip.file(path, blob);
-  }
-  return zip.generateAsync({ type: 'blob' });
-}
-
-export function useExportClassroom() {
-  const exporting = useExportBusy('classroomZip');
-  const useSdk = useExporterSdk();
-  const { t } = useI18n();
-
-  const exportClassroomZip = useCallback(async () => {
-    const { stage, scenes } = useStageStore.getState();
-    if (!stage?.id || scenes.length === 0) return;
-
-    setExportBusy('classroomZip', true);
-    const toastId = toast.loading(t('export.exporting'));
-
-    try {
-      const { zip, fileName, inlineFailures, missingAudioCount } = await buildClassroomExportZip(
-        stage,
-        scenes,
-        undefined,
-        useSdk,
-      );
-
-      saveAs(zip, fileName);
-
-      const partialCount = inlineFailures.length + missingAudioCount;
-      if (partialCount > 0) {
-        log.warn('Some referenced assets could not be bundled:', {
-          inlineFailures,
-          missingAudioCount,
-        });
-        const hosts = [
-          ...new Set(
-            inlineFailures.map((f) => {
-              try {
-                return new URL(f.url).host;
-              } catch {
-                return f.url;
-              }
-            }),
-          ),
-        ];
-        toast.warning(t('export.inlinePartial', { count: partialCount }), {
-          id: toastId,
-          description: hosts.length > 0 ? hosts.join(', ') : undefined,
-        });
-      } else {
-        toast.success(t('export.exportSuccess'), { id: toastId });
-      }
-    } catch (error) {
-      log.error('Classroom ZIP export failed:', error);
-      toast.error(t('export.exportFailed'), { id: toastId });
-    } finally {
-      setExportBusy('classroomZip', false);
-    }
-  }, [t, useSdk]);
-
-  return { exporting, exportClassroomZip };
 }

@@ -160,6 +160,7 @@ export function createRuntimeRequestListener(
         if (result.kind === 'json') return send(res, result.status, result.body);
         if (result.kind === 'bytes') {
           const { bytes, headers } = result;
+          res.statusCode = result.status ?? 200;
           res.setHeaders(headers);
           if (bytes instanceof Uint8Array) return void res.end(bytes);
           // Without a buffer of its own, which would hold several pieces.

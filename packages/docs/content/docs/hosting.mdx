@@ -1311,6 +1311,7 @@ registers `courses.authorizeRead`. It is asked wherever a course is read:
   their own id (`/api/persistence/assets/{id}/content`). A file is readable to
   whoever may read one of the courses that use it. A copy of a course gets the
   files that who copies it may read; the others are missing from it;
+- exporting it. The file has the media that who exports it may read;
 - naming a file of the old shared partition in a course of one's own. If the
   writer may read none of the courses that use it, the write is refused with
   `403 ASSET_NOT_FOUND`. What a course already names stays.
@@ -1323,7 +1324,7 @@ What to know when you write one:
 - It is asked again for every request, for each image too, so answer from a
   cache or an indexed table. A new answer counts from the next request on; what
   a page has already loaded stays in it.
-- Work without a request, such as the report of a project, knows the reader by
+- Work without a request, such as the report of a project or an export, knows the reader by
   its owner id alone: `principal.channel` is `'stored'` and the roles a sign-in
   brings are missing. Decide by `principal.ownerId`.
 - With the hook, `/api/classroom-media/{id}`, which otherwise needs no identity,

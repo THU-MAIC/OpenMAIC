@@ -8,7 +8,7 @@ import {
 } from '@/lib/persistence/server-provider';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { resolveAssetPendingTtlMs } from '@/lib/persistence/asset-pending-ttl';
-import { forwardOwnerWrite } from '@/lib/persistence/owner-merges';
+import { canonicalizeOwner, forwardOwnerWrite } from '@/lib/persistence/owner-merges';
 import { SandboxError, sandboxInvalid } from '@/lib/sandbox/errors';
 import { installedProject, type InstalledProject } from './catalog';
 import { canonicalJson, packageBuiltin, sha256, validateProjectPackage } from './project-package';
@@ -180,13 +180,27 @@ async function resolveAuthorizedProject(
   return { ...project, ref };
 }
 
+/**
+ * A project of a course, for its package. Exports call it in the background, so it
+ * follows an owner whose work was claimed into an account meanwhile.
+ */
 export async function exportProjectPackage(
-  ownerId: string,
+  initialOwner: string,
   stageId: string,
   ref: PBLV3Reference,
 ): Promise<PBLProjectPackage> {
-  const project = await resolveProject(ownerId, stageId, ref);
-  return project.coursePackage?.bundle ?? packageBuiltin(project);
+  let ownerId = initialOwner;
+  for (;;) {
+    try {
+      const project = await resolveProject(ownerId, stageId, ref);
+      return project.coursePackage?.bundle ?? packageBuiltin(project);
+    } catch (error) {
+      if (!(error instanceof SandboxError) || error.code !== 'PBL_PROJECT_UNAVAILABLE') throw error;
+      const now = await canonicalizeOwner((await provider()).pool, ownerId);
+      if (now === ownerId) throw error;
+      ownerId = now;
+    }
+  }
 }
 
 export function bindPackageReferences<T extends { content: unknown }>(

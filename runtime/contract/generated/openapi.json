@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.28.0",
+    "version": "0.29.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -8740,12 +8740,260 @@
         }
       }
     },
+    "/v1/courses/{id}/exports": {
+      "post": {
+        "operationId": "startExport",
+        "tags": ["exports"],
+        "summary": "Export a course as a file",
+        "description": "Whoever may read the course may export it. The file has the course as it is now, whatever happens to it afterwards; the export and its file are the caller’s. The receipt names the new export: read its snapshot until it has ended, then its content. 501 STORAGE_UNSUPPORTED where the host’s own file storage cannot hold the file; 429 EXPORT_QUEUE_FULL; 429 ACTIVE_EXPORT_LIMIT while the owner has as many unfinished exports as it may have.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/StartExportBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; the receipt names the new export",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/exports": {
+      "get": {
+        "operationId": "listExports",
+        "tags": ["exports"],
+        "summary": "The owner’s course exports",
+        "description": "All of them in one answer, without pages: one is removed 30 minutes after it ended.",
+        "responses": {
+          "200": {
+            "description": "The exports",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ExportList" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/exports/{id}/snapshot": {
+      "get": {
+        "operationId": "getExportSnapshot",
+        "tags": ["exports"],
+        "summary": "The current state of a course export",
+        "description": "Every read and command answers 404 alike for an export that does not exist, has expired or is another owner’s.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The snapshot",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ExportSnapshot" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/exports/{id}/content": {
+      "get": {
+        "operationId": "getExportContent",
+        "tags": ["exports"],
+        "summary": "The file",
+        "description": "As a download. 404 unless the export has succeeded. A request with one `Range` is answered 206 with those bytes, so an interrupted download can go on; 416 for a range the file does not have.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "The file", "content": { "*/*": {} } },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "416": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/exports/{id}/cancel": {
+      "post": {
+        "operationId": "cancelExport",
+        "tags": ["exports"],
+        "summary": "Cancel an export",
+        "description": "There will be no file. One that has ended stays as it is.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
     "/v1/notifications": {
       "get": {
         "operationId": "streamNotifications",
         "tags": ["notifications"],
         "summary": "Which resources of the owner changed, and their latest sequence numbers",
-        "description": "Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials, material folders, profile, preferences, agents, skills, model settings, video exports and course imports; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
+        "description": "Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials, material folders, profile, preferences, agents, skills, model settings, video exports, course imports and course exports; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
         "parameters": [
           {
             "name": "afterSeq",
@@ -11753,7 +12001,7 @@
             "properties": {
               "code": {
                 "type": "string",
-                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_QUEUE_FULL, ACTIVE_RENDER_LIMIT, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own."
+                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_QUEUE_FULL, ACTIVE_RENDER_LIMIT, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own."
               },
               "reason": {
                 "type": "string",
@@ -11786,6 +12034,7 @@
               { "type": "string", "const": "material-folder" },
               { "type": "string", "const": "render" },
               { "type": "string", "const": "import" },
+              { "type": "string", "const": "export" },
               { "type": "string", "const": "pbl_study" },
               { "type": "string", "const": "classroom_chat" },
               { "type": "string", "const": "profile" },
@@ -11953,7 +12202,7 @@
           "features": {
             "type": "array",
             "items": { "type": "string" },
-            "description": "Enabled features. Known names: generations, courses, folders, sessions, materials, renders, imports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones."
+            "description": "Enabled features. Known names: generations, courses, folders, sessions, materials, renders, imports, exports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones."
           },
           "principal": { "$ref": "#/components/schemas/CallerPrincipal" }
         }
@@ -13946,6 +14195,90 @@
             "description": "The folder to file the course in; none otherwise."
           }
         }
+      },
+      "ExportFormat": {
+        "anyOf": [
+          {
+            "type": "string",
+            "const": "course-package",
+            "description": "The whole course with its media (`.maic.zip`), to import it again."
+          }
+        ]
+      },
+      "ExportStatus": {
+        "anyOf": [
+          { "type": "string", "const": "queued" },
+          { "type": "string", "const": "exporting" },
+          { "type": "string", "const": "succeeded" },
+          { "type": "string", "const": "failed" },
+          { "type": "string", "const": "cancelled" }
+        ]
+      },
+      "ExportNotices": {
+        "type": "object",
+        "required": ["missingMedia", "unavailableHosts"],
+        "properties": {
+          "missingMedia": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Images, audio and videos of the course whose file is not there any more."
+          },
+          "unavailableHosts": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Where interactive pages load something from that could not be put into the file. They still need the network for it."
+          }
+        },
+        "description": "What the file lacks."
+      },
+      "ExportSnapshot": {
+        "type": "object",
+        "required": ["id", "seq", "courseId", "format", "name", "status", "progress", "createdAt"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[^\\u0000]+$" },
+          "seq": { "type": "integer", "minimum": 0 },
+          "courseId": { "type": "string", "minLength": 1 },
+          "format": { "$ref": "#/components/schemas/ExportFormat" },
+          "name": { "type": "string", "description": "The name of the file." },
+          "status": { "$ref": "#/components/schemas/ExportStatus" },
+          "progress": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How much of the course is in the file, while it is `exporting`."
+          },
+          "errorCode": {
+            "type": "string",
+            "description": "Why it failed. Stable and machine-readable."
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The size of the file, once it succeeded."
+          },
+          "notices": { "$ref": "#/components/schemas/ExportNotices" },
+          "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "expiresAt": {
+            "type": "number",
+            "description": "Once it has ended: when it is removed, with its file, in milliseconds since 1970."
+          }
+        }
+      },
+      "ExportList": {
+        "type": "object",
+        "required": ["exports"],
+        "properties": {
+          "exports": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ExportSnapshot" },
+            "description": "The owner’s, newest first, until they expire."
+          }
+        }
+      },
+      "StartExportBody": {
+        "type": "object",
+        "required": ["format"],
+        "properties": { "format": { "$ref": "#/components/schemas/ExportFormat" } }
       },
       "ResourceChanged": {
         "type": "object",

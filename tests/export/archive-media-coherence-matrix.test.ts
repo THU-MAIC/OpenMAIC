@@ -67,12 +67,14 @@ import {
   collectAudioFiles,
   collectedAudioMediaIndexEntry,
   collectedMediaIndexEntry,
-  collectLegacyAudioForExport,
   collectMediaFiles,
+} from '@/lib/export/classroom-zip-utils';
+import {
+  collectLegacyAudioForExport as collectLegacyAudio,
   mediaPosterArchiveMetadata,
   mediaPosterArchivePath,
   legacyAudioMediaIndexEntry,
-} from '@/lib/export/classroom-zip-utils';
+} from '@/lib/export/archive-media-files';
 import { importedAudioContentType, importedMediaKind } from '@/lib/import/classroom-archive';
 import {
   buildTimeline,
@@ -81,6 +83,12 @@ import {
   planAssets,
 } from '@/lib/video-export';
 import { playVideo, slide, speech, stubAssets, stubProbe } from '../video-export/helpers';
+
+const collectLegacyAudioForExport = (scenes: Scene[], audioIdToPath: Map<string, string>) =>
+  collectLegacyAudio(scenes, audioIdToPath, async (url) => {
+    const response: Response = await mocks.fetchMediaUrl(url, 15_000);
+    return response.ok ? response.blob() : null;
+  });
 
 interface MetadataCase {
   name: string;

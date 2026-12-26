@@ -79,7 +79,7 @@ const materials: NotificationSource = {
   startsWith: 'changes',
 };
 
-/** Uploaded jobs. An expired one is not named again: its snapshot says when that is. */
+/** Jobs. An expired one is not named again: its snapshot says when that is. */
 const jobs = (type: ResourceType, kind: JobKind): NotificationSource => ({
   type,
   select: `SELECT id, seq, updated_at FROM render_jobs
@@ -113,6 +113,7 @@ export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   counted('material-folder'),
   jobs('render', 'video'),
   jobs('import', 'course-import'),
+  jobs('export', 'export'),
   modelSettings,
   counted('skill'),
   counted('agent'),

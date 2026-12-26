@@ -4,22 +4,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { PBLV3Reference } from '@openmaic/dsl';
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
 vi.mock('server-only', () => ({}));
-const owner = vi.hoisted(() => ({ id: 'anonymous-importer' }));
-vi.mock('@/lib/server/identity/with-owner', () => ({
-  withRequestOwner: async (
-    _request: Request,
-    handle: (principal: unknown, headers: Headers) => Promise<Response>,
-  ) =>
-    handle(
-      { ownerId: owner.id, kind: 'anonymous', assurance: 'unverified-legacy', roles: new Set() },
-      new Headers(),
-    ),
-}));
 
-import { POST } from '@/app/api/pbl/v3/packages/route';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
-import { attachClassroomProjects } from '@/lib/pbl/v3/package-client';
+import { packageProjects } from '@/lib/server/course-export/projects';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { packageBuiltin } from '@/lib/server/pbl-v3/project-package';
 import { installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
@@ -63,9 +51,6 @@ it('round-trips a classroom with a project for an anonymous owner while the sand
     }),
     end: async () => {},
   };
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
-    POST(new Request('http://localhost/api/pbl/v3/packages', init)),
-  );
   try {
     await getServerPersistenceProvider(process.env.DATABASE_URL!, () => pool as never);
     const bundle = packageBuiltin(installedProject({ id: 'greeting-python', version: '1.0.0' }));
@@ -97,12 +82,12 @@ it('round-trips a classroom with a project for an anonymous owner while the sand
     };
     // Import: the zip's project becomes an owned, pinned asset the classroom can publish.
     const imported = await importProjects(await openZip(zip), manifest, (project) =>
-      installProjectPackage(owner.id, project),
+      installProjectPackage('anonymous-importer', project),
     );
     const installed = (imported.scenes[0].content as { projectV3: PBLV3Reference }).projectV3;
     expect(installed).toMatchObject({ checksum: bundle.entry.checksum });
     expect(installed.assetId).toBeTruthy();
-    const courses = await getOwnerScopedDocumentStore(owner.id);
+    const courses = await getOwnerScopedDocumentStore('anonymous-importer');
     await courses.createDocument(courseDocument('imported', installed));
     await expect(courses.loadDocument('imported')).resolves.toBeTruthy();
 
@@ -111,36 +96,35 @@ it('round-trips a classroom with a project for an anonymous owner while the sand
       ...structuredClone(imported),
       pblProjects: undefined,
     };
-    const files = new Map<string, Blob>();
-    await attachClassroomProjects('imported', exported, files);
+    const files = await packageProjects('anonymous-importer', 'imported', exported);
     expect(exported.pblProjects?.[0]?.checksum).toBe(bundle.entry.checksum);
     expect(files.size).toBe(Object.keys(bundle.files).length);
 
     // Another owner gets neither the classroom's project nor one pinned from its own course.
-    owner.id = 'anonymous-other';
-    const foreign = await POST(
-      new Request('http://localhost/api/pbl/v3/packages', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-openmaic-sandbox': '1' },
-        body: JSON.stringify({ action: 'export', stageId: 'imported', refs: [installed] }),
-      }),
+    const pinned = (): ClassroomManifest => ({
+      ...structuredClone(manifest),
+      pblProjects: undefined,
+      scenes: [
+        {
+          type: 'pbl',
+          title: 'Project',
+          order: 0,
+          content: { type: 'pbl', projectV3: installed },
+        },
+      ],
+    });
+    const unavailable = expect.objectContaining({ code: 'EXPORT_PROJECT_UNAVAILABLE' });
+    await expect(packageProjects('anonymous-other', 'imported', pinned())).rejects.toEqual(
+      unavailable,
     );
-    expect(foreign.status).toBe(404);
-    expect(await foreign.json()).toMatchObject({ error: { code: 'PBL_PROJECT_UNAVAILABLE' } });
-    const foreignCourses = await getOwnerScopedDocumentStore(owner.id);
+    const foreignCourses = await getOwnerScopedDocumentStore('anonymous-other');
     await foreignCourses.createDocument(
       courseDocument('foreign', { id: bundle.entry.id, version: bundle.entry.version }),
     );
-    const pinned = await POST(
-      new Request('http://localhost/api/pbl/v3/packages', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-openmaic-sandbox': '1' },
-        body: JSON.stringify({ action: 'export', stageId: 'foreign', refs: [installed] }),
-      }),
+    await expect(packageProjects('anonymous-other', 'foreign', pinned())).rejects.toEqual(
+      unavailable,
     );
-    expect(pinned.status).toBe(404);
   } finally {
-    owner.id = 'anonymous-importer';
     await db.close();
   }
 }, 60_000);

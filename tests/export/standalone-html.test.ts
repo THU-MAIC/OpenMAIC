@@ -28,13 +28,16 @@ vi.mock('@/lib/pbl/v2/runtime/document-persistence', () => ({
 vi.mock('@/lib/media/asset-manifest', () => ({
   buildStageAssetManifest: mocks.buildAssetManifest,
 }));
+vi.mock('@/lib/export/archive-media-files', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/export/archive-media-files')>()),
+  collectLegacyAudioForExport: mocks.collectLegacyAudioForExport,
+}));
 vi.mock('@/lib/export/classroom-zip-utils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/export/classroom-zip-utils')>();
   return {
     ...actual,
     collectAudioFiles: mocks.collectAudioFiles,
     collectMediaFiles: mocks.collectMediaFiles,
-    collectLegacyAudioForExport: mocks.collectLegacyAudioForExport,
     collectVideoPosters: mocks.collectVideoPosters,
   };
 });

@@ -22,7 +22,7 @@ jobs:
   storage-pg-contract:
     name: Storage Contract (PostgreSQL 16)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16
@@ -131,6 +131,7 @@ jobs:
             tests/legacy-browser-import/import-routes.pg.test.ts \
             tests/server/classroom-persistence.pg.test.ts \
             tests/server/course-import.pg.test.ts \
+            tests/server/course-export.pg.test.ts \
             tests/server/course-rename.pg.test.ts \
             tests/server/generate-classroom-api.pg.test.ts \
             tests/server/generation-runs.pg.test.ts \

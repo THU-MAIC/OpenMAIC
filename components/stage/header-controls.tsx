@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
@@ -28,12 +28,13 @@ import { useTheme } from '@/lib/hooks/use-theme';
 import { useStageStore } from '@/lib/store';
 import { useMediaGenerationStore } from '@/lib/store/media-generation';
 import { useExportPPTX } from '@/lib/export/use-export-pptx';
-import { useExportClassroom } from '@/lib/export/use-export-classroom';
+import { exportCourse, resumeExports } from '@/lib/export/export-course';
 import { classroomHasPlaybackMedia, useExportHtml } from '@/lib/export/use-export-html';
 import { isScriptExportReady, useExportScript } from '@/lib/export/use-export-script';
 import { isVideoExportEnabled } from '@/lib/config/feature-flags';
 import { showViewerCopyHint } from '@/lib/export/copy-hint';
 import { isWorkbenchEnabled } from '@/lib/config/feature-flags';
+import { useExportBusy } from '@/lib/store/export-busy';
 import { useVideoRenderStore } from '@/lib/store/video-render';
 import { isVideoExportReady } from '@/lib/video-export-app/export-ready';
 import { useResumeRender } from '@/lib/video-export-app/use-render-video';
@@ -244,7 +245,12 @@ export function HeaderControls({
   const isOwner = useStageStore((s) => s.isOwner);
   const mediaTasks = useMediaGenerationStore((s) => s.tasks);
   const { exporting: isExporting, exportPPTX, exportResourcePack } = useExportPPTX();
-  const { exporting: isExportingZip, exportClassroomZip } = useExportClassroom();
+  const isExportingZip = useExportBusy('classroomZip');
+  const latestT = useRef(t);
+  useEffect(() => {
+    latestT.current = t;
+  }, [t]);
+  useEffect(() => resumeExports((key, options) => latestT.current(key, options)), []);
   const { exporting: isExportingHtml, exportStandaloneHtml } = useExportHtml();
   const { exporting: isExportingScript, exportScriptDocx, exportScriptMd } = useExportScript();
   const videoExportEnabled = isVideoExportEnabled();
@@ -409,7 +415,9 @@ export function HeaderControls({
         </DropdownMenuSub>
         <ExportMenuItem
           disabled={!canExport || isExportingZip}
-          onSelect={exportClassroomZip}
+          onSelect={() => {
+            if (stage?.id) void exportCourse(stage.id, { format: 'course-package' }, t);
+          }}
           title={canExport ? undefined : t('export.mediaPending')}
           icon={<Archive className="w-4 h-4 text-gray-400 shrink-0" />}
           label={t('export.classroomZip')}

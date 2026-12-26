@@ -200,6 +200,20 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     expect((await media(OTHER)).headers.get('cache-control')).toBe('private, no-store');
   });
 
+  it('leaves out of an export the classroom files who exports may not read', async () => {
+    await refuseReader();
+    const { publicFiles } = await import('@/lib/server/course-export/public-files');
+    const load = async (cookie: string) => {
+      const files = publicFiles(`anon:${cookie}`, new AbortController().signal);
+      const { status } = await files.fetch(`/api/classroom-media/${COURSE}/media/a.png`);
+      files.close();
+      return status;
+    };
+    expect(await load(READER)).toBe(403);
+    expect(await load(OTHER)).toBe(200);
+    expect(await load(OWNER)).toBe(200);
+  });
+
   it('copies the media of a course as who copies it may read them', async () => {
     // A course everyone may read, which names a file of one that READER may not.
     const [naming, open] = ['open-1', 'open-2'];

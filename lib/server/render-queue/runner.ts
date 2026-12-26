@@ -33,6 +33,7 @@ import {
 } from '@/lib/server/render-service';
 
 import {
+  clearRenderOutput,
   deleteRenderParts,
   renderJobBytes,
   renderPartsBody,
@@ -51,12 +52,10 @@ import {
   heartbeatRenderJob,
   markRenderJobDispatched,
   recordCancelledRenderJob,
-  readRenderJobOutputParts,
   recordRenderOutputPart,
   releaseRenderJob,
   renderQueuePersistence,
   requeueRenderJob,
-  resetRenderJobOutput,
   succeedRenderJob,
   takeExpiredRenderJobs,
   takeFinishedRenderInputs,
@@ -297,18 +296,9 @@ async function collect(
   signal: AbortSignal,
 ): Promise<'stored' | 'missing' | 'retry' | 'store_retry' | 'failed' | 'refused'> {
   const { job, lease } = claim;
-  // Parts of an earlier, interrupted copy (or an earlier dispatch) go first,
-  // with the list, in one transaction.
+  // Parts of an earlier, interrupted copy (or an earlier dispatch) go first.
   try {
-    const { withTransaction } = await renderQueuePersistence();
-    const cleared = await withTransaction(async (tx) => {
-      const stored = await readRenderJobOutputParts(lease, tx);
-      if (stored === null) return false;
-      if (stored.length === 0) return true;
-      await deleteRenderParts(await renderJobBytes(tx, job.id, 'output'), stored);
-      return resetRenderJobOutput(lease, tx);
-    });
-    if (!cleared) return 'refused';
+    if (!(await clearRenderOutput(lease))) return 'refused';
   } catch (error) {
     log.warn(`job ${job.id}: clearing an earlier copy failed; retrying`, error);
     return 'store_retry';

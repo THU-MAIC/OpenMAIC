@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import JSZip from 'jszip';
 
 const mocks = vi.hoisted(() => ({
   accessDocument: vi.fn(),
@@ -17,18 +16,20 @@ vi.mock('@/lib/pbl/v2/runtime/document-persistence', () => ({
 vi.mock('@/lib/media/asset-manifest', () => ({
   buildStageAssetManifest: mocks.buildAssetManifest,
 }));
+vi.mock('@/lib/export/archive-media-files', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/export/archive-media-files')>()),
+  collectLegacyAudioForExport: mocks.collectLegacyAudioForExport,
+}));
 vi.mock('@/lib/export/classroom-zip-utils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/export/classroom-zip-utils')>();
   return {
     ...actual,
     collectAudioFiles: mocks.collectAudioFiles,
     collectMediaFiles: mocks.collectMediaFiles,
-    collectLegacyAudioForExport: mocks.collectLegacyAudioForExport,
   };
 });
 
-import { buildClassroomExportZip } from '@/lib/export/use-export-classroom';
-import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
+import { buildClassroomExportSnapshot } from '@/lib/export/use-export-classroom';
 import type { Scene, Stage } from '@/lib/types/stage';
 
 const audioId = 'ast_evicted';
@@ -83,15 +84,12 @@ beforeEach(() => {
   });
 });
 
-describe('buildClassroomExportZip missing-audio reporting', () => {
+describe('buildClassroomExportSnapshot missing-audio reporting', () => {
   it('does not report an id-backed narration as missing when its legacy URL supplied bytes', async () => {
     const { stage, scenes } = fixture();
 
-    const result = await buildClassroomExportZip(stage, scenes);
-    const zip = await JSZip.loadAsync(await result.zip.arrayBuffer());
-    const manifest = JSON.parse(
-      await zip.file('manifest.json')!.async('string'),
-    ) as ClassroomManifest;
+    const result = await buildClassroomExportSnapshot(stage, scenes);
+    const { manifest } = result;
 
     expect(result.missingAudioCount).toBe(0);
     expect(manifest.scenes[0]?.actions?.[0]).toMatchObject({ audioRef: legacyPath });
@@ -121,11 +119,8 @@ describe('buildClassroomExportZip missing-audio reporting', () => {
     });
     const { stage, scenes } = fixture();
 
-    const result = await buildClassroomExportZip(stage, scenes);
-    const zip = await JSZip.loadAsync(await result.zip.arrayBuffer());
-    const manifest = JSON.parse(
-      await zip.file('manifest.json')!.async('string'),
-    ) as ClassroomManifest;
+    const result = await buildClassroomExportSnapshot(stage, scenes);
+    const { manifest } = result;
 
     expect(result.missingAudioCount).toBe(1);
     expect(Object.values(manifest.mediaIndex)).toContainEqual(

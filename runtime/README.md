@@ -23,7 +23,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, imports, model settings, sandbox settings, skills, agents, usage, notifications, profile and preferences)
+├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, imports, exports, model settings, sandbox settings, skills, agents, usage, notifications, profile and preferences)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -218,7 +218,7 @@ defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 ## The contract
 
 Each business area is a resource: `generations`, `courses`, `folders`,
-`sessions`, `materials` with `material-folders`, `renders`, `imports`, `skills`, `agents`,
+`sessions`, `materials` with `material-folders`, `renders`, `imports`, `exports`, `skills`, `agents`,
 `profile` and `preferences`. They follow the same pattern, except that an owner has one
 `profile` and one `preferences`: `GET /v1/profile` answers it whole, and
 `POST /v1/profile/update` changes the fields it names.
@@ -494,6 +494,27 @@ export, and kept in the same table.
   course that could not be saved. Nothing in it is written to disk or run.
 - **Errors.** `errorCode` says why an import failed; the same package would fail
   again, unless it is `ASSET_QUOTA_EXCEEDED` or `IMPORT_FAILED`.
+
+### Course exports in the contract
+
+The `exports` resource makes a file of a course (`lib/server/course-export/**`).
+There is nothing to upload: `POST /v1/courses/{id}/exports` names the format, and
+the Runtime makes the file from the saved course. It is queued like a video
+export, and kept in the same table.
+
+- **Which course.** Whoever may read a course may export it, as it is when the
+  command is accepted: a later change of the course does not reach the file. The
+  projects of a course (PBL) go into a package for its owner only.
+- **Limits** are those of the video exports, counted separately. A course package
+  is as large as one that can be imported, 1 GiB, with files of up to 200 MB; a
+  larger course fails with `EXPORT_TOO_LARGE`. A Runtime makes two files at a
+  time, and starts one over that was interrupted.
+- **What the file lacks** is in `notices`: how much media is not there any more,
+  and the hosts interactive pages still load from. What such a page loads is put
+  into it where possible, through the SSRF guard: 8 MiB for one file, 32 MiB and
+  a minute for all of them.
+- **Content** is the file, whole or a range of it, so a broken download goes on.
+  It answers `404` until the export has succeeded, and again after `expiresAt`.
 
 ### Settings in the contract
 

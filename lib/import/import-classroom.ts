@@ -18,6 +18,7 @@ import { followJob } from '@/lib/utils/follow-job';
 import { sendParts, untilAnswered } from '@/lib/utils/resumable-upload';
 import { sendCommand } from '@/lib/utils/runtime-command';
 import { LIBRARY_CHANGED_EVENT } from '@/lib/utils/stage-storage';
+import { untoldJobs } from '@/lib/utils/untold-jobs';
 
 const log = createLogger('ImportClassroom');
 
@@ -40,26 +41,7 @@ const failureText = (t: Translate, code: string | undefined) =>
 
 const runtime = () => createRuntimeClient({ baseUrl: '/api' });
 
-/** The imports whose end this browser has not told the user yet, also after a reload. */
-const UNTOLD_KEY = 'openmaic.imports';
-
-function untold(): string[] {
-  try {
-    const ids: unknown = JSON.parse(localStorage.getItem(UNTOLD_KEY) ?? '[]');
-    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function setUntold(id: string, waiting: boolean): void {
-  try {
-    const others = untold().filter((other) => other !== id);
-    localStorage.setItem(UNTOLD_KEY, JSON.stringify(waiting ? [...others, id] : others));
-  } catch {
-    // Without storage a reloaded page does not say how the import ended.
-  }
-}
+const untold = untoldJobs('openmaic.imports');
 
 function cancel(id: string): void {
   sendCommand('cancel-import', (idempotencyKey) =>
@@ -83,7 +65,7 @@ async function follow(id: string, t: Translate, toastId: string | number = `impo
   const ended = { id: toastId, action: undefined, description: undefined };
   try {
     const job = await followJob(() => runtime().getImportSnapshot({ id }), show);
-    setUntold(id, false);
+    untold.remove(id);
     if (job.status === 'succeeded') {
       window.dispatchEvent(new Event(LIBRARY_CHANGED_EVENT));
       toast.success(t('import.success'), ended);
@@ -92,7 +74,7 @@ async function follow(id: string, t: Translate, toastId: string | number = `impo
   } catch (error) {
     log.warn('Following the import failed:', error);
     // It has expired, or belongs to who used this browser before.
-    if (error instanceof RuntimeApiError && error.status === 404) setUntold(id, false);
+    if (error instanceof RuntimeApiError && error.status === 404) untold.remove(id);
     toast.dismiss(toastId);
   } finally {
     following.delete(id);
@@ -101,7 +83,7 @@ async function follow(id: string, t: Translate, toastId: string | number = `impo
 
 /** Follow the imports an earlier page of this browser started. */
 export function resumeImports(t: Translate): void {
-  for (const id of untold()) void follow(id, t);
+  for (const id of untold.all()) void follow(id, t);
 }
 
 /** Send the package; resolves once the import no longer needs the page, or has failed. */
@@ -142,7 +124,7 @@ export async function importClassroom(file: File, folderId: string | undefined, 
         ),
       signal,
     );
-    setUntold(id, true);
+    untold.add(id);
     void follow(id, t, toastId);
   } catch (error) {
     if (registered) cancel(registered);

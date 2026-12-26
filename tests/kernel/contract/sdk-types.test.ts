@@ -193,6 +193,12 @@ type SdkTypes = {
   ImportSnapshot: Sdk.ImportSnapshot;
   ImportList: Sdk.ImportList;
   RegisterImportBody: Sdk.RegisterImportBody;
+  ExportFormat: Sdk.ExportFormat;
+  ExportStatus: Sdk.ExportStatus;
+  ExportNotices: Sdk.ExportNotices;
+  ExportSnapshot: Sdk.ExportSnapshot;
+  ExportList: Sdk.ExportList;
+  StartExportBody: Sdk.StartExportBody;
   ResourceChanged: Sdk.ResourceChanged;
   NotificationFrame: Sdk.NotificationFrame;
   ConnectionFile: Sdk.ConnectionFile;

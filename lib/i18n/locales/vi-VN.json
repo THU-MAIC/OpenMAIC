@@ -112,6 +112,18 @@
     "exporting": "Đang xuất…",
     "exportSuccess": "Xuất thành công",
     "exportFailed": "Xuất không thành công",
+    "keepsExporting": "Bạn có thể đóng trang này và tải tệp xuống tại đây sau.",
+    "ready": "{{name}} đã sẵn sàng",
+    "download": "Tải xuống",
+    "mediaMissing": "Không thể đưa vào {{count}} tệp hình ảnh, âm thanh hoặc video.",
+    "needsNetwork": "Một số trang tương tác vẫn tải nội dung từ {{hosts}} và cần kết nối internet.",
+    "error": {
+      "active": "Một lượt xuất khác vẫn đang chạy. Hãy thử lại khi hoàn tất.",
+      "busy": "Có quá nhiều lớp học đang được xuất. Vui lòng thử lại sau ít phút.",
+      "tooLarge": "Lớp học này quá lớn để xuất. Tệp lớp học có thể tối đa 1 GB, mỗi hình ảnh, âm thanh hoặc video tối đa 200 MB.",
+      "projectUnavailable": "Một dự án trong lớp học này không còn khả dụng nên không thể xuất lớp học.",
+      "unsaved": "Không thể lưu các thay đổi mới nhất nên lớp học chưa được xuất. Hãy kiểm tra kết nối và thử lại."
+    },
     "classroomZip": "Xuất lớp học dạng ZIP",
     "classroomZipDesc": "Cấu trúc bài học + tệp phương tiện",
     "viewerCopyHint": "Muốn có bản sao để chỉnh sửa? Tải về bằng “{{zip}}”, rồi dùng “{{importLabel}}” trong {{courses}}.",

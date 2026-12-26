@@ -90,6 +90,7 @@ export async function registerNode(
         ['Generation runner', workers.generationRunner],
         ['Render queue runner', workers.renderQueueRunner],
         ['Course import runner', workers.courseImportRunner],
+        ['Course export runner', workers.courseExportRunner],
         ['Learning lifecycle', workers.learningLifecycle],
       ] as const;
       await Promise.all([

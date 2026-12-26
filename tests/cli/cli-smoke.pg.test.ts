@@ -380,6 +380,16 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     expect(unfiled).toMatchObject({ name: '光合作用' });
     expect(unfiled).not.toHaveProperty('folderId');
 
+    const file = path.join(directory, '光合 作用.maic.zip');
+    expect(await finished(['export', id, '-o', file])).toMatchObject({
+      code: 0,
+      lines: [{ file, bytes: expect.any(Number), notices: { missingMedia: 0 } }],
+    });
+    // A ZIP file, whole to its end.
+    const content = fs.readFileSync(file);
+    expect(content.subarray(0, 4).toString('latin1')).toBe('PK\x03\x04');
+    expect(content.subarray(-22, -18).toString('latin1')).toBe('PK\x05\x06');
+
     // Without --yes nothing is deleted.
     expect(await finished(['courses', 'delete', id])).toMatchObject({
       code: 2,

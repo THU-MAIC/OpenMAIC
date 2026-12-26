@@ -1,6 +1,6 @@
 /**
  * What a reader of a classroom package must support for the PBL projects in it.
- * The export declares it (`./package-client.ts`), the import checks it
+ * The export declares it (`lib/server/course-export/projects.ts`), the import checks it
  * (`lib/server/course-import/projects.ts`).
  */
 import { PBL_PROJECT_PACKAGE_CAPABILITY, type PBLProjectPackage } from '@openmaic/dsl';

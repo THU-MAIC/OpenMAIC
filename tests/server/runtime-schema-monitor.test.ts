@@ -13,6 +13,7 @@ const runtime = vi.hoisted(() => ({
   generationStart: vi.fn(),
   generationStop: vi.fn(async () => {}),
   courseImportStop: vi.fn(async () => {}),
+  courseExportStop: vi.fn(async () => {}),
   agentStart: vi.fn(),
   poolEnd: vi.fn(async () => {}),
   exit: vi.fn(async () => {}),
@@ -32,6 +33,9 @@ vi.mock('@/lib/server/generation/run/runner', () => ({
 // Real workers would scan the stub database, and report that in whichever test runs by then.
 vi.mock('@/lib/server/course-import/runner', () => ({
   startCourseImportRunner: () => ({ stop: runtime.courseImportStop }),
+}));
+vi.mock('@/lib/server/course-export/runner', () => ({
+  startCourseExportRunner: () => ({ stop: runtime.courseExportStop }),
 }));
 vi.mock('@/lib/server/materials/migrate-to-pool', () => ({
   removeDeletedOriginals: async () => ({}),
@@ -140,6 +144,7 @@ it.each([undefined, 'false'])(
     expect(runtime.monitorStop).toHaveBeenCalledOnce();
     expect(runtime.generationStop).toHaveBeenCalledOnce();
     expect(runtime.courseImportStop).toHaveBeenCalledOnce();
+    expect(runtime.courseExportStop).toHaveBeenCalledOnce();
     expect(runtime.poolEnd).toHaveBeenCalledOnce();
     expect(runtime.exit).toHaveBeenCalledWith(error);
     expect(runtime.generationStop.mock.invocationCallOrder[0]).toBeLessThan(

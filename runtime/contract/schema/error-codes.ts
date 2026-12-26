@@ -146,6 +146,13 @@ export const ERROR_CODES = {
   IMPORT_TOO_LARGE: 'generic',
   IMPORT_FAILED: 'generic',
 
+  // Course exports: why one is refused, and why one failed.
+  EXPORT_QUEUE_FULL: 'generic',
+  ACTIVE_EXPORT_LIMIT: 'generic',
+  EXPORT_TOO_LARGE: 'generic',
+  EXPORT_PROJECT_UNAVAILABLE: 'generic',
+  EXPORT_FAILED: 'generic',
+
   // Generations.
   ACTIVE_RUN_LIMIT: 'copy',
   RUN_STATE_CONFLICT: 'generic',

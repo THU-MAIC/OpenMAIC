@@ -2,16 +2,13 @@ import { Type } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 
 import { resolveOwnedAsset } from '@/lib/persistence/resolve-server-asset';
+import type { InteractiveLibraryFileReader } from '@/lib/server/interactive-library-files';
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import { resolveRenderServiceUrl } from '@/lib/server/render-service';
 import type { Scene } from '@/lib/types/stage';
 import type { CourseStore } from './course-tools';
 import { COURSE_STAGE_ID_DESCRIPTION, DELETED_COURSE_MESSAGE } from './course-stage';
-import {
-  prepareScenePreview,
-  type InteractiveLibraryFileReader,
-  type PreviewAssetResolution,
-} from './scene-preview-content';
+import { prepareScenePreview, type PreviewAssetResolution } from './scene-preview-content';
 
 const Params = Type.Object({
   stageId: Type.String({ description: COURSE_STAGE_ID_DESCRIPTION }),

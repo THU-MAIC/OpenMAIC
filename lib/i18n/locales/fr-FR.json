@@ -112,6 +112,18 @@
     "exporting": "Export en cours…",
     "exportSuccess": "Export réussi",
     "exportFailed": "Échec de l’export",
+    "keepsExporting": "Vous pouvez fermer cette page et télécharger le fichier ici plus tard.",
+    "ready": "{{name}} est prêt",
+    "download": "Télécharger",
+    "mediaMissing": "{{count}} fichier(s) image, audio ou vidéo n’ont pas pu être inclus.",
+    "needsNetwork": "Certaines pages interactives chargent encore du contenu depuis {{hosts}} et nécessitent une connexion Internet.",
+    "error": {
+      "active": "Une autre exportation est en cours. Réessayez lorsqu’elle sera terminée.",
+      "busy": "Trop de classes sont en cours d’exportation. Réessayez dans un instant.",
+      "tooLarge": "Cette classe est trop volumineuse pour être exportée. Un fichier de classe peut atteindre 1 Go, et chaque image, son ou vidéo qu’il contient 200 Mo.",
+      "projectUnavailable": "Un projet de cette classe n’est plus disponible ; elle ne peut donc pas être exportée.",
+      "unsaved": "Vos dernières modifications n’ont pas pu être enregistrées ; la classe n’a donc pas été exportée. Vérifiez votre connexion et réessayez."
+    },
     "classroomZip": "Exporter la classe en ZIP",
     "classroomZipDesc": "Structure du cours + fichiers média",
     "viewerCopyHint": "Envie d’une copie modifiable ? Téléchargez-la avec « {{zip}} », puis utilisez « {{importLabel}} » dans {{courses}}.",
