@@ -25,7 +25,7 @@ import { HttpRuntimeStore } from '@openmaic/storage/runtime/http';
 
 import { createCourseLibraryClient } from '@/lib/course-library-client';
 import { storedCoursesOver, type StoredCourses } from '@/lib/course-saving/stored-course';
-import { getDocumentStore, type AppStage } from '@/lib/document-store';
+import type { AppStage } from '@/lib/document-store';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import type { AppScene } from '@/lib/types/stage';
 
@@ -160,14 +160,12 @@ export function connectImportServer(
       cache: 'no-store',
       headers: { ...fence, ...(init.headers as Record<string, string> | undefined) },
     });
-  const documents = getDocumentStore({
-    store: new HttpDocumentStore<AppScene, AppStage>({
-      baseUrl: '/api/persistence',
-      fetch: fetchImpl,
-      headers: () => fence,
-      validateScene: validateAppScene,
-      validateStage: validateAppStage,
-    }),
+  const documents = new HttpDocumentStore<AppScene, AppStage>({
+    baseUrl: '/api/persistence',
+    fetch: fetchImpl,
+    headers: () => fence,
+    validateScene: validateAppScene,
+    validateStage: validateAppStage,
   });
   const runtime = new HttpRuntimeStore({
     baseUrl: '/api/persistence',

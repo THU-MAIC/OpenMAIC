@@ -2,8 +2,8 @@
  * Seed courses through the server, the way the app itself stores them.
  *
  * Every course lives on the server behind the embedded persistence endpoint,
- * so a spec that needs a course writes it with the same `PUT
- * /api/persistence/documents/:stageId` the browser's document store uses.
+ * so a spec that needs a course adds it with the same `POST
+ * /api/v1/courses/:id/create` the app uses for a course with its content.
  * `page.request` shares the page's cookie jar: the anonymous owner cookie the
  * first write mints is the one the page then browses with, so the seeded
  * course belongs to the browser under test.
@@ -51,14 +51,35 @@ export async function gotoSettled(page: Page, url: string): Promise<void> {
     .toBe(true);
 }
 
-/** Store one course document as the page's owner. */
+/** Send one command of the Runtime contract; it may still be starting with the web server. */
+async function command(page: Page, path: string, data: object) {
+  const headers = { 'idempotency-key': crypto.randomUUID() };
+  for (let attempt = 1; ; attempt += 1) {
+    const response = await page.request.post(path, { headers, data });
+    if (response.status() !== 503 || attempt === 20) return response;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+/**
+ * Store one course as the page's owner. A course that is already there gets the
+ * pages of `document`, as an edit made elsewhere.
+ */
 export async function seedServerDocument(page: Page, document: SeedDocument): Promise<void> {
   const { DSL_VERSION } = await import('@openmaic/dsl');
-  const path = `/api/persistence/documents/${encodeURIComponent(document.stage.id)}`;
-  const response = await page.request.put(path, {
-    data: { dslVersion: DSL_VERSION, ...document },
-  });
-  if (response.status() !== 204) {
+  const at = `/api/v1/courses/${encodeURIComponent(document.stage.id)}`;
+  let response = await command(page, `${at}/create`, { dslVersion: DSL_VERSION, ...document });
+  if (response.status() === 409) {
+    const { scenes } = (await (await page.request.get(`${at}/snapshot`)).json()) as {
+      scenes: Array<{ id: string }>;
+    };
+    const ids = new Set(document.scenes.map(({ id }) => id));
+    response = await command(page, `${at}/edit`, {
+      scenes: document.scenes.map((content) => ({ id: content.id, content })),
+      removed: scenes.map(({ id }) => id).filter((id) => !ids.has(id)),
+    });
+  }
+  if (!response.ok()) {
     throw new Error(
       `Seeding course ${document.stage.id} failed: HTTP ${response.status()} ${await response.text()}`,
     );

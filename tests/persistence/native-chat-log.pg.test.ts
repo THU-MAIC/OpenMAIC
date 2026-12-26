@@ -15,6 +15,7 @@ import {
   getServerPersistenceProvider,
   type ServerPersistenceProvider,
 } from '@/lib/persistence/server-provider';
+import { deleteCourseAs, saveCourseAs } from '../helpers/owner-courses';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const schema = `native_chat_test_${randomUUID().replaceAll('-', '')}`;
@@ -82,6 +83,8 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
     );
   }
 
+  const owner = () => ({ cookie: `anonymous_id=${learnerKey.slice('anon:'.length)}` });
+
   function session(id: string, kind = 'chat') {
     return {
       id,
@@ -99,7 +102,7 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
     stageId = randomUUID();
     learnerKey = `anon:${randomUUID()}`;
     sessionId = nativeId();
-    const saved = await call(`/documents/${stageId}`, 'PUT', {
+    await saveCourseAs(owner(), {
       stage: { id: stageId, name: stageId, createdAt: now, updatedAt: now },
       scenes: [],
       outline: {
@@ -110,7 +113,6 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
         updatedAt: now,
       },
     });
-    expect(saved.ok).toBe(true);
     await store.createSession(session(sessionId, NATIVE_CHAT_KIND));
   });
 
@@ -251,7 +253,7 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
     };
     expect(await ids()).toEqual(keep);
     await store.createSession(session('later'));
-    expect((await call(`/documents/${stageId}`, 'DELETE')).ok).toBe(true);
+    await deleteCourseAs(owner(), stageId);
     expect((await call(partition(), 'DELETE')).status).toBe(204);
     expect(await ids()).toEqual(keep);
     expect(await store.listRecords(sessionId)).toEqual([original]);
@@ -329,7 +331,7 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
     await store.createSession({ ...session(absent, NATIVE_CHAT_KIND), stageId: 'never-saved' });
     expect(await read({ stageId: 'never-saved', sessionId: absent })).toBeUndefined();
     expect(await read({ limit: 1 })).toMatchObject(page(1, 0));
-    expect((await call(`/documents/${stageId}`, 'DELETE')).ok).toBe(true);
+    await deleteCourseAs(owner(), stageId);
     expect(await read(resume)).toBeUndefined();
   });
 

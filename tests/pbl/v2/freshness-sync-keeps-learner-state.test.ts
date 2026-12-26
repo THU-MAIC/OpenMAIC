@@ -26,11 +26,7 @@ vi.mock('@/lib/store/settings', () => ({
   },
 }));
 
-import {
-  configureDocumentStorage,
-  getDocumentStore,
-  resetDocumentStorageForTests,
-} from '@/lib/document-store/store';
+import { configureDocumentStorage, resetDocumentStorageForTests } from '@/lib/document-store/store';
 import type { AppStage } from '@/lib/document-store/persistence-types';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
 import { stripToDesignTemplate } from '@/lib/pbl/v2/runtime/learner-state';
@@ -217,8 +213,8 @@ beforeEach(async () => {
   localStorage.clear();
   resetDocumentStorageForTests();
   resetRuntimeStorageForTests();
-  configureDocumentStorage({ store: inMemoryDocumentStore('pbl-sync-documents') });
-  documents = getDocumentStore();
+  documents = inMemoryDocumentStore('pbl-sync-documents');
+  configureDocumentStorage({ store: documents });
   runtimeStore = new BrowserRuntimeStore({
     indexedDB: new IDBFactory(),
     dbName: 'pbl-sync-runtime',

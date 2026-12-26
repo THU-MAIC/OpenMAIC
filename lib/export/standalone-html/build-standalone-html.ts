@@ -10,7 +10,7 @@
  * everything to the pure assembler. No bundler runs at export time.
  */
 import type { Scene, Stage } from '@/lib/types/stage';
-import type { DocumentMigrationDeps } from '@/lib/document-store';
+import type { DocumentAccessDeps } from '@/lib/document-store';
 import { fetchMediaUrl } from '@/lib/media/fetch-media-url';
 import { isConcreteMediaAddress } from '@/lib/media/resolve-media-ref';
 import { mapWithConcurrency } from '@/lib/utils/concurrency';
@@ -549,7 +549,7 @@ export interface StandaloneHtmlExportOptions extends StandaloneMediaDeps {
    */
   classroomUrl?: string;
   /** Document-store dependencies, forwarded to the snapshot. */
-  documentDeps?: DocumentMigrationDeps;
+  documentDeps?: DocumentAccessDeps;
   /** Loads a precompiled player asset by its public path. */
   fetchAsset?: (path: string) => Promise<string>;
   /** Size ceiling of the single file; defaults to {@link STANDALONE_HTML_MAX_BYTES}. */

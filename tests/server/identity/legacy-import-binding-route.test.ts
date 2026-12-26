@@ -270,12 +270,17 @@ describe('the legacy import binding and its fence', () => {
 
       // Its next writes, alone or beside the account, write nothing under it.
       const retiredWrite = await handlePersistenceRequest(
-        new Request('http://localhost/api/persistence/documents/after-claim', {
-          method: 'PUT',
+        new Request('http://localhost/api/persistence/runtime/sessions', {
+          method: 'POST',
           headers: { ...SAME_ORIGIN_JSON, cookie: ANON_COOKIE },
           body: JSON.stringify({
-            stage: { id: 'after-claim', name: 'y', createdAt: 2, updatedAt: 2 },
-            scenes: [],
+            id: 'after-claim',
+            kind: 'chat',
+            stageId: 'after-claim',
+            learnerKey: `anon:${ANON_UUID}`,
+            status: 'active',
+            createdAt: new Date(2).toISOString(),
+            updatedAt: new Date(2).toISOString(),
           }),
         }),
       );
@@ -297,7 +302,7 @@ describe('the legacy import binding and its fence', () => {
       expect(beside.headers.getSetCookie().some((value) => value.includes(ANON_UUID))).toBe(false);
 
       expect(
-        (await pool.query("SELECT stage_id FROM stage_meta WHERE stage_id = 'after-claim'")).rows,
+        (await pool.query("SELECT id FROM runtime_sessions WHERE id = 'after-claim'")).rows,
       ).toEqual([]);
       expect(
         (await pool.query('SELECT owner_id FROM stage_meta WHERE owner_id = $1', [ANON])).rows,

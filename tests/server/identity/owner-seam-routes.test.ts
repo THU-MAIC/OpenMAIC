@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import type { OwnerAuthMethod } from '@/lib/server/identity/types';
+import { saveCourseAs } from '../../helpers/owner-courses';
 
 /**
  * The seam end to end: real routes, a real (in-memory) database, no mocked
@@ -150,19 +151,15 @@ describe('owner identity seam through the routes', () => {
     configureOwnerAuthentication({ methods: [headerMethod], anonymousFallback: false });
     const stageId = 'stage-seam-host';
 
-    const created = await persistence(`/documents/${stageId}`, 'alice', {
-      method: 'PUT',
-      body: JSON.stringify(courseDocument(stageId)),
-    });
-    expect(created.status).toBeLessThan(300);
+    await saveCourseAs({ 'x-test-user': 'alice' }, courseDocument(stageId));
+    const read = await persistence(`/documents/${stageId}`, 'alice');
+    expect(read.status).toBe(200);
     // No anonymous identity is minted for a host-authenticated request.
-    expect(created.headers.has('set-cookie')).toBe(false);
+    expect(read.headers.has('set-cookie')).toBe(false);
 
-    const foreignWrite = await persistence(`/documents/${stageId}`, 'bob', {
-      method: 'PUT',
-      body: JSON.stringify(courseDocument(stageId, 'Foreign edit')),
-    });
-    expect(foreignWrite.status).toBe(403);
+    await expect(
+      saveCourseAs({ 'x-test-user': 'bob' }, courseDocument(stageId, 'Foreign edit')),
+    ).rejects.toThrow();
 
     await expect((await listCourses({ 'x-test-user': 'alice' })).json()).resolves.toMatchObject({
       courses: [expect.objectContaining({ id: stageId })],

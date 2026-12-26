@@ -3824,22 +3824,11 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       const editor = documentStore(OWNER);
       const document = (await editor.loadDocument(stageId))!;
 
-      // The classroom editor's whole-document save, through the route.
       // It cannot mark the course's generation complete either.
-      const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
       const outline = { ...document.outline!, generationComplete: true };
-      const save = () =>
-        handlePersistenceRequest(
-          new Request(`http://localhost/api/persistence/documents/${stageId}`, {
-            method: 'PUT',
-            headers: { ...cookie(OWNER_COOKIE), 'content-type': 'application/json' },
-            body: JSON.stringify({ ...document, outline }),
-          }),
-          { poolFactory: () => pool },
-        );
-      const refused = await save();
-      expect(refused.status).toBe(403);
-      expect(await refused.json()).toMatchObject({ error: { code: 'COURSE_GENERATING' } });
+      await expect(editor.saveDocument({ ...document, outline })).rejects.toMatchObject({
+        code: 'COURSE_GENERATING',
+      });
       // Every content write of the store, and the Pro agent's background store.
       await expect(editor.putScene(stageId, document.scenes[0]!)).rejects.toMatchObject({
         code: 'COURSE_GENERATING',
@@ -3863,7 +3852,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
 
       blocked.release();
       expect(await execution).toBe('completed');
-      expect((await save()).status).toBe(204);
+      await editor.saveDocument({ ...document, outline });
       await agent.putScene(stageId, (await editor.loadDocument(stageId))!.scenes[0]!);
     });
   });

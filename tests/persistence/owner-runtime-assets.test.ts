@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { deleteCourseAs, saveCourseAs } from '../helpers/owner-courses';
 
 /**
  * Runtime sessions and assets under the owner identity seam, end to end: the
@@ -172,12 +173,11 @@ describe('runtime and assets are keyed by the resolved owner', () => {
   }
 
   async function saveCourse(who: Who, stageId: string, assetIds: string[] = []) {
-    const response = await call(who, `/documents/${stageId}`, {
-      method: 'PUT',
-      json: courseDocument(stageId, assetIds),
-    });
-    expect(response.status).toBeLessThan(300);
+    await saveCourseAs({ cookie: cookieOf(who) }, courseDocument(stageId, assetIds));
   }
+
+  const deleteCourse = (who: Who, stageId: string) =>
+    deleteCourseAs({ cookie: cookieOf(who) }, stageId);
 
   async function allocate(who: Who, bytes: number[] = [1, 2, 3]): Promise<string> {
     const response = await call(who, '/assets', { method: 'POST', body: assetForm(bytes) });
@@ -304,8 +304,7 @@ describe('runtime and assets are keyed by the resolved owner', () => {
       });
       expect((await call('alice', '/runtime/sessions/session-t')).status).toBe(200);
 
-      const deleted = await call('alice', `/documents/${stageId}`, { method: 'DELETE' });
-      expect(deleted.status).toBeLessThan(300);
+      await deleteCourse('alice', stageId);
 
       expect((await call('alice', '/runtime/sessions/session-t')).status).toBe(404);
       expect((await call('alice', '/runtime/sessions/session-t/records')).status).toBe(404);
@@ -343,7 +342,7 @@ describe('runtime and assets are keyed by the resolved owner', () => {
       async (spelling) => {
         const stageId = 'stage-tombstoned-encoded';
         await saveCourse('alice', stageId);
-        await call('alice', `/documents/${stageId}`, { method: 'DELETE' });
+        await deleteCourse('alice', stageId);
 
         const created = await call('alice', spelling, {
           method: 'POST',
@@ -368,7 +367,7 @@ describe('runtime and assets are keyed by the resolved owner', () => {
         method: 'POST',
         json: sessionInit('session-hidden', stageId, ALICE),
       });
-      await call('alice', `/documents/${stageId}`, { method: 'DELETE' });
+      await deleteCourse('alice', stageId);
       expect((await call('alice', '/runtime/sessions/session-hidden')).status).toBe(404);
 
       for (const who of ['alice', 'bob'] as const) {
@@ -423,7 +422,7 @@ describe('runtime and assets are keyed by the resolved owner', () => {
       expect((await call('bob', `/assets/${id}/content`, { method: 'HEAD' })).status).toBe(200);
 
       // Deleting the course withdraws its claim, and viewers lose the media.
-      await call('alice', '/documents/stage-media', { method: 'DELETE' });
+      await deleteCourse('alice', 'stage-media');
       expect((await call('bob', `/assets/${id}/content`)).status).toBe(404);
       expect((await call('alice', `/assets/${id}/content`)).status).toBe(200);
     });
@@ -562,7 +561,7 @@ describe('runtime and assets are keyed by the resolved owner', () => {
       await saveCourse('bob', 'stage-bob-copies', [id]);
       expect(await refStages(id)).toEqual(['stage-alice-media']);
 
-      await call('alice', '/documents/stage-alice-media', { method: 'DELETE' });
+      await deleteCourse('alice', 'stage-alice-media');
 
       expect((await call('bob', `/assets/${id}/content`)).status).toBe(404);
       // Released on schedule: Bob's course naming it does not hold it.
@@ -623,7 +622,7 @@ describe('runtime and assets are keyed by the resolved owner', () => {
     it('ignores a reference row from a course that is not the entry owner’s', async () => {
       const id = await allocate('alice');
       await saveCourse('alice', 'stage-alice-gone', [id]);
-      await call('alice', '/documents/stage-alice-gone', { method: 'DELETE' });
+      await deleteCourse('alice', 'stage-alice-gone');
       await saveCourse('bob', 'stage-bob-row');
       // A row the scoped document writes would never produce, restored out of band.
       await pool.query(

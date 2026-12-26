@@ -8,7 +8,7 @@
  * DATABASE_URL (CI has both; locally run `pnpm build` first).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -324,7 +324,8 @@ for (const mode of ['together', 'separate'] as const) {
       });
       const at = `${origin}/api/persistence/documents/${id}`;
       const { DSL_VERSION } = await import('@openmaic/dsl');
-      const seeded = await page.request.put(at, {
+      const seeded = await page.request.post(`${origin}/api/v1/courses/${id}/create`, {
+        headers: { 'idempotency-key': randomUUID() },
         data: {
           dslVersion: DSL_VERSION,
           stage: { id, name: 'Old name', createdAt: now, updatedAt: now },
@@ -332,7 +333,7 @@ for (const mode of ['together', 'separate'] as const) {
           outline: { outlines: [], generationComplete: true, createdAt: now, updatedAt: now },
         },
       });
-      expect(seeded.status()).toBe(204);
+      expect(seeded.status()).toBe(202);
       const stored = async () =>
         (await (await page.request.get(at)).json()) as {
           stage: { name: string };
@@ -350,13 +351,13 @@ for (const mode of ['together', 'separate'] as const) {
         .toEqual(['/api/v1/notifications']);
 
       expect(await openmaic('courses', 'rename', id, 'New name').exited).toBe(0);
-      const other = await page.request.put(`${at}/scenes/scene-2`, {
-        data: slide(2, 'Two, rewritten'),
+      const other = await page.request.post(`${origin}/api/v1/courses/${id}/edit`, {
+        data: { scenes: [{ id: 'scene-2', content: slide(2, 'Two, rewritten') }] },
       });
       expect(other.ok()).toBe(true);
       await expect(page.getByText('Two, rewritten').first()).toBeVisible();
 
-      // Adding a page saves the whole document, its name included.
+      // Adding a page keeps the name given elsewhere.
       await page.getByTestId('edit-add-page').first().click();
       const chooser = page.getByTestId('scene-type-chooser').getByRole('button').first();
       await chooser.click({ timeout: 2_000 }).catch(() => {});

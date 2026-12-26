@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveCourseAs } from '../helpers/owner-courses';
 
 /**
  * Slide HTML on the `/api/persistence` document path, end to end: the real
@@ -150,21 +151,14 @@ describe('slide HTML on the persistence document path', () => {
     vi.unstubAllEnvs();
   });
 
-  async function request(
-    cookie: string,
-    method: string,
-    path: string,
-    body?: unknown,
-  ): Promise<Response> {
+  const author = { cookie: `anonymous_id=${AUTHOR}` };
+
+  async function request(cookie: string, method: string, path: string): Promise<Response> {
     const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
     return handlePersistenceRequest(
       new Request(`http://localhost/api/persistence${path}`, {
         method,
-        headers: {
-          cookie: `anonymous_id=${cookie}`,
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        headers: { cookie: `anonymous_id=${cookie}` },
       }),
       { poolFactory: () => pool as never },
     );
@@ -180,8 +174,7 @@ describe('slide HTML on the persistence document path', () => {
 
   it('stores a course without executable slide HTML, and serves another viewer none', async () => {
     const stageId = `poisoned-${randomUUID()}`;
-    const put = await request(AUTHOR, 'PUT', `/documents/${stageId}`, course(stageId, PAYLOAD));
-    expect(put.status).toBeLessThan(300);
+    await saveCourseAs(author, course(stageId, PAYLOAD));
 
     for (const html of slideHtml(await storedScene(stageId, 's1'))) {
       expect(html).not.toMatch(/onerror|<img/i);
@@ -198,17 +191,15 @@ describe('slide HTML on the persistence document path', () => {
 
   it('sanitizes a single-scene write', async () => {
     const stageId = `scene-write-${randomUUID()}`;
-    expect(
-      (await request(AUTHOR, 'PUT', `/documents/${stageId}`, course(stageId, BENIGN))).status,
-    ).toBeLessThan(300);
+    await saveCourseAs(author, course(stageId, BENIGN));
 
-    const put = await request(
-      AUTHOR,
-      'PUT',
-      `/documents/${stageId}/scenes/s2`,
-      slide('s2', stageId, `<p>ok</p>${PAYLOAD}<script>alert(1)</script>`, 1),
+    const { getOwnerScopedDocumentStore } =
+      await import('@/lib/server/agent-runtime/owner-scoped-documents');
+    const store = await getOwnerScopedDocumentStore(`anon:${AUTHOR}`);
+    await store.putScene(
+      stageId,
+      slide('s2', stageId, `<p>ok</p>${PAYLOAD}<script>alert(1)</script>`, 1) as never,
     );
-    expect(put.status).toBeLessThan(300);
 
     for (const html of slideHtml(await storedScene(stageId, 's2'))) {
       expect(html).toBe('<p>ok</p>');
@@ -217,9 +208,7 @@ describe('slide HTML on the persistence document path', () => {
 
   it('sanitizes rows stored before writes were sanitized, on document and scene reads', async () => {
     const stageId = `legacy-${randomUUID()}`;
-    expect(
-      (await request(AUTHOR, 'PUT', `/documents/${stageId}`, course(stageId, BENIGN))).status,
-    ).toBeLessThan(300);
+    await saveCourseAs(author, course(stageId, BENIGN));
     // What an earlier release could have stored: written past the store.
     await pool.query(
       'UPDATE document_scenes SET data = $3::jsonb WHERE stage_id = $1 AND id = $2',
@@ -242,9 +231,7 @@ describe('slide HTML on the persistence document path', () => {
 
   it('keeps editor formatting, and a second save of what it serves changes nothing', async () => {
     const stageId = `benign-${randomUUID()}`;
-    expect(
-      (await request(AUTHOR, 'PUT', `/documents/${stageId}`, course(stageId, BENIGN))).status,
-    ).toBeLessThan(300);
+    await saveCourseAs(author, course(stageId, BENIGN));
 
     for (const html of slideHtml(await storedScene(stageId, 's1'))) {
       expect(html).toBe(BENIGN_SERIALIZED);
@@ -258,9 +245,7 @@ describe('slide HTML on the persistence document path', () => {
       expect(html).toBe(BENIGN_SERIALIZED);
     }
 
-    expect((await request(AUTHOR, 'PUT', `/documents/${stageId}`, served)).status).toBeLessThan(
-      300,
-    );
+    await saveCourseAs(author, served);
     expect(await storedScene(stageId, 's1')).toEqual(served.scenes[0]);
   });
 });

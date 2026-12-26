@@ -153,9 +153,10 @@ async function createHarness(label: string) {
 
   const documentStoreModule = await import('@/lib/document-store');
   const runtimeStoreModule = await import('@/lib/runtime/store');
-  const documentStore = documentStoreModule.getDocumentStore({
-    store: inMemoryDocumentStore(`pbl-persistence-roundtrip-documents-${label}`, documentIndexedDB),
-  });
+  const documentStore = inMemoryDocumentStore(
+    `pbl-persistence-roundtrip-documents-${label}`,
+    documentIndexedDB,
+  );
   const runtimeStore = new BrowserRuntimeStore({
     indexedDB: runtimeIndexedDB,
     dbName: `pbl-persistence-roundtrip-runtime-${label}`,

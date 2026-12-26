@@ -1,4 +1,4 @@
-import type { DocumentStore, HttpDocumentWriteOptions } from '@openmaic/storage';
+import type { DocumentStore } from '@openmaic/storage';
 
 import type { AppScene } from '@/lib/types/stage';
 import type {
@@ -10,11 +10,10 @@ import { omitUndefinedObjectMembers } from '@/lib/persistence/plain-json';
 
 import type { AppStage } from './persistence-types';
 
-let wrappers = new WeakMap<DocumentStore<AppScene, AppStage>, DocumentStore<AppScene, AppStage>>();
-
-export function resetPlainJsonDocumentWritesForTests(): void {
-  wrappers = new WeakMap();
-}
+const wrappers = new WeakMap<
+  DocumentStore<AppScene, AppStage>,
+  DocumentStore<AppScene, AppStage>
+>();
 
 /**
  * Wrap a document store so every write strips undefined-valued members before
@@ -42,18 +41,11 @@ export function withPlainJsonDocumentWrites<TStore extends DocumentStore<AppScen
     deleteDocument(stageId) {
       return store.deleteDocument(stageId);
     },
-    putStage(stageId, stage, ...options: [HttpDocumentWriteOptions?]) {
-      // The HTTP store's row writes take request options (keepalive on unload).
-      return (store.putStage as (...args: unknown[]) => Promise<void>).call(
-        store,
-        stageId,
-        omitUndefinedObjectMembers(stage),
-        ...options,
-      );
+    putStage(stageId, stage) {
+      return store.putStage(stageId, omitUndefinedObjectMembers(stage));
     },
-    putScene(stageId, scene, ...options: [(MutationOptions | HttpDocumentWriteOptions)?]) {
-      // The owner-bound store's scene write takes options (its transaction's own
-      // rows); the HTTP store's takes request options (keepalive on unload).
+    putScene(stageId, scene, ...options: [MutationOptions?]) {
+      // The owner-bound store's scene write takes options (its transaction's own rows).
       return (store.putScene as (...args: unknown[]) => Promise<void>).call(
         store,
         stageId,

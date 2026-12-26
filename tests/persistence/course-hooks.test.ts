@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CourseHooks } from '@/lib/server/persistence-hooks/types';
+import { saveCourseAs } from '../helpers/owner-courses';
 
 /**
  * `courses.authorizeCreate` and `courses.onCreated`, end to end: the real
@@ -72,17 +73,8 @@ describe('course hooks', () => {
     configurePersistenceHooks({ name: 'test-host', courses });
   }
 
-  async function putDocument(id: string): Promise<Response> {
-    const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
-    return handlePersistenceRequest(
-      new Request(`http://localhost/api/persistence/documents/${id}`, {
-        method: 'PUT',
-        headers: { cookie: `anonymous_id=${COOKIE}`, 'content-type': 'application/json' },
-        body: JSON.stringify(courseDocument(id)),
-      }),
-      { poolFactory: () => pool as never },
-    );
-  }
+  const saveCourse = (id: string) =>
+    saveCourseAs({ cookie: `anonymous_id=${COOKIE}` }, courseDocument(id));
 
   async function createCourse(): Promise<Response> {
     const { startTestRuntime, v1 } = await import('../helpers/web-runtime');
@@ -125,7 +117,7 @@ describe('course hooks', () => {
         events.push({ event, stored: await courses() });
       },
     });
-    expect((await putDocument('course-1')).status).toBe(204);
+    await saveCourse('course-1');
     const context = {
       actor: { source: 'request', ownerId: OWNER, principal: { ownerId: OWNER } },
       courseId: 'course-1',
@@ -142,7 +134,7 @@ describe('course hooks', () => {
     ]);
 
     // Saving the course again is an update.
-    expect((await putDocument('course-1')).status).toBe(204);
+    await saveCourse('course-1');
     expect(authorizeCreate).toHaveBeenCalledTimes(1);
     expect(events).toHaveLength(1);
   });
@@ -162,10 +154,9 @@ describe('course hooks', () => {
       authorizeCreate: async () => ({ allow: false, message: 'plan limit reached' }),
       onCreated,
     });
-    const put = await putDocument('course-1');
-    expect(put.status).toBe(403);
-    await expect(put.json()).resolves.toMatchObject({
-      error: { code: 'CREATE_REFUSED', message: 'plan limit reached' },
+    await expect(saveCourse('course-1')).rejects.toMatchObject({
+      code: 'CREATE_REFUSED',
+      message: 'plan limit reached',
     });
     const post = await createCourse();
     expect(post.status).toBe(403);
@@ -243,7 +234,7 @@ describe('course hooks', () => {
       throw new Error('host table is locked');
     });
     await configure({ onCreated });
-    expect((await putDocument('course-1')).status).toBe(204);
+    await saveCourse('course-1');
     await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     await expect(courses()).resolves.toEqual([{ id: 'course-1', attributes: null }]);
   });
