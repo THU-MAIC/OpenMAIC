@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.28.0';
+export const CONTRACT_VERSION = '0.29.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -205,7 +205,7 @@ export type ClassroomChatStreamFrame = ClassroomChatEvent | CaughtUpFrame | Resy
 /** Every non-2xx answer. */
 export type ErrorBody = {
   error: {
-    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_QUEUE_FULL, ACTIVE_RENDER_LIMIT, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own. */
+    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_QUEUE_FULL, ACTIVE_RENDER_LIMIT, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own. */
     code: string;
     /** Machine-readable detail, for example the cause of a file conflict. */
     reason?: string;
@@ -228,6 +228,7 @@ export type ResourceRef = {
     | 'material-folder'
     | 'render'
     | 'import'
+    | 'export'
     | 'pbl_study'
     | 'classroom_chat'
     | 'profile'
@@ -295,7 +296,7 @@ export type Capabilities = {
   contractVersion: string;
   /** The OpenMAIC release the runtime runs. */
   runtimeVersion: string;
-  /** Enabled features. Known names: generations, courses, folders, sessions, materials, renders, imports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones. */
+  /** Enabled features. Known names: generations, courses, folders, sessions, materials, renders, imports, exports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones. */
   features: string[];
   /** The principal of the request, and how it was authenticated. */
   principal: CallerPrincipal;
@@ -1247,6 +1248,49 @@ export type RegisterImportBody = {
   bytes: number;
   /** The folder to file the course in; none otherwise. */
   folderId?: string | null;
+};
+
+export type ExportFormat = 'course-package';
+
+export type ExportStatus = 'queued' | 'exporting' | 'succeeded' | 'failed' | 'cancelled';
+
+/** What the file lacks. */
+export type ExportNotices = {
+  /** Images, audio and videos of the course whose file is not there any more. */
+  missingMedia: number;
+  /** Where interactive pages load something from that could not be put into the file. They still need the network for it. */
+  unavailableHosts: string[];
+};
+
+export type ExportSnapshot = {
+  id: string;
+  seq: number;
+  courseId: string;
+  format: ExportFormat;
+  /** The name of the file. */
+  name: string;
+  status: ExportStatus;
+  /** How much of the course is in the file, while it is `exporting`. */
+  progress: number;
+  /** Why it failed. Stable and machine-readable. */
+  errorCode?: string;
+  /** The size of the file, once it succeeded. */
+  bytes?: number;
+  /** What the file lacks. */
+  notices?: ExportNotices;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Once it has ended: when it is removed, with its file, in milliseconds since 1970. */
+  expiresAt?: number;
+};
+
+export type ExportList = {
+  /** The owner’s, newest first, until they expire. */
+  exports: ExportSnapshot[];
+};
+
+export type StartExportBody = {
+  format: ExportFormat;
 };
 
 /** The resource moved on to `resourceSeq`. */
@@ -3255,6 +3299,35 @@ export const OPERATIONS = {
     command: false,
     answer: 'json',
   },
+  startExport: {
+    method: 'POST',
+    path: '/v1/courses/{id}/exports',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  listExports: { method: 'GET', path: '/v1/exports', query: [], command: false, answer: 'json' },
+  getExportSnapshot: {
+    method: 'GET',
+    path: '/v1/exports/{id}/snapshot',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  getExportContent: {
+    method: 'GET',
+    path: '/v1/exports/{id}/content',
+    query: [],
+    command: false,
+    answer: 'bytes',
+  },
+  cancelExport: {
+    method: 'POST',
+    path: '/v1/exports/{id}/cancel',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
   streamNotifications: {
     method: 'GET',
     path: '/v1/notifications',
@@ -4336,6 +4409,29 @@ export type GetImportSnapshotInput = {
   id: string;
 };
 
+export type StartExportInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: StartExportBody;
+};
+
+export type ListExportsInput = Record<string, never>;
+
+export type GetExportSnapshotInput = {
+  id: string;
+};
+
+export type GetExportContentInput = {
+  id: string;
+};
+
+export type CancelExportInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
 export type StreamNotificationsInput = {
   /** Send only what comes after this sequence number. A reconnecting EventSource sends `Last-Event-ID` instead, which takes precedence. */
   afterSeq?: number;
@@ -5053,6 +5149,19 @@ export interface RuntimeClient {
     input: GetImportSnapshotInput,
     options?: RequestOptions,
   ): Promise<ImportSnapshot>;
+  /** POST /v1/courses/{id}/exports: Export a course as a file. */
+  startExport(input: StartExportInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/exports: The owner’s course exports. */
+  listExports(input?: ListExportsInput, options?: RequestOptions): Promise<ExportList>;
+  /** GET /v1/exports/{id}/snapshot: The current state of a course export. */
+  getExportSnapshot(
+    input: GetExportSnapshotInput,
+    options?: RequestOptions,
+  ): Promise<ExportSnapshot>;
+  /** GET /v1/exports/{id}/content: The file. */
+  getExportContent(input: GetExportContentInput, options?: RequestOptions): Promise<Response>;
+  /** POST /v1/exports/{id}/cancel: Cancel an export. */
+  cancelExport(input: CancelExportInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** GET /v1/notifications: Which resources of the owner changed, and their latest sequence numbers. Each frame's data is a NotificationFrame. */
   streamNotifications(
     input?: StreamNotificationsInput,

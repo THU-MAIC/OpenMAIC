@@ -79,6 +79,13 @@ import {
   registerRender,
 } from '@/runtime/handlers/renders';
 import {
+  cancelExport,
+  getExportContent,
+  getExportSnapshot,
+  listExports,
+  startExport,
+} from '@/runtime/handlers/exports';
+import {
   cancelImport,
   completeImport,
   getImportSnapshot,
@@ -233,6 +240,11 @@ const handlers: HandlerTable = {
   completeImport,
   cancelImport,
   getImportSnapshot,
+  startExport,
+  listExports,
+  getExportSnapshot,
+  getExportContent,
+  cancelExport,
   listSkills,
   addSkill,
   getSkill,

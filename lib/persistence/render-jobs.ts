@@ -1,10 +1,13 @@
 /**
- * The table behind the durable video export queue (`lib/server/render-queue/`)
- * and the course imports (`lib/server/course-import/`). This module only owns
- * the schema and the claim step.
+ * The table behind the durable video export queue (`lib/server/render-queue/`),
+ * the course imports (`lib/server/course-import/`) and the course exports
+ * (`lib/server/course-export/`). This module only owns the schema and the claim
+ * step.
  *
  * `render_jobs` holds one row per job, and `kind` says what it is: a `video`
- * export or a `course-import`. Below is what the columns are for an export.
+ * export, a `course-import` or an `export`. Below is what the columns are for a
+ * video. An `export` has no archive: it starts `queued` with its `source`, goes
+ * to `running`, and its file is kept as a video is.
  * An import has the same archive and lease, and no output: it goes from
  * `queued` to `running`, `attempt` counts the times a worker took it, and the
  * course it creates has the job's id. `stored_assets` maps each file of the
@@ -68,6 +71,16 @@ ALTER TABLE render_jobs
   ADD COLUMN IF NOT EXISTS stored_assets JSONB NOT NULL DEFAULT '{}'::jsonb;
 `;
 
+/**
+ * Version 4: course exports the Runtime makes itself. `source` is the course
+ * as it was when the export was asked for, `notices` what its file lacks.
+ */
+const COURSE_EXPORTS = `
+ALTER TABLE render_jobs
+  ADD COLUMN IF NOT EXISTS source JSONB,
+  ADD COLUMN IF NOT EXISTS notices JSONB;
+`;
+
 export const RENDER_JOB_MIGRATIONS: SchemaMigrationSet = {
   store: 'render-jobs',
   migrations: [
@@ -108,6 +121,7 @@ CREATE INDEX IF NOT EXISTS render_jobs_owner_active_idx
     },
     { version: 2, name: 'runtime_renders', up: RUNTIME_RENDERS },
     { version: 3, name: 'course_imports', up: COURSE_IMPORTS },
+    { version: 4, name: 'course_exports', up: COURSE_EXPORTS },
   ],
 };
 

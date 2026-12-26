@@ -24,6 +24,7 @@ import { resolveAssetPendingTtlMs } from '@/lib/persistence/asset-pending-ttl';
 import { getBackgroundDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
 import { readRenderPart, renderJobBytes } from '@/lib/server/render-queue/bytes';
+import { JobLeaseLostError } from '@/lib/server/render-queue/job-errors';
 import {
   heartbeatRenderJob,
   recordStoredAsset,
@@ -43,14 +44,6 @@ import { RENDER_PART_BYTES } from '@/runtime/contract/schema/renders';
 import { MANIFEST_PATH, openPackageArchive, type PackageArchive, type ReadRange } from './archive';
 import { ImportFailure, PackageUnavailableError } from './failure';
 import { installCourseProjects, readCourseProjects } from './projects';
-
-/** Another worker has the import, or its owner cancelled it: this one stops. */
-export class ImportLeaseLostError extends Error {
-  constructor() {
-    super('The import is no longer this worker’s');
-    this.name = 'ImportLeaseLostError';
-  }
-}
 
 /** Read the stored parts by offset. A file is read from start to end, so two parts are kept. */
 async function partReader(jobId: string, parts: readonly RenderJobPart[]): Promise<ReadRange> {
@@ -153,7 +146,7 @@ async function fileCourse(tx: Queryable, courseId: string, folderId: string): Pr
 
 /**
  * Import the package of `claim`. Throws an {@link ImportFailure} for one that
- * cannot become a course, and {@link ImportLeaseLostError} once the import is
+ * cannot become a course, and {@link JobLeaseLostError} once the import is
  * not this worker's any more. After any other error it may be tried again.
  */
 export async function importCourse(
@@ -180,7 +173,7 @@ export async function importCourse(
         kind,
         durationSeconds,
         afterPut: async (tx, id) => {
-          if (!(await recordStoredAsset(tx, lease, path, id))) throw new ImportLeaseLostError();
+          if (!(await recordStoredAsset(tx, lease, path, id))) throw new JobLeaseLostError();
         },
       });
       stored[path] = assetId;
@@ -188,7 +181,7 @@ export async function importCourse(
     storedBytes += archive.files.get(path)!;
     const progress = totalBytes > 0 ? Math.min(1, storedBytes / totalBytes) : 1;
     if ((await heartbeatRenderJob(lease, { running: true, progress, stage: null })) !== 'running') {
-      throw new ImportLeaseLostError();
+      throw new JobLeaseLostError();
     }
     return assetId;
   };
@@ -203,7 +196,7 @@ export async function importCourse(
     const documents = await getBackgroundDocumentStore(job.ownerId);
     await documents.createDocument(course, {
       inTransaction: async (tx) => {
-        if (!(await succeedRenderJob(lease, tx))) throw new ImportLeaseLostError();
+        if (!(await succeedRenderJob(lease, { queryable: tx }))) throw new JobLeaseLostError();
         if (folderId) await fileCourse(tx, job.id, folderId);
       },
     });

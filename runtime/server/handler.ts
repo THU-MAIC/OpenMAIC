@@ -77,6 +77,8 @@ export type HandlerResult<Id extends OperationId> =
   | JsonResult<Id>
   | {
       readonly kind: 'bytes';
+      /** 200 unless it is a part of the file. */
+      readonly status?: 206;
       /** In pieces for a large file: the next one is read only when it can be sent. */
       readonly bytes: Uint8Array | AsyncIterable<Uint8Array>;
       /** All of the answer's headers: the transport adds none. */

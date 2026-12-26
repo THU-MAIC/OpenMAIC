@@ -112,6 +112,18 @@
     "exporting": "Wird exportiert...",
     "exportSuccess": "Export erfolgreich",
     "exportFailed": "Export fehlgeschlagen",
+    "keepsExporting": "Sie können diese Seite schließen und die Datei später hier herunterladen.",
+    "ready": "{{name}} ist fertig",
+    "download": "Herunterladen",
+    "mediaMissing": "{{count}} Bild-, Audio- oder Videodatei(en) konnten nicht aufgenommen werden.",
+    "needsNetwork": "Einige interaktive Seiten laden weiterhin Inhalte von {{hosts}} und brauchen dafür eine Internetverbindung.",
+    "error": {
+      "active": "Ein anderer Export läuft noch. Versuchen Sie es erneut, wenn er fertig ist.",
+      "busy": "Es werden gerade zu viele Kurse exportiert. Bitte versuchen Sie es in Kürze erneut.",
+      "tooLarge": "Dieser Kurs ist zu groß für den Export. Eine Kursdatei darf bis zu 1 GB groß sein, jedes Bild, Audio oder Video darin bis zu 200 MB.",
+      "projectUnavailable": "Ein Projekt in diesem Kurs ist nicht mehr verfügbar, daher kann der Kurs nicht exportiert werden.",
+      "unsaved": "Ihre letzten Änderungen konnten nicht gespeichert werden, daher wurde nichts exportiert. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
+    },
     "classroomZip": "Kurs-ZIP exportieren",
     "classroomZipDesc": "Kursstruktur + Mediendateien",
     "viewerCopyHint": "Eine bearbeitbare Kopie? Mit „{{zip}}“ herunterladen und dann unter „{{courses}}“ über „{{importLabel}}“ importieren.",

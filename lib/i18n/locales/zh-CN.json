@@ -112,6 +112,18 @@
     "exporting": "正在导出...",
     "exportSuccess": "导出成功",
     "exportFailed": "导出失败",
+    "keepsExporting": "可以关闭页面，稍后回到这里下载文件。",
+    "ready": "{{name}} 已可下载",
+    "download": "下载",
+    "mediaMissing": "有 {{count}} 个图片、音频或视频文件未能包含在内。",
+    "needsNetwork": "部分互动页面仍需联网从 {{hosts}} 加载内容。",
+    "error": {
+      "active": "另一个导出还在进行，请等它完成后再试。",
+      "busy": "正在导出的课堂过多，请稍后重试。",
+      "tooLarge": "课堂过大，无法导出。整个文件不能超过 1 GB，其中每个图片、音频或视频不能超过 200 MB。",
+      "projectUnavailable": "课堂中的一个项目已不可用，因此无法导出。",
+      "unsaved": "最新的修改未能保存，因此没有导出。请检查网络连接后重试。"
+    },
     "classroomZip": "导出课堂 ZIP",
     "classroomZipDesc": "课程结构 + 媒体文件",
     "viewerCopyHint": "想要一份能编辑的副本？先「{{zip}}」，再到「{{courses}}」里「{{importLabel}}」。",

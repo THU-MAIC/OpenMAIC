@@ -37,14 +37,13 @@ vi.mock('@/lib/media/fetch-media-url', () => ({
   fetchMediaUrl: (...args: unknown[]) => mocks.fetchMediaUrl(...args),
 }));
 
+import { collectAudioFiles, collectMediaFiles } from '@/lib/export/classroom-zip-utils';
 import {
   audioArchivePath,
-  collectAudioFiles,
-  collectMediaFiles,
   legacyAudioArchivePath,
   mediaArchivePath,
   mediaPosterArchivePath,
-} from '@/lib/export/classroom-zip-utils';
+} from '@/lib/export/archive-media-files';
 
 import { streamingWavBytes } from '../fixtures/streaming-wav';
 

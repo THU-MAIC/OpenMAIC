@@ -189,6 +189,20 @@ openmaic profile set --bio ""                  # remove it
 - Under `PERSISTENCE_SHARED_OWNER_ID` several people are one owner, and each
   browser keeps its own person's profile. Both commands say so and exit with 4.
 
+### Exports
+
+```bash
+openmaic export <course-id>                    # the whole course as <name>.maic.zip
+openmaic export <course-id> -o backup.maic.zip # never over an existing file
+```
+
+- The runtime makes the file from the course as it is saved then; the command
+  waits for it and saves it. Media that is gone, and what the interactive pages
+  still load from the network, is said on stderr, or as `notices` with `--json`.
+- Import the file with "Import Classroom" on the home page of the web app.
+- One course of a library is exported at a time. Ctrl-C ends the waiting, not
+  the export.
+
 ### Whose library it is
 
 The CLI acts as the owner of this installation. Which library, conversations, skills

@@ -332,6 +332,16 @@ export function hasUnsavedStageEdit(stageId: string): boolean {
   return snapshotPendingStageChangesForDeletion(stageId).some((change) => change.kind === 'stage');
 }
 
+/**
+ * Whether this browser holds an edit of the course itself not yet written.
+ * Chats and the scene shown last are not part of what the course says.
+ */
+export function hasUnsavedCourseEdit(stageId: string): boolean {
+  return snapshotPendingStageChangesForDeletion(stageId).some(
+    ({ kind }) => kind !== 'chats' && kind !== 'currentScene',
+  );
+}
+
 /** Who teaches a course: the two stage fields a roster write sets. */
 export interface StageRosterValue {
   readonly agentIds?: readonly string[];

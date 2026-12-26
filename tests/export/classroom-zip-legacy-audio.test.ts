@@ -25,13 +25,18 @@ vi.mock('@/lib/media/resolve-audio-bytes', () => ({ resolveAudioBlob: resolveAud
 vi.mock('@/lib/media/use-asset-url', () => ({ withAssetUrl: vi.fn() }));
 vi.mock('@/lib/media/resolve-media-ref', () => ({ isConcreteMediaAddress: vi.fn() }));
 
+import { actionsToManifest, collectAudioFiles } from '@/lib/export/classroom-zip-utils';
 import {
-  actionsToManifest,
-  collectAudioFiles,
-  collectLegacyAudioForExport,
+  collectLegacyAudioForExport as collectLegacyAudio,
   legacyAudioMediaIndexEntry,
-} from '@/lib/export/classroom-zip-utils';
+} from '@/lib/export/archive-media-files';
 import type { Scene } from '@/lib/types/stage';
+
+const collectLegacyAudioForExport = (scenes: Scene[], audioIdToPath: Map<string, string>) =>
+  collectLegacyAudio(scenes, audioIdToPath, async (url) => {
+    const response: Response = await fetchMediaUrlMock(url, 15_000);
+    return response.ok ? response.blob() : null;
+  });
 
 function sceneWithSpeech(actions: unknown[]): Scene {
   return {

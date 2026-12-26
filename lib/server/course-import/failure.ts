@@ -1,3 +1,5 @@
+import { JobFailure } from '@/lib/server/render-queue/job-errors';
+
 /** Why a package cannot become a course: the `errorCode` of its import. */
 export type ImportFailureCode =
   /** Not a readable ZIP archive, or one with entries a course package never has. */
@@ -10,13 +12,9 @@ export type ImportFailureCode =
   | 'IMPORT_TOO_LARGE'
   | 'ASSET_QUOTA_EXCEEDED';
 
-/** The same package would fail the same way again, so it is not tried again. */
-export class ImportFailure extends Error {
-  constructor(
-    readonly code: ImportFailureCode,
-    message: string,
-  ) {
-    super(message);
+export class ImportFailure extends JobFailure {
+  constructor(code: ImportFailureCode, message: string) {
+    super(code, message);
     this.name = 'ImportFailure';
   }
 }

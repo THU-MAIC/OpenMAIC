@@ -39,7 +39,8 @@ const OTHER_PACKAGES = new Set([
   ...['mdast-util-from-markdown', 'parse5', 'pdf-lib', 'prettier', 'react', 'server-only', 'sharp'],
   ...['sonner', 'tldts', 'turndown', 'typebox', 'unpdf', 'yauzl', 'zod'],
   // The application's own packages, and its database.
-  ...['@openmaic/dsl', '@openmaic/generation', '@openmaic/geometry', '@openmaic/storage', 'pg'],
+  ...['@openmaic/dsl', '@openmaic/exporter', '@openmaic/generation', '@openmaic/geometry'],
+  ...['@openmaic/storage', 'pg'],
   // Send through the model they are given.
   ...['ai', '@earendil-works/pi-agent-core'],
   // The sandbox of the deployment, and the keys a plan's sign-in is checked with.
@@ -166,6 +167,9 @@ const TRANSPORT_USERS: Record<string, { calledBy: string } | { reason: string }>
   'lib/server/chatgpt-plan/http.ts': TRANSPORT,
   'lib/server/chatgpt-plan/model.ts': { calledBy: 'lib/ai/llm.ts' },
   'lib/server/chatgpt-plan/oauth.ts': { reason: 'signs in to a plan' },
+  'lib/server/course-export/public-files.ts': {
+    reason: 'loads what a course names by its address',
+  },
   'lib/server/generation/run/services.ts': RESULT,
   'lib/server/generation/steps/image.ts': { calledBy: 'lib/server/media/image-registry.ts' },
   'lib/server/generation/steps/video.ts': { calledBy: 'lib/server/media/video-registry.ts' },

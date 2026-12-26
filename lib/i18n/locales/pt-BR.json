@@ -112,6 +112,18 @@
     "exporting": "Exportando...",
     "exportSuccess": "Exportação concluída",
     "exportFailed": "Falha na exportação",
+    "keepsExporting": "Você pode fechar esta página e baixar o arquivo aqui mais tarde.",
+    "ready": "{{name}} está pronto",
+    "download": "Baixar",
+    "mediaMissing": "Não foi possível incluir {{count}} arquivo(s) de imagem, áudio ou vídeo.",
+    "needsNetwork": "Algumas páginas interativas ainda carregam conteúdo de {{hosts}} e precisam de conexão com a internet.",
+    "error": {
+      "active": "Outra exportação ainda está em andamento. Tente novamente quando ela terminar.",
+      "busy": "Há salas de aula demais sendo exportadas. Tente novamente em instantes.",
+      "tooLarge": "Esta sala de aula é grande demais para exportar. O arquivo pode ter até 1 GB, e cada imagem, áudio ou vídeo até 200 MB.",
+      "projectUnavailable": "Um projeto desta sala de aula não está mais disponível, por isso ela não pode ser exportada.",
+      "unsaved": "Não foi possível salvar suas últimas alterações, por isso nada foi exportado. Verifique sua conexão e tente novamente."
+    },
     "classroomZip": "Exportar ZIP da Sala",
     "classroomZipDesc": "Estrutura do curso + arquivos de mídia",
     "viewerCopyHint": "Quer uma cópia editável? Baixe com “{{zip}}” e depois use “{{importLabel}}” em {{courses}}.",

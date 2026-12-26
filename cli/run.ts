@@ -11,6 +11,7 @@ import type { CommandReceipt, StartGenerationBody } from '../runtime/contract/ge
 import { usage, wholeNumber, type Command, type Context, type Values } from './command';
 import { RuntimeConnection, type ConnectionTimings } from './connection';
 import { CliError, EXIT } from './errors';
+import { EXPORT_COMMANDS } from './exports';
 import { follow } from './follow';
 import { LIBRARY_COMMANDS } from './library';
 import { MATERIAL_COMMANDS, MATERIAL_OPTIONS, materialsOf } from './materials';
@@ -90,6 +91,12 @@ const HELP = `Usage: openmaic <command> [options]
       --no-folder              Out of its folder
   courses delete <id>          Delete a course for good: it cannot be restored
       --yes                    Do it. Without it, only show what would be deleted
+
+  export <course-id>           Make a file of a course and save it
+      --format <format>        course-package (default): the whole course with its
+                               media (.maic.zip), to import it again
+      -o, --output <file>      Save it as this new file. Default: the name of the
+                               course, in the current directory
 
   folders list                 The folders of the library
   folders create <name>        Create a folder and print its id
@@ -294,6 +301,7 @@ const COMMANDS: Record<string, Command> = {
   ...MODEL_COMMANDS,
   ...SKILL_COMMANDS,
   ...PROFILE_COMMANDS,
+  ...EXPORT_COMMANDS,
 };
 
 /** The first words of the commands named by two. */

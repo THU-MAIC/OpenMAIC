@@ -5,7 +5,6 @@
  * test only holds an import at the moment it stores a file.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import JSZip from 'jszip';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PBLV3Reference } from '@openmaic/dsl';
@@ -43,18 +42,17 @@ vi.mock('@/lib/server/store-generated-asset', async (importOriginal) => {
 
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
 import { claimOwner } from '@/lib/persistence/owner-claims';
-import { importCourse, ImportLeaseLostError } from '@/lib/server/course-import/import';
-import {
-  startCourseImportRunner,
-  type CourseImportRunnerHandle,
-} from '@/lib/server/course-import/runner';
+import { importCourse } from '@/lib/server/course-import/import';
+import { startCourseImportRunner } from '@/lib/server/course-import/runner';
 import { configureGenerationRunHooks, type UploadContext } from '@/lib/server/generation-run-hooks';
 import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { packageBuiltin } from '@/lib/server/pbl-v3/project-package';
 import type { RenderQueueConfig } from '@/lib/server/render-queue/config';
+import { JobLeaseLostError } from '@/lib/server/render-queue/job-errors';
 import { sweepRenderJobs } from '@/lib/server/render-queue/runner';
-import { claimImportJob, resetRenderJobSchemaForTests } from '@/lib/server/render-queue/store';
+import { claimJob, resetRenderJobSchemaForTests } from '@/lib/server/render-queue/store';
+import type { JobWorkerHandle } from '@/lib/server/render-queue/worker';
 import { resolveStageAccess } from '@/lib/server/stage-access';
 import { IMPORT_PACKAGE_MAX_BYTES, RENDER_PART_BYTES } from '@/runtime/contract';
 import {
@@ -65,86 +63,13 @@ import {
 
 import { writeZip } from '../import/_package';
 import { bootKernel, framesUntil, type Kernel } from '../kernel/server/_kernel';
+import { FILES, IMAGE, manifest, packageOf, POSTER, slide, VIDEO, VOICE } from './_course-package';
 
 const OWNER = 'anon:1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d';
 const OTHER = 'anon:2c3d4e5f-6071-4b8c-9dae-1f2a3b4c5d6e';
 const UNTIL = { timeout: 15_000, interval: 20 };
 const FAST = { scanIntervalMs: 30, heartbeatIntervalMs: 30, leaseTtlMs: 500 };
 const NOT_FOUND = { status: 404, code: 'NOT_FOUND' };
-
-const IMAGE = randomBytes(2000);
-const VIDEO = randomBytes(9 * 1024 * 1024);
-const POSTER = randomBytes(500);
-const VOICE = randomBytes(1000);
-
-const slide = (elements: unknown[]) => ({
-  id: 'canvas',
-  viewportSize: 1000,
-  viewportRatio: 0.5625,
-  theme: {
-    backgroundColor: '#ffffff',
-    themeColors: ['#000000'],
-    fontColor: '#000000',
-    fontName: 'Arial',
-  },
-  elements,
-});
-const box = { left: 0, top: 0, width: 100, height: 100, rotate: 0 };
-
-/** A course of two pages with an image, a video with a poster, and narration. */
-function manifest(changed: Partial<ClassroomManifest> = {}): ClassroomManifest {
-  return {
-    formatVersion: 1,
-    exportedAt: '',
-    appVersion: '',
-    stage: { name: 'Tides', createdAt: 1, updatedAt: 1 },
-    agents: [],
-    scenes: [
-      {
-        type: 'slide',
-        title: 'Moon',
-        order: 0,
-        content: {
-          type: 'slide',
-          canvas: slide([{ id: 'i', type: 'image', fixedRatio: true, src: 'gen_img', ...box }]),
-        },
-        actions: [{ id: 'a', type: 'speech', text: 'Hello', audioRef: 'audio/a.mp3' }],
-      },
-      {
-        type: 'slide',
-        title: 'Sea',
-        order: 1,
-        content: {
-          type: 'slide',
-          canvas: slide([{ id: 'v', type: 'video', autoplay: false, src: 'gen_vid', ...box }]),
-        },
-      },
-    ],
-    mediaIndex: {
-      'audio/a.mp3': { type: 'audio', format: 'mp3', duration: 1.5 },
-      'media/gen_img.png': { type: 'generated', mimeType: 'image/png' },
-      'media/gen_vid.mp4': { type: 'generated', mimeType: 'video/mp4' },
-    },
-    ...changed,
-  } as ClassroomManifest;
-}
-
-const FILES: Record<string, Uint8Array | string> = {
-  'audio/a.mp3': VOICE,
-  'media/gen_img.png': IMAGE,
-  'media/gen_vid.mp4': VIDEO,
-  'media/gen_vid.poster.jpg': POSTER,
-};
-
-async function packageOf(
-  content: ClassroomManifest | string = manifest(),
-  files = FILES,
-): Promise<Buffer<ArrayBuffer>> {
-  const zip = new JSZip();
-  zip.file('manifest.json', typeof content === 'string' ? content : JSON.stringify(content));
-  for (const [path, bytes] of Object.entries(files)) zip.file(path, bytes);
-  return Buffer.from(await zip.generateAsync({ type: 'uint8array' }));
-}
 
 let serial = 0;
 const newKey = () => `import-key-${(serial += 1)}`;
@@ -163,7 +88,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
   let kernel: Kernel;
   let pool: Pool;
   let client: RuntimeClient;
-  let runner: CourseImportRunnerHandle | undefined;
+  let runner: JobWorkerHandle | undefined;
 
   const start = (config = {}) => {
     runner = startCourseImportRunner({ config: { ...FAST, ...config } });
@@ -406,7 +331,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
 
   it('goes on where a process died, with one course and each file once', async () => {
     const id = await submit(await packageOf());
-    const dead = (await claimImportJob('dead', FAST.leaseTtlMs))!;
+    const dead = (await claimJob('course-import', 'dead', FAST.leaseTtlMs))!;
     let stored = 0;
     mocks.beforeStore = async () => {
       if ((stored += 1) > 2) throw new Error('the process is gone');
@@ -427,7 +352,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
 
   it('lets a worker that was taken over write nothing any more', async () => {
     const id = await submit(await packageOf());
-    const slow = (await claimImportJob('slow', FAST.leaseTtlMs))!;
+    const slow = (await claimJob('course-import', 'slow', FAST.leaseTtlMs))!;
     let goOn = () => {};
     const held = new Promise<void>((resolve) => (goOn = resolve));
     let storing = () => {};
@@ -437,7 +362,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course imports on PostgreSQL', ()
       return held;
     };
     const old = importCourse(slow, new AbortController().signal);
-    const outcome = expect(old).rejects.toBeInstanceOf(ImportLeaseLostError);
+    const outcome = expect(old).rejects.toBeInstanceOf(JobLeaseLostError);
     await reached;
     mocks.beforeStore = null;
     start();

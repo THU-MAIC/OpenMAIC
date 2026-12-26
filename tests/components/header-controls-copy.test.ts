@@ -70,8 +70,9 @@ vi.mock('@/lib/export/use-export-pptx', () => ({
   useExportPPTX: () => ({ exporting: false, exportPPTX: vi.fn(), exportResourcePack: vi.fn() }),
 }));
 
-vi.mock('@/lib/export/use-export-classroom', () => ({
-  useExportClassroom: () => ({ exporting: false, exportClassroomZip: vi.fn() }),
+vi.mock('@/lib/export/export-course', () => ({
+  exportCourse: vi.fn(),
+  resumeExports: vi.fn(),
 }));
 
 vi.mock('@/lib/export/use-export-html', () => ({

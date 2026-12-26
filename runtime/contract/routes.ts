@@ -150,6 +150,15 @@ import {
   RegisterImportBody,
 } from './schema/imports';
 import {
+  ExportFormat,
+  ExportId,
+  ExportList,
+  ExportNotices,
+  ExportSnapshot,
+  ExportStatus,
+  StartExportBody,
+} from './schema/exports';
+import {
   AnswerSessionQuestionBody,
   CreateSessionBody,
   ListSessionsQuery,
@@ -271,6 +280,12 @@ export const namedSchemas = {
   ImportSnapshot,
   ImportList,
   RegisterImportBody,
+  ExportFormat,
+  ExportStatus,
+  ExportNotices,
+  ExportSnapshot,
+  ExportList,
+  StartExportBody,
   ResourceChanged,
   NotificationFrame,
   ConnectionFile,
@@ -331,6 +346,7 @@ const MaterialParams = Type.Object({ id: MaterialId });
 const MaterialFolderParams = Type.Object({ id: MaterialFolderId });
 const RenderParams = Type.Object({ id: RenderId });
 const ImportParams = Type.Object({ id: ImportId });
+const ExportParams = Type.Object({ id: ExportId });
 
 const AfterSeqQuery = Type.Object({
   afterSeq: Type.Optional(
@@ -1324,13 +1340,70 @@ export const operations = {
     response: { kind: 'json', status: 200, schema: ImportSnapshot, description: 'The snapshot' },
     errors: [404],
   },
+  startExport: {
+    method: 'POST',
+    path: '/v1/courses/{id}/exports',
+    tag: 'exports',
+    summary: 'Export a course as a file',
+    description:
+      'Whoever may read the course may export it. The file has the course as it is now, whatever happens to it afterwards; the export and its file are the caller’s. The receipt names the new export: read its snapshot until it has ended, then its content. 501 STORAGE_UNSUPPORTED where the host’s own file storage cannot hold the file; 429 EXPORT_QUEUE_FULL; 429 ACTIVE_EXPORT_LIMIT while the owner has as many unfinished exports as it may have.',
+    params: CourseParams,
+    body: StartExportBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted; the receipt names the new export'),
+    errors: [400, 403, 404, 409, 413, 429, 503],
+  },
+  listExports: {
+    method: 'GET',
+    path: '/v1/exports',
+    tag: 'exports',
+    summary: 'The owner’s course exports',
+    description:
+      'All of them in one answer, without pages: one is removed 30 minutes after it ended.',
+    response: { kind: 'json', status: 200, schema: ExportList, description: 'The exports' },
+    errors: [],
+  },
+  getExportSnapshot: {
+    method: 'GET',
+    path: '/v1/exports/{id}/snapshot',
+    tag: 'exports',
+    summary: 'The current state of a course export',
+    description:
+      'Every read and command answers 404 alike for an export that does not exist, has expired or is another owner’s.',
+    params: ExportParams,
+    response: { kind: 'json', status: 200, schema: ExportSnapshot, description: 'The snapshot' },
+    errors: [404],
+  },
+  getExportContent: {
+    method: 'GET',
+    path: '/v1/exports/{id}/content',
+    tag: 'exports',
+    summary: 'The file',
+    description:
+      'As a download. 404 unless the export has succeeded. A request with one `Range` is answered 206 with those bytes, so an interrupted download can go on; 416 for a range the file does not have.',
+    params: ExportParams,
+    response: { kind: 'bytes', description: 'The file' },
+    errors: [404, 416],
+  },
+  cancelExport: {
+    method: 'POST',
+    path: '/v1/exports/{id}/cancel',
+    tag: 'exports',
+    summary: 'Cancel an export',
+    description: 'There will be no file. One that has ended stays as it is.',
+    params: ExportParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
   streamNotifications: {
     method: 'GET',
     path: '/v1/notifications',
     tag: 'notifications',
     summary: 'Which resources of the owner changed, and their latest sequence numbers',
     description:
-      'Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials, material folders, profile, preferences, agents, skills, model settings, video exports and course imports; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
+      'Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials, material folders, profile, preferences, agents, skills, model settings, video exports, course imports and course exports; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
     query: NotificationsQuery,
     response: { kind: 'sse', frame: NotificationFrame, description: 'The notification stream' },
     errors: [400, 403, 429],

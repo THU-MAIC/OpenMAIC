@@ -112,6 +112,18 @@
     "exporting": "正在匯出...",
     "exportSuccess": "匯出成功",
     "exportFailed": "匯出失敗",
+    "keepsExporting": "可以關閉頁面，稍後回到這裡下載檔案。",
+    "ready": "{{name}} 已可下載",
+    "download": "下載",
+    "mediaMissing": "有 {{count}} 個圖片、音訊或影片檔案未能包含在內。",
+    "needsNetwork": "部分互動頁面仍需連線從 {{hosts}} 載入內容。",
+    "error": {
+      "active": "另一個匯出仍在進行，請等它完成後再試。",
+      "busy": "正在匯出的課堂過多，請稍後重試。",
+      "tooLarge": "課堂過大，無法匯出。整個檔案不能超過 1 GB，其中每個圖片、音訊或影片不能超過 200 MB。",
+      "projectUnavailable": "課堂中的一個專案已無法使用，因此無法匯出。",
+      "unsaved": "最新的修改未能儲存，因此沒有匯出。請檢查網路連線後重試。"
+    },
     "classroomZip": "匯出課堂 ZIP",
     "classroomZipDesc": "課程結構 + 媒體檔案",
     "viewerCopyHint": "想要一份可以編輯的副本？先「{{zip}}」，再到「{{courses}}」裡「{{importLabel}}」。",

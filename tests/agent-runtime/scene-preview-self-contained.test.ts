@@ -8,9 +8,9 @@ import { buildScenePreviewTools } from '@/lib/server/agent-runtime/scene-preview
 import {
   PREVIEW_REQUEST_BUDGET_BYTES,
   prepareScenePreview,
-  readHostedInteractiveLibraryFile,
   type PreviewAssetResolution,
 } from '@/lib/server/agent-runtime/scene-preview-content';
+import { readHostedInteractiveLibraryFile } from '@/lib/server/interactive-library-files';
 
 /** A scene as sent in the `/preview` body. */
 type PreviewScene = unknown;

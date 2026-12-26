@@ -6,6 +6,11 @@ import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 vi.mock('server-only', () => ({}));
+const { exportProjectPackage } = vi.hoisted(() => ({ exportProjectPackage: vi.fn() }));
+vi.mock('@/lib/server/pbl-v3/project-resolver', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/pbl-v3/project-resolver')>()),
+  exportProjectPackage,
+}));
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import {
   packageBuiltin,
@@ -22,7 +27,7 @@ import {
   DECISION_CONTEXT_CAPABILITY,
   ASSESSMENT_WORKSPACE_CAPABILITY,
 } from '@/lib/pbl/v3/classroom-packages';
-import { attachClassroomProjects } from '@/lib/pbl/v3/package-client';
+import { packageProjects } from '@/lib/server/course-export/projects';
 import {
   checkPackageCompatibility,
   readPackagedProjects,
@@ -125,25 +130,19 @@ describe('self-contained PBL project packages', () => {
       expect(retained.bundle.entry.checksum).toBe(bundle.entry.checksum);
       expect(retained.project.assessmentWorkspace).toBe(expected);
       const m = manifest();
-      const fetcher = vi
-        .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(Response.json({ projects: [bundle] }));
-      try {
-        await attachClassroomProjects('example', m, new Map());
-        expect(m.requiredCapabilities!.includes(ASSESSMENT_WORKSPACE_CAPABILITY)).toBe(
-          workspace !== undefined,
+      exportProjectPackage.mockResolvedValue(bundle);
+      await packageProjects('owner', 'example', m);
+      expect(m.requiredCapabilities!.includes(ASSESSMENT_WORKSPACE_CAPABILITY)).toBe(
+        workspace !== undefined,
+      );
+      if (workspace) {
+        m.requiredCapabilities = m.requiredCapabilities!.filter(
+          (c) => c !== ASSESSMENT_WORKSPACE_CAPABILITY,
         );
-        if (workspace) {
-          m.requiredCapabilities = m.requiredCapabilities!.filter(
-            (c) => c !== ASSESSMENT_WORKSPACE_CAPABILITY,
-          );
-          await expect(importProjects(await archive(bundle), m, install)).rejects.toThrow(
-            ASSESSMENT_WORKSPACE_CAPABILITY,
-          );
-          expect(install).not.toHaveBeenCalled();
-        }
-      } finally {
-        fetcher.mockRestore();
+        await expect(importProjects(await archive(bundle), m, install)).rejects.toThrow(
+          ASSESSMENT_WORKSPACE_CAPABILITY,
+        );
+        expect(install).not.toHaveBeenCalled();
       }
     },
   );
@@ -166,22 +165,16 @@ describe('self-contained PBL project packages', () => {
         type: 'pbl',
         projectV3: { id: original.entry.id, version: original.entry.version },
       };
-    const fetcher = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(Response.json({ projects: [bundle] }));
-    try {
-      await attachClassroomProjects('java-course', m, new Map());
-      expect(m.requiredCapabilities).toContain('pbl-v3-java-application@1');
-      m.requiredCapabilities = m.requiredCapabilities!.filter(
-        (c) => c !== 'pbl-v3-java-application@1',
-      );
-      await expect(importProjects(await archive(bundle), m, install)).rejects.toThrow(
-        'pbl-v3-java-application@1',
-      );
-      expect(install).not.toHaveBeenCalled();
-    } finally {
-      fetcher.mockRestore();
-    }
+    exportProjectPackage.mockResolvedValue(bundle);
+    await packageProjects('owner', 'java-course', m);
+    expect(m.requiredCapabilities).toContain('pbl-v3-java-application@1');
+    m.requiredCapabilities = m.requiredCapabilities!.filter(
+      (c) => c !== 'pbl-v3-java-application@1',
+    );
+    await expect(importProjects(await archive(bundle), m, install)).rejects.toThrow(
+      'pbl-v3-java-application@1',
+    );
+    expect(install).not.toHaveBeenCalled();
   });
   it('admits a Java application while retaining its registered Java runtime and sources', () => {
     const original = packageBuiltin(source('greeting-java'));
@@ -247,22 +240,16 @@ describe('self-contained PBL project packages', () => {
       });
       expect(() => validateProjectPackage(bundle)).not.toThrow();
       const m = manifest();
-      const fetcher = vi
-        .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(Response.json({ projects: [bundle] }));
-      try {
-        await attachClassroomProjects('choice-course', m, new Map());
-        expect(m.requiredCapabilities).toContain(DECISION_CONTEXT_CAPABILITY);
-        m.requiredCapabilities = m.requiredCapabilities!.filter(
-          (id) => id !== DECISION_CONTEXT_CAPABILITY,
-        );
-        await expect(importProjects(await archive(bundle), m, install)).rejects.toThrow(
-          'decision-context',
-        );
-        expect(install).not.toHaveBeenCalled();
-      } finally {
-        fetcher.mockRestore();
-      }
+      exportProjectPackage.mockResolvedValue(bundle);
+      await packageProjects('owner', 'choice-course', m);
+      expect(m.requiredCapabilities).toContain(DECISION_CONTEXT_CAPABILITY);
+      m.requiredCapabilities = m.requiredCapabilities!.filter(
+        (id) => id !== DECISION_CONTEXT_CAPABILITY,
+      );
+      await expect(importProjects(await archive(bundle), m, install)).rejects.toThrow(
+        'decision-context',
+      );
+      expect(install).not.toHaveBeenCalled();
       expect(() => validateProjectPackage(packageBuiltin(source()))).not.toThrow();
     },
   );
@@ -308,23 +295,16 @@ describe('self-contained PBL project packages', () => {
       expect(() => validateProjectPackage(bundle)).toThrow();
       expect(validateProjectPackage(bundle, 'resolve').bundle).toEqual(bundle);
       const m = manifest();
-      const fetcher = vi
-        .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(Response.json({ projects: [bundle] }));
-      try {
-        const files = new Map<string, Blob>();
-        await attachClassroomProjects('installed-course', m, files);
-        expect(m.pblProjects).toEqual([bundle.entry]);
-        await expect(importProjects(await archive(bundle), m, install)).rejects.toThrow(
-          'Invalid project definition',
-        );
-        expect(install).not.toHaveBeenCalled();
-        const tampered = structuredClone(bundle);
-        tampered.files['docs/0.md'] = 'changed without reindexing';
-        expect(() => validateProjectPackage(tampered, 'resolve')).toThrow('checksum');
-      } finally {
-        fetcher.mockRestore();
-      }
+      exportProjectPackage.mockResolvedValue(bundle);
+      const files = await packageProjects('owner', 'installed-course', m);
+      expect(m.pblProjects).toEqual([bundle.entry]);
+      await expect(importProjects(await archive(bundle), m, install)).rejects.toThrow(
+        'Invalid project definition',
+      );
+      expect(install).not.toHaveBeenCalled();
+      const tampered = structuredClone(bundle);
+      tampered.files['docs/0.md'] = 'changed without reindexing';
+      expect(() => validateProjectPackage(tampered, 'resolve')).toThrow('checksum');
     },
   );
   it.each([
@@ -397,26 +377,17 @@ describe('self-contained PBL project packages', () => {
     });
     expect(validateProjectPackage(bundle).project.definition.presentation).toEqual({ hero });
     const m = manifest();
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const input = JSON.parse(init!.body as string);
-      return Response.json({ projects: input.refs.map(() => bundle) });
-    });
-    try {
-      await attachClassroomProjects('course', m, new Map());
-      expect(m.requiredCapabilities).toContain(PRESENTATION_CAPABILITY);
-      const zip = await archive(bundle);
-      expect((await readPackagedProjects(zip, [bundle.entry]))[0].files).toEqual(bundle.files);
-      const undeclared = structuredClone(m);
-      undeclared.requiredCapabilities = ['pbl-v3-projects@1'];
-      await expect(importProjects(zip, undeclared, install)).rejects.toThrow(
-        PRESENTATION_CAPABILITY,
-      );
-      expect(install).not.toHaveBeenCalled();
-      await importProjects(zip, m, install);
-      expect(install).toHaveBeenCalledOnce();
-    } finally {
-      fetcher.mockRestore();
-    }
+    exportProjectPackage.mockResolvedValue(bundle);
+    await packageProjects('owner', 'course', m);
+    expect(m.requiredCapabilities).toContain(PRESENTATION_CAPABILITY);
+    const zip = await archive(bundle);
+    expect((await readPackagedProjects(zip, [bundle.entry]))[0].files).toEqual(bundle.files);
+    const undeclared = structuredClone(m);
+    undeclared.requiredCapabilities = ['pbl-v3-projects@1'];
+    await expect(importProjects(zip, undeclared, install)).rejects.toThrow(PRESENTATION_CAPABILITY);
+    expect(install).not.toHaveBeenCalled();
+    await importProjects(zip, m, install);
+    expect(install).toHaveBeenCalledOnce();
   });
   it('opts into applications only through a profile-bound starter entrypoint', () => {
     const app = {
@@ -880,27 +851,19 @@ describe('self-contained PBL project packages', () => {
   });
   it('exports deduplicated bindings, imports them and re-exports identical pinned resources', async () => {
     const bundle = packageBuiltin(source()),
-      m = manifest(),
-      files = new Map<string, Blob>();
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const input = JSON.parse(init!.body as string);
-      return Response.json({ projects: input.refs.map(() => bundle) });
-    });
-    try {
-      await attachClassroomProjects('original', m, files);
-      expect(m.formatVersion).toBe(2);
-      expect(m.requiredCapabilities).toEqual(['pbl-v3-projects@1']);
-      expect(m.pblProjects).toHaveLength(1);
-      expect(files.size).toBe(Object.keys(bundle.files).length);
-      const first = structuredClone(m);
-      const zip = await archive(bundle);
-      const imported = await importProjects(zip, m, install);
-      expect(imported.scenes[0].content).toMatchObject({ projectV3: { assetId: 'installed' } });
-      await attachClassroomProjects('imported', imported, new Map());
-      expect(imported).toEqual(first);
-    } finally {
-      fetcher.mockRestore();
-    }
+      m = manifest();
+    exportProjectPackage.mockResolvedValue(bundle);
+    const files = await packageProjects('owner', 'original', m);
+    expect(m.formatVersion).toBe(2);
+    expect(m.requiredCapabilities).toEqual(['pbl-v3-projects@1']);
+    expect(m.pblProjects).toHaveLength(1);
+    expect(files.size).toBe(Object.keys(bundle.files).length);
+    const first = structuredClone(m);
+    const zip = await archive(bundle);
+    const imported = await importProjects(zip, m, install);
+    expect(imported.scenes[0].content).toMatchObject({ projectV3: { assetId: 'installed' } });
+    await packageProjects('owner', 'imported', imported);
+    expect(imported).toEqual(first);
   });
   it('declares written decision capabilities and rejects an undeclared archive before uploading it', async () => {
     const bundle = revised((files) => {
@@ -913,28 +876,21 @@ describe('self-contained PBL project packages', () => {
       files['project.json'] = JSON.stringify(spec);
     });
     const m = manifest();
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const input = JSON.parse(init!.body as string);
-      return Response.json({ projects: input.refs.map(() => bundle) });
+    exportProjectPackage.mockResolvedValue(bundle);
+    await packageProjects('owner', 'original', m);
+    expect(m.requiredCapabilities).toEqual(['pbl-v3-projects@1', DECISION_RESPONSE_CAPABILITY]);
+    const zip = await archive(bundle);
+    const undeclared = structuredClone(m);
+    undeclared.requiredCapabilities = ['pbl-v3-projects@1'];
+    await expect(importProjects(zip, undeclared, install)).rejects.toThrow(
+      DECISION_RESPONSE_CAPABILITY,
+    );
+    expect(install).not.toHaveBeenCalled();
+    const imported = await importProjects(zip, m, install);
+    expect(install).toHaveBeenCalledExactlyOnceWith(bundle);
+    expect(imported.scenes[0].content).toMatchObject({
+      projectV3: { checksum: bundle.entry.checksum },
     });
-    try {
-      await attachClassroomProjects('original', m, new Map());
-      expect(m.requiredCapabilities).toEqual(['pbl-v3-projects@1', DECISION_RESPONSE_CAPABILITY]);
-      const zip = await archive(bundle);
-      const undeclared = structuredClone(m);
-      undeclared.requiredCapabilities = ['pbl-v3-projects@1'];
-      await expect(importProjects(zip, undeclared, install)).rejects.toThrow(
-        DECISION_RESPONSE_CAPABILITY,
-      );
-      expect(install).not.toHaveBeenCalled();
-      const imported = await importProjects(zip, m, install);
-      expect(install).toHaveBeenCalledExactlyOnceWith(bundle);
-      expect(imported.scenes[0].content).toMatchObject({
-        projectV3: { checksum: bundle.entry.checksum },
-      });
-    } finally {
-      fetcher.mockRestore();
-    }
   });
   it.each(['{', 'null', '{}', '{"definition":{"decisions":[]}}'])(
     'rejects malformed descriptors through a validation error before installing: %s',

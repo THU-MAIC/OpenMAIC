@@ -15,6 +15,7 @@ export interface BackgroundWorkers {
   generationRunner?: Schedule;
   renderQueueRunner?: Schedule;
   courseImportRunner?: Schedule;
+  courseExportRunner?: Schedule;
   materialCleanup?: Schedule;
 }
 
@@ -72,11 +73,15 @@ export async function startBackgroundWorkers(
     const { isServerPersistenceConfigured } = await import('@/lib/config/feature-flags');
     if (isServerPersistenceConfigured()) {
       const { startCourseImportRunner } = await import('@/lib/server/course-import/runner');
-      if (!isStopping()) workers.courseImportRunner = startCourseImportRunner();
+      const { startCourseExportRunner } = await import('@/lib/server/course-export/runner');
+      if (!isStopping()) {
+        workers.courseImportRunner = startCourseImportRunner();
+        workers.courseExportRunner = startCourseExportRunner();
+      }
     }
   } catch (error) {
     if (required) throw error;
-    console.error('[instrumentation] Course import runner startup failed', error);
+    console.error('[instrumentation] Course import and export startup failed', error);
   }
   try {
     // Uploaded materials are extracted in the background from their upload
