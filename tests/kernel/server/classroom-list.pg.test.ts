@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { NATIVE_CHAT_KIND, NATIVE_CHAT_PREFIX } from '@/lib/persistence/native-chat-log';
 import type { ClassroomChatList } from '@/runtime/contract/generated/sdk';
@@ -106,6 +106,28 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('Classroom chat list over Runtime 
     ]);
     await expect(app.list(learner, course)).rejects.toMatchObject({ status: 404 });
   });
+
+  it.each(['question', 'instanceId'])(
+    'logs a missing opening %s and returns an internal error',
+    async (field) => {
+      const course = await app.newCourse(teacher);
+      const id = await app.seed(course, learner, 'Mine');
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await app.kernel.pool.query(
+          "UPDATE runtime_records SET data=data #- ARRAY['payload', $2] WHERE session_id=$1 AND seq=0",
+          [NATIVE_CHAT_PREFIX + id, field],
+        );
+        await expect(app.list(learner, course)).rejects.toMatchObject({
+          status: 500,
+          code: 'INTERNAL_ERROR',
+        });
+        expect(log).toHaveBeenCalledWith(expect.stringContaining('GET /v1/classroom-chats'));
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
 
   it('only previews the first 300 Unicode code points of the opening question', async () => {
     const courseId = await app.newCourse(teacher);
