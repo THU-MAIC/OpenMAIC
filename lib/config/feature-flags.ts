@@ -130,10 +130,8 @@ export function shouldShowVocationalTestUi(): boolean {
 }
 
 /**
- * Experimental classroom video export (Hyperframes composition ZIP, #865).
- * Default OFF — gates only the "Export Video" affordance in the export menu.
- * The emitter/compiler code paths are unaffected; this hides the UI entry
- * point until the render pipeline (#866) lands.
+ * The videos and subtitles in the export menu. Default OFF. It hides only the
+ * entries of the web page; a video also needs a render service.
  */
 export function isVideoExportEnabled(): boolean {
   return readBoolean(process.env.NEXT_PUBLIC_ENABLE_VIDEO_EXPORT);

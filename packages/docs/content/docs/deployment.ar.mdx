@@ -151,7 +151,7 @@ DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
 
 ## اختياري: تصدير فيديو MP4
 
-تقوم ميزة "تصدير الفيديو" أولاً بإنشاء مشروع Hyperframes مستقل في المتصفح، ثم يستخدم خدمة `render-service` المستقلة Chromium وFFmpeg لتصيير MP4. هذه الخدمة اختيارية ولا تؤثر على إنشاء الدروس العادي.
+تُنشئ خدمة `render-service` المستقلة ملفات الفيديو باستخدام Chromium وFFmpeg، ويمكنها تصدير الدرس بصيغة MP4 أو كمشروع Hyperframes تعرضه بنفسك. هذه الخدمة اختيارية ولا تؤثر على إنشاء الدروس العادي.
 
 لتفعيل ملف التعريف `video-export`:
 
@@ -159,7 +159,7 @@ DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
 docker compose --profile video-export up --build
 ```
 
-يتيح Compose لـ OpenMAIC الاتصال بخدمة التصيير عبر `RENDER_SERVICE_URL`. إذا لم يتم تفعيل هذا الملف التعريفي أو كانت خدمة التصيير غير متاحة، يتحول التصدير إلى تنزيل مشروع ZIP للتصيير المحلي عبر CLI. تستخدم خدمة التصيير شبكة معزولة وتتطلب قدرة `NET_ADMIN` عند التشغيل؛ لمزيد من القيود وطرق النشر المستقلة، راجع [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md). عند الترقية، رقِّ خدمة العرض مع التطبيق أو قبله.
+يتيح Compose لـ OpenMAIC الاتصال بخدمة التصيير عبر `RENDER_SERVICE_URL`. إذا لم يتم تفعيل هذا الملف التعريفي أو كانت خدمة التصيير غير متاحة، لا تعرض قائمة التصدير الفيديو، بل الترجمات فقط. تستخدم خدمة التصيير شبكة معزولة وتتطلب قدرة `NET_ADMIN` عند التشغيل؛ لمزيد من القيود وطرق النشر المستقلة، راجع [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md). عند الترقية، رقِّ خدمة العرض مع التطبيق أو قبله.
 
 ## متغيرات البيئة
 

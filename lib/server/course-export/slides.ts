@@ -1,5 +1,6 @@
 /** The course as PowerPoint, and the resource pack: that file with the interactive pages. */
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import JSZip from 'jszip';
 import { collectSpeechText, exportPptx } from '@openmaic/exporter/pptx';
 import { toDataUri } from '@openmaic/exporter/html';
@@ -7,11 +8,17 @@ import { isSlideContent } from '@openmaic/dsl';
 import sharp from 'sharp';
 
 import { listInteractivePages, planPptxDeck } from '@/lib/export/pptx-scene-placeholders';
+import { proxyFetch } from '@/lib/server/proxy-fetch';
+import {
+  getRenderServiceUrl,
+  renderServiceOwnerHeaders,
+  isRenderOwnerBoundResponse,
+} from '@/lib/server/render-service';
 import { createLogger } from '@/lib/logger';
 import { IMPORT_PACKAGE_MAX_BYTES } from '@/runtime/contract/schema/imports';
 
 import { nothing, tooLarge } from './errors';
-import { courseFiles, type CourseFile } from './files';
+import { courseFiles, fileParts, inlineFile } from './files';
 import { interactivePages } from './interactive';
 import type { ExportContext, ExportFile } from './runner';
 import { StoredZipWriter } from './stored-zip';
@@ -25,24 +32,6 @@ const MAX_SVG_BYTES = 24 * 1024 * 1024;
 const TOKEN_BYTES = 36; // ASCII UUID
 
 type Parts = () => AsyncIterable<Uint8Array>;
-
-// The course already contains this base64 string. Decode inline media at
-// four-character boundaries without fetching the entire data URL.
-function inlineFile(ref: string, header: string): CourseFile {
-  const start = header.length;
-  const step = 1024 * 1024;
-  return {
-    bytes: Buffer.byteLength(ref.slice(start), 'base64'),
-    mime: header.slice(5, header.indexOf(';')),
-    read: async () => Buffer.from(ref.slice(start), 'base64'),
-    async *stream(signal) {
-      for (let i = start; i < ref.length; i += step) {
-        signal.throwIfAborted();
-        yield Buffer.from(ref.slice(i, i + step), 'base64');
-      }
-    },
-  };
-}
 
 // The writer supplies paths, relationships and types. Match the payload itself
 // because pictures, backgrounds and clips have different names.
@@ -118,15 +107,39 @@ async function presentation(
         return inline ? ref : toDataUri(await file.read(), file.mime);
       }
       const token = randomUUID();
-      media.set(token, async function* () {
-        signal.throwIfAborted();
-        if (file.stream) yield* file.stream(signal);
-        else yield await file.read();
-      });
+      media.set(token, () => fileParts(file, signal));
       const fallback = kind === 'video' || kind === 'audio' ? '' : 'image/png';
       return toDataUri(Buffer.from(token), file.mime || fallback);
     },
     rasterizeSvg: drawSvg,
+    async captureVideoPoster(src) {
+      const target = getRenderServiceUrl();
+      if (!target || !/^data:video\/[^,]+;base64,/i.test(src)) return undefined;
+      const open = media.get(Buffer.from(src.slice(src.indexOf(',') + 1), 'base64').toString());
+      if (!open) return undefined;
+      const id = randomUUID();
+      const response = await proxyFetch(`${target}/owner-bound/poster`, {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          ...renderServiceOwnerHeaders(id),
+          'x-openmaic-client': id,
+          'content-type': 'application/octet-stream',
+        },
+        body: Readable.toWeb(Readable.from(open(), { objectMode: false })) as ReadableStream,
+        duplex: 'half',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+      } as RequestInit);
+      if (
+        !response.ok ||
+        !isRenderOwnerBoundResponse(response) ||
+        response.headers.get('content-type') !== 'image/png'
+      ) {
+        await response.body?.cancel();
+        return undefined;
+      }
+      return toDataUri(new Uint8Array(await response.arrayBuffer()), 'image/png');
+    },
     onWarning: (message, error) => log.warn(message, error),
   });
   // The two passes over a nested deck must produce identical ZIP headers.

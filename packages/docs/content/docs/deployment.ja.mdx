@@ -151,7 +151,7 @@ PostgreSQL のデータは `openmaic-postgres` ボリュームに保存されま
 
 ## オプション：MP4 動画エクスポート
 
-「動画エクスポート」機能は、まずブラウザで自己完結型の Hyperframes プロジェクトを生成し、独立した `render-service` が Chromium と FFmpeg を使って MP4 にレンダリングします。このサービスは任意であり、通常の授業生成には影響しません。
+動画は独立した `render-service` が Chromium と FFmpeg を使って作成します。授業を MP4、または自分でレンダリングできる Hyperframes プロジェクトとして書き出せます。このサービスは任意であり、通常の授業生成には影響しません。
 
 `video-export` プロファイルを有効にします：
 
@@ -159,7 +159,7 @@ PostgreSQL のデータは `openmaic-postgres` ボリュームに保存されま
 docker compose --profile video-export up --build
 ```
 
-Compose は `RENDER_SERVICE_URL` を通じて OpenMAIC とレンダリングサービスを接続します。このプロファイルを有効にしないか、レンダリングサービスが利用できない場合は、エクスポートはプロジェクト ZIP のダウンロードにフォールバックし、ローカル CLI でのレンダリングを想定します。レンダリングサービスは分離されたネットワークで動作し、起動時に `NET_ADMIN` 権限が必要です。詳細や独立デプロイ方法はリポジトリの [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md) を参照してください。アップグレード時は、レンダリングサービスをアプリと同時か、それより先に更新してください。
+Compose は `RENDER_SERVICE_URL` を通じて OpenMAIC とレンダリングサービスを接続します。このプロファイルを有効にしないか、レンダリングサービスが利用できない場合は、エクスポートメニューに動画は表示されず、字幕のみ書き出せます。レンダリングサービスは分離されたネットワークで動作し、起動時に `NET_ADMIN` 権限が必要です。詳細や独立デプロイ方法はリポジトリの [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md) を参照してください。アップグレード時は、レンダリングサービスをアプリと同時か、それより先に更新してください。
 
 ## 環境変数
 

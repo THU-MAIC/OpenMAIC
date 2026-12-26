@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.33.0",
+    "version": "0.34.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -8089,384 +8089,6 @@
         }
       }
     },
-    "/v1/renders": {
-      "get": {
-        "operationId": "listRenders",
-        "tags": ["renders"],
-        "summary": "Whether videos can be rendered, and the owner’s video exports",
-        "description": "All of them in one answer, without pages: one is removed 30 minutes after it ended.",
-        "responses": {
-          "200": {
-            "description": "The exports",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/RenderList" } }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "registerRender",
-        "tags": ["renders"],
-        "summary": "Register a video export",
-        "description": "The archive is the project ZIP the classroom compiles. The receipt names the new export; send the parts and complete it. 501 RENDER_UNAVAILABLE where no render service is set up; 413 INVALID_SIZE for an archive that is too large; 429 RENDER_QUEUE_FULL; 429 ACTIVE_RENDER_LIMIT while the owner has as many unfinished exports as it may have. One whose upload is not complete does not stand in the way: it is cancelled to make room.",
-        "parameters": [
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
-            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
-          }
-        ],
-        "requestBody": {
-          "description": "At most 65536 bytes.",
-          "required": true,
-          "content": {
-            "application/json": { "schema": { "$ref": "#/components/schemas/RegisterRenderBody" } }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Accepted; the receipt names the new export",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
-            }
-          },
-          "400": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "403": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "409": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "413": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "429": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "501": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "503": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          }
-        }
-      }
-    },
-    "/v1/renders/{id}/parts/{number}": {
-      "put": {
-        "operationId": "putRenderPart",
-        "tags": ["renders"],
-        "summary": "Send one part of the archive",
-        "description": "In order. Part `number`, from 1, holds the bytes from `(number - 1) * partBytes`. A part already received may be sent again, and changes nothing. 409 UPLOAD_INCOMPLETE while a part before it is missing; 400 INVALID_PART for a part the archive does not have, that has another size, or whose bytes are not those received before; 404 once the upload is complete or given up.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
-          },
-          {
-            "name": "number",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,5}$" }
-          }
-        ],
-        "requestBody": {
-          "description": "At most 8388608 bytes.",
-          "required": true,
-          "content": { "application/octet-stream": {} }
-        },
-        "responses": {
-          "200": {
-            "description": "The export",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/RenderSnapshot" } }
-            }
-          },
-          "400": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "403": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "404": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "409": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "413": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "503": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          }
-        }
-      }
-    },
-    "/v1/renders/{id}/complete": {
-      "post": {
-        "operationId": "completeRender",
-        "tags": ["renders"],
-        "summary": "Complete the upload, and queue the export",
-        "description": "409 UPLOAD_INCOMPLETE while parts are missing. 404 once it was given up.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
-            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "Accepted",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
-            }
-          },
-          "400": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "403": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "404": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "409": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "503": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          }
-        }
-      }
-    },
-    "/v1/renders/{id}/cancel": {
-      "post": {
-        "operationId": "cancelRender",
-        "tags": ["renders"],
-        "summary": "Cancel an export, or give up its upload",
-        "description": "One that has ended stays as it is.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "required": true,
-            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
-            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "Accepted",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
-            }
-          },
-          "400": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "403": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "404": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "409": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "503": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          }
-        }
-      }
-    },
-    "/v1/renders/{id}/snapshot": {
-      "get": {
-        "operationId": "getRenderSnapshot",
-        "tags": ["renders"],
-        "summary": "The current state of a video export",
-        "description": "Every read and command answers 404 alike for an export that does not exist, has expired or is another owner’s.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The snapshot",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/RenderSnapshot" } }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid credential",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "404": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          }
-        }
-      }
-    },
-    "/v1/renders/{id}/content": {
-      "get": {
-        "operationId": "getRenderContent",
-        "tags": ["renders"],
-        "summary": "The rendered video",
-        "description": "The whole MP4 as a download; there are no ranges. 404 unless the export has succeeded.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
-          }
-        ],
-        "responses": {
-          "200": { "description": "The video", "content": { "*/*": {} } },
-          "401": {
-            "description": "Missing or invalid credential",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          },
-          "404": {
-            "description": "Refused",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
-            }
-          }
-        }
-      }
-    },
     "/v1/imports": {
       "get": {
         "operationId": "listImports",
@@ -8819,7 +8441,7 @@
         "operationId": "startExport",
         "tags": ["exports"],
         "summary": "Export a course as a file",
-        "description": "Whoever may read the course may export it. The file has the course as it is now, whatever happens to it afterwards; the export and its file are the caller’s. The receipt names the new export: read its snapshot until it has ended, then its content. 501 STORAGE_UNSUPPORTED where the host’s own file storage cannot hold the file; 429 EXPORT_QUEUE_FULL; 429 ACTIVE_EXPORT_LIMIT while the owner has as many unfinished exports as it may have.",
+        "description": "Whoever may read the course may export it. The file has the course as it is now, whatever happens to it afterwards; the export and its file are the caller’s. The receipt names the new export: read its snapshot until it has ended, then its content. 501 STORAGE_UNSUPPORTED where the host’s own file storage cannot hold the file; 501 RENDER_UNAVAILABLE for video and video-project while no render service of this version answers; 429 EXPORT_QUEUE_FULL; 429 ACTIVE_EXPORT_LIMIT while the owner has as many unfinished exports as it may have; what a render service makes is counted on its own.",
         "parameters": [
           {
             "name": "id",
@@ -8886,6 +8508,12 @@
             }
           },
           "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
             "description": "Refused",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
@@ -12075,7 +11703,7 @@
             "properties": {
               "code": {
                 "type": "string",
-                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_QUEUE_FULL, ACTIVE_RENDER_LIMIT, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own."
+                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own."
               },
               "reason": {
                 "type": "string",
@@ -12106,7 +11734,6 @@
               { "type": "string", "const": "session" },
               { "type": "string", "const": "material" },
               { "type": "string", "const": "material-folder" },
-              { "type": "string", "const": "render" },
               { "type": "string", "const": "import" },
               { "type": "string", "const": "export" },
               { "type": "string", "const": "pbl_study" },
@@ -12276,7 +11903,7 @@
           "features": {
             "type": "array",
             "items": { "type": "string" },
-            "description": "Enabled features. Known names: generations, courses, folders, sessions, materials, renders, imports, exports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones."
+            "description": "Enabled features. Known names: generations, courses, folders, sessions, materials, imports, exports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones."
           },
           "principal": { "$ref": "#/components/schemas/CallerPrincipal" }
         }
@@ -14095,116 +13722,6 @@
           "folders": { "type": "array", "items": { "$ref": "#/components/schemas/MaterialFolder" } }
         }
       },
-      "RenderStatus": {
-        "anyOf": [
-          { "type": "string", "const": "uploading" },
-          { "type": "string", "const": "queued" },
-          { "type": "string", "const": "rendering" },
-          { "type": "string", "const": "succeeded" },
-          { "type": "string", "const": "failed" },
-          { "type": "string", "const": "cancelled" }
-        ]
-      },
-      "RenderSnapshot": {
-        "type": "object",
-        "required": ["id", "seq", "courseId", "name", "status", "progress", "createdAt"],
-        "properties": {
-          "id": { "type": "string", "pattern": "^[^\\u0000]+$" },
-          "seq": { "type": "integer", "minimum": 0 },
-          "courseId": { "type": "string", "minLength": 1 },
-          "name": { "type": "string", "description": "The file name of the video." },
-          "status": { "$ref": "#/components/schemas/RenderStatus" },
-          "progress": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1,
-            "description": "How much of it is rendered."
-          },
-          "queuePosition": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "While it is `queued`: how many are ahead of it. It is not part of what `seq` counts."
-          },
-          "errorCode": {
-            "type": "string",
-            "description": "Why it failed. Stable and machine-readable."
-          },
-          "bytes": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "The size of the video, once it succeeded."
-          },
-          "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
-          "expiresAt": {
-            "type": "number",
-            "description": "Once it has ended: when it is removed, with its video, in milliseconds since 1970."
-          },
-          "upload": {
-            "type": "object",
-            "required": ["partBytes", "receivedParts", "expiresAt"],
-            "properties": {
-              "partBytes": {
-                "type": "integer",
-                "description": "The size of every part but the last, which holds the rest."
-              },
-              "receivedParts": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "The parts received: go on with the one after them. They are not part of what `seq` counts."
-              },
-              "expiresAt": {
-                "type": "number",
-                "description": "When the upload is given up unless another part arrives, in milliseconds since 1970."
-              }
-            },
-            "description": "Only while it is `uploading`."
-          }
-        }
-      },
-      "RenderList": {
-        "type": "object",
-        "required": ["available", "accepting", "renders"],
-        "properties": {
-          "available": {
-            "type": "boolean",
-            "description": "Whether this installation can render videos now."
-          },
-          "accepting": { "type": "boolean", "description": "Whether there is room in the queue." },
-          "renders": {
-            "type": "array",
-            "items": { "$ref": "#/components/schemas/RenderSnapshot" },
-            "description": "The owner’s, newest first, until they expire."
-          }
-        }
-      },
-      "RegisterRenderBody": {
-        "type": "object",
-        "required": ["courseId", "name", "bytes", "fps", "quality"],
-        "properties": {
-          "courseId": { "type": "string", "minLength": 1 },
-          "name": {
-            "type": "string",
-            "pattern": "\\S",
-            "maxLength": 512,
-            "description": "The file name the video gets, such as `Tides.mp4`."
-          },
-          "bytes": { "type": "integer", "minimum": 1, "description": "The size of the archive." },
-          "fps": {
-            "anyOf": [
-              { "type": "number", "const": 24 },
-              { "type": "number", "const": 30 },
-              { "type": "number", "const": 60 }
-            ]
-          },
-          "quality": {
-            "anyOf": [
-              { "type": "string", "const": "draft" },
-              { "type": "string", "const": "standard" },
-              { "type": "string", "const": "high" }
-            ]
-          }
-        }
-      },
       "ImportStatus": {
         "anyOf": [
           { "type": "string", "const": "uploading" },
@@ -14294,6 +13811,14 @@
       },
       "ExportFormat": {
         "anyOf": [
+          { "type": "string", "const": "video", "description": "An MP4 video." },
+          {
+            "type": "string",
+            "const": "video-project",
+            "description": "The project the video is rendered from, as a ZIP."
+          },
+          { "type": "string", "const": "subtitles-srt" },
+          { "type": "string", "const": "subtitles-vtt" },
           {
             "type": "string",
             "const": "course-package",
@@ -14335,6 +13860,7 @@
         "type": "object",
         "required": ["missingMedia", "unavailableHosts"],
         "properties": {
+          "skippedVideos": { "type": "integer", "minimum": 0 },
           "missingMedia": {
             "type": "integer",
             "minimum": 0,
@@ -14358,6 +13884,11 @@
           "format": { "$ref": "#/components/schemas/ExportFormat" },
           "name": { "type": "string", "description": "The name of the file." },
           "status": { "$ref": "#/components/schemas/ExportStatus" },
+          "queuePosition": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Queued videos ahead of this one. Changes independently of seq."
+          },
           "progress": {
             "type": "number",
             "minimum": 0,
@@ -14383,8 +13914,12 @@
       },
       "ExportList": {
         "type": "object",
-        "required": ["exports"],
+        "required": ["videoAvailable", "exports"],
         "properties": {
+          "videoAvailable": {
+            "type": "boolean",
+            "description": "Whether `video` and `video-project` can be made: a render service of this version answers."
+          },
           "exports": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/ExportSnapshot" },
@@ -14397,6 +13932,31 @@
         "required": ["format"],
         "properties": {
           "format": { "$ref": "#/components/schemas/ExportFormat" },
+          "resolution": {
+            "anyOf": [
+              { "type": "string", "const": "720p" },
+              { "type": "string", "const": "1080p" },
+              { "type": "string", "const": "4k" }
+            ],
+            "default": "1080p"
+          },
+          "fps": {
+            "anyOf": [
+              { "type": "number", "const": 24 },
+              { "type": "number", "const": 30 },
+              { "type": "number", "const": 60 }
+            ],
+            "default": 30
+          },
+          "quality": {
+            "anyOf": [
+              { "type": "string", "const": "draft" },
+              { "type": "string", "const": "standard" },
+              { "type": "string", "const": "high" }
+            ],
+            "default": "standard"
+          },
+          "burnInSubtitles": { "type": "boolean", "default": false },
           "language": {
             "type": "string",
             "minLength": 1,

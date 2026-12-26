@@ -44,7 +44,7 @@ import {
   AssetStorageFullError,
   storeGeneratedAssetOrThrow,
 } from '@/lib/server/store-generated-asset';
-import { RENDER_PART_BYTES } from '@/runtime/contract/schema/renders';
+import { RENDER_PART_BYTES } from '@/runtime/contract/schema/imports';
 
 import { MANIFEST_PATH, openPackageArchive, type PackageArchive, type ReadRange } from './archive';
 import { ImportFailure, PackageUnavailableError } from './failure';

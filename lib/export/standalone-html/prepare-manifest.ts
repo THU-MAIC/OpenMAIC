@@ -34,6 +34,7 @@
  * resolve (embedded data blocks for the single file; a later variant can ship
  * the same paths as files next to the page).
  */
+import { elementFillImages } from '@/lib/media/slide-media-slots';
 import type { PPTElement, Slide } from '@openmaic/dsl';
 import type {
   DiscussionAction,
@@ -169,14 +170,7 @@ function collectMediaSlots(
       if (slide.background?.type === 'image') add(slide.background.image?.src, 'background');
       for (const element of slide.elements ?? []) {
         if (element.type === 'image') add(element.src, 'image');
-        if (element.type === 'shape') add(element.pattern, 'pattern');
-        if (element.type === 'chart') {
-          for (const series of element.importedStyle?.series ?? []) {
-            for (const image of Object.values(series?.pointImages ?? {})) {
-              add(image, 'chart-image');
-            }
-          }
-        }
+        for (const { ref, role } of elementFillImages(element)) add(ref, role);
         if (element.type === 'audio') add(element.src, 'audio');
         if (element.type === 'video') {
           add(element.poster, 'poster');

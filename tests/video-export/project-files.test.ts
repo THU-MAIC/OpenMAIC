@@ -1,7 +1,6 @@
-import JSZip from 'jszip';
 import { describe, expect, it, vi } from 'vitest';
 import type { EmittedProject } from '@/lib/video-export';
-import { packageVideoZip } from '@/lib/video-export-app/package-zip';
+import { projectFiles } from '@/lib/video-export-app/project-files';
 
 function project(vendorAssets: EmittedProject['vendorAssets']): EmittedProject {
   return {
@@ -15,9 +14,9 @@ function project(vendorAssets: EmittedProject['vendorAssets']): EmittedProject {
   };
 }
 
-describe('packageVideoZip — interactive HTML', () => {
+describe('projectFiles — interactive HTML', () => {
   it('writes the prepared page under assets/interactive in the self-contained ZIP', async () => {
-    const blob = await packageVideoZip(
+    const files = await projectFiles(
       {
         ...project([]),
         files: [{ path: 'index.html', content: '<!doctype html><main>composition</main>' }],
@@ -31,12 +30,11 @@ describe('packageVideoZip — interactive HTML', () => {
       { gsapSource: 'window.gsap={};' },
     );
 
-    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
-    expect(await zip.file('assets/interactive/001-widget.html')?.async('string')).toContain(
+    expect(await files.get('assets/interactive/001-widget.html')?.text()).toContain(
       'Frozen widget',
     );
-    expect(await zip.file('index.html')?.async('string')).toContain('composition');
-    expect(await zip.file('assets/vendor/gsap.min.js')?.async('string')).toContain('window.gsap');
+    expect(await files.get('index.html')?.text()).toContain('composition');
+    expect(await files.get('assets/vendor/gsap.min.js')?.text()).toContain('window.gsap');
   });
 });
 
@@ -47,7 +45,7 @@ describe('video-export ZIP vendor assets', () => {
       return new Blob([new Uint8Array([1, 2, 3])], { type: 'font/woff2' });
     });
 
-    const blob = await packageVideoZip(
+    const files = await projectFiles(
       project([
         {
           path: 'assets/fonts/quiz-font.woff2',
@@ -57,10 +55,9 @@ describe('video-export ZIP vendor assets', () => {
       new Map(),
       { gsapSource: '/* gsap */', loadVendorAsset },
     );
-    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
 
     expect(loadVendorAsset).toHaveBeenCalledTimes(1);
-    expect(await zip.file('assets/fonts/quiz-font.woff2')!.async('uint8array')).toEqual(
+    expect(await files.get('assets/fonts/quiz-font.woff2')!.bytes()).toEqual(
       new Uint8Array([1, 2, 3]),
     );
   });
@@ -68,7 +65,7 @@ describe('video-export ZIP vendor assets', () => {
   it('does not fetch font assets for a project that declares none', async () => {
     const loadVendorAsset = vi.fn();
 
-    await packageVideoZip(project([]), new Map(), {
+    await projectFiles(project([]), new Map(), {
       gsapSource: '/* gsap */',
       loadVendorAsset,
     });

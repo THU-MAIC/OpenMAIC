@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   Archive,
+  Captions,
   ChevronDown,
   Copy,
   Download,
@@ -27,15 +28,13 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { useStageStore } from '@/lib/store';
 import { useMediaGenerationStore } from '@/lib/store/media-generation';
-import { exportCourse, resumeExports } from '@/lib/export/export-course';
+import { exportCourse, refreshVideos, resumeExports } from '@/lib/export/export-course';
 import { hasPlaybackMedia, isExportReady } from '@/lib/export/export-ready';
 import { isVideoExportEnabled } from '@/lib/config/feature-flags';
 import { showViewerCopyHint } from '@/lib/export/copy-hint';
 import { isWorkbenchEnabled } from '@/lib/config/feature-flags';
-import { useExportBusy } from '@/lib/store/export-busy';
-import { useVideoRenderStore } from '@/lib/store/video-render';
+import { useCourseExports } from '@/lib/store/course-exports';
 import { isVideoExportReady } from '@/lib/video-export-app/export-ready';
-import { useResumeRender } from '@/lib/video-export-app/use-render-video';
 import { CircularProgress } from '@/components/ui/circular-progress';
 import { VideoExportDialog } from './video-export-dialog';
 import { LanguageSwitcher } from '../language-switcher';
@@ -62,6 +61,12 @@ function useSafeRouter() {
     return null;
   }
 }
+
+/** File formats by their own names, the same in every language. */
+const SUBTITLES = [
+  ['subtitles-srt', 'SubRip (.srt)'],
+  ['subtitles-vtt', 'WebVTT (.vtt)'],
+] as const;
 
 interface ExportMenuItemProps {
   readonly icon: ReactNode;
@@ -243,30 +248,34 @@ export function HeaderControls({
   const failedOutlines = useStageStore((s) => s.failedOutlines);
   const isOwner = useStageStore((s) => s.isOwner);
   const mediaTasks = useMediaGenerationStore((s) => s.tasks);
-  const exporting = useExportBusy();
+  const { busy: exporting, video, videoAvailable, videos, videoOptions } = useCourseExports();
+  const videoExportEnabled = isVideoExportEnabled();
   const latestT = useRef(t);
   useEffect(() => {
     latestT.current = t;
   }, [t]);
-  useEffect(() => resumeExports((key, options) => latestT.current(key, options)), []);
-  const exportAs = (what: Pick<StartExportBody, 'format' | 'placeholders' | 'narration'>) => {
+  useEffect(
+    () =>
+      resumeExports((key, options) => latestT.current(key, options), {
+        videos: videoExportEnabled,
+      }),
+    [videoExportEnabled],
+  );
+  const exportAs = (what: StartExportBody) => {
     if (!stage?.id) return;
     const classroomUrl = `${window.location.origin}/classroom/${encodeURIComponent(stage.id)}`;
     void exportCourse(stage.id, { ...what, language: locale, classroomUrl }, t);
   };
-  const videoExportEnabled = isVideoExportEnabled();
-  useResumeRender(videoExportEnabled ? stage?.id : undefined);
-  // Video render lives in a global store so its progress ring stays on the
-  // export button even after the menu closes / scenes switch mid-render.
-  const videoRendering = useVideoRenderStore(
-    (s) =>
-      s.status === 'compiling' ||
-      s.status === 'uploading' ||
-      s.status === 'queued' ||
-      s.status === 'rendering',
-  );
-  const videoRenderPercent = useVideoRenderStore((s) => s.percent);
+  // The render service may go away with a video still to be fetched.
+  const videoOffered =
+    videoExportEnabled &&
+    (videoAvailable || video !== null || videos.some(({ courseId }) => courseId === stage?.id));
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const openExportMenu = (open: boolean) => {
+    setExportMenuOpen(open);
+    // The render service may have come or gone, and a finished video expired.
+    if (open && videoExportEnabled) refreshVideos().catch(() => undefined);
+  };
 
   // Keep the original full-generation gate for the export menu. Script files
   // are text-only, but the latest review confirmed that this menu intentionally
@@ -275,8 +284,7 @@ export function HeaderControls({
   // The video export is the exception for videos: it skips the ones still
   // generating and says so, so they do not hold it back.
   const canExportVideo =
-    videoExportEnabled &&
-    isVideoExportReady({ scenes, generatingOutlines, failedOutlines }, mediaTasks);
+    videoOffered && isVideoExportReady({ scenes, generatingOutlines, failedOutlines }, mediaTasks);
   const canOpenExportMenu = canExport || canExportVideo;
   const exportLabel = canExport
     ? t('export.pptx')
@@ -330,7 +338,7 @@ export function HeaderControls({
   // controls, to their left, so the collapse glyph stays at the far right
   // where the workspace's full-screen header keeps it.
   const exportMenu = showCourseActions ? (
-    <DropdownMenu modal={false} open={exportMenuOpen} onOpenChange={setExportMenuOpen}>
+    <DropdownMenu modal={false} open={exportMenuOpen} onOpenChange={openExportMenu}>
       <DropdownMenuTrigger asChild>
         <button
           disabled={!canOpenExportMenu || exporting}
@@ -345,10 +353,14 @@ export function HeaderControls({
         >
           {exporting ? (
             <Loader2 className="w-4 h-4 animate-spin" />
-          ) : videoRendering ? (
-            // Persistent ring: video render runs in the background; keep it
+          ) : video ? (
+            // Persistent ring: a video is made in the background; keep it
             // visible on the button whether or not the menu is open.
-            <CircularProgress value={videoRenderPercent} size={20} className="text-primary" />
+            <CircularProgress
+              value={Math.round((video.job?.progress ?? 0) * 100)}
+              size={20}
+              className="text-primary"
+            />
           ) : (
             <Download className="w-4 h-4" />
           )}
@@ -493,6 +505,30 @@ export function HeaderControls({
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         {videoExportEnabled && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger
+              disabled={!canExport}
+              title={canExport ? undefined : t('export.mediaPending')}
+              className="cursor-pointer gap-2.5"
+            >
+              <Captions className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />
+              <span>{t('export.subtitles')}</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="min-w-[240px]">
+              {SUBTITLES.map(([format, name]) => (
+                <ExportMenuItem
+                  key={format}
+                  disabled={!canExport}
+                  // Quiz pages scroll by resolution, so cues match the chosen video.
+                  onSelect={() => exportAs({ format, resolution: videoOptions.resolution })}
+                  icon={<Captions className="w-4 h-4 text-gray-400 shrink-0" aria-hidden="true" />}
+                  label={name}
+                />
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
+        {videoOffered && (
           <ExportMenuItem
             disabled={!canExportVideo}
             onSelect={() => setVideoDialogOpen(true)}
@@ -805,8 +841,12 @@ export function HeaderControls({
       {workbenchControls ? null : exportMenu}
 
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
-      {videoExportEnabled && (
-        <VideoExportDialog open={videoDialogOpen} onOpenChange={setVideoDialogOpen} />
+      {videoOffered && (
+        <VideoExportDialog
+          open={videoDialogOpen}
+          onOpenChange={setVideoDialogOpen}
+          onExport={exportAs}
+        />
       )}
     </div>
   );

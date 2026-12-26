@@ -71,15 +71,6 @@ import { pblWorkspaceHandlers } from '@/runtime/handlers/pbl-workspace';
 import { streamNotifications } from '@/runtime/handlers/notifications';
 import { profileHandlers } from '@/runtime/handlers/profile';
 import {
-  cancelRender,
-  completeRender,
-  getRenderContent,
-  getRenderSnapshot,
-  listRenders,
-  putRenderPart,
-  registerRender,
-} from '@/runtime/handlers/renders';
-import {
   cancelExport,
   getExportContent,
   getExportSnapshot,
@@ -236,13 +227,6 @@ const handlers: HandlerTable = {
   createMaterialFolder,
   renameMaterialFolder,
   deleteMaterialFolder,
-  listRenders,
-  registerRender,
-  putRenderPart,
-  completeRender,
-  cancelRender,
-  getRenderSnapshot,
-  getRenderContent,
   listImports,
   registerImport,
   putImportPart,

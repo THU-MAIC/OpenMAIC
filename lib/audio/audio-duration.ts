@@ -52,7 +52,10 @@ function readUint32BE(bytes: Uint8Array, offset: number): number {
  * offsets — tolerates optional chunks (LIST, fact, …) some encoders insert
  * before `data`.
  */
-export function measureWavDuration(input: Uint8Array | ArrayBuffer): number | null {
+export function measureWavDuration(
+  input: Uint8Array | ArrayBuffer,
+  fileSize = input.byteLength,
+): number | null {
   const bytes = toBytes(input);
   if (bytes.length < 12) return null;
   if (readAscii(bytes, 0, 4) !== 'RIFF' || readAscii(bytes, 8, 4) !== 'WAVE') return null;
@@ -70,7 +73,7 @@ export function measureWavDuration(input: Uint8Array | ArrayBuffer): number | nu
       // Some streams write 0 / 0xFFFFFFFF for an unknown-length data chunk;
       // fall back to the actual remaining bytes in that case.
       const declared = chunkSize;
-      const remaining = bytes.length - bodyOffset;
+      const remaining = fileSize - bodyOffset;
       dataSize = declared > 0 && declared <= remaining ? declared : remaining;
       break;
     }
@@ -118,7 +121,10 @@ function skipId3v2(bytes: Uint8Array): number {
  * prefer a Xing/Info (or VBRI) frame count for a VBR-accurate duration. Falls
  * back to a CBR estimate (audio bytes × 8 / bitrate) when no VBR header exists.
  */
-export function measureMp3Duration(input: Uint8Array | ArrayBuffer): number | null {
+export function measureMp3Duration(
+  input: Uint8Array | ArrayBuffer,
+  fileSize = input.byteLength,
+): number | null {
   const bytes = toBytes(input);
   const audioStart = skipId3v2(bytes);
 
@@ -180,8 +186,9 @@ export function measureMp3Duration(input: Uint8Array | ArrayBuffer): number | nu
   // CBR estimate from the audio payload size: bytes × 8 bits / bitrate. Exclude
   // a trailing ID3v1 tag (last 128 bytes, 'TAG' magic) so it doesn't inflate
   // the byte count.
-  let end = bytes.length;
-  if (end - frame >= 128 && readAscii(bytes, end - 128, 3) === 'TAG') end -= 128;
+  let end = fileSize;
+  if (end === bytes.length && end - frame >= 128 && readAscii(bytes, end - 128, 3) === 'TAG')
+    end -= 128;
   const audioBytes = end - frame;
   return (audioBytes * 8) / (bitrateKbps * 1000);
 }
@@ -210,18 +217,20 @@ function sniffFormat(bytes: Uint8Array): 'wav' | 'mp3' | null {
 export function measureAudioDuration(
   input: Uint8Array | ArrayBuffer,
   format?: string,
+  fileSize = input.byteLength,
 ): number | null {
   const bytes = toBytes(input);
   if (bytes.length === 0) return null;
 
   // Content wins over the reported format when the magic bytes are recognized.
   const sniffed = sniffFormat(bytes);
-  if (sniffed === 'wav') return measureWavDuration(bytes);
-  if (sniffed === 'mp3') return measureMp3Duration(bytes);
+  if (sniffed === 'wav') return measureWavDuration(bytes, fileSize);
+  if (sniffed === 'mp3') return measureMp3Duration(bytes, fileSize);
 
   // Unrecognizable content: fall back to the reported format hint.
   const fmt = format?.toLowerCase();
-  if (fmt === 'wav' || fmt === 'x-wav' || fmt === 'wave') return measureWavDuration(bytes);
-  if (fmt === 'mp3' || fmt === 'mpeg' || fmt === 'mpga') return measureMp3Duration(bytes);
+  if (fmt === 'wav' || fmt === 'x-wav' || fmt === 'wave')
+    return measureWavDuration(bytes, fileSize);
+  if (fmt === 'mp3' || fmt === 'mpeg' || fmt === 'mpga') return measureMp3Duration(bytes, fileSize);
   return null;
 }

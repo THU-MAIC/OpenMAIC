@@ -5,11 +5,8 @@
  *
  *   normalize → probe → timeline → visuals → interactive → reflow → geometry → assets → (unsupported) → assemble
  *
- * Every pass is a pure function; live app state enters only through the injected
- * {@link TimingProbe} / {@link AssetSource} (issue #864 DI boundary), so the whole
- * compile runs — and is unit-tested — with no FFmpeg / Chrome / DOM. The result
- * is the system contract; the (future) Hyperframes emitter is a downstream
- * consumer of it.
+ * The caller supplies synchronous probes and asset metadata for the source
+ * package. The timeline can be compiled without a DOM or a media decoder.
  *
  * Diagnostics from all passes are concatenated in pass order, so the manifest
  * reads as a chronological export report. Quiz/PBL become deterministic cover

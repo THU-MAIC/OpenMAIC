@@ -23,6 +23,23 @@ RUN node --input-type=module -e '\
   && npm_config_registry="${NPM_REGISTRY:-https://registry.npmjs.org/}" npm install --ignore-scripts --no-audit --no-fund \
   && node scripts/sync-interactive-assets.mjs
 
+# Build the compile page from the locked workspace versions, including the
+# renderer snapshot entry used by the classroom.
+FROM node AS compiler
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
+COPY packages ./packages
+RUN corepack enable && pnpm install --frozen-lockfile --ignore-scripts \
+  && pnpm --filter @openmaic/dsl build \
+  && pnpm --filter @openmaic/geometry build \
+  && pnpm --filter @openmaic/renderer build
+COPY lib ./lib
+COPY app/slide-fonts.ts app/inter-alias.css ./app/
+COPY public/vendor/gsap.min.js ./public/vendor/
+COPY public/vendor/video-export/fonts ./public/vendor/video-export/fonts
+COPY render-service/scripts/build-compile-page.mjs ./render-service/scripts/
+RUN node render-service/scripts/build-compile-page.mjs
+
 FROM node AS base
 
 ARG CHROMIUM_VERSION=151.0.7922.71-1~deb12u1
@@ -88,6 +105,8 @@ RUN groupadd --system --gid 1001 render \
 
 WORKDIR /app/render-service
 COPY --from=deps /app/node_modules ./node_modules
+COPY --from=compiler /app/render-service/dist/compile ./dist/compile
+COPY lib/video-export/source-version.ts /app/lib/video-export/
 # The shared source under /app/packages also resolves dependencies from here.
 RUN ln -s render-service/node_modules /app/node_modules
 COPY --from=interactive-assets /app/public/vendor/interactive /app/public/vendor/interactive

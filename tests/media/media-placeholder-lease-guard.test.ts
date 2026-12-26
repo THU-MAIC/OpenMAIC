@@ -175,7 +175,6 @@ describe('every lease and probe entry point carries the guard', () => {
     'lib/audio/regenerate-speech-tts.ts',
     'lib/media/resolve-audio-bytes.ts',
     'lib/media/resolve-media-ref.ts',
-    'lib/media/resolve-stored-bytes.ts',
     'lib/utils/stage-storage.ts',
   ];
 

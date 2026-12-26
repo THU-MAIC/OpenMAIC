@@ -72,13 +72,13 @@ it('sends the last reserved upload its rejection and cleans up before exiting on
     });
     void reply.catch(() => {});
     upload.write(
-      `--${boundary}\r\nContent-Disposition: form-data; name="project"; filename="project.zip"\r\n` +
+      `--${boundary}\r\nContent-Disposition: form-data; name="source"; filename="source.zip"\r\n` +
         'Content-Type: application/zip\r\n\r\n',
     );
     // Capacity is one, so this transition proves the unfinished upload has
     // acquired the sole reservation before the signal is sent.
     await vi.waitFor(async () => expect(await health()).toMatchObject({ accepting: false }));
-    expect(await readdir(scratch)).toEqual([]);
+    expect(await readdir(scratch)).toHaveLength(1);
     expect(child.kill('SIGTERM')).toBe(true);
 
     // Wait for the signal handler to close admission before completing the ZIP.
@@ -94,7 +94,20 @@ it('sends the last reserved upload its rejection and cleans up before exiting on
       });
       expect(await response.json()).toMatchObject({ reason: 'shutting_down' });
     });
-    upload.write(zipSync({ 'index.html': strToU8('<!doctype html><p>Export</p>') }));
+    upload.write(
+      zipSync({
+        'source.json': strToU8(
+          JSON.stringify({
+            version: 1,
+            fps: 30,
+            quality: 'standard',
+            format: 'video',
+            resolution: '1080p',
+            media: {},
+          }),
+        ),
+      }),
+    );
     upload.end(`\r\n--${boundary}--\r\n`);
 
     expect(await reply).toMatchObject({ status: 429, body: { reason: 'shutting_down' } });

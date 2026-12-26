@@ -14,8 +14,8 @@
  *   to the agent before it is posted, and attach attributes to it.
  * - {@link GenerationRunHooks.authorizeUpload}: admit or refuse a file before
  *   it is uploaded, and attach attributes to it.
- * - {@link GenerationRunHooks.authorizeExport}: admit or refuse a video export
- *   before its archive is uploaded.
+ * - {@link GenerationRunHooks.authorizeExport}: admit or refuse the export of a
+ *   course to a file before it is queued.
  * - {@link GenerationRunHooks.authorizeMaterial}: admit or refuse an uploaded
  *   file, and then the text found in it, before anything uses them.
  * - {@link GenerationRunHooks.wrapExecution}: run every claimed execution inside
@@ -29,7 +29,7 @@
  * `register()` (see `./registry.ts`). With nothing registered, generation
  * behaves exactly as it did before the hooks existed.
  */
-import type { RegisterRenderBody } from '@/runtime/contract/schema/renders';
+import type { StartExportBody } from '@/runtime/contract/schema/exports';
 import type { GenerationRunInput } from '@/lib/server/generation/run/types';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
@@ -145,8 +145,10 @@ export interface SessionTurnContext {
 export interface ExportContext {
   readonly principal: OwnerPrincipal;
   /** The id the export will have if it is registered. */
-  readonly renderId: string;
-  readonly options: Readonly<RegisterRenderBody>;
+  readonly exportId: string;
+  readonly courseId: string;
+  /** What was asked for: the `format`, and the choices it has. */
+  readonly options: Readonly<StartExportBody>;
   /** The request headers as for authorizeStart through the Runtime. */
   readonly headers: Headers;
 }
@@ -404,7 +406,10 @@ export interface GenerationRunHooks {
    */
   readonly authorizeUpload?: (context: UploadContext) => Promise<SessionTurnDecision>;
 
-  /** Before a video export is registered, outside the transaction that takes its slot. */
+  /**
+   * Before a course is exported to a file, in every format (`options.format`),
+   * outside the transaction that takes its slot.
+   */
   readonly authorizeExport?: (context: ExportContext) => Promise<ExportDecision>;
   /**
    * May this file be used? Asked in the background about every upload: first

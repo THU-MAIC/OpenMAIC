@@ -11,7 +11,18 @@ import { counted, plain } from './output';
 import { exportProblem } from './refusals';
 
 const FORMATS = [
-  ...(['course-package', 'pptx', 'resource-pack', 'html', 'script-md', 'script-docx'] as const),
+  ...([
+    'course-package',
+    'pptx',
+    'resource-pack',
+    'html',
+    'script-md',
+    'script-docx',
+    'video',
+    'video-project',
+    'subtitles-srt',
+    'subtitles-vtt',
+  ] as const),
 ];
 
 const POLL_INTERVAL_MS = 1000;
@@ -27,6 +38,25 @@ function formatOf({ format }: Values) {
 
 function bodyOf(values: Values): StartExportBody {
   const format = formatOf(values);
+  const video: Partial<StartExportBody> = {};
+  const { resolution, fps, quality } = values;
+  if (resolution !== undefined) {
+    if (resolution !== '720p' && resolution !== '1080p' && resolution !== '4k')
+      throw usage('--resolution is one of 720p, 1080p, 4k');
+    video.resolution = resolution;
+  }
+  if (fps !== undefined) {
+    if (fps !== '24' && fps !== '30' && fps !== '60') throw usage('--fps is one of 24, 30, 60');
+    video.fps = Number(fps) as StartExportBody['fps'];
+  }
+  if (quality !== undefined) {
+    if (quality !== 'draft' && quality !== 'standard' && quality !== 'high')
+      throw usage('--quality is one of draft, standard, high');
+    video.quality = quality;
+  }
+  if (values['burn-in-subtitles']) video.burnInSubtitles = true;
+  if (Object.keys(video).length && !format.startsWith('video') && !format.startsWith('subtitles-'))
+    throw usage('Video options require a video or subtitle format');
   const slides = format === 'pptx' || format === 'resource-pack';
   if (values['slides-only'] && !slides) {
     throw usage('--slides-only goes with --format pptx or resource-pack');
@@ -35,6 +65,7 @@ function bodyOf(values: Values): StartExportBody {
   if (values.language === '') throw usage('--language takes a language, such as en-US');
   return {
     format,
+    ...video,
     // The course package says nothing besides the course.
     ...(format === 'course-package'
       ? {}
@@ -129,13 +160,14 @@ async function save({ connection, signal }: Context, { id, bytes }: ExportSnapsh
 }
 
 function noticeText(job: ExportSnapshot): string[] {
-  const { missingMedia = 0, unavailableHosts = [] } = job.notices ?? {};
+  const { skippedVideos = 0, missingMedia = 0, unavailableHosts = [] } = job.notices ?? {};
   return [
     ...(isZippedPage(job)
       ? [
           'The page is too large for one file, so it is a ZIP. Extract it, then open classroom.html.',
         ]
       : []),
+    ...(skippedVideos ? [`${counted(skippedVideos, 'video')} skipped.`] : []),
     ...(missingMedia
       ? [`${counted(missingMedia, 'image, audio or video file')} could not be included.`]
       : []),
@@ -152,6 +184,10 @@ export const EXPORT_COMMANDS: Record<string, Command> = {
     options: {
       format: { type: 'string' },
       language: { type: 'string' },
+      resolution: { type: 'string' },
+      fps: { type: 'string' },
+      quality: { type: 'string' },
+      'burn-in-subtitles': { type: 'boolean' },
       narration: { type: 'boolean' },
       output: { type: 'string', short: 'o' },
       'slides-only': { type: 'boolean' },

@@ -1,71 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { compileStage } from '@/lib/video-export-app/compile-project';
+import { sourceDeps, type VideoSource } from '@/lib/video-export-app/source';
+import { skippedVideos } from '@/lib/video-export-app/skipped-videos';
+import { toSrt, toVtt } from '@/lib/video-export';
 
-/**
- * A course whose videos are not all there still has to export: the clip is
- * skipped, its page keeps the still frame and the narration, and the caller
- * learns how many were left out. These tests run the real deps → compile → emit
- * → collect chain and only stub what needs a browser (snapshot, `<video>`
- * probing), Dexie, the asset pool and the network.
- */
-const h = vi.hoisted(() => ({
-  mediaRows: new Map<string, unknown>(),
-  pool: new Map<string, string>(),
-  snapshots: [] as Array<{ elements: Array<Record<string, unknown>> }>,
-  stage: { stage: { id: 'stage-1', name: 'Course' }, scenes: [] as unknown[] },
-  project: null as null | { files: Array<{ path: string; content: string }> },
-  zipped: null as null | Map<string, Blob>,
-}));
-
-vi.mock('@/lib/device-storage/database', () => ({
-  mediaFileKey: (stageId: string, ref: string) => `${stageId}:${ref}`,
-  db: {
-    audioFiles: {
-      get: async (id: string) => ({ id, blob: new Blob(['speech']), format: 'mp3', createdAt: 0 }),
-    },
-    mediaFiles: { get: async (id: string) => h.mediaRows.get(id) },
-  },
-}));
-vi.mock('@/lib/media/resolve-audio-bytes', () => ({
-  resolveAudioBlob: async () => new Blob(['speech'], { type: 'audio/mpeg' }),
-}));
-vi.mock('@/lib/media/use-asset-url', () => ({
-  withAssetUrl: async (ref: string, fn: (url: string | null) => unknown) =>
-    fn(h.pool.get(ref) ?? null),
-}));
+const snapshots: Array<{ elements: Array<Record<string, unknown>> }> = [];
+const files = new Map<string, Blob>();
 vi.mock('@openmaic/renderer/snapshot', () => ({
   measureSlideElementGeometry: async () => new Map(),
   slideToPng: async (slide: { elements: Array<Record<string, unknown>> }) => {
-    h.snapshots.push(structuredClone(slide));
+    snapshots.push(structuredClone(slide));
     return new Blob(['png'], { type: 'image/png' });
   },
-}));
-vi.mock('@/lib/store', () => ({ useStageStore: { getState: () => h.stage } }));
-vi.mock('@/lib/video-export-app/resolve-stage-name', () => ({
-  resolveExportStageName: async () => 'Course',
 }));
 vi.mock('@/lib/video-export-app/quiz-layout', () => ({
   createQuizLayoutProbe: async () => ({ measureQuestionList: () => null }),
 }));
-vi.mock('@/lib/video-export-app/package-zip', () => ({
-  packageVideoZip: async (project: typeof h.project, blobs: Map<string, Blob>) => {
-    h.project = project;
-    h.zipped = blobs;
-    return new Blob(['zip']);
-  },
-}));
-
-import { buildExportZip, compileSubtitles } from '@/lib/video-export-app/build-export-zip';
-import {
-  clearPendingMediaAllocations,
-  recordPendingMediaAllocation,
-} from '@/lib/media/pending-media-allocations';
-import { useMediaGenerationStore, type MediaTask } from '@/lib/store/media-generation';
-
 const STAGE_ID = 'stage-1';
 const SPEECH_MS = 2_000;
 const VIDEO_MS = 4_000;
-/** What the fake network answers, by URL; anything else is a 404. */
-const network = new Map<string, () => Response | Promise<Response>>();
 const mp4 = (body = 'video') => new Blob([body], { type: 'video/mp4' });
 
 /** `<audio>`/`<video>` metadata probe: `garbage` bytes are rejected as media. */
@@ -83,34 +36,6 @@ function fakeMediaElement(tag: string) {
     },
   });
   return el;
-}
-
-function task(over: Partial<MediaTask>): MediaTask {
-  return {
-    elementId: 'gen_vid_1',
-    type: 'video',
-    status: 'generating',
-    prompt: '',
-    params: {},
-    retryCount: 0,
-    stageId: STAGE_ID,
-    ...over,
-  };
-}
-
-function videoRow(ref: string, over: Record<string, unknown> = {}) {
-  h.mediaRows.set(`${STAGE_ID}:${ref}`, {
-    id: `${STAGE_ID}:${ref}`,
-    stageId: STAGE_ID,
-    type: 'video',
-    blob: new Blob([]),
-    mimeType: 'video/mp4',
-    size: 0,
-    prompt: '',
-    params: '',
-    createdAt: 0,
-    ...over,
-  });
 }
 
 /** Narration, then the video, then narration again: a stray dwell shifts the last line. */
@@ -143,39 +68,48 @@ function videoPage(n: number, video: Record<string, unknown>, narrated = true) {
 }
 
 async function exportCourse(...scenes: ReturnType<typeof videoPage>[]) {
-  h.stage.scenes = scenes;
-  const result = await buildExportZip({ resolution: '720p', locale: 'en-US' });
-  const file = (name: string) => h.project!.files.find((f) => f.path.endsWith(name))!.content;
-  const manifest = JSON.parse(file('openmaic-video-manifest.json'));
-  return { result, html: file('index.html'), manifest: manifest.timeline ?? manifest };
+  for (const scene of scenes)
+    for (const action of scene.actions) {
+      if ('audioId' in action)
+        files.set(action.audioId, new Blob(['speech'], { type: 'audio/mpeg' }));
+    }
+  const stage = { id: STAGE_ID, name: 'Course' };
+  const source = {
+    stage,
+    scenes,
+    media: Object.fromEntries(
+      [...files].map(([path, blob]) => [
+        path,
+        { path, mime: blob.type, kind: blob.type.split('/')[0] },
+      ]),
+    ),
+    interactive: {},
+  } as unknown as VideoSource;
+  const deps = sourceDeps(source, async (path) => files.get(path)!, {});
+  const { ir, project } = await compileStage(stage, source.scenes, deps, '720p', 'en-US');
+  const { files: zip, missing } = await project(null);
+  expect(missing).toEqual([]);
+  const html = await zip.get('index.html')!.text();
+  for (const [, path] of html.matchAll(/src="(assets\/[^"]+)"/g))
+    expect(zip.get(path), path).toBeTruthy();
+  const manifest = JSON.parse(await zip.get('openmaic-video-manifest.json')!.text());
+  return { skipped: skippedVideos(ir), ir, zip, html, manifest: manifest.timeline ?? manifest };
 }
-
 const videoSources = (html: string) =>
   [...html.matchAll(/<video [^>]*src="assets\/([^"]+)"/g)].map((match) => match[1]);
 
-/** Everything the page references is in the archive, which is what a render needs. */
-function expectNoDanglingMedia(html: string) {
-  const referenced = [...html.matchAll(/src="assets\/([^"]+)"/g)].map((match) => match[1]);
-  const planned = referenced.filter((path) => !path.startsWith('vendor/'));
-  expect(planned.filter((path) => !h.zipped!.has(path))).toEqual([]);
-}
-
 beforeEach(() => {
-  h.mediaRows.clear();
-  h.pool.clear();
-  h.snapshots.length = 0;
-  network.clear();
-  clearPendingMediaAllocations();
-  useMediaGenerationStore.setState({ tasks: {} });
+  files.clear();
+  snapshots.length = 0;
   vi.stubGlobal('document', { createElement: fakeMediaElement });
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) => network.get(url)?.() ?? new Response(null, { status: 404 })),
+    vi.fn(async () => new Response('vendor')),
   );
   let seq = 0;
   // Blob contents are not readable synchronously; the size marks the rejected bytes.
   vi.spyOn(URL, 'createObjectURL').mockImplementation(
-    (blob) => `blob:mock/${++seq}${(blob as Blob).size === 'garbage'.length ? '#garbage' : ''}`,
+    (blob) => `blob:mock/${++seq}${[0, 7].includes((blob as Blob).size) ? '#garbage' : ''}`,
   );
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 });
@@ -186,85 +120,39 @@ afterEach(() => {
 });
 
 describe('video export with a video that is not there', () => {
-  const REMOTE = 'https://cdn.example/v.mp4';
-  const cases: Array<[name: string, video: Record<string, unknown>, setup: () => void]> = [
-    [
-      'is still generating',
-      { mediaRef: 'gen_vid_1' },
-      () => useMediaGenerationStore.setState({ tasks: { gen_vid_1: task({}) } }),
-    ],
-    [
-      'is regenerating over an older file',
-      { mediaRef: 'gen_vid_1' },
-      () => {
-        videoRow('gen_vid_1', { blob: mp4('old') });
-        useMediaGenerationStore.setState({ tasks: { gen_vid_1: task({ status: 'pending' }) } });
-      },
-    ],
-    [
-      'failed to generate',
-      { mediaRef: 'gen_vid_1' },
-      () => {
-        videoRow('gen_vid_1', { error: 'refused' });
-        useMediaGenerationStore.setState({ tasks: { gen_vid_1: task({ status: 'failed' }) } });
-      },
-    ],
-    ['has no media record', { mediaRef: 'gen_vid_1' }, () => {}],
-    ['has no reference at all', { src: '' }, () => {}],
-    ['is gone from the asset pool', { src: 'ast_gone', mediaRef: 'ast_gone' }, () => {}],
-    ['answers 404', { src: REMOTE }, () => {}],
-    [
-      'answers 404 behind a stored URL',
-      { mediaRef: 'gen_vid_1' },
-      () => {
-        videoRow('gen_vid_1', { ossKey: REMOTE });
-      },
-    ],
-    [
-      'fails on the network',
-      { src: REMOTE },
-      () => network.set(REMOTE, () => Promise.reject(new TypeError('offline'))),
-    ],
-    [
-      'answers with an empty file',
-      { src: REMOTE },
-      () => network.set(REMOTE, () => new Response(new Blob([]))),
-    ],
-    [
-      'answers with something that is not a video',
-      { src: REMOTE },
-      () => network.set(REMOTE, () => new Response('garbage')),
-    ],
-  ];
-
-  it.each(cases)('skips it when it %s', async (_name, video, setup) => {
-    setup();
-    const { result, html, manifest } = await exportCourse(videoPage(1, video));
-
-    expect(result).toMatchObject({ skippedVideoCount: 1, missingCount: 0, errorCount: 0 });
+  it.each([
+    ['has no media record', { mediaRef: 'gen_vid_1' }, undefined],
+    ['has no reference at all', { src: '' }, undefined],
+    ['has a URL missing from the package', { src: 'https://example.org/gone.mp4' }, undefined],
+    ['has an empty file', { src: 'clip' }, mp4('')],
+    ['cannot be decoded', { src: 'clip' }, mp4('garbage')],
+  ] as const)('skips a video that %s', async (_name, video, blob) => {
+    if (blob) files.set('clip', blob);
+    const { skipped, html, manifest, zip } = await exportCourse(videoPage(1, video));
+    expect(skipped).toBe(1);
     expect(videoSources(html)).toEqual([]);
-    expectNoDanglingMedia(html);
+
     // The page runs for its narration, with no hole where the video was.
     expect(manifest.scenes[0].narration.map((n: { startMs: number }) => n.startMs)).toEqual([
       0,
       SPEECH_MS,
     ]);
     expect(manifest.totalDurationMs).toBe(2 * SPEECH_MS);
-    expect(h.zipped!.has('frames/001-page-1.png')).toBe(true);
+    expect(zip.get('assets/frames/001-page-1.png')).toBeTruthy();
     // The still shows the canvas's empty-video box, not a video over a dead URL.
-    expect(h.snapshots[0].elements[0].src).toBe('');
+    expect(snapshots[0].elements[0].src).toBe('');
   });
 
   it('keeps the videos that are there and the timing after a skipped one', async () => {
-    videoRow('gen_vid_2', { blob: mp4() });
-    const { result, html, manifest } = await exportCourse(
+    files.set('gen_vid_2', mp4());
+    const { skipped, html, manifest } = await exportCourse(
       videoPage(1, { mediaRef: 'gen_vid_1' }),
       videoPage(2, { mediaRef: 'gen_vid_2' }),
     );
 
-    expect(result.skippedVideoCount).toBe(1);
+    expect(skipped).toBe(1);
     expect(videoSources(html)).toEqual(['media/video-2.mp4']);
-    expectNoDanglingMedia(html);
+
     const [first, second] = manifest.scenes;
     expect(first.durationMs).toBe(2 * SPEECH_MS);
     expect(second.startMs).toBe(2 * SPEECH_MS);
@@ -278,12 +166,12 @@ describe('video export with a video that is not there', () => {
   });
 
   it('still produces a video when every page is only a missing video', async () => {
-    const { result, html, manifest } = await exportCourse(
+    const { skipped, html, manifest } = await exportCourse(
       videoPage(1, { mediaRef: 'gen_vid_1' }, false),
       videoPage(2, { mediaRef: 'gen_vid_2' }, false),
     );
 
-    expect(result.skippedVideoCount).toBe(2);
+    expect(skipped).toBe(2);
     expect(videoSources(html)).toEqual([]);
     // Each page holds the beat a page without actions gets instead of vanishing.
     const [first, second] = manifest.scenes;
@@ -296,70 +184,44 @@ describe('video export with a video that is not there', () => {
     const page = videoPage(1, { mediaRef: 'gen_vid_1' });
     page.actions.push({ id: 'again', type: 'play_video', elementId: 'video' });
     page.actions.push({ id: 'stale', type: 'play_video', elementId: 'deleted' });
-    const { result } = await exportCourse(page);
+    const { skipped, ir } = await exportCourse(page);
 
-    expect(result.skippedVideoCount).toBe(1);
+    expect(skipped).toBe(1);
     // The stale action stays in the report as before: no media and no element.
-    expect(result.errorCount).toBe(2);
+    expect(ir.diagnostics).toContainEqual(
+      expect.objectContaining({ code: 'skipped-media', actionId: 'stale' }),
+    );
   });
 
   it('uses the stored cover for the still page', async () => {
-    videoRow('gen_vid_1', { ossKey: REMOTE, poster: new Blob(['cover'], { type: 'image/jpeg' }) });
-    await exportCourse(videoPage(1, { mediaRef: 'gen_vid_1' }));
-    expect(h.snapshots[0].elements[0]).toMatchObject({
+    files.set('cover', new Blob(['cover'], { type: 'image/jpeg' }));
+    await exportCourse(videoPage(1, { mediaRef: 'gen_vid_1', poster: 'cover' }));
+    expect(snapshots[0].elements[0]).toMatchObject({
       src: '',
       poster: expect.stringMatching(/^blob:mock\//),
     });
   });
 
-  it('cues the subtitles-only download like the exported video', async () => {
-    h.stage.scenes = [videoPage(1, { mediaRef: 'gen_vid_1' })];
-    const { srt } = await compileSubtitles({ resolution: '720p', locale: 'en-US' });
-    expect(srt).toContain('00:00:02,000 --> 00:00:04,000');
+  it('cues both subtitle formats like the project after a skipped video', async () => {
+    const { ir, zip } = await exportCourse(videoPage(1, { mediaRef: 'gone' }));
+    expect(toSrt(ir.subtitles)).toContain('00:00:02,000 --> 00:00:04,000');
+    expect(toVtt(ir.subtitles)).toContain('00:00:02.000 --> 00:00:04.000');
+    expect(await zip.get('subtitles.srt')!.text()).toBe(toSrt(ir.subtitles));
+    expect(await zip.get('subtitles.vtt')!.text()).toBe(toVtt(ir.subtitles));
   });
-});
-
-describe('video export with a finished video the document does not name yet', () => {
-  const POOL_URL = 'blob:pool/finished';
-  beforeEach(() => {
-    h.pool.set('ast_finished', POOL_URL);
-    network.set(POOL_URL, () => new Response(mp4()));
-  });
-
-  it('exports the video its task names', async () => {
-    useMediaGenerationStore.setState({
-      tasks: { gen_vid_1: task({ status: 'done', objectUrl: 'ast_finished' }) },
-    });
-    const { result, html } = await exportCourse(videoPage(1, { mediaRef: 'gen_vid_1' }));
-    expect(result.skippedVideoCount).toBe(0);
-    expect(videoSources(html)).toEqual(['media/video.mp4']);
-    expectNoDanglingMedia(html);
-    // The still page outside the clip resolves it too.
-    expect(h.snapshots[0].elements[0].src).toMatch(/^blob:mock\//);
-  });
-
-  it('exports stored bytes whose write-back to the document failed', async () => {
-    useMediaGenerationStore.setState({ tasks: { gen_vid_1: task({ status: 'failed' }) } });
-    recordPendingMediaAllocation({
-      stageId: STAGE_ID,
-      placeholderRef: 'gen_vid_1',
-      assetId: 'ast_finished',
-    });
-    const { result, html } = await exportCourse(videoPage(1, { mediaRef: 'gen_vid_1' }));
-    expect(result.skippedVideoCount).toBe(0);
-    expect(videoSources(html)).toEqual(['media/video.mp4']);
-  });
-
-  it('includes a skipped video in the next export once it is there', async () => {
-    const page = videoPage(1, { mediaRef: 'gen_vid_1' });
-    useMediaGenerationStore.setState({ tasks: { gen_vid_1: task({}) } });
-    expect((await exportCourse(page)).result.skippedVideoCount).toBe(1);
-
-    useMediaGenerationStore.setState({
-      tasks: { gen_vid_1: task({ status: 'done', objectUrl: 'ast_finished' }) },
-    });
-    const { result, html } = await exportCourse(page);
-    expect(result.skippedVideoCount).toBe(0);
-    expect(videoSources(html)).toEqual(['media/video.mp4']);
+  it('includes a previously missing clip once in the next package even when played twice', async () => {
+    const page = videoPage(1, { mediaRef: 'clip' });
+    page.actions.push({ id: 'again', type: 'play_video', elementId: 'video' });
+    expect((await exportCourse(page)).skipped).toBe(1);
+    files.set('clip', mp4());
+    const { skipped, zip, ir } = await exportCourse(page);
+    expect(skipped).toBe(0);
+    expect(ir.scenes[0].videos.map((v) => v.assetRef)).toEqual([
+      'media/video.mp4',
+      'media/video.mp4',
+    ]);
+    expect([...zip.keys()].filter((path) => path.endsWith('.mp4'))).toHaveLength(1);
+    expect(await zip.get('assets/media/video.mp4')!.text()).toBe('video');
+    expect(snapshots.at(-1)?.elements[0].src).toMatch(/^blob:/);
   });
 });

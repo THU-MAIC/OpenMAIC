@@ -534,7 +534,7 @@ describe('admission and preview route events', () => {
 
     const held = coordinator.reserve(admission('exporter'));
     const form = new FormData();
-    form.append('project', new Blob([new Uint8Array(64)]), 'project.zip');
+    form.append('source', new Blob([new Uint8Array(64)]), 'source.zip');
     const response = await app.fetch(
       new Request('http://test/owner-bound/render', {
         method: 'POST',

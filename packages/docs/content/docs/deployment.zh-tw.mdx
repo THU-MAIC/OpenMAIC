@@ -151,7 +151,7 @@ Serverless 部署支援到 OpenMAIC 1.1.x，[儲存庫 README](https://github.co
 
 ## 選用：MP4 影片匯出
 
-「匯出影片」功能會先在瀏覽器中生成完整的 Hyperframes 專案，再由獨立的 `render-service` 使用 Chromium 和 FFmpeg 渲染為 MP4。此服務為選用項目，不影響一般課堂生成。
+影片由獨立的 `render-service` 使用 Chromium 和 FFmpeg 製作，可以將課堂匯出為 MP4，或匯出為可自行渲染的 Hyperframes 專案。此服務為選用項目，不影響一般課堂生成。
 
 啟用 `video-export` profile：
 
@@ -159,7 +159,7 @@ Serverless 部署支援到 OpenMAIC 1.1.x，[儲存庫 README](https://github.co
 docker compose --profile video-export up --build
 ```
 
-Compose 會透過 `RENDER_SERVICE_URL` 讓 OpenMAIC 連線至渲染服務。若未啟用此 profile，或渲染服務無法使用，匯出功能會改為下載專案 ZIP，以供本機 CLI 渲染。渲染服務使用隔離網路，啟動時需要 `NET_ADMIN` capability；其他限制與獨立部署方式請見儲存庫中的 [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md)。升級時，請在升級應用程式的同時或之前升級算繪服務。
+Compose 會透過 `RENDER_SERVICE_URL` 讓 OpenMAIC 連線至渲染服務。若未啟用此 profile，或渲染服務無法使用，匯出選單不提供影片，只提供字幕。渲染服務使用隔離網路，啟動時需要 `NET_ADMIN` capability；其他限制與獨立部署方式請見儲存庫中的 [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md)。升級時，請在升級應用程式的同時或之前升級算繪服務。
 
 ## 環境變數
 

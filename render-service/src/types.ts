@@ -191,6 +191,8 @@ export type RenderExecutionResult =
  * layer surfaces it as-is and the client scales it to a percent.
  */
 export interface RenderJobRecord {
+  extension?: import('./compile.js').OutputExtension;
+  skippedVideos?: number;
   readonly id: string;
   /** Immutable authorization identity. Never included in the public job projection. */
   readonly ownerId: RenderOwnerId;
