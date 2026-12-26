@@ -57,6 +57,7 @@ import { isTextEntryTarget } from '@/components/stage/page-rail';
 import { Header } from '@/components/header';
 import { CanvasArea } from '@/components/canvas/canvas-area';
 import { Roundtable } from '@/components/roundtable';
+import { useSpeechPositionStore } from '@/lib/store/speech-position';
 import { PlaybackEngine, computePlaybackView, shouldAutoResumeLecture } from '@/lib/playback';
 import type { EngineMode, TriggerEvent, Effect } from '@/lib/playback';
 import {
@@ -877,6 +878,10 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
           onModeChange: (mode) => {
             setEngineMode(mode);
             if (mode === 'paused' || mode === 'idle') flushPositions();
+            if (mode === 'idle') useSpeechPositionStore.getState().clear();
+          },
+          onSpeechPosition: (text, position) => {
+            useSpeechPositionStore.getState().report(text, position);
           },
           onProgress: (snapshot) => {
             // Identity guard: a superseded engine (scene switch during an
@@ -917,6 +922,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             // onSpeechStart replaces it or the scene transitions.
             // Clearing here causes fallback to idleText (first sentence).
             setActiveBubbleId(null);
+            useSpeechPositionStore.getState().clear();
           },
           onEffectFire: (effect: Effect) => {
             // Add to lecture session with incrementing index

@@ -16,6 +16,7 @@ import {
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { AvatarDisplay } from '@/components/ui/avatar-display';
 import type { AudioIndicatorState } from '@/components/roundtable/audio-indicator';
+import { SpokenText } from '@/components/roundtable/spoken-text';
 import type { PlaybackView } from '@/lib/playback';
 import type { Participant } from '@/lib/types/roundtable';
 import { cn } from '@/lib/utils';
@@ -416,7 +417,7 @@ export function PresentationBubbleCard({
           content
         ) : (
           <p className="text-[15px] leading-relaxed whitespace-pre-wrap break-words text-gray-800 dark:text-gray-100">
-            {bubble.text}
+            <SpokenText text={bubble.text} scrollRef={body} />
             {bubble.isTopicPending && (
               <span className="inline-block w-1.5 h-1.5 rounded-full bg-red-500 ml-1 align-middle" />
             )}
