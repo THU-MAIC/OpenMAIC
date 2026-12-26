@@ -1096,9 +1096,15 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="home-error mt-3 w-full p-3 bg-destructive/10 border border-destructive/20 rounded-lg"
+              className="home-error mt-3 flex w-full flex-wrap items-center justify-end gap-x-4 gap-y-2 rounded-xl border bg-card px-4 py-3 text-card-foreground dark:bg-input/30"
             >
-              <p className="text-sm text-destructive">{error.text}</p>
+              <div className="flex min-w-0 flex-1 basis-48 items-start gap-2.5">
+                <AlertCircle
+                  className="mt-0.5 size-4 shrink-0 text-destructive"
+                  aria-hidden="true"
+                />
+                <p className="min-w-0 break-words text-sm">{error.text}</p>
+              </div>
               <ErrorAction code={error.code} onRetry={handleGenerate} />
             </motion.div>
           )}
