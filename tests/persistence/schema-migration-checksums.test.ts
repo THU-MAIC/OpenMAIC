@@ -551,6 +551,13 @@ const SHIPPED: readonly (readonly [
     '35b06fb0c891346f74b685997116a84c87ea9c7ec9dc872aeff50b3ed81fd09b',
   ],
   [
+    'render-jobs',
+    3,
+    'course_imports',
+    true,
+    'e85a8cce9c5bfccc9fe6f5a4b66e9fccb8346b8f710358fd2fac5eb2c5da3d64',
+  ],
+  [
     'chatgpt-plan',
     1,
     'baseline',

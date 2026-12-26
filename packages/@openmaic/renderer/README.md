@@ -125,6 +125,7 @@ interface SlideCanvasProps {
   videoInteractive?: boolean;           // defaults true; set false to disable video pointer interaction
   mathPriority?: 'normal' | 'background'; // defaults normal; use background for thumbnails
   onElementClick?: (el, event) => void;
+  onLinkClick?: (link) => void; // { type: 'slide' | 'web', target }; links do nothing without it
   elementIdPrefix?: string;
   className?: string;
   style?: CSSProperties;

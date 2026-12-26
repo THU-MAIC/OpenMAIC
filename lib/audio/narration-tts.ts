@@ -95,7 +95,7 @@ export async function generateAndStoreTTS(
     modelId: selection.modelId,
     voiceId: selection.voice,
   };
-  const isUnavailable = (voice: ResolvedVoice) =>
+  const isUnavailable = (voice: Parameters<typeof isVoiceBindingUnavailable>[0]) =>
     isVoiceBindingUnavailable(voice, selection.accountScope);
   const boundUnavailable = boundVoice && isUnavailable(boundVoice);
   let resolvedVoice =

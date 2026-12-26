@@ -66,6 +66,7 @@ import {
   materialMentionCandidates,
   type MaterialMentionCandidate,
 } from '@/lib/workbench/material-mention';
+import { useIsHidden } from '@/lib/workbench/shell-extensions';
 
 // ── Skills (the `/` and composer `+` menus) ──────────────────────────────────
 //
@@ -959,7 +960,9 @@ export function useMaterialMentions(input: {
   chat?: readonly ChatNode[];
   staged: readonly WorkbenchMaterial[];
 }): MaterialMentionCandidate[] | undefined {
-  const { open, enabled, query, chat, staged } = input;
+  const { open, query, chat, staged } = input;
+  const libraryHidden = useIsHidden('library');
+  const enabled = input.enabled && !libraryHidden;
   const [listing, setListing] = useState<{
     query: string;
     materials: Awaited<ReturnType<typeof searchMaterialLibrary>>;

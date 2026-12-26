@@ -18,13 +18,14 @@ import type {
   GenerationFailureClassification,
   GenerationRunAttributes,
   GenerationRunHookEvent,
+  GenerationRunLimits,
   GenerationStartContext,
   UnresolvedGenerationRunHookEvent,
 } from './types';
 
 const log = createLogger('GenerationRunHooks');
 
-/** The host's `authorizeStart` did not let a start through; the route answers with this. */
+/** The host's `authorizeStart` did not let a request through; the route answers with this. */
 export class GenerationStartRefusedError extends Error {
   constructor(
     readonly status: number,
@@ -37,33 +38,64 @@ export class GenerationStartRefusedError extends Error {
   }
 }
 
+/** What the host said when it admitted a run or a command on one. */
+export interface GenerationAdmission {
+  readonly attributes?: GenerationRunAttributes;
+  readonly limits: GenerationRunLimits;
+}
+
 /**
- * Ask the host whether a start may create its run. Answers the attributes to
- * store with the run (`undefined` without the hook); throws
+ * Ask the host whether a start may create its run, or a command put it to work
+ * again. Answers what the host attached (`undefined` without the hook); throws
  * {@link GenerationStartRefusedError} for a refusal, and with a `500` for a
  * host that failed to answer.
  */
 export async function authorizeGenerationStart(
   context: GenerationStartContext,
-): Promise<GenerationRunAttributes | undefined> {
+): Promise<GenerationAdmission | undefined> {
   const { authorizeStart, name } = getGenerationRunHooks();
   if (!authorizeStart) return undefined;
   const hook = `authorizeStart (${name})`;
   try {
     const answer = await withinAdmissionTimeout(async () => authorizeStart(context), hook);
     const decision = decisionOf(answer, hook);
-    if (decision.allow) return validHostAttributes(decision.attributes, hook);
+    if (decision.allow) {
+      return {
+        // Left out, a run keeps the ones it has; an empty object clears them.
+        attributes:
+          decision.attributes === undefined
+            ? undefined
+            : validHostAttributes(decision.attributes, hook),
+        limits: validLimits(decision.limits, hook),
+      };
+    }
     const { status, code, message, headers } = refusalOf(decision, hook);
     throw new GenerationStartRefusedError(status, code, message, headers);
   } catch (error) {
     if (error instanceof GenerationStartRefusedError) throw error;
-    log.error(`${hook} failed; no run was created:`, error);
+    log.error(`${hook} failed; the ${context.action} was not carried out:`, error);
     throw new GenerationStartRefusedError(
       500,
       'INTERNAL_ERROR',
-      'The server could not check whether this course may be started. Nothing was started. Try again.',
+      context.action === 'start'
+        ? 'The server could not check whether this course may be started. Nothing was started. Try again.'
+        : 'The server could not check whether this course may go on. Nothing was changed. Try again.',
     );
   }
+}
+
+/** The limits `hook` answered; throws for one that is no limit. */
+function validLimits(limits: unknown, hook: string): GenerationRunLimits {
+  if (limits === undefined) return {};
+  if (!isPlainObject(limits)) throw new Error(`${hook} answered limits that are not an object`);
+  const { maxActive, maxWaiting } = limits;
+  for (const limit of [maxActive, maxWaiting]) {
+    if (limit === undefined || limit === null) continue;
+    if (!Number.isSafeInteger(limit) || (limit as number) < 1) {
+      throw new Error(`${hook} answered a limit that is neither a whole number from 1 nor null`);
+    }
+  }
+  return { maxActive, maxWaiting } as GenerationRunLimits;
 }
 
 /** The answer of `hook`; throws when it is neither an allowance nor a refusal. */

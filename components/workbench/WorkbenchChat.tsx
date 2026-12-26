@@ -73,6 +73,7 @@ import {
   type WorkbenchMaterial,
 } from '@/lib/workbench/session-store';
 import {
+  commandFailureCode,
   commandFailureText,
   isQuestionClosed,
   workbenchSessions,
@@ -133,6 +134,7 @@ import { whileSending } from '@/lib/workbench/conversation-activity';
 import { invalidateAgentSkills } from '@/lib/workbench/agent-skills';
 import type { AgentFixDraftSeed } from '@/lib/workbench/agent-fix-handoff';
 import { settleSentElementRefs } from '@/lib/workbench/element-ref-send-result';
+import { useErrorToast } from '@/components/error-action';
 
 /**
  * Deliver a message, or the answer it is. An answer is text alone: one that
@@ -223,6 +225,7 @@ export function WorkbenchChat({
   onStartNewChat?: () => void;
 }) {
   const { t } = useI18n();
+  const errorToast = useErrorToast();
   const sessionId = useWorkbenchStore((s) => s.sessionId);
   /**
    * No conversation yet — the workspace is showing an empty composer and the
@@ -524,6 +527,7 @@ export function WorkbenchChat({
   const handOverKey = seedTargeted ? materialSeed.key : null;
   const resetComposer = () => {
     releaseSend();
+    composer.pendingMessage.current = null;
     replaceDraft('');
     pendingCaret.current = null;
     pickedMaterials.clear();
@@ -1319,7 +1323,10 @@ export function WorkbenchChat({
         answeredHere.current = null;
         // Still said: the teacher typed that message and should know it did
         // not go. Its text is not put back into the new draft.
-        toast.error(commandFailureText(err, t, 'workbench.chat.sendFailed'));
+        errorToast(
+          commandFailureText(err, t, 'workbench.chat.sendFailed'),
+          commandFailureCode(err),
+        );
         if (superseded()) {
           return {
             accepted: false,
@@ -1345,6 +1352,7 @@ export function WorkbenchChat({
       busy,
       canSend,
       draftConversation,
+      errorToast,
       keepUnsent,
       materials,
       seededCourse,
@@ -1426,6 +1434,8 @@ export function WorkbenchChat({
         ...(selectedCourses.length ? { courseRefs: [...selectedCourses] } : {}),
       });
     }
+    const message = Symbol();
+    composer.pendingMessage.current = message;
     // Clear first so Enter does not freeze the box on the in-flight POST.
     replaceDraft('');
     inlineMentions.reset();
@@ -1441,11 +1451,16 @@ export function WorkbenchChat({
       selectedCourses,
       composerAnswerFor(pending, text),
     );
-    // A hand-over started a new draft meanwhile and already cleared this one's
-    // text, picks and references, or the composer moved to another
-    // conversation: nothing it shows now is this send's to settle or restore.
-    // A refused answer is back in the composer already (see `keepUnsent`).
-    if (result.superseded || result.closed) return;
+    if (composer.pendingMessage.current !== message) return;
+    composer.pendingMessage.current = null;
+    // A closed question already kept its answer. After navigation only a
+    // refused first message belongs back in its original, untouched draft.
+    if (result.closed) return;
+    if (result.superseded) {
+      const untouched =
+        !composer.fields.draft || composer.fields.draft === seededCourse.current?.text;
+      if (result.accepted || !draftConversation || sessionId || !untouched) return;
+    }
     if (result.accepted) {
       // One staging list serves every conversation this pane shows, so the
       // sent picks leave it even when the conversation changed meanwhile;
@@ -1463,8 +1478,9 @@ export function WorkbenchChat({
         warnUnsupported: () => toast.warning(t('workbench.chat.elementRefsNotAccepted')),
       });
     } else {
-      // Back as it was typed, mentions and all, with the courses they name.
-      setOpeningMessage(null);
+      // The opening bubble belongs to the current conversation. The original
+      // draft may already be back on screen and own the course picks again.
+      if (!result.superseded) setOpeningMessage(null);
       replaceDraft(typed);
       inlineMentions.restore(sentMentions);
       const courses = useCourseRefsStore.getState();
@@ -1532,6 +1548,7 @@ export function WorkbenchChat({
               >
                 {displayedChat.length > 0 ? (
                   <ChatTimeline
+                    sessionId={sessionId}
                     chat={displayedChat}
                     plan={displayedPlan}
                     turnActive={live}

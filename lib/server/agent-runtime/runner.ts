@@ -134,6 +134,7 @@ import {
   withCourseGenerationNotice,
   type CourseGeneration,
 } from './course-generation';
+import { courseUrl } from './course-stage';
 import { assertCurrentStageMutationActive } from './mutation-fence';
 import { inventorySlide } from './course-edit/apply';
 import {
@@ -903,7 +904,9 @@ export function composeCourseRefsText(
 ): string {
   if (refs.length === 0) return text;
   const label = refs.length === 1 ? 'classroom' : 'classrooms';
-  const list = refs.map((ref) => `"${ref.title}" (${ref.stageId})`).join(', ');
+  const list = refs
+    .map((ref) => `"${ref.title}" (${ref.stageId}, ${courseUrl(ref.stageId)})`)
+    .join(', ');
   const notices = refs.flatMap((ref) => {
     const generation = generations[ref.stageId];
     return generation ? [` "${ref.title}": ${courseGenerationNotice(generation)}`] : [];

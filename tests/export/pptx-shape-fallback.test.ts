@@ -61,6 +61,15 @@ describe('PPTX shared bad-shape recovery', () => {
     expect(historical.xml).not.toMatch(/NaN|Infinity/);
     expect(bad).toEqual(before);
   });
+  it.each([false, true])('exports a page link within a text (SDK: %s)', async (useSdk) => {
+    const content = '<p><a href="#slide-slide">First</a> <a href="#slide-gone">Gone</a></p>';
+    const { relationships } = await exported(
+      { ...shape, path: 'M0 0 L100 100 Z', text: { ...shape.text!, content } },
+      useSdk,
+    );
+    expect(relationships).toContain('Target="slide1.xml"');
+    expect(relationships).not.toContain('#slide-');
+  });
   it('omits bad shapes without labels', async () => {
     expect((await exported({ ...shape, text: undefined })).nodes).toEqual([]);
   });

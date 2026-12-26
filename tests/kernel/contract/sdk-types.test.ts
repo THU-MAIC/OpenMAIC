@@ -144,6 +144,12 @@ type SdkTypes = {
   LearningPosition: Sdk.LearningPosition;
   CourseProgress: Sdk.CourseProgress;
   PutCourseProgressBody: Sdk.PutCourseProgressBody;
+  QuizResult: Sdk.QuizResult;
+  QuizAttempt: Sdk.QuizAttempt;
+  QuizAttempts: Sdk.QuizAttempts;
+  PutQuizDraftBody: Sdk.PutQuizDraftBody;
+  PutQuizSubmissionBody: Sdk.PutQuizSubmissionBody;
+  PutQuizGradingBody: Sdk.PutQuizGradingBody;
   CreateCourseBody: Sdk.CreateCourseBody;
   RenameCourseBody: Sdk.RenameCourseBody;
   MoveCourseBody: Sdk.MoveCourseBody;
@@ -181,6 +187,10 @@ type SdkTypes = {
   RenderSnapshot: Sdk.RenderSnapshot;
   RenderList: Sdk.RenderList;
   RegisterRenderBody: Sdk.RegisterRenderBody;
+  ImportStatus: Sdk.ImportStatus;
+  ImportSnapshot: Sdk.ImportSnapshot;
+  ImportList: Sdk.ImportList;
+  RegisterImportBody: Sdk.RegisterImportBody;
   ResourceChanged: Sdk.ResourceChanged;
   NotificationFrame: Sdk.NotificationFrame;
   ConnectionFile: Sdk.ConnectionFile;

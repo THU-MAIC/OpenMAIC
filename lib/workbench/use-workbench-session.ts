@@ -46,6 +46,7 @@ import type { Scene, Stage } from '@/lib/types/stage';
 import {
   appendCompactedReplayEvent,
   compactReplayEvents,
+  showSignedOut,
   useWorkbenchStore,
   type WorkbenchEvent,
 } from '@/lib/workbench/session-store';
@@ -72,7 +73,8 @@ import {
 } from '@/lib/workbench/tts-stage-sync';
 import { workbenchSessions } from '@/lib/workbench/session-client';
 import { isConversationAtWork } from '@/lib/workbench/conversation-activity';
-import { followSessionEvents } from '@/lib/workbench/session-events';
+import { isSignedOut } from '@/lib/i18n/error-text';
+import { followSessionEvents, type SessionEventHandlers } from '@/lib/workbench/session-events';
 import { useQuestionAutoConfirm } from '@/lib/workbench/question-auto-confirm';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 
@@ -145,6 +147,8 @@ const REPLAY_BACKSTOP_MS = 120_000;
  *    (`session-events.ts`).
  *
  * `onGone` is told once the conversation is deleted, or no longer this owner's.
+ * Once the sign-in has ended the transcript says so, and the log goes on after
+ * a sign-in: on `auth-change`, or when the page is shown again.
  */
 export function useWorkbenchStream(
   sessionId: string | null,
@@ -189,9 +193,6 @@ export function useWorkbenchStream(
         });
       })
       .catch(() => {});
-    // Read the resume point imperatively: subscribing to `lastEventId` would
-    // re-run this effect on every event and reconnect in a loop.
-    const from = useWorkbenchStore.getState().lastEventId;
     let connected = false;
     let caughtUp = false;
     const backlog: WorkbenchEvent[] = [];
@@ -330,10 +331,17 @@ export function useWorkbenchStream(
       connected = false;
       setAttached(false);
     };
-    const stop = followSessionEvents(sessionId, from, WORKBENCH_EVENT_TYPES, {
+    /** Takes the notice of an ended sign-in away again, while it is shown. */
+    let hideSignedOut: (() => void) | null = null;
+    const signedInAgain = () => {
+      hideSignedOut?.();
+      hideSignedOut = null;
+    };
+    const handlers: SessionEventHandlers = {
       keepWhenHidden: () => isCurrent() && isConversationAtWork(sessionId),
       onOpen: () => {
         if (!isCurrent()) return;
+        signedInAgain();
         armReplayWatchdog();
       },
       onEvent,
@@ -341,9 +349,14 @@ export function useWorkbenchStream(
       onDropped: () => {
         if (isCurrent()) onLost();
       },
-      onRefused: (_code, final) => {
+      onRefused: (code, final) => {
         if (!isCurrent()) return;
         onLost();
+        if (code && isSignedOut(code)) {
+          window.clearTimeout(replayBackstop);
+          hideSignedOut ??= showSignedOut(code);
+          return;
+        }
         if (final) {
           leave.current?.(sessionId);
           return;
@@ -353,9 +366,31 @@ export function useWorkbenchStream(
         // live frames.
         window.clearTimeout(replayBackstop);
       },
-    });
+    };
+    // The resume point is read imperatively: subscribing to `lastEventId` would
+    // re-run this effect on every event and reconnect in a loop.
+    const follow = () =>
+      followSessionEvents(
+        sessionId,
+        useWorkbenchStore.getState().lastEventId,
+        WORKBENCH_EVENT_TYPES,
+        handlers,
+      );
+    let stop = follow();
+    const followAgain = () => {
+      if (!hideSignedOut || !isCurrent() || document.visibilityState === 'hidden') return;
+      stop();
+      // Read again from the start, if the first replay was cut short.
+      backlog.length = 0;
+      stop = follow();
+    };
+    window.addEventListener('auth-change', followAgain);
+    document.addEventListener('visibilitychange', followAgain);
 
     return () => {
+      window.removeEventListener('auth-change', followAgain);
+      document.removeEventListener('visibilitychange', followAgain);
+      signedInAgain();
       active = false;
       // Leaving (or switching away from) this session ends its attachment.
       useQuestionAutoConfirm.getState().forgetLiveSession(sessionId);

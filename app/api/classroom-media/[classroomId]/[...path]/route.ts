@@ -7,7 +7,13 @@ import {
   isValidClassroomId,
 } from '@/lib/server/classroom-storage';
 import { parseRangeHeader } from '@/lib/server/http-range';
+import { withCourseReader } from '@/lib/server/courses/reader';
+import {
+  hostAllowsCourseRead,
+  hostAuthorizesCourseReads,
+} from '@/lib/server/persistence-hooks/course-read';
 import { readStageAccessIncludingDeleted } from '@/lib/server/stage-access';
+import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('ClassroomMedia');
@@ -15,6 +21,9 @@ const log = createLogger('ClassroomMedia');
 const SUCCESS_CACHE_HEADERS = {
   'Cache-Control': 'private, max-age=300, must-revalidate',
 } as const;
+/** Where a host decides who may read, a browser asks again for every account that uses it. */
+const cacheHeaders = () =>
+  hostAuthorizesCourseReads() ? ERROR_CACHE_HEADERS : SUCCESS_CACHE_HEADERS;
 const ERROR_CACHE_HEADERS = { 'Cache-Control': 'private, no-store' } as const;
 
 /** Bridge a fs ReadStream into a web ReadableStream, propagating errors and cancel. */
@@ -31,10 +40,17 @@ function toWebStream(stream: ReadStream): ReadableStream {
   });
 }
 
-export async function GET(
+type Params = { params: Promise<{ classroomId: string; path: string[] }> };
+
+export async function GET(req: NextRequest, { params }: Params) {
+  return withCourseReader(req, (reader) => serveMedia(req, params, reader));
+}
+
+async function serveMedia(
   req: NextRequest,
-  { params }: { params: Promise<{ classroomId: string; path: string[] }> },
-) {
+  params: Params['params'],
+  reader: OwnerPrincipal | undefined,
+): Promise<Response> {
   const { classroomId, path: pathSegments } = await params;
 
   // Validate classroomId
@@ -68,9 +84,14 @@ export async function GET(
 
   try {
     // Media reads are capability-by-id. Only a tombstone revokes that
-    // capability; legacy media folders may have no database row.
+    // capability, or a host that refuses the course; legacy media folders may
+    // have no database row, and then no owner to ask the host about.
     const access = await readStageAccessIncludingDeleted(classroomId);
-    if (access !== null && access.deletedAt !== null) {
+    if (
+      access !== null &&
+      (access.deletedAt !== null ||
+        !(await hostAllowsCourseRead(reader, { courseId: classroomId, ownerId: access.ownerId })))
+    ) {
       return NextResponse.json(
         { error: 'Not found' },
         { status: 404, headers: ERROR_CACHE_HEADERS },
@@ -116,7 +137,7 @@ export async function GET(
       return new NextResponse(toWebStream(stream), {
         status: 206,
         headers: {
-          ...SUCCESS_CACHE_HEADERS,
+          ...cacheHeaders(),
           'Content-Type': contentType,
           'Content-Length': String(range.end - range.start + 1),
           'Content-Range': `bytes ${range.start}-${range.end}/${stat.size}`,
@@ -129,7 +150,7 @@ export async function GET(
     return new NextResponse(toWebStream(createReadStream(realPath)), {
       status: 200,
       headers: {
-        ...SUCCESS_CACHE_HEADERS,
+        ...cacheHeaders(),
         'Content-Type': contentType,
         'Content-Length': String(stat.size),
         'Accept-Ranges': 'bytes',

@@ -9,6 +9,7 @@ import type { AppStage } from '@/lib/document-store/persistence-types';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import {
   createOwnerBoundDocumentStore,
+  type CourseChangeStore,
   type CreateOnlyDocumentStore,
   type DocumentConnection,
   type SceneBatchStore,
@@ -30,6 +31,7 @@ export type OwnerScopedDocumentStore = DocumentStore<AppScene, AppStage> &
   StageFreshnessManifestStore &
   CreateOnlyDocumentStore<AppScene, AppStage> &
   SceneBatchStore<AppScene> &
+  CourseChangeStore<AppScene, AppStage> &
   StageRowStore<AppStage>;
 
 /**
@@ -69,6 +71,22 @@ export function withOwnerDocuments<T>(
   return withOwnerTransaction({ source: 'request', ownerId, principal }, (tx) =>
     body(ownerBoundStore({ transaction: tx }, principal)(ownerId), tx),
   );
+}
+
+/** The store for reading in a transaction the caller has open, without a second connection. */
+export function ownerDocumentsRead(
+  db: Queryable,
+  principal: OwnerPrincipal,
+): Pick<OwnerScopedDocumentStore, 'readScenes'> {
+  const { ownerId } = principal;
+  const transaction: OwnerTransaction = {
+    actor: { source: 'request', ownerId, principal },
+    db,
+    afterCommit: () => {
+      throw new Error('This store only reads');
+    },
+  };
+  return ownerBoundStore({ transaction }, principal)(ownerId);
 }
 
 function ownerBoundStore(

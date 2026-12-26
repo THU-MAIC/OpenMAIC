@@ -2501,6 +2501,7 @@ export async function tooManyPagesScenario(h: ExtractionHarness): Promise<void> 
   const failed = await stored();
   expect(failed.extraction).toEqual({
     status: 'failed',
+    startedAt: START,
     reasonCode: 'too_many_pages',
     reasonValues: { pages: 461, maxPages: 200 },
     errorCode: 'EXTRACTION_FAILED',
@@ -2553,6 +2554,7 @@ export async function failedPagesScenario(h: ExtractionHarness): Promise<void> {
   ).rows[0].extraction;
   expect(stored).toEqual({
     status: 'failed',
+    startedAt: START,
     reasonCode: 'pages_failed',
     reasonValues: { firstPage: 3, lastPage: 4 },
     errorCode: 'EXTRACTION_FAILED',

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.22.0",
+    "version": "0.24.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -5318,6 +5318,290 @@
         }
       }
     },
+    "/v1/courses/{id}/quizzes": {
+      "get": {
+        "operationId": "listQuizAttempts",
+        "tags": ["courses"],
+        "summary": "The caller’s attempts at the quizzes of a course",
+        "description": "The caller’s own, in any course it may read. Read it again every few seconds while one is `grading`; no notification names it. A grading that was cut off ends as `graded` with `ungraded` questions.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attempts",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/QuizAttempts" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/quizzes/{sceneId}/draft": {
+      "put": {
+        "operationId": "putQuizDraft",
+        "tags": ["courses"],
+        "summary": "Save the answers given so far, or begin an attempt",
+        "description": "409 QUIZ_ATTEMPT_MOVED when the attempt was handed in, or there is a later one than `previous`: read the attempts again.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "sceneId",
+            "in": "path",
+            "required": true,
+            "description": "The page of the quiz.",
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/PutQuizDraftBody" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The attempt",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/QuizAttempt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/quizzes/{sceneId}/submission": {
+      "put": {
+        "operationId": "putQuizSubmission",
+        "tags": ["courses"],
+        "summary": "Hand a quiz in",
+        "description": "Every question needs an answer. Choices are graded at once; written answers by the model, meanwhile the attempt is `grading`. Handing in the same attempt again answers how it stands. 409 QUIZ_CHANGED when the course has other questions than were answered: load the page again. 409 QUIZ_ATTEMPT_MOVED as for a draft.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "sceneId",
+            "in": "path",
+            "required": true,
+            "description": "The page of the quiz.",
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PutQuizSubmissionBody" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The attempt",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/QuizAttempt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/quizzes/{sceneId}/grading": {
+      "put": {
+        "operationId": "putQuizGrading",
+        "tags": ["courses"],
+        "summary": "Have the ungraded questions of an attempt graded again",
+        "description": "Results there are stay. Nothing begins while a grading runs or when nothing is ungraded. 409 QUIZ_ATTEMPT_MOVED when it is not the latest attempt or was not handed in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "sceneId",
+            "in": "path",
+            "required": true,
+            "description": "The page of the quiz.",
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/PutQuizGradingBody" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The attempt",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/QuizAttempt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
     "/v1/courses/{id}/rename": {
       "post": {
         "operationId": "renameCourse",
@@ -8036,12 +8320,359 @@
         }
       }
     },
+    "/v1/imports": {
+      "get": {
+        "operationId": "listImports",
+        "tags": ["imports"],
+        "summary": "The owner’s course imports",
+        "description": "All of them in one answer, without pages: one is removed 30 minutes after it ended. Its course stays.",
+        "responses": {
+          "200": {
+            "description": "The imports",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ImportList" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "registerImport",
+        "tags": ["imports"],
+        "summary": "Register a course package to import",
+        "description": "The package is what a course is exported as (`.maic.zip`). The receipt names the new import; send the parts and complete it. 413 INVALID_SIZE for a package over 1 GiB; 404 FOLDER_NOT_FOUND when the owner has no such folder; 501 STORAGE_UNSUPPORTED where the host’s own file storage cannot hold a package; 429 IMPORT_QUEUE_FULL; 429 ACTIVE_IMPORT_LIMIT while the owner has three unfinished imports. One whose upload is not complete does not stand in the way: it is cancelled to make room. A host may refuse a package with a 4xx status and a code of its own, and `message` is then for the user. 500 UPLOAD_CHECK_FAILED when the host could not be asked. There is no import in either case, and the key can be used again.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RegisterImportBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; the receipt names the new import",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/imports/{id}/parts/{number}": {
+      "put": {
+        "operationId": "putImportPart",
+        "tags": ["imports"],
+        "summary": "Send one part of the package",
+        "description": "In order. Part `number`, from 1, holds the bytes from `(number - 1) * partBytes`. A part already received may be sent again, and changes nothing. 409 UPLOAD_INCOMPLETE while a part before it is missing; 400 INVALID_PART for a part the package does not have, that has another size, or whose bytes are not those received before; 404 once the upload is complete or given up.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[1-9][0-9]{0,5}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 8388608 bytes.",
+          "required": true,
+          "content": { "application/octet-stream": {} }
+        },
+        "responses": {
+          "200": {
+            "description": "The import",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ImportSnapshot" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/imports/{id}/complete": {
+      "post": {
+        "operationId": "completeImport",
+        "tags": ["imports"],
+        "summary": "Complete the upload, and start the import",
+        "description": "409 UPLOAD_INCOMPLETE while parts are missing. 404 once it was given up. The package is read in the background: the snapshot says when the course is there, or why there is none.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/imports/{id}/cancel": {
+      "post": {
+        "operationId": "cancelImport",
+        "tags": ["imports"],
+        "summary": "Cancel an import, or give up its upload",
+        "description": "There will be no course. One that has ended stays as it is.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/imports/{id}/snapshot": {
+      "get": {
+        "operationId": "getImportSnapshot",
+        "tags": ["imports"],
+        "summary": "The current state of a course import",
+        "description": "Every read and command answers 404 alike for an import that does not exist, has expired or is another owner’s.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[^\\u0000]+$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The snapshot",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ImportSnapshot" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
     "/v1/notifications": {
       "get": {
         "operationId": "streamNotifications",
         "tags": ["notifications"],
         "summary": "Which resources of the owner changed, and their latest sequence numbers",
-        "description": "Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials, material folders, profile, preferences, agents, skills, model settings and video exports; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
+        "description": "Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials, material folders, profile, preferences, agents, skills, model settings, video exports and course imports; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
         "parameters": [
           {
             "name": "afterSeq",
@@ -11049,7 +11680,7 @@
             "properties": {
               "code": {
                 "type": "string",
-                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_QUEUE_FULL, ACTIVE_RENDER_LIMIT, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own."
+                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_QUEUE_FULL, ACTIVE_RENDER_LIMIT, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own."
               },
               "reason": {
                 "type": "string",
@@ -11081,6 +11712,7 @@
               { "type": "string", "const": "material" },
               { "type": "string", "const": "material-folder" },
               { "type": "string", "const": "render" },
+              { "type": "string", "const": "import" },
               { "type": "string", "const": "pbl_study" },
               { "type": "string", "const": "classroom_chat" },
               { "type": "string", "const": "profile" },
@@ -11248,7 +11880,7 @@
           "features": {
             "type": "array",
             "items": { "type": "string" },
-            "description": "Enabled features. Known names: generations, courses, folders, sessions, materials, renders, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones."
+            "description": "Enabled features. Known names: generations, courses, folders, sessions, materials, renders, imports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones."
           },
           "principal": { "$ref": "#/components/schemas/CallerPrincipal" }
         }
@@ -12012,6 +12644,159 @@
         "properties": {
           "sceneId": { "type": "string", "minLength": 1 },
           "actionIndex": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+        }
+      },
+      "QuizResult": {
+        "type": "object",
+        "required": ["questionId", "status", "earned"],
+        "properties": {
+          "questionId": { "type": "string" },
+          "status": {
+            "anyOf": [
+              { "type": "string", "const": "correct" },
+              { "type": "string", "const": "incorrect" },
+              { "type": "string", "const": "ungraded" }
+            ],
+            "description": "ungraded: the model did not grade it. It has no score, and can be graded again."
+          },
+          "earned": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Points. 0 for an ungraded question."
+          },
+          "comment": { "type": "string", "description": "What the model says about the answer." },
+          "errorCode": {
+            "type": "string",
+            "description": "Why it is ungraded, where a cause is known."
+          }
+        }
+      },
+      "QuizAttempt": {
+        "type": "object",
+        "required": ["sceneId", "attemptId", "phase", "answers", "updatedAt"],
+        "properties": {
+          "sceneId": { "type": "string", "description": "The page of the quiz." },
+          "attemptId": { "type": "string" },
+          "phase": {
+            "anyOf": [
+              { "type": "string", "const": "answering" },
+              { "type": "string", "const": "grading" },
+              { "type": "string", "const": "graded" }
+            ],
+            "description": "grading: handed in, and the model reads the written answers."
+          },
+          "answers": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {
+                "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+              }
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": { "type": "object", "patternProperties": { "^.*$": {} } },
+            "description": "Once graded: the questions that were answered, as the course format (`@openmaic/dsl`) defines them. The course may have changed since."
+          },
+          "results": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/QuizResult" },
+            "description": "Once graded, in the order of `questions`."
+          },
+          "updatedAt": { "type": "number", "description": "Milliseconds since 1970." }
+        }
+      },
+      "QuizAttempts": {
+        "type": "object",
+        "required": ["attempts"],
+        "properties": {
+          "attempts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/QuizAttempt" },
+            "description": "The latest attempt at each quiz that was begun."
+          }
+        }
+      },
+      "PutQuizDraftBody": {
+        "type": "object",
+        "required": ["attemptId", "previous", "answers"],
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it."
+          },
+          "previous": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The attempt a new one follows, as last read; null when there was none."
+          },
+          "answers": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {
+                "anyOf": [
+                  { "type": "string", "maxLength": 10000 },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "maxLength": 10000 },
+                    "maxItems": 100
+                  }
+                ]
+              }
+            },
+            "description": "By question id: the value of the chosen option, a list of them where several may be right, or the text written."
+          }
+        }
+      },
+      "PutQuizSubmissionBody": {
+        "type": "object",
+        "required": ["attemptId", "previous", "answers"],
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it."
+          },
+          "previous": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The attempt a new one follows, as last read; null when there was none."
+          },
+          "answers": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {
+                "anyOf": [
+                  { "type": "string", "maxLength": 10000 },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "maxLength": 10000 },
+                    "maxItems": 100
+                  }
+                ]
+              }
+            },
+            "description": "By question id: the value of the chosen option, a list of them where several may be right, or the text written."
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 35,
+            "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+            "description": "The language tag of the comments on written answers. Without it, they are in the language of the question."
+          }
+        }
+      },
+      "PutQuizGradingBody": {
+        "type": "object",
+        "required": ["attemptId"],
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it."
+          }
         }
       },
       "CreateCourseBody": {
@@ -12934,6 +13719,93 @@
               { "type": "string", "const": "standard" },
               { "type": "string", "const": "high" }
             ]
+          }
+        }
+      },
+      "ImportStatus": {
+        "anyOf": [
+          { "type": "string", "const": "uploading" },
+          { "type": "string", "const": "queued" },
+          { "type": "string", "const": "importing" },
+          { "type": "string", "const": "succeeded" },
+          { "type": "string", "const": "failed" },
+          { "type": "string", "const": "cancelled" }
+        ]
+      },
+      "ImportSnapshot": {
+        "type": "object",
+        "required": ["id", "seq", "name", "status", "progress", "createdAt"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[^\\u0000]+$" },
+          "seq": { "type": "integer", "minimum": 0 },
+          "name": { "type": "string", "description": "The file name of the package." },
+          "status": { "$ref": "#/components/schemas/ImportStatus" },
+          "progress": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "How much of the package is stored, while it is `importing`."
+          },
+          "courseId": {
+            "type": "string",
+            "description": "The course it became, once it succeeded."
+          },
+          "errorCode": {
+            "type": "string",
+            "description": "Why it failed. Stable and machine-readable."
+          },
+          "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "expiresAt": {
+            "type": "number",
+            "description": "Once it has ended: when it is removed from the list, in milliseconds since 1970. The course stays."
+          },
+          "upload": {
+            "type": "object",
+            "required": ["partBytes", "receivedParts", "expiresAt"],
+            "properties": {
+              "partBytes": {
+                "type": "integer",
+                "description": "The size of every part but the last, which holds the rest."
+              },
+              "receivedParts": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The parts received: go on with the one after them. They are not part of what `seq` counts."
+              },
+              "expiresAt": {
+                "type": "number",
+                "description": "When the upload is given up unless another part arrives, in milliseconds since 1970."
+              }
+            },
+            "description": "Only while it is `uploading`."
+          }
+        }
+      },
+      "ImportList": {
+        "type": "object",
+        "required": ["imports"],
+        "properties": {
+          "imports": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ImportSnapshot" },
+            "description": "The owner’s, newest first, until they expire."
+          }
+        }
+      },
+      "RegisterImportBody": {
+        "type": "object",
+        "required": ["name", "bytes"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "\\S",
+            "maxLength": 512,
+            "description": "The file name of the package, such as `Tides.maic.zip`."
+          },
+          "bytes": { "type": "integer", "minimum": 1, "description": "The size of the package." },
+          "folderId": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "description": "The folder to file the course in; none otherwise."
           }
         }
       },

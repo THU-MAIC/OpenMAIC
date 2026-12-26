@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { retryRun } from '@/lib/generation-run-client/api';
 import {
   confirmOutline,
   resetCommandIds,
@@ -118,6 +119,24 @@ describe('run commands', () => {
     expect(a!.body).toEqual({ media: { elementId: 'gen_img_1' } });
     expect(b!.key).toBe(a!.key);
     expect(c!.key).not.toBe(a!.key);
+  });
+
+  it('says of a refused Retry what was not made', async () => {
+    const refused = () =>
+      new Response(JSON.stringify({ error: { code: 'QUOTA', message: 'Used up' } }), {
+        status: 402,
+      });
+    fetchMock.mockImplementation(async () => refused());
+    await expect(
+      retryRun('run-1', { commandId: 'a', media: { elementId: 'gen_img_1' } }),
+    ).rejects.toMatchObject({
+      errorCode: 'QUOTA',
+      fallbackKey: 'generation.mediaGenerationFailed',
+    });
+    await expect(retryRun('run-1', { commandId: 'b' })).rejects.toMatchObject({
+      errorCode: 'QUOTA',
+      fallbackKey: 'generation.sceneGenerateFailed',
+    });
   });
 
   it('surfaces the route error code', async () => {

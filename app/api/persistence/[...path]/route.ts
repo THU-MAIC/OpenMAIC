@@ -19,6 +19,7 @@ import {
   parseDocumentAction,
   type DocumentAccess,
 } from '@/lib/persistence/document-access';
+import { hostAllowsCourseRead } from '@/lib/server/persistence-hooks/course-read';
 import { runtimeForPersistenceHttp } from '@/lib/persistence/native-chat-log';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import { assetPrincipalForOwner, createOwnerAssetStore } from '@/lib/persistence/owner-assets';
@@ -326,6 +327,7 @@ async function createPersistenceHandler(
     payloadValidators: APP_RUNTIME_PAYLOAD_VALIDATORS,
     assetStore: createOwnerAssetStore(assetStore, {
       ownerId,
+      reader: principal,
       queryable: pool,
       transactions: { withTransaction, storeIn: assetStoreIn },
     }),
@@ -551,16 +553,27 @@ async function handlePersistenceRequestInner(
       if (path === '/documents' || path.startsWith('/documents/')) {
         const { pool } = await getServerPersistenceProvider(connectionString, deps.poolFactory);
         const queryable = pool;
+        let courseOwnerId: string | undefined;
         access = await decideDocumentAccess(
           action,
           ownerId,
-          (stageId) => readStageMeta(queryable, stageId),
+          async (stageId) => {
+            const meta = await readStageMeta(queryable, stageId);
+            courseOwnerId = meta?.ownerId;
+            return meta;
+          },
           (stageId) =>
             pool
               .query('SELECT 1 FROM document_stages WHERE id = $1', [stageId])
               .then((result) => result.rows.length > 0),
           (stageId) => readStageMeta(queryable, stageId),
         );
+        // The store refuses too, but a page it does not find answers otherwise
+        // than a course that does not exist.
+        if (access === 'allow' && action.kind === 'read' && courseOwnerId !== undefined) {
+          const course = { courseId: action.stageId, ownerId: courseOwnerId };
+          if (!(await hostAllowsCourseRead(principal, course))) access = 'not-found';
+        }
       }
 
       const admission: AssetAdmission = {};

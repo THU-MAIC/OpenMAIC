@@ -44,6 +44,7 @@ const classifyFailure = (error: unknown) =>
   error instanceof QuotaError ? { errorCode: 'QUOTA_EXHAUSTED', retryable: false } : undefined;
 
 const startContext = {
+  action: 'start',
   runId: 'run-AAAAAAAAAAAAAAAA',
   principal: { ownerId: 'owner-1' },
   ownerId: 'owner-1',
@@ -102,15 +103,19 @@ describe('configureGenerationRunHooks', () => {
 });
 
 describe('authorizeGenerationStart', () => {
-  it('answers no attributes without the hook, and the attributes of an admission', async () => {
+  it('answers nothing without the hook, and what the host attached and allowed with it', async () => {
     expect(await authorizeGenerationStart(startContext)).toBeUndefined();
     resetGenerationRunHooksForTests();
     const authorizeStart = vi.fn(async () => ({
       allow: true as const,
       attributes: { plan: 'pro' },
+      limits: { maxActive: 3, maxWaiting: null },
     }));
     configureGenerationRunHooks({ name: 'h', authorizeStart });
-    expect(await authorizeGenerationStart(startContext)).toEqual({ plan: 'pro' });
+    expect(await authorizeGenerationStart(startContext)).toEqual({
+      attributes: { plan: 'pro' },
+      limits: { maxActive: 3, maxWaiting: null },
+    });
     expect(authorizeStart).toHaveBeenCalledWith(startContext);
   });
 
@@ -142,6 +147,9 @@ describe('authorizeGenerationStart', () => {
     ['no message', { allow: false, status: 403, code: 'NOPE', message: '' }],
     ['non-string attributes', { allow: true, attributes: { n: 1 } }],
     ['oversized attributes', { allow: true, attributes: { big: 'x'.repeat(9000) } }],
+    ['a limit of nothing', { allow: true, limits: { maxActive: 0 } }],
+    ['a limit that is no number', { allow: true, limits: { maxWaiting: '3' } }],
+    ['limits that are no object', { allow: true, limits: 3 }],
     ['a throw', new Error('postgres://host:secret@db')],
   ])('takes %s for a fault and tells the client nothing of it', async (_label, decision) => {
     configureGenerationRunHooks({

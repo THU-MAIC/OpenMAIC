@@ -20,6 +20,12 @@ import {
   putCourseProgress,
   renameCourse,
 } from '@/runtime/handlers/courses';
+import {
+  listQuizAttempts,
+  putQuizDraft,
+  putQuizGrading,
+  putQuizSubmission,
+} from '@/runtime/handlers/quizzes';
 import { createFolder, deleteFolder, listFolders, renameFolder } from '@/runtime/handlers/folders';
 import {
   cancelGeneration,
@@ -62,6 +68,14 @@ import {
   putRenderPart,
   registerRender,
 } from '@/runtime/handlers/renders';
+import {
+  cancelImport,
+  completeImport,
+  getImportSnapshot,
+  listImports,
+  putImportPart,
+  registerImport,
+} from '@/runtime/handlers/imports';
 import {
   answerSessionQuestion,
   cancelSession,
@@ -150,6 +164,10 @@ const handlers: HandlerTable = {
   getCourseScenes,
   getCourseProgress,
   putCourseProgress,
+  listQuizAttempts,
+  putQuizDraft,
+  putQuizSubmission,
+  putQuizGrading,
   renameCourse,
   moveCourse,
   deleteCourse,
@@ -188,6 +206,12 @@ const handlers: HandlerTable = {
   cancelRender,
   getRenderSnapshot,
   getRenderContent,
+  listImports,
+  registerImport,
+  putImportPart,
+  completeImport,
+  cancelImport,
+  getImportSnapshot,
   streamNotifications,
 };
 

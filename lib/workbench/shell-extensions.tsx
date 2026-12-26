@@ -114,7 +114,33 @@ export interface WorkbenchShellIdentity {
   readonly onSignOut?: () => void;
 }
 
+/**
+ * A built-in entry a host can hide: the settings, the knowledge base, the
+ * documentation link, the GitHub links, the project page type of an outline, and
+ * the About dialog and the beginner's guide of the account menu.
+ */
+export type WorkbenchShellEntry =
+  | 'settings'
+  | 'library'
+  | 'docs'
+  | 'github'
+  | 'projects'
+  | 'about'
+  | 'guide';
+
+/** A finished reply of the agent, as `messageActions` is given it. */
+export interface WorkbenchShellMessage {
+  /** Unique within the conversation, and the same after a reload. */
+  readonly id: string;
+  readonly text: string;
+}
+
 export interface WorkbenchShellExtensions {
+  /**
+   * Built-in entries to leave out. Only the buttons, links and menu items go: it
+   * is not a permission, and what they lead to still answers by address or API.
+   */
+  readonly hidden?: readonly WorkbenchShellEntry[];
   /**
    * Mirror pane changes at the current pathname instead of /workspace.
    * Only pane parameters are written. The host must accept direct visits to
@@ -146,6 +172,15 @@ export interface WorkbenchShellExtensions {
    * In-course editing stays contextual.
    */
   readonly newSessionView?: string;
+  /**
+   * Asked before My courses or the classic home moves a course to another folder,
+   * or out of its folder (`folder` is then absent). `false` leaves it where it is, and so does
+   * a rejection. Not asked for a folder created for the course.
+   */
+  readonly beforeMoveCourse?: (
+    course: { readonly id: string; readonly name: string },
+    folder?: { readonly id: string; readonly name: string },
+  ) => boolean | Promise<boolean>;
   readonly navItems?: readonly WorkbenchShellNavItem[];
   readonly accountMenuItems?: readonly WorkbenchShellMenuItem[];
   /** A line in the account block and the account menu header (a balance, a plan). */
@@ -155,6 +190,21 @@ export interface WorkbenchShellExtensions {
   readonly identity?: WorkbenchShellIdentity;
   /** Content under the home composer, such as a featured-course strip. */
   readonly homeSection?: ReactNode;
+  /**
+   * Beside the built-in actions in the header of an open course, on the
+   * standalone classroom page and in the workspace.
+   */
+  readonly courseActions?: (course: { readonly id: string; readonly name: string }) => ReactNode;
+  /** Beside the page number while a course is shown, for the page on screen. */
+  readonly sceneActions?: (courseId: string, sceneId: string) => ReactNode;
+  /** Under the last text of each finished reply in a workspace conversation. */
+  readonly messageActions?: (sessionId: string, message: WorkbenchShellMessage) => ReactNode;
+  /**
+   * Beside the sentence of a failure that has an error code: a refused message or
+   * generation, a failed page, a failed run. Return nothing for other codes.
+   * `retry` does what failed again; absent where the page itself offers no retry.
+   */
+  readonly errorAction?: (code: string, retry?: () => void) => ReactNode;
   /**
    * The guide course seeded into every owner's library the first time it
    * loads (see `lib/workbench/guide-course.ts`). `false` seeds nothing (and
@@ -180,17 +230,23 @@ export function mergeWorkbenchShellExtensions(
   inner: WorkbenchShellExtensions,
 ): WorkbenchShellExtensions {
   return {
+    hidden: [...(outer.hidden ?? []), ...(inner.hidden ?? [])],
     preservePathname: inner.preservePathname ?? outer.preservePathname,
     classroomHref: inner.classroomHref ?? outer.classroomHref,
     classroomExitHref: inner.classroomExitHref ?? outer.classroomExitHref,
     homeView: inner.homeView ?? outer.homeView,
     newSessionView: inner.newSessionView ?? outer.newSessionView,
+    beforeMoveCourse: inner.beforeMoveCourse ?? outer.beforeMoveCourse,
     navItems: [...(outer.navItems ?? []), ...(inner.navItems ?? [])],
     accountMenuItems: [...(outer.accountMenuItems ?? []), ...(inner.accountMenuItems ?? [])],
     accountSummary: inner.accountSummary ?? outer.accountSummary,
     accountBadge: inner.accountBadge ?? outer.accountBadge,
     identity: inner.identity ?? outer.identity,
     homeSection: inner.homeSection ?? outer.homeSection,
+    courseActions: inner.courseActions ?? outer.courseActions,
+    sceneActions: inner.sceneActions ?? outer.sceneActions,
+    messageActions: inner.messageActions ?? outer.messageActions,
+    errorAction: inner.errorAction ?? outer.errorAction,
     guideCourse: inner.guideCourse ?? outer.guideCourse,
   };
 }
@@ -216,6 +272,11 @@ export function WorkbenchShellExtensionsProvider({
 
 export function useWorkbenchShellExtensions(): WorkbenchShellExtensions {
   return useContext(WorkbenchShellExtensionsContext);
+}
+
+/** Whether the host hides a built-in entry (`hidden`). */
+export function useIsHidden(entry: WorkbenchShellEntry): boolean {
+  return useWorkbenchShellExtensions().hidden?.includes(entry) ?? false;
 }
 
 // Both the router and window.open consume these paths. Reject network paths,

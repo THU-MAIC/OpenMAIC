@@ -34,6 +34,8 @@ export const ERROR_CODES = {
   COURSE_VERSION_UNSUPPORTED: 'generic',
   COURSE_COPY_UNSUPPORTED: 'generic',
   COPY_LIMIT_REACHED: 'generic',
+  QUIZ_ATTEMPT_MOVED: 'generic',
+  QUIZ_CHANGED: 'generic',
   FOLDER_NOT_FOUND: 'generic',
   FOLDER_NAME_EMPTY: 'generic',
   FOLDER_NAME_TOO_LONG: 'generic',
@@ -132,6 +134,16 @@ export const ERROR_CODES = {
   RENDER_REJECTED: 'generic',
   RENDER_LOST: 'generic',
   UPLOAD_ABANDONED: 'generic',
+
+  // Course imports: why one is refused, and why one failed.
+  STORAGE_UNSUPPORTED: 'generic',
+  IMPORT_QUEUE_FULL: 'generic',
+  ACTIVE_IMPORT_LIMIT: 'generic',
+  IMPORT_INVALID_PACKAGE: 'generic',
+  IMPORT_INVALID_COURSE: 'generic',
+  IMPORT_UNSUPPORTED_VERSION: 'generic',
+  IMPORT_TOO_LARGE: 'generic',
+  IMPORT_FAILED: 'generic',
 
   // Generations.
   ACTIVE_RUN_LIMIT: 'copy',

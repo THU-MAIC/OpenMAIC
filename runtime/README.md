@@ -23,7 +23,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, notifications)
+├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, imports, notifications)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -62,7 +62,7 @@ What the forwarder does:
 - It passes the contract's operations only, with their own parameters and
   headers (`accept`, `idempotency-key`, `last-event-id`), and the body up to the
   operation's limit. A `POST` from another site's page is refused (`403`).
-- For a start it also passes the browser's other headers, which a host's
+- For a start, a confirmed outline and a Retry it also passes the browser's other headers, which a host's
   `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
   `x-openmaic-principal`, `x-openmaic-key-scope`, hop-by-hop headers and what
   describes the browser's own connection (`host`, `content-length`,
@@ -182,7 +182,8 @@ the service key. Everything else a host adds is a hook it registers at startup:
 The generation run hooks (`lib/server/generation-run-hooks`) keep working:
 `authorizeStart` is asked for a start through the kernel too, with the origin
 `generation-runs`, before the transaction that creates the run, which gets the
-`runId` the hook was told. Its `request` carries the caller's headers without
+`runId` the hook was told, and before a confirmed outline or a Retry puts a run
+back to work. Its `request` carries the caller's headers without
 `authorization` and `x-openmaic-principal`: the transport removes the
 runtime's own credentials before any handler sees the headers.
 `authorizeSessionTurn` is asked before each message to the agent,
@@ -200,7 +201,7 @@ defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 ## The contract
 
 Each business area is a resource: `generations`, `courses`, `folders`,
-`sessions`, `materials` with `material-folders`, `renders`. They follow the same pattern:
+`sessions`, `materials` with `material-folders`, `renders`, `imports`. They follow the same pattern:
 
 | Operation | Shape |
 | --- | --- |
@@ -332,8 +333,9 @@ unchanged.
 its own courses, and lists those the host's `library.list` adds. Whoever knows
 the id of a course may read it (`owned: false`) and learn in it, listed or not:
 reading goes by the same function as the document route the classroom opens a
-course through (`decideDocumentAccess`). Changing another owner's course, and a
-missing or deleted course, answer `404 NOT_FOUND` without saying why.
+course through (`decideDocumentAccess`), which a host can narrow with
+`courses.authorizeRead`. Changing another owner's course, and a missing or
+deleted course, answer `404 NOT_FOUND` without saying why.
 
 - **`seq`.** A course's is its document revision, raised by every write of the
   course or a page of it, whoever writes. The snapshot has one per page as well,
@@ -354,6 +356,14 @@ missing or deleted course, answer `404 NOT_FOUND` without saying why.
   it is no command and no notification names it, since a lecture saves its
   position again and again. The classroom keeps a position in the browser only
   until the Runtime has it (`lib/playback/position.ts`).
+- **`/v1/courses/{id}/quizzes`** holds the caller's latest attempt at each quiz
+  (`lib/server/quizzes/`), in `runtime_sessions` (kind `quizAttempt`). The
+  Runtime marks it: choices when it is handed in, written answers with the model
+  afterwards, in this process and for at most 90 seconds. There is no worker
+  behind that. What the model did not grade, or a restart cut off, is
+  `ungraded`, has no score, and is graded when the learner asks again. The
+  questions are kept with the attempt, so editing the course changes no result.
+  The writes are `PUT`s the client can repeat: it names the attempt itself.
 
 ### Conversations in the contract
 
@@ -433,6 +443,25 @@ browser. `GET /v1/renders` says whether this installation can render at all
   itself is removed.
 - **Errors.** `errorCode` says why an export failed. What the render service
   said about it is only in the server's log and table.
+
+### Course imports in the contract
+
+The `imports` resource turns a course package (`.maic.zip`) into a course of the
+owner (`lib/server/course-import/**`). It is uploaded and queued like a video
+export, and kept in the same table.
+
+- **One course or none.** The course is created in the transaction that ends the
+  import, under the id of the import, and appears in `courseId`. An import that
+  breaks off is taken up again, by another process too, and goes on with the
+  files it has not stored yet. After three attempts it fails.
+- **Limits.** A package has at most 1 GiB, 10,000 entries and 2 GiB unpacked, a
+  file in it 200 MB, and its manifest 64 MiB. An owner has at most three
+  unfinished imports, a deployment 20; a Runtime works on one at a time.
+- **The package is checked as a whole** before a file of it is stored: names out
+  of the package, duplicates, links and encrypted files are refused, and so is a
+  course that could not be saved. Nothing in it is written to disk or run.
+- **Errors.** `errorCode` says why an import failed; the same package would fail
+  again, unless it is `ASSET_QUOTA_EXCEEDED` or `IMPORT_FAILED`.
 
 ### Generation runs in the contract
 

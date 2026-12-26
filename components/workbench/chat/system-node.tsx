@@ -15,6 +15,7 @@
  */
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, Info, SquarePen } from 'lucide-react';
+import { ErrorAction } from '@/components/error-action';
 import type { ChatNode } from '@/lib/workbench/session-store';
 import { defaultWorkbenchTranslator, type WorkbenchTranslator } from '@/lib/i18n/workbench';
 import { useNewChatHost } from '@/lib/workbench/new-chat-host';
@@ -89,6 +90,7 @@ export function SystemNode({
             {t('workbench.system.startNewChat')}
           </button>
         ) : null}
+        <ErrorAction code={node.errorCode} />
         {notice.detail ? (
           <>
             <button

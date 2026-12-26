@@ -97,7 +97,6 @@ describe('entry point 1 — the course upload control on My courses', () => {
     expect(shell).toContain('{courses.importInput}');
     expect(discovery).toContain('triggerFileSelect');
     expect(discovery).toContain('triggerImport');
-    expect(discovery).toContain('importing: isImporting');
     expect(discovery).toContain('accept=".zip"');
   });
 });

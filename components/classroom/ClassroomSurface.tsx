@@ -62,9 +62,8 @@ const log = createLogger('Classroom');
 
 type ClassroomLoadOutcome = 'loaded' | 'unavailable' | 'absent' | 'failed' | 'cancelled';
 
-// stage_link can become visible shortly before its document. Probe only that
-// explicit availability gap, with a small bounded backoff; media conversion
-// and ordinary failures never enter this schedule.
+// The pane asks a few more times for a course that is not there; media
+// conversion and ordinary failures never enter this schedule.
 export function ClassroomSurface(props: { classroomId: string; variant?: 'page' | 'pane' }) {
   return (
     <PblActivityProvider classroomId={props.classroomId}>
@@ -153,8 +152,7 @@ function ClassroomSurfaceContent({
           if (variant === 'page') {
             setNotFound(true);
           }
-          // Inside the workspace the pane treats a miss as the bounded
-          // availability gap (stage_link can land before the document).
+          // Inside the workspace the pane asks a few more times before it says so.
           return 'absent';
         }
 

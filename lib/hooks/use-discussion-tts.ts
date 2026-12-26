@@ -415,7 +415,14 @@ export function useDiscussionTTS({
       }
 
       const index = agentIndexMap.current.get(agentId!) ?? 0;
-      return resolveAgentVoice(agent, index, providers, agentVoiceOverrides, unverifiedProviderId);
+      return resolveAgentVoice(
+        agent,
+        index,
+        providers,
+        agentVoiceOverrides,
+        unverifiedProviderId,
+        globalTtsProviderId,
+      );
     },
     [
       agents,

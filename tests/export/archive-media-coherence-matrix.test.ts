@@ -73,7 +73,7 @@ import {
   mediaPosterArchivePath,
   legacyAudioMediaIndexEntry,
 } from '@/lib/export/classroom-zip-utils';
-import { importedAudioContentType, importedMediaKind } from '@/lib/import/use-import-classroom';
+import { importedAudioContentType, importedMediaKind } from '@/lib/import/classroom-archive';
 import {
   buildTimeline,
   buildTimelineOptions,
@@ -151,7 +151,7 @@ function plannedEntry(kind: 'audio' | 'video', meta: AssetMeta): AssetPlanEntry 
 }
 
 function expectImportedMediaMetadata(mimeType: string, kind: 'image' | 'video'): void {
-  // materializeImportedMedia forwards the serialized MIME as pool contentType
+  // storeImportedMedia forwards the serialized MIME as pool contentType
   // and derives mediaType through importedMediaKind.
   expect(mimeType.startsWith(`${kind}/`)).toBe(true);
   expect(importedMediaKind(mimeType)).toBe(kind);
@@ -160,7 +160,7 @@ function expectImportedMediaMetadata(mimeType: string, kind: 'image' | 'video'):
 function expectImportedAudioMetadata(metadata: MediaIndexEntry): void {
   expect(metadata.type).toBe('audio');
   expect(metadata.mimeType?.startsWith('audio/')).toBe(true);
-  expect(importedAudioContentType(metadata, '')).toBe(metadata.mimeType);
+  expect(importedAudioContentType(metadata)).toBe(metadata.mimeType);
   expect(canonicalArchiveMedia('audio', { extension: metadata.format })).toEqual({
     extension: metadata.format,
     mimeType: metadata.mimeType,

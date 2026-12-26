@@ -157,7 +157,8 @@ credential:
 - **Documents.** A read is capability-by-id: if the stage meta exists and is
   not tombstoned, `decideDocumentAccess` allows it with no owner check
   (`lib/persistence/document-access.ts`), so anyone who can reach the endpoint
-  and knows a stage id can read that course. Writes and deletes are
+  and knows a stage id can read that course, unless a host decides otherwise
+  ([Who may read a course](#who-may-read-a-course)). Writes and deletes are
   owner-checked.
 - **Runtime sessions** (`/runtime/*`) are partitioned by learner key, and the
   learner key **is the owner id**. The browser learns it from
@@ -391,6 +392,21 @@ defaults to 30 s, while Docker's `stop_grace_period` defaults to 10 s, which the
 default wait fills. To wait longer, raise the grace with it; the bundled Compose
 setup waits 25 s within a 30 s grace.
 
+To have learners confirm before a course changes folders in My courses or on the classic home, add `beforeMoveCourse`
+to the value of your `WorkbenchShellExtensionsProvider`
+(`lib/workbench/shell-extensions.tsx`):
+
+```tsx
+beforeMoveCourse: (course, folder) =>
+  folder?.id !== sharedFolderId || askToShare(course.name), // your own dialog
+```
+
+It is asked when a course is dragged or moved from its menu, and `folder` is absent when the
+course leaves its folder. The course stays where it is until the answer, and stays there if it
+is `false` or the promise rejects. A folder created for the course from that menu is not asked
+about. This is no permission: the agent, the command line and the API move courses without
+asking.
+
 ## The host directory
 
 A deployment keeps its own code in `host/`, at the root of the repository.
@@ -462,6 +478,55 @@ export async function metadata(): Promise<Metadata> {
   };
 }
 ```
+
+To leave out built-in entries your deployment does not offer, name them in `hidden`:
+
+```tsx
+// host/school-shell.tsx
+'use client';
+import type { ReactNode } from 'react';
+import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
+
+const extensions = { hidden: ['settings', 'docs', 'github'] } as const;
+
+export function SchoolShell({ children }: { children: ReactNode }) {
+  return (
+    <WorkbenchShellExtensionsProvider value={extensions}>{children}</WorkbenchShellExtensionsProvider>
+  );
+}
+```
+
+| Name | Left out |
+|---|---|
+| `settings` | Every button that opens the settings: account menu, search, classroom header, classic home. Language and theme stay |
+| `library` | The knowledge base in the rail, the search and the `@` menu. Files can still be attached |
+| `docs` | The documentation link of the account menu |
+| `github` | The GitHub links on the home page, in the account menu and in the About dialog |
+| `projects` | The project type of a page when an outline is edited. The agent can still make projects |
+| `about` | The About dialog of the account menu |
+| `guide` | The beginner's guide of the account menu. It still opens by itself on a first visit |
+
+This hides entries and grants or refuses nothing: the pages still open by address, and
+the APIs still answer. To refuse something, use the hooks below or your auth methods.
+
+The same value can add your own buttons to an open course and to conversations. Each is a
+function that returns what to show, or nothing:
+
+| Function | Shown |
+|---|---|
+| `courseActions({ id, name })` | In the header of an open course, on the classroom page and in the workspace |
+| `sceneActions(courseId, sceneId)` | Beside the page number, for the page on screen |
+| `messageActions(sessionId, { id, text })` | Under each finished reply in a workspace conversation. `id` is the same after a reload |
+| `errorAction(code, retry?)` | Beside a failure with that code: a refused message or generation, a failed page, a failed run. `retry()` does it again, where the page itself offers that |
+
+```tsx
+const extensions = {
+  courseActions: (course) => <ShareButton courseId={course.id} />,
+  errorAction: (code) => (code === 'NO_CREDITS' ? <a href="/billing">Top up</a> : null),
+} satisfies WorkbenchShellExtensions;
+```
+
+The code is the one your own hook refused with. Its sentence comes from `errorSentences`.
 
 **`host/proxy.ts`** runs before the anonymous owner is established and before
 `ACCESS_CODE` is checked. Return
@@ -1008,7 +1073,7 @@ participants) and refuses the merged-away account in its auth method. `OWNER_WRI
 
 ## Host extension hooks
 
-A host can add product behavior at four points without forking a route. They
+A host can add product behavior without forking a route. Hooks
 are registered once at startup alongside the owner auth methods, then
 sealed on first use (a second call, or a call after the
 server started using them, throws). A plain object or a class instance both
@@ -1042,6 +1107,10 @@ configurePersistenceHooks({
         [actor.ownerId, courseId, attributes.plan],
       );
     },
+    // Who besides its owner may read it. Without this, everyone who has its link.
+    async authorizeRead({ principal, courseId }) {
+      return { allow: await isEnrolled(principal.ownerId, courseId) }; // host code
+    },
   },
   // The courses the web app lists besides the owner's own.
   library: {
@@ -1055,8 +1124,8 @@ configurePersistenceHooks({
     },
   },
   // Upload admission (req.operation: 'create' | 'replace'), before any byte
-  // is stored or counted. Also asked before a classroom import stores its PBL
-  // project packages; a refusal fails that import.
+  // is stored or counted. The files of an imported course are not asked about
+  // here: authorizeUpload is asked about its package.
   async beforeAssetAllocate(principal, req) {
     const exhausted = await uploadBudgetExhausted(principal.ownerId, req.headers); // host code
     return exhausted
@@ -1077,8 +1146,9 @@ configureAssetByteStore({
 |---|---|---|
 | `courses.authorizeCreate({ actor, courseId })` | Once per created course, before it commits | Resolve `{ allow: true, attributes? }` or `{ allow: false, message? }`. A refusal creates nothing and answers `403 CREATE_REFUSED` (on `/api/persistence` and `POST /v1/courses`). `attributes` (string values, at most 8 KiB) are stored in the transaction that creates the course. The creation holds locks while it waits: a throw, a malformed answer or none within 5 seconds is a `500`, and nothing is created. No other connection sees the course yet, so write rows that reference it in `onCreated`. |
 | `courses.onCreated({ actor, courseId, attributes })` | After the creation committed | Best effort, **at most once: a call can be missed**, and a failure is logged and ignored. Not awaited by the creation. See [Creating courses](#creating-courses). |
+| `courses.authorizeRead({ principal, courseId, ownerId })` | Every read of a course by someone who does not own it | Resolve `{ allow: true }` or `{ allow: false }`. A refusal answers as a course that does not exist. A throw, a malformed answer or none within 5 seconds fails the read with a `500`. See [Who may read a course](#who-may-read-a-course). |
 | `library.list({ principal, ownedStageIds })` | The web app's course list (`/v1/courses`), and a read of a course that is not the reader's own | Also given `queryable`, a pooled connection to core's database (deprecated: use the host's own). Resolve at most 5000 stage ids (more is a `500`). The list holds them besides the principal's own courses, as the usual items, the last changed first and without duplicates, and drops every id that names no live course (deleted, unclaimed, or not addressable at all, such as `..` or one containing NUL). `folderId` is shown only on the principal's own courses. |
-| `beforeAssetAllocate(principal, req)` | Every upload over `/api/persistence/assets`: `POST /assets` (`req.operation: 'create'`) and `PUT /assets/{id}/content` (`'replace'`, with the decoded `req.assetId`), after the owner is resolved and before the body is read. Also every project package install over `POST /api/pbl/v3/packages` (`req.operation: 'create'`), once per request, after the body is read and validated and before any package is stored | Resolve `undefined` to proceed or a `Response` to answer with it; nothing is stored and no quota is counted. Refusing a package install fails the whole classroom import that sent it, because the import stops before it writes the course. Decide on `operation` / `assetId`, which are the storage handler's own routing; `url` is the request as received. Media an agent run generates on the server is not an HTTP upload and does not pass this hook; the per-owner quota still bounds it. |
+| `beforeAssetAllocate(principal, req)` | Every upload over `/api/persistence/assets`: `POST /assets` (`req.operation: 'create'`) and `PUT /assets/{id}/content` (`'replace'`, with the decoded `req.assetId`), after the owner is resolved and before the body is read. | Resolve `undefined` to proceed or a `Response` to answer with it; nothing is stored and no quota is counted. Decide on `operation` / `assetId`, which are the storage handler's own routing; `url` is the request as received. Media an agent run generates on the server and the files of an [imported course](#uploaded-files) are no HTTP upload and do not pass this hook; the per-owner quota still bounds it. |
 | `configureAssetByteStore({ name, create, signsReadUrls? })` | Lazily, by the persistence route and by the asset collector | `create({ queryable })` returns an `AssetByteStore` (`@openmaic/storage`) that keeps bytes outside the registry database and declares it with `writesOutsideRegistryDatabase: true`. The flag is trusted: a store that sets it but writes through the registry database can deadlock. Replaces the `ASSET_S3_BUCKET` switch; setting both stops the server. |
 
 #### Files of older materials
@@ -1142,6 +1212,42 @@ owner's courses from its own ownership records.
 Runtime for a generation, the agent and `/v1/courses`. See
 [Registering hooks in both processes](#registering-hooks-in-both-processes).
 
+#### Who may read a course
+
+Whoever has the link of a course that is not deleted can read it and learn in
+it. A host that wants to limit that, for example to the members of a class,
+registers `courses.authorizeRead`. It is asked wherever a course is read:
+
+- opening it in the classroom;
+- its state (`/api/stage-meta/{id}`), its roster, and copying it;
+- reading and learning in it through the Runtime: `/v1/courses/{id}`, the
+  classroom chat, projects;
+- its images, videos and recordings, under `/api/classroom-media/{id}` and by
+  their own id (`/api/persistence/assets/{id}/content`). A file is readable to
+  whoever may read one of the courses that use it. A copy of a course gets the
+  files that who copies it may read; the others are missing from it;
+- naming a file of the old shared partition in a course of one's own. If the
+  writer may read none of the courses that use it, the write is refused with
+  `403 ASSET_NOT_FOUND`. What a course already names stays.
+
+What to know when you write one:
+
+- The owner always reads its own course; the hook is not asked.
+- It decides reading only. Leave a course you refuse out of `library.list` too,
+  or it is listed and cannot be opened. Changing a course stays with its owner.
+- It is asked again for every request, for each image too, so answer from a
+  cache or an indexed table. A new answer counts from the next request on; what
+  a page has already loaded stays in it.
+- Work without a request, such as the report of a project, knows the reader by
+  its owner id alone: `principal.channel` is `'stored'` and the roles a sign-in
+  brings are missing. Decide by `principal.ownerId`.
+- With the hook, `/api/classroom-media/{id}`, which otherwise needs no identity,
+  resolves the owner of the request as the others do.
+- Files of a classroom from before courses were kept in the database have no
+  owner to ask about and stay readable by their address, until the classroom is
+  imported. The same goes for a file of the old shared partition that no course
+  uses.
+
 #### Removed: the transaction hooks
 
 `authorizeCreate(tx, actor, stageId)` and `onCreate(tx, actor, stageId)` are
@@ -1163,7 +1269,9 @@ transaction that creates the run. A hook that used `tx` moves on like this:
 ```ts
 // At most 100 courses a day for the whole school. hostDb is host code; here its
 // tables are in core's database, so one statement can look for the runs.
-async authorizeStart({ runId, ownerId }) {
+async authorizeStart({ runId, ownerId, action }) {
+  // A confirmation or a Retry continues a course that was counted at its start.
+  if (action !== 'start') return { allow: true };
   return hostDb.transaction(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock(hashtext('my-host.starts'))");
     await db.query(
@@ -1201,7 +1309,8 @@ order the provider answers in, and asks the provider once per page of the list.
 The provider decides what is listed, not what may be read: in the Runtime, as in
 the document route, whoever knows the id of a course that is not deleted can read
 it and learn in it, and only its owner can change it. Leaving a course out of the
-list again does not take it away from someone who has its link.
+list again does not take it away from someone who has its link;
+[`courses.authorizeRead`](#who-may-read-a-course) does.
 
 **When you upgrade:** the web app's course list used to be `GET /api/stages`,
 which is removed. A provider can no longer hide an owner's own courses or choose
@@ -1226,6 +1335,7 @@ memory has one copy in each process; keep what both need in your own database.
 |---|---|---|
 | Owner auth methods | Every request of a browser, also those it forwards to the Runtime | |
 | `courses.authorizeCreate`, `courses.onCreated` | A course that a page saves | A course that a generation, the agent or `/v1/courses` creates |
+| `courses.authorizeRead` | The classroom page, media, copying | `/v1/courses/{id}`, the classroom chat, projects |
 | `library` | Opening a project of a course that is not the learner's own | `/v1/courses`, which the web app lists its courses through, and every other read of a course that is not the reader's own |
 | `beforeAssetAllocate` | Every upload | |
 | `configureMaterialByteStore` | Reads, writes and deletes | Reads, writes, deletes and cleanup |
@@ -1280,13 +1390,55 @@ configureGenerationRunHooks({
 
 | Hook | Called | Contract |
 |---|---|---|
-| `authorizeStart(context)` | For a start on every route, after the body, required-model, material, agent and run-limit checks and **before** the transaction that creates the run, so it may use the network or your own database. An `allow` is not a receipt: the run limits are decided in that transaction, so the start can still be refused. Do not charge here. `context` carries `runId` (the id the run is created under), `principal`, `ownerId`, `input`, `request` and `origin` (`'generation-runs'` or `'generate-classroom'`). A start through the Runtime (every start in the web app) has the origin `'generation-runs'` and [the headers described below](#what-authorizestart-sees-of-the-request); one repeated with the same `Idempotency-Key` answers the first run and does not ask the hook again, while two at the same time both ask, each with its own `runId`, and create one run. A Retry of an image or a video in a course that no run produced starts a run that generates only that: `input.media` names the course and the elements. It reports `started` and `completed` at once, and its work is an execution of its own (`wrapExecution`). | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`. A refusal answers with that status (400-599), `errorCode: code` and `error: message`, and no run is created. The web app shows [the sentence of the code](#what-the-owner-sees-of-a-generations-failure), not `message`. `attributes` (string values, at most 8 KiB) are stored on the run, never shown to its owner, and handed to the other hooks. A throw, a malformed answer or none within 5 seconds is a `500`, and no run is created. |
+| `authorizeStart(context)` | For a start on every route, after the body, required-model, material and agent checks and **before** the transaction that creates the run, so it may use the network or your own database. Also when the owner confirms an outline or tries again; see [Confirmations and Retries](#confirmations-and-retries). An `allow` is not a receipt: the run limits are decided in the transaction, so the request can still be refused. Do not charge here. `context` carries `action` (`'start'`, `'confirm-outline'` or `'retry'`), `runId` (the id the run is created under), `principal`, `ownerId`, `input`, `request` and `origin` (`'generation-runs'` or `'generate-classroom'`). A start through the Runtime (every start in the web app) has the origin `'generation-runs'` and [the headers described below](#what-authorizestart-sees-of-the-request); one repeated with the same `Idempotency-Key` answers the first run and does not ask the hook again, while two at the same time both ask, each with its own `runId`, and create one run. A Retry of an image or a video in a course that no run produced starts a run that generates only that: `input.media` names the course and the elements. It reports `started` and `completed` at once, and its work is an execution of its own (`wrapExecution`). | Resolve `{ allow: true, attributes?, limits? }` or `{ allow: false, status, code, message, headers? }`. `limits` says how many courses this owner may have; see [Limits for one owner](#limits-for-one-owner). A refusal answers with that status (400-599), `errorCode: code` and `error: message`, and no run is created. The web app shows [the sentence of the code](#what-the-owner-sees-of-a-generations-failure), not `message`. `attributes` (string values, at most 8 KiB) are stored on the run, never shown to its owner, and handed to the other hooks. A throw, a malformed answer or none within 5 seconds is a `500`, and no run is created. |
 | `authorizeSessionTurn(context)` | For every message to the agent of the workbench, before it is posted: one that starts a conversation (`action: 'create'`), one sent to it (`'send'`) and an answer to a question (`'answer'`). Not for stopping, renaming or deleting a conversation. `context` also carries `principal`, `ownerId`, `sessionId?`, `courseId?`, `running` and `headers`. See [Messages to the agent](#messages-to-the-agent). | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`, with a status of 400-499 other than 401. A refusal answers with that status, code and message, and nothing is posted. The web app shows its own sentence, not `message`; see [Messages to the agent](#messages-to-the-agent). A throw, a malformed answer or none within 5 seconds is a `500 TURN_CHECK_FAILED`, with the same effect. |
-| `authorizeUpload(context)` | Before a file is uploaded to the knowledge base, from the home page, a conversation, the command line or the API: when it is registered, after the checks of its type and size. `context` carries `principal`, `ownerId`, `name`, `mimeType`, `bytes` and `headers`. See [Uploaded files](#uploaded-files). | As for `authorizeSessionTurn`. After a refusal there is no material. A throw, a malformed answer or none within 5 seconds is a `500 UPLOAD_CHECK_FAILED`, with the same effect. |
+| `authorizeUpload(context)` | Before a file is uploaded to the knowledge base, from the home page, a conversation, the command line or the API: when it is registered, after the checks of its type and size. Also before a course package is uploaded for an import (`mimeType: 'application/zip'`). `context` carries `principal`, `ownerId`, `name`, `mimeType`, `bytes` and `headers`. See [Uploaded files](#uploaded-files). | As for `authorizeSessionTurn`. After a refusal there is no material, or no import. A throw, a malformed answer or none within 5 seconds is a `500 UPLOAD_CHECK_FAILED`, with the same effect. |
 | `authorizeMaterial(context)` | In the background, for every uploaded file: with `stage: 'original'` before anything reads it, then with `stage: 'text'` before the text found in it is kept. `context` also carries `materialId`, `ownerId`, `currentOwnerId`, `attributes`, `mimeType`, `bytes`, and `read()` or `text`. See [Uploaded files](#uploaded-files). | Resolve `{ allow: true }` or `{ allow: false, code, message }`. Until both stages were allowed nothing uses the file. After a refusal its processing has failed with your code. A throw, a malformed answer or none within 30 minutes is tried again, at most three times in all. |
 | `wrapExecution(context, execute)` | Around every claimed execution of a run: the first claim, a takeover after a lease went stale (`takeover: true`), the claim after an outline confirmation or a Retry, and one for a paused or completed run's media (`kind: 'generation-run'`, with `runId`, `ownerId` as stored, `currentOwnerId` after account claims, `stageId?`, `attributes`). Also around each background extraction of an uploaded material (`kind: 'material-extraction'`, with `materialId`, `attributes` from `authorizeUpload`, `attempt`, which starts at 1 and counts up until the owner tries again, and `origin`: `'library'` for an uploaded file, `'session'` for one attached to a conversation before those were kept in the knowledge base). One extraction is one execution, whatever it tried: a parsing service that failed and the built-in parser that stood in for it are not counted apart. Reusing a stored result of the same file is no execution. An extraction that a passing failure or a restart ended is claimed again, and that is an execution of its own (at most three until the owner tries again). Also around each run of the workbench's agent (`kind: 'agent-session'`) and around the request that names a conversation (`kind: 'session-title'`); see [Runs of the agent](#runs-of-the-agent) for both. **More kinds may be added**: act on the kinds you know and call `execute` for any other. | Call `execute` once and answer what it answers. Throwing before `execute` refuses the execution: the run pauses at its step with the classified failure (its pending media fails instead, for a media-only execution), and the owner's Retry resumes it; an extraction fails; an agent run fails and the message is kept; a conversation has no title for now. |
 | `classifyFailure(error)` | Before the built-in retry and error-code decisions of a run step, the outline stream's retries, the model fallback, a media item, a material extraction and an agent run. The errors a failure wraps (`cause`, `lastError`, `errors`) are asked too. | Answer `{ errorCode, retryable, statusCode? }` for the host's own errors, `undefined` otherwise. `retryable: false` skips the remaining automatic retries (the provider SDK's own retries of a retryable status included) and the fallback model and pauses the run at that step with `errorCode`. An answer also overrides the built-in rule for a provider's explicit quota refusal, which otherwise skips the automatic retries but may still use the fallback model. A media item keeps its Retry; an extraction records `retryable`; an agent run is not tried again by itself. A throwing classifier is ignored. |
 | `onRunEvent(event)` | After a run's transition commits: `started`, `outline-ready`, `scene-appended`, `paused`, `completed`, `ended` (by a discard or a course deletion too). Each carries `runId`, `ownerId` (as stored), `currentOwnerId` (the account the run was claimed into since, resolved as for `wrapExecution`) and `attributes`. | Attribute usage to `currentOwnerId`. Called in commit order within a process, not awaited. The current owner is looked up for at most 5 s (else the stored owner is reported, with a warning), and at most 1000 notifications wait in a process: one that finds the queue full is dropped, with a warning that counts the drops; a throw or rejection is logged and ignored and never affects the run. Best effort, at most once: a process that stops between the commit and the call does not repeat it, so do not bill from it. The run's event log stays the record. |
+
+#### Confirmations and Retries
+
+`authorizeStart` is also asked when the owner puts an existing run back to work:
+
+- `action: 'confirm-outline'`: the owner confirms the outline.
+- `action: 'retry'`: the owner tries again where the run stopped. With
+  `media: { elementId }`, only that image or video is generated again; the course
+  may be complete by then. That includes a course that no run produced: the first
+  Retry of an image there is a `start`, and trying again after it failed is a `retry`.
+
+`runId` is the run's, `input` is what it was created with, and `attributes` is what
+you attached to it before. Attributes in your answer replace those; leave them out
+to keep them. After a refusal, a throw or no answer within 5 seconds the run is as
+it was, and the owner can try again.
+
+You are asked only about a command that would be carried out: not about the repeat
+of one with the same `Idempotency-Key`, a run of another owner, or a run in a state
+the command does not fit. You are not asked when an outline confirms itself after
+its countdown, or when a run goes on after a restart: nobody asked for anything
+then. A hook that counts courses should look at `action`, or it counts a course
+again with every Retry.
+
+#### Limits for one owner
+
+`OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER` and `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER` hold
+for every owner. `authorizeStart` can answer other limits for the owner who asks,
+for example when one account stands for a whole class:
+
+```ts
+return { allow: true, limits: { maxActive: 10, maxWaiting: null } };
+```
+
+- `maxActive`: courses in progress. It applies to a start, a confirmation and a
+  Retry, but not to a Retry of one image or video, which takes no place.
+- `maxWaiting`: courses waiting for their outline to be confirmed. It applies to a
+  start.
+
+A limit is a whole number from 1, or `null` for none. One you leave out is the
+installation's. The limits of the answer count for that request, and simultaneous
+requests cannot exceed them. `limits` in the list of generations
+(`GET /v1/generations`) stays the installation's.
 
 #### What `authorizeStart` sees of the request
 
@@ -1438,6 +1590,9 @@ async authorizeMaterial(context) {
   for the code, or “This file cannot be used”. `message` goes to the browser's
   console. The API answers the reason `refused`, `errorCode` and `message` in the
   material's `failure`.
+- **A course package** (`.maic.zip`) that is imported goes through
+  `authorizeUpload` with the type `application/zip`, and not through
+  `authorizeMaterial`. The attributes of the answer are not kept.
 - **Every upload is asked about**, also one whose text is taken from an earlier
   upload of the same file.
 - **Every try starts over**: a passing failure or a restart asks about the file
@@ -1630,3 +1785,42 @@ one made of its provider and task, the same after every restart.
 
 `wrapExecution` and this hook work together: `wrapExecution` sees a generation or
 an agent run as a whole, this hook each request inside it.
+
+### Model access for learner projects
+
+A project that declares model access can call a host's HTTPS endpoint from the
+regular code image. Register the same provider in both server processes.
+
+```ts
+// host/server.ts
+import { configureProjectModelProvider } from '@/lib/server/project-model';
+
+export const registerHost = () => {
+  configureProjectModelProvider({
+    baseUrl: () => 'https://models.example.org/api/v1',
+    issue: async (context) => ({ OPENAI_API_KEY: await issueScopedToken(context) }),
+    verify: assertTokenValid,
+  });
+};
+```
+
+Implement both helpers in the host. Each receives `studyId`, `environmentId`,
+`ownerId` and `stageId`. Return the same variables on retries for one environment.
+Only `OPENAI_API_KEY` is required from `issue`. The Runtime sets `OPENAI_BASE_URL`
+from `baseUrl()` (an HTTPS URL ending in `/v1`) and `OPENAI_MODEL` to `project`.
+You can supply additional variables. A missing or blank key or a conflicting
+value for either fixed variable stops preparation before allocation.
+
+Preparing an existing environment only verifies its token. Either hook can throw
+a `SandboxError` with a public refusal. For a custom code, use
+`hostErrorCode('PROJECT_TOKEN_EXPIRED')` from `@/runtime/contract/schema/error-codes`
+and [register the learner-facing sentence](#sentences-for-your-own-codes) in
+`host/web.tsx`. Other failures and the 10-second timeout
+return a generic retry message.
+
+The sandbox allows outbound traffic to the endpoint's **hostname** only. Use a
+dedicated domain because the network rule cannot restrict paths or ports.
+Learner code can read the variables, so issue a scoped token and keep upstream
+keys outside the sandbox. Verification sandboxes stay offline. Without a
+provider, model projects still require `OPENMAIC_PROJECT_MODEL_TEMPLATE` and
+its local relay.

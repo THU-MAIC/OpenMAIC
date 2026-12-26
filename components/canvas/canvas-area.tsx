@@ -22,7 +22,7 @@ import type { Scene, StageMode } from '@/lib/types/stage';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { ContainBox } from '@/components/edit/ContainBox';
 import { useInWorkbenchPanel } from '@/lib/workbench/panel-context';
-import type { PPTElement } from '@openmaic/dsl';
+import type { PPTElement, PPTElementLink } from '@openmaic/dsl';
 import type { WhiteboardElementReference } from '@/lib/types/chat';
 import { SlideElementPickOverlay } from '@/components/canvas/slide-element-pick-overlay';
 
@@ -46,6 +46,8 @@ interface CanvasAreaProps extends CanvasToolbarProps {
   readonly onPickWhiteboardElement?: (element: PPTElement) => void;
   readonly onPickElement?: (element: PPTElement) => void;
   readonly onCancelElementPick?: () => void;
+  /** A link on the slide was clicked. */
+  readonly onLinkClick?: (link: PPTElementLink) => void;
 }
 
 export function CanvasArea({
@@ -88,6 +90,7 @@ export function CanvasArea({
   onPickElement,
   onPickWhiteboardElement,
   onCancelElementPick,
+  onLinkClick,
 }: CanvasAreaProps) {
   const { t } = useI18n();
   const inWorkbenchPanel = useInWorkbenchPanel();
@@ -236,7 +239,7 @@ export function CanvasArea({
           {currentScene && !whiteboardOpen && (
             <div className="absolute inset-0">
               <SceneProvider>
-                <SceneRenderer scene={currentScene} mode={mode} />
+                <SceneRenderer scene={currentScene} mode={mode} onLinkClick={onLinkClick} />
               </SceneProvider>
             </div>
           )}
@@ -291,6 +294,7 @@ export function CanvasArea({
                         <TechnicalDetails
                           code={generationFailureDetail?.errorCode}
                           message={generationFailureDetail?.message}
+                          onRetry={onRetryGeneration}
                         />
                       </div>
                     )}

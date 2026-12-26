@@ -33,7 +33,6 @@ import {
   updateCustomAgent,
 } from './client';
 import { customAgentFields, customAgentFieldsSchema, customAgentSchema } from './schema';
-import { isKnownTTSProviderId } from '@/lib/audio/constants';
 import type { PendingLegacyAgent } from '@/lib/legacy-browser-import/agents-import';
 import type { GeneratedAgentConfig } from '@/lib/types/stage';
 import { USER_AVATAR } from '@/lib/types/roundtable';
@@ -79,9 +78,10 @@ function readOnlyError(id: string): Error {
   return new Error(`Agent ${id} is built in and cannot be changed`);
 }
 
-/** A custom agent as the server answered it, with a voice this app can use. */
+/** Keep portable bindings for resolution at playback, without accepting inherited keys. */
 function usableCustomAgent(agent: AgentConfig): AgentConfig {
-  if (!agent.voiceConfig || isKnownTTSProviderId(agent.voiceConfig.providerId)) return agent;
+  if (!agent.voiceConfig || !Object.hasOwn(Object.prototype, agent.voiceConfig.providerId))
+    return agent;
   const { voiceConfig: _unknownProvider, ...rest } = agent;
   return rest;
 }
@@ -331,9 +331,7 @@ export function agentsToParticipants(
  * registry in memory only, so nothing written here becomes durable.
  * Clears previously loaded generated agents first (even when the new roster is
  * empty) so a prior classroom's roster cannot leak into the current one.
- * The contract keeps `voiceConfig.providerId` an open string; a binding whose
- * provider is not registered in this app is dropped here (the agent keeps its
- * voiceDesign, and the TTS path falls back at call time).
+ * Keep portable voice IDs until the active voice catalogue is known.
  * Returns the applied agent IDs.
  */
 export function applyGeneratedAgentsToRegistry(
@@ -357,7 +355,7 @@ export function applyGeneratedAgentsToRegistry(
       boundStageId: stageId,
       createdAt: new Date(now),
       updatedAt: new Date(now),
-      ...(voiceConfig && isKnownTTSProviderId(voiceConfig.providerId)
+      ...(voiceConfig && !Object.hasOwn(Object.prototype, voiceConfig.providerId)
         ? {
             voiceConfig: {
               providerId: voiceConfig.providerId,

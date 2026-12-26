@@ -12,6 +12,7 @@ const runtime = vi.hoisted(() => ({
   agentRefuse: undefined as unknown as (error: unknown) => Promise<void>,
   generationStart: vi.fn(),
   generationStop: vi.fn(async () => {}),
+  courseImportStop: vi.fn(async () => {}),
   agentStart: vi.fn(),
   poolEnd: vi.fn(async () => {}),
   exit: vi.fn(async () => {}),
@@ -27,6 +28,13 @@ vi.mock('@/lib/persistence/server-provider', () => ({
 }));
 vi.mock('@/lib/server/generation/run/runner', () => ({
   startGenerationRunner: runtime.generationStart,
+}));
+// Real workers would scan the stub database, and report that in whichever test runs by then.
+vi.mock('@/lib/server/course-import/runner', () => ({
+  startCourseImportRunner: () => ({ stop: runtime.courseImportStop }),
+}));
+vi.mock('@/lib/server/materials/migrate-to-pool', () => ({
+  removeDeletedOriginals: async () => ({}),
 }));
 vi.mock('@/lib/server/agent-runtime/runner', () => ({ startAgentRunner: runtime.agentStart }));
 vi.mock('@/lib/server/legacy-classroom-import', () => ({
@@ -131,6 +139,7 @@ it.each([undefined, 'false'])(
     await runtime.refuse(error);
     expect(runtime.monitorStop).toHaveBeenCalledOnce();
     expect(runtime.generationStop).toHaveBeenCalledOnce();
+    expect(runtime.courseImportStop).toHaveBeenCalledOnce();
     expect(runtime.poolEnd).toHaveBeenCalledOnce();
     expect(runtime.exit).toHaveBeenCalledWith(error);
     expect(runtime.generationStop.mock.invocationCallOrder[0]).toBeLessThan(

@@ -12,6 +12,10 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import {
+  WorkbenchShellExtensionsProvider,
+  type WorkbenchShellExtensions,
+} from '@/lib/workbench/shell-extensions';
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),
@@ -85,6 +89,7 @@ interface ListOverrides {
 async function renderPage(
   extraCourses: readonly Record<string, unknown>[] = [],
   lists: ListOverrides = {},
+  extensions: WorkbenchShellExtensions = {},
 ) {
   const onDeleteCourse = vi.fn();
   const reload = vi.fn(async () => undefined);
@@ -99,36 +104,40 @@ async function renderPage(
   roots.push(root);
   const render = (overrides: ListOverrides) =>
     root.render(
-      createElement(WorkspaceCoursesPage, {
-        courses: {
-          classrooms: overrides.classrooms ?? [
-            { id: 'c1', name: 'Fractions', sceneCount: 3, createdAt: 1, updatedAt: 2 },
-            {
-              id: 'c2',
-              name: 'Poems',
-              sceneCount: 5,
-              createdAt: 1,
-              updatedAt: 1,
-              folderId: 'f1',
-            },
-            ...extraCourses,
-          ],
-          state: overrides.state ?? 'ready',
-          foldersState: overrides.foldersState ?? 'ready',
-          reload,
-          importInput: null,
-          triggerImport,
-          importing: false,
-          folders: overrides.folders ?? [{ id: 'f1', name: 'Math' }],
-          createFolder,
-          moveCourse,
-          deleteCourse,
-        } as never,
-        courseRuns: NO_RUNS,
-        pendingRuns: NO_PENDING,
-        onOpenCourse,
-        onDeleteCourse,
-      }),
+      createElement(
+        WorkbenchShellExtensionsProvider,
+        { value: extensions },
+        createElement(WorkspaceCoursesPage, {
+          courses: {
+            classrooms: overrides.classrooms ?? [
+              { id: 'c1', name: 'Fractions', sceneCount: 3, createdAt: 1, updatedAt: 2 },
+              {
+                id: 'c2',
+                name: 'Poems',
+                sceneCount: 5,
+                createdAt: 1,
+                updatedAt: 1,
+                folderId: 'f1',
+              },
+              ...extraCourses,
+            ],
+            state: overrides.state ?? 'ready',
+            foldersState: overrides.foldersState ?? 'ready',
+            reload,
+            importInput: null,
+            triggerImport,
+            importing: false,
+            folders: overrides.folders ?? [{ id: 'f1', name: 'Math' }],
+            createFolder,
+            moveCourse,
+            deleteCourse,
+          } as never,
+          courseRuns: NO_RUNS,
+          pendingRuns: NO_PENDING,
+          onOpenCourse,
+          onDeleteCourse,
+        }),
+      ),
     );
   await act(async () => render(lists));
   /** Render again with the lists in a later state, as a load landing does. */
@@ -265,6 +274,65 @@ describe('a course card’s ⋯', () => {
     expect(byTestId('workspace-courses-rename-c1')).toBeNull();
   });
 
+  /** Choose an entry of the card's "move to folder" submenu by its text. */
+  async function moveThroughMenu(courseId: string, entry: string) {
+    await openMenu(`workspace-courses-more-${courseId}`);
+    await act(async () => byTestId(`workspace-courses-more-${courseId}-move`)!.click());
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (candidate) => candidate.textContent === entry,
+    );
+    expect(item, entry).toBeDefined();
+    await act(async () => item!.click());
+  }
+
+  it.each([
+    ['a refusal', async () => false],
+    ['a failure', async () => Promise.reject(new Error('offline'))],
+  ])('asks the host before moving, and leaves the course in place on %s', async (_, answer) => {
+    const beforeMoveCourse = vi.fn(answer);
+    const { moveCourse } = await renderPage([], {}, { beforeMoveCourse });
+    const grid = byTestId('workspace-courses-grid')!;
+    const card = byTestId('workspace-courses-card-c1')!;
+    await moveThroughMenu('c1', 'Math');
+    expect(beforeMoveCourse).toHaveBeenCalledExactlyOnceWith(
+      { id: 'c1', name: 'Fractions' },
+      { id: 'f1', name: 'Math' },
+    );
+    expect(moveCourse).not.toHaveBeenCalled();
+    expect(grid.contains(card)).toBe(true);
+  });
+
+  it('moves once the host agrees, and without asking where there is no host', async () => {
+    const asked = await renderPage([], {}, { beforeMoveCourse: async () => true });
+    await moveThroughMenu('c1', 'Math');
+    expect(asked.moveCourse).toHaveBeenCalledExactlyOnceWith('c1', 'f1');
+    for (const root of roots.splice(0)) act(() => root.unmount());
+    document.body.replaceChildren();
+
+    const { moveCourse } = await renderPage();
+    await moveThroughMenu('c1', 'Math');
+    expect(moveCourse).toHaveBeenCalledExactlyOnceWith('c1', 'f1');
+  });
+
+  it('does not ask about the folder the course is in', async () => {
+    const beforeMoveCourse = vi.fn(() => false);
+    await renderPage([], {}, { beforeMoveCourse });
+    await act(async () => byTestId('workspace-courses-folder-f1')!.click());
+    await moveThroughMenu('c2', 'Math');
+    expect(beforeMoveCourse).not.toHaveBeenCalled();
+  });
+
+  it('asks about leaving a folder', async () => {
+    const beforeMoveCourse = vi.fn(() => false);
+    await renderPage([], {}, { beforeMoveCourse });
+    await act(async () => byTestId('workspace-courses-folder-f1')!.click());
+    await moveThroughMenu('c2', 'classroom.ungrouped');
+    expect(beforeMoveCourse).toHaveBeenCalledExactlyOnceWith(
+      { id: 'c2', name: 'Poems' },
+      undefined,
+    );
+  });
+
   it('deletes only on the second press', async () => {
     const { onDeleteCourse } = await renderPage();
     await openMenu('workspace-courses-more-c1');
@@ -341,6 +409,31 @@ describe('dragging courses', () => {
   it('files a course dropped on a folder card', async () => {
     const { moveCourse } = await renderPage();
     await carry('c1', byTestId('workspace-courses-folder-f1')!);
+    expect(moveCourse).toHaveBeenCalledExactlyOnceWith('c1', 'f1');
+  });
+
+  it('asks the host first, and leaves the course in place on a refusal', async () => {
+    let answer = (_agreed: boolean) => {};
+    const beforeMoveCourse = vi.fn(
+      () => new Promise<boolean>((resolve) => void (answer = resolve)),
+    );
+    const { moveCourse } = await renderPage([], {}, { beforeMoveCourse });
+    const grid = byTestId('workspace-courses-grid')!;
+    const before = grid.innerHTML;
+    await carry('c1', byTestId('workspace-courses-folder-f1')!);
+    expect(beforeMoveCourse).toHaveBeenCalledExactlyOnceWith(
+      { id: 'c1', name: 'Fractions' },
+      { id: 'f1', name: 'Math' },
+    );
+    // Nothing moves while the host is asking either.
+    expect(moveCourse).not.toHaveBeenCalled();
+    expect(grid.innerHTML).toBe(before);
+    await act(async () => answer(false));
+    expect(moveCourse).not.toHaveBeenCalled();
+    expect(grid.innerHTML).toBe(before);
+
+    await carry('c1', byTestId('workspace-courses-folder-f1')!);
+    await act(async () => answer(true));
     expect(moveCourse).toHaveBeenCalledExactlyOnceWith('c1', 'f1');
   });
 

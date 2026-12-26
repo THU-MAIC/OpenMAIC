@@ -63,7 +63,7 @@ import {
   courseGenerationUsable,
   requireModelCapabilities,
 } from '@/lib/model-settings/capabilities';
-import { discardGenerationRun, runErrorText } from '@/lib/generation-run-client/api';
+import { discardGenerationRun, RunApiError, runErrorText } from '@/lib/generation-run-client/api';
 import { RunStartRefusedError, startClassicRun } from '@/lib/generation-run-client/start';
 import {
   useCourseMaterials,
@@ -98,6 +98,7 @@ import {
   type DeleteFolderMode,
 } from '@/lib/utils/stage-storage';
 import { apiRenameStage } from '@/lib/live/server-api';
+import { useCourseMove } from '@/lib/workbench/use-course-move';
 import type { FolderRecord } from '@/lib/types/folder';
 import { displayNameWidth, FOLDER_NAME_MAX_WIDTH } from '@/lib/utils/folder-name-validation';
 import { FolderCard } from '@/components/discovery/folder-card';
@@ -119,6 +120,8 @@ import { useImportClassroom } from '@/lib/import/use-import-classroom';
 import { isPptxImportEnabled, shouldShowVocationalTestUi } from '@/lib/config/feature-flags';
 import { useImportPptx } from '@/lib/import/use-import-pptx';
 import { InteractiveModeButton } from '@/components/generation/interactive-mode-button';
+import { useIsHidden } from '@/lib/workbench/shell-extensions';
+import { ErrorAction } from '@/components/error-action';
 
 const log = createLogger('Home');
 
@@ -195,6 +198,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     `animate-in fill-mode-both ease-out motion-reduce:animate-none ${classes}`;
   const showVocationalTestUi = shouldShowVocationalTestUi();
   const [form, setForm] = useState<FormState>(initialFormState);
+  const settingsHidden = useIsHidden('settings');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<
     import('@/lib/types/settings').SettingsSection | undefined
@@ -233,7 +237,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   }, []);
 
   const [themeOpen, setThemeOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; code?: string } | null>(null);
   // True while the Generate click starts the run. Doubles as the guard flag
   // that freezes the course material set for the duration of the start and as
   // the switch that disables the toolbar's add/remove/Retry affordances, so
@@ -320,31 +324,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     read: loadLibrary,
   });
 
-  // Capture the active folder when an import starts so the imported course
-  // lands in that folder, not whichever folder is active when the async import
-  // resolves (the user may have navigated away in the meantime).
-  const importFolderRef = useRef<string | undefined>(undefined);
-  const handleImportSuccess = async (importedStageId: string) => {
-    const folderId = importFolderRef.current;
-    importFolderRef.current = undefined;
-    // File the imported course into the folder that was active when the
-    // import began, before refreshing the list so the card appears in place.
-    if (folderId) {
-      try {
-        await setStageFolder(importedStageId, folderId);
-      } catch (err) {
-        log.error('Failed to assign imported course to folder:', err);
-        toast.error(t('classroom.moveFailed'));
-      }
-    }
-    await loadClassrooms();
-  };
   const { importing, fileInputRef, triggerFileSelect, handleFileChange } =
-    useImportClassroom(handleImportSuccess);
-  const triggerImport = () => {
-    importFolderRef.current = currentFolderId;
-    triggerFileSelect();
-  };
+    useImportClassroom(currentFolderId);
 
   const {
     importing: pptxImporting,
@@ -371,8 +352,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // not thrash as each lands independently.
     void Promise.all([loadClassrooms(), loadFolders()]).finally(() => setHydrated(true));
 
-    // Courses can arrive in the background (the one-way import of what this
-    // browser stored before persistence moved to the server).
+    // Courses can arrive in the background: an imported package, and what this
+    // browser stored before persistence moved to the server.
     const onLibraryChanged = () => {
       void Promise.all([loadClassrooms(), loadFolders()]);
     };
@@ -485,6 +466,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       await loadClassrooms();
     }
   };
+
+  const moveCourse = useCourseMove(folders, handleMoveCourse);
 
   // From the move-menu's "new folder" entry: remember the course, then open the
   // folder dialog. The actual create+move happens in handleCreateFolder once the
@@ -615,7 +598,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // surfaces through the toolbar's single Configure-Provider affordance.
     if (preparingGenerate) return;
     if (!form.requirement.trim()) {
-      setError(t('upload.requirementRequired'));
+      setError({ text: t('upload.requirementRequired') });
       return;
     }
 
@@ -645,8 +628,11 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       log.error('Error starting generation:', err);
       setError(
         err instanceof RunStartRefusedError
-          ? t(err.reason, err.values)
-          : runErrorText(err, t, 'upload.generateFailed'),
+          ? { text: t(err.reason, err.values) }
+          : {
+              text: runErrorText(err, t, 'upload.generateFailed'),
+              code: err instanceof RunApiError ? err.errorCode : undefined,
+            },
       );
     } finally {
       // Unfreeze the set once prep settles (navigation unmounts this page, so
@@ -713,10 +699,14 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       materialNotice={materialNotice}
       onMaterialClose={clearMaterialNotice}
       materialsLocked={preparingGenerate}
-      onSettingsOpen={(section) => {
-        setSettingsSection(section);
-        setSettingsOpen(true);
-      }}
+      onSettingsOpen={
+        settingsHidden
+          ? undefined
+          : (section) => {
+              setSettingsSection(section);
+              setSettingsOpen(true);
+            }
+      }
     />
   );
 
@@ -825,18 +815,20 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           )}
         </div>
 
-        <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
-
-        {/* Settings Button */}
-        <div className="home-desktop-settings relative">
-          <button
-            aria-label={t('settings.title')}
-            onClick={() => setSettingsOpen(true)}
-            className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
-          >
-            <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
-          </button>
-        </div>
+        {!settingsHidden ? (
+          <>
+            <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
+            <div className="home-desktop-settings relative">
+              <button
+                aria-label={t('settings.title')}
+                onClick={() => setSettingsOpen(true)}
+                className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
+              >
+                <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
+              </button>
+            </div>
+          </>
+        ) : null}
       </div>
       <SettingsDialog
         open={settingsOpen}
@@ -1071,7 +1063,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
               exit={{ opacity: 0, height: 0 }}
               className="home-error mt-3 w-full p-3 bg-destructive/10 border border-destructive/20 rounded-lg"
             >
-              <p className="text-sm text-destructive">{error}</p>
+              <p className="text-sm text-destructive">{error.text}</p>
+              <ErrorAction code={error.code} onRetry={handleGenerate} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -1256,7 +1249,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
 
             <button
               data-testid="home-course-import"
-              onClick={triggerImport}
+              onClick={triggerFileSelect}
               disabled={importing}
               className="group/import grid grid-cols-[auto_0fr] hover:grid-cols-[auto_1fr] items-center gap-1 rounded-full px-1.5 py-0.5 text-[12px] text-muted-foreground/35 hover:text-muted-foreground/70 hover:bg-muted/50 transition-all duration-200 cursor-pointer"
             >
@@ -1404,7 +1397,10 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                               onOpen={() => setCurrentFolderId(folder.id)}
                               onRename={handleRenameFolder(folder)}
                               onDelete={(mode) => confirmDeleteFolder(folder, mode)}
-                              onDropCourse={(stageId) => handleMoveCourse(stageId, folder.id)}
+                              onDropCourse={(stageId) => {
+                                const course = classrooms.find(({ id }) => id === stageId);
+                                if (course) void moveCourse(course, folder.id);
+                              }}
                             />
                           </motion.div>
                         ))}
@@ -1471,7 +1467,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                                   variant={mobile ? 'items' : 'icon'}
                                   folders={folders}
                                   currentFolderId={classroom.folderId}
-                                  onMove={(folderId) => handleMoveCourse(classroom.id, folderId)}
+                                  onMove={(folderId) => void moveCourse(classroom, folderId)}
                                   onCreateAndMove={handleCreateAndMove(classroom.id)}
                                 />
                                 {/* Search view: show the owning folder as a badge. */}
@@ -1582,17 +1578,19 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                       label={t('toolbar.interactiveModeLabel')}
                       onPressedChange={(pressed) => updateForm('interactiveMode', pressed)}
                     />
-                    <button
-                      type="button"
-                      className="flex h-11 items-center gap-2 text-sm"
-                      onClick={() => {
-                        setMobileOptionsOpen(false);
-                        setSettingsOpen(true);
-                      }}
-                    >
-                      <Settings size={18} />
-                      {t('home.allSettings')}
-                    </button>
+                    {!settingsHidden ? (
+                      <button
+                        type="button"
+                        className="flex h-11 items-center gap-2 text-sm"
+                        onClick={() => {
+                          setMobileOptionsOpen(false);
+                          setSettingsOpen(true);
+                        }}
+                      >
+                        <Settings size={18} />
+                        {t('home.allSettings')}
+                      </button>
+                    ) : null}
                     <p className="text-xs text-muted-foreground">{t('home.examplesLabel')}</p>
                     <div className="flex flex-wrap gap-2">
                       {['home.examplePython', 'home.exampleFourier'].map((key) => (

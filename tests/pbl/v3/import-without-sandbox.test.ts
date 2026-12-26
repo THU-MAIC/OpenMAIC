@@ -19,9 +19,11 @@ vi.mock('@/lib/server/identity/with-owner', () => ({
 import { POST } from '@/app/api/pbl/v3/packages/route';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
-import { attachClassroomProjects, installClassroomProjects } from '@/lib/pbl/v3/package-client';
+import { attachClassroomProjects } from '@/lib/pbl/v3/package-client';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { packageBuiltin } from '@/lib/server/pbl-v3/project-package';
+import { installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
+import { importProjects, openZip } from '../../import/_package';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -94,11 +96,10 @@ it('round-trips a classroom with a project for an anonymous owner while the sand
       ],
     };
     // Import: the zip's project becomes an owned, pinned asset the classroom can publish.
-    await installClassroomProjects(
-      await JSZip.loadAsync(await zip.generateAsync({ type: 'uint8array' })),
-      manifest,
+    const imported = await importProjects(await openZip(zip), manifest, (project) =>
+      installProjectPackage(owner.id, project),
     );
-    const installed = (manifest.scenes[0].content as { projectV3: PBLV3Reference }).projectV3;
+    const installed = (imported.scenes[0].content as { projectV3: PBLV3Reference }).projectV3;
     expect(installed).toMatchObject({ checksum: bundle.entry.checksum });
     expect(installed.assetId).toBeTruthy();
     const courses = await getOwnerScopedDocumentStore(owner.id);
@@ -107,7 +108,7 @@ it('round-trips a classroom with a project for an anonymous owner while the sand
 
     // Re-export: nothing about the course was lost by not being able to run it.
     const exported: ClassroomManifest = {
-      ...structuredClone(manifest),
+      ...structuredClone(imported),
       pblProjects: undefined,
     };
     const files = new Map<string, Blob>();

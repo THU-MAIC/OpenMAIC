@@ -27,6 +27,7 @@ import {
 import { buildRunnerCoursePrompt } from '@/lib/server/agent-runtime/runner-contract';
 import { withPlainJsonDocumentWrites } from '@/lib/document-store/plain-json-store';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
+import { ensurePBLProjectSchema } from '@/lib/persistence/pbl-projects';
 import { ensureStageMetaSchema } from '@/lib/persistence/stage-meta';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import { validateSlideCanvas } from '@/lib/server/agent-runtime/course-edit/element-schema';
@@ -2472,6 +2473,8 @@ describe('cross-owner isolation (owner-scoped store)', () => {
       grepStage: run(dsl, 'grep_stage'),
       listIssues: run(dsl, 'list_course_issues'),
       createStage: run(curriculum, 'create_stage'),
+      renameStage: run(curriculum, 'rename_stage'),
+      generateScene: run(dsl, 'generate_scene'),
     };
   }
 
@@ -2488,6 +2491,46 @@ describe('cross-owner isolation (owner-scoped store)', () => {
 
   afterEach(async () => {
     await db.close();
+  });
+
+  it('stops directing the agent to create a course after its owner deletes it between writes', async () => {
+    await ensurePBLProjectSchema(db);
+    const alice = toolsFor('anon:alice', 'session-alice');
+    const create = () => alice.createStage.execute('create', { title: 'Tides' } as never);
+    const { stageId } = (await create()).details as { stageId: string };
+    const rename = () =>
+      alice.renameStage.execute('rename', { stageId, name: 'Ocean tides' } as never);
+    expect(await rename()).not.toHaveProperty('isError', true);
+    await alice.store.deleteDocument(stageId);
+
+    const refusal = {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: expect.stringMatching(/user deleted.*Stop working.*Do not recreate/),
+        },
+      ],
+    };
+    expect(
+      await alice.generateScene.execute('generate', {
+        stageId,
+        order: 1,
+        title: 'Tides',
+        type: 'slide',
+        brief: 'Explain tides.',
+      } as never),
+    ).toMatchObject(refusal);
+    expect(await rename()).toMatchObject(refusal);
+    expect(await alice.readStage.execute('read', { stageId } as never)).toMatchObject(refusal);
+    expect(await create()).toMatchObject(refusal);
+    expect(await alice.store.listDocuments()).toEqual([]);
+    expect(await probeStageAccess('anon:alice', stageId, db)).toEqual({ kind: 'tombstoned' });
+
+    const bob = toolsFor('anon:bob', 'session-bob');
+    expect(textOf(await bob.readStage.execute('foreign', { stageId } as never))).toContain(
+      'was not found',
+    );
   });
 
   it('refuses a foreign stage on read, patch, and grep; the owner still reads it', async () => {

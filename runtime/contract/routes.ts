@@ -101,6 +101,14 @@ import {
   MoveCourseBody,
   RenameCourseBody,
 } from './schema/courses';
+import {
+  PutQuizDraftBody,
+  PutQuizGradingBody,
+  PutQuizSubmissionBody,
+  QuizAttempt,
+  QuizAttempts,
+  QuizResult,
+} from './schema/quizzes';
 import { Folder, FolderId, FolderList, FolderNameBody } from './schema/folders';
 import {
   ListMaterialsQuery,
@@ -130,6 +138,13 @@ import {
   RenderSnapshot,
   RenderStatus,
 } from './schema/renders';
+import {
+  ImportId,
+  ImportList,
+  ImportSnapshot,
+  ImportStatus,
+  RegisterImportBody,
+} from './schema/imports';
 import {
   AnswerSessionQuestionBody,
   CreateSessionBody,
@@ -201,6 +216,12 @@ export const namedSchemas = {
   LearningPosition,
   CourseProgress,
   PutCourseProgressBody,
+  QuizResult,
+  QuizAttempt,
+  QuizAttempts,
+  PutQuizDraftBody,
+  PutQuizSubmissionBody,
+  PutQuizGradingBody,
   CreateCourseBody,
   RenameCourseBody,
   MoveCourseBody,
@@ -240,6 +261,10 @@ export const namedSchemas = {
   RenderSnapshot,
   RenderList,
   RegisterRenderBody,
+  ImportStatus,
+  ImportSnapshot,
+  ImportList,
+  RegisterImportBody,
   ResourceChanged,
   NotificationFrame,
   ConnectionFile,
@@ -290,11 +315,16 @@ export interface OperationDefinition {
 const ClassroomChatParams = Type.Object({ id: ClassroomChatId });
 const GenerationParams = Type.Object({ id: GenerationId });
 const CourseParams = Type.Object({ id: CourseId });
+const QuizParams = Type.Object({
+  id: CourseId,
+  sceneId: Type.String({ minLength: 1, description: 'The page of the quiz.' }),
+});
 const FolderParams = Type.Object({ id: FolderId });
 const SessionParams = Type.Object({ id: SessionId });
 const MaterialParams = Type.Object({ id: MaterialId });
 const MaterialFolderParams = Type.Object({ id: MaterialFolderId });
 const RenderParams = Type.Object({ id: RenderId });
+const ImportParams = Type.Object({ id: ImportId });
 
 const AfterSeqQuery = Type.Object({
   afterSeq: Type.Optional(
@@ -633,6 +663,56 @@ export const operations = {
     maxBodyBytes: SMALL_BODY_BYTES,
     response: { kind: 'json', status: 200, schema: CourseProgress, description: 'What was saved' },
     errors: [400, 403, 404, 413, 503],
+  },
+  listQuizAttempts: {
+    method: 'GET',
+    path: '/v1/courses/{id}/quizzes',
+    tag: 'courses',
+    summary: 'The caller’s attempts at the quizzes of a course',
+    description:
+      'The caller’s own, in any course it may read. Read it again every few seconds while one is `grading`; no notification names it. A grading that was cut off ends as `graded` with `ungraded` questions.',
+    params: CourseParams,
+    response: { kind: 'json', status: 200, schema: QuizAttempts, description: 'The attempts' },
+    errors: [404, 413],
+  },
+  putQuizDraft: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/draft',
+    tag: 'courses',
+    summary: 'Save the answers given so far, or begin an attempt',
+    description:
+      '409 QUIZ_ATTEMPT_MOVED when the attempt was handed in, or there is a later one than `previous`: read the attempts again.',
+    params: QuizParams,
+    body: PutQuizDraftBody,
+    maxBodyBytes: COMMAND_BODY_BYTES,
+    response: { kind: 'json', status: 200, schema: QuizAttempt, description: 'The attempt' },
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  putQuizSubmission: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/submission',
+    tag: 'courses',
+    summary: 'Hand a quiz in',
+    description:
+      'Every question needs an answer. Choices are graded at once; written answers by the model, meanwhile the attempt is `grading`. Handing in the same attempt again answers how it stands. 409 QUIZ_CHANGED when the course has other questions than were answered: load the page again. 409 QUIZ_ATTEMPT_MOVED as for a draft.',
+    params: QuizParams,
+    body: PutQuizSubmissionBody,
+    maxBodyBytes: COMMAND_BODY_BYTES,
+    response: { kind: 'json', status: 200, schema: QuizAttempt, description: 'The attempt' },
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  putQuizGrading: {
+    method: 'PUT',
+    path: '/v1/courses/{id}/quizzes/{sceneId}/grading',
+    tag: 'courses',
+    summary: 'Have the ungraded questions of an attempt graded again',
+    description:
+      'Results there are stay. Nothing begins while a grading runs or when nothing is ungraded. 409 QUIZ_ATTEMPT_MOVED when it is not the latest attempt or was not handed in.',
+    params: QuizParams,
+    body: PutQuizGradingBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    response: { kind: 'json', status: 200, schema: QuizAttempt, description: 'The attempt' },
+    errors: [400, 403, 404, 409, 413, 503],
   },
   renameCourse: {
     method: 'POST',
@@ -1151,13 +1231,85 @@ export const operations = {
     response: { kind: 'bytes', description: 'The video' },
     errors: [404],
   },
+  listImports: {
+    method: 'GET',
+    path: '/v1/imports',
+    tag: 'imports',
+    summary: 'The owner’s course imports',
+    description:
+      'All of them in one answer, without pages: one is removed 30 minutes after it ended. Its course stays.',
+    response: { kind: 'json', status: 200, schema: ImportList, description: 'The imports' },
+    errors: [],
+  },
+  registerImport: {
+    method: 'POST',
+    path: '/v1/imports',
+    tag: 'imports',
+    summary: 'Register a course package to import',
+    description:
+      'The package is what a course is exported as (`.maic.zip`). The receipt names the new import; send the parts and complete it. 413 INVALID_SIZE for a package over 1 GiB; 404 FOLDER_NOT_FOUND when the owner has no such folder; 501 STORAGE_UNSUPPORTED where the host’s own file storage cannot hold a package; 429 IMPORT_QUEUE_FULL; 429 ACTIVE_IMPORT_LIMIT while the owner has three unfinished imports. One whose upload is not complete does not stand in the way: it is cancelled to make room. A host may refuse a package with a 4xx status and a code of its own, and `message` is then for the user. 500 UPLOAD_CHECK_FAILED when the host could not be asked. There is no import in either case, and the key can be used again.',
+    body: RegisterImportBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted; the receipt names the new import'),
+    errors: [400, 403, 404, 409, 413, 429, 503],
+  },
+  putImportPart: {
+    method: 'PUT',
+    path: '/v1/imports/{id}/parts/{number}',
+    tag: 'imports',
+    summary: 'Send one part of the package',
+    description:
+      'In order. Part `number`, from 1, holds the bytes from `(number - 1) * partBytes`. A part already received may be sent again, and changes nothing. 409 UPLOAD_INCOMPLETE while a part before it is missing; 400 INVALID_PART for a part the package does not have, that has another size, or whose bytes are not those received before; 404 once the upload is complete or given up.',
+    params: Type.Object({
+      id: ImportId,
+      number: Type.String({ pattern: '^[1-9][0-9]{0,5}$' }),
+    }),
+    maxBodyBytes: RENDER_PART_BYTES,
+    response: { kind: 'json', status: 200, schema: ImportSnapshot, description: 'The import' },
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  completeImport: {
+    method: 'POST',
+    path: '/v1/imports/{id}/complete',
+    tag: 'imports',
+    summary: 'Complete the upload, and start the import',
+    description:
+      '409 UPLOAD_INCOMPLETE while parts are missing. 404 once it was given up. The package is read in the background: the snapshot says when the course is there, or why there is none.',
+    params: ImportParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
+  cancelImport: {
+    method: 'POST',
+    path: '/v1/imports/{id}/cancel',
+    tag: 'imports',
+    summary: 'Cancel an import, or give up its upload',
+    description: 'There will be no course. One that has ended stays as it is.',
+    params: ImportParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 503],
+  },
+  getImportSnapshot: {
+    method: 'GET',
+    path: '/v1/imports/{id}/snapshot',
+    tag: 'imports',
+    summary: 'The current state of a course import',
+    description:
+      'Every read and command answers 404 alike for an import that does not exist, has expired or is another owner’s.',
+    params: ImportParams,
+    response: { kind: 'json', status: 200, schema: ImportSnapshot, description: 'The snapshot' },
+    errors: [404],
+  },
   streamNotifications: {
     method: 'GET',
     path: '/v1/notifications',
     tag: 'notifications',
     summary: 'Which resources of the owner changed, and their latest sequence numbers',
     description:
-      'Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials, material folders, profile, preferences, agents, skills, model settings and video exports; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
+      'Server-sent events, one stream per client. It names the owner’s generations, courses, folders, conversations, materials, material folders, profile, preferences, agents, skills, model settings, video exports and course imports; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: what the owner had, other than generations, before it first opened this stream is not named until it changes. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
     query: NotificationsQuery,
     response: { kind: 'sse', frame: NotificationFrame, description: 'The notification stream' },
     errors: [400, 403, 429],

@@ -65,7 +65,13 @@ describe('SlideScene', () => {
     const root = createRoot(host);
     act(() =>
       root.render(
-        createElement(SlideScene, { slide, strings, media, videos: new VideoRegistry() }),
+        createElement(SlideScene, {
+          slide,
+          strings,
+          media,
+          videos: new VideoRegistry(),
+          onLinkClick: () => {},
+        }),
       ),
     );
     const element = host.querySelector('video')!;

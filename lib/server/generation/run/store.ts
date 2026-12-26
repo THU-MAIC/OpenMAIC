@@ -593,17 +593,6 @@ async function refuseOverWaitingLimitIn(db: Queryable, owner: string, limit: num
   if (Number(waiting.rows[0]?.n ?? 0) >= limit) throw new WaitingRunLimitError(limit);
 }
 
-/**
- * Refuse a start that is over the owner's limits already, before the host is
- * asked about it. Takes no lock: the create decides.
- */
-export async function refuseOverRunLimits(ownerId: string, limits: RunLimits): Promise<void> {
-  const db = (await provider()).pool as unknown as Queryable;
-  const owner = await canonicalOwnerIn(db, ownerId);
-  await refuseOverActiveLimitIn(db, owner, limits.maxActiveRunsPerOwner);
-  await refuseOverWaitingLimitIn(db, owner, limits.maxWaitingRunsPerOwner);
-}
-
 /** {@link currentOwnerOf}, on an open transaction. */
 async function canonicalOwnerIn(tx: Queryable, ownerId: string): Promise<string> {
   let current = ownerId;
@@ -1576,6 +1565,29 @@ export interface CommandKey {
   ownerWide?: boolean;
 }
 
+/** How a command that puts a run back to work is let through. */
+export interface AdmittedCommandOptions {
+  /** `Infinity` for no limit. */
+  maxActiveRunsPerOwner: number;
+  /** Decided before, and thrown unless the command repeats. */
+  refusal?: unknown;
+  /** Replace what the host attached to the run. */
+  attributes?: GenerationRunAttributes;
+  /**
+   * Change nothing: a command that would be carried out ends in
+   * {@link CommandWouldApply}, any other as it does without this.
+   */
+  dryRun?: boolean;
+}
+
+/** Thrown by a dry run, which rolls its transaction back. */
+export class CommandWouldApply extends Error {
+  constructor(readonly run: StoredRun) {
+    super('The command would be carried out');
+    this.name = 'CommandWouldApply';
+  }
+}
+
 type RunCommandType = 'start' | 'confirm-outline' | 'hold-outline' | 'retry' | 'discard';
 
 /** What a command asks for, as a hash that does not depend on the order of its fields. */
@@ -1639,6 +1651,18 @@ async function findOwnerCommandIn(
   return { runId: same.run_id, result: same.result };
 }
 
+/** Replace what the host attached to a run, on the transaction of the command it admitted. */
+export async function replaceHostAttributesIn(
+  tx: Queryable,
+  runId: string,
+  attributes: GenerationRunAttributes,
+): Promise<void> {
+  await tx.query('UPDATE generation_runs SET host_attributes = $2::jsonb WHERE id = $1', [
+    runId,
+    encodeJson(attributes, 'run attributes'),
+  ]);
+}
+
 /**
  * Run `apply` once per command key: a key seen before answers the result
  * recorded the first time, without applying anything again. Only a command
@@ -1653,6 +1677,7 @@ async function runCommand(
   apply: (tx: Queryable, run: RunRow, refusal: unknown) => Promise<CommandResult>,
   /** Runs first in the transaction, before the run row is locked. */
   before?: (tx: Queryable) => Promise<void>,
+  { attributes, dryRun }: Pick<AdmittedCommandOptions, 'attributes' | 'dryRun'> = {},
 ): Promise<CommandResult | null> {
   const { withTransaction } = await provider();
   const { commandId, ownerWide = false } = key;
@@ -1697,6 +1722,8 @@ async function runCommand(
       }
     }
     const result = await apply(tx, run, refusal);
+    if (dryRun) throw new CommandWouldApply(storedRun(run));
+    if (attributes) await replaceHostAttributesIn(tx, runId, attributes);
     await recordCommandIn(tx, runId, { commandId, type, requestHash, result });
     await notifyOwner(tx, run.owner_id);
     return ownerWide ? { ...result, duplicate: false } : result;
@@ -1727,9 +1754,9 @@ export async function confirmGenerationRunOutline(
   command: CommandKey & { outlineRevision: number; outlines?: SceneOutline[] },
   /**
    * Confirming makes the run active again: it counts toward the limit from
-   * then on. `refusal`, decided before, is thrown unless the command repeats.
+   * then on.
    */
-  options: { maxActiveRunsPerOwner: number; refusal?: unknown },
+  options: AdmittedCommandOptions,
 ): Promise<CommandResult | null> {
   const limit = async (tx: Queryable) => {
     await enforceActiveRunLimitIn(tx, ownerId, options.maxActiveRunsPerOwner);
@@ -1781,6 +1808,7 @@ export async function confirmGenerationRunOutline(
       return { state: updated.state, seq, outlineRevision: revision };
     },
     limit,
+    options,
   );
 }
 
@@ -1884,10 +1912,9 @@ export async function retryGenerationRun(
   command: CommandKey & { media?: { elementId: string } },
   /**
    * A step Retry makes a paused run active again: it counts toward the limit
-   * from then on. A media Retry does not change the run's state. `refusal` as
-   * in a confirmation.
+   * from then on. A media Retry does not change the run's state.
    */
-  options: { maxActiveRunsPerOwner: number; refusal?: unknown } = {
+  options: AdmittedCommandOptions = {
     maxActiveRunsPerOwner: generationRunConfig().maxActiveRunsPerOwner,
   },
 ): Promise<CommandResult | null> {
@@ -1936,6 +1963,7 @@ export async function retryGenerationRun(
       return { state: updated.state, seq };
     },
     limit,
+    options,
   );
 }
 
