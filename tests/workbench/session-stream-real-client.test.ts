@@ -260,7 +260,12 @@ describe('a stream the server refuses', () => {
     expect(store().chat.filter((node) => node.tone === 'error')).toHaveLength(1);
 
     await act(async () => void window.dispatchEvent(new Event('auth-change')));
-    expect(String(vi.mocked(fetch).mock.lastCall?.[0])).toMatch(/events\?afterSeq=2$/);
+    // A sign-in makes the page read other things as well.
+    const asked = vi
+      .mocked(fetch)
+      .mock.calls.slice(requests)
+      .map(([url]) => String(url));
+    expect(asked.filter((url) => /events\?afterSeq=2$/.test(url))).toHaveLength(2);
     await open();
     expect(store()).toMatchObject({ status: 'running', chat: before });
     await send(frame(3, 'session_end', { status: 'succeeded' }) + CAUGHT_UP);
