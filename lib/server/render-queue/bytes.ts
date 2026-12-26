@@ -10,10 +10,9 @@ import { createHash } from 'node:crypto';
 import type { AssetByteStore } from '@openmaic/storage/asset/pg';
 
 import { resolveConfiguredAssetByteStore } from '@/lib/persistence/asset-byte-store';
+import { RENDER_PART_BYTES } from '@/runtime/contract/schema/renders';
 
 import { renderQueuePersistence, type Queryable, type RenderJobPart } from './store';
-
-export const RENDER_PART_BYTES = 8 * 1024 ** 2;
 
 type Hash = Parameters<AssetByteStore['write']>[0];
 
@@ -35,22 +34,13 @@ export class RenderPartCorruptError extends Error {
   }
 }
 
-/** The source is larger than the bound it was stored under. */
-export class RenderPartsTooLargeError extends Error {
-  constructor() {
-    super('The render payload exceeds its size limit');
-    this.name = 'RenderPartsTooLargeError';
-  }
-}
-
 export type RenderPartKind = 'input' | 'output';
 
-/** Refuse early when the byte store cannot hold the queue's namespaces. */
-export async function assertRenderQueueStorage(
-  queryable: Parameters<typeof resolveConfiguredAssetByteStore>[0],
-): Promise<void> {
-  const base = await resolveConfiguredAssetByteStore(queryable);
-  if (typeof base.withPrefix !== 'function') throw new RenderQueueStorageUnavailableError();
+/** Whether the byte store can hold the queue's namespaces. */
+export async function hasRenderQueueStorage(): Promise<boolean> {
+  const { pool } = await renderQueuePersistence();
+  const base = await resolveConfiguredAssetByteStore(pool);
+  return typeof base.withPrefix === 'function';
 }
 
 /**
@@ -81,14 +71,44 @@ function hashOf(bytes: Uint8Array): Hash {
   return `sha256-${createHash('sha256').update(bytes).digest('hex')}` as Hash;
 }
 
+/** The record of a part that holds `bytes`. */
+export function renderPartOf(bytes: Uint8Array): RenderJobPart {
+  return { hash: hashOf(bytes), bytes: bytes.byteLength };
+}
+
+/**
+ * Store one part while `record` lists it on the row. `record` runs its
+ * transaction and calls `store` in it:
+ *
+ * - in PostgreSQL that writes the bytes, so a part is listed exactly when they
+ *   are stored, and the sweep, which takes parts under the row lock, can never
+ *   miss one;
+ * - to an object store they were written before, so a listed part is always
+ *   there and no transaction stays open meanwhile. One that is written but not
+ *   listed stays, as all of them do there (see {@link renderJobBytes}).
+ */
+export async function storeRenderPart<T>(
+  jobId: string,
+  kind: RenderPartKind,
+  part: RenderJobPart,
+  bytes: Uint8Array,
+  record: (store: (tx: Queryable) => Promise<void>) => Promise<T>,
+): Promise<T> {
+  const { pool } = await renderQueuePersistence();
+  const write = async (db: Parameters<typeof renderJobBytes>[0]) => {
+    await (await renderJobBytes(db, jobId, kind)).write(part.hash as Hash, bytes);
+  };
+  const base = await resolveConfiguredAssetByteStore(pool);
+  if (base.writesOutsideRegistryDatabase !== true) return record(write);
+  await write(pool);
+  return record(async () => undefined);
+}
+
 /** Cut a stream into parts of {@link RENDER_PART_BYTES}, the last one shorter. */
-async function* parts(source: AsyncIterable<Uint8Array>, maximum: number) {
+async function* parts(source: AsyncIterable<Uint8Array>) {
   let pending = Buffer.alloc(RENDER_PART_BYTES);
   let used = 0;
-  let total = 0;
   for await (const bytes of source) {
-    total += bytes.byteLength;
-    if (total > maximum) throw new RenderPartsTooLargeError();
     let offset = 0;
     while (offset < bytes.byteLength) {
       const n = Math.min(RENDER_PART_BYTES - used, bytes.byteLength - offset);
@@ -114,56 +134,32 @@ export class RenderPartStoreError extends Error {
 }
 
 /**
- * Store `source` as parts of the job's `kind` namespace. Each part is recorded
- * on the row (`record`, which answers false once the job may no longer take
- * parts) with its bytes:
- *
- * - in PostgreSQL, in one transaction, so a part is listed exactly when its
- *   bytes are stored and the sweep, which takes parts under the row lock,
- *   can never miss one;
- * - in an object store, recorded first and then written: a write that fails
- *   still leaves a listed part, and object-store parts are never deleted here.
+ * Store the MP4 `source` as the job's output parts. `record` lists each on the
+ * row, and answers false once the job may no longer take parts.
  *
  * Failures of the app's own storage are thrown as {@link RenderPartStoreError};
  * a failure reading `source` is thrown as it is. Answers the total size, or
  * null when the job stopped taking parts.
  */
-export async function writeRenderParts(
+export async function writeRenderOutput(
   jobId: string,
-  kind: RenderPartKind,
   source: AsyncIterable<Uint8Array>,
-  maximum: number,
   record: (part: RenderJobPart, totalBytes: number, queryable: Queryable) => Promise<boolean>,
 ): Promise<number | null> {
-  let persistence: Awaited<ReturnType<typeof renderQueuePersistence>>;
-  let external: AssetByteStore | null;
-  try {
-    persistence = await renderQueuePersistence();
-    const base = await resolveConfiguredAssetByteStore(persistence.pool);
-    external =
-      base.writesOutsideRegistryDatabase === true
-        ? await renderJobBytes(persistence.pool, jobId, kind)
-        : null;
-  } catch (error) {
-    throw new RenderPartStoreError(error);
-  }
-  const { pool, withTransaction } = persistence;
   let total = 0;
-  for await (const chunk of parts(source, maximum)) {
+  for await (const chunk of parts(source)) {
     total += chunk.byteLength;
-    const part = { hash: hashOf(chunk), bytes: chunk.byteLength };
+    const part = renderPartOf(chunk);
     let kept: boolean;
     try {
-      if (external) {
-        kept = await record(part, total, pool);
-        if (kept) await external.write(part.hash as Hash, chunk);
-      } else {
-        kept = await withTransaction(async (tx) => {
+      const { withTransaction } = await renderQueuePersistence();
+      kept = await storeRenderPart(jobId, 'output', part, chunk, (store) =>
+        withTransaction(async (tx) => {
           if (!(await record(part, total, tx))) return false;
-          await (await renderJobBytes(tx, jobId, kind)).write(part.hash as Hash, chunk);
+          await store(tx);
           return true;
-        });
-      }
+        }),
+      );
     } catch (error) {
       throw new RenderPartStoreError(error);
     }
@@ -199,27 +195,33 @@ export async function deleteRenderParts(
 }
 
 /**
- * A request or response body over the parts, read one part at a time.
+ * A request body over the parts, read one at a time, with `frame` around them.
  * `onError` sees why the stream failed (a fetch consuming it reports only
- * that its body broke); `onEnd` runs once the reader took the last part.
+ * that its body broke); `onEnd` runs once the reader took the last byte.
  */
 export function renderPartsBody(
   store: AssetByteStore,
   recorded: readonly RenderJobPart[],
-  onError?: (error: unknown) => void,
-  onEnd?: () => void,
+  frame: { head: string; tail: string },
+  onError: (error: unknown) => void,
+  onEnd: () => void,
 ): ReadableStream<Uint8Array> {
-  const iterator = readRenderParts(store, recorded);
+  async function* framed(): AsyncGenerator<Uint8Array> {
+    if (frame.head) yield Buffer.from(frame.head);
+    yield* readRenderParts(store, recorded);
+    if (frame.tail) yield Buffer.from(frame.tail);
+  }
+  const iterator = framed();
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const next = await iterator.next();
         if (next.done) {
-          onEnd?.();
+          onEnd();
           controller.close();
         } else controller.enqueue(next.value);
       } catch (error) {
-        onError?.(error);
+        onError(error);
         controller.error(error);
       }
     },

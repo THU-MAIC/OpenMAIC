@@ -4,6 +4,8 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 import {
   operations,
@@ -152,7 +154,11 @@ export function createRuntimeRequestListener(
         if (result.kind === 'error') return sendRefusal(res, result);
         if (result.kind === 'json') return send(res, result.status, result.body);
         if (result.kind === 'bytes') {
-          res.setHeaders(result.headers).end(result.bytes);
+          const { bytes, headers } = result;
+          res.setHeaders(headers);
+          if (bytes instanceof Uint8Array) return void res.end(bytes);
+          // Without a buffer of its own, which would hold several pieces.
+          await pipeline(Readable.from(bytes, { objectMode: false, highWaterMark: 1 }), res);
           return;
         }
         streams.add(abort);

@@ -4,32 +4,40 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  fetch: vi.fn(),
+  refresh: vi.fn(),
+  download: vi.fn(),
+  cancel: vi.fn(),
   render: vi.fn(),
   zip: vi.fn(),
   subtitles: vi.fn(),
   renderVideoOverride: null as null | Record<string, unknown>,
 }));
-vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-vi.mock('@/lib/video-export-app/use-render-video', () => ({
-  useRenderVideo: () =>
-    mocks.renderVideoOverride ?? {
-      rendering: false,
-      status: 'idle',
-      percent: 0,
-      etaMs: null,
-      queuePosition: null,
-      options: { resolution: '1080p', fps: 30, quality: 'standard', burnInSubtitles: false },
-      setOptions: vi.fn(),
-      renderVideo: mocks.render,
-    },
+vi.mock('@/lib/hooks/use-i18n', () => ({
+  useI18n: () => ({ t: (key: string) => key, locale: 'en-US' }),
 }));
+vi.mock('@/lib/video-export-app/use-render-video', () => ({
+  useRenderVideo: () => ({
+    rendering: false,
+    status: 'idle',
+    percent: 0,
+    etaMs: null,
+    queuePosition: null,
+    options: { resolution: '1080p', fps: 30, quality: 'standard', burnInSubtitles: false },
+    setOptions: vi.fn(),
+    renderVideo: mocks.render,
+    refresh: mocks.refresh,
+    ready: null,
+    ...mocks.renderVideoOverride,
+  }),
+}));
+vi.mock('@/lib/store/video-render', () => ({ downloadRender: mocks.download }));
 vi.mock('@/lib/video-export-app/use-export-video', () => ({
   useExportVideo: () => ({ exporting: false, exportVideo: mocks.zip }),
 }));
 vi.mock('@/lib/video-export-app/use-download-subtitles', () => ({
   useDownloadSubtitles: () => ({ downloading: false, downloadSubtitles: mocks.subtitles }),
 }));
+import { useStageStore } from '@/lib/store/stage';
 import { VideoExportDialog } from '@/components/stage/video-export-dialog';
 
 (
@@ -49,13 +57,11 @@ function button(key: string) {
 async function click(key: string) {
   await act(async () => button(key).click());
 }
-function response(accepting?: boolean, enabled = true) {
-  return { ok: true, json: async () => ({ enabled, accepting }) };
-}
+const response = (accepting: boolean, available = true) => ({ available, accepting });
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.renderVideoOverride = null;
-  vi.stubGlobal('fetch', mocks.fetch);
+  useStageStore.setState({ stage: { id: 'course-1' } as never });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -63,12 +69,11 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  vi.unstubAllGlobals();
 });
 
 describe('video export queue preflight', () => {
   it('blocks MP4 while busy, leaves other exports usable, and recovers on manual recheck', async () => {
-    mocks.fetch.mockResolvedValueOnce(response(false)).mockResolvedValueOnce(response(true));
+    mocks.refresh.mockResolvedValueOnce(response(false)).mockResolvedValueOnce(response(true));
     await show(true);
     expect(button('export.videoRenderMp4').disabled).toBe(true);
     expect(document.querySelector('[role="status"]')?.textContent).toBe('export.videoQueueBusy');
@@ -83,12 +88,12 @@ describe('video export queue preflight', () => {
     expect(document.querySelector('[role="status"]')).toBeNull();
     await click('export.videoRenderMp4');
     expect(mocks.render).toHaveBeenCalledOnce();
-    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(mocks.refresh).toHaveBeenCalledTimes(2);
   });
 
   it('disables duplicate checks and MP4 while a recheck is pending', async () => {
     let resolve!: (value: ReturnType<typeof response>) => void;
-    mocks.fetch.mockResolvedValueOnce(response(false)).mockReturnValueOnce(
+    mocks.refresh.mockResolvedValueOnce(response(false)).mockReturnValueOnce(
       new Promise((r) => {
         resolve = r;
       }),
@@ -98,14 +103,14 @@ describe('video export queue preflight', () => {
     expect(button('export.videoCheckingQueue').disabled).toBe(true);
     expect(button('export.videoRenderMp4').disabled).toBe(true);
     await click('export.videoCheckingQueue');
-    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(mocks.refresh).toHaveBeenCalledTimes(2);
     await act(async () => resolve(response(true)));
     expect(button('export.videoRenderMp4').disabled).toBe(false);
   });
 
   it('ignores a late response from an earlier opening', async () => {
     let resolve!: (value: ReturnType<typeof response>) => void;
-    mocks.fetch
+    mocks.refresh
       .mockReturnValueOnce(
         new Promise((r) => {
           resolve = r;
@@ -117,18 +122,12 @@ describe('video export queue preflight', () => {
     await show(true);
     await act(async () => resolve(response(true)));
     expect(button('export.videoRenderMp4').disabled).toBe(true);
-    expect(mocks.fetch).toHaveBeenCalledTimes(2);
-    expect(mocks.fetch.mock.calls[0][1].signal.aborted).toBe(true);
-  });
-
-  it('allows older services without admission state', async () => {
-    mocks.fetch.mockResolvedValue(response());
-    await show(true);
-    expect(button('export.videoRenderMp4').disabled).toBe(false);
+    expect(mocks.refresh).toHaveBeenCalledTimes(2);
+    expect(mocks.refresh.mock.calls[0][0].aborted).toBe(true);
   });
 
   it('preserves the ZIP-only UI when the service is disabled', async () => {
-    mocks.fetch.mockResolvedValue(response(undefined, false));
+    mocks.refresh.mockResolvedValue(response(false, false));
     await show(true);
     expect(document.body.textContent).not.toContain('export.videoRenderMp4');
     expect(document.body.textContent).toContain('export.videoServiceHint');
@@ -138,16 +137,7 @@ describe('video export queue preflight', () => {
 
 describe('video export queued state display', () => {
   function queuedOverride(queuePosition: number | null) {
-    return {
-      rendering: true,
-      status: 'queued',
-      percent: 0,
-      etaMs: null,
-      queuePosition,
-      options: { resolution: '1080p', fps: 30, quality: 'standard', burnInSubtitles: false },
-      setOptions: vi.fn(),
-      renderVideo: mocks.render,
-    };
+    return { rendering: true, status: 'queued', queuePosition, cancel: mocks.cancel };
   }
 
   afterEach(() => {
@@ -156,7 +146,7 @@ describe('video export queued state display', () => {
 
   it('shows queue position text and no progress bar when queued with known position', async () => {
     mocks.renderVideoOverride = queuedOverride(2);
-    mocks.fetch.mockResolvedValue(response(true));
+    mocks.refresh.mockResolvedValue(response(true));
     await show(true);
     expect(document.body.textContent).toContain('export.videoQueuePosition');
     expect(document.querySelector('[role="progressbar"]')).toBeNull();
@@ -164,9 +154,50 @@ describe('video export queued state display', () => {
 
   it('shows generic queued text when position is unknown', async () => {
     mocks.renderVideoOverride = queuedOverride(null);
-    mocks.fetch.mockResolvedValue(response(true));
+    mocks.refresh.mockResolvedValue(response(true));
     await show(true);
     expect(document.querySelector('[role="status"]')?.textContent).toBe('export.videoQueued');
     expect(document.querySelector('[role="progressbar"]')).toBeNull();
+  });
+
+  it('says that the page may be closed, and cancels', async () => {
+    mocks.renderVideoOverride = queuedOverride(0);
+    mocks.refresh.mockResolvedValue(response(true));
+    await show(true);
+    // Enter right after opening must not cancel.
+    expect(document.activeElement?.getAttribute('role')).toBe('dialog');
+    expect(document.body.textContent).toContain('export.videoKeepsRendering');
+    await click('common.cancel');
+    expect(mocks.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('offers no cancel, nor promises anything, before the server has the job', async () => {
+    mocks.renderVideoOverride = { rendering: true, status: 'compiling' };
+    mocks.refresh.mockResolvedValue(response(true));
+    await show(true);
+    expect(document.body.textContent).toContain('export.videoCompiling');
+    expect(document.body.textContent).not.toContain('export.videoKeepsRendering');
+    expect(document.body.textContent).not.toContain('common.cancel');
+  });
+});
+
+describe('a finished video', () => {
+  const ready = { id: 'render-1', courseId: 'course-1', name: 'Tides.mp4', expiresAt: 1 };
+
+  it('can be downloaded while the server keeps it, whatever the service says now', async () => {
+    mocks.renderVideoOverride = { ready };
+    mocks.refresh.mockResolvedValue(response(false, false));
+    await show(true);
+    expect(document.body.textContent).toContain('Tides.mp4');
+    expect(document.body.textContent).toContain('export.videoAvailableUntil');
+    await click('export.videoDownloadMp4');
+    expect(mocks.download).toHaveBeenCalledWith(ready);
+  });
+
+  it('is not shown in another course', async () => {
+    mocks.renderVideoOverride = { ready: { ...ready, courseId: 'course-2' } };
+    mocks.refresh.mockResolvedValue(response(true));
+    await show(true);
+    expect(document.body.textContent).not.toContain('Tides.mp4');
   });
 });

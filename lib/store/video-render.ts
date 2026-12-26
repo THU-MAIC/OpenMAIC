@@ -10,6 +10,10 @@
  * re-mounted menu reset its "already rendering" ref — letting the user submit a
  * duplicate render. Hoisting the whole lifecycle here fixes both.
  *
+ * The job itself lives in the Runtime (`renders` of the Runtime contract): once
+ * its archive is uploaded it goes on without this page, and a page that opens
+ * later follows it again ({@link VideoRenderState.adopt}).
+ *
  * The store owns the submit → poll → download loop. Progress is a percentage
  * plus an estimated time remaining (extrapolated from elapsed time and smoothed
  * with an EMA); no producer stage strings are surfaced. i18n stays out of the
@@ -20,7 +24,15 @@ import { create } from 'zustand';
 import { saveAs } from 'file-saver';
 import { toast } from 'sonner';
 import { createLogger } from '@/lib/logger';
-import { runPolledTask } from '@/lib/media/polled-task';
+import {
+  createRuntimeClient,
+  operationUrl,
+  RuntimeApiError,
+  type RenderSnapshot,
+} from '@/runtime/contract/generated/sdk';
+import { newCommandId } from '@/lib/utils/command-id';
+import { pause, sendParts, untilAnswered } from '@/lib/utils/resumable-upload';
+import { isAnswerLost, sendCommand } from '@/lib/utils/runtime-command';
 import {
   NoScenesError,
   sanitizeFilename,
@@ -39,7 +51,8 @@ type BuildExportZipResult = import('@/lib/video-export-app/build-export-zip').Bu
 const log = createLogger('VideoRenderStore');
 
 const POLL_INTERVAL_MS = 3000;
-const MAX_POLL_ATTEMPTS = Math.ceil((60 * 60 * 1000) / POLL_INTERVAL_MS);
+/** Long enough to be seen by someone who left the page to its own. */
+const READY_TOAST_MS = 15_000;
 /** Below this percent the extrapolated ETA is too noisy to show. */
 const ETA_MIN_PERCENT = 3;
 /**
@@ -81,15 +94,8 @@ const DEFAULT_OPTIONS: ResolvedOptions = {
   burnInSubtitles: false,
 };
 
-interface JobStatusResponse {
-  jobId: string;
-  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
-  progress?: number;
-  currentStage?: string;
-  queuePosition?: number;
-  error?: string;
-  done?: boolean;
-}
+/** A finished video that can still be downloaded. */
+export type ReadyRender = Pick<RenderSnapshot, 'id' | 'courseId' | 'name' | 'expiresAt'>;
 
 interface VideoRenderState {
   status: VideoRenderStatus;
@@ -99,7 +105,10 @@ interface VideoRenderState {
   etaMs: number | null;
   /** Position in the render queue (0 = next), or null when not queued. */
   queuePosition: number | null;
-  filename: string | null;
+  /** The job on the server, once there is one, while it is in flight. */
+  jobId: string | null;
+  /** The last video that was rendered, while the server keeps it. */
+  ready: ReadyRender | null;
   error: string | null;
   /**
    * The user's selected render options. Held in the store (not the menu
@@ -112,6 +121,13 @@ interface VideoRenderState {
   isActive: () => boolean;
   /** `locale` is the export's, not the store's: it is baked into the emitted card chrome. */
   startRender: (t: Translate, locale: Locale) => Promise<void>;
+  /**
+   * Take over what the server has of this owner: follow a job that is under way,
+   * and offer the open course's last video. Nothing is downloaded by itself.
+   */
+  adopt: (renders: readonly RenderSnapshot[], t: Translate) => void;
+  /** Cancel the job in flight. */
+  cancel: () => void;
   reset: () => void;
 }
 
@@ -150,12 +166,88 @@ function invalidateCachedZip() {
   releaseIdleObservers();
 }
 
-function rejectionMessageKey(status: number | null, reason?: string): string | undefined {
-  if (status === 413) return 'export.videoTooLarge';
-  if (status !== 429) return undefined;
-  if (reason === 'queue_full') return 'export.videoQueueFull';
-  if (reason === 'per_identity_limit') return 'export.videoRenderInProgress';
+const runtime = () => createRuntimeClient({ baseUrl: '/api' });
+
+/** The browser fetches the file itself, so a large one is never in this page's memory. */
+export function downloadRender({ id, name }: Pick<ReadyRender, 'id' | 'name'>): void {
+  saveAs(operationUrl('/api', 'getRenderContent', { id }), name);
+}
+
+function cancelJob(id: string): void {
+  sendCommand('cancel-render', (idempotencyKey) =>
+    runtime().cancelRender({ id, idempotencyKey }),
+  ).catch((error) => log.warn('Cancelling the video render failed:', error));
+}
+
+/** The sentence for a refused submit, where it has one of its own. */
+function rejectionMessageKey(error: unknown): string | undefined {
+  if (!(error instanceof RuntimeApiError)) return undefined;
+  // A proxy in front of the server answers 413 too.
+  if (error.status === 413) return 'export.videoTooLarge';
+  if (error.code === 'RENDER_QUEUE_FULL') return 'export.videoQueueFull';
+  if (error.code === 'ACTIVE_RENDER_LIMIT') return 'export.videoRenderInProgress';
   return undefined;
+}
+
+/** What the store shows of a job in flight. */
+function progressOf(job: RenderSnapshot, eta: (percent: number) => number | null) {
+  if (job.status !== 'rendering') {
+    const queuePosition = job.queuePosition ?? null;
+    return { status: 'queued' as const, queuePosition, percent: 0, etaMs: null };
+  }
+  const percent = Math.round(job.progress * 100);
+  return { status: 'rendering' as const, queuePosition: null, percent, etaMs: eta(percent) };
+}
+
+/** Aborted by `cancel`: ends the upload or the following of the job in flight. */
+let inFlightJob = new AbortController();
+
+/**
+ * Projects the time left from the render's recent speed: the percent-per-ms
+ * between two samples, EMA-smoothed. It reacts to the render's speed regime
+ * changes (worker drop, encode) far better than a whole-run average. Only
+ * forward progress updates the speed, so a paused stage does not blow the
+ * estimate up to infinity.
+ */
+function createEta(): (percent: number) => number | null {
+  let last: { percent: number; at: number } | null = null;
+  let speed: number | null = null;
+  let etaMs: number | null = null;
+  return (percent) => {
+    const at = Date.now();
+    if (last && percent > last.percent && at > last.at) {
+      const sample = (percent - last.percent) / (at - last.at);
+      speed = speed == null ? sample : SPEED_SMOOTHING * sample + (1 - SPEED_SMOOTHING) * speed;
+    }
+    if (percent >= ETA_MIN_PERCENT && percent < 100 && speed) etaMs = (100 - percent) / speed;
+    if (!last || percent > last.percent) last = { percent, at };
+    return etaMs;
+  };
+}
+
+/**
+ * Read the job until it has ended, telling `onProgress` where it is. The job
+ * does not depend on this page: while the server cannot be reached, it is
+ * asked again.
+ */
+async function followJob(
+  id: string,
+  signal: AbortSignal,
+  onProgress: (job: RenderSnapshot) => void,
+): Promise<RenderSnapshot> {
+  for (;;) {
+    const job = await runtime()
+      .getRenderSnapshot({ id }, { signal })
+      .catch((error: unknown) => {
+        if (isAnswerLost(error) || (error as RuntimeApiError).status === 503) return null;
+        throw error;
+      });
+    if (job?.status === 'succeeded' || job?.status === 'failed' || job?.status === 'cancelled') {
+      return job;
+    }
+    if (job && !signal.aborted) onProgress(job);
+    await pause(POLL_INTERVAL_MS, signal);
+  }
 }
 
 export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
@@ -163,7 +255,8 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
   percent: 0,
   etaMs: null,
   queuePosition: null,
-  filename: null,
+  jobId: null,
+  ready: null,
   error: null,
   options: DEFAULT_OPTIONS,
 
@@ -187,9 +280,48 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
       percent: 0,
       etaMs: null,
       queuePosition: null,
-      filename: null,
+      jobId: null,
+      ready: null,
       error: null,
     });
+  },
+
+  adopt: (renders, t) => {
+    const courseId = useStageStore.getState().stage?.id;
+    const done = renders.find((job) => job.status === 'succeeded' && job.courseId === courseId);
+    set({ ready: done ?? null });
+    const active = renders.find((job) => job.status === 'queued' || job.status === 'rendering');
+    if (!active || inFlight(get().status)) return;
+    inFlightJob = new AbortController();
+    const { signal } = inFlightJob;
+    const eta = createEta();
+    const show = (job: RenderSnapshot) => set({ ...progressOf(job, eta), jobId: job.id });
+    show(active);
+    void followJob(active.id, signal, show)
+      .then((job) => {
+        if (job.status === 'succeeded') {
+          set({ status: 'succeeded', percent: 100, etaMs: 0, jobId: null, ready: job });
+          toast.success(t('export.videoMp4Success'), {
+            duration: READY_TOAST_MS,
+            action: { label: t('export.videoDownloadMp4'), onClick: () => downloadRender(job) },
+          });
+        } else if (job.status === 'failed') throw new Error(job.errorCode);
+        else set({ status: 'idle', percent: 0, etaMs: null, queuePosition: null, jobId: null });
+      })
+      .catch((error: unknown) => {
+        if (signal.aborted) return;
+        const message = error instanceof Error ? error.message : String(error);
+        set({ status: 'failed', error: message, queuePosition: null, jobId: null });
+        toast.error(t('export.videoFailed'));
+      });
+  },
+
+  cancel: () => {
+    const { jobId } = get();
+    if (!jobId) return;
+    set({ status: 'idle', percent: 0, etaMs: null, queuePosition: null, jobId: null });
+    inFlightJob.abort();
+    cancelJob(jobId);
   },
 
   startRender: async (t, locale) => {
@@ -215,7 +347,6 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
       status: cached ? 'rendering' : 'compiling',
       percent: 0,
       etaMs: null,
-      filename: null,
       error: null,
     });
     const toastId = toast.loading(t(cached ? 'export.videoRendering' : 'export.videoCompiling'));
@@ -268,155 +399,96 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
     }
 
     const { zipBlob, stageName } = built;
-    const filename = `${sanitizeFilename(stageName)}.mp4`;
-    // The upload to the render service starts now. Distinguishing uploading from
-    // rendering lets the UI show "Uploading..." instead of a flat 0% while the
-    // ZIP is in transit and the server hasn't started the render yet.
-    set({ status: 'uploading', filename, queuePosition: null });
-
-    // ETA via recent speed: track the previous (percent, timestamp) sample,
-    // derive an instantaneous percent-per-ms rate, EMA-smooth it, and project
-    // the remaining percent onto it. Reacts to the render's speed regime
-    // changes (worker drop, encode) far better than a whole-run average.
-    let lastPercent: number | null = null;
-    let lastTs = 0;
-    let smoothedSpeed: number | null = null; // percent per ms
-    // Set once the service accepts the job. Lets the catch below distinguish a
-    // *submit* failure (nothing started) from a failure after the render began
-    // (hard error, and cancel the server job to free its slot).
-    let submittedJobId: string | null = null;
-    // HTTP status of a failed submit, so the catch can tell "service genuinely
-    // unavailable" (degrade to ZIP) from a real rejection like 429/413/5xx
-    // (surface the error instead of an unsolicited download). null = fetch threw.
-    let submitStatus: number | null = null;
-    let submitReason: string | undefined;
+    const name = `${sanitizeFilename(stageName)}.mp4`;
+    // Distinguishing uploading from rendering lets the UI show "Uploading..."
+    // instead of a flat 0% while the ZIP is in transit.
+    set({ status: 'uploading', queuePosition: null });
+    toast.loading(t('export.videoUploading'), { id: toastId });
+    inFlightJob = new AbortController();
+    const { signal } = inFlightJob;
+    const eta = createEta();
+    // Once the job is queued it no longer needs this page: an error after that
+    // is about the job, not about the upload.
+    let queued = false;
 
     try {
-      const form = new FormData();
-      form.append('project', zipBlob, 'project.zip');
-      form.append('fps', String(fps));
-      form.append('quality', quality);
-      form.append('format', 'mp4');
-
-      toast.loading(t('export.videoUploading'), { id: toastId });
-
-      const mp4 = await runPolledTask<Blob>({
-        label: 'render-video',
-        intervalMs: POLL_INTERVAL_MS,
-        maxAttempts: MAX_POLL_ATTEMPTS,
-        submit: async () => {
-          const res = await fetch('/api/export-video/render', { method: 'POST', body: form });
-          const data = (await res.json().catch(() => ({}))) as {
-            jobId?: string;
-            error?: string;
-            details?: string;
-            reason?: string;
-          };
-          if (!res.ok || !data.jobId) {
-            submitStatus = res.status;
-            submitReason = data.reason;
-            const detail = [data.error, data.details].filter(Boolean).join(': ');
-            return { status: 'failed', message: detail || `HTTP ${res.status}` };
-          }
-          submittedJobId = data.jobId;
-          return { status: 'submitted', taskId: data.jobId };
-        },
-        poll: async (jobId) => {
-          const res = await fetch(`/api/export-video/render/${jobId}`);
-          const data = (await res.json().catch(() => ({}))) as JobStatusResponse;
-          if (!res.ok) return { status: 'failed', message: data.error || `HTTP ${res.status}` };
-
-          const percent = Math.round((data.progress ?? 0) * 100);
-
-          // Derive a recent speed (percent/ms) from the delta since the last
-          // sample, EMA-smooth it, then project the remaining percent. Only
-          // forward progress updates the speed; stalls/regressions are ignored
-          // so a paused stage doesn't blow the ETA up to infinity.
-          const now = Date.now();
-          let etaMs = get().etaMs;
-          if (lastPercent != null && percent > lastPercent && now > lastTs) {
-            const sample = (percent - lastPercent) / (now - lastTs);
-            smoothedSpeed =
-              smoothedSpeed == null
-                ? sample
-                : SPEED_SMOOTHING * sample + (1 - SPEED_SMOOTHING) * smoothedSpeed;
-          }
-          if (percent >= ETA_MIN_PERCENT && percent < 100 && smoothedSpeed && smoothedSpeed > 0) {
-            etaMs = (100 - percent) / smoothedSpeed;
-          }
-          if (lastPercent == null || percent > lastPercent) {
-            lastPercent = percent;
-            lastTs = now;
-          }
-
-          const jobQueuePosition =
-            typeof data.queuePosition === 'number' ? data.queuePosition : null;
-          if (data.status === 'queued') {
-            set({ status: 'queued', queuePosition: jobQueuePosition, percent: 0, etaMs: null });
-            toast.loading(
-              jobQueuePosition != null
-                ? t('export.videoQueuePosition', { position: jobQueuePosition + 1 })
-                : t('export.videoQueued'),
-              { id: toastId },
-            );
-          } else if (data.status === 'running') {
-            if (get().status === 'queued' || get().status === 'uploading') {
-              set({ status: 'rendering', queuePosition: null });
-              toast.loading(t('export.videoRendering'), { id: toastId });
-            }
-            set({ percent, etaMs });
-          } else {
-            set({ percent, etaMs });
-          }
-
-          if (data.status === 'succeeded') {
-            const dl = await fetch(`/api/export-video/render/${jobId}/download`);
-            if (!dl.ok) return { status: 'failed', message: `download HTTP ${dl.status}` };
-            return { status: 'done', result: await dl.blob() };
-          }
-          if (data.status === 'failed' || data.status === 'cancelled') {
-            return { status: 'failed', message: data.error || data.status };
-          }
-          return { status: 'pending', detail: data.currentStage };
-        },
+      const body = { courseId: stage!.id, name, bytes: zipBlob.size, fps, quality };
+      const { resource } = await sendCommand('render-video', (idempotencyKey) =>
+        runtime().registerRender({ idempotencyKey, body }, { signal }),
+      );
+      const { id } = resource;
+      set({ jobId: id });
+      const registered = await untilAnswered(
+        () => runtime().getRenderSnapshot({ id }, { signal }),
+        signal,
+      );
+      await sendParts({
+        file: zipBlob,
+        partBytes: registered.upload!.partBytes,
+        send: (parts, number, part) => parts.putRenderPart({ id, number, body: part }, { signal }),
+        signal,
       });
+      const complete = { id, idempotencyKey: newCommandId('complete-render') };
+      await untilAnswered(() => runtime().completeRender(complete, { signal }), signal);
+      queued = true;
 
-      saveAs(mp4, filename);
+      const job = await followJob(id, signal, (current) => {
+        const before = get().status;
+        const progress = progressOf(current, eta);
+        set(progress);
+        if (progress.status === 'queued') {
+          toast.loading(
+            progress.queuePosition != null
+              ? t('export.videoQueuePosition', { position: progress.queuePosition + 1 })
+              : t('export.videoQueued'),
+            { id: toastId },
+          );
+        } else if (before !== 'rendering') {
+          toast.loading(t('export.videoRendering'), { id: toastId });
+        }
+      });
+      if (job.status === 'failed') throw new Error(job.errorCode);
+      if (job.status === 'cancelled') {
+        // From another tab.
+        set({ status: 'idle', percent: 0, etaMs: null, queuePosition: null, jobId: null });
+        toast.dismiss(toastId);
+        return;
+      }
+      downloadRender(job);
       invalidateCachedZip();
-      set({ status: 'succeeded', percent: 100, etaMs: 0 });
+      set({ status: 'succeeded', percent: 100, etaMs: 0, jobId: null, ready: job });
       toast.success(t('export.videoMp4Success'), { id: toastId });
       warnAboutExportGaps(t, built);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (submittedJobId == null) {
-        // The submit never succeeded. Only degrade to the ZIP when the service
-        // is genuinely unavailable — not configured (501) or unreachable (fetch
-        // threw, submitStatus null). For real rejections (429 busy, 413 too
-        // large, 5xx) surface the actual reason instead of silently downloading
-        // a ZIP the user didn't ask for, so the failure is honest and retryable.
-        const unavailable = submitStatus == null || submitStatus === 501;
-        if (unavailable) {
-          saveAs(zipBlob, `${sanitizeFilename(stageName)}-video.zip`);
-          invalidateCachedZip();
-          set({ status: 'idle', percent: 0, etaMs: null });
-          toast.info(t('export.videoServiceUnavailable'), { id: toastId });
-          warnAboutExportGaps(t, built);
-        } else {
-          if (submitStatus === 400 || submitStatus === 413) invalidateCachedZip();
-          set({ status: 'failed', error: message, queuePosition: null });
-          const key = rejectionMessageKey(submitStatus, submitReason);
-          toast.error(t(key ?? 'export.videoFailed'), { id: toastId });
-        }
-      } else {
-        // The render started but failed / timed out. Cancel the server job so it
-        // doesn't hold a concurrency slot and scratch space, then surface the error.
-        void fetch(`/api/export-video/render/${submittedJobId}`, { method: 'DELETE' }).catch(
-          () => {},
-        );
-        log.error('Video render failed:', error);
-        set({ status: 'failed', error: message, queuePosition: null });
-        toast.error(t('export.videoFailed'), { id: toastId });
+      if (signal.aborted) {
+        toast.dismiss(toastId);
+        return;
       }
+      const message = error instanceof Error ? error.message : String(error);
+      const { jobId } = get();
+      // An upload that cannot go on would hold the owner's place in the queue.
+      if (jobId && !queued) cancelJob(jobId);
+      set({ jobId: null, queuePosition: null });
+      // Only degrade to the ZIP when the service is not set up or this server
+      // cannot be reached. For real rejections (busy, too large) surface the
+      // actual reason instead of silently downloading a ZIP the user didn't ask
+      // for, so the failure is honest and retryable.
+      const unavailable =
+        !queued && (!(error instanceof RuntimeApiError) || error.code === 'RENDER_UNAVAILABLE');
+      if (unavailable) {
+        saveAs(zipBlob, `${sanitizeFilename(stageName)}-video.zip`);
+        invalidateCachedZip();
+        set({ status: 'idle', percent: 0, etaMs: null });
+        toast.info(t('export.videoServiceUnavailable'), { id: toastId });
+        warnAboutExportGaps(t, built);
+        return;
+      }
+      if (error instanceof RuntimeApiError && (error.status === 400 || error.status === 413)) {
+        invalidateCachedZip();
+      }
+      log.error('Video render failed:', error);
+      set({ status: 'failed', error: message });
+      toast.error(t(rejectionMessageKey(error) ?? 'export.videoFailed'), { id: toastId });
     } finally {
       activeRenders -= 1;
       releaseIdleObservers();

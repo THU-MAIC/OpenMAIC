@@ -124,6 +124,15 @@ export const ERROR_CODES = {
   ALREADY_PROCESSING: 'generic',
   NOT_PROCESSING: 'generic',
 
+  // Video exports: why one is refused, and why one failed.
+  RENDER_UNAVAILABLE: 'generic',
+  RENDER_QUEUE_FULL: 'generic',
+  ACTIVE_RENDER_LIMIT: 'generic',
+  RENDER_FAILED: 'generic',
+  RENDER_REJECTED: 'generic',
+  RENDER_LOST: 'generic',
+  UPLOAD_ABANDONED: 'generic',
+
   // Generations.
   ACTIVE_RUN_LIMIT: 'copy',
   RUN_STATE_CONFLICT: 'generic',

@@ -455,7 +455,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('notifications over the Runtime en
         [ownerId],
       );
       // The run; the courses with their template, the folder, and a mark for each kind but runs.
-      expect(rows).toEqual([{ n: 1 + 1_201 + 1 + 5, sent: 1, low: -1_206 }]);
+      expect(rows).toEqual([{ n: 1 + 1_201 + 1 + 6, sent: 1, low: -1_207 }]);
 
       // From here on an old course is like any other.
       const [changed, removed] = [`${ownerId}-1`, `${ownerId}-3`];

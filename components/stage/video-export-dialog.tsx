@@ -11,7 +11,9 @@
  *
  * Two render paths share one project ZIP:
  * - **Render MP4** (when the render service is configured) — uploads the ZIP,
- *   polls the async job, downloads the MP4. Exposes fps / quality + live progress.
+ *   follows the job on the server, downloads the MP4. Exposes fps / quality +
+ *   live progress. The page may be closed once the job is queued: the dialog
+ *   offers the finished video as long as the server keeps it.
  * - **Download ZIP** — the always-available degrade path (local CLI rendering).
  *
  * Subtitles are burned in only when toggled on (default off, #867 item 2); the
@@ -29,9 +31,11 @@ import {
 import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { useStageStore } from '@/lib/store/stage';
 import { cn } from '@/lib/utils';
 import { useExportVideo } from '@/lib/video-export-app/use-export-video';
 import { useRenderVideo } from '@/lib/video-export-app/use-render-video';
+import { downloadRender } from '@/lib/store/video-render';
 import { useDownloadSubtitles } from '@/lib/video-export-app/use-download-subtitles';
 import {
   VIDEO_FPS,
@@ -100,10 +104,22 @@ export function VideoExportDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const courseId = useStageStore((s) => s.stage?.id);
   const { exporting: isExportingVideo, exportVideo } = useExportVideo();
-  const { rendering, status, percent, etaMs, queuePosition, options, setOptions, renderVideo } =
-    useRenderVideo();
+  const {
+    rendering,
+    status,
+    percent,
+    etaMs,
+    queuePosition,
+    options,
+    setOptions,
+    renderVideo,
+    refresh,
+    ready,
+    cancel,
+  } = useRenderVideo();
   const { downloading, downloadSubtitles } = useDownloadSubtitles();
   const { resolution, fps, quality, burnInSubtitles } = options;
   // undefined = unknown (still probing); true/false = capability answer.
@@ -122,15 +138,11 @@ export function VideoExportDialog({
     if (!open) return;
     let active = true;
     const controller = new AbortController();
-    fetch('/api/export-video/capability', { signal: controller.signal })
-      .then((r) => {
-        if (!r.ok) throw new Error('Capability check failed');
-        return r.json();
-      })
-      .then((d: { enabled?: boolean; accepting?: boolean }) => {
+    refresh(controller.signal)
+      .then(({ available, accepting }) => {
         if (!active) return;
-        setServiceEnabled(Boolean(d.enabled));
-        setAccepting(d.accepting);
+        setServiceEnabled(available);
+        setAccepting(accepting);
       })
       .catch(() => {
         if (active) setServiceEnabled(false);
@@ -142,7 +154,7 @@ export function VideoExportDialog({
       active = false;
       controller.abort();
     };
-  }, [open, probeAttempt]);
+  }, [open, probeAttempt, refresh]);
 
   // Any in-flight export operation (ZIP build, in-app render, or subtitle
   // download) blocks the others — they share one compile/store critical section.
@@ -150,7 +162,14 @@ export function VideoExportDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent
+        className="max-w-md"
+        // While a render runs, the first enabled control is Cancel.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Film className="w-4 h-4 text-gray-400 shrink-0" />
@@ -246,6 +265,45 @@ export function VideoExportDialog({
                   </div>
                 </>
               )}
+              {cancel && (
+                <div className="mt-2 flex items-start justify-between gap-3 text-xs text-muted-foreground">
+                  <span>{status !== 'uploading' && t('export.videoKeepsRendering')}</span>
+                  <button
+                    onClick={cancel}
+                    className="shrink-0 underline underline-offset-2 hover:text-foreground"
+                  >
+                    {t('common.cancel')}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* The last video, while the server keeps it */}
+          {ready && ready.courseId === courseId && !rendering && (
+            <div className="flex items-center justify-between gap-3 rounded-md border border-gray-200 dark:border-gray-700 px-3 py-2">
+              <div className="min-w-0">
+                <div className="truncate text-sm" title={ready.name}>
+                  {ready.name}
+                </div>
+                {ready.expiresAt && (
+                  <div className="text-[11px] text-gray-400 dark:text-gray-500">
+                    {t('export.videoAvailableUntil', {
+                      time: new Date(ready.expiresAt).toLocaleTimeString(locale, {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }),
+                    })}
+                  </div>
+                )}
+              </div>
+              <button
+                onClick={() => downloadRender(ready)}
+                className="shrink-0 flex items-center gap-1.5 text-sm text-primary hover:underline underline-offset-2"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {t('export.videoDownloadMp4')}
+              </button>
             </div>
           )}
 

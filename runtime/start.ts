@@ -51,6 +51,15 @@ import { pblStudyHandlers } from '@/runtime/handlers/pbl-studies';
 import { pblWorkspaceHandlers } from '@/runtime/handlers/pbl-workspace';
 import { streamNotifications } from '@/runtime/handlers/notifications';
 import {
+  cancelRender,
+  completeRender,
+  getRenderContent,
+  getRenderSnapshot,
+  listRenders,
+  putRenderPart,
+  registerRender,
+} from '@/runtime/handlers/renders';
+import {
   answerSessionQuestion,
   cancelSession,
   createSession,
@@ -165,6 +174,13 @@ const handlers: HandlerTable = {
   createMaterialFolder,
   renameMaterialFolder,
   deleteMaterialFolder,
+  listRenders,
+  registerRender,
+  putRenderPart,
+  completeRender,
+  cancelRender,
+  getRenderSnapshot,
+  getRenderContent,
   streamNotifications,
 };
 

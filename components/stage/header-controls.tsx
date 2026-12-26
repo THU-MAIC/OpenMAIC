@@ -36,6 +36,7 @@ import { showViewerCopyHint } from '@/lib/export/copy-hint';
 import { isWorkbenchEnabled } from '@/lib/config/feature-flags';
 import { useVideoRenderStore } from '@/lib/store/video-render';
 import { isVideoExportReady } from '@/lib/video-export-app/export-ready';
+import { useResumeRender } from '@/lib/video-export-app/use-render-video';
 import { CircularProgress } from '@/components/ui/circular-progress';
 import { VideoExportDialog } from './video-export-dialog';
 import { LanguageSwitcher } from '../language-switcher';
@@ -244,6 +245,7 @@ export function HeaderControls({
   const { exporting: isExportingHtml, exportStandaloneHtml } = useExportHtml();
   const { exporting: isExportingScript, exportScriptDocx, exportScriptMd } = useExportScript();
   const videoExportEnabled = isVideoExportEnabled();
+  useResumeRender(videoExportEnabled ? stage?.id : undefined);
   // Video render lives in a global store so its progress ring stays on the
   // export button even after the menu closes / scenes switch mid-render.
   const videoRendering = useVideoRenderStore(
