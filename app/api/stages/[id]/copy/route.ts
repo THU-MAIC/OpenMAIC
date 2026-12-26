@@ -12,7 +12,8 @@
  *   `multiAgent.agentIds`, and speech/discussion action `agentId`).
  * - Copies referenced media into copier's own asset storage (reading original bytes
  *   and storing independent copies via `storeGeneratedAsset`). Deduplicates repeated
- *   references and rewrites them.
+ *   references and rewrites them. A file the copier may not read is not copied: its
+ *   reference stays as it is, as for one that is gone.
  * - Copies legacy `/api/classroom-media/<id>/...` files from disk using `CLASSROOMS_DIR`.
  * - Leaves external media URLs and data/blob URLs unchanged.
  * - Adds a localized `(copy)` title suffix within STAGE_NAME_MAX_LENGTH.
@@ -251,7 +252,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       const { id: sourceStageId } = await params;
 
       // Check course access and tombstone status.
-      const access = await resolveStageAccess(sourceStageId);
+      const access = await resolveStageAccess(sourceStageId, principal);
       if (!access || access.deletedAt !== null) {
         return ownerNotFound(responseHeaders);
       }
@@ -585,15 +586,9 @@ export async function POST(req: NextRequest, { params }: Params) {
           let reservedBytes = readCap;
           inFlightMediaBytes += reservedBytes;
           try {
-            let resolution = await resolveOwnedAsset(
-              ref,
-              access.ownerId,
-              connectionString,
-              readCap,
-            );
-            if (resolution.status === 'missing' && access.ownerId !== ownerId) {
-              resolution = await resolveOwnedAsset(ref, ownerId, connectionString, readCap);
-            }
+            // Read as who copies, never as the course's owner: the copy holds
+            // what its new owner may read, and other media stay as named.
+            const resolution = await resolveOwnedAsset(ref, principal, connectionString, readCap);
 
             if (resolution.status === 'too_large') {
               if (limitedByGlobal) {

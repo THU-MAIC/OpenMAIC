@@ -187,7 +187,7 @@ describe('GET /api/stages/[id]/issues', () => {
 
   it("reads through the request owner's store", async () => {
     await listIssues();
-    expect(mocks.storeOwner).toHaveBeenCalledWith(OWNER);
+    expect(mocks.storeOwner).toHaveBeenCalledWith(expect.objectContaining({ ownerId: OWNER }));
     expect(mocks.fakeStore!.loadDocumentCalls).toEqual([STAGE_ID]);
     // The workspace settings are the requester's own, never forwarded to an account's.
     expect(mocks.mediaConnections).toEqual([['tts', OWNER, { forward: false }]]);

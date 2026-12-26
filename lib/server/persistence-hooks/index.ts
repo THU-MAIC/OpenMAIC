@@ -22,6 +22,8 @@ export type {
   CourseCreateContext,
   CourseCreateDecision,
   CourseHooks,
+  CourseReadContext,
+  CourseReadDecision,
   DocumentActor,
   LibraryListContext,
   LibraryProvider,
