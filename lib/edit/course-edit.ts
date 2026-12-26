@@ -8,6 +8,7 @@
  */
 
 import { setAudioIdById } from '@/components/edit/ActionsBar/actions-edit';
+import { changeStoredCourse } from '@/lib/course-saving/stored-course';
 import {
   applyTimelineEntry,
   diffCourse,
@@ -28,7 +29,9 @@ import {
 import { keepLocalWhereUnchanged } from '@/lib/edit/scene-echo';
 import { withLearnerStateOf } from '@/lib/pbl/v2/runtime/persisted-scene';
 import { useCanvasStore } from '@/lib/store/canvas';
-import { useStageStore } from '@/lib/store/stage';
+import { flushStageSave, useStageStore } from '@/lib/store/stage';
+import type { SpeechAction } from '@/lib/types/action';
+import type { Scene } from '@/lib/types/stage';
 
 function readDocument(): CourseDocument {
   const { stage, scenes, currentSceneId } = useStageStore.getState();
@@ -96,29 +99,76 @@ export function recordAgentChange(before: CourseDocument, after: CourseDocument 
   if (entry) pushStep(stageId, before, entry);
 }
 
+/** The last clip saved to a stored course. A save writes all lines of a page, so the next one reads after it. */
+let lastStamp: Promise<unknown> = Promise.resolve();
+
 /**
- * Audio generated from `text` is back. It belongs on the line only if the line still
- * says that: an edit or an undo may have moved on while it was generating. Versions of
+ * Save the clip to its original course if the speech and recording still match
+ * what we started with. An edit or undo may have landed meanwhile. Versions of
  * the line on the timeline with that text get it either way, so a redo finds its clip.
  * Stamping is write-back, not an edit: no step.
  */
-export function stampGeneratedAudio(
+export async function stampGeneratedAudio(
+  stageId: string,
   sceneId: string,
-  actionId: string,
-  text: string,
+  source: Pick<SpeechAction, 'id' | 'text' | 'audioId' | 'voice'>,
   audioId: string,
-): void {
-  const store = useStageStore.getState();
-  const actions = store.scenes.find((scene) => scene.id === sceneId)?.actions ?? [];
-  const live = actions.find((action) => action.id === actionId);
-  if (live?.type === 'speech' && live.text === text) {
-    store.updateScene(sceneId, { actions: setAudioIdById(actions, actionId, audioId) });
+): Promise<void> {
+  const { id: actionId, text } = source;
+  const stamp = (scene: Scene) => {
+    const actions = scene.actions ?? [];
+    const live = actions.find((action) => action.id === actionId);
+    if (
+      live?.type !== 'speech' ||
+      live.text !== text ||
+      live.audioId !== source.audioId ||
+      live.voice !== source.voice
+    )
+      return;
+    return setAudioIdById(actions, actionId, audioId);
+  };
+
+  if (useStageStore.getState().stage?.id !== stageId) {
+    const save = () =>
+      changeStoredCourse(stageId, ({ scenes }) => {
+        const scene = scenes.find((s) => s.id === sceneId);
+        const actions = scene && stamp(scene);
+        if (!actions) return false;
+        scene.actions = actions;
+        return true;
+      });
+    const saving = lastStamp.then(save, save);
+    lastStamp = saving;
+    if (!(await saving)) return;
+
+    // Reading our own write back on return must not create an undo step.
+    const departure = departures.get(stageId);
+    if (departure) {
+      const { document } = departure;
+      const scenes = document.scenes.map((scene) => {
+        const actions = scene.id === sceneId && stamp(scene);
+        return actions ? { ...scene, actions } : scene;
+      });
+      departures.set(stageId, { ...departure, document: { ...document, scenes } });
+    }
   }
-  const stageId = store.stage?.id;
-  if (!stageId || !useCourseTimeline.getState().lines[stageId]) return;
-  useCourseTimeline
-    .getState()
-    .updateLine(stageId, (line) => stampAudioOnLine(line, sceneId, actionId, text, audioId));
+
+  const timeline = useCourseTimeline.getState();
+  if (timeline.lines[stageId]) {
+    timeline.updateLine(stageId, (line) =>
+      stampAudioOnLine(line, sceneId, actionId, text, audioId),
+    );
+  }
+
+  // The course may have reopened during the stored edit.
+  const store = useStageStore.getState();
+  if (store.stage?.id !== stageId) return;
+  const scene = store.scenes.find((s) => s.id === sceneId);
+  const actions = scene && stamp(scene);
+  if (actions) {
+    store.updateScene(sceneId, { actions });
+    await flushStageSave();
+  }
 }
 
 /**

@@ -57,7 +57,7 @@ import {
 import { motion, useReducedMotion } from 'motion/react';
 import { cn } from '@/lib/utils/cn';
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { flushStageSave, useStageStore } from '@/lib/store/stage';
+import { useStageStore } from '@/lib/store/stage';
 import { useCanvasStore } from '@/lib/store/canvas';
 import { useSettingsStore } from '@/lib/store/settings';
 import { agentsToParticipants, useAgentRegistry } from '@/lib/orchestration/registry/store';
@@ -337,7 +337,7 @@ export function SpeechTtsBar({
    * identities (the blob is stored under the returned id), so the id cannot be
    * re-derived by the caller like the reference's deterministic key.
    */
-  onGenerated: (audioId: string, sourceText: string) => void;
+  onGenerated: (audioId: string, sourceText: string) => Promise<void>;
 }) {
   const { t } = useI18n();
   const [status, setStatus] = useState<TtsStatus>('none');
@@ -488,24 +488,10 @@ export function SpeechTtsBar({
         { id: actionId, text, audioId: previousAudioId },
         language,
       );
-      if (id) {
-        onGenerated(id, text);
-        const live = useStageStore
-          .getState()
-          .scenes.find((scene) => scene.order === sceneOrder)
-          ?.actions?.find((action) => action.id === actionId);
-        if (live?.type === 'speech' && live.text === text) {
-          setReadAudioId(id);
-          setStatus('ready');
-        } else {
-          // The line moved on while this was generating (an edit, an undo): show what
-          // it says now, not the clip that just arrived.
-          setStatus('none');
-          setStatusRecheck((n) => n + 1);
-        }
-      } else {
-        setStatus('none');
-      }
+      if (id) await onGenerated(id, text);
+      // Preview only the id the line actually kept after any intervening edits.
+      setStatus('none');
+      setStatusRecheck((n) => n + 1);
     } catch {
       setStatus('error');
     }
@@ -630,7 +616,7 @@ function SpeechClip({
   ttsRefresh?: number;
   regenerating?: boolean;
   onCommit: (text: string) => void;
-  onGenerated: (audioId: string, sourceText: string) => void;
+  onGenerated: (audioId: string, sourceText: string) => Promise<void>;
   onDelete: () => void;
   onMoveLeft: () => void;
   onMoveRight: () => void;
@@ -1205,7 +1191,8 @@ export function ActionsBar({ sceneId }: { sceneId: string }) {
   // controls the way it must lose its ability to bill the operator.
   const ttsTarget = useModelCapabilities().tts;
   const ttsActive = !!ttsTarget && ttsTarget.registryId !== 'browser-native-tts';
-  const mayGenerate = useMayGenerateForStage(useStageStore((s) => s.stage?.id));
+  const stageId = useStageStore((s) => s.stage?.id);
+  const mayGenerate = useMayGenerateForStage(stageId);
 
   // Agents a discussion can be initiated by — sourced from the user's currently
   // SELECTED agents, the exact set the playback engine gates on: it skips (and
@@ -1261,7 +1248,7 @@ export function ActionsBar({ sceneId }: { sceneId: string }) {
   // Reads the latest actions from the store at each step so a concurrent edit
   // isn't clobbered, and stamps by id (index-stale-safe).
   const regenerateAllAudio = useCallback(async () => {
-    if (regenAll) return;
+    if (regenAll || !stageId) return;
     const latest = () => useStageStore.getState().scenes.find((s) => s.id === sceneId);
     const speeches = (latest()?.actions ?? []).filter(
       (a) => a.type === 'speech' && ((a as { text?: string }).text ?? '').trim(),
@@ -1274,26 +1261,15 @@ export function ActionsBar({ sceneId }: { sceneId: string }) {
     setRegeneratingIds(new Set(speeches.map((a) => a.id).filter(Boolean) as string[]));
     try {
       for (const queued of speeches) {
+        if (useStageStore.getState().stage?.id !== stageId) break;
         if (!queued.id) continue;
         try {
           const liveAction = latest()?.actions?.find(
             (action) => action.type === 'speech' && action.id === queued.id,
           );
           if (!liveAction || liveAction.type !== 'speech') continue;
-          const previousAudioId = liveAction.audioId;
-          const id = await regenerateSpeechAudio(
-            latest()?.order ?? order,
-            {
-              id: liveAction.id,
-              text: liveAction.text,
-              audioId: previousAudioId,
-            },
-            language,
-          );
-          if (id) {
-            stampGeneratedAudio(sceneId, liveAction.id!, liveAction.text, id);
-            await flushStageSave();
-          }
+          const id = await regenerateSpeechAudio(latest()?.order ?? order, liveAction, language);
+          if (id) await stampGeneratedAudio(stageId, sceneId, liveAction, id);
         } catch {
           /* skip a failed line, keep going */
         }
@@ -1306,7 +1282,7 @@ export function ActionsBar({ sceneId }: { sceneId: string }) {
       // batchPending flag) instead of getting stuck in the generating state.
       setTtsRefresh((n) => n + 1);
     }
-  }, [regenAll, sceneId, language]);
+  }, [regenAll, stageId, sceneId, language]);
 
   // Insert path for the ActionPicker (header pill / inline "+" drop-zone
   // buttons): appends a discussion (terminal, at-most-one) or inserts an
@@ -1542,12 +1518,10 @@ export function ActionsBar({ sceneId }: { sceneId: string }) {
                             commit((cur) => setSpeechTextClearAudioById(cur, key, text));
                             setTtsRefresh((n) => n + 1);
                           }}
-                          onGenerated={(assetId, sourceText) => {
-                            stampGeneratedAudio(sceneId, key, sourceText, assetId);
-                            // Stage persistence is debounced; flush so the
-                            // stamped reference is durable once the row
-                            // settles (pool bytes persist first, stamp last).
-                            void flushStageSave().catch(() => undefined);
+                          onGenerated={async (assetId, sourceText) => {
+                            if (!stageId) return;
+                            const source = { ...action, text: sourceText };
+                            await stampGeneratedAudio(stageId, sceneId, source, assetId);
                           }}
                           onDelete={() => {
                             commit((cur) => removeById(cur, key));

@@ -4,10 +4,16 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { ActionsBar } from '@/components/edit/ActionsBar/ActionsBar';
-import { stepCourseTimeline } from '@/lib/edit/course-edit';
+import { commitCourseEdit, stampGeneratedAudio, stepCourseTimeline } from '@/lib/edit/course-edit';
 import { useCourseTimeline } from '@/lib/edit/course-timeline';
 import { createBlankQuizScene } from '@/lib/edit/scene-defaults';
 import { discardPendingStageChanges, useStageStore } from '@/lib/store/stage';
+import type { SpeechAction } from '@/lib/types/action';
+import { FakeCourseRuntime } from '@/tests/helpers/fake-course-runtime';
+
+let runtime: FakeCourseRuntime;
+vi.mock('@/lib/document-store/store', () => ({ getDocumentStore: () => runtime }));
+const generate = vi.hoisted(() => vi.fn(async () => 'new-audio'));
 
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('@/lib/model-settings/use-model-settings', () => ({
@@ -18,7 +24,7 @@ vi.mock('@/lib/audio/regenerate-speech-tts', () => ({
   resolveSpeechAudioId: (_order: number, action: { audioId?: string }) => action.audioId,
   resolveLegacySpeechAudioId: async () => undefined,
   audioExists: async (id: string) => id === 'old-audio' || id === 'new-audio',
-  regenerateSpeechAudio: async () => 'new-audio',
+  regenerateSpeechAudio: generate,
 }));
 vi.mock('@/lib/utils/stage-storage', () => ({
   saveStageDataIncremental: async () => ({ failedChanges: [] }),
@@ -35,6 +41,9 @@ const button = (name: string) =>
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  runtime = new FakeCourseRuntime();
+  vi.stubGlobal('fetch', runtime.fetch);
+  generate.mockClear();
   parent = document.body.appendChild(document.createElement('div'));
   root = createRoot(parent);
   const scene = createBlankQuizScene('course', 'Quiz', 1);
@@ -52,6 +61,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   discardPendingStageChanges('course');
+  discardPendingStageChanges('other');
   useCourseTimeline.getState().clearCourse('course');
   parent.remove();
   vi.unstubAllGlobals();
@@ -99,4 +109,95 @@ it('updates playback after editing, undoing and regenerating one line', async ()
   expect(speech()).toMatchObject({ text: 'New', audioId: 'new-audio' });
   expect(button('preview').disabled).toBe(false);
   expect(button('regenerate').disabled).toBe(false);
+});
+
+async function switchDuringGeneration(all = false) {
+  const {
+    stage,
+    scenes: [scene],
+  } = useStageStore.getState();
+  const original = {
+    ...scene,
+    actions: [...scene.actions!, { ...scene.actions![0], id: 'second' }],
+  };
+  runtime.seed(stage!, [original]);
+  const clip = Promise.withResolvers<string>();
+  generate.mockReturnValueOnce(clip.promise);
+  await act(async () => {
+    commitCourseEdit({}, () => useStageStore.setState({ scenes: [original] }));
+  });
+  await act(async () => {
+    const trigger = all
+      ? parent.querySelector<HTMLButtonElement>('[data-testid="edit-voice-all"]')!
+      : button('regenerate');
+    trigger.click();
+  });
+  expect(generate).toHaveBeenCalledOnce();
+  // A copy can have the very same scene and action ids.
+  await act(async () => {
+    useStageStore.setState({
+      stage: { ...stage!, id: 'other' },
+      scenes: [{ ...original, stageId: 'other' }],
+    });
+  });
+  return { original, finish: () => act(async () => clip.resolve('new-audio')) };
+}
+
+it.each(['regenerate', 'voice all'])(
+  'saves the pending clip to its own course after a switch via %s',
+  async (mode) => {
+    const { original, finish } = await switchDuringGeneration(mode === 'voice all');
+    await finish();
+    expect(runtime.scene('course', original.id)?.actions).toMatchObject([
+      { id: 'line', audioId: 'new-audio' },
+      { id: 'second', audioId: 'old-audio' },
+    ]);
+    expect(speech()).toMatchObject({ audioId: 'old-audio' });
+    expect(generate).toHaveBeenCalledOnce();
+    await act(async () => {
+      useStageStore.setState({ stage: runtime.stage('course'), scenes: runtime.scenes('course') });
+    });
+    expect(steps()).toBe(1);
+    await act(async () => stepCourseTimeline('undo'));
+    expect(speech()).toMatchObject({ audioId: 'new-audio' });
+  },
+);
+
+it.each(['edited', 'deleted', 'revoiced'])(
+  'leaves a line %s after the switch alone',
+  async (change) => {
+    const { original, finish } = await switchDuringGeneration();
+    const actions =
+      change === 'deleted'
+        ? []
+        : [
+            {
+              id: 'line',
+              type: 'speech' as const,
+              text: change === 'edited' ? 'Updated' : 'Old',
+              audioId: change === 'revoiced' ? 'newer' : 'old-audio',
+            },
+          ];
+    runtime.putScene('course', { ...original, actions });
+    await finish();
+    expect(speech()).toMatchObject({ audioId: 'old-audio' });
+    expect(runtime.edits).toHaveLength(0);
+  },
+);
+
+it('keeps both clips when two lines are ready together after a switch', async () => {
+  const { stage, scenes } = useStageStore.getState();
+  const [line] = scenes[0].actions as SpeechAction[];
+  const scene = { ...scenes[0], actions: [line, { ...line, id: 'second' }] };
+  runtime.seed(stage!, [scene]);
+  useStageStore.setState({ stage: { ...stage!, id: 'other' } });
+  await Promise.all(
+    scene.actions.map((source) =>
+      stampGeneratedAudio('course', scene.id, source, `new-${source.id}`),
+    ),
+  );
+  expect(runtime.scene('course', scene.id)?.actions).toMatchObject([
+    { id: 'line', audioId: 'new-line' },
+    { id: 'second', audioId: 'new-second' },
+  ]);
 });
