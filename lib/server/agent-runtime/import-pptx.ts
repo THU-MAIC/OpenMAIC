@@ -31,6 +31,7 @@ import type { Scene, SlideContent, Stage } from '@/lib/types/stage';
 import { stripTags } from './course-edit/apply';
 import { shiftCourseOrders } from './course-edit/tools';
 import type { CourseDocument, CourseToolDeps } from './course-tools';
+import { changeDocument } from './document-writes';
 import { MEDIA_TOOL_ERROR_REASONS } from './media-tool-result';
 import { runStageMutation } from './mutation-fence';
 import { isPptxMaterial } from './pptx-mime';
@@ -431,95 +432,118 @@ export function buildImportPptxTool(
       }
 
       const truncated = sourceSlideCount > imported.length;
-      // Append numbering starts at the current MAX order + 1 (never at the
-      // scene count: orders may be gapped), and atOrder is clamped into
-      // [1, maxOrder + 1] — the same shift semantics as edit_deck insert /
-      // duplicate_scene, with maxOrder + 1 as the append position.
-      const maxOrder = existingScenes.reduce((max, scene) => Math.max(max, scene.order), 0);
-      // Outline ids run on the stage-wide `p<seq>` sequence, past every seq
-      // already used by scenes or outline entries, so they stay unique even
-      // when the insertion lands mid-deck or orders are gapped.
-      const firstPageSeq =
-        Math.max(
-          ...existingScenes.map((scene) => pageSeqOf(scene.outlineId)),
-          ...(existingOutline?.outlines ?? []).map((outline) => pageSeqOf(String(outline.id))),
-          0,
-        ) + 1;
-      const at =
-        params.atOrder == null ? maxOrder + 1 : Math.max(1, Math.min(params.atOrder, maxOrder + 1));
-      const { scenes, outlines } = slidesToScenes(imported, stageId, {
-        firstOrder: at,
-        firstPageSeq,
-      });
-      const now = Date.now();
-      const previousRoster = doc.stage?.generatedAgentConfigs;
-      // The stage keeps its identity: create_stage owns the title and
-      // description, and the PPT never touches them. Only the timestamps and
-      // the (possibly extended) video manifest move here — same shape the
-      // other agent-path writers use (set_roster spreads doc.stage).
-      const stage: Stage = {
-        ...doc.stage,
-        id: stageId,
-        videoManifest: {
-          ...(doc.stage?.videoManifest ?? {}),
-          ...buildVideoManifestFromOutlines(outlines),
-        },
-        createdAt: doc.stage?.createdAt ?? now,
-        updatedAt: now,
-      };
-
-      // Shared shift: existing scenes AND snapshot outline entries at order >=
-      // at move back by the imported span, so the imported pages never land on
-      // an occupied plan slot and the shifted pages keep their briefs.
-      const shifted = shiftCourseOrders(existingScenes, existingOutline, at, imported.length);
-      const nextScenes = [...shifted.scenes, ...scenes].sort((a, b) => a.order - b.order);
-
-      // First write of a `pptxImports` map onto a legacy document must MIGRATE
-      // the legacy receipt, not discard it: pre-append importer documents
-      // recorded "material A is imported" only as `requirement =
-      // import_pptx:<A>`, and the outline below overwrites `requirement` with
-      // the CURRENT material's key. Importing B onto such a document and then
-      // retrying A used to look like a fresh import and append duplicate pages.
-      // Seed A's receipt from the pre-import scenes — the same whole-stage
-      // semantics the legacy read path above gives that document.
-      const migratedImports: Record<string, { sceneIds: string[]; importedAt: number }> = {};
-      if (
-        !existingOutline?.pptxImports &&
-        typeof existingOutline?.requirement === 'string' &&
-        existingOutline.requirement.startsWith(IMPORT_PPTX_REQUIREMENT_PREFIX) &&
-        existingOutline.requirement !== requirement
-      ) {
-        migratedImports[existingOutline.requirement] = {
-          sceneIds: existingScenes.map((scene) => scene.id),
-          importedAt: existingOutline.createdAt ?? now,
-        };
-      }
-
-      const nextDoc: CourseDocument = {
-        stage,
-        scenes: nextScenes,
-        outline: {
-          // Append, never overwrite: the imported outline entries join the
-          // stage's existing plan (sorted by order so read_stage_outline and
-          // /outline list pages in order). The stage's earlier entries stay
-          // untouched — outline is a snapshot, not a gate.
-          outlines: [...(shifted.outline?.outlines ?? []), ...outlines].sort(
-            (a, b) => a.order - b.order,
-          ),
-          requirement,
-          generationComplete: true,
-          producer: 'server-job',
-          ...(deps.sessionId ? { producerRef: deps.sessionId } : {}),
-          createdAt: existingOutline?.createdAt ?? now,
-          updatedAt: now,
-          pptxImports: {
-            ...migratedImports,
-            ...(existingOutline?.pptxImports ?? {}),
-            [requirement]: { sceneIds: scenes.map((scene) => scene.id), importedAt: now },
+      const withImportedPages = (latest: CourseDocument) => {
+        const existingOutline = latest.outline as AppDocumentOutline | undefined;
+        const existingScenes = [...(latest.scenes ?? [])].sort((a, b) => a.order - b.order);
+        // Append numbering starts at the current MAX order + 1 (never at the
+        // scene count: orders may be gapped), and atOrder is clamped into
+        // [1, maxOrder + 1] — the same shift semantics as edit_deck insert /
+        // duplicate_scene, with maxOrder + 1 as the append position.
+        const maxOrder = existingScenes.reduce((max, scene) => Math.max(max, scene.order), 0);
+        // Outline ids run on the stage-wide `p<seq>` sequence, past every seq
+        // already used by scenes or outline entries, so they stay unique even
+        // when the insertion lands mid-deck or orders are gapped.
+        const firstPageSeq =
+          Math.max(
+            ...existingScenes.map((scene) => pageSeqOf(scene.outlineId)),
+            ...(existingOutline?.outlines ?? []).map((outline) => pageSeqOf(String(outline.id))),
+            0,
+          ) + 1;
+        const at =
+          params.atOrder == null
+            ? maxOrder + 1
+            : Math.max(1, Math.min(params.atOrder, maxOrder + 1));
+        const { scenes, outlines } = slidesToScenes(imported, stageId, {
+          firstOrder: at,
+          firstPageSeq,
+        });
+        const now = Date.now();
+        // The stage keeps its identity: create_stage owns the title and
+        // description, and the PPT never touches them. Only the timestamps and
+        // the (possibly extended) video manifest move here — same shape the
+        // other agent-path writers use (set_roster spreads the stage).
+        const stage: Stage = {
+          ...latest.stage,
+          id: stageId,
+          videoManifest: {
+            ...(latest.stage?.videoManifest ?? {}),
+            ...buildVideoManifestFromOutlines(outlines),
           },
-        } satisfies AppDocumentOutline,
+          createdAt: latest.stage?.createdAt ?? now,
+          updatedAt: now,
+        };
+
+        // Shared shift: existing scenes AND snapshot outline entries at order >=
+        // at move back by the imported span, so the imported pages never land on
+        // an occupied plan slot and the shifted pages keep their briefs.
+        const shifted = shiftCourseOrders(existingScenes, existingOutline, at, imported.length);
+        const nextScenes = [...shifted.scenes, ...scenes].sort((a, b) => a.order - b.order);
+
+        // First write of a `pptxImports` map onto a legacy document must MIGRATE
+        // the legacy receipt, not discard it: pre-append importer documents
+        // recorded "material A is imported" only as `requirement =
+        // import_pptx:<A>`, and the outline below overwrites `requirement` with
+        // the CURRENT material's key. Importing B onto such a document and then
+        // retrying A used to look like a fresh import and append duplicate pages.
+        // Seed A's receipt from the pre-import scenes — the same whole-stage
+        // semantics the legacy read path above gives that document.
+        const migratedImports: Record<string, { sceneIds: string[]; importedAt: number }> = {};
+        if (
+          !existingOutline?.pptxImports &&
+          typeof existingOutline?.requirement === 'string' &&
+          existingOutline.requirement.startsWith(IMPORT_PPTX_REQUIREMENT_PREFIX) &&
+          existingOutline.requirement !== requirement
+        ) {
+          migratedImports[existingOutline.requirement] = {
+            sceneIds: existingScenes.map((scene) => scene.id),
+            importedAt: existingOutline.createdAt ?? now,
+          };
+        }
+
+        const document: CourseDocument = {
+          stage,
+          scenes: nextScenes,
+          outline: {
+            // Append, never overwrite: the imported outline entries join the
+            // stage's existing plan (sorted by order so read_stage_outline and
+            // /outline list pages in order). The stage's earlier entries stay
+            // untouched — outline is a snapshot, not a gate.
+            outlines: [...(shifted.outline?.outlines ?? []), ...outlines].sort(
+              (a, b) => a.order - b.order,
+            ),
+            requirement,
+            generationComplete: true,
+            producer: 'server-job',
+            ...(deps.sessionId ? { producerRef: deps.sessionId } : {}),
+            createdAt: existingOutline?.createdAt ?? now,
+            updatedAt: now,
+            pptxImports: {
+              ...migratedImports,
+              ...(existingOutline?.pptxImports ?? {}),
+              [requirement]: { sceneIds: scenes.map((scene) => scene.id), importedAt: now },
+            },
+          } satisfies AppDocumentOutline,
+        };
+        return { at, scenes, outlines, stage, document };
       };
-      await runStageMutation(signal, () => deps.store.saveDocument(nextDoc));
+      // The pages join the course as it is now: parsing and storing the media
+      // took a while, and what the user saved meanwhile stays.
+      let added: ReturnType<typeof withImportedPages> | undefined;
+      const written = await runStageMutation(signal, () =>
+        changeDocument(deps.store, stageId, (latest) => {
+          added = withImportedPages(latest);
+          return added.document;
+        }),
+      );
+      if (!written || !added) {
+        return toolResult(
+          `Stage ${stageId} was deleted while the PowerPoint was read. No page was added.`,
+          { status: 'no-document', stageId },
+          true,
+        );
+      }
+      const { at, scenes, outlines, stage } = added;
+      const previousRoster = stage.generatedAgentConfigs;
 
       const notesPages = scenes.filter((scene) =>
         (scene.actions ?? []).some((action) => action.type === 'speech'),

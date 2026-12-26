@@ -7,7 +7,7 @@ import type { Scene, SlideContent } from '@/lib/types/stage';
 import { validateAppScene } from '@/lib/document-store/validators';
 import { collectServerCourseIssues } from './course-issues';
 import type { CourseDocument, CourseToolDeps } from './course-tools';
-import { putSceneBringingCurrent } from './document-writes';
+import { changeScene, sameContent } from './document-writes';
 import { runStageMutation } from './mutation-fence';
 import {
   applyJsonPointerEdit,
@@ -1331,9 +1331,20 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           )
         : '';
       try {
-        await runStageMutation(signal, () =>
-          putSceneBringingCurrent(deps.store, loaded.stageId, next),
+        // The place of the page is the user's to change meanwhile, its content not.
+        const written = await runStageMutation(signal, () =>
+          changeScene(deps.store, loaded.stageId, next.id, (latest) => {
+            if (!latest || !sameContent(latest, previous)) return null;
+            return next.order === previous.order ? { ...next, order: latest.order } : next;
+          }),
         );
+        if (!written) {
+          return toolResult(
+            'patch_stage wrote nothing: this page was changed or deleted by someone else while the patch was prepared. Read it again with read_stage and patch what it holds now.',
+            { intent: params.intent, error: 'scene-changed' },
+            true,
+          );
+        }
       } catch (error) {
         return toolResult(
           `patch_stage could not persist the scene: ${error instanceof Error ? error.message : String(error)}`,

@@ -747,16 +747,14 @@ describe('coding project workbench', () => {
       expect(JSON.stringify(mocks.model.mock.calls)).not.toMatch(
         /project-draft-required|write_project/,
       );
-      expect(store.putScene).toHaveBeenCalledWith(
-        target.stageId,
-        expect.objectContaining({
-          content: {
-            type: 'pbl',
-            projectV2: expect.objectContaining({ title: 'Estimate supplies' }),
-          },
-          id: initial?.id ?? 'scene-p3',
-        }),
-      );
+      // A page that exists is replaced in one step with the check that nobody changed it.
+      const written = initial
+        ? (await store.loadDocument(target.stageId))!.scenes[0]
+        : vi.mocked(store.putScene).mock.calls[0]![1];
+      expect(written).toMatchObject({
+        content: { type: 'pbl', projectV2: { title: 'Estimate supplies' } },
+        id: initial?.id ?? 'scene-p3',
+      });
     }
     // Only the implicit project on a vacant page probes for a pending draft.
     expect(mocks.pending).toHaveBeenCalledOnce();

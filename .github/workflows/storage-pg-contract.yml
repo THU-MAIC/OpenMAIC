@@ -119,6 +119,7 @@ jobs:
             tests/server/native-chat/first-turn.pg.test.ts \
             tests/server/native-chat/revealed-history.pg.test.ts \
             tests/server/native-chat/turn-control.pg.test.ts \
+            tests/agent-runtime/concurrent-user-edits.pg.test.ts \
             tests/agent-runtime/cluster-capacity.pg.test.ts \
             tests/agent-runtime/conversation-title-recovery.pg.test.ts \
             tests/agent-runtime/event-notify.pg.test.ts \
