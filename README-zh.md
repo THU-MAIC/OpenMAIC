@@ -811,7 +811,7 @@ clawhub install openmaic
 
 各选项的区别、超过 400 MB 的课堂会导出为 ZIP、以及如何在手机上打开导出的文件，见[导出课堂](packages/docs/content/docs/getting-started.zh-cn.mdx#导出课堂)。
 
-导入课堂 ZIP 会先将包内音频、图片、视频及封面保存到服务器资源池，再保存课程，因此其他浏览器无需导入端的本地缓存即可读取这些资源。ZIP 也可用于在部署之间迁移课程：从一处导出，在另一处导入。命令行 `openmaic export <课程 id>` 导出同样的文件。
+导入课堂 ZIP 会先将包内音频、图片、视频及封面保存到服务器资源池，再保存课程，因此其他浏览器无需导入端的本地缓存即可读取这些资源。ZIP 也可用于在部署之间迁移课程：从一处导出，在另一处导入。命令行 `openmaic export <课程 id>` 导出同样的文件，加 `--format` 可导出其他格式。
 
 **离线 / 内网课堂：** 导出课堂（`.maic.zip`）或资源包时，OpenMAIC 会把互动场景引用的外部资源（KaTeX、Three.js 含 `three/addons`、Tailwind CDN、Google Fonts、图片）以 `data:` URI 形式内联进导出的 HTML。导出的课程在导入到内网/离线实例后即可完全离线播放，播放时不再访问任何公网 CDN。导出时无法抓取的资源（如开启了 CORS 限制的图床）会被记录并保留为原始 URL。本功能上线*之前*导出的课堂仍引用 CDN，需要重新导出才能离线播放。
 

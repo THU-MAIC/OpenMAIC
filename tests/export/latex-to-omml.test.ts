@@ -1,6 +1,6 @@
 import { mml2omml } from 'mathml2omml';
 import { describe, expect, it } from 'vitest';
-import { latexToOmml } from '@/lib/export/latex-to-omml';
+import { latexToOmml } from '@openmaic/exporter/pptx';
 
 /**
  * mathml2omml writes DOCX-only `<w:rPr>` run properties for styled runs (an

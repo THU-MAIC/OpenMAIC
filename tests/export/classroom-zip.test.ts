@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { actionsToManifest } from '@/lib/export/classroom-zip-utils';
+import { actionsToManifest } from '@openmaic/exporter/zip';
 import { rewriteAudioRefsToIds } from '@/lib/import/classroom-archive';
 import {
   CLASSROOM_ZIP_FORMAT_VERSION,

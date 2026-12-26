@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.32.0';
+export const CONTRACT_VERSION = '0.33.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -1261,7 +1261,13 @@ export type RegisterImportBody = {
   folderId?: string | null;
 };
 
-export type ExportFormat = 'course-package';
+export type ExportFormat =
+  | 'course-package'
+  | 'pptx'
+  | 'resource-pack'
+  | 'html'
+  | 'script-md'
+  | 'script-docx';
 
 export type ExportStatus = 'queued' | 'exporting' | 'succeeded' | 'failed' | 'cancelled';
 
@@ -1302,6 +1308,14 @@ export type ExportList = {
 
 export type StartExportBody = {
   format: ExportFormat;
+  /** The language of what the file says besides the course, such as `en-US`, which is also what one OpenMAIC lacks becomes. */
+  language?: string;
+  /** Where the course is on the web. A `pptx`, `resource-pack` or `html` links there for what only works online. Without it the installation’s own address is used, where it has one. */
+  classroomUrl?: string;
+  /** Whether a `pptx` or `resource-pack` has a slide for each quiz, project and interactive page. True unless said otherwise. */
+  placeholders?: boolean;
+  /** Whether an `html` has the narration and videos in it. False unless said otherwise. */
+  narration?: boolean;
 };
 
 /** The resource moved on to `resourceSeq`. */

@@ -2,6 +2,10 @@ import { validateScene, type Slide } from '@openmaic/dsl';
 import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { exportClassroomZip, exportPptx } from '@openmaic/exporter';
+import {
+  assertPptxMediaReferenceParity,
+  derivePptxMediaReferenceSet,
+} from '@openmaic/exporter/pptx';
 import { importPptxLocally } from '@/lib/document/local-parser/run';
 
 async function importPptx(blob: Blob): Promise<Slide[]> {
@@ -126,5 +130,51 @@ describe('standalone exporter', () => {
 
     expect(preview.slice(0, 8)).toEqual(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10));
     expect(await vector.async('string')).toBe(svg);
+  });
+
+  it('puts the PNG the host draws next to an SVG, and survives one it cannot draw', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+    const src = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+    const slides: Slide[] = [
+      { ...slide, background: { type: 'image', image: { src, size: 'cover' } } },
+    ];
+    const drawn = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 1);
+    const asked: string[] = [];
+    const preview = async (rasterizeSvg: () => Promise<Uint8Array>) => {
+      const pptx = await exportPptx(slides, {
+        rasterizeSvg: (bytes) => {
+          asked.push(new TextDecoder().decode(bytes));
+          return rasterizeSvg();
+        },
+      });
+      const zip = await JSZip.loadAsync(await pptx.arrayBuffer());
+      return zip.file(/^ppt\/media\/.*\.png$/)[0].async('uint8array');
+    };
+
+    expect(await preview(async () => drawn)).toEqual(drawn);
+    const fallback = await preview(async () => {
+      throw new Error('not an SVG');
+    });
+    expect(fallback.slice(0, 8)).toEqual(drawn.slice(0, 8));
+    expect(fallback.length).toBeGreaterThan(drawn.length);
+    expect(asked).toEqual([svg, svg]);
+  });
+
+  it('asks for every media reference of a slide', () => {
+    const withMedia = {
+      ...slide,
+      background: { type: 'image', image: { src: 'background' } },
+      elements: [
+        { id: 'image', type: 'image', src: 'image' },
+        { id: 'video', type: 'video', src: 'video-src', mediaRef: 'video-ref', poster: 'poster' },
+        { id: 'audio', type: 'audio', src: 'audio' },
+      ],
+    } as unknown as Slide;
+    const refs = derivePptxMediaReferenceSet([withMedia]);
+    expect([...refs]).toEqual(['background', 'image', 'video-src', 'video-ref', 'poster', 'audio']);
+    expect(() => assertPptxMediaReferenceParity([withMedia], refs)).not.toThrow();
+    expect(() =>
+      assertPptxMediaReferenceParity([withMedia], new Set([...refs, 'manifest-only'])),
+    ).toThrow(/manifest-only/);
   });
 });

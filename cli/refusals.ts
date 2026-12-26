@@ -101,8 +101,11 @@ const EXPLANATIONS: Record<string, Explanation> = {
   ],
   EXPORT_TOO_LARGE: [
     'The course is too large to export',
-    'The file can have up to 1 GB, and each image, audio or video in it up to 200 MB.',
+    'A course package can have up to 1 GB, with up to 200 MB for each image, audio or video. ' +
+      'The slides of a PowerPoint file can have up to 400 MB of media. ' +
+      'An offline page is smaller without --narration.',
   ],
+  EXPORT_EMPTY: ['The course has nothing to put into a file of this format'],
   EXPORT_PROJECT_UNAVAILABLE: [
     'A project in this course is no longer available, so the course cannot be exported',
   ],

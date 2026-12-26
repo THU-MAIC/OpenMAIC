@@ -21,6 +21,11 @@ export interface PptxExportOptions {
   resolveMedia?: (request: PptxAssetRequest) => Promise<string | undefined>;
   /** Optional browser-backed fallback when a video does not have its own poster. */
   captureVideoPoster?: (src: string, width: number, height: number) => Promise<string | undefined>;
+  /**
+   * Draw an SVG as PNG. PowerPoint files keep such a picture next to the SVG, for viewers that
+   * cannot show SVG. Browsers draw it themselves; without this, Node writes a "broken image" one.
+   */
+  rasterizeSvg?: (svg: Uint8Array) => Promise<Uint8Array | undefined>;
   onWarning?: (message: string, error?: unknown) => void;
 }
 

@@ -577,12 +577,6 @@ The old director-graph classroom chat has been removed, and `NEXT_PUBLIC_PI_CHAT
 
 All `NEXT_PUBLIC_*` variables above are build-time flags. Docker deployments must also pass them as build args; setting them only as container runtime environment variables is not sufficient.
 
-### Exporter SDK rollout
-
-The app uses `@openmaic/exporter` by default for PPTX, Resource Pack, standalone HTML, offline HTML ZIP, and classroom ZIP exports. To roll back to the original exporter, set the server runtime variable `OPENMAIC_ENABLE_EXPORTER_SDK=false` or `0`. Unset it or set it to `true` or `1` to restore the SDK.
-
-Restart the application instance and refresh the page to apply either change. The same build can run with either setting. For Docker Compose, set the variable in `.env.local` and apply it with `docker compose up -d --force-recreate openmaic`.
-
 ## Other server options
 
 The following server options can also be configured with environment variables:

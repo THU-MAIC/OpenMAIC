@@ -142,7 +142,7 @@ describe('LLM entry-point lint guard — coverage matrix', () => {
         'react',
         '@openmaic/renderer',
         '@openmaic/geometry-other',
-        '@/lib/export/svg-path-parser',
+        '@/lib/export/qr-png',
       ]) {
         expect(
           await errorsFor(filePath, `import '${moduleName}'; export const a = 1;`),

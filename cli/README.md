@@ -194,12 +194,19 @@ openmaic profile set --bio ""                  # remove it
 ```bash
 openmaic export <course-id>                    # the whole course as <name>.maic.zip
 openmaic export <course-id> -o backup.maic.zip # never over an existing file
+openmaic export <course-id> --format pptx      # or resource-pack, html, script-md, script-docx
 ```
 
 - The runtime makes the file from the course as it is saved then; the command
   waits for it and saves it. Media that is gone, and what the interactive pages
   still load from the network, is said on stderr, or as `notices` with `--json`.
-- Import the file with "Import Classroom" on the home page of the web app.
+- `pptx` and `resource-pack` have a slide for each quiz, project and interactive
+  page, unless you add `--slides-only`. `html` is one page that plays offline,
+  with the narration and videos if you add `--narration`; one that would be too
+  large to open is saved as a ZIP.
+- What such a file says besides the course is in the language of the terminal,
+  or in that of `--language <tag>`.
+- Import a course package with "Import Classroom" on the home page of the web app.
 - One course of a library is exported at a time. Ctrl-C ends the waiting, not
   the export.
 

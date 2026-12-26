@@ -1,13 +1,12 @@
+import * as docx from 'docx';
 import JSZip from 'jszip';
 import { describe, it, expect } from 'vitest';
 import {
   collectSceneScripts,
   buildMarkdown,
-  buildDocxBlob,
+  buildDocxDocument,
   buildScriptFileName,
-  isScriptExportReady,
-  SCRIPT_MIME_TYPES,
-} from '@/lib/export/use-export-script';
+} from '@/lib/server/course-export/script';
 import type { Scene } from '@/lib/types/stage';
 import type { SpeechAction } from '@/lib/types/action';
 
@@ -33,33 +32,6 @@ function scene(overrides: Partial<Scene> = {}): Scene {
 }
 
 const slideFallback = (order: number) => `Slide ${order}`;
-
-describe('isScriptExportReady', () => {
-  const readyState = {
-    scenes: [scene()],
-    generatingOutlines: [],
-    failedOutlines: [],
-  };
-
-  it('allows export only after outline and media work reaches a terminal state', () => {
-    expect(
-      isScriptExportReady(readyState, {
-        complete: { status: 'done' },
-        unavailable: { status: 'failed' },
-      }),
-    ).toBe(true);
-  });
-
-  it.each([
-    ['no scenes', { ...readyState, scenes: [] }, {}],
-    ['an outline is generating', { ...readyState, generatingOutlines: [{}] }, {}],
-    ['an outline failed', { ...readyState, failedOutlines: [{}] }, {}],
-    ['media is pending', readyState, { image: { status: 'pending' } }],
-    ['media is generating', readyState, { video: { status: 'generating' } }],
-  ])('rejects export when %s', (_case, stageState, mediaTasks) => {
-    expect(isScriptExportReady(stageState, mediaTasks)).toBe(false);
-  });
-});
 
 describe('collectSceneScripts', () => {
   it('omits scenes with no actions (T01)', () => {
@@ -218,13 +190,14 @@ describe('buildMarkdown', () => {
   });
 });
 
-describe('buildDocxBlob', () => {
+describe('buildDocxDocument', () => {
   it('produces a genuine OOXML document with headings and narration text', async () => {
-    const blob = await buildDocxBlob('My Course', [
-      { sceneId: 'a', sceneTitle: 'Intro', sceneOrder: 1, text: 'Hello world.\nSecond line.' },
-    ]);
-    expect(blob.size).toBeGreaterThan(0);
-    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const document = buildDocxDocument(
+      'My Course',
+      [{ sceneId: 'a', sceneTitle: 'Intro', sceneOrder: 1, text: 'Hello world.\nSecond line.' }],
+      docx,
+    );
+    const zip = await JSZip.loadAsync(await docx.Packer.toBuffer(document));
     expect(zip.file('[Content_Types].xml')).not.toBeNull();
     const documentXml = await zip.file('word/document.xml')?.async('text');
     expect(documentXml).toContain('My Course');
@@ -233,10 +206,7 @@ describe('buildDocxBlob', () => {
     expect(documentXml).toContain('Second line.');
   });
 
-  it('uses the DOCX MIME and filename contract', () => {
-    expect(SCRIPT_MIME_TYPES.docx).toBe(
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    );
+  it('names the file after the course', () => {
     expect(buildScriptFileName('My Course', 'docx')).toBe('My-Course-script.docx');
   });
 });

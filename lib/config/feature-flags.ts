@@ -138,9 +138,3 @@ export function shouldShowVocationalTestUi(): boolean {
 export function isVideoExportEnabled(): boolean {
   return readBoolean(process.env.NEXT_PUBLIC_ENABLE_VIDEO_EXPORT);
 }
-
-/** Deployment-level exporter SDK rollout. Read on the server at request time. */
-export function isExporterSdkEnabled(): boolean {
-  const value = process.env.OPENMAIC_ENABLE_EXPORTER_SDK;
-  return value === undefined || readBoolean(value);
-}

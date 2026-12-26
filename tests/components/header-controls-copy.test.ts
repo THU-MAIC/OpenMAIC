@@ -12,9 +12,9 @@ const mocks = vi.hoisted(() => ({
   stageState: {
     stage: { id: 'stage-123', name: 'Course 101' } as unknown as Stage,
     isOwner: false,
-    scenes: [],
-    generatingOutlines: new Set<string>(),
-    failedOutlines: new Set<string>(),
+    scenes: [] as unknown[],
+    generatingOutlines: [] as unknown[],
+    failedOutlines: [] as unknown[],
   },
 }));
 
@@ -31,6 +31,7 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({
+    locale: 'en-US',
     t: (key: string) => {
       const translations: Record<string, string> = {
         'classroom.copyToMyCourses': 'Copy to my courses',
@@ -66,23 +67,9 @@ vi.mock('@/lib/store/media-generation', () => ({
   useMediaGenerationStore: () => ({}),
 }));
 
-vi.mock('@/lib/export/use-export-pptx', () => ({
-  useExportPPTX: () => ({ exporting: false, exportPPTX: vi.fn(), exportResourcePack: vi.fn() }),
-}));
-
 vi.mock('@/lib/export/export-course', () => ({
   exportCourse: vi.fn(),
   resumeExports: vi.fn(),
-}));
-
-vi.mock('@/lib/export/use-export-html', () => ({
-  classroomHasPlaybackMedia: () => false,
-  useExportHtml: () => ({ exporting: false, exportStandaloneHtml: vi.fn() }),
-}));
-
-vi.mock('@/lib/export/use-export-script', () => ({
-  isScriptExportReady: () => false,
-  useExportScript: () => ({ exporting: false, exportScriptDocx: vi.fn(), exportScriptMd: vi.fn() }),
 }));
 
 vi.mock('@/lib/config/feature-flags', () => ({
@@ -144,6 +131,7 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
 }));
 
 import { HeaderControls } from '@/components/stage/header-controls';
+import { exportCourse } from '@/lib/export/export-course';
 
 describe('HeaderControls Copy to my courses UI', () => {
   let container: HTMLDivElement;
@@ -257,6 +245,42 @@ describe('HeaderControls Copy to my courses UI', () => {
       headers: { 'Content-Type': 'application/json' },
     });
     expect(mocks.routerPush).toHaveBeenCalledWith('/classroom/stage-standalone-copy');
+  });
+
+  it('exports each format of the menu in the language of the page', () => {
+    mocks.stageState.scenes = [
+      {
+        id: 'scene',
+        type: 'slide',
+        title: 'Moon',
+        order: 0,
+        content: { type: 'slide', canvas: { elements: [] } },
+        actions: [{ id: 'a', type: 'speech', text: 'Hello' }],
+      },
+    ];
+    act(() => {
+      root.render(createElement(HeaderControls, { showCourseActions: true }));
+    });
+    const items = container.querySelectorAll<HTMLButtonElement>(
+      '[data-mock-dropdown="content"] button',
+    );
+    act(() => items.forEach((item) => item.click()));
+    mocks.stageState.scenes = [];
+
+    const calls = vi.mocked(exportCourse).mock.calls;
+    expect(new Set(calls.map(([, { format }]) => format))).toEqual(
+      new Set(['pptx', 'resource-pack', 'course-package', 'html', 'script-md', 'script-docx']),
+    );
+    for (const [id, body] of calls) {
+      expect(id).toBe('stage-123');
+      expect(body).toMatchObject({
+        language: 'en-US',
+        classroomUrl: expect.stringMatching(/\/classroom\/stage-123$/),
+      });
+    }
+    expect(calls.map(([, body]) => body)).toContainEqual(
+      expect.objectContaining({ format: 'pptx', placeholders: false }),
+    );
   });
 
   it('does NOT render Copy to my courses button for owners', () => {

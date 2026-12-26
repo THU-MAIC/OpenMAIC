@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { DOMParser } from 'linkedom';
 import { describe, expect, it } from 'vitest';
 import type { PPTLatexElement, Slide } from '@openmaic/dsl';
-import { buildPptxBlob } from '@/lib/export/use-export-pptx';
+import { exportPptx } from '@openmaic/exporter/pptx';
 import { LONG_DERIVATION_FORMULAS } from './fixtures/long-formula-derivation';
 
 const RATIO_PX2_INCH = 96;
@@ -46,14 +46,7 @@ describe('PPTX block formula frames (#1905)', () => {
   it.each(Object.entries(LONG_DERIVATION_FORMULAS))(
     'exports %s as one no-wrap equation frame the width of the element',
     async (_name, latex) => {
-      const blob = await buildPptxBlob(
-        [latexSlide(latex)],
-        [],
-        0.5625,
-        960,
-        RATIO_PX2_INCH,
-        96 / 72,
-      );
+      const blob = await exportPptx([latexSlide(latex)]);
       const xml = await (await JSZip.loadAsync(await blob.arrayBuffer()))
         .file('ppt/slides/slide1.xml')!
         .async('string');

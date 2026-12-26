@@ -99,6 +99,50 @@ it('has the course exported and saves the file', async () => {
   ]);
 });
 
+it.each([
+  [['--format', 'pptx', '--slides-only', '--language', 'zh-CN'], { placeholders: false }],
+  [['--format', 'html', '--narration', '--language', 'zh-CN'], { narration: true }],
+  [['--format', 'script-docx', '--language', 'zh-CN'], {}],
+])('asks for %j', async (options, wanted) => {
+  const requests = await runtime();
+  expect((await openmaic('export', 'c1', '-o', file, ...options)).code).toBe(EXIT.ok);
+  const [asked] = requests;
+  expect(JSON.parse(asked!.slice(asked!.indexOf('{')))).toEqual({
+    ...{ format: options[1], language: 'zh-CN' },
+    ...wanted,
+  });
+});
+
+it('asks in the language of the terminal', async () => {
+  const requests = await runtime();
+  await openmaic('export', 'c1', '-o', file, '--format', 'script-md');
+  const { locale } = Intl.DateTimeFormat().resolvedOptions();
+  expect(requests[0]).toContain(JSON.stringify({ format: 'script-md', language: locale }));
+});
+
+it.each([
+  [['--slides-only'], '--slides-only goes with --format pptx or resource-pack'],
+  [['--format', 'pptx', '--narration'], '--narration goes with --format html'],
+  [['--format', 'pptx', '--language', ''], '--language takes a language'],
+])('refuses %j', async (options, text) => {
+  const requests = await runtime();
+  const refused = await openmaic('export', 'c1', ...options);
+  expect(refused.code).toBe(EXIT.usage);
+  expect(refused.stderr).toContain(text);
+  expect(requests).toEqual([]);
+});
+
+it('names an offline page a ZIP when it became one', async () => {
+  await runtime({ job: { format: 'html', name: 'Tides.html.zip' } });
+  const page = path.join(directory, 'tides.html');
+  const { stdout, stderr } = await openmaic('export', 'c1', '--format', 'html', '-o', page);
+  const zip = path.join(directory, 'tides.zip');
+  expect(stdout).toBe(`Saved the course as ${zip}\n`);
+  expect(stderr).toContain('Extract it, then open classroom.html');
+  expect(fs.readFileSync(zip).equals(CONTENT)).toBe(true);
+  expect(fs.existsSync(page)).toBe(false);
+});
+
 it('says what the file lacks', async () => {
   const notices = { missingMedia: 2, unavailableHosts: ['cdn.example'] };
   await runtime({ job: { notices } });

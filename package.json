@@ -8,7 +8,7 @@
   },
   "scripts": {
     "postinstall": "pnpm run build:packages",
-    "build:packages": "cd packages/mathml2omml && npm run build && cd ../pptxgenjs && npm run build && cd ../@openmaic/dsl && pnpm run build && cd ../geometry && pnpm run build && cd ../generation && pnpm run build && cd ../storage && pnpm run build && cd ../importer && pnpm run build && cd ../renderer && pnpm run build && cd ../editor && pnpm run build && cd ../exporter && pnpm run build && cd ../../.. && node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-local-parser.mjs",
+    "build:packages": "cd packages/mathml2omml && npm run build && cd ../pptxgenjs && npm run build && cd ../@openmaic/dsl && pnpm run build && cd ../geometry && pnpm run build && cd ../generation && pnpm run build && cd ../storage && pnpm run build && cd ../importer && pnpm run build && cd ../renderer && pnpm run build && cd ../editor && pnpm run build && cd ../exporter && pnpm run build && cd ../../.. && node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-local-parser.mjs && node scripts/build-standalone-player.mjs",
     "build:local-parser": "node scripts/build-local-parser.mjs",
     "build:runtime": "node scripts/build-runtime.mjs",
     "build:standalone-player": "node scripts/build-standalone-player.mjs",
@@ -167,7 +167,6 @@
     "shiki": "^3.21.0",
     "sonner": "^2.0.7",
     "streamdown": "^2.5.0",
-    "svg-arc-to-cubic-bezier": "^3.2.0",
     "svg-pathdata": "^8.0.0",
     "tailwind-merge": "^3.4.0",
     "temml": "^0.13.1",

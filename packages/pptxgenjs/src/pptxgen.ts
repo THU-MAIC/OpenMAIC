@@ -272,6 +272,9 @@ export default class PptxGenJS implements IPresentationProps {
 		return this._outputType
 	}
 
+	/** Draws the PNG preview of an SVG data URI as a PNG data URI, for hosts without a canvas */
+	public rasterizeSvg?: (svg: string) => Promise<string | undefined>
+
 	private _presLayout: PresLayout
 	public get presLayout(): PresLayout {
 		return this._presLayout
@@ -483,12 +486,12 @@ export default class PptxGenJS implements IPresentationProps {
 
 		// STEP 1: Read/Encode all Media before zip as base64 content, etc. is required
 		this.slides.forEach(slide => {
-			arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(slide))
+			arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(slide, this.rasterizeSvg))
 		})
 		this.slideLayouts.forEach(layout => {
-			arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(layout))
+			arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(layout, this.rasterizeSvg))
 		})
-		arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(this.masterSlide))
+		arrMediaPromises = arrMediaPromises.concat(genMedia.encodeSlideMediaRels(this.masterSlide, this.rasterizeSvg))
 
 		// STEP 2: Wait for Promises (if any) then generate the PPTX file
 		return await Promise.all(arrMediaPromises).then(async () => {

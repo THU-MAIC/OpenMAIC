@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { DOMParser } from 'linkedom';
 import { describe, expect, it } from 'vitest';
 import type { PPTLineElement, Slide } from '@openmaic/dsl';
-import { buildPptxBlob } from '@/lib/export/use-export-pptx';
+import { exportPptx } from '@openmaic/exporter/pptx';
 
 describe('PPTX line geometry', () => {
   it.each<{
@@ -89,7 +89,7 @@ describe('PPTX line geometry', () => {
       elements: [element],
       background: { type: 'solid', color: '#ffffff' },
     };
-    const blob = await buildPptxBlob([slide], [], 0.5625, 960, 96, 96 / 72);
+    const blob = await exportPptx([slide]);
     const zip = await JSZip.loadAsync(await blob.arrayBuffer());
     const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
     const doc = new DOMParser().parseFromString(xml, 'text/xml') as unknown as Document;

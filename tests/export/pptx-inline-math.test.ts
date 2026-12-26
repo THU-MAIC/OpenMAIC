@@ -1,24 +1,14 @@
 // @vitest-environment jsdom
 import JSZip from 'jszip';
 import katex from 'katex';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Slide } from '@openmaic/dsl';
-import type { Scene } from '@/lib/types/stage';
-
-vi.mock('@/lib/device-storage/database', () => ({
-  mediaFileKey: (stageId: string, ref: string) => `${stageId}:${ref}`,
-  db: { mediaFiles: { get: vi.fn().mockResolvedValue(undefined) } },
-}));
-
-vi.mock('@/lib/media/asset-pool', () => ({
-  getAssetPool: () => ({ resolve: vi.fn().mockResolvedValue(null), release: vi.fn() }),
-}));
 
 import {
   createTextDocument,
   serializeTextDocument,
 } from '../../packages/@openmaic/editor/src/react/text/prosemirror/document';
-import { buildPptxBlob } from '@/lib/export/use-export-pptx';
+import { exportPptx } from '@openmaic/exporter/pptx';
 import { proseToPlainText } from '@/lib/export/pptx-rich-text';
 import { sanitizeProseHtml } from '@/lib/sanitize/scene-content';
 
@@ -62,15 +52,7 @@ function textElement(content: string): Record<string, unknown> {
 
 async function exportedTextRuns(elements: Record<string, unknown>[]): Promise<string[]> {
   const slide = slideWith(elements);
-  const scene = {
-    id: 'scene-1',
-    stageId: 'stage-1',
-    type: 'slide',
-    title: 'Scene',
-    order: 1,
-    content: { type: 'slide', canvas: slide },
-  } as Scene;
-  const blob = await buildPptxBlob([slide], [scene], 0.5625, 1000, 100, 1, 'stage-1');
+  const blob = await exportPptx([slide]);
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -131,15 +113,7 @@ describe('PPTX export of inline formulas in slide prose', () => {
     );
     expect(stored).toContain('data-inline-math="x^2"');
     const slide = slideWith([textElement(stored)]);
-    const scene = {
-      id: 'scene-1',
-      stageId: 'stage-1',
-      type: 'slide',
-      title: 'Scene',
-      order: 1,
-      content: { type: 'slide', canvas: slide },
-    } as Scene;
-    const blob = await buildPptxBlob([slide], [scene], 0.5625, 1000, 100, 1, 'stage-1');
+    const blob = await exportPptx([slide]);
     const xml = await (await JSZip.loadAsync(await blob.arrayBuffer()))
       .file('ppt/slides/slide1.xml')!
       .async('string');
@@ -198,15 +172,7 @@ async function exportedCellParagraphs(cells: string[]): Promise<string[][]> {
       data: [cells.map((text, index) => ({ id: `c${index}`, colspan: 1, rowspan: 1, text }))],
     },
   ]);
-  const scene = {
-    id: 'scene-1',
-    stageId: 'stage-1',
-    type: 'slide',
-    title: 'Scene',
-    order: 1,
-    content: { type: 'slide', canvas: slide },
-  } as Scene;
-  const blob = await buildPptxBlob([slide], [scene], 0.5625, 1000, 100, 1, 'stage-1');
+  const blob = await exportPptx([slide]);
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   const xml = await zip.file('ppt/slides/slide1.xml')!.async('string');
   const doc = new DOMParser().parseFromString(xml, 'application/xml');

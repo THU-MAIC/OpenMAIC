@@ -1,11 +1,12 @@
 /**
  * Where the media of a course goes in its package, and the narration an old
- * course names by URL only. Without a browser or a server in it: the Runtime's
- * course package and the browser's offline HTML both use it.
+ * course names by URL only. Keep file readers so packaging need not retain
+ * every clip in memory.
  */
 import { isSlideContent, slideMediaSlotDescriptors } from '@openmaic/dsl';
 
-import { sniffAudioBlob } from '@/lib/media/sniff-audio-container';
+import type { CourseFile } from '@/lib/server/course-export/files';
+import { sniffAudioContainer } from '@/lib/media/sniff-audio-container';
 import type { SpeechAction } from '@/lib/types/action';
 import type { Scene } from '@/lib/types/stage';
 import { mapWithConcurrency } from '@/lib/utils/concurrency';
@@ -86,19 +87,10 @@ export function mediaArchivePath(index: number, extension: string | undefined): 
   )}`;
 }
 
-export function mediaPosterArchiveMetadata() {
-  return canonicalArchiveMedia('image', {});
-}
-
-export function mediaPosterArchivePath(index: number): string {
-  const { extension } = mediaPosterArchiveMetadata();
-  return `media/asset-${index + 1}.poster.${extension}`;
-}
-
 /** Bytes fetched from a legacy audio URL during export, with its assigned archive path. */
-export interface LegacyAudioBlob {
+export interface LegacyAudioFile {
   zipPath: string;
-  blob: Blob;
+  file: CourseFile;
   format: string;
   mimeType: string;
   /** The legacy URL the narration was fetched from — its natural source ref. */
@@ -106,7 +98,7 @@ export interface LegacyAudioBlob {
 }
 
 /** Exact media-index metadata serialized for one fetched legacy narration asset. */
-export function legacyAudioMediaIndexEntry(file: LegacyAudioBlob): MediaIndexEntry {
+export function legacyAudioMediaIndexEntry(file: LegacyAudioFile): MediaIndexEntry {
   return {
     type: 'audio',
     sourceRef: file.sourceRef,
@@ -126,10 +118,10 @@ export function legacyAudioMediaIndexEntry(file: LegacyAudioBlob): MediaIndexEnt
 export async function collectLegacyAudioForExport(
   scenes: readonly Pick<Scene, 'content' | 'actions' | 'whiteboards'>[],
   audioIdToPath: ReadonlyMap<string, string>,
-  load: (url: string) => Promise<Blob | null>,
+  load: (url: string) => Promise<CourseFile | null>,
 ): Promise<{
   audioUrlToPath: Map<string, string>;
-  blobs: LegacyAudioBlob[];
+  files: LegacyAudioFile[];
   /** Missing stable ids for which every audio owner was rescued by a legacy URL. */
   fullyRescuedAudioIds: Set<string>;
 }> {
@@ -163,30 +155,25 @@ export async function collectLegacyAudioForExport(
       }
     }
   }
-  const blobs: LegacyAudioBlob[] = [];
+  const files: LegacyAudioFile[] = [];
   const audioUrlToPath = new Map<string, string>();
   const rescuedAudioOwnerCounts = new Map<string, number>();
   const fetched = await mapWithConcurrency([...uniqueLegacyUrls], 4, async (url) => {
     try {
-      const blob = await load(url);
-      // Zero-byte responses are not narration: skip the entry (the same
-      // outcome the converter gives an unusable URL) rather than archiving
-      // an empty file.
-      return { url, blob: blob && blob.size > 0 ? blob : null };
+      const file = await load(url);
+      if (!file?.bytes) return null;
+      const sniffed = sniffAudioContainer(await file.read());
+      const label = sniffed ? { extension: sniffed } : { mimeType: file.mime };
+      return { url, file, canonical: canonicalArchiveMedia('audio', label) };
     } catch {
-      return { url, blob: null };
+      return null;
     }
   });
   for (const result of fetched) {
     if (!result) continue;
-    const { url, blob } = result;
-    if (!blob) continue;
-    const sniffed = await sniffAudioBlob(blob);
-    const canonical = sniffed
-      ? canonicalArchiveMedia('audio', { extension: sniffed })
-      : canonicalArchiveMedia('audio', { mimeType: blob.type });
+    const { url, file, canonical } = result;
     const format = canonical.extension;
-    const zipPath = legacyAudioArchivePath(blobs.length, format);
+    const zipPath = legacyAudioArchivePath(files.length, format);
     audioUrlToPath.set(url, zipPath);
     for (const [audioId, ownerCount] of rescuedOwnerCountsByUrl.get(url) ?? []) {
       rescuedAudioOwnerCounts.set(
@@ -194,12 +181,12 @@ export async function collectLegacyAudioForExport(
         (rescuedAudioOwnerCounts.get(audioId) ?? 0) + ownerCount,
       );
     }
-    blobs.push({ zipPath, blob, format, mimeType: canonical.mimeType, sourceRef: url });
+    files.push({ zipPath, file, format, mimeType: canonical.mimeType, sourceRef: url });
   }
   const fullyRescuedAudioIds = new Set(
     [...rescuedAudioOwnerCounts].flatMap(([audioId, rescuedCount]) =>
       rescuedCount === audioOwnerCounts.get(audioId) ? [audioId] : [],
     ),
   );
-  return { audioUrlToPath, blobs, fullyRescuedAudioIds };
+  return { audioUrlToPath, files, fullyRescuedAudioIds };
 }

@@ -9,7 +9,6 @@ import {
 } from '@/components/slide-renderer/Editor/RendererScreenCanvas';
 import { resolveSlideMediaState } from '@/components/slide-renderer/use-resolved-slide';
 import { MediaStageProvider } from '@/lib/contexts/media-stage-context';
-import { resolvePptxMediaBinding } from '@/lib/export/use-export-pptx';
 import {
   MISSING_ASSET_LEASE,
   isConcreteMediaAddress,
@@ -481,18 +480,13 @@ describe('real media consumer matrix', () => {
         'image/png',
         entry.disabled,
       )) ?? '';
-    const resolution = resolvePptxMediaBinding(
+    const resolution = resolveVideoExportMediaBinding(
       entry.ref,
       entry.task,
       storedBlob ? { status: 'resolved', url: src } : MISSING_ASSET_LEASE,
       entry.disabled,
     ).resolution;
     expectSafeBinding(src, resolution, entry.expected, entry.retryable);
-  });
-
-  it.each(cases)('PPTX exporter binding: $name', (entry) => {
-    const binding = resolvePptxMediaBinding(entry.ref, entry.task, entry.lease, entry.disabled);
-    expectSafeBinding(binding.src, binding.resolution, entry.expected, entry.retryable);
   });
 
   it.each(cases)('video exporter binding: $name', (entry) => {
