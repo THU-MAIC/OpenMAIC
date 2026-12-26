@@ -2,12 +2,18 @@
  * A job from its registration to the queue, as the Runtime contract has it:
  * the commands, each applied once per idempotency key, and the parts of the
  * archive. Video exports and course imports share them ({@link uploadedJobs});
- * each registers its own. A refusal is thrown as a {@link RenderCommandError},
- * and gives the key back. From `queued` on the job is its runner's
+ * each registers its own. A refusal by the queue or the host gives the key back.
+ * From `queued` on the job is its runner's
  * (`./runner.ts`, `../course-import/runner.ts`).
  */
+import { randomUUID } from 'node:crypto';
+import { admitExport, asksAboutExports } from '@/lib/server/generation-run-hooks/export';
 import { withOwnerTransaction, type OwnerTransaction } from '@/lib/persistence/owner-transaction';
-import { acceptCommandIn, type AcceptedCommand } from '@/lib/persistence/runtime-commands';
+import {
+  acceptCommandIn,
+  findAcceptedCommand,
+  type AcceptedCommand,
+} from '@/lib/persistence/runtime-commands';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { isRenderServiceConfigured } from '@/lib/server/render-service';
 import type { ResourceType } from '@/runtime/contract/schema/common';
@@ -23,6 +29,7 @@ import { wakeRenderQueueRunner } from './runner';
 import {
   appendRenderInputPart,
   cancelRenderJob,
+  checkRenderLimits,
   createRenderJob,
   queueRenderJob,
   readRenderJob,
@@ -66,10 +73,12 @@ export async function admitJob<K extends JobKind>(
   kind: K,
   options: JobOptions[K],
   { maxJobs, maxJobsPerOwner }: { maxJobs: number; maxJobsPerOwner: number },
+  id: string = randomUUID(),
 ): Promise<string> {
   if (!(await hasRenderQueueStorage())) throw new RenderCommandError('STORAGE_UNSUPPORTED');
   const { ownerId } = actor;
-  const admitted = await createRenderJob(db, { kind, ownerId, options, maxJobs, maxJobsPerOwner });
+  const limits = { kind, ownerId, maxJobs, maxJobsPerOwner };
+  const admitted = await createRenderJob(db, { id, options, ...limits });
   if ('refused' in admitted) throw new RenderCommandError(admitted.refused);
   return admitted.id;
 }
@@ -171,6 +180,7 @@ export async function registerRenderOnce(
   principal: OwnerPrincipal,
   key: string,
   options: RegisterRenderBody,
+  headers: Headers,
 ): Promise<AcceptedCommand> {
   if (!isRenderServiceConfigured() || !(await hasRenderQueueStorage())) {
     throw new RenderCommandError('RENDER_UNAVAILABLE');
@@ -178,5 +188,16 @@ export async function registerRenderOnce(
   if (options.bytes > RENDER_ARCHIVE_MAX_BYTES) throw new RenderCommandError('INVALID_SIZE');
   const limits = renderQueueConfig();
   const command = { action: 'register', key, request: options };
-  return renders.once(principal, command, (tx) => admitJob(tx, 'video', options, limits));
+  const id = randomUUID();
+  if (asksAboutExports()) {
+    // No transaction or queue lock while the host answers. The write checks both again.
+    const { pool } = await renderQueuePersistence();
+    const { ownerId } = principal;
+    const earlier = await findAcceptedCommand(pool, ownerId, { type: 'render', ...command });
+    if (earlier) return earlier;
+    const refused = await checkRenderLimits(pool, { kind: 'video', ownerId, ...limits });
+    if (refused) throw new RenderCommandError(refused);
+    await admitExport({ principal, renderId: id, options: { ...options }, headers });
+  }
+  return renders.once(principal, command, (tx) => admitJob(tx, 'video', options, limits, id));
 }

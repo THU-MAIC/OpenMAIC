@@ -15,6 +15,7 @@ import {
   type OperationInfo,
 } from '@/runtime/contract/generated/sdk';
 import { KEY_SCOPE_HEADER, SERVICE_KEY_ENV } from '@/runtime/server/service-key';
+import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { createLogger } from '@/lib/logger';
 
@@ -120,6 +121,9 @@ const ADMITTED_BY_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
 function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
   if (!caller) return new Headers();
   if (ADMITTED_WITH_COOKIES.has(operationId)) return callerHeaders(caller);
+  if (operationId === 'registerRender' && getGenerationRunHooks().authorizeExport) {
+    return callerHeaders(caller);
+  }
   if (!ADMITTED_BY_THE_HOST.has(operationId)) return new Headers();
   const headers = callerHeaders(caller);
   headers.delete('cookie');
@@ -132,6 +136,19 @@ export function answerHeaders(response: Response): Headers {
   // `fetch` has decoded an encoded body: its length is another one.
   if (response.headers.has('content-encoding')) headers.delete('content-length');
   return headers;
+}
+
+/**
+ * Whether a 401 is about the request, such as a host's refusal, and not about
+ * this server's key: that one carries the Runtime's own challenge
+ * (`runtime/server/http.ts`), or comes from a proxy in front of the Runtime
+ * and is no JSON.
+ */
+function isRefusalOfTheCaller({ headers }: Response): boolean {
+  return (
+    headers.get('www-authenticate') !== 'Bearer' &&
+    headers.get('content-type')?.startsWith('application/json') === true
+  );
 }
 
 /**
@@ -169,8 +186,7 @@ export async function callRuntime(call: RuntimeCall): Promise<Response> {
     if (!call.signal?.aborted) log.warn(`${call.operationId}: the Runtime is unreachable:`, error);
     throw new RuntimeUnavailableError(error);
   }
-  if (response.status === 401) {
-    // About this server's key, not the browser's identity, which was resolved.
+  if (response.status === 401 && !isRefusalOfTheCaller(response)) {
     void response.body?.cancel().catch(() => {});
     log.error(
       `The Runtime refused this server's credentials: ${SERVICE_KEY_ENV} must be the same on both`,

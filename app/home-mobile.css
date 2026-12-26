@@ -91,6 +91,9 @@
   margin: 0;
   animation: none;
 }
+.home-page[data-mobile='true'] .home-brand-lockup img {
+  width: 48px;
+}
 .home-mobile-heading {
   font-size: 23px;
   line-height: 32px;

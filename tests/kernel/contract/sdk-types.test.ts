@@ -152,6 +152,8 @@ type SdkTypes = {
   PutQuizGradingBody: Sdk.PutQuizGradingBody;
   CreateCourseBody: Sdk.CreateCourseBody;
   RenameCourseBody: Sdk.RenameCourseBody;
+  EditCourseBody: Sdk.EditCourseBody;
+  EditedCourse: Sdk.EditedCourse;
   MoveCourseBody: Sdk.MoveCourseBody;
   Folder: Sdk.Folder;
   FolderList: Sdk.FolderList;
