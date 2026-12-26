@@ -713,19 +713,21 @@ describe('agent TTS failure classification', () => {
     },
   );
 
-  it('still aborts the call on TTSRequestTimeoutError', async () => {
+  it('degrades the line into failed after retrying a TTSRequestTimeoutError', async () => {
     mocks.generate.mockRejectedValue(new TTSRequestTimeoutError('MiniMax', 'request timed out'));
 
-    await expect(
-      synthesizeSceneNarration({
-        scene: scene('a'),
-        force: false,
-        ownerId: 'user:alice',
-        sleep: async () => {},
-      }),
-    ).rejects.toBeInstanceOf(TTSRequestTimeoutError);
+    const summary = await synthesizeSceneNarration({
+      scene: scene('a'),
+      force: false,
+      ownerId: 'user:alice',
+      budgetMs: 0,
+      sleep: async () => {},
+    });
+    // The speech line stays silent; the tool call does not throw.
+    expect(summary.failed).toHaveLength(1);
+    expect(summary.failed[0]?.id).toBe('speech-a');
+    expect(summary.generated).toBe(0);
     expect(mocks.persist).not.toHaveBeenCalled();
-    expect(mocks.generate).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -815,21 +817,19 @@ describe('agent TTS classroom retry throttle', () => {
     expect(JSON.stringify(summary)).not.toContain('RAW_PROVIDER_BODY');
   });
 
-  it('still aborts on TTSRequestTimeoutError when the remaining budget is too small to wait', async () => {
+  it('degrades the line into failed on TTSRequestTimeoutError when the remaining budget is too small to retry', async () => {
     mocks.generate.mockRejectedValue(new TTSRequestTimeoutError('MiniMax', 'request timed out'));
 
-    await expect(
-      synthesizeSceneNarration({
-        scene: scene('a'),
-        force: false,
-        ownerId: 'user:alice',
-        budgetMs: 1,
-        sleep: async () => {
-          throw new Error('slept');
-        },
-      }),
-    ).rejects.toBeInstanceOf(TTSRequestTimeoutError);
-    expect(mocks.generate).toHaveBeenCalledTimes(1);
+    const summary = await synthesizeSceneNarration({
+      scene: scene('a'),
+      force: false,
+      ownerId: 'user:alice',
+      budgetMs: 1,
+      sleep: async () => {},
+    });
+    expect(summary.failed).toHaveLength(1);
+    expect(summary.failed[0]?.id).toBe('speech-a');
+    expect(summary.generated).toBe(0);
   });
 
   it('uses the classroom narration retry budget before recording a rate limit', async () => {
