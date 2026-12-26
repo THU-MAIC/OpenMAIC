@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { APP_SCHEMA_STORES } from '@/lib/persistence/schema-stores';
 import { openInstance } from '@/launcher/postgres/instance';
 import { platform } from '@/launcher/postgres/platform';
+import { managedPreview } from '@/launcher/supervisor';
 import { address, interrupt, onWindows, remove } from './system';
 
 const bin = process.env.OPENMAIC_TEST_PG_BIN!;
@@ -232,7 +233,7 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
     await mutate("DELETE FROM openmaic_schema_migrations WHERE store='future'");
   });
 
-  // The preview gateway listens 201 above the web port, 3201 beside the default 3000.
+  // Choose a web port below the occupied port so the preview offset is always positive.
   it.each([
     ['Web', 0],
     ['Preview', 201],
@@ -255,7 +256,7 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
   it('serves previews on their own loopback origin, revokes them and stops with the gateway', async () => {
     const manager = await launch();
     const { webUrl } = await manager.ready();
-    const port = Number(new URL(webUrl).port) + 201;
+    const port = managedPreview({}, Number(new URL(webUrl).port))!.port;
     const grant = await fetch(webUrl + '/api/grants', { method: 'POST' });
     expect(grant.status).toBe(200);
     const url = new URL((await grant.json()).url);
@@ -329,7 +330,7 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
           ?.split('-')[2],
       );
     const worker = listener(webPort);
-    const gateway = listener(webPort + 201);
+    const gateway = listener(managedPreview({}, webPort)!.port);
     expect(worker).toBeGreaterThan(1);
     const cli = services().filter((pid) => ![worker, gateway, info.pid].includes(pid));
     expect(cli).toHaveLength(1);
