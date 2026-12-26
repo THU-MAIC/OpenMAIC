@@ -3,6 +3,8 @@ import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 import { check } from '@/tests/helpers/model-settings-handlers';
 
+import { RECORDING, speechCall } from '../helpers/speech-call';
+
 // Force-off route guards (#665): mirror the TTS contract — a server-disabled
 // provider is rejected with 403 PROVIDER_DISABLED before any credential or
 // generation logic runs, and a disabled provider is never picked as the
@@ -98,16 +100,6 @@ function jsonRequest(
   });
 }
 
-function transcriptionRequest(providerId: string): NextRequest {
-  const form = new FormData();
-  form.append('audio', new File([new Uint8Array([1, 2, 3])], 'test.wav', { type: 'audio/wav' }));
-  form.append('providerId', providerId);
-  return new NextRequest('http://localhost/api/transcription', {
-    method: 'POST',
-    body: form,
-  });
-}
-
 describe('capability force-off route guards (#665)', () => {
   beforeEach(async () => {
     vi.resetModules();
@@ -200,58 +192,28 @@ describe('capability force-off route guards (#665)', () => {
   });
 
   describe('asr (transcription)', () => {
-    it('POST /api/transcription refuses a retired provider field before slot resolution', async () => {
-      vi.stubEnv('ASR_OPENAI_API_KEY', 'sk-asr');
-      vi.stubEnv('ASR_OPENAI_ENABLED', 'false');
-      const { POST } = await import('@/app/api/transcription/route');
-
-      const res = await POST(transcriptionRequest('openai-whisper'));
-      const json = await res.json();
-
-      expect(res.status).toBe(400);
-      expect(json).toMatchObject({ success: false, errorCode: 'INVALID_REQUEST' });
-      expect(mocks.transcribeAudio).not.toHaveBeenCalled();
-    });
-
     it('fails loudly instead of guessing a vendor when no enabled ASR backend exists', async () => {
       vi.stubEnv('ASR_OPENAI_API_KEY', 'sk-asr');
       vi.stubEnv('ASR_OPENAI_ENABLED', 'false');
-      const { POST } = await import('@/app/api/transcription/route');
 
-      // No providerId in the form and no enabled server backend must not fall
-      // through to a hardcoded vendor default.
-      const form = new FormData();
-      form.append(
-        'audio',
-        new File([new Uint8Array([1, 2, 3])], 'test.wav', { type: 'audio/wav' }),
-      );
-      const res = await POST(
-        new NextRequest('http://localhost/api/transcription', { method: 'POST', body: form }),
-      );
+      // No enabled server backend must not fall through to a hardcoded vendor.
+      const res = await speechCall('transcribe', { body: RECORDING });
       const json = await res.json();
 
       expect(res.status).toBe(400);
-      expect(json).toMatchObject({ success: false, errorCode: 'MISSING_PROVIDER' });
+      expect(json).toMatchObject({ error: { code: 'MISSING_PROVIDER' } });
       expect(mocks.transcribeAudio).not.toHaveBeenCalled();
     });
 
-    it('uses an enabled server ASR backend when the client omits providerId', async () => {
+    it('uses the configured server ASR backend', async () => {
       vi.stubEnv('ASR_OPENAI_API_KEY', 'sk-openai');
       vi.stubEnv('ASR_OPENAI_ENABLED', 'false');
       await deployment({
         providers: { speech: { preset: 'qwen-asr', apiKey: 'sk-qwen' } },
         slots: { asr: 'speech:qwen3-asr-flash' },
       });
-      const { POST } = await import('@/app/api/transcription/route');
 
-      const form = new FormData();
-      form.append(
-        'audio',
-        new File([new Uint8Array([1, 2, 3])], 'test.wav', { type: 'audio/wav' }),
-      );
-      const res = await POST(
-        new NextRequest('http://localhost/api/transcription', { method: 'POST', body: form }),
-      );
+      const res = await speechCall('transcribe', { body: RECORDING });
 
       expect(res.status).toBe(200);
       expect(mocks.transcribeAudio).toHaveBeenCalledWith(

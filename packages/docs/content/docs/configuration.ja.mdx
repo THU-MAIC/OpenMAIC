@@ -279,14 +279,11 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # 任意：openmaic.yml の別の�
 
 ### API クライアントと非推奨のリクエストフィールド
 
-1.7.0 以降、以下の接続フィールドは `allowUserKeys` の設定にかかわらず、移行方法を示す HTTP 400 を返します。通常の呼び出しにはスロットを、保存済みプロバイダーのテストには `provider` を、プレビューには `previewProvider` / `previewModel` を使用してください。PDF では `unpdf` などのローカルパーサーを引き続き指定できます。リクエストごとの思考設定と Baidu のサブソース指定は無視されます。
+1.7.0 以降、以下の接続フィールドは `allowUserKeys` の設定にかかわらず、移行方法を示す HTTP 400 を返します。通常の呼び出しにはスロットを、保存済みプロバイダーのテストには `provider` を使用してください。PDF では `unpdf` などのローカルパーサーを引き続き指定できます。リクエストごとの思考設定と Baidu のサブソース指定は無視されます。
 
 | ルート | 廃止フィールド |
 | --- | --- |
 | `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
-| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
 | `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (リモートのみ) |
 
 生成リクエストでキーやモデルの選択を送る必要はなくなりました。`/api/generate-classroom` のようなブラウザーを使わない API 呼び出しも、呼び出し元のワークスペースについて Web アプリと同じスロットで解決されます。

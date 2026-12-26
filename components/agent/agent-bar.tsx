@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useSettingsStore } from '@/lib/store/settings';
+import { synthesizeSpeech } from '@/lib/speech-client';
 import { useSlotTTSProvidersConfig, useTTSSelection } from '@/lib/audio/use-tts-selection';
 import { useAccountVoices } from '@/lib/audio/use-account-voices';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
@@ -169,24 +170,13 @@ function AgentVoicePill({
           voiceId,
           language: locale,
         });
-        const res = await fetch('/api/generate/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          // The tts slot names the provider and model on the server.
-          body: JSON.stringify({
-            text: previewText,
-            audioId: 'voice-preview',
-            ttsVoice: voiceId,
-            ttsSpeed: 1,
-            ttsProviderOptions: providerOptions,
-          }),
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error('TTS error');
-        const data = await res.json();
-        if (!data.base64) throw new Error('No audio');
+        const speech = await synthesizeSpeech(
+          { text: previewText, voice: voiceId, speed: 1, providerOptions },
+          controller.signal,
+        );
+        if (!speech.audio) throw new Error('No audio');
 
-        const audio = new Audio(`data:audio/${data.format || 'mp3'};base64,${data.base64}`);
+        const audio = new Audio(`data:audio/${speech.format || 'mp3'};base64,${speech.audio}`);
         previewAudioRef.current = audio;
         audio.addEventListener('ended', () => setPreviewingId(null));
         audio.addEventListener('error', () => setPreviewingId(null));
@@ -449,23 +439,12 @@ function TeacherVoicePill({
           voiceId,
           language: locale,
         });
-        const res = await fetch('/api/generate/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          // The tts slot names the provider and model on the server.
-          body: JSON.stringify({
-            text: previewText,
-            audioId: 'voice-preview',
-            ttsVoice: voiceId,
-            ttsSpeed: 1,
-            ttsProviderOptions: providerOptions,
-          }),
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error('TTS error');
-        const data = await res.json();
-        if (!data.base64) throw new Error('No audio');
-        const audio = new Audio(`data:audio/${data.format || 'mp3'};base64,${data.base64}`);
+        const speech = await synthesizeSpeech(
+          { text: previewText, voice: voiceId, speed: 1, providerOptions },
+          controller.signal,
+        );
+        if (!speech.audio) throw new Error('No audio');
+        const audio = new Audio(`data:audio/${speech.format || 'mp3'};base64,${speech.audio}`);
         previewAudioRef.current = audio;
         audio.addEventListener('ended', () => setPreviewingId(null));
         audio.addEventListener('error', () => setPreviewingId(null));

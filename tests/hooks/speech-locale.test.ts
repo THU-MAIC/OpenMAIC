@@ -131,7 +131,9 @@ describe('speech consumers follow the current locale', () => {
     'transcribes classroom recordings with the latest preference ($expected)',
     async ({ asrLanguage, expected }) => {
       modelSettingsClient.adopt(modelSettingsViewFor({ asr: { registryId: 'openai-whisper' } }));
-      const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ text: 'Hallo' }) }));
+      const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+        Response.json({ text: 'Hallo' }),
+      );
       vi.stubGlobal('fetch', fetchMock);
       vi.stubGlobal('navigator', {
         mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) },
@@ -161,11 +163,7 @@ describe('speech consumers follow the current locale', () => {
       hook.rerender();
       recorders[0].ondataavailable?.({ data: new Blob(['audio'], { type: 'audio/webm' }) });
       await act(async () => recorders[0].onstop?.());
-      expect(
-        (fetchMock.mock.calls[0] as unknown as [string, { body: FormData }])[1].body.get(
-          'language',
-        ),
-      ).toBe(expected);
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1].body)).language).toBe(expected);
       act(() => hook.current.stopRecording());
     },
   );
@@ -176,7 +174,9 @@ describe('speech consumers follow the current locale', () => {
   ])(
     'transcribes settings recordings with the latest preference ($expected)',
     async ({ asrLanguage, expected }) => {
-      const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ text: '你好' }) }));
+      const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+        Response.json({ text: '你好' }),
+      );
       vi.stubGlobal('fetch', fetchMock);
       vi.stubGlobal('navigator', {
         mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) },
@@ -214,11 +214,7 @@ describe('speech consumers follow the current locale', () => {
       });
       render(createElement(ASRSettings, props));
       await act(async () => recorders[0].onstop?.());
-      expect(
-        (fetchMock.mock.calls[0] as unknown as [string, { body: FormData }])[1].body.get(
-          'language',
-        ),
-      ).toBe(expected);
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1].body)).language).toBe(expected);
     },
   );
 

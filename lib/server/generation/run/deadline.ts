@@ -14,7 +14,7 @@ export const STEP_DEADLINES_MS = {
   sceneContent: 300_000,
   /** Allow headroom for thinking models taking up to two minutes per attempt. */
   sceneActions: 180_000,
-  /** Per clip attempt (POST /api/generate/tts). */
+  /** Per clip attempt. */
   narrationClip: 30_000,
 } as const;
 

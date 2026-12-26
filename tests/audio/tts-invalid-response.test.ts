@@ -306,7 +306,7 @@ describe('TTS Provider Response Validation (#1395)', () => {
   });
 });
 
-describe('POST /api/generate/tts route handling of invalid responses (#1395)', () => {
+describe('speech handling of invalid responses (#1395)', () => {
   beforeEach(() => {
     mockFetch.mockReset();
     mockRecordGenerationUsage.mockClear();
@@ -326,8 +326,7 @@ describe('POST /api/generate/tts route handling of invalid responses (#1395)', (
   afterEach(() => setDeploymentConfigForTests());
 
   it('surfaces 502 TTS_INVALID_RESPONSE and never records billing usage on invalid response', async () => {
-    const { NextRequest } = await import('next/server');
-    const { POST } = await import('@/app/api/generate/tts/route');
+    const { speechCall } = await import('../helpers/speech-call');
 
     mockFetch.mockResolvedValueOnce({
       ok: true,
@@ -336,33 +335,25 @@ describe('POST /api/generate/tts route handling of invalid responses (#1395)', (
       arrayBuffer: async () => stringToBuffer('<!DOCTYPE html><html><body>Error</body></html>'),
     });
 
-    const req = new NextRequest('http://localhost/api/generate/tts', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        text: 'Hello world',
-        audioId: 'audio-test-123',
-        ttsVoice: 'alloy',
-      }),
+    const res = await speechCall('synthesizeSpeech', {
+      body: { text: 'Hello world', voice: 'alloy' },
     });
-
-    const res = await POST(req);
     expect(res.status).toBe(502);
     const json = await res.json();
     expect(json).toMatchObject({
-      success: false,
-      errorCode: 'TTS_INVALID_RESPONSE',
-      error: expect.stringContaining('HTML response instead of audio'),
+      error: {
+        code: 'TTS_INVALID_RESPONSE',
+        message: expect.stringContaining('HTML response instead of audio'),
+      },
     });
-    expect(json.base64).toBeUndefined();
+    expect(json.audio).toBeUndefined();
 
     // Critical billing invariant: usage is never recorded when response is rejected as non-audio
     expect(mockRecordGenerationUsage).not.toHaveBeenCalled();
   });
 
   it.each([false, true])('records usage once on success (reconnect=%s)', async (reconnect) => {
-    const { NextRequest } = await import('next/server');
-    const { POST } = await import('@/app/api/generate/tts/route');
+    const { speechCall } = await import('../helpers/speech-call');
 
     const audioData = wavBytes();
     if (reconnect) mockFetch.mockRejectedValueOnce(fetchFailure('UND_ERR_CONNECT_TIMEOUT'));
@@ -373,25 +364,14 @@ describe('POST /api/generate/tts route handling of invalid responses (#1395)', (
       arrayBuffer: async () => audioData,
     });
 
-    const req = new NextRequest('http://localhost/api/generate/tts', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        text: 'Hello world',
-        audioId: 'audio-test-456',
-        resumableNarration: reconnect,
-        ttsVoice: 'alloy',
-      }),
+    const res = await speechCall('synthesizeSpeech', {
+      body: { text: 'Hello world', resumable: reconnect, voice: 'alloy' },
     });
-
-    const res = await POST(req);
     expect(mockFetch).toHaveBeenCalledTimes(reconnect ? 2 : 1);
     if (reconnect) expect(mockFetch.mock.calls[1]).toEqual(mockFetch.mock.calls[0]);
     expect(res.status).toBe(200);
     const json = await res.json();
-    expect(json.success).toBe(true);
-    expect(json.audioId).toBe('audio-test-456');
-    expect(json.base64).toBeDefined();
+    expect(json.audio).toBeDefined();
 
     // Billing usage recorded on success
     expect(mockRecordGenerationUsage).toHaveBeenCalledTimes(1);

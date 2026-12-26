@@ -37,6 +37,32 @@ export class VoiceVerificationRequiredError extends Error {
   }
 }
 
+/**
+ * A speech service refused to make a voice for a reason the user can act on,
+ * told by `code`. The message is for the log.
+ */
+export class VoiceRefusedError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'VoiceRefusedError';
+  }
+}
+
+const REFUSALS_BY_STATUS: Partial<Record<number, string>> = {
+  401: 'PROVIDER_AUTH_FAILED',
+  403: 'PROVIDER_AUTH_FAILED',
+  429: 'RATE_LIMITED',
+};
+
+/** The failure of a voice request the service answered with HTTP `status`. */
+export function voiceHttpError(status: number, message: string): Error {
+  const code = REFUSALS_BY_STATUS[status];
+  return code ? new VoiceRefusedError(code, message) : new Error(message);
+}
+
 /** Also accept the existing public error returned for a missing Qwen clone. */
 export function isVoiceUnavailableCode(code: unknown): boolean {
   return code === 'TTS_VOICE_UNAVAILABLE' || code === 'QWEN_VC_VOICE_NOT_FOUND';

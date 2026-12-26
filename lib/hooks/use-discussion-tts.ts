@@ -34,9 +34,9 @@ import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { TTSProviderId } from '@/lib/audio/types';
 import type { AudioIndicatorState } from '@/components/roundtable/audio-indicator';
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { courseHeader } from '@/lib/service-course';
 import { useStageStore } from '@/lib/store/stage';
 import { resolveTTSModelForVoice } from '@/lib/audio/constants';
+import { synthesizeSpeech } from '@/lib/speech-client';
 import { splitNarrationText } from '@/lib/audio/tts-utils';
 import { isVoiceUnavailableCode } from '@/lib/audio/provider-error';
 import { toast } from 'sonner';
@@ -68,7 +68,11 @@ interface DiscussionTTSOptions {
   /** Optional observer; failures must never affect playback. */
   onPlayDiagnostic?: (event: PlayDiagnostic) => void;
   onPlaybackEvent?: (event: DiscussionPlaybackEvent) => void;
-  /** Optional host attribution, copied into a nested request metadata field. Never changes synthesis options. */
+  /**
+   * Optional host attribution, copied into a nested request metadata field. Never changes synthesis options.
+   * At most 16 entries, names up to 64 characters, values up to 256. Entries over a limit are left out;
+   * the line is still spoken.
+   */
   requestMetadata?: (segment: {
     messageId: string;
     partId: string;
@@ -481,39 +485,24 @@ export function useDiscussionTTS({
       controller.signal.throwIfAborted();
       // A queued line can resume under a different account.
       const requestScope = playbackSettingsRef.current.accountScope;
-      const res = await fetch('/api/generate/tts', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...courseHeader(useStageStore.getState().stage?.id),
-        },
-        // The tts slot names the provider and model on the server.
-        body: JSON.stringify({
-          ...(item.requestMetadata && { metadata: item.requestMetadata }),
+      const speech = await synthesizeSpeech(
+        {
           text: item.text,
-          audioId:
-            item.chunk && item.chunk.chunkCount > 1
-              ? `${item.partId}:chunk-${item.chunk.chunkIndex + 1}`
-              : item.partId,
-          ...(item.chunk && { resumableNarration: true }),
-          ttsVoice: item.voiceId,
-          ttsSpeed: ttsSpeed,
-          ttsProviderOptions: providerOptions,
-        }),
-        signal: controller.signal,
+          ...(item.chunk && { resumable: true }),
+          voice: item.voiceId,
+          speed: ttsSpeed,
+          providerOptions,
+          metadata: item.requestMetadata,
+        },
+        controller.signal,
+        useStageStore.getState().stage?.id,
+      ).catch((error: unknown) => {
+        throw error instanceof Error ? Object.assign(error, { accountScope: requestScope }) : error;
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw Object.assign(
-          new Error(typeof data.error === 'string' ? data.error : `TTS API error: ${res.status}`),
-          { errorCode: data.errorCode, accountScope: requestScope },
-        );
-      }
-      if (!data.base64) throw new Error('No audio in response');
+      if (!speech.audio) throw new Error('No audio in response');
 
       controller.signal.throwIfAborted();
-      return `data:audio/${data.format || 'mp3'};base64,${data.base64}`;
+      return `data:audio/${speech.format || 'mp3'};base64,${speech.audio}`;
     },
     [agents, locale, ttsProvidersConfig, ttsSpeed],
   );

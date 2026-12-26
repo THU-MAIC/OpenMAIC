@@ -632,8 +632,7 @@ async function validateTTSAudioResponse(
     firstByte === 0x3c; // '<'
 
   if (isHtml) {
-    const textSnippet = new TextDecoder('utf-8').decode(bytes).slice(0, 300);
-    log.warn(`${provider} TTS returned HTML instead of audio: ${textSnippet}`);
+    log.warn(`${provider} TTS returned HTML instead of audio (${bytes.byteLength} bytes)`);
     throw new TTSInvalidResponseError(
       provider,
       `${provider} TTS returned an HTML response instead of audio. Check provider base URL.`,
@@ -646,8 +645,7 @@ async function validateTTSAudioResponse(
     firstByte === 0x5b; // '['
 
   if (isJson) {
-    const textSnippet = new TextDecoder('utf-8').decode(bytes).slice(0, 300);
-    log.warn(`${provider} TTS returned JSON instead of audio: ${textSnippet}`);
+    log.warn(`${provider} TTS returned JSON instead of audio (${bytes.byteLength} bytes)`);
     throw new TTSInvalidResponseError(
       provider,
       `${provider} TTS returned a JSON response instead of audio.`,
@@ -655,8 +653,7 @@ async function validateTTSAudioResponse(
   }
 
   if (lowerContentType.includes('text/plain')) {
-    const textSnippet = new TextDecoder('utf-8').decode(bytes).slice(0, 300);
-    log.warn(`${provider} TTS returned text/plain instead of audio: ${textSnippet}`);
+    log.warn(`${provider} TTS returned text/plain instead of audio (${bytes.byteLength} bytes)`);
     throw new TTSInvalidResponseError(
       provider,
       `${provider} TTS returned text/plain instead of audio.`,
@@ -1781,8 +1778,7 @@ async function generateDeepSeekTTS(
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (findFirstNonWhitespaceByte(bytes) === 0x7b) {
     // A JSON body on a 200 (a gateway's error envelope): never audio.
-    const snippet = new TextDecoder('utf-8').decode(bytes.subarray(0, 300));
-    log.warn(`DeepSeek TTS returned JSON instead of audio: ${snippet}`);
+    log.warn(`DeepSeek TTS returned JSON instead of audio (${bytes.byteLength} bytes)`);
     throw new TTSInvalidResponseError(
       'DeepSeek',
       'DeepSeek TTS returned a JSON response instead of audio.',

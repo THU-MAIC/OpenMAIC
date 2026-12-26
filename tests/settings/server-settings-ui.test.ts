@@ -1168,7 +1168,7 @@ describe('review fixes', () => {
   it.each([
     ['MISSING_API_KEY', FAILURE.MISSING_API_KEY],
     ['GENERATION_FAILED', 'settings.ttsTestFailed'],
-  ])('explains a failed speech test for %s and keeps the details', async (errorCode, sentence) => {
+  ])('explains a failed speech test for %s and keeps the details', async (code, sentence) => {
     const preset: PresetView = {
       ...chatPreset,
       id: 'openai-tts',
@@ -1180,7 +1180,7 @@ describe('review fixes', () => {
       providers: [workspaceProvider('openai-tts', preset)],
     });
     vi.stubGlobal('fetch', async () =>
-      Response.json({ success: false, errorCode, error: 'Server diagnostic' }, { status: 500 }),
+      Response.json({ error: { code, message: 'Server diagnostic' } }, { status: 500 }),
     );
     const entry = serviceEntries(view, 'tts', ['openai-tts'])[0];
     mount(createElement(TTSSettings, { view, apply: vi.fn(), entry }));

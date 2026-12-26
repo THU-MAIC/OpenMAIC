@@ -279,14 +279,11 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # 可选：openmaic.yml 的其他�
 
 ### API 调用方与已弃用的请求字段
 
-从 1.7.0 起，下列连接字段均返回带迁移说明的 HTTP 400，不受 `allowUserKeys` 影响。普通调用使用槽位，测试已保存的服务商使用 `provider`，预览使用 `previewProvider` / `previewModel`。PDF 请求仍可以选择 `unpdf` 等本地解析器。逐次请求的思考设置和百度子来源会被忽略。
+从 1.7.0 起，下列连接字段均返回带迁移说明的 HTTP 400，不受 `allowUserKeys` 影响。普通调用使用槽位，测试已保存的服务商使用 `provider`。PDF 请求仍可以选择 `unpdf` 等本地解析器。逐次请求的思考设置和百度子来源会被忽略。
 
 | 路由 | 退役字段 |
 | --- | --- |
 | `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
-| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
 | `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (仅远程) |
 
 生成请求不再需要携带 key 或模型选择：`/api/generate-classroom` 等无浏览器 API 调用会按调用方所在的工作区，通过与 Web 端相同的槽位解析模型。

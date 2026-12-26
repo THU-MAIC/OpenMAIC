@@ -107,12 +107,7 @@ function quotaRefusal(): Error {
 }
 
 function ttsResponse() {
-  return {
-    ok: true,
-    status: 200,
-    statusText: 'OK',
-    json: async () => ({ success: true, base64: btoa('narration-bytes'), format: 'wav' }),
-  };
+  return Response.json({ audio: btoa('narration-bytes'), format: 'wav' });
 }
 
 function sceneWithOneLine(): Scene {

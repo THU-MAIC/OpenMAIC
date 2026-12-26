@@ -112,6 +112,13 @@ import {
   getSkill,
   listSkills,
 } from '@/runtime/handlers/skills';
+import {
+  deleteVoice,
+  listVoices,
+  registerVoice,
+  synthesizeSpeech,
+  transcribe,
+} from '@/runtime/handlers/speech';
 import { getGenerationOptions, getUsage } from '@/runtime/handlers/usage';
 import type { Authenticator } from '@/runtime/server/auth';
 import {
@@ -264,6 +271,11 @@ const handlers: HandlerTable = {
   getProviderQuota,
   getSandboxSettings,
   updateSandboxSettings,
+  synthesizeSpeech,
+  transcribe,
+  listVoices,
+  registerVoice,
+  deleteVoice,
 };
 
 /**

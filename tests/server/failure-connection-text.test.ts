@@ -33,9 +33,8 @@ import { createSSEResponse } from '@/lib/pbl/v2/api/sse';
 import { modelFailureEvent } from '@/lib/pbl/v2/api/model-failure';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { POST as parsePdf } from '@/app/api/parse-pdf/route';
-import { POST as speak } from '@/app/api/generate/tts/route';
-import { POST as registerVoice } from '@/app/api/generate/voice/route';
-import { POST as transcribe } from '@/app/api/transcription/route';
+
+import { RECORDING, speechCall } from '../helpers/speech-call';
 
 const KEY = 'sk-service-key';
 const ADDRESS = 'https://service.example.test/v1';
@@ -66,14 +65,15 @@ const form = (name: string, file: File) => {
   body.append(name, file);
   return new NextRequest('http://localhost/api', { method: 'POST', body });
 };
-const json = (body: unknown) =>
-  new NextRequest('http://localhost/api', { method: 'POST', body: JSON.stringify(body) });
 
 describe('the text of a failed service', () => {
   it.each([
-    ['transcription', () => transcribe(form('audio', new File(['a'], 'a.mp3')))],
-    ['speech', () => speak(json({ text: 'Hello', audioId: 'a1' }))],
-    ['a voice', () => registerVoice(json({ voiceId: 'v1', referenceAudioBase64: 'AAAA' }))],
+    ['transcription', () => speechCall('transcribe', { body: RECORDING })],
+    ['speech', () => speechCall('synthesizeSpeech', { body: { text: 'Hello' } })],
+    [
+      'a voice',
+      () => speechCall('registerVoice', { body: { voiceId: 'v1', referenceAudio: 'AAAA' } }),
+    ],
     [
       'a PDF',
       () => parsePdf(form('pdf', new File(['%PDF'], 'a.pdf', { type: 'application/pdf' }))),

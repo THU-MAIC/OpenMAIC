@@ -279,14 +279,11 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # اختياري: مسار آخر �
 
 ### عملاء API وحقول الطلب المهملة
 
-بدءًا من 1.7.0 تعيد حقول الاتصال التالية HTTP 400 مع تعليمات الانتقال بغض النظر عن `allowUserKeys`. استخدم الخانات للاستدعاءات العادية، و`provider` لاختبار مزود محفوظ، و`previewProvider` / `previewModel` للمعاينة. لا يزال بإمكان طلب PDF اختيار محلّل محلي مثل `unpdf`. يتم تجاهل إعدادات التفكير ومصادر Baidu الفرعية في الطلب.
+بدءًا من 1.7.0 تعيد حقول الاتصال التالية HTTP 400 مع تعليمات الانتقال بغض النظر عن `allowUserKeys`. استخدم الخانات للاستدعاءات العادية، و`provider` لاختبار مزود محفوظ. لا يزال بإمكان طلب PDF اختيار محلّل محلي مثل `unpdf`. يتم تجاهل إعدادات التفكير ومصادر Baidu الفرعية في الطلب.
 
 | المسار | الحقول المتقاعدة |
 | --- | --- |
 | `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
-| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
 | `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (للمزود البعيد فقط) |
 
 لم تعد طلبات التوليد بحاجة إلى حمل مفاتيح أو اختيارات نماذج: استدعاءات API التي تعمل بلا متصفح، مثل `/api/generate-classroom`، تُحل عبر الخانات نفسها التي يستخدمها تطبيق الويب، لمساحة عمل المستدعي.

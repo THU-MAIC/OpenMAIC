@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.30.0",
+    "version": "0.31.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -10405,7 +10405,7 @@
         "tags": ["speech"],
         "summary": "Speak a text",
         "requestBody": {
-          "description": "At most 1048576 bytes.",
+          "description": "At most 37748736 bytes.",
           "required": true,
           "content": {
             "application/json": {
@@ -16386,6 +16386,13 @@
           "resumable": {
             "type": "boolean",
             "description": "true: a connection that times out is tried again, and the call ends when the caller goes away."
+          },
+          "metadata": {
+            "type": "object",
+            "patternProperties": { "^.*$": { "type": "string", "maxLength": 256 } },
+            "maxProperties": 16,
+            "propertyNames": { "type": "string", "maxLength": 64 },
+            "description": "What a host adds to relate the call to its own records. OpenMAIC does not read it. At most 16 entries, names up to 64 characters, values up to 256."
           }
         },
         "additionalProperties": false
@@ -16424,6 +16431,13 @@
             },
             "additionalProperties": false,
             "description": "Another configured provider than the one the model settings chose, to try it out."
+          },
+          "metadata": {
+            "type": "object",
+            "patternProperties": { "^.*$": { "type": "string", "maxLength": 256 } },
+            "maxProperties": 16,
+            "propertyNames": { "type": "string", "maxLength": 64 },
+            "description": "What a host adds to relate the call to its own records. OpenMAIC does not read it. At most 16 entries, names up to 64 characters, values up to 256."
           }
         },
         "additionalProperties": false

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
+
+import { speechCall } from '../helpers/speech-call';
 
 // Mock fs — only intercept server-providers.yml so a host-machine YAML config
-// can never leak into the route's provider-config (same pattern as
+// can never leak into the provider-config (same pattern as
 // provider-config.test.ts).
 let yamlOverride: string | null = null;
 
@@ -56,17 +57,8 @@ function clearTtsEnv() {
   delete process.env.TTS_QWEN_VOICE_CLONE_MODEL;
 }
 
-function ttsRequest(body: Record<string, unknown>): NextRequest {
-  return new NextRequest('http://localhost/api/generate/tts', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      text: 'Hello',
-      audioId: 'audio-1',
-      ...body,
-    }),
-  });
-}
+const speak = (body: Record<string, unknown>) =>
+  speechCall('synthesizeSpeech', { body: { text: 'Hello', ...body } });
 
 async function speechSlot(preset: string, config: { apiKey?: string; baseUrl?: string }) {
   const { setDeploymentConfigForTests } = await import('@/lib/server/model-config/runtime');
@@ -80,7 +72,7 @@ async function speechSlot(preset: string, config: { apiKey?: string; baseUrl?: s
   });
 }
 
-describe('POST /api/generate/tts missing-key contract (#665)', () => {
+describe('speech missing-key contract (#665)', () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.unstubAllEnvs();
@@ -94,36 +86,30 @@ describe('POST /api/generate/tts missing-key contract (#665)', () => {
 
   it('returns 400 MISSING_API_KEY for a keyed provider with no stored key', async () => {
     await speechSlot('openai-tts', {});
-    const { POST } = await import('@/app/api/generate/tts/route');
-    const res = await POST(ttsRequest({ ttsVoice: 'alloy' }));
+    const res = await speak({ voice: 'alloy' });
     const json = await res.json();
 
     expect(res.status).toBe(400);
-    expect(json).toMatchObject({
-      success: false,
-      errorCode: 'MISSING_API_KEY',
-    });
+    expect(json).toMatchObject({ error: { code: 'MISSING_API_KEY' } });
     expect(mocks.generateTTS).not.toHaveBeenCalled();
   });
 
   it('no longer falls through to a 500 GENERATION_FAILED for a missing key', async () => {
     // Regression guard: before the pre-flight guard, the library threw
-    // "API key required for TTS provider: ..." which the route's catch mapped
+    // "API key required for TTS provider: ..." which the catch mapped
     // to 500 GENERATION_FAILED. The contract is now a client error.
-    const { POST } = await import('@/app/api/generate/tts/route');
     await speechSlot('qwen-tts', {});
-    const res = await POST(ttsRequest({ ttsVoice: 'Cherry' }));
+    const res = await speak({ voice: 'Cherry' });
     const json = await res.json();
 
     expect(res.status).toBe(400);
-    expect(json.errorCode).not.toBe('GENERATION_FAILED');
+    expect(json.error.code).not.toBe('GENERATION_FAILED');
     expect(mocks.generateTTS).not.toHaveBeenCalled();
   });
 
   it('uses a server-configured key (managed provider) so no client key is needed', async () => {
     await speechSlot('openai-tts', { apiKey: 'sk-server' });
-    const { POST } = await import('@/app/api/generate/tts/route');
-    const res = await POST(ttsRequest({ ttsVoice: 'alloy' }));
+    const res = await speak({ voice: 'alloy' });
 
     expect(res.status).toBe(200);
     expect(mocks.generateTTS).toHaveBeenCalledWith(
@@ -134,9 +120,8 @@ describe('POST /api/generate/tts missing-key contract (#665)', () => {
 
   it("keeps the request's voice on the server's provider when it names no provider", async () => {
     await speechSlot('openai-tts', { apiKey: 'sk-server' });
-    const { POST } = await import('@/app/api/generate/tts/route');
 
-    expect((await POST(ttsRequest({ ttsVoice: 'nova' }))).status).toBe(200);
+    expect((await speak({ voice: 'nova' })).status).toBe(200);
     expect(mocks.generateTTS).toHaveBeenLastCalledWith(
       expect.objectContaining({ providerId: 'openai-tts', voice: 'nova' }),
       'Hello',
@@ -149,8 +134,7 @@ describe('POST /api/generate/tts missing-key contract (#665)', () => {
     // the operator's ALLOW_LOCAL_NETWORKS opt-in.
     await speechSlot('voxcpm-tts', { baseUrl: 'http://localhost:8000/v1' });
     vi.stubEnv('ALLOW_LOCAL_NETWORKS', 'true');
-    const { POST } = await import('@/app/api/generate/tts/route');
-    const res = await POST(ttsRequest({ ttsVoice: 'auto' }));
+    const res = await speak({ voice: 'auto' });
 
     expect(res.status).toBe(200);
     expect(mocks.generateTTS).toHaveBeenCalledWith(
@@ -161,8 +145,7 @@ describe('POST /api/generate/tts missing-key contract (#665)', () => {
 
   it('marks a server-configured provider as managed, so its local endpoint needs no opt-in', async () => {
     await speechSlot('voxcpm-tts', { baseUrl: 'http://127.0.0.1:8000/v1' });
-    const { POST } = await import('@/app/api/generate/tts/route');
-    const res = await POST(ttsRequest({ ttsVoice: 'auto' }));
+    const res = await speak({ voice: 'auto' });
 
     expect(res.status).toBe(200);
     expect(mocks.generateTTS).toHaveBeenCalledWith(
@@ -180,10 +163,9 @@ describe('POST /api/generate/tts missing-key contract (#665)', () => {
     await speechSlot('minimax-tts', { apiKey: 'client-key' });
     const { TTSVoiceUnavailableError } = await import('@/lib/audio/provider-error');
     mocks.generateTTS.mockRejectedValueOnce(new TTSVoiceUnavailableError());
-    const { POST } = await import('@/app/api/generate/tts/route');
-    const res = await POST(ttsRequest({ ttsVoice: 'old-clone' }));
+    const res = await speak({ voice: 'old-clone' });
     expect(res.status).toBe(404);
-    expect(await res.json()).toMatchObject({ success: false, errorCode: 'TTS_VOICE_UNAVAILABLE' });
+    expect(await res.json()).toMatchObject({ error: { code: 'TTS_VOICE_UNAVAILABLE' } });
   });
 
   it('keeps the 500 GENERATION_FAILED envelope for a non-key library failure', async () => {
@@ -191,16 +173,13 @@ describe('POST /api/generate/tts missing-key contract (#665)', () => {
     // the existing server-error contract.
     await speechSlot('openai-tts', { apiKey: 'client-key' });
     mocks.generateTTS.mockRejectedValueOnce(new Error('upstream exploded'));
-    const { POST } = await import('@/app/api/generate/tts/route');
-    const res = await POST(
-      ttsRequest({
-        ttsVoice: 'alloy',
-      }),
-    );
+    const res = await speak({
+      voice: 'alloy',
+    });
     const json = await res.json();
 
     expect(res.status).toBe(500);
-    expect(json).toMatchObject({ success: false, errorCode: 'GENERATION_FAILED' });
+    expect(json).toMatchObject({ error: { code: 'GENERATION_FAILED' } });
   });
 
   it.each(['UND_ERR_CONNECT_TIMEOUT', 'private-upstream-code'])(
@@ -210,8 +189,7 @@ describe('POST /api/generate/tts missing-key contract (#665)', () => {
       const logger = vi.spyOn(console, 'error').mockImplementation(() => {});
       const cause = Object.assign(new Error('private-upstream-detail'), { code });
       mocks.generateTTS.mockRejectedValueOnce(new TypeError('fetch failed', { cause }));
-      const { POST } = await import('@/app/api/generate/tts/route');
-      const response = await POST(ttsRequest({ ttsVoice: 'alloy' }));
+      const response = await speak({ voice: 'alloy' });
       const log = logger.mock.calls
         .flat()
         .find((line) => String(line).includes('TTS generation failed'));

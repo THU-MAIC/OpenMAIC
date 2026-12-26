@@ -279,14 +279,11 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # необязательно: др�
 
 ### API-клиенты и устаревшие поля запросов
 
-Начиная с 1.7.0 перечисленные поля подключения возвращают HTTP 400 с инструкцией по миграции независимо от `allowUserKeys`. Для обычных вызовов используйте слоты, для проверки сохранённого провайдера — `provider`, для предпросмотра — `previewProvider` / `previewModel`. В запросе PDF по-прежнему можно выбрать локальный парсер, например `unpdf`. Настройки рассуждения и источников Baidu в запросе игнорируются.
+Начиная с 1.7.0 перечисленные поля подключения возвращают HTTP 400 с инструкцией по миграции независимо от `allowUserKeys`. Для обычных вызовов используйте слоты, для проверки сохранённого провайдера — `provider`. В запросе PDF по-прежнему можно выбрать локальный парсер, например `unpdf`. Настройки рассуждения и источников Baidu в запросе игнорируются.
 
 | Маршрут | Устаревшие поля |
 | --- | --- |
 | `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
-| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
 | `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (только удалённый) |
 
 Запросам на генерацию больше не нужно передавать ключи или выбор модели: безбраузерные вызовы API, например `/api/generate-classroom`, разрешаются через те же слоты, что и веб-приложение, для рабочего пространства вызывающего.

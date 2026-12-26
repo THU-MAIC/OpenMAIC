@@ -23,14 +23,15 @@ import {
   type VoxCPMProviderOptions,
   type VoxCPMVoicePromptContext,
 } from '@/lib/audio/voxcpm';
+import { blobToBase64 } from '@/lib/speech-client';
 import {
-  deleteRegisteredVoice,
   ensureRegisteredVoice,
   registerVoiceFromReference,
   type VoiceRegistrationRequestConfig,
 } from '@/lib/audio/voice-registration-client';
 import {
   InvalidReferenceAudioError,
+  ReferenceSampleError,
   MIN_REFERENCE_DURATION_SECONDS,
   MINIMAX_MIN_REFERENCE_DURATION_SECONDS,
   QWEN_MIN_REFERENCE_DURATION_SECONDS,
@@ -57,19 +58,6 @@ function createId(): string {
     return crypto.randomUUID();
   }
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-async function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error || new Error('Failed to read reference audio'));
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      const commaIndex = result.indexOf(',');
-      resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result);
-    };
-    reader.readAsDataURL(blob);
-  });
 }
 
 function isWavAudio(blob: Blob, fileName?: string): boolean {
@@ -161,6 +149,10 @@ async function decodeAudioBlob(blob: Blob): Promise<AudioBuffer> {
   try {
     const arrayBuffer = await blob.arrayBuffer();
     return await audioContext.decodeAudioData(arrayBuffer.slice(0));
+  } catch (error) {
+    throw new ReferenceSampleError('VOICE_SAMPLE_UNREADABLE', 'Unable to decode the audio', {
+      cause: error,
+    });
   } finally {
     await audioContext.close().catch(() => undefined);
   }
@@ -200,12 +192,18 @@ export function normalizeElevenLabsReferenceAudio(file: File) {
 
 export async function validateVoxCPMReferenceAudio(blob: Blob): Promise<void> {
   if (blob.size > VOXCPM_REFERENCE_AUDIO_MAX_BYTES) {
-    throw new Error('Reference audio must be 10 MB or smaller');
+    throw new ReferenceSampleError(
+      'VOICE_SAMPLE_TOO_LARGE',
+      'Reference audio must be 10 MB or smaller',
+    );
   }
 
   const audioBuffer = await decodeAudioBlob(blob);
   if (audioBuffer.duration > VOXCPM_REFERENCE_AUDIO_MAX_SECONDS) {
-    throw new Error('Reference audio must be 60 seconds or shorter');
+    throw new ReferenceSampleError(
+      'VOICE_SAMPLE_TOO_LARGE',
+      'Reference audio must be 60 seconds or shorter',
+    );
   }
 }
 
@@ -225,7 +223,10 @@ export async function normalizeVoxCPMReferenceAudio(
 
   const wavBlob = await audioBlobToWav(blob);
   if (wavBlob.size > VOXCPM_REFERENCE_AUDIO_MAX_BYTES) {
-    throw new Error('Reference audio must be 10 MB or smaller after conversion');
+    throw new ReferenceSampleError(
+      'VOICE_SAMPLE_TOO_LARGE',
+      'Reference audio must be 10 MB or smaller after conversion',
+    );
   }
   return {
     blob: wavBlob,
@@ -512,16 +513,12 @@ export function useQwenVoiceProfiles() {
     [refresh],
   );
 
+  /** Removes the local profile only: the provider keeps its voice. */
   const deleteVoice = useCallback(
     async (id: string) => {
-      const vendorDeleted = await deleteRegisteredVoice('qwen-tts', id);
-      if (!vendorDeleted) {
-        console.warn('[QwenVoiceProfiles] Provider deletion failed; removing local profile');
-      }
       await db.voiceProfiles.delete(id);
       await refresh();
       notifyVoiceProfilesChanged();
-      return vendorDeleted;
     },
     [refresh],
   );

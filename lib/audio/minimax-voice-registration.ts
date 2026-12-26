@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { MINIMAX_CLONE_VOICE_PREFIX } from '@/lib/audio/constants';
 import { minimaxEndpoint, minimaxStatusCode } from '@/lib/audio/minimax';
+import { voiceHttpError, VoiceRefusedError } from '@/lib/audio/provider-error';
 import type { AccountVoice } from '@/lib/audio/types';
 import type {
   VoiceRegistrationAdapter,
@@ -30,11 +31,18 @@ interface MiniMaxResponse {
   voice_generation?: MiniMaxVoice[] | null;
 }
 
-const voiceErrorHints: Record<number, string> = {
-  1004: 'Check the API key and regional endpoint.',
-  2038: 'Voice cloning requires MiniMax account verification.',
-  2051: 'Use a clearer reference recording.',
-  2052: 'The MiniMax account has no free voice slots.',
+/** The refusals the user can do something about, by MiniMax's status code. */
+const voiceRefusals: Record<number, { code: string; hint?: string }> = {
+  1002: { code: 'RATE_LIMITED' },
+  1004: { code: 'PROVIDER_AUTH_FAILED', hint: 'Check the API key and regional endpoint.' },
+  1008: { code: 'PROVIDER_QUOTA_EXHAUSTED' },
+  2038: {
+    code: 'VOICE_ACCOUNT_UNVERIFIED',
+    hint: 'Voice cloning requires MiniMax account verification.',
+  },
+  2051: { code: 'VOICE_SAMPLE_UNCLEAR', hint: 'Use a clearer reference recording.' },
+  2052: { code: 'VOICE_ACCOUNT_FULL', hint: 'The MiniMax account has no free voice slots.' },
+  2056: { code: 'PROVIDER_QUOTA_EXHAUSTED' },
 };
 
 async function post(
@@ -73,10 +81,12 @@ async function post(
   }
   const code = minimaxStatusCode(data?.base_resp?.status_code);
   if (code !== undefined && code !== 0) {
-    const hint = voiceErrorHints[code];
-    throw new Error(`MiniMax ${path} failed (code ${code}).${hint ? ` ${hint}` : ''}`);
+    const refusal = voiceRefusals[code];
+    const hint = refusal?.hint ? ` ${refusal.hint}` : '';
+    const message = `MiniMax ${path} failed (code ${code}).${hint}`;
+    throw refusal ? new VoiceRefusedError(refusal.code, message) : new Error(message);
   }
-  if (!res.ok) throw new Error(`MiniMax ${path} failed (HTTP ${res.status})`);
+  if (!res.ok) throw voiceHttpError(res.status, `MiniMax ${path} failed (HTTP ${res.status})`);
   if (!data || code !== 0) throw new Error(`Invalid MiniMax ${path} response`);
   return data;
 }
@@ -128,7 +138,10 @@ async function createVoice(
   );
   const check = result.input_sensitive;
   if (typeof check === 'object' ? check?.type : check) {
-    throw new Error('MiniMax rejected the reference sample during its content check');
+    throw new VoiceRefusedError(
+      'VOICE_SAMPLE_REJECTED',
+      'MiniMax rejected the reference sample during its content check',
+    );
   }
   return voiceId;
 }

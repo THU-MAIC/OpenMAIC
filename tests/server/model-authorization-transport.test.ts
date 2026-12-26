@@ -1,7 +1,8 @@
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import { check } from '@/tests/helpers/model-settings-handlers';
-import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
+
+import { speechCall } from '../helpers/speech-call';
 
 const captures = vi.hoisted(() => ({
   calls: [] as { model?: string; target?: string; key: string | null }[],
@@ -66,13 +67,6 @@ async function deployment(config: ModelConfigFile, legacy = false) {
     notices: [],
   });
   runtime.setWorkspaceLayerLoaderForTests(async () => null);
-}
-function req(path: string, body: unknown, headers = {}) {
-  return new NextRequest(`http://localhost/api/${path}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...headers },
-    body: JSON.stringify(body),
-  });
 }
 function wav() {
   const b = Buffer.alloc(44 + 48000 * 5);
@@ -154,7 +148,7 @@ it.each([
   },
 );
 it.each([true, false])(
-  'voice route migrates the legacy clone env with new target authorized=%s',
+  'voice registration migrates the legacy clone env with new target authorized=%s',
   async (authorized) => {
     vi.stubEnv('TTS_QWEN_VOICE_CLONE_MODEL', ' qwen3-tts-vc-2026-01-22 ');
     await deployment({
@@ -169,15 +163,14 @@ it.each([true, false])(
       },
       slots: { tts: 'speech:qwen3-tts-flash' },
     });
-    const { POST } = await import('@/app/api/generate/voice/route');
-    const response = await POST(
-      req('generate/voice', {
-        expectedProviderId: 'qwen-tts',
+    const response = await speechCall('registerVoice', {
+      body: {
+        provider: 'qwen-tts',
         voiceId: 'missing-voice',
-        referenceAudioBase64: wav().toString('base64'),
-        refText: 'Hello',
-      }),
-    );
+        referenceAudio: wav().toString('base64'),
+        referenceText: 'Hello',
+      },
+    });
     if (authorized) {
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ voiceId: 'cloned-voice', registered: true });
@@ -189,8 +182,10 @@ it.each([true, false])(
     } else {
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({
-        errorCode: 'PROVIDER_DISABLED',
-        error: expect.stringContaining('not authorized'),
+        error: {
+          code: 'PROVIDER_DISABLED',
+          message: expect.stringContaining('not authorized'),
+        },
       });
       expect(captures.calls).toEqual([]);
     }
@@ -219,28 +214,19 @@ it.each([
     },
     slots: { tts: 'speech:qwen3-tts-flash' },
   });
-  const { POST } = await import('@/app/api/generate/tts/route');
-  const response = await POST(
-    req('generate/tts', { text: 'Hello', audioId: 'a', ttsVoice: voice }),
-  );
+  const response = await speechCall('synthesizeSpeech', { body: { text: 'Hello', voice: voice } });
   expect(captures.calls).toEqual([]);
   expect(response.status).toBe(status);
-  expect(await response.json()).toMatchObject({ errorCode });
+  expect(await response.json()).toMatchObject({ error: { code: errorCode } });
 });
-it('empty request-body TTS model selects the slot model', async () => {
+it('speech uses the slot model', async () => {
   await deployment({
     providers: { speech: { preset: 'openai-tts', apiKey: 'server-key' } },
     slots: { tts: 'speech:gpt-4o-mini-tts' },
   });
-  const { POST } = await import('@/app/api/generate/tts/route');
-  const response = await POST(
-    req('generate/tts', {
-      text: 'Hello',
-      audioId: 'a',
-      ttsVoice: 'alloy',
-      ttsModelId: '',
-    }),
-  );
+  const response = await speechCall('synthesizeSpeech', {
+    body: { text: 'Hello', voice: 'alloy' },
+  });
   expect(response.status).toBe(200);
   expect(captures.calls).toEqual([{ model: 'gpt-4o-mini-tts', key: 'Bearer server-key' }]);
 });
@@ -256,9 +242,8 @@ it('VoxCPM fixed adapter alias uses authorization of the declared model', async 
     },
     slots: { tts: 'speech:VoxCPM2' },
   });
-  const { POST } = await import('@/app/api/generate/tts/route');
   expect(
-    (await POST(req('generate/tts', { text: 'Hello', audioId: 'a', ttsVoice: 'default' }))).status,
+    (await speechCall('synthesizeSpeech', { body: { text: 'Hello', voice: 'default' } })).status,
   ).toBe(200);
   expect(captures.calls).toEqual([{ model: 'voxcpm2', key: 'Bearer server-key' }]);
 });

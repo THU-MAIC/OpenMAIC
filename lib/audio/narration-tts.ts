@@ -1,5 +1,5 @@
 /**
- * Narration for one speech line: synthesized by POST /api/generate/tts with the
+ * Narration for one speech line: synthesized by the Runtime with the
  * `tts` slot's provider and the teacher's voice, then stored in the asset pool.
  * The timeline editor's per-line regeneration calls it; a generation run
  * narrates its scenes on the server.
@@ -17,6 +17,7 @@ import {
   resolveNarratorVoiceBinding,
   type ResolvedVoice,
 } from '@/lib/audio/voice-resolver';
+import { synthesizeSpeech } from '@/lib/speech-client';
 import { resolveTTSModelForVoice } from '@/lib/audio/constants';
 import { isVoiceUnavailableCode } from '@/lib/audio/provider-error';
 import {
@@ -25,11 +26,11 @@ import {
   markVoiceBindingUnavailable,
 } from '@/lib/audio/unavailable-voice-bindings';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
+import type { SynthesizedSpeech } from '@/runtime/contract/generated/sdk';
 import { commitToPool } from '@/lib/media/commit-to-pool';
 import { createLogger } from '@/lib/logger';
 import { toast } from 'sonner';
 import { getClientTranslation } from '@/lib/i18n';
-import { courseHeader } from '@/lib/service-course';
 import { withGenerationRetry, type GenerationRetryOptions } from '@openmaic/generation/browser';
 
 const log = createLogger('NarrationTTS');
@@ -38,46 +39,13 @@ type ClientRetryOptions<T> = Partial<
   Omit<GenerationRetryOptions<T>, 'label' | 'shouldRetryResult' | 'signal'>
 >;
 
-async function readJsonResponse(response: Response): Promise<Record<string, unknown>> {
-  return response.json().catch(() => ({
-    error: response.statusText || 'Request failed',
-  }));
-}
-
-function createHttpError(
-  response: Response,
-  data: { details?: unknown; error?: unknown; errorCode?: unknown },
-  fallback: string,
-): Error & { errorCode?: string; statusCode?: number } {
-  const message =
-    typeof data.details === 'string'
-      ? data.details
-      : typeof data.error === 'string'
-        ? data.error
-        : `${fallback}: HTTP ${response.status}`;
-  const error = new Error(message) as Error & { errorCode?: string; statusCode?: number };
-  if (typeof data.errorCode === 'string') {
-    error.errorCode = data.errorCode;
-  }
-  error.statusCode = response.status;
-  return error;
-}
-
-interface TTSApiResponse {
-  success?: boolean;
-  base64?: string;
-  format?: string;
-  error?: string;
-  details?: string;
-}
-
 /** Generate TTS for one speech action and return its allocated asset reference. */
 export async function generateAndStoreTTS(
   requestId: string,
   text: string,
   language?: string,
   signal?: AbortSignal,
-  retryOptions?: ClientRetryOptions<TTSApiResponse>,
+  retryOptions?: ClientRetryOptions<SynthesizedSpeech>,
   stageId?: string,
   // A retry supplies its chosen voice explicitly and cannot trigger another voice retry.
   overrideVoice?: ResolvedVoice,
@@ -144,34 +112,18 @@ export async function generateAndStoreTTS(
     voiceId: ttsVoice,
     language,
   });
-  let data: TTSApiResponse;
+  let data: SynthesizedSpeech;
   try {
     data = await withGenerationRetry(
-      async () => {
-        const response = await fetch('/api/generate/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...courseHeader(stageId) },
-          // The tts slot names the provider and model; the voice decides a
-          // voice-clone model on the server.
-          body: JSON.stringify({
-            text,
-            audioId: requestId,
-            ttsVoice,
-            ttsSpeed: selection.speed,
-            ttsProviderOptions: providerOptions,
-          }),
+      () =>
+        synthesizeSpeech(
+          { text, voice: ttsVoice, speed: selection.speed, providerOptions },
           signal,
-        });
-
-        const data = (await readJsonResponse(response)) as TTSApiResponse;
-        if (!response.ok) {
-          throw createHttpError(response, data, 'TTS request failed');
-        }
-        return data;
-      },
+          stageId,
+        ),
       {
         label: `tts "${requestId}"`,
-        shouldRetryResult: (result) => !result.success || !result.base64 || !result.format,
+        shouldRetryResult: (result) => !result.audio || !result.format,
         ...retryOptions,
         signal,
       },
@@ -208,15 +160,13 @@ export async function generateAndStoreTTS(
     }
     throw error;
   }
-  if (!data.success || !data.base64 || !data.format) {
-    const err = new Error(
-      data.details || data.error || 'TTS request failed: invalid response payload',
-    );
+  if (!data.audio || !data.format) {
+    const err = new Error('TTS request failed: invalid response payload');
     log.warn('TTS failed for', requestId, ':', err);
     throw err;
   }
 
-  const binary = atob(data.base64);
+  const binary = atob(data.audio);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
@@ -232,7 +182,7 @@ export async function generateAndStoreTTS(
     stageId,
     blob,
     duration,
-    format: data.format as string,
+    format: data.format,
     text,
     voice: ttsVoice,
     createdAt: Date.now(),

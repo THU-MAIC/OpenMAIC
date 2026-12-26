@@ -175,9 +175,10 @@ describe('ElevenLabs account voice adapter', () => {
 
   it('reports a failed provider operation without exposing its response body', async () => {
     transport.mockResolvedValueOnce(new Response('private account details', { status: 401 }));
-    await expect(adapter.registerVoice(account, reference)).rejects.toThrow(
-      'ElevenLabs voice request failed (HTTP 401).',
-    );
+    await expect(adapter.registerVoice(account, reference)).rejects.toMatchObject({
+      code: 'PROVIDER_AUTH_FAILED',
+      message: 'ElevenLabs voice request failed (HTTP 401).',
+    });
   });
 
   it('treats only ElevenLabs’ explicit voice_not_found as a recoverable synthesis failure', async () => {

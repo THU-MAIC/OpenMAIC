@@ -381,7 +381,8 @@ export const accountOperations = {
     tag: 'speech',
     summary: 'Speak a text',
     body: SynthesizeSpeechBody,
-    maxBodyBytes: SETTINGS_BODY_BYTES,
+    // The settings of a cloned voice may hold the recording it was made from.
+    maxBodyBytes: AUDIO_BODY_BYTES,
     response: ok(SynthesizedSpeech, 'The audio'),
     errors: [400, 403, 413, 429, 500, 502, 503],
   },

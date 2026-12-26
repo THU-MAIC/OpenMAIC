@@ -119,6 +119,11 @@ const TOLD_TO_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
   'registerImport',
   // The service call hook, for a call made while the page waits.
   'checkProvider',
+  'synthesizeSpeech',
+  'transcribe',
+  'listVoices',
+  'registerVoice',
+  'deleteVoice',
 ]);
 
 function hookHeaders({ operationId, caller }: RuntimeCall): Headers {

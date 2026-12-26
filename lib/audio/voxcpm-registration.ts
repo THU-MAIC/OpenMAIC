@@ -61,12 +61,14 @@ function bootstrapSentence(language?: string): string {
 export async function voxCPMVoiceExists(
   cfg: VoiceRegistrationConfig,
   voiceId: string,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   const res = await audioProviderFetch(
     `${v1(cfg.baseUrl)}/audio/voices`,
     {
       method: 'GET',
       headers: authHeaders(cfg.apiKey),
+      signal,
     },
     audioEndpointPolicy(cfg),
   );
@@ -79,6 +81,7 @@ export async function voxCPMVoiceExists(
 export async function registerVoxCPMVoice(
   cfg: VoiceRegistrationConfig,
   params: { voiceId: string; referenceAudioBase64: string; mimeType?: string },
+  signal?: AbortSignal,
 ): Promise<string> {
   const form = new FormData();
   form.set('name', params.voiceId);
@@ -95,6 +98,7 @@ export async function registerVoxCPMVoice(
       method: 'POST',
       headers: authHeaders(cfg.apiKey),
       body: form,
+      signal,
     },
     audioEndpointPolicy(cfg),
   );
@@ -109,6 +113,7 @@ export async function registerVoxCPMVoice(
 export async function bootstrapVoxCPMReferenceClip(
   cfg: VoiceRegistrationConfig,
   params: { design: VoiceDesign; language?: string },
+  signal?: AbortSignal,
 ): Promise<{ referenceAudioBase64: string; mimeType: string }> {
   const prompt = buildVoiceDesignPrompt(params.design);
   const sample = bootstrapSentence(params.language);
@@ -124,6 +129,7 @@ export async function bootstrapVoxCPMReferenceClip(
         response_format: 'wav',
         stream: false,
       }),
+      signal,
     },
     audioEndpointPolicy(cfg),
   );

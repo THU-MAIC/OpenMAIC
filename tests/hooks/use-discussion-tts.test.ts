@@ -177,6 +177,8 @@ const playbackEvent = vi.fn();
 const diagnostic = vi.fn();
 const requests: Array<{
   body: Record<string, unknown>;
+  /** The part a sentence of `seal` belongs to. */
+  line?: string;
   signal: AbortSignal;
   response: ReturnType<typeof deferred<Response>>;
 }> = [];
@@ -204,14 +206,17 @@ async function seal(partId: string, agentId = 'teacher') {
   );
 }
 
-async function respond(index: number, body = { base64: btoa(`audio-${index}`), format: 'mp3' }) {
+async function respond(index: number, body = { audio: btoa(`audio-${index}`), format: 'mp3' }) {
   await act(async () => requests[index].response.resolve(Response.json(body)));
 }
 
 async function rejectVoice(index: number) {
   await act(async () =>
     requests[index].response.resolve(
-      Response.json({ errorCode: 'TTS_VOICE_UNAVAILABLE' }, { status: 404 }),
+      Response.json(
+        { error: { code: 'TTS_VOICE_UNAVAILABLE', message: 'Refused' } },
+        { status: 404 },
+      ),
     ),
   );
 }
@@ -239,8 +244,10 @@ beforeEach(() => {
     'fetch',
     vi.fn((_url: string, init: RequestInit) => {
       const response = deferred<Response>();
+      const body = JSON.parse(init.body as string);
       requests.push({
-        body: JSON.parse(init.body as string),
+        body,
+        line: /^Sentence (\S+)\.$/.exec(body.text)?.[1],
         signal: init.signal as AbortSignal,
         response,
       });
@@ -259,15 +266,18 @@ afterEach(() => {
 
 describe('speech lifecycle observer', () => {
   it('snapshots host metadata for synthesis without changing provider options', async () => {
+    mocks.voiceOptions.mockResolvedValue({ prompt: 'calm' });
     requestMetadata = ({ messageId, partId }) => ({ messageId, partId, turnId: 'turn' });
     act(() => root.render(createElement(Probe)));
     await seal('part-1');
-    expect(requests[0].body.metadata).toEqual({
-      messageId: 'message',
-      partId: 'part-1',
-      turnId: 'turn',
+    expect(fetch).toHaveBeenCalledWith('/api/v1/speech', expect.anything());
+    expect(requests[0].body).toEqual({
+      text: 'Sentence part-1.',
+      voice: 'alloy',
+      speed: 1,
+      providerOptions: { prompt: 'calm' },
+      metadata: { messageId: 'message', partId: 'part-1', turnId: 'turn' },
     });
-    expect(requests[0].body.text).toBe('Sentence part-1.');
     await respond(0);
   });
   it('isolates throwing request observers from synthesis', async () => {
@@ -276,8 +286,17 @@ describe('speech lifecycle observer', () => {
     };
     act(() => root.render(createElement(Probe)));
     await seal('part-1');
+    expect(requests).toHaveLength(1);
     expect(requests[0].body.metadata).toBeUndefined();
     await respond(0);
+  });
+  it('speaks the line when host metadata is over the limits', async () => {
+    requestMetadata = ({ partId }) => ({ partId, note: 'x'.repeat(257) });
+    act(() => root.render(createElement(Probe)));
+    await seal('part-1');
+    expect(requests[0].body.metadata).toEqual({ partId: 'part-1' });
+    await respond(0);
+    expect(playbackEvent).toHaveBeenCalled();
   });
 
   it.each([
@@ -313,7 +332,7 @@ describe('speech lifecycle observer', () => {
       expect(hook.failedNarration).toBeNull();
       act(() => hook.retryNarration());
       expect(audio.play).toHaveBeenCalledOnce();
-      expect(requests.map((r) => r.body.audioId)).toEqual(['A', 'B']);
+      expect(requests.map((r) => r.line)).toEqual(['A', 'B']);
       await respond(1);
       expect(diagnostic).toHaveBeenLastCalledWith(
         expect.objectContaining({ partId: 'B', attempt }),
@@ -722,7 +741,12 @@ describe('four-stage reading and audio delivery', () => {
     await act(async () => reader.togglePause());
     const frozen = progress()?.cursor;
     await act(async () =>
-      requests[0].response.resolve(Response.json({ error: 'offline' }, { status: 503 })),
+      requests[0].response.resolve(
+        Response.json(
+          { error: { code: 'GENERATION_FAILED', message: 'offline' } },
+          { status: 503 },
+        ),
+      ),
     );
     expect(reader.failedNarration?.partId).toBe('start');
     await act(async () => reader.retryNarration());
@@ -782,7 +806,12 @@ describe('four-stage reading and audio delivery', () => {
     await tick(4000);
     expect(reader.playing).toBe(false);
     await act(async () =>
-      requests[0].response.resolve(Response.json({ error: 'offline' }, { status: 503 })),
+      requests[0].response.resolve(
+        Response.json(
+          { error: { code: 'GENERATION_FAILED', message: 'offline' } },
+          { status: 503 },
+        ),
+      ),
     );
     expect(reader.failedNarration?.partId).toBe('start');
     await act(async () => reader.retryNarration());
@@ -887,7 +916,10 @@ describe('four-stage reading and audio delivery', () => {
 
 describe('resumable teaching narration', () => {
   const sentences = ['A', 'B', 'C'].map((letter) => letter.repeat(105) + '!');
-  const ids = () => requests.map((r) => r.body.audioId);
+  const ids = () =>
+    requests.map(
+      ({ body, line }) => line ?? `long:chunk-${sentences.indexOf(body.text as string) + 1}`,
+    );
   beforeEach(() => {
     resumableNarration = true;
     act(() => root.render(createElement(Probe)));
@@ -922,7 +954,7 @@ describe('resumable teaching narration', () => {
     await seal('after');
     await respond(0);
     expect(ids()).toEqual(['long:chunk-1', 'long:chunk-2']);
-    expect(requests.every(({ body }) => body.resumableNarration === true)).toBe(true);
+    expect(requests.every(({ body }) => body.resumable === true)).toBe(true);
     await act(async () => requests[1].response.resolve(new Response(null, { status: 500 })));
     expect(hook.failedNarration).toBeNull(); // The first audio is still speaking.
     expect(hook.retryingNarration).toBeNull();
@@ -1132,7 +1164,7 @@ describe('PBL tutor voices', () => {
       selection.voice = 'nova';
       act(() => root.render(createElement(Probe)));
       await seal('one', role);
-      expect(requests.map((r) => r.body.ttsVoice)).toEqual(['nova']);
+      expect(requests.map((r) => r.body.voice)).toEqual(['nova']);
       expect(mocks.speak).not.toHaveBeenCalled();
     },
   );
@@ -1158,7 +1190,7 @@ describe('PBL tutor voices', () => {
     await seal('code', 'coder');
     await seal('recap', 'mentor');
     for (const [i, voice] of [opening, 'onyx', 'echo', 'nova'].entries()) {
-      expect(requests[i].body.ttsVoice).toBe(voice);
+      expect(requests[i].body.voice).toBe(voice);
       await respond(i);
       await act(() => FakeAudio.instances[0].end());
     }
@@ -1184,7 +1216,7 @@ describe('PBL tutor voices', () => {
     await respond(0);
     await seal('recap', 'mentor');
     await act(async () => FakeAudio.instances[0].end());
-    expect(requests.map((r) => r.body.ttsVoice)).toEqual([expected, expected]);
+    expect(requests.map((r) => r.body.voice)).toEqual([expected, expected]);
   });
 
   it.each([
@@ -1196,7 +1228,7 @@ describe('PBL tutor voices', () => {
     agents = pblNarrators(voices, target);
     act(() => root.render(createElement(Probe)));
     await seal('code', 'coder');
-    expect(requests.map((r) => r.body.ttsVoice)).toEqual(['alloy']);
+    expect(requests.map((r) => r.body.voice)).toEqual(['alloy']);
   });
 
   it('retries a refused voice once and prefetches queued roles with their available voices', async () => {
@@ -1226,7 +1258,7 @@ describe('PBL tutor voices', () => {
     await rejectVoice(0);
     expect(hook.shouldHold()).toEqual({ holding: true, segmentDone: 0 });
     await respond(1); // B starts its lookahead after A's fallback is ready.
-    expect(requests[2].body.ttsVoice).toBe('host-narrator');
+    expect(requests[2].body.voice).toBe('host-narrator');
     await respond(2);
     await act(async () => FakeAudio.instances[0].end());
     await respond(3);
@@ -1235,7 +1267,7 @@ describe('PBL tutor voices', () => {
     await respond(4);
     await act(async () => FakeAudio.instances[0].end());
     await act(async () => FakeAudio.instances[0].end());
-    expect(requests.map((r) => [r.body.audioId, r.body.ttsVoice])).toEqual([
+    expect(requests.map((r) => [r.line, r.body.voice])).toEqual([
       ['A', 'retired'],
       ['A', 'host-narrator'],
       ['B', 'host-narrator'],
@@ -1325,7 +1357,7 @@ describe('discussion TTS synthesis lookahead', () => {
     await respond(0);
     await act(async () => FakeAudio.instances[0].end());
     await seal('second', 'student');
-    expect(requests.map((r) => r.body.ttsVoice)).toEqual(['narrator', 'student']);
+    expect(requests.map((r) => r.body.voice)).toEqual(['narrator', 'student']);
   });
 
   it('attributes a queued line to the account that actually synthesized it', async () => {
@@ -1336,15 +1368,15 @@ describe('discussion TTS synthesis lookahead', () => {
     selection = { ...selection, accountScope: 'guest' };
     act(() => root.render(createElement(Probe)));
     await act(async () => hook.resume());
-    expect(requests[0].body.ttsVoice).toBe(studentVoice);
+    expect(requests[0].body.voice).toBe(studentVoice);
     await rejectVoice(0);
-    expect(requests[1].body.ttsVoice).toBe('female-yujie');
+    expect(requests[1].body.voice).toBe('female-yujie');
     await respond(1);
     await act(async () => FakeAudio.instances.at(-1)!.end());
     selection = { ...selection, accountScope: 'owner' };
     act(() => root.render(createElement(Probe)));
     await seal('next', 'student');
-    expect(requests[2].body.ttsVoice).toBe(studentVoice);
+    expect(requests[2].body.voice).toBe(studentVoice);
   });
 
   it.each([false, true])(
@@ -1360,18 +1392,18 @@ describe('discussion TTS synthesis lookahead', () => {
       selection = { ...selection, accountScope: 'different-account' };
       act(() => root.render(createElement(Probe)));
       await act(async () => hook.resume());
-      expect(requests[1].body.ttsVoice).toBe(studentVoice);
+      expect(requests[1].body.voice).toBe(studentVoice);
       if (refused) await rejectVoice(1);
       const firstSuccess = refused ? 2 : 1;
       const expectedVoice = refused ? 'female-yujie' : studentVoice;
-      expect(requests[firstSuccess].body).toMatchObject({
-        audioId: 'first',
-        ttsVoice: expectedVoice,
+      expect(requests[firstSuccess]).toMatchObject({
+        line: 'first',
+        body: { voice: expectedVoice },
       });
       await respond(firstSuccess);
-      expect(requests[firstSuccess + 1].body).toMatchObject({
-        audioId: 'second',
-        ttsVoice: expectedVoice,
+      expect(requests[firstSuccess + 1]).toMatchObject({
+        line: 'second',
+        body: { voice: expectedVoice },
       });
       await respond(firstSuccess + 1);
       await act(async () => FakeAudio.instances[0].end());
@@ -1385,11 +1417,11 @@ describe('discussion TTS synthesis lookahead', () => {
     selectVoices('female-yujie');
     await seal('first', 'student');
     await rejectVoice(0);
-    expect(requests[1].body.ttsVoice).toBe('female-yujie');
+    expect(requests[1].body.voice).toBe('female-yujie');
     selection = { ...selection, accountScope: 'different-account' };
     act(() => root.render(createElement(Probe)));
     await rejectVoice(1);
-    expect(requests[2].body).toMatchObject({ audioId: 'first', ttsVoice: studentVoice });
+    expect(requests[2]).toMatchObject({ line: 'first', body: { voice: studentVoice } });
     await respond(2);
     await act(async () => FakeAudio.instances[0].end());
     expect(FakeAudio.instances[0].play).toHaveBeenCalledOnce();
@@ -1411,7 +1443,7 @@ describe('discussion TTS synthesis lookahead', () => {
     await seal('healthy', 'other');
     await rejectVoice(0);
     await rejectVoice(1);
-    expect(requests.map((r) => [r.body.audioId, r.body.ttsVoice])).toEqual([
+    expect(requests.map((r) => [r.line, r.body.voice])).toEqual([
       ['broken', studentVoice],
       ['broken', 'female-yujie'],
       ['healthy', 'presenter_male'],
@@ -1425,17 +1457,17 @@ describe('discussion TTS synthesis lookahead', () => {
     selectVoices(registeredVoice);
     await seal('teacher-line', 'teacher');
     await rejectVoice(0);
-    expect(requests[1].body.ttsVoice).toBe('female-yujie');
+    expect(requests[1].body.voice).toBe('female-yujie');
     await respond(1);
     await act(async () => FakeAudio.instances.at(-1)!.end());
     await seal('student-line', 'student');
-    expect(requests[2].body.ttsVoice).toBe(studentVoice);
+    expect(requests[2].body.voice).toBe(studentVoice);
     await rejectVoice(2);
-    expect(requests[3].body.ttsVoice).toBe('female-yujie');
+    expect(requests[3].body.voice).toBe('female-yujie');
     await respond(3);
     await act(async () => FakeAudio.instances.at(-1)!.end());
     await seal('next', 'student');
-    expect(requests[4].body.ttsVoice).toBe('female-yujie');
+    expect(requests[4].body.voice).toBe('female-yujie');
   });
 
   it.each([
@@ -1458,7 +1490,7 @@ describe('discussion TTS synthesis lookahead', () => {
     };
     act(() => root.render(createElement(Probe)));
     await seal('line', 'student');
-    expect(requests[0].body.ttsVoice).toBe(expected);
+    expect(requests[0].body.voice).toBe(expected);
   });
 
   it('retries the same line on a preset and remembers the refusal only for that account', async () => {
@@ -1492,36 +1524,39 @@ describe('discussion TTS synthesis lookahead', () => {
     ];
     act(() => root.render(createElement(Probe)));
     await seal('first', 'student');
-    expect(requests[0].body.ttsVoice).toBe(registeredVoice);
+    expect(requests[0].body.voice).toBe(registeredVoice);
     await act(async () =>
       requests[0].response.resolve(
-        Response.json({ errorCode: 'TTS_VOICE_UNAVAILABLE' }, { status: 404 }),
+        Response.json(
+          { error: { code: 'TTS_VOICE_UNAVAILABLE', message: 'Refused' } },
+          { status: 404 },
+        ),
       ),
     );
-    expect(requests.map((r) => [r.body.audioId, r.body.ttsVoice])).toEqual([
+    expect(requests.map((r) => [r.line, r.body.voice])).toEqual([
       ['first', registeredVoice],
       ['first', 'female-yujie'],
     ]);
     await respond(1);
     await act(async () => FakeAudio.instances.at(-1)!.end());
     await seal('second', 'student');
-    expect(requests[2].body.ttsVoice).toBe('female-yujie');
+    expect(requests[2].body.voice).toBe('female-yujie');
     await respond(2);
     await act(async () => FakeAudio.instances.at(-1)!.end());
     selection = { ...selection, accountScope: 'second-account' };
     act(() => root.render(createElement(Probe)));
     await seal('third', 'student');
-    expect(requests[3].body.ttsVoice).toBe(registeredVoice);
+    expect(requests[3].body.voice).toBe(registeredVoice);
   });
 
   it('requests B during A playback and consumes the prepared result exactly once', async () => {
     await seal('A');
     await seal('B');
-    expect(requests.map((r) => r.body.audioId)).toEqual(['A']);
+    expect(requests.map((r) => r.line)).toEqual(['A']);
     await respond(0);
 
     expect(FakeAudio.instances[0].paused).toBe(false);
-    expect(requests.map((r) => r.body.audioId)).toEqual(['A', 'B']);
+    expect(requests.map((r) => r.line)).toEqual(['A', 'B']);
     await respond(1);
     expect(FakeAudio.instances).toHaveLength(1);
     expect(stateChange).toHaveBeenLastCalledWith('teacher', 'playing');
@@ -1543,12 +1578,12 @@ describe('discussion TTS synthesis lookahead', () => {
     await seal('B');
     await seal('C');
     await seal('D');
-    expect(requests.map((r) => r.body.audioId)).toEqual(['A', 'B']);
+    expect(requests.map((r) => r.line)).toEqual(['A', 'B']);
     await respond(1);
     expect(requests).toHaveLength(2);
 
     await act(async () => FakeAudio.instances[0].end());
-    expect(requests.map((r) => r.body.audioId)).toEqual(['A', 'B', 'C']);
+    expect(requests.map((r) => r.line)).toEqual(['A', 'B', 'C']);
     expect(FakeAudio.instances).toHaveLength(1);
   });
 
@@ -1577,7 +1612,7 @@ describe('discussion TTS synthesis lookahead', () => {
     await respond(1);
     expect(FakeAudio.instances).toHaveLength(1);
     expect(FakeAudio.instances[0].play).toHaveBeenCalledTimes(2);
-    expect(requests.map((r) => r.body.audioId)).toEqual(['A', 'B', 'C']);
+    expect(requests.map((r) => r.line)).toEqual(['A', 'B', 'C']);
   });
 
   it('keeps generated audio paused and resumes playback and lookahead exactly once', async () => {
@@ -1764,7 +1799,7 @@ describe('discussion TTS synthesis lookahead', () => {
     await act(async () => root.render(createElement(Probe)));
     expect(audio.volume).toBe(0.7);
     expect(audio.play).toHaveBeenCalledOnce();
-    expect(requests.map((r) => r.body.audioId)).toEqual(['A', 'B', 'B']);
+    expect(requests.map((r) => r.line)).toEqual(['A', 'B', 'B']);
     await respond(2);
     await act(async () => audio.end());
     expect(FakeAudio.instances).toHaveLength(1);
@@ -1818,13 +1853,15 @@ describe('discussion TTS synthesis lookahead', () => {
     await seal('C');
     await respond(0);
     await act(async () =>
-      requests[1].response.resolve(Response.json({ error: 'failed' }, { status: 500 })),
+      requests[1].response.resolve(
+        Response.json({ error: { code: 'GENERATION_FAILED', message: 'failed' } }, { status: 500 }),
+      ),
     );
     expect(log).not.toHaveBeenCalled();
     expect(stateChange).toHaveBeenLastCalledWith('teacher', 'playing');
     await act(async () => FakeAudio.instances[0].end());
     expect(log).toHaveBeenCalledOnce();
-    expect(requests.map((r) => r.body.audioId)).toEqual(['A', 'B', 'C']);
+    expect(requests.map((r) => r.line)).toEqual(['A', 'B', 'C']);
     await respond(2);
     expect(FakeAudio.instances).toHaveLength(1);
     expect(FakeAudio.instances[0].src).toContain(btoa('audio-2'));
@@ -1845,23 +1882,20 @@ describe('discussion TTS synthesis lookahead', () => {
     await seal('A');
     await seal('B', 'clone-teacher');
     await respond(0);
-    expect(requests[1].body.ttsVoice).toBe('clone-missing');
+    expect(requests[1].body.voice).toBe('clone-missing');
     await act(async () =>
       requests[1].response.resolve(
         Response.json(
-          {
-            error: 'Missing clone',
-            errorCode: 'QWEN_VC_VOICE_NOT_FOUND',
-          },
+          { error: { code: 'QWEN_VC_VOICE_NOT_FOUND', message: 'Missing clone' } },
           { status: 404 },
         ),
       ),
     );
     expect(mocks.warning).not.toHaveBeenCalled();
     await act(async () => FakeAudio.instances[0].end());
-    expect(requests.map((r) => r.body.audioId)).toEqual(['A', 'B', 'B']);
-    expect(requests[2].body).toMatchObject({ ttsVoice: 'alloy' });
-    expect(requests[2].body).not.toHaveProperty('ttsProviderId');
+    expect(requests.map((r) => r.line)).toEqual(['A', 'B', 'B']);
+    expect(requests[2].body).toMatchObject({ voice: 'alloy' });
+    expect(requests[2].body).not.toHaveProperty('preview');
     expect(hook.shouldHold()).toEqual({ holding: true, segmentDone: 1 });
     expect(mocks.warning).toHaveBeenCalledOnce();
     await respond(2);
@@ -1886,16 +1920,13 @@ describe('discussion TTS synthesis lookahead', () => {
     await act(async () =>
       requests[1].response.resolve(
         Response.json(
-          {
-            error: 'Re-clone this saved voice',
-            errorCode: 'QWEN_VC_RECLONE_REQUIRED',
-          },
+          { error: { code: 'QWEN_VC_RECLONE_REQUIRED', message: 'Re-clone this saved voice' } },
           { status: 400 },
         ),
       ),
     );
     await act(async () => FakeAudio.instances[0].end());
-    expect(requests.map((r) => r.body.audioId)).toEqual(['A', 'B']);
+    expect(requests.map((r) => r.line)).toEqual(['A', 'B']);
     expect(mocks.warning).toHaveBeenCalledExactlyOnceWith('settings.qwenCloneMigrationHint');
     expect(hook.shouldHold()).toEqual({ holding: false, segmentDone: 2 });
   });
@@ -1921,7 +1952,7 @@ describe('discussion TTS synthesis lookahead', () => {
     expect(stateChange).toHaveBeenLastCalledWith('browser-teacher', 'generating');
     act(() => mocks.browserOptions.onStart?.());
     expect(stateChange).toHaveBeenLastCalledWith('browser-teacher', 'playing');
-    expect(requests.map((r) => r.body.audioId)).toEqual(['A', 'C']);
+    expect(requests.map((r) => r.line)).toEqual(['A', 'C']);
     act(() => hook.pause());
     expect(mocks.pause).toHaveBeenCalledOnce();
     await respond(1);
