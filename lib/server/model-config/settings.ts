@@ -160,6 +160,8 @@ export interface PresetView {
    * (`https://<region>.tts.speech.microsoft.com`): the only endpoint it takes.
    */
   regionalEndpoint?: string;
+  /** False when its chat endpoint has no model list to fetch. */
+  supportsModelDiscovery?: false;
   /**
    * Assignments the preset recommends: the first-run wizard fills the empty
    * slots with them; connecting a token plan applies them over the slots.
@@ -709,6 +711,9 @@ export function modelSettingsView(
             preset.id === OPENAI_COMPATIBLE_IMAGE_PRESET_ID ||
             regionalEndpoint !== undefined,
           ...(regionalEndpoint ? { regionalEndpoint } : {}),
+          ...(preset.capabilities.chat?.supportsModelDiscovery === false
+            ? { supportsModelDiscovery: false as const }
+            : {}),
           // Only what can be assigned: a capability the operator switched off is out.
           recommended: Object.fromEntries(
             Object.entries(preset.recommended ?? {}).filter(

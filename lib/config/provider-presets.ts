@@ -48,6 +48,8 @@ export interface PresetCapabilityTarget {
   models?: readonly string[];
   /** The model a provider-only reference means (token plans); else the registry's default. */
   defaultModel?: string;
+  /** False when the endpoint has no model list to probe (chat of a token plan). */
+  supportsModelDiscovery?: false;
 }
 
 export interface ProviderPreset {
@@ -180,6 +182,7 @@ export function tokenPlanToPreset(plan: TokenPlanPreset): ProviderPreset {
       baseUrl: target.baseUrl,
       ...(target.defaultModels ? { models: target.defaultModels } : {}),
       ...(lead ? { defaultModel: lead } : {}),
+      ...(target.supportsModelDiscovery === false ? { supportsModelDiscovery: false } : {}),
     };
     const root = capability === 'chat' ? 'llm' : capability;
     if (lead) recommended[root as SlotId] = lead;
