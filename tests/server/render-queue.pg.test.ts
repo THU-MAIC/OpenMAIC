@@ -55,6 +55,13 @@ import {
   type NotificationFrame,
   type RuntimeClient,
 } from '@/runtime/contract/generated/sdk';
+import {
+  configureGenerationRunHooks,
+  type ExportContext,
+  type ExportDecision,
+} from '@/lib/server/generation-run-hooks';
+import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
+import * as exportHooks from '@/lib/server/generation-run-hooks/export';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import type { AssetByteStore } from '@openmaic/storage/asset/pg';
 import type { RenderQueueConfig } from '@/lib/server/render-queue/config';
@@ -298,6 +305,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('video exports on PostgreSQL', () 
   });
 
   afterEach(async () => {
+    resetGenerationRunHooksForTests();
+    vi.restoreAllMocks();
     mocks.externalBytes = null;
     mocks.beforePgWrite = null;
     await runner?.stop({ timeoutMs: 5000 });
@@ -692,7 +701,83 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('video exports on PostgreSQL', () 
     expect(await refusal(register(10))).toEqual({ status: 429, code: 'RENDER_QUEUE_FULL' });
   });
 
+  it('skips host admission and its reads without a hook', async () => {
+    const admit = vi.spyOn(exportHooks, 'admitExport');
+    const query = vi.spyOn(pool, 'query');
+    await register(10);
+    expect(admit).not.toHaveBeenCalled();
+    expect(query.mock.calls.map(([sql]) => String(sql)).join(' ')).not.toMatch(
+      /FROM runtime_commands|AS owned/,
+    );
+  });
+
+  it('asks only at registration and replays the accepted key even when full', async () => {
+    vi.stubEnv('RENDER_QUEUE_MAX_JOBS', '1');
+    const authorizeExport = vi.fn(async (_context: ExportContext) => ({ allow: true }) as const);
+    configureGenerationRunHooks({ name: 'host', authorizeExport });
+    const input = { idempotencyKey: newKey(), body: { ...BODY, bytes: 10 } };
+    const first = await client.registerRender(input);
+    const { id } = first.resource;
+    expect(authorizeExport).toHaveBeenCalledWith({
+      principal: expect.objectContaining({ ownerId: OWNER }),
+      renderId: id,
+      options: input.body,
+      headers: expect.any(Headers),
+    });
+    expect(await client.registerRender(input)).toEqual({ ...first, duplicate: true });
+    await put(id, 1, Buffer.alloc(10));
+    await complete(id);
+    await cancel(id);
+    expect(authorizeExport).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the previous upload and the key untouched on refusal', async () => {
+    vi.stubEnv('RENDER_QUEUE_MAX_JOBS_PER_OWNER', '1');
+    vi.stubEnv('RENDER_QUEUE_MAX_JOBS', '1');
+    const authorizeExport = vi
+      .fn<() => Promise<ExportDecision>>()
+      .mockResolvedValue({ allow: true });
+    configureGenerationRunHooks({ name: 'host', authorizeExport });
+    const previous = await register(10);
+    authorizeExport.mockResolvedValueOnce({
+      allow: false,
+      status: 402,
+      code: 'NO_CREDIT',
+      message: 'Top up',
+    });
+    const input = { idempotencyKey: newKey(), body: { ...BODY, bytes: 10 } };
+    await expect(client.registerRender(input)).rejects.toMatchObject({
+      status: 402,
+      code: 'NO_CREDIT',
+      message: 'Top up',
+    });
+    expect((await client.listRenders()).renders).toMatchObject([
+      { id: previous, status: 'uploading' },
+    ]);
+    expect((await client.registerRender(input)).duplicate).toBe(false);
+    expect((await row(previous))?.status).toBe('cancelled');
+  });
+
+  it.each(['throws', 'times out', 'answers with an invalid code'])(
+    'stores nothing when the host %s',
+    async (failure) => {
+      configureGenerationRunHooks({
+        name: 'host',
+        async authorizeExport() {
+          if (failure === 'throws') throw new Error('host failed');
+          if (failure === 'times out') return new Promise<never>(() => {});
+          return { allow: false, status: 403, code: 'invalid', message: 'Refused' };
+        },
+      });
+      expect(await refusal(register(10))).toEqual({ status: 500, code: 'INTERNAL_ERROR' });
+      expect((await pool.query('SELECT id FROM render_jobs')).rows).toEqual([]);
+    },
+    10000,
+  );
+
   it('refuses beyond the per-owner and deployment limits', async () => {
+    const authorizeExport = vi.fn(async () => ({ allow: true }) as const);
+    configureGenerationRunHooks({ name: 'host', authorizeExport });
     vi.stubEnv('RENDER_QUEUE_MAX_JOBS_PER_OWNER', '1');
     await submit();
     expect(await refusal(register(10))).toEqual({ status: 429, code: 'ACTIVE_RENDER_LIMIT' });
@@ -704,6 +789,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('video exports on PostgreSQL', () 
       status: 413,
       code: 'INVALID_SIZE',
     });
+    vi.stubEnv('RENDER_SERVICE_URL', '');
+    expect(await refusal(register(10))).toEqual({ status: 501, code: 'RENDER_UNAVAILABLE' });
+    expect(authorizeExport).toHaveBeenCalledTimes(1);
   });
 
   it('lets an owner export again right after a cancel the render service has not confirmed', async () => {

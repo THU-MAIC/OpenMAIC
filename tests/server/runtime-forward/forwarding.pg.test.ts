@@ -94,6 +94,40 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     );
   };
 
+  it.each([401, 402, 503])(
+    'forwards the export headers and the host refusal (%i)',
+    async (status) => {
+      vi.stubEnv('RENDER_SERVICE_URL', 'http://render-service:9000');
+      const caller = browser();
+      configureGenerationRunHooks({
+        name: 'host',
+        async authorizeExport({ headers, principal }) {
+          expect(principal.ownerId).toBe(ownerOf(caller));
+          expect(headers.get('cookie')).toBe(caller.cookie);
+          expect(headers.get('x-plan')).toBe('trial');
+          expect(headers.has('authorization')).toBe(false);
+          expect(headers.has('x-openmaic-principal')).toBe(false);
+          return {
+            allow: false,
+            status,
+            code: 'NO_CREDIT',
+            message: 'Top up',
+            headers: { 'retry-after': '60' },
+          };
+        },
+      });
+      const response = await v1(
+        'POST',
+        '/renders',
+        { ...caller, 'x-plan': 'trial', 'idempotency-key': 'export-test' },
+        { courseId: 'course-1', name: 'Example.mp4', bytes: 10, fps: 30, quality: 'standard' },
+      );
+      expect(response.status).toBe(status);
+      expect(response.headers.get('retry-after')).toBe('60');
+      expect(await response.json()).toEqual({ error: { code: 'NO_CREDIT', message: 'Top up' } });
+    },
+  );
+
   describe('the course library of a page', () => {
     /** The page's client, and the paths of what it sent. `lose` drops that many answers. */
     function page(headers: Headers, { lose = 0 } = {}) {

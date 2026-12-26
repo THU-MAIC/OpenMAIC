@@ -3,7 +3,7 @@
  * background extraction of uploaded materials, and the messages that put the
  * agent of the workbench to work.
  *
- * Seven points where a host adds behavior around generation without forking
+ * Eight points where a host adds behavior around generation without forking
  * the run engine, for example to meter usage, enforce a quota or keep an
  * audit trail:
  *
@@ -14,6 +14,8 @@
  *   to the agent before it is posted, and attach attributes to it.
  * - {@link GenerationRunHooks.authorizeUpload}: admit or refuse a file before
  *   it is uploaded, and attach attributes to it.
+ * - {@link GenerationRunHooks.authorizeExport}: admit or refuse a video export
+ *   before its archive is uploaded.
  * - {@link GenerationRunHooks.authorizeMaterial}: admit or refuse an uploaded
  *   file, and then the text found in it, before anything uses them.
  * - {@link GenerationRunHooks.wrapExecution}: run every claimed execution inside
@@ -27,6 +29,7 @@
  * `register()` (see `./registry.ts`). With nothing registered, generation
  * behaves exactly as it did before the hooks existed.
  */
+import type { RegisterRenderBody } from '@/runtime/contract/schema/renders';
 import type { GenerationRunInput } from '@/lib/server/generation/run/types';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
@@ -137,6 +140,20 @@ export interface SessionTurnContext {
   /** The request's headers, without `authorization`, `cookie` and the Runtime's credentials. */
   readonly headers: Headers;
 }
+
+/** What {@link GenerationRunHooks.authorizeExport} is given. */
+export interface ExportContext {
+  readonly principal: OwnerPrincipal;
+  /** The id the export will have if it is registered. */
+  readonly renderId: string;
+  readonly options: Readonly<RegisterRenderBody>;
+  /** The request headers as for authorizeStart through the Runtime. */
+  readonly headers: Headers;
+}
+
+export type ExportDecision =
+  | { readonly allow: true }
+  | Extract<GenerationStartDecision, { allow: false }>;
 
 /** What {@link GenerationRunHooks.authorizeUpload} is given. */
 export interface UploadContext {
@@ -386,6 +403,9 @@ export interface GenerationRunHooks {
    * none within 5 seconds (a `500`) there is no material.
    */
   readonly authorizeUpload?: (context: UploadContext) => Promise<SessionTurnDecision>;
+
+  /** Before a video export is registered, outside the transaction that takes its slot. */
+  readonly authorizeExport?: (context: ExportContext) => Promise<ExportDecision>;
   /**
    * May this file be used? Asked in the background about every upload: first
    * about the file (`original`), then about the text read from it (`text`),
