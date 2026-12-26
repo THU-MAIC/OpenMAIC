@@ -241,7 +241,7 @@ it('falls back when a locally saved ElevenLabs clone has been deleted from the p
   fetch.mockImplementation(async () => reply('another-voice'));
   await act(async () => modelSettingsClient.adopt(settings(2, { registryId: providerId })));
   expect(host.querySelector('[data-voice]')?.getAttribute('data-voice')).toBe(
-    'EXAVITQu4vr4xnSDxMaL',
+    'OZ0L6eISlOejga3XjDFt',
   );
 });
 
@@ -659,7 +659,7 @@ it('refreshes the personal catalogue and retains a newly bound roster clone unti
   // Preset or already-known roster voices do not trigger a redundant lookup.
   await act(async () => {
     void refreshAccountVoicesForRoster([
-      { voiceConfig: { providerId, voiceId: 'EXAVITQu4vr4xnSDxMaL' } },
+      { voiceConfig: { providerId, voiceId: 'OZ0L6eISlOejga3XjDFt' } },
       { voiceConfig: { providerId, voiceId: 'old-voice' } },
     ]);
   });
