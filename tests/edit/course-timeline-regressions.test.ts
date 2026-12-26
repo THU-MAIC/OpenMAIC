@@ -185,7 +185,7 @@ describe('reading back a scene nobody changed', () => {
 });
 
 describe('write-backs that are not steps', () => {
-  it('undo and redo keep generated audio that matches the text', () => {
+  it('undo and redo keep generated audio that matches the text', async () => {
     const scene = slide('a', '<p>x</p>');
     (scene as unknown as { actions: unknown[] }).actions = [
       { id: '1', type: 'speech', text: 'one' },
@@ -200,8 +200,8 @@ describe('write-backs that are not steps', () => {
         ] as never,
       }),
     );
-    stampGeneratedAudio('a', '1', 'ONE', 'tts_1');
-    stampGeneratedAudio('a', '2', 'two', 'tts_2');
+    await stampGeneratedAudio(STAGE, 'a', { id: '1', text: 'ONE' }, 'tts_1');
+    await stampGeneratedAudio(STAGE, 'a', { id: '2', text: 'two' }, 'tts_2');
     expect(past()).toBe(1);
 
     const audio = () =>
@@ -217,7 +217,7 @@ describe('write-backs that are not steps', () => {
 });
 
 describe('audio generated from text that has since changed', () => {
-  it('stays off the line, and comes back with the text on redo', () => {
+  it('stays off the line, and comes back with the text on redo', async () => {
     const scene = slide('a', '<p>x</p>');
     (scene as unknown as { actions: unknown[] }).actions = [
       { id: '1', type: 'speech', text: 'old' },
@@ -230,7 +230,7 @@ describe('audio generated from text that has since changed', () => {
     );
     // Generating from 'new' when the undo lands.
     stepCourseTimeline('undo');
-    stampGeneratedAudio('a', '1', 'new', 'tts_new');
+    await stampGeneratedAudio(STAGE, 'a', { id: '1', text: 'new' }, 'tts_new');
     const audio = () => (sceneOf('a').actions![0] as unknown as { audioId?: string }).audioId;
     expect((sceneOf('a').actions![0] as unknown as { text: string }).text).toBe('old');
     expect(audio()).toBeUndefined();
