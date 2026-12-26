@@ -10,6 +10,13 @@ import {
 
 import { fillRecommended } from '@/lib/model-settings/edit';
 
+import {
+  MODEL_SETTINGS_UPDATE_URL,
+  MODEL_SETTINGS_URL,
+  modelSettingsAnswer,
+  modelSettingsReceipt,
+} from '../helpers/model-settings-view';
+
 import { chatPreset, makeView, withLlm, withSlots, workspaceProvider } from './fixtures';
 
 function json(body: unknown, status = 200): Response {
@@ -19,10 +26,15 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+/** The settings, and the receipt of a change, as the web server passes them on. */
+const answer = (view: ModelSettingsView) => json(modelSettingsAnswer(view));
+const saved = (seq: number) => json(modelSettingsReceipt(seq), 202);
+const isWrite = (init?: RequestInit) => init?.method === 'POST';
+
 describe('model settings client', () => {
   it('loads the view and notifies subscribers', async () => {
     const view = makeView({ revision: 3 });
-    const fetchImpl = vi.fn(async () => json(view));
+    const fetchImpl = vi.fn(async () => answer(view));
     const client = createModelSettingsClient(fetchImpl);
     const listener = vi.fn();
     client.subscribe(listener);
@@ -32,11 +44,14 @@ describe('model settings client', () => {
     expect(state).toEqual({ phase: 'ready', view });
     expect(client.getState().view).toEqual(state.view);
     expect(listener).toHaveBeenCalled();
-    expect(fetchImpl).toHaveBeenCalledWith('/api/model-config', { cache: 'no-store' });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      MODEL_SETTINGS_URL,
+      expect.objectContaining({ method: 'GET' }),
+    );
   });
 
   it('shares one request between concurrent loads', async () => {
-    const fetchImpl = vi.fn(async () => json(makeView()));
+    const fetchImpl = vi.fn(async () => answer(makeView()));
     const client = createModelSettingsClient(fetchImpl);
     await Promise.all([client.load(), client.load()]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -49,10 +64,14 @@ describe('model settings client', () => {
       accountModelsUrl: endpoint,
       capabilities: { chat: { models: [{ id: 'one', name: 'one' }] } },
     };
-    const view = makeView({ providers: [personal] });
+    const view = makeView({ revision: 1, providers: [personal] });
     const pending: ((response: Response) => void)[] = [];
-    const fetchImpl = async (url: string) =>
-      url === endpoint ? new Promise<Response>((resolve) => pending.push(resolve)) : json(view);
+    const fetchImpl = async (url: string) => {
+      if (url === MODEL_SETTINGS_UPDATE_URL) return saved(1);
+      return url === endpoint
+        ? new Promise<Response>((resolve) => pending.push(resolve))
+        : answer(view);
+    };
     const client = createModelSettingsClient(fetchImpl);
     await client.load();
     expect(client.getState()).toEqual({ phase: 'ready', view });
@@ -118,7 +137,7 @@ describe('model settings client', () => {
     const view = makeView({ revision: 1 });
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(json(view))
+      .mockResolvedValueOnce(answer(view))
       .mockRejectedValueOnce(new Error('offline'));
     const client = createModelSettingsClient(fetchImpl);
     await client.load();
@@ -126,13 +145,14 @@ describe('model settings client', () => {
     expect(state).toMatchObject({ phase: 'error', view, error: 'offline' });
   });
 
-  it('writes against the revision it read and takes the answered view', async () => {
+  it('writes against the revision it read and takes the view after it', async () => {
     const before = makeView({ revision: 4 });
     const after = makeView({ revision: 5 });
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(json(before))
-      .mockResolvedValueOnce(json(after));
+      .mockResolvedValueOnce(answer(before))
+      .mockResolvedValueOnce(saved(5))
+      .mockResolvedValueOnce(answer(after));
     const client = createModelSettingsClient(fetchImpl);
     await client.load();
 
@@ -141,21 +161,23 @@ describe('model settings client', () => {
 
     expect(result).toEqual({ ok: true, view: after });
     expect(client.getState().view?.revision).toBe(5);
-    const [, init] = fetchImpl.mock.calls[1] as [string, RequestInit];
-    expect(init.method).toBe('PUT');
-    expect(JSON.parse(init.body as string)).toEqual({ revision: 4, change });
+    const [url, init] = fetchImpl.mock.calls[1] as [string, RequestInit];
+    expect([url, init.method]).toEqual([MODEL_SETTINGS_UPDATE_URL, 'POST']);
+    expect(new Headers(init.headers).get('idempotency-key')).toBeTruthy();
+    expect(JSON.parse(init.body as string)).toEqual({ expectedSeq: 4, change });
   });
 
   it('loads first when nothing was read yet', async () => {
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(json(makeView({ revision: null })))
-      .mockResolvedValueOnce(json(makeView({ revision: 1 })));
+      .mockResolvedValueOnce(answer(makeView({ revision: null })))
+      .mockResolvedValueOnce(saved(1))
+      .mockResolvedValueOnce(answer(makeView({ revision: 1 })));
     const client = createModelSettingsClient(fetchImpl);
     const result = await client.apply({ kind: 'remove-provider', id: 'acme' });
     expect(result.ok).toBe(true);
     const [, init] = fetchImpl.mock.calls[1] as [string, RequestInit];
-    expect(JSON.parse(init.body as string).revision).toBeNull();
+    expect(JSON.parse(init.body as string).expectedSeq).toBe(0);
   });
 
   it('returns an unconfirmed outcome, reloaded, when the answer to a write is lost', async () => {
@@ -163,16 +185,17 @@ describe('model settings client', () => {
     const after = makeView({ revision: 2 });
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(json(before))
-      .mockResolvedValueOnce(new Response('{"revision":2,"pol', { status: 200 }))
-      .mockResolvedValueOnce(json(after));
+      .mockResolvedValueOnce(answer(before))
+      .mockResolvedValueOnce(new Response('{"seq":2,"res', { status: 202 }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(answer(after));
     const client = createModelSettingsClient(fetchImpl);
     await client.load();
 
     const result = await client.apply({ kind: 'slots', clear: ['tts'] });
 
     expect(result).toMatchObject({ ok: false, reason: 'unconfirmed', view: after });
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
     expect(client.getState()).toMatchObject({ phase: 'ready', view: after });
   });
 
@@ -180,9 +203,10 @@ describe('model settings client', () => {
     const after = makeView({ revision: 2 });
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(json(makeView({ revision: 1 })))
+      .mockResolvedValueOnce(answer(makeView({ revision: 1 })))
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(json(after));
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(answer(after));
     const client = createModelSettingsClient(fetchImpl);
     await client.load();
 
@@ -194,15 +218,48 @@ describe('model settings client', () => {
       message: 'Failed to fetch',
       view: after,
     });
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  it('sends a write whose answer was lost once more, with the same key', async () => {
+    const after = makeView({ revision: 2 });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(answer(makeView({ revision: 1 })))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(saved(2))
+      .mockResolvedValueOnce(answer(after));
+    const client = createModelSettingsClient(fetchImpl);
+    await client.load();
+
+    const result = await client.apply({ kind: 'remove-provider', id: 'acme' });
+
+    expect(result).toEqual({ ok: true, view: after });
+    const [first, second] = fetchImpl.mock.calls.slice(1, 3) as [string, RequestInit][];
+    expect(second).toEqual(first);
+  });
+
+  it('does not report a saved change with settings from before it', async () => {
+    const before = makeView({ revision: 1 });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(answer(before))
+      .mockResolvedValueOnce(saved(2))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const client = createModelSettingsClient(fetchImpl);
+    await client.load();
+    expect(await client.apply({ kind: 'slots', clear: ['tts'] })).toEqual({
+      ok: false,
+      reason: 'unconfirmed',
+      message: 'Failed to fetch',
+    });
   });
 
   it('stays unconfirmed, without a view, when the reload fails too', async () => {
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(json(makeView({ revision: 1 })))
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      .mockResolvedValueOnce(answer(makeView({ revision: 1 })))
+      .mockRejectedValue(new TypeError('Failed to fetch'));
     const client = createModelSettingsClient(fetchImpl);
     await client.load();
 
@@ -213,28 +270,27 @@ describe('model settings client', () => {
   });
 
   it.each([
-    [500, json({ error: { code: 'INTERNAL', message: 'Could not save' } }, 500)],
-    [504, new Response('<html>Gateway Timeout</html>', { status: 504 })],
-  ])('treats a %i answer to a write as unconfirmed: it may have committed', async (_, answer) => {
+    [500, json({ error: { code: 'INTERNAL_ERROR', message: 'Could not save' } }, 500), 1],
+    // The web server never got the answer: sent once more.
+    [504, new Response('<html>Gateway Timeout</html>', { status: 504 }), 2],
+  ])('treats a %i answer to a write as unconfirmed', async (_, refusal, attempts) => {
     const committed = makeView({ revision: 2 });
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(json(makeView({ revision: 1 })))
-      .mockResolvedValueOnce(answer)
-      .mockResolvedValueOnce(json(committed));
+    const fetchImpl = vi.fn().mockResolvedValueOnce(answer(makeView({ revision: 1 })));
+    for (let i = 0; i < attempts; i++) fetchImpl.mockResolvedValueOnce(refusal.clone());
+    fetchImpl.mockResolvedValueOnce(answer(committed));
     const client = createModelSettingsClient(fetchImpl);
     await client.load();
 
     const result = await client.apply({ kind: 'provider', id: 'acme', preset: 'acme' });
 
     expect(result).toMatchObject({ ok: false, reason: 'unconfirmed', view: committed });
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(fetchImpl).toHaveBeenCalledTimes(attempts + 2);
   });
 
   it('does not reload after a refusal (4xx): nothing was saved', async () => {
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(json(makeView({ revision: 1 })))
+      .mockResolvedValueOnce(answer(makeView({ revision: 1 })))
       .mockResolvedValueOnce(json({ error: { code: 'X', message: 'no' } }, 422));
     const client = createModelSettingsClient(fetchImpl);
     await client.load();
@@ -250,11 +306,11 @@ describe('model settings client', () => {
     const fresh = makeView({ revision: 2 });
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(json(stale))
+      .mockResolvedValueOnce(answer(stale))
       .mockResolvedValueOnce(
         json({ error: { code: 'CONFLICT', message: 'The settings changed; reload them' } }, 409),
       )
-      .mockResolvedValueOnce(json(fresh));
+      .mockResolvedValueOnce(answer(fresh));
     const client = createModelSettingsClient(fetchImpl);
     await client.load();
 
@@ -268,11 +324,11 @@ describe('model settings client', () => {
   it('reloads when the deployment has locked a slot meanwhile', async () => {
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(json(makeView({ revision: 1 })))
+      .mockResolvedValueOnce(answer(makeView({ revision: 1 })))
       .mockResolvedValueOnce(
         json({ error: { code: 'SLOT_LOCKED', message: 'llm is set by the deployment' } }, 409),
       )
-      .mockResolvedValueOnce(json(makeView({ revision: 1 })));
+      .mockResolvedValueOnce(answer(makeView({ revision: 1 })));
     const client = createModelSettingsClient(fetchImpl);
     await client.load();
     const result = await client.apply({ kind: 'slots', set: { llm: 'a:b' } });
@@ -288,7 +344,7 @@ describe('model settings client', () => {
     const view = makeView({ revision: 1 });
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(json(view))
+      .mockResolvedValueOnce(answer(view))
       .mockResolvedValueOnce(
         json({ error: { code: 'INVALID_PROVIDER', message: 'The preset needs a base URL' } }, 400),
       );
@@ -348,18 +404,20 @@ describe('read ordering', () => {
     const { fetchImpl, pending } = manualFetch();
     const client = createModelSettingsClient(fetchImpl);
     const first = client.load();
-    pending[0].resolve(json(makeView({ revision: 4 })));
+    pending[0].resolve(answer(makeView({ revision: 4 })));
     await first;
 
     const write = client.apply({ kind: 'slots', clear: ['tts'] });
     await tick();
     const read = client.load({ fresh: true });
     await tick();
-    pending[1].resolve(json(makeView({ revision: 5 })));
+    pending[1].resolve(saved(5));
+    await tick();
+    pending[3].resolve(answer(makeView({ revision: 5 })));
     await write;
-    // The read began before the write's answer was adopted: dropped, even
-    // though its revision is not older.
-    pending[2].resolve(json(makeView({ revision: 5, presets: [] })));
+    // The read began before the one after the write: dropped, even though its
+    // revision is not older.
+    pending[2].resolve(answer(makeView({ revision: 5, presets: [] })));
     await read;
 
     expect(client.getState()).toMatchObject({ phase: 'ready', view: { revision: 5 } });
@@ -371,9 +429,9 @@ describe('read ordering', () => {
     const client = createModelSettingsClient(fetchImpl);
     const older = client.load();
     const newer = client.load({ fresh: true });
-    pending[1].resolve(json(makeView({ revision: 7 })));
+    pending[1].resolve(answer(makeView({ revision: 7 })));
     await newer;
-    pending[0].resolve(json(makeView({ revision: 6 })));
+    pending[0].resolve(answer(makeView({ revision: 6 })));
     await older;
     expect(client.getState()).toMatchObject({ phase: 'ready', view: { revision: 7 } });
   });
@@ -381,8 +439,8 @@ describe('read ordering', () => {
   it('drops an answer older than the view it holds', async () => {
     const fetchImpl = vi
       .fn()
-      .mockResolvedValueOnce(json(makeView({ revision: 5 })))
-      .mockResolvedValueOnce(json(makeView({ revision: 3 })));
+      .mockResolvedValueOnce(answer(makeView({ revision: 5 })))
+      .mockResolvedValueOnce(answer(makeView({ revision: 3 })));
     const client = createModelSettingsClient(fetchImpl);
     await client.load();
     await client.load();
@@ -393,7 +451,7 @@ describe('read ordering', () => {
     const { fetchImpl, pending } = manualFetch();
     const client = createModelSettingsClient(fetchImpl);
     const first = client.load();
-    pending[0].resolve(json(makeView({ revision: 4 })));
+    pending[0].resolve(answer(makeView({ revision: 4 })));
     await first;
 
     const write = client.apply({ kind: 'slots', clear: ['tts'] });
@@ -401,10 +459,12 @@ describe('read ordering', () => {
     const read = client.load({ fresh: true });
     await tick();
     // The read answers first with a later revision (another change landed too) …
-    pending[2].resolve(json(makeView({ revision: 6 })));
+    pending[2].resolve(answer(makeView({ revision: 6 })));
     await read;
     // … then the write's own answer, at revision 5, arrives late.
-    pending[1].resolve(json(makeView({ revision: 5 })));
+    pending[1].resolve(saved(5));
+    await tick();
+    pending[3].resolve(answer(makeView({ revision: 6 })));
     const result = await write;
 
     expect(client.getState().view?.revision).toBe(6);
@@ -415,17 +475,19 @@ describe('read ordering', () => {
     const { fetchImpl, pending } = manualFetch();
     const client = createModelSettingsClient(fetchImpl);
     const first = client.load();
-    pending[0].resolve(json(makeView({ revision: 4 })));
+    pending[0].resolve(answer(makeView({ revision: 4 })));
     await first;
 
     const write = client.apply({ kind: 'slots', clear: ['tts'] });
     await tick();
     const read = client.load({ fresh: true });
     await tick();
-    pending[1].resolve(json(makeView({ revision: 5 })));
+    pending[1].resolve(saved(5));
+    await tick();
+    pending[3].resolve(answer(makeView({ revision: 5 })));
     await write;
     // The read began before revision 5 was adopted, but it carries revision 6.
-    pending[2].resolve(json(makeView({ revision: 6 })));
+    pending[2].resolve(answer(makeView({ revision: 6 })));
     await read;
 
     expect(client.getState()).toMatchObject({ phase: 'ready', view: { revision: 6 } });
@@ -435,18 +497,18 @@ describe('read ordering', () => {
     const { fetchImpl, pending } = manualFetch();
     const client = createModelSettingsClient(fetchImpl);
     const first = client.load();
-    pending[0].resolve(json(makeView({ revision: 4 })));
+    pending[0].resolve(answer(makeView({ revision: 4 })));
     await first;
 
     const read = client.load({ fresh: true });
     client.adopt(null);
-    pending[1].resolve(json(makeView({ revision: 4 })));
+    pending[1].resolve(answer(makeView({ revision: 4 })));
     await read;
 
     expect(client.getState().view).toBeNull();
     // A read begun after it is taken.
     const next = client.load();
-    pending[2].resolve(json(makeView({ revision: 7 })));
+    pending[2].resolve(answer(makeView({ revision: 7 })));
     await next;
     expect(client.getState().view?.revision).toBe(7);
   });
@@ -458,9 +520,9 @@ describe('read ordering', () => {
     client.adopt(null);
     const next = client.load({ fresh: true });
     const current = makeView({ revision: 1 });
-    pending[1].resolve(json(current));
+    pending[1].resolve(answer(current));
     await next;
-    pending[0].resolve(json(makeView({ revision: 25 })));
+    pending[0].resolve(answer(makeView({ revision: 25 })));
     expect((await previous).view).toBeNull();
     expect(client.getState()).toEqual({ phase: 'ready', view: current });
   });
@@ -476,11 +538,11 @@ describe('read ordering', () => {
     const next = client.load();
     expect(pending).toHaveLength(2);
     const current = makeView({ revision: 1 });
-    pending[1].resolve(json(current));
+    pending[1].resolve(answer(current));
     await next;
-    pending[0].resolve(json(oldView));
+    pending[0].resolve(answer(oldView));
     await previous;
-    expect(pending.some((call) => call.init?.method === 'PUT')).toBe(false);
+    expect(pending.some((call) => isWrite(call.init))).toBe(false);
     expect(await write).toMatchObject({ ok: false });
     expect(client.getState().view).toEqual(current);
   });
@@ -495,9 +557,9 @@ describe('read ordering', () => {
       client.adopt(null);
       const next = client.load();
       const current = makeView({ revision: 1 });
-      pending[1].resolve(json(current));
+      pending[1].resolve(answer(current));
       await next;
-      pending[0].resolve(json(status === 200 ? makeView({ revision: 21 }) : {}, status));
+      pending[0].resolve(status === 200 ? saved(21) : json({}, status));
       await tick();
       expect(pending).toHaveLength(2);
       expect(await write).toMatchObject({ ok: false, reason: 'failed' });
@@ -516,9 +578,9 @@ describe('read ordering', () => {
     client.adopt(null);
     const next = client.load({ fresh: true });
     const current = makeView({ revision: 1 });
-    pending[2].resolve(json(current));
+    pending[2].resolve(answer(current));
     await next;
-    pending[1].resolve(json(makeView({ revision: 25 })));
+    pending[1].resolve(answer(makeView({ revision: 25 })));
     const result = await write;
     expect(result).toMatchObject({ ok: false, reason: 'failed' });
     expect(result).not.toHaveProperty('view');
@@ -532,26 +594,26 @@ describe('changes are bound to the view they were worked out from', () => {
     const server = {
       view: makeView({ revision: 1, providers: [workspaceProvider('acme')] }),
     };
-    const puts: { revision: number | null }[] = [];
+    const writes: number[] = [];
     let releaseReload: (() => void) | undefined;
     let gets = 0;
     const fetchImpl = vi.fn(async (_input: string, init?: RequestInit) => {
-      if (init?.method === 'PUT') {
-        const body = JSON.parse(init.body as string) as { revision: number | null };
-        puts.push(body);
-        if (body.revision !== server.view.revision) {
+      if (isWrite(init)) {
+        const { expectedSeq } = JSON.parse(init!.body as string) as { expectedSeq: number };
+        writes.push(expectedSeq);
+        if (expectedSeq !== server.view.revision) {
           return json({ error: { code: 'CONFLICT', message: 'The settings changed' } }, 409);
         }
         server.view = {
           ...withLlm(server.view, 'acme:acme-large'),
-          revision: (body.revision ?? 0) + 1,
+          revision: expectedSeq + 1,
         };
-        return json(server.view);
+        return saved(expectedSeq + 1);
       }
       gets++;
       // The second read is held back until the test releases it.
       if (gets === 2) await new Promise<void>((resolve) => (releaseReload = resolve));
-      return json(server.view);
+      return answer(server.view);
     });
     const client = createModelSettingsClient(fetchImpl);
     const seen = (await client.load()).view!;
@@ -567,7 +629,7 @@ describe('changes are bound to the view they were worked out from', () => {
     const result = await fill;
 
     // … and is sent against that view's revision, so the server refuses it.
-    expect(puts.map((put) => put.revision)).toEqual([1]);
+    expect(writes).toEqual([1]);
     expect(result).toMatchObject({ status: 'partial', reason: 'conflict' });
     expect(findSlot(server.view, 'llm')?.assignment).toBe('acme:acme-small');
     expect(client.getState().view?.revision).toBe(2);

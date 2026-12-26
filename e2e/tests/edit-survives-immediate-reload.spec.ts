@@ -2,7 +2,12 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/base';
 import { createSettingsStorage } from '../fixtures/test-data/settings';
 import { defaultTheme } from '../fixtures/test-data/slide-theme';
-import { readServerDocument, seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
+import {
+  gotoSettled,
+  readServerDocument,
+  seedServerDocument,
+  uniqueStageId,
+} from '../fixtures/server-seed';
 
 const SETTINGS_STORAGE = createSettingsStorage({ sidebarCollapsed: false });
 const SHAPE_ID = 'reload-box';
@@ -23,7 +28,7 @@ async function openSeededEditor(page: Page): Promise<string> {
     localStorage.setItem('locale', 'en-US');
   }, SETTINGS_STORAGE);
 
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoSettled(page, '/');
   const stageId = uniqueStageId('e2e-reload-save');
   const now = Date.now();
   await seedServerDocument(page, {
@@ -67,7 +72,7 @@ async function openSeededEditor(page: Page): Promise<string> {
     outline: { outlines: [], createdAt: now, updatedAt: now },
   });
 
-  await page.goto(`/classroom/${stageId}`, { waitUntil: 'networkidle' });
+  await gotoSettled(page, `/classroom/${stageId}`);
   await page
     .getByRole('button', { name: /got it/i })
     .click({ timeout: 5_000 })

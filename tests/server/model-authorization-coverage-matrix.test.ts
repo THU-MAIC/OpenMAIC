@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 
+import { check } from '../helpers/model-settings-handlers';
 import { startTestRuntime } from '../helpers/web-runtime';
 
 const mocks = vi.hoisted(() => ({
@@ -103,10 +104,6 @@ vi.mock('@/lib/persistence/workspace-model-config', async (original) => ({
   ...(await original<typeof import('@/lib/persistence/workspace-model-config')>()),
   readWorkspaceModelConfig: async () =>
     mocks.saved && { config: mocks.saved, revision: 1, unreadableSecrets: [] },
-  saveWorkspaceModelConfig: async (_pool: unknown, _owner: unknown, config: ModelConfigFile) => {
-    mocks.admitted();
-    mocks.saved = config;
-  },
 }));
 vi.mock('@/lib/server/materials/extractor-wake', () => ({ wakeOwnerMaterialExtractor: () => {} }));
 vi.mock('@/lib/server/generation/run/runner', () => ({ wakeGenerationRunner: () => {} }));
@@ -218,13 +215,6 @@ const ROUTES: RouteCase[] = [
     invoke: async (m) =>
       (await import('@/app/api/chat/pi/route')).POST(request('/api/chat/pi', chatBody(m))),
   },
-  {
-    path: 'verify-model',
-    invoke: async (m) =>
-      (await import('@/app/api/verify-model/route')).POST(
-        request('/api/verify-model', { provider: 'openai', model: m }),
-      ),
-  },
   ...(['instructor', 'simulator', 'evaluate', 'open-task'] as const).map((endpoint) => ({
     path: `pbl/v2/${endpoint}`,
     invoke: async () => {
@@ -244,20 +234,6 @@ const ROUTES: RouteCase[] = [
       );
     },
   })),
-  {
-    path: 'verify-image-provider',
-    invoke: async (m) =>
-      (await import('@/app/api/verify-image-provider/route')).POST(
-        request('/api/verify-image-provider', { provider: 'seedream', model: m }),
-      ),
-  },
-  {
-    path: 'verify-video-provider',
-    invoke: async (m) =>
-      (await import('@/app/api/verify-video-provider/route')).POST(
-        request('/api/verify-video-provider', { provider: 'seedance', model: m }),
-      ),
-  },
   {
     path: 'generate/tts',
     invoke: async () =>
@@ -336,20 +312,20 @@ const ROUTES: RouteCase[] = [
         request('/api/generate-classroom', { requirement: 'Teach' }),
       ),
   },
-  {
-    path: 'model-config',
-    admission: true,
-    invoke: async (m) =>
-      (await import('@/app/api/model-config/route')).PUT(
-        request(
-          '/api/model-config',
-          { revision: null, change: { kind: 'slots', set: { image: `seedream:${m}` } } },
-          {},
-          'PUT',
-        ),
-      ),
-  },
 ];
+
+/** The checks of a provider, which the Runtime serves to the settings. */
+const CHECKS: RouteCase[] = (
+  [
+    ['chat', 'openai'],
+    ['image', 'seedream'],
+    ['video', 'seedance'],
+  ] as const
+).map(([capability, provider]) => ({
+  path: `the ${capability} check of a provider`,
+  contract: true,
+  invoke: (model) => check(provider, capability, model),
+}));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -386,7 +362,7 @@ beforeAll(async () => {
 afterAll(() => kernel.close());
 
 describe('server model authorization coverage matrix', () => {
-  it.each(ROUTES)(
+  it.each([...ROUTES, ...CHECKS])(
     '$path refuses unknown and unlisted models before provider access, then allows a listed model',
     async ({ invoke, admission, contract }) => {
       for (const model of ['unlisted', 'unknown-model']) {
@@ -474,69 +450,36 @@ describe('server model authorization coverage matrix', () => {
       ).toMatchObject({ providerSource: 'workspace', modelId: 'arbitrary', apiKey: 'own-key' });
     },
   );
-  it.each([
-    'verify-image-provider',
-    'verify-video-provider',
-    'generate/tts',
-    'transcription',
-  ] as const)('%s saved-provider preview uses the same authorization', async (path) => {
-    const invoke = async (model: string) => {
-      if (path === 'verify-image-provider')
-        return (await import('@/app/api/verify-image-provider/route')).POST(
-          request('/api/' + path, { provider: 'seedream', model }),
+  it.each(['generate/tts', 'transcription'] as const)(
+    '%s saved-provider preview uses the same authorization',
+    async (path) => {
+      const invoke = async (model: string) => {
+        if (path === 'generate/tts')
+          return (await import('@/app/api/generate/tts/route')).POST(
+            request('/api/' + path, {
+              previewProvider: 'openai-tts',
+              previewModel: model,
+              text: 'Hi',
+              audioId: 'a',
+              ttsVoice: 'alloy',
+            }),
+          );
+        const form = new FormData();
+        form.set('audio', new File([new Uint8Array([1])], 'a.wav'));
+        form.set('previewProvider', 'openai-whisper');
+        form.set('previewModel', model);
+        return (await import('@/app/api/transcription/route')).POST(
+          new NextRequest('http://localhost/api/transcription', { method: 'POST', body: form }),
         );
-      if (path === 'verify-video-provider')
-        return (await import('@/app/api/verify-video-provider/route')).POST(
-          request('/api/' + path, { provider: 'seedance', model }),
-        );
-      if (path === 'generate/tts')
-        return (await import('@/app/api/generate/tts/route')).POST(
-          request('/api/' + path, {
-            previewProvider: 'openai-tts',
-            previewModel: model,
-            text: 'Hi',
-            audioId: 'a',
-            ttsVoice: 'alloy',
-          }),
-        );
-      const form = new FormData();
-      form.set('audio', new File([new Uint8Array([1])], 'a.wav'));
-      form.set('previewProvider', 'openai-whisper');
-      form.set('previewModel', model);
-      return (await import('@/app/api/transcription/route')).POST(
-        new NextRequest('http://localhost/api/transcription', { method: 'POST', body: form }),
-      );
-    };
-    for (const model of ['unlisted', 'unknown-model']) {
-      const response = await invoke(model);
-      expect(response.status).toBe(403);
-      expect(await response.json()).toEqual(refusal);
-      expect(mocks.upstream).not.toHaveBeenCalled();
-    }
-    expect((await invoke('allowed')).status).toBe(200);
-    expect(mocks.upstream).toHaveBeenCalled();
-  });
-  it.each(['llm', 'image', 'video', 'tts', 'asr', 'webSearch'] as const)(
-    'workspace settings %s returns the stable 403 response',
-    async (slot) => {
-      const invoke = async (model: string) =>
-        (await import('@/app/api/model-config/route')).PUT(
-          request(
-            '/api/model-config',
-            {
-              revision: null,
-              change: { kind: 'slots', set: { [slot]: `${SLOT_PROVIDERS[slot]}:${model}` } },
-            },
-            {},
-            'PUT',
-          ),
-        );
-      const response = await invoke('unlisted');
-      expect(response.status).toBe(403);
-      expect(await response.json()).toEqual(refusal);
-      expect(mocks.admitted).not.toHaveBeenCalled();
+      };
+      for (const model of ['unlisted', 'unknown-model']) {
+        const response = await invoke(model);
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual(refusal);
+        expect(mocks.upstream).not.toHaveBeenCalled();
+      }
       expect((await invoke('allowed')).status).toBe(200);
-      expect(mocks.admitted).toHaveBeenCalled();
+      expect(mocks.upstream).toHaveBeenCalled();
     },
   );
   it('chat/pi refuses an unauthorized search model before starting the LLM stream', async () => {
@@ -638,9 +581,7 @@ describe('server model authorization coverage matrix', () => {
       .map((file) => file.slice(api.length + 1, -'/route.ts'.length))
       .sort();
     // Document services have no request-selected model id.
-    expect(calls).toEqual(
-      [...ROUTES.map((row) => row.path), 'parse-pdf', 'verify-pdf-provider'].sort(),
-    );
+    expect(calls).toEqual([...ROUTES.map((row) => row.path), 'parse-pdf'].sort());
     expect(new Set(ROUTES.map((row) => row.path)).size).toBe(ROUTES.length);
   });
 });

@@ -4,12 +4,14 @@ import { PGlite } from '@electric-sql/pglite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OwnerAuthMethod } from '@/lib/server/identity/types';
+import { callModelSettings } from '@/tests/helpers/model-settings-handlers';
+
 const accountModels = vi.hoisted(() => vi.fn(async () => []));
 vi.mock('@/lib/server/chatgpt-plan/model', () => ({ listChatGPTPlanModels: accountModels }));
 
 /**
- * /api/model-config on the real route, owner seam and an in-memory
- * PostgreSQL: a workspace reads and edits its own settings, keys never come
+ * The settings on the real handlers and the import on its real route, with the
+ * owner seam and an in-memory PostgreSQL: a workspace reads and edits its own settings, keys never come
  * back, locks and revisions hold, and what it saves is what its calls use.
  */
 
@@ -51,7 +53,7 @@ const sessionMethod: OwnerAuthMethod = {
 
 const SECRET = 'sk-alice-workspace-secret-4321';
 
-describe('/api/model-config', () => {
+describe('model settings', () => {
   let pool: PGlitePool;
 
   beforeEach(async () => {
@@ -103,24 +105,14 @@ describe('/api/model-config', () => {
     vi.restoreAllMocks();
   });
 
-  async function get(user: string) {
-    const { GET } = await import('@/app/api/model-config/route');
-    return GET(
-      new Request('http://localhost/api/model-config', {
-        headers: { 'x-test-session': user },
-      }) as never,
-    );
-  }
+  const get = (user: string) => callModelSettings('getModelSettings', { ownerId: `user:${user}` });
 
-  async function put(user: string, revision: number | null, change: unknown) {
-    const { PUT } = await import('@/app/api/model-config/route');
-    return PUT(
-      new Request('http://localhost/api/model-config', {
-        method: 'PUT',
-        headers: { 'x-test-session': user, 'content-type': 'application/json' },
-        body: JSON.stringify({ revision, change }),
-      }) as never,
-    );
+  /** Apply a change; answers the settings after it, or the refusal. */
+  async function put(user: string, expectedSeq: number, change: unknown) {
+    const ownerId = `user:${user}`;
+    const body = { expectedSeq, change };
+    const response = await callModelSettings('updateModelSettings', { ownerId, body });
+    return response.status === 202 ? get(user) : response;
   }
 
   it('opens personal plan account controls without waiting for remote discovery on reads or writes', async () => {
@@ -131,16 +123,17 @@ describe('/api/model-config', () => {
       await import('@/lib/server/identity');
     resetOwnerAuthenticationForTests();
     configureOwnerAuthentication({ methods: [singleUserAuthMethod()] });
-    const saved = await (
-      await put('personal', null, {
-        kind: 'provider',
-        id: 'mine',
-        preset: 'chatgpt-plan',
-        models: ['listed'],
-      })
-    ).json();
+    const { resolveSingleUserOwnerId } = await import('@/lib/server/identity/single-user');
+    const ownerId = resolveSingleUserOwnerId()!;
+    const own = async () =>
+      (
+        await callModelSettings('getModelSettings', { ownerId, assurance: 'unverified-legacy' })
+      ).json();
+    const change = { kind: 'provider', id: 'mine', preset: 'chatgpt-plan', models: ['listed'] };
+    await callModelSettings('updateModelSettings', { ownerId, body: { expectedSeq: 0, change } });
+    const saved = await own();
     expect(saved.providers).toContainEqual(
-      expect.objectContaining({ id: 'mine', accountModelsUrl: '/api/chatgpt-plan/models' }),
+      expect.objectContaining({ id: 'mine', accountPlan: 'chatgpt-plan' }),
     );
     (await import('@/lib/server/model-config/runtime')).setDeploymentConfigForTests({
       layer: {
@@ -153,27 +146,27 @@ describe('/api/model-config', () => {
       legacy: false,
       notices: [],
     });
-    const reloaded = await (await get('personal')).json();
+    const reloaded = await own();
     expect(reloaded.providers).toContainEqual(
-      expect.objectContaining({ id: 'personal', accountModelsUrl: '/api/chatgpt-plan/models' }),
+      expect.objectContaining({ id: 'personal', accountPlan: 'chatgpt-plan' }),
     );
     expect(reloaded.providers.some((p: { id: string }) => p.id === 'mine')).toBe(false);
     resetOwnerAuthenticationForTests();
     configureOwnerAuthentication({ methods: [sessionMethod, singleUserAuthMethod()] });
     const hosted = await (await get('alice')).json();
     expect(hosted.providers.find((p: { id: string }) => p.id === 'personal')).not.toHaveProperty(
-      'accountModelsUrl',
+      'accountPlan',
     );
     expect(accountModels).not.toHaveBeenCalled();
   });
 
   it('reads and edits the workspace settings, keeping keys out of every answer', async () => {
     const initial = await (await get('alice')).json();
-    expect(initial.revision).toBeNull();
+    expect(initial.seq).toBe(0);
     expect(initial.allowUserKeys).toBe(true);
     expect(initial).not.toHaveProperty('policy');
 
-    let response = await put('alice', null, {
+    let response = await put('alice', 0, {
       kind: 'provider',
       id: 'mine',
       preset: 'openai',
@@ -182,7 +175,7 @@ describe('/api/model-config', () => {
     expect(response.status).toBe(200);
     let view = await response.json();
     expect(JSON.stringify(view)).not.toContain(SECRET);
-    expect(view.revision).toBe(1);
+    expect(view.seq).toBe(1);
     expect(view.providers).toContainEqual({
       capabilities: expect.any(Object),
       id: 'mine',
@@ -217,17 +210,17 @@ describe('/api/model-config', () => {
   });
 
   it('keeps each workspace to its own settings', async () => {
-    await put('alice', null, { kind: 'slots', set: { image: null } });
+    await put('alice', 0, { kind: 'slots', set: { image: null } });
     const bob = await (await get('bob')).json();
-    expect(bob.revision).toBeNull();
+    expect(bob.seq).toBe(0);
     expect(
       bob.slots.find((slot: { slot: string }) => slot.slot === 'image').assignment,
     ).toBeUndefined();
   });
 
   it('refuses stale revisions and locked slots', async () => {
-    await put('alice', null, { kind: 'slots', set: { image: null } });
-    const stale = await put('alice', null, { kind: 'slots', set: { tts: null } });
+    await put('alice', 0, { kind: 'slots', set: { image: null } });
+    const stale = await put('alice', 0, { kind: 'slots', set: { tts: null } });
     expect(stale.status).toBe(409);
     expect((await stale.json()).error.code).toBe('CONFLICT');
     const locked = await put('alice', 1, { kind: 'slots', set: { video: 'operator:x' } });
@@ -261,7 +254,7 @@ describe('/api/model-config', () => {
   });
 
   it('refuses a thinking effort on the agent slot, and drops the one it inherits', async () => {
-    const refused = await put('alice', null, {
+    const refused = await put('alice', 0, {
       kind: 'slots',
       set: { agent: { model: 'operator:deepseek-flash', thinking: { effort: 'high' } } },
     });
@@ -270,10 +263,10 @@ describe('/api/model-config', () => {
     expect(error.code).toBe('INVALID_ASSIGNMENT');
     expect(error.message).toContain('the agent slot cannot set a thinking effort');
     expect((await get('alice')).status).toBe(200);
-    expect((await (await get('alice')).json()).revision).toBeNull();
+    expect((await (await get('alice')).json()).seq).toBe(0);
 
     // On/off without an effort is fine on the agent itself.
-    const toggled = await put('alice', null, {
+    const toggled = await put('alice', 0, {
       kind: 'slots',
       set: { agent: { model: 'operator:deepseek-flash', thinking: { mode: 'disabled' } } },
     });
@@ -298,10 +291,45 @@ describe('/api/model-config', () => {
     });
   });
 
-  it('answers a refused credential with 401 and a malformed body with 400', async () => {
-    expect((await get('bad')).status).toBe(401);
-    const malformed = await put('alice', 'x' as never, { kind: 'slots' });
-    expect(malformed.status).toBe(400);
+  it('refuses a model of the deployment that it does not authorize', async () => {
+    const { ModelAuthorizationError } =
+      await import('@/lib/server/model-config/model-authorization');
+    const slots = {
+      llm: 'openai',
+      image: 'seedream',
+      video: 'seedance',
+      tts: 'openai-tts',
+      asr: 'openai-whisper',
+      webSearch: 'claude',
+    };
+    (await import('@/lib/server/model-config/runtime')).setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: Object.fromEntries(
+            Object.values(slots).map((preset) => [
+              preset,
+              { preset, apiKey: 'server', models: ['allowed'] },
+            ]),
+          ),
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
+    let seq = 0;
+    for (const [slot, provider] of Object.entries(slots)) {
+      const set = (model: string) => ({ kind: 'slots', set: { [slot]: `${provider}:${model}` } });
+      const refused = await put('alice', seq, set('unlisted'));
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toEqual({
+        error: { code: 'PROVIDER_DISABLED', message: new ModelAuthorizationError().message },
+      });
+      const saved = await put('alice', seq, set('allowed'));
+      expect(saved.status).toBe(200);
+      seq += 1;
+      expect((await saved.json()).seq).toBe(seq);
+    }
   });
 
   it('imports browser settings once, keeping what the workspace already has', async () => {
@@ -346,30 +374,10 @@ describe('/api/model-config', () => {
     expect(answer.view.revision).toBe(1);
 
     // Another owner sees none of it.
-    expect((await (await get('bob')).json()).revision).toBeNull();
+    expect((await (await get('bob')).json()).seq).toBe(0);
 
     expect((await importFor('alice', { providers: 'nope' })).status).toBe(400);
-  });
-
-  it('answers malformed changes with 400, never a server error', async () => {
-    const { PUT } = await import('@/app/api/model-config/route');
-    const raw = (body: string) =>
-      PUT(
-        new Request('http://localhost/api/model-config', {
-          method: 'PUT',
-          headers: { 'x-test-session': 'alice', 'content-type': 'application/json' },
-          body,
-        }) as never,
-      );
-    for (const body of [
-      'null',
-      JSON.stringify({ revision: null, change: { kind: 'slots', clear: {} } }),
-      JSON.stringify({ revision: null, change: { kind: 'provider', id: 'x' } }),
-      JSON.stringify({ revision: 1.5, change: { kind: 'remove-provider', id: 'x' } }),
-      JSON.stringify({ revision: null, change: { kind: 'nope' } }),
-    ]) {
-      expect((await raw(body)).status).toBe(400);
-    }
+    expect((await importFor('bad', proposal)).status).toBe(401);
   });
 
   it('imports the valid items of a batch and skips the malformed ones', async () => {
@@ -415,7 +423,7 @@ describe('/api/model-config', () => {
     // The workspace's `openai` holds key A, sealed in the database.
     expect(
       (
-        await put('alice', null, {
+        await put('alice', 0, {
           kind: 'provider',
           id: 'openai',
           preset: 'openai',
@@ -523,7 +531,7 @@ describe('/api/model-config', () => {
       expect.objectContaining({ kind: 'slot', id: 'llm', reason: 'refused' }),
     ]);
     // Nothing reached the workspace, and nothing is sent again.
-    expect((await (await get('alice')).json()).revision).toBeNull();
+    expect((await (await get('alice')).json()).seq).toBe(0);
     expect(await runModelSettingsImport({ fetch, storage })).toBe('none');
     expect(statuses).toEqual([400]);
   });
@@ -549,7 +557,7 @@ describe('/api/model-config', () => {
       await save(queryable, ownerId, { slots: { llm: 'operator:deepseek-v4-pro' } }, null);
       throw new persistence.WorkspaceConfigConflictError();
     });
-    let answer = await (await importOnce()).json();
+    const answer = await (await importOnce()).json();
     expect(answer.imported).toEqual([{ kind: 'provider', id: 'mine' }]);
     expect(answer.skipped).toEqual([
       { kind: 'slot', id: 'llm', code: 'EXISTS', reason: 'The workspace already sets this slot' },
@@ -567,8 +575,7 @@ describe('/api/model-config', () => {
     );
     expect(response.status).toBe(409);
     spy.mockRestore();
-    answer = await (await get('alice')).json();
-    expect(answer.revision).toBe(2);
+    expect((await (await get('alice')).json()).seq).toBe(2);
   });
 
   it("asks a token plan's vendor about a new key, and answers the quota to its owner only", async () => {
@@ -594,7 +601,7 @@ describe('/api/model-config', () => {
     const vendor = vi.fn(async () => new Response(JSON.stringify(remains), { status: 200 }));
     vi.doMock('@/lib/server/media-provider-fetch', () => ({ mediaProviderFetch: vendor }));
     try {
-      const response = await put('alice', null, {
+      const response = await put('alice', 0, {
         kind: 'provider',
         id: 'go',
         preset: 'minimax-intl',
@@ -607,19 +614,11 @@ describe('/api/model-config', () => {
       expect(go.capabilities.image).toBeDefined();
       expect(vendor).toHaveBeenCalledTimes(1);
 
-      const { GET } = await import('@/app/api/model-config/plan-status/route');
       const status = (user: string) =>
-        GET(
-          Object.assign(
-            new Request('http://localhost/api/model-config/plan-status?provider=go', {
-              headers: { 'x-test-session': user },
-            }),
-            { nextUrl: new URL('http://localhost/api/model-config/plan-status?provider=go') },
-          ) as never,
-        );
+        callModelSettings('getProviderQuota', { id: 'go', ownerId: `user:${user}` });
       const own = await (await status('alice')).json();
       expect(JSON.stringify(own)).not.toContain('sk-cp-go-plan-0001');
-      expect(own.quota).toMatchObject({
+      expect(own).toMatchObject({
         status: 'available',
         windows: [
           { period: 'hours', remainingPercent: 100 },
@@ -648,7 +647,7 @@ describe('/api/model-config', () => {
 
       // Another workspace has no such provider: nothing is asked with alice's key.
       vendor.mockClear();
-      expect((await (await status('bob')).json()).quota).toEqual({ status: 'unavailable' });
+      expect(await (await status('bob')).json()).toEqual({ status: 'unavailable' });
       expect(vendor).not.toHaveBeenCalled();
     } finally {
       vi.doUnmock('@/lib/server/media-provider-fetch');

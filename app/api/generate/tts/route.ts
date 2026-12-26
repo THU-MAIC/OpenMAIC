@@ -107,7 +107,7 @@ async function handle(req: NextRequest): Promise<Response> {
     try {
       const preview = savedProviderRef(body.previewProvider, body.previewModel);
       connection = preview
-        ? await savedMediaConnection(req, 'tts', preview)
+        ? await savedMediaConnection(await requestWorkspaceId(req), 'tts', preview)
         : await resolveMediaSlot('tts', {
             workspaceId: await requestWorkspaceId(req),
           });

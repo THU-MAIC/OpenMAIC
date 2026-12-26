@@ -72,14 +72,16 @@ async function forward(req: Request): Promise<Response> {
       return refuse(405, 'METHOD_NOT_ALLOWED', 'Method not allowed', ownerHeaders);
     }
     const operation: OperationDefinition = operations[route.operationId];
-    // Project files and terminal streams require a deliberate same-origin
-    // browser client even for reads. Native SDK callers authenticate directly.
-    if (operation.tag === 'pbl-studies') {
+    // Project files, terminal streams and the sandbox's settings require a
+    // deliberate same-origin browser client even for reads. Native SDK callers
+    // authenticate directly.
+    if (operation.tag === 'pbl-studies' || operation.tag === 'sandbox-settings') {
       const site = req.headers.get('sec-fetch-site');
       if (
         req.headers.get('x-openmaic-sandbox') !== '1' ||
         (site !== null && site !== 'same-origin') ||
-        (operation.command && !isSameOriginJsonRequest(req))
+        ((operation.command || (operation.tag === 'sandbox-settings' && req.method !== 'GET')) &&
+          !isSameOriginJsonRequest(req))
       ) {
         return refuse(
           403,

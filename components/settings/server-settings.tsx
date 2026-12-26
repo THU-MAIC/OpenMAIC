@@ -2,7 +2,7 @@
 
 /**
  * Shared pieces of the settings panels that edit the workspace's model
- * configuration on the server (`/api/model-config`): the loading and
+ * configuration on the server: the loading and
  * unavailable states, the notices for what only the server configures, the
  * write-only API key field, and saving a provider from a service panel.
  */
@@ -397,17 +397,4 @@ export function rootUse(
     return { inUse: false, slot };
   }
   return { inUse: true, modelId: effective.modelId, slot };
-}
-
-/** Test a saved chat provider's model on the server (no key leaves the browser). */
-export async function verifySavedModel(
-  providerId: string,
-  modelId: string,
-): Promise<{ success: boolean; error?: string }> {
-  const response = await fetch('/api/verify-model', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider: providerId, model: modelId }),
-  });
-  return (await response.json()) as { success: boolean; error?: string };
 }

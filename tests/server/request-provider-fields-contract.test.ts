@@ -2,7 +2,6 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { POST as chat } from '@/app/api/chat/pi/route';
-import { POST as verifyModel } from '@/app/api/verify-model/route';
 import { POST as tts } from '@/app/api/generate/tts/route';
 import {
   DELETE as deleteVoice,
@@ -11,8 +10,6 @@ import {
 } from '@/app/api/generate/voice/route';
 import { POST as transcription } from '@/app/api/transcription/route';
 import { POST as parsePdf } from '@/app/api/parse-pdf/route';
-import { POST as verifyPdf } from '@/app/api/verify-pdf-provider/route';
-import { POST as probeModels } from '@/app/api/provider/probe-models/route';
 
 const transports = vi.hoisted(() => ({
   generateTTS: vi.fn(),
@@ -65,15 +62,8 @@ const routes = [
       'webSearchModelId',
     ],
   ],
-  ['verify-model', verifyModel, ['model', 'apiKey', 'baseUrl', 'providerType']],
   ['generate/tts', tts, ['ttsProviderId', 'ttsApiKey', 'ttsBaseUrl', 'ttsModelId']],
   ['generate/voice', voice, ['providerId', 'ttsApiKey', 'ttsBaseUrl', 'ttsModelId']],
-  [
-    'verify-pdf-provider',
-    verifyPdf,
-    ['providerId', 'apiKey', 'baseUrl', 'accessKeyId', 'accessKeySecret'],
-  ],
-  ['provider/probe-models', probeModels, ['baseUrl', 'apiKey', 'modelsUrl']],
 ] as const;
 
 async function refused(response: Response, field?: string) {
@@ -126,27 +116,29 @@ it.each([1, true, {}, []])('rejects a non-string connection field %j', async (ap
   await refused(await chat(json({ apiKey })), 'apiKey');
 });
 
-it.each([true, {}, ' x'])('rejects invalid saved provider references %j', async (provider) => {
-  const response = await verifyModel(json({ provider, model: 'gpt-5' }));
-  expect(response.status).toBe(400);
-  expect(await response.json()).toMatchObject({
-    errorCode: 'INVALID_REQUEST',
-    error: 'Invalid provider id',
-  });
-});
+it.each([true, {}, ' x'])(
+  'rejects invalid saved provider references %j',
+  async (previewProvider) => {
+    const response = await tts(
+      json({ previewProvider, text: 'Hello', audioId: 'a', ttsVoice: 'alloy' }),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      errorCode: 'INVALID_REQUEST',
+      error: 'Invalid provider id',
+    });
+  },
+);
 
-it.each([null, '', ' '])('treats an empty provider reference %j as absent', async (provider) => {
-  await refused(await verifyModel(json({ provider, model: 'bedrock:old-model' })), 'model');
+it.each([null, '', ' '])('treats an empty provider reference %j as absent', async (preview) => {
+  await refused(
+    await tts(json({ previewProvider: preview, ttsModelId: 'bedrock:old-model' })),
+    'ttsModelId',
+  );
 });
 
 it('rejects retired fields even when a saved provider or preview is present', async () => {
   await refused(await tts(json({ previewProvider: 'speech', ttsApiKey: marker })), 'ttsApiKey');
-  await refused(
-    await verifyModel(json({ provider: 'chat', model: 'gpt-5', apiKey: marker })),
-    'apiKey',
-  );
-  await refused(await verifyPdf(json({ provider: 'pdf', baseUrl: marker })), 'baseUrl');
-  await refused(await probeModels(json({ provider: 'chat', modelsUrl: marker })), 'modelsUrl');
   const data = new FormData();
   data.set('previewProvider', 'speech');
   data.set('apiKey', marker);

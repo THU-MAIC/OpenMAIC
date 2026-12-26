@@ -60,6 +60,7 @@ vi.mock('@/lib/server/chatgpt-plan/availability', () => ({
 import { CHATGPT_USAGE_SETTINGS_URL } from '@/lib/chatgpt-plan/shared';
 import { ChatGPTPlanError } from '@/lib/server/chatgpt-plan/errors';
 import { chatGPTPlanLanguageModel, listChatGPTPlanModels } from '@/lib/server/chatgpt-plan/model';
+import { check, listModels } from '@/tests/helpers/model-settings-handlers';
 import { isUpstreamQuotaExhausted, providerActionRequired } from '@/lib/server/llm-error-response';
 
 const sse = (events: Record<string, unknown>[], headers: Record<string, string> = {}) =>
@@ -677,35 +678,32 @@ describe('ChatGPT plan models', () => {
         entry === 'verify inference' && url.endsWith('/models')
           ? json(200, { models: [{ slug: 'plan-model', visibility: 'list' }] })
           : json(429, { error: { code: reason, message: 'private upstream text' } });
-      const classroom = entry === 'classroom';
-      const { POST } = classroom
-        ? await import('@/app/api/chat/pi/route')
-        : entry === 'probe'
-          ? await import('@/app/api/provider/probe-models/route')
-          : await import('@/app/api/verify-model/route');
-      const req = new NextRequest('http://localhost/api/test', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          ...(!classroom ? { provider: entry === 'probe' ? 'plan' : 'chatgpt-plan' } : {}),
-          ...(!classroom && entry !== 'probe' ? { model: 'plan-model' } : {}),
-          ...(classroom
-            ? {
-                messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'hello' }] }],
-                storeState: { scenes: [] },
-                config: { agentIds: ['teacher'] },
-              }
-            : {}),
-        }),
-      });
-      const res = await POST(req);
+      const res =
+        entry === 'probe'
+          ? await listModels('plan')
+          : entry !== 'classroom'
+            ? await check('chatgpt-plan', 'chat', 'plan-model')
+            : await (
+                await import('@/app/api/chat/pi/route')
+              ).POST(
+                new NextRequest('http://localhost/api/test', {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({
+                    messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'hello' }] }],
+                    storeState: { scenes: [] },
+                    config: { agentIds: ['teacher'] },
+                  }),
+                }),
+              );
       expect(res.status).toBe(429);
       const body = await res.json();
-      expect(body).toMatchObject({
-        errorCode: 'PROVIDER_ACTION_REQUIRED',
-        reason,
-        error: expect.stringContaining(CHATGPT_USAGE_SETTINGS_URL),
-      });
+      const message = expect.stringContaining(CHATGPT_USAGE_SETTINGS_URL);
+      expect(body).toMatchObject(
+        entry === 'classroom'
+          ? { errorCode: 'PROVIDER_ACTION_REQUIRED', reason, error: message }
+          : { error: { code: 'PROVIDER_ACTION_REQUIRED', reason, message } },
+      );
       expect(JSON.stringify(body)).not.toContain('private upstream text');
     },
   );
@@ -714,25 +712,19 @@ describe('ChatGPT plan models', () => {
     'asks for ChatGPT sign-in when %s discovers an expired account',
     async (entry) => {
       accessToken.mockRejectedValueOnce(new ChatGPTPlanError('reauth-required'));
-      const { POST } =
+      const res =
         entry === 'verify'
-          ? await import('@/app/api/verify-model/route')
-          : await import('@/app/api/provider/probe-models/route');
-      const req = new NextRequest('http://localhost/api/test', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(
-          entry === 'verify'
-            ? { provider: 'chatgpt-plan', model: 'plan-model' }
-            : { provider: 'plan' },
-        ),
-      });
-      const res = await POST(req);
-      expect(res.status).toBe(401);
+          ? await check('chatgpt-plan', 'chat', 'plan-model')
+          : await listModels('plan');
+      // Not 401, which would be about the caller of the Runtime itself.
+      expect(res.status).toBe(403);
       expect(await res.json()).toMatchObject({
-        errorCode: 'PROVIDER_ACTION_REQUIRED',
-        reason: 'reauth-required',
-        error: expect.stringContaining('Sign in again'),
+        error: {
+          code: 'PROVIDER_ACTION_REQUIRED',
+          reason: 'reauth-required',
+          messageKey: expect.stringMatching(/^settings\.chatgptPlan\./),
+          message: expect.stringContaining('Sign in again'),
+        },
       });
     },
   );

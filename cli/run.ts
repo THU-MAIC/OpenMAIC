@@ -14,6 +14,7 @@ import { CliError, EXIT } from './errors';
 import { follow } from './follow';
 import { LIBRARY_COMMANDS } from './library';
 import { MATERIAL_COMMANDS, MATERIAL_OPTIONS, materialsOf } from './materials';
+import { MODEL_COMMANDS } from './models';
 import { listText, nextStep, Output, outlineText, snapshotText, type Writer } from './output';
 import { LIST_COMMAND, type Resource } from './refusals';
 import { serve } from './serve';
@@ -94,7 +95,13 @@ const HELP = `Usage: openmaic <command> [options]
   folders delete <id>          Delete a folder. Its courses are not deleted:
                                they stay in the library, in no folder
 
-Whose courses, folders, materials and conversations these are:
+  models list                  The providers, what each slot uses and what is locked
+  models set <slot> <provider:model>
+                               Use this model for a slot. "off" turns the slot off
+  models test <provider>       Try a provider with its stored key; it may cost a little
+      --model <id>             With this model
+
+Whose courses, folders, materials, conversations and models these are:
   Those of this installation. The web app shows the same ones when it runs for a
   single user (OWNER_SINGLE_USER=true, the default under Docker Compose) or for
   one team (PERSISTENCE_SHARED_OWNER_ID). Otherwise each browser has its own:
@@ -271,10 +278,11 @@ const COMMANDS: Record<string, Command> = {
   ...SESSION_COMMANDS,
   ...MATERIAL_COMMANDS,
   ...LIBRARY_COMMANDS,
+  ...MODEL_COMMANDS,
 };
 
 /** The first words of the commands named by two. */
-const GROUPS = ['runs', 'sessions', 'materials', 'courses', 'folders'];
+const GROUPS = ['runs', 'sessions', 'materials', 'courses', 'folders', 'models'];
 
 const GLOBAL_OPTIONS = {
   json: { type: 'boolean' },

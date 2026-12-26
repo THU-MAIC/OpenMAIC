@@ -51,7 +51,7 @@ async function handle(req: NextRequest): Promise<Response> {
         formData.get('previewModel') ?? undefined,
       );
       connection = preview
-        ? await savedMediaConnection(req, 'asr', preview)
+        ? await savedMediaConnection(await requestWorkspaceId(req), 'asr', preview)
         : await resolveMediaSlot('asr', {
             workspaceId: await requestWorkspaceId(req),
           });

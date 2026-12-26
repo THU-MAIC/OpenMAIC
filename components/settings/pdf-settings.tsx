@@ -9,6 +9,7 @@ import { PDF_PROVIDERS } from '@/lib/pdf/constants';
 import type { PDFProviderId } from '@/lib/pdf/types';
 import { getFormatLabelsForProviders } from '@/lib/document/mime';
 import { CheckCircle2, Loader2, Zap, XCircle } from 'lucide-react';
+import { testProvider } from '@/lib/model-settings/provider-checks';
 import { cn } from '@/lib/utils';
 import {
   ApiKeyField,
@@ -57,12 +58,7 @@ export function PDFSettings({ view, apply, entry }: ServicePanelProps) {
     setTestStatus('testing');
     setTestMessage('');
     try {
-      const response = await fetch('/api/verify-pdf-provider', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: entry.id }),
-      });
-      const data = await response.json();
+      const data = await testProvider(entry.id, { capability: 'document' });
       if (data.success) {
         setTestStatus('success');
         setTestMessage(t('settings.connectionSuccess'));

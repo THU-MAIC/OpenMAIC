@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
+import { check } from '@/tests/helpers/model-settings-handlers';
 import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 
@@ -201,16 +202,10 @@ it.each(['image', 'video'] as const)(
   async (capability) => {
     const preset = `minimax-${capability}`;
     const model = capability === 'image' ? 'image-01-live' : 'MiniMax-Hailuo-02';
-    const { POST } =
-      capability === 'image'
-        ? await import('@/app/api/verify-image-provider/route')
-        : await import('@/app/api/verify-video-provider/route');
     await deployment({
       providers: { selected: { preset, apiKey: 'server-key', models: [model] } },
     });
-    expect(
-      (await POST(req(`verify-${capability}-provider`, { provider: 'selected', model }))).status,
-    ).toBe(200);
+    expect((await check('selected', capability, model)).status).toBe(200);
     expect(captures.calls).toEqual([{ model, key: 'Bearer server-key' }]);
   },
 );

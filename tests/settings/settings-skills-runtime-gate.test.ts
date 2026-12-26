@@ -67,8 +67,8 @@ afterEach(() => {
 
 function stubRuntime(enabled: boolean) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
-    // The model settings are not what this file is about: none are kept.
-    String(input).includes('/api/model-config')
+    // The model and sandbox settings are served only where a test says so.
+    String(input).includes('/api/v1/')
       ? new Response('Not found', { status: 404 })
       : Response.json({ enabled, runtimeEnabled: enabled, persistence: true }),
   );
@@ -156,9 +156,9 @@ describe('the Sandbox section follows the deployment and administrator gate', ()
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) =>
-        String(input).includes('/api/sandbox/settings')
+        String(input).includes('/api/v1/sandbox-settings')
           ? Response.json(
-              { success: false, error: { code: 'SANDBOX_SETTINGS_DISABLED' } },
+              { error: { code: 'SANDBOX_SETTINGS_DISABLED', message: 'Disabled' } },
               { status },
             )
           : fallback(input),
@@ -176,9 +176,7 @@ describe('the Sandbox section follows the deployment and administrator gate', ()
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) =>
-        String(input).includes('/api/sandbox/settings')
-          ? Response.json({ success: true, data: {} })
-          : fallback(input),
+        String(input).includes('/api/v1/sandbox-settings') ? Response.json({}) : fallback(input),
       ),
     );
     await mountDialog('sandbox');

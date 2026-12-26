@@ -8,8 +8,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Loader2, CheckCircle, XCircle } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { testProvider } from '@/lib/model-settings/provider-checks';
 import { cn } from '@/lib/utils';
-import { verifySavedModel } from './server-settings';
 
 interface ModelEditDialogProps {
   open: boolean;
@@ -84,7 +84,7 @@ export function ModelEditDialog({
     setTestStatus('testing');
     setTestMessage('');
     try {
-      const data = await verifySavedModel(providerId, id.trim());
+      const data = await testProvider(providerId, { capability: 'chat', model: id.trim() });
       if (data.success) {
         setTestStatus('success');
         setTestMessage(t('settings.connectionSuccess'));

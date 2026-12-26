@@ -56,6 +56,13 @@ import {
   renameMaterialFolder,
   stopMaterialProcessing,
 } from '@/runtime/handlers/materials';
+import {
+  checkProvider,
+  getModelSettings,
+  getProviderQuota,
+  listProviderModels,
+  updateModelSettings,
+} from '@/runtime/handlers/model-settings';
 import { pblReportHandlers } from '@/runtime/handlers/pbl-report';
 import { pblStudyHandlers } from '@/runtime/handlers/pbl-studies';
 import { pblWorkspaceHandlers } from '@/runtime/handlers/pbl-workspace';
@@ -88,6 +95,7 @@ import {
   sendSessionMessage,
   streamSessionEvents,
 } from '@/runtime/handlers/sessions';
+import { getSandboxSettings, updateSandboxSettings } from '@/runtime/handlers/sandbox-settings';
 import type { Authenticator } from '@/runtime/server/auth';
 import {
   connectUrl,
@@ -215,6 +223,13 @@ const handlers: HandlerTable = {
   cancelImport,
   getImportSnapshot,
   streamNotifications,
+  getModelSettings,
+  updateModelSettings,
+  listProviderModels,
+  checkProvider,
+  getProviderQuota,
+  getSandboxSettings,
+  updateSandboxSettings,
 };
 
 /**

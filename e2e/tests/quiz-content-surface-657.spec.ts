@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { ClassroomPage } from '../pages/classroom.page';
 import { createSettingsStorage } from '../fixtures/test-data/settings';
 import type { QuizQuestion } from '../../lib/types/stage';
-import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
+import { gotoSettled, seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 
 const SETTINGS_STORAGE = createSettingsStorage({ sidebarCollapsed: false });
 
@@ -26,7 +26,7 @@ async function seedQuiz(page: Page, prefix: string, questions: QuizQuestion[]): 
   await page.addInitScript((settings) => {
     localStorage.setItem('maic:account:settings-storage', settings);
   }, SETTINGS_STORAGE);
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoSettled(page, '/');
   const stageId = uniqueStageId(prefix);
   const now = Date.now();
   await seedServerDocument(page, {

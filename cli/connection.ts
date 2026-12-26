@@ -136,10 +136,12 @@ export class RuntimeConnection {
     send: (client: RuntimeClient, options: RequestOptions) => Promise<T>,
     /** What it asks for, if that is not what the command works on. */
     resource = this.resource,
+    /** For an answer that takes longer than others to start. */
+    timeoutMs = this.timings.requestTimeoutMs,
   ): Promise<T> {
     for (;;) {
       try {
-        const answer = await this.attempt(send);
+        const answer = await this.attempt(send, timeoutMs);
         if (this.outage && this.upSince === undefined) this.notice('Connected again.');
         this.upSince ??= Date.now();
         return answer;
@@ -182,12 +184,13 @@ export class RuntimeConnection {
 
   private async attempt<T>(
     send: (client: RuntimeClient, options: RequestOptions) => Promise<T>,
+    timeoutMs: number,
   ): Promise<T> {
     // Until the answer starts; a stream stays open after it.
     const timeout = new AbortController();
     const timer = setTimeout(
       () => timeout.abort(new DOMException('The runtime did not answer', 'TimeoutError')),
-      this.timings.requestTimeoutMs,
+      timeoutMs,
     );
     const options = { signal: AbortSignal.any([this.signal, timeout.signal]) };
     try {

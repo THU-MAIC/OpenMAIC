@@ -33,6 +33,8 @@ import {
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { PROVIDERS, type ProviderId } from '@/lib/ai/providers';
 import type { CatalogueModel } from '@/lib/config/provider-presets';
+import { listProviderModels, testProvider } from '@/lib/model-settings/provider-checks';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { formatContextWindow } from './utils';
 import { PROVIDER_SIGNUP_LINKS } from './provider-links';
 import { ModelEditDialog } from './model-edit-dialog';
@@ -43,9 +45,21 @@ import {
   saveServiceProvider,
   type ProviderFields,
   type ServicePanelProps,
-  verifySavedModel,
+  type T,
 } from './server-settings';
 import { cn } from '@/lib/utils';
+
+/** Why a provider's models could not be listed; the server's text is for next to the button. */
+function fetchModelsErrorText(error: unknown, t: T): string {
+  if (!(error instanceof RuntimeApiError)) return t('settings.fetchModelsFailed');
+  const { code, status, message, messageKey } = error;
+  if (code === 'PROVIDER_ACTION_REQUIRED') {
+    return messageKey ? t(messageKey, { defaultValue: message }) : message;
+  }
+  if (code === 'PROVIDER_AUTH_FAILED') return t('settings.fetchModelsAuthError');
+  if (status === 404) return t('settings.fetchModelsNoEndpoint');
+  return message || t('settings.fetchModelsFailed');
+}
 
 /**
  * A language model service: its key (write-only), its endpoint where the
@@ -106,7 +120,7 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
       return;
     }
     try {
-      const data = await verifySavedModel(entry.id, models[0].id);
+      const data = await testProvider(entry.id, { capability: 'chat', model: models[0].id });
       if (data.success) {
         setTestStatus('success');
         setTestMessage(t('settings.connectionSuccess'));
@@ -126,47 +140,26 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
     setFetchStatus('fetching');
     setFetchMessage('');
     try {
-      const response = await fetch('/api/provider/probe-models', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: entry.id }),
-      });
-      const data = await response.json();
-      if (response.ok && data.success) {
-        const ids: string[] = (data.models || []).map((m: { id: string }) => m.id);
-        const current = models.map((model) => model.id);
-        const additions = ids.filter((id) => !current.includes(id));
-        // Report models as added only once the server saved them; a refused
-        // or lost write leaves a failure the user can retry.
-        if (additions.length && !(await saveModels([...current, ...additions]))) {
-          setFetchStatus('error');
-          setFetchMessage(t('settings.serverConfig.fetchNotSaved'));
-          return;
-        }
-        setFetchStatus('success');
-        setFetchMessage(
-          t('settings.fetchModelsResult')
-            .replace('{added}', String(additions.length))
-            .replace('{total}', String(ids.length)),
-        );
-      } else if (data.errorCode === 'PROVIDER_ACTION_REQUIRED') {
+      const listed = await listProviderModels(entry.id);
+      const ids = listed.models.map((model) => model.id);
+      const current = models.map((model) => model.id);
+      const additions = ids.filter((id) => !current.includes(id));
+      // Report models as added only once the server saved them; a refused
+      // or lost write leaves a failure the user can retry.
+      if (additions.length && !(await saveModels([...current, ...additions]))) {
         setFetchStatus('error');
-        setFetchMessage(
-          data.messageKey ? t(data.messageKey, { defaultValue: data.error }) : data.error,
-        );
-      } else if (response.status === 404) {
-        setFetchStatus('error');
-        setFetchMessage(t('settings.fetchModelsNoEndpoint'));
-      } else if (response.status === 401) {
-        setFetchStatus('error');
-        setFetchMessage(t('settings.fetchModelsAuthError'));
-      } else {
-        setFetchStatus('error');
-        setFetchMessage(data.error || t('settings.fetchModelsFailed'));
+        setFetchMessage(t('settings.serverConfig.fetchNotSaved'));
+        return;
       }
-    } catch {
+      setFetchStatus('success');
+      setFetchMessage(
+        t('settings.fetchModelsResult')
+          .replace('{added}', String(additions.length))
+          .replace('{total}', String(ids.length)),
+      );
+    } catch (error) {
       setFetchStatus('error');
-      setFetchMessage(t('settings.fetchModelsFailed'));
+      setFetchMessage(fetchModelsErrorText(error, t));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry.id, models, t]);

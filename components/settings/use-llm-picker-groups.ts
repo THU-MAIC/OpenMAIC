@@ -1,8 +1,9 @@
 'use client';
 
-// 共享的 LLM 模型组构建：课程模型配置与首页工具栏的模型选择器共用同一份
-// 「工作区可用的语言模型服务 + 套餐组置顶 + 组内套餐推荐序」逻辑。服务与模型
-// 来自服务端的模型设置视图（/api/model-config），浏览器不保存任何 provider。
+// Builds the groups of language models for the course model settings and for the
+// picker in the home toolbar: the language services this workspace can use, plans
+// first, and in a plan its recommended order. Services and models come from the
+// server's view of the model settings; the browser stores no provider.
 
 import { isServerAccount, useServerAccountConnection } from '@/lib/model-settings/server-accounts';
 import type { ProviderView } from '@/lib/model-settings/client';

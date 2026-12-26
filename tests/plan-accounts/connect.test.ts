@@ -15,7 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TokenPlanPreset } from '@/lib/config/token-plan-presets';
 import type { PlanAccountStart } from '@/lib/plan-accounts/shared';
 import type { OwnerAuthMethod } from '@/lib/server/identity/types';
-import type { ModelSettingsView } from '@/lib/server/model-config/settings';
+import type { ModelSettings } from '@/runtime/contract/generated/sdk';
+import { callModelSettings } from '@/tests/helpers/model-settings-handlers';
 
 const demo = vi.hoisted(() => ({
   account: {
@@ -186,7 +187,7 @@ describe('connecting a token plan with an account', () => {
 
   function request(path: string, body: unknown, { user = 'alice', origin = LOCAL } = {}) {
     return new NextRequest(`${origin}${path}`, {
-      method: path.startsWith('/api/model-config') ? 'PUT' : 'POST',
+      method: 'POST',
       headers: {
         'content-type': 'application/json',
         'sec-fetch-site': 'same-origin',
@@ -229,11 +230,8 @@ describe('connecting a token plan with an account', () => {
   }
 
   async function settings(user = 'alice') {
-    const { GET } = await import('@/app/api/model-config/route');
-    const response = await GET(
-      new NextRequest(`${LOCAL}/api/model-config`, { headers: { 'x-test-session': user } }),
-    );
-    return (await response.json()) as ModelSettingsView;
+    const response = await callModelSettings('getModelSettings', { ownerId: `user:${user}` });
+    return (await response.json()) as ModelSettings;
   }
 
   async function savedKey(user = 'alice') {
@@ -245,10 +243,11 @@ describe('connecting a token plan with an account', () => {
   }
 
   const change = async (body: Record<string, unknown>) => {
-    const { PUT } = await import('@/app/api/model-config/route');
-    const { revision } = await settings();
-    const response = await PUT(request('/api/model-config', { revision, change: body }));
-    expect(response.status).toBe(200);
+    const { seq: expectedSeq } = await settings();
+    const response = await callModelSettings('updateModelSettings', {
+      body: { expectedSeq, change: body },
+    });
+    expect(response.status).toBe(202);
   };
 
   /** Let the next request ask the provider again without waiting out the interval. */

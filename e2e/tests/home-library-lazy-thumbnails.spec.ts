@@ -1,7 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { test, expect } from '../fixtures/base';
 import { defaultTheme } from '../fixtures/test-data/slide-theme';
-import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
+import { gotoSettled, seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 
 const COURSE_COUNT = 24;
 /** COURSE_THUMBNAIL_CONCURRENCY in lib/hooks/use-course-thumbnails.ts. */
@@ -45,7 +45,7 @@ async function seedCourse(page: Page, stageId: string, name: string, updatedAt: 
 }
 
 async function seedLibrary(page: Page, prefix: string): Promise<string[]> {
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoSettled(page, '/');
   const names: string[] = [];
   const now = Date.now();
   for (let i = 0; i < COURSE_COUNT; i++) {
@@ -149,7 +149,7 @@ test.describe('Home library loading', () => {
     page,
   }) => {
     const prefix = `Cached ${crypto.randomUUID().slice(0, 6)}`;
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoSettled(page, '/');
     const now = Date.now();
     const ids = [0, 1, 2].map(() => uniqueStageId('e2e-cached-thumbnail'));
     for (const [i, id] of ids.entries()) {

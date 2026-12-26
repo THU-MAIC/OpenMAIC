@@ -86,8 +86,11 @@ test('renders poster and opening-frame thumbnails without media requests and ope
   const failed: string[] = [];
   const mediaLoads: string[] = [];
   page.on('requestfailed', (request) => {
+    const { pathname, searchParams } = new URL(request.url());
     // Next may abort a fully received RSC prefetch stream.
-    if (new URL(request.url()).searchParams.has('_rsc')) return;
+    if (searchParams.has('_rsc')) return;
+    // The page's notification stream stays open until the page is left.
+    if (pathname === '/api/v1/notifications') return;
     failed.push(`${request.resourceType()} ${request.url()} ${request.failure()?.errorText}`);
   });
   page.on('request', (request) => {

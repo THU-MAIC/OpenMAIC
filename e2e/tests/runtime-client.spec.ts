@@ -160,14 +160,14 @@ for (const mode of ['together', 'separate'] as const) {
 
     /** The event streams the page holds open, and every address it called. */
     function watch(page: Page) {
-      const open = new Set<unknown>();
+      const open = new Map<unknown, string>();
       const called = new Set<string>();
       let most = 0;
       page.on('request', (request) => {
         const { pathname } = new URL(request.url());
         called.add(pathname);
         if (!/\/(events|notifications)$/.test(pathname)) return;
-        open.add(request);
+        open.set(request, pathname);
         most = Math.max(most, open.size);
       });
       page.on('requestfinished', (request) => open.delete(request));
@@ -183,7 +183,7 @@ for (const mode of ['together', 'separate'] as const) {
         replacing = false;
         open.clear();
       });
-      return { open, called, most: () => most };
+      return { open: () => [...open.values()], called, most: () => most };
     }
 
     async function startCourse(page: Page): Promise<string> {
@@ -227,15 +227,15 @@ for (const mode of ['together', 'separate'] as const) {
       await preview.waitForReviewOpportunity();
       await page.reload();
       await expect(preview.confirmOutlinesButton).toBeEnabled({ timeout: 30_000 });
-      // It waits for its owner now: no connection is held for it.
-      await expect.poll(() => watched.open.size).toBe(0);
+      // It waits for its owner now: no connection is held for it, only the page's own.
+      await expect.poll(watched.open).toEqual(['/api/v1/notifications']);
 
       await preview.confirmOutlines();
       await preview.waitForRedirectToClassroom();
       await expectFollowed(following, page, id);
       await page.goto(origin);
       await expect(page.getByText('Photosynthesis').first()).toBeVisible();
-      await expect.poll(() => watched.open.size).toBe(0);
+      await expect.poll(watched.open).toEqual(['/api/v1/notifications']);
       expect(watched.most()).toBeLessThanOrEqual(2);
       expect([...watched.called].filter((name) => name.startsWith('/api/generation-runs'))).toEqual(
         [],
@@ -346,8 +346,8 @@ for (const mode of ['together', 'separate'] as const) {
         .click();
       await expect(page.getByTestId('edit-add-page').first()).toBeVisible({ timeout: 30_000 });
       await expect
-        .poll(() => watched.open.size, { message: 'the page holds its one stream' })
-        .toBe(1);
+        .poll(watched.open, { message: 'the page holds its one stream' })
+        .toEqual(['/api/v1/notifications']);
 
       expect(await openmaic('courses', 'rename', id, 'New name').exited).toBe(0);
       const other = await page.request.put(`${at}/scenes/scene-2`, {

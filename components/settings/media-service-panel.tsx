@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Loader2, CheckCircle2, XCircle, Zap } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { CatalogueModel } from '@/lib/config/provider-presets';
+import { testProvider } from '@/lib/model-settings/provider-checks';
 import { cn } from '@/lib/utils';
 import {
   ApiKeyField,
@@ -16,20 +17,6 @@ import {
   saveServiceProvider,
   type ServicePanelProps,
 } from './server-settings';
-
-/** Test a saved image or video service on the server, with its stored key. */
-async function verifySavedMedia(
-  kind: 'image' | 'video',
-  providerId: string,
-  modelId?: string,
-): Promise<{ success: boolean; error?: string }> {
-  const response = await fetch(`/api/verify-${kind}-provider`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ provider: providerId, ...(modelId ? { model: modelId } : {}) }),
-  });
-  return (await response.json()) as { success: boolean; error?: string };
-}
 
 /**
  * An image or video service: its key (write-only) with a connection test, the
@@ -83,7 +70,10 @@ export function MediaServicePanel({
     setTestStatus('idle');
     setTestMessage('');
     try {
-      const data = await verifySavedMedia(kind, entry.id, models[0]?.id);
+      const data = await testProvider(entry.id, {
+        capability: kind,
+        ...(models[0]?.id ? { model: models[0].id } : {}),
+      });
       if (data.success) {
         setTestStatus('success');
         setTestMessage(success);
