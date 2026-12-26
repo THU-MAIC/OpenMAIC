@@ -37,7 +37,20 @@ const LIST_TIMEOUT_MS = 15_000;
 /** How long sending the same message again counts as trying the lost one again. */
 const RESUME_WITHIN_MS = 5 * 60_000;
 
+/** What makes sending a message again the same command: its key, and the body it had. */
+export interface MessageCommand {
+  readonly key: string;
+  readonly locale: string | undefined;
+}
+
+export const newMessageCommand = (): MessageCommand => ({
+  key: newCommandId('message'),
+  locale: supportedLocaleOf(i18n.language),
+});
+
 export interface OutgoingMessage {
+  /** Given by a sender that keeps what did not go, to send it again itself. */
+  readonly command?: MessageCommand;
   readonly text: string;
   readonly materials?: readonly { readonly materialId: string }[];
   readonly courseRefs?: readonly CourseRef[];
@@ -54,10 +67,6 @@ export interface NewConversation extends OutgoingMessage {
 export const isQuestionClosed = (error: unknown): boolean =>
   error instanceof RuntimeApiError && error.code === 'QUESTION_CLOSED';
 
-/** The code a command was refused with; none when no answer came. */
-export const commandFailureCode = (error: unknown): string | undefined =>
-  error instanceof RuntimeApiError ? error.code : undefined;
-
 /**
  * What the user is told of a command that did not go through: by the code of
  * the refusal, or `fallbackKey`. The server's own text goes to the console.
@@ -67,18 +76,29 @@ export function commandFailureText(
   t: Parameters<typeof errorText>[0],
   fallbackKey: string,
 ): string {
-  const code = commandFailureCode(error);
+  return errorText(t, commandFailureCode(error), fallbackKey);
+}
+
+/** The code of the refusal, if there was one. The error goes to the console. */
+export function commandFailureCode(error: unknown): string | undefined {
+  const code = error instanceof RuntimeApiError ? error.code : undefined;
   log.warn(`A command of the conversation failed (${code ?? 'no answer'}):`, error);
-  return errorText(t, code, fallbackKey);
+  return code;
 }
 
 export const isUnknownSkill = (error: unknown): boolean =>
   error instanceof RuntimeApiError && error.code === 'UNKNOWN_SKILL';
 
 /** The body of a message, naming only what it has. */
-function bodyOf({ text, materials, courseRefs, elementRefs }: OutgoingMessage): CreateSessionBody {
+function bodyOf({
+  text,
+  materials,
+  courseRefs,
+  elementRefs,
+  command,
+}: OutgoingMessage): CreateSessionBody {
   // The language of the interface, for the wording of what the message carries.
-  const locale = supportedLocaleOf(i18n.language);
+  const locale = command ? command.locale : supportedLocaleOf(i18n.language);
   return {
     text,
     ...(materials?.length ? { materialIds: materials.map(({ materialId }) => materialId) } : {}),
@@ -112,7 +132,9 @@ export function createSessionClient(fetchImpl: typeof fetch) {
     sessionId: string,
     body: object,
     send: (idempotencyKey: string) => Promise<CommandReceipt>,
+    command?: MessageCommand,
   ): Promise<CommandReceipt> {
+    if (command) return sendCommand(kind, send, command.key);
     const said = JSON.stringify([kind, body]);
     const lost = unanswered.get(sessionId);
     const again = lost?.said === said && Date.now() - lost.at < RESUME_WITHIN_MS;
@@ -158,16 +180,24 @@ export function createSessionClient(fetchImpl: typeof fetch) {
         ...(skill ? { skill } : {}),
         ...(courseId ? { courseId } : {}),
       };
-      const receipt = await say('create-session', '', body, (idempotencyKey) =>
-        runtime.createSession({ idempotencyKey, body }),
+      const receipt = await say(
+        'create-session',
+        '',
+        body,
+        (idempotencyKey) => runtime.createSession({ idempotencyKey, body }),
+        message.command,
       );
       return receipt.resource.id;
     },
 
     sendMessage(id: string, message: OutgoingMessage): Promise<CommandReceipt> {
       const body = bodyOf(message);
-      return say('send-message', id, body, (idempotencyKey) =>
-        runtime.sendSessionMessage({ id, idempotencyKey, body }),
+      return say(
+        'send-message',
+        id,
+        body,
+        (idempotencyKey) => runtime.sendSessionMessage({ id, idempotencyKey, body }),
+        message.command,
       );
     },
 
@@ -175,6 +205,7 @@ export function createSessionClient(fetchImpl: typeof fetch) {
     answerQuestion(
       id: string,
       { questionSeq, source, optionIds, written }: QuestionAnswer,
+      command?: MessageCommand,
     ): Promise<CommandReceipt> {
       const body = {
         questionSeq,
@@ -182,8 +213,12 @@ export function createSessionClient(fetchImpl: typeof fetch) {
         ...(optionIds?.length ? { optionIds } : {}),
         ...(written ? { text: written } : {}),
       };
-      return say('answer-question', id, body, (idempotencyKey) =>
-        runtime.answerSessionQuestion({ id, idempotencyKey, body }),
+      return say(
+        'answer-question',
+        id,
+        body,
+        (idempotencyKey) => runtime.answerSessionQuestion({ id, idempotencyKey, body }),
+        command,
       );
     },
 

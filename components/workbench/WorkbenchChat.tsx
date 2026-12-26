@@ -76,7 +76,9 @@ import {
   commandFailureCode,
   commandFailureText,
   isQuestionClosed,
+  newMessageCommand,
   workbenchSessions,
+  type MessageCommand,
   type OutgoingMessage,
 } from '@/lib/workbench/session-client';
 import { useNewChatHost } from '@/lib/workbench/new-chat-host';
@@ -94,7 +96,7 @@ import {
   type MaterialSeed,
 } from './compose-extras';
 import { insertSkillHandle, seedSlashQuery } from '@/lib/workbench/composer-skills';
-import { useComposerDraft } from './use-composer-draft';
+import { useComposerDraft, type UnsentMessage } from './use-composer-draft';
 import { useInlineMentions } from './use-inline-mentions';
 import {
   expandMentions,
@@ -134,7 +136,6 @@ import { whileSending } from '@/lib/workbench/conversation-activity';
 import { invalidateAgentSkills } from '@/lib/workbench/agent-skills';
 import type { AgentFixDraftSeed } from '@/lib/workbench/agent-fix-handoff';
 import { settleSentElementRefs } from '@/lib/workbench/element-ref-send-result';
-import { useErrorToast } from '@/components/error-action';
 import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 
 /**
@@ -150,7 +151,7 @@ async function deliver(
   const receipt = await whileSending(
     sessionId,
     answer && bare
-      ? workbenchSessions.answerQuestion(sessionId, answer)
+      ? workbenchSessions.answerQuestion(sessionId, answer, message.command)
       : workbenchSessions.sendMessage(sessionId, message),
   );
   return {
@@ -161,8 +162,35 @@ async function deliver(
   };
 }
 
+/** What a user bubble shows of a message that is not in the log. */
+function bubbleOf({
+  text,
+  materials,
+  elementRefs = [],
+  courseRefs = [],
+}: Pick<UnsentMessage, 'text' | 'materials' | 'elementRefs' | 'courseRefs'>) {
+  return {
+    text,
+    ...(materials.length ? { materials: materials.map(sentMaterialOf) } : {}),
+    ...(elementRefs.length ? { elementRefs: [...elementRefs] } : {}),
+    ...(courseRefs.length ? { courseRefs: [...courseRefs] } : {}),
+  };
+}
+
+/** The unsent messages without an option picked for the question `answer` is to. */
+const withoutPick = (unsent: readonly UnsentMessage[], answer: QuestionAnswer | undefined) =>
+  answer
+    ? unsent.filter(
+        (message) =>
+          !message.answer ||
+          !!message.answer.written ||
+          message.answer.questionSeq !== answer.questionSeq,
+      )
+    : unsent;
+
 const NO_ELEMENT_REFS: ElementRef[] = [];
 const NO_COURSE_REFS: CourseRef[] = [];
+const NO_UNSENT: readonly UnsentMessage[] = [];
 /** How long another conversation's transcript may stay up while the next one loads. */
 const TRANSCRIPT_RETENTION_GRACE_MS = 1_000;
 
@@ -226,7 +254,6 @@ export function WorkbenchChat({
   onStartNewChat?: () => void;
 }) {
   const { t } = useI18n();
-  const errorToast = useErrorToast();
   const { composerNotice } = useWorkbenchShellExtensions();
   const sessionId = useWorkbenchStore((s) => s.sessionId);
   /**
@@ -358,12 +385,15 @@ export function WorkbenchChat({
     ? settledTranscriptRef.current
     : null;
   // While a just-created conversation replays, the bubble already sent stays.
-  const displayedChat =
-    catchingUp && openingMessage && retainedTranscript
-      ? retainedTranscript.chat.some((node) => node.key === openingMessage.key)
-        ? retainedTranscript.chat
-        : [...retainedTranscript.chat, openingMessage]
-      : (retainedTranscript?.chat ?? liveChat);
+  const displayedChat = useMemo(
+    () =>
+      catchingUp && openingMessage && retainedTranscript
+        ? retainedTranscript.chat.some((node) => node.key === openingMessage.key)
+          ? retainedTranscript.chat
+          : [...retainedTranscript.chat, openingMessage]
+        : (retainedTranscript?.chat ?? liveChat),
+    [catchingUp, openingMessage, retainedTranscript, liveChat],
+  );
   const displayedPlan = retainedTranscript?.plan ?? plan;
 
   const fenceOwner = conversation === undefined ? composerOwnerId : conversation;
@@ -429,6 +459,8 @@ export function WorkbenchChat({
   const sendDraft = useRef(0);
   /** What the send in flight carries, until it settles or is released. */
   const removeSendingMaterials = useRef<(() => void) | null>(null);
+  /** The unsent messages that have been on screen (see `resetComposer`). */
+  const shownUnsent = useRef(new WeakSet<UnsentMessage>());
   /**
    * Leave the send in flight to finish on its own: its completion no longer
    * restores text, settles picks or holds the busy and STOP state (see
@@ -529,7 +561,6 @@ export function WorkbenchChat({
   const handOverKey = seedTargeted ? materialSeed.key : null;
   const resetComposer = () => {
     releaseSend();
-    composer.pendingMessage.current = null;
     replaceDraft('');
     pendingCaret.current = null;
     pickedMaterials.clear();
@@ -538,6 +569,10 @@ export function WorkbenchChat({
     inlineMentions.reset();
     setSlashDismissed(null);
     setMentionDismissed(null);
+    // One that failed while the teacher was elsewhere has not been seen yet.
+    composer.setUnsent(
+      composer.fields.unsent.filter((message) => !shownUnsent.current.has(message)),
+    );
     setMentionOpen(false);
     materials.startOver();
     const elementRefs = useElementRefsStore.getState();
@@ -829,8 +864,36 @@ export function WorkbenchChat({
     }
   }, [chat, sessionId]);
 
+  // At the end of the transcript, once it is this conversation's.
+  const unsent = !catchingUp && ownerAttached ? composer.fields.unsent : NO_UNSENT;
+  useEffect(() => {
+    for (const message of unsent) shownUnsent.current.add(message);
+  }, [unsent]);
+  const sendAgainRef = useRef(sendAgain);
+  sendAgainRef.current = sendAgain;
+  const shownChat = useMemo(
+    () =>
+      unsent.length === 0
+        ? displayedChat
+        : [
+            ...displayedChat,
+            ...unsent.flatMap((message): ChatNode[] => [
+              { key: `unsent-${message.command.key}`, kind: 'user', ...bubbleOf(message) },
+              {
+                key: `unsent-notice-${message.command.key}`,
+                kind: 'system',
+                tone: 'error',
+                text: '',
+                copyKey: 'workbench.chat.sendFailed',
+                errorCode: message.errorCode,
+                onRetry: () => void sendAgainRef.current(message),
+              },
+            ]),
+          ],
+    [displayedChat, unsent],
+  );
   const { scrollRef, viewportRef, contentRef, isNearBottom, scrollToBottom } =
-    useWorkbenchAutoscroll(displayedChat);
+    useWorkbenchAutoscroll(shownChat);
   // The transcript's column centers inside the scroll viewport, whose content box
   // is narrower than the footer's by however much the scrollbar reserves — 0 with
   // overlay scrollbars, ~15px classic. The footer pads its right by that MEASURED
@@ -1041,7 +1104,7 @@ export function WorkbenchChat({
   // Pure-derived: the idle placeholder owns the rail only while it is truly
   // empty — no messages, not catching up, no run live. It disappears the
   // instant a bubble lands or a send flips the composer to STOP.
-  const showEmptyState = shouldShowWorkbenchEmptyState({ chat: liveChat, catchingUp, live });
+  const showEmptyState = shouldShowWorkbenchEmptyState({ chat: shownChat, catchingUp, live });
   // Where the composer sits, and therefore how much of the viewport the
   // transcript gets. See `composerLayout`.
   const layout = composerLayout(takeover !== null);
@@ -1227,6 +1290,8 @@ export function WorkbenchChat({
       courses: readonly CourseRef[] = [],
       /** Set when the message is the answer to an `ask_user` question. */
       questionAnswer?: QuestionAnswer,
+      /** Set when the message failed before: it is the same one. */
+      command: MessageCommand = newMessageCommand(),
     ): Promise<{
       accepted: boolean;
       elementRefsAccepted: boolean;
@@ -1265,10 +1330,11 @@ export function WorkbenchChat({
         const result = sessionId
           ? await deliver(
               sessionId,
-              { text, materials: attachments, elementRefs: refs, courseRefs: courses },
+              { command, text, materials: attachments, elementRefs: refs, courseRefs: courses },
               questionAnswer,
             )
           : await draftConversation!.start({
+              command,
               text,
               materials: attachments,
               elementRefs: refs,
@@ -1283,6 +1349,8 @@ export function WorkbenchChat({
                 if (!superseded()) createdHere.current = createdId;
               },
             });
+        // An option picked again after it failed to go is not left to send twice.
+        if (questionAnswer) composer.setUnsent(withoutPick(composer.fields.unsent, questionAnswer));
         // The busy and STOP state now belong to the new draft or the other
         // conversation (`releaseSend` reset them); the message itself went
         // where it went.
@@ -1323,12 +1391,21 @@ export function WorkbenchChat({
           return { accepted: false, elementRefsAccepted: false, closed: true };
         }
         answeredHere.current = null;
-        // Still said: the teacher typed that message and should know it did
-        // not go. Its text is not put back into the new draft.
-        errorToast(
-          commandFailureText(err, t, 'workbench.chat.sendFailed'),
-          commandFailureCode(err),
-        );
+        // Said in the conversation it was for, whichever is on screen: `composer`
+        // is the draft it was sent from, and shows it with a way to send it again.
+        composer.setUnsent([
+          ...withoutPick(composer.fields.unsent, questionAnswer),
+          {
+            command,
+            sessionId: sessionId ?? null,
+            text,
+            materials: attachments,
+            elementRefs: refs,
+            courseRefs: courses,
+            answer: questionAnswer,
+            errorCode: commandFailureCode(err),
+          },
+        ]);
         if (superseded()) {
           return {
             accepted: false,
@@ -1353,8 +1430,8 @@ export function WorkbenchChat({
     [
       busy,
       canSend,
+      composer,
       draftConversation,
-      errorToast,
       keepUnsent,
       materials,
       seededCourse,
@@ -1389,13 +1466,32 @@ export function WorkbenchChat({
     };
   }, [answerQuestion]);
 
+  /** A draft's first message is on screen at once (see `openingMessage`). */
+  const showOpening = (
+    message: Pick<UnsentMessage, 'text' | 'materials' | 'elementRefs' | 'courseRefs'>,
+  ) => {
+    if (sessionId || !draftConversation) return;
+    setOpeningMessage({ key: `opening-${Date.now()}`, kind: 'user', ...bubbleOf(message) });
+  };
+
+  async function sendAgain(message: UnsentMessage) {
+    const { text, materials: files, elementRefs: refs, courseRefs, answer } = message;
+    if (!canSend || busy || !composer.fields.unsent.includes(message)) return;
+    composer.setUnsent(composer.fields.unsent.filter((other) => other !== message));
+    showOpening(message);
+    // A command is for one target. If a later message started this conversation,
+    // the one that was to start it is now an ordinary message to it.
+    const command =
+      message.sessionId === (sessionId ?? null) ? message.command : newMessageCommand();
+    const result = await submit(text, [...files], refs, courseRefs, answer, command);
+    if (!result.accepted && !result.superseded) setOpeningMessage(null);
+  }
+
   async function send() {
     // What is in the box IS the message — skill handles included — with each
     // `@` mention written out in full; the references go beside it as before.
     const text = expandMentions(draft, inlineMentions.mentions);
     const hasWords = !!stripMentions(draft, inlineMentions.mentions);
-    const typed = draft;
-    const sentMentions = inlineMentions.mentions;
     if (
       (!hasWords && materials.attachments.length === 0) ||
       busy ||
@@ -1425,19 +1521,12 @@ export function WorkbenchChat({
     // The named courses go WITH this message: out of the composer now, so the
     // next message does not carry them and nothing is left behind as a pill.
     if (selectedCourses.length > 0) useCourseRefsStore.getState().clear();
-    // A draft's first message is on screen at once (see `openingMessage`).
-    if (!sessionId && draftConversation) {
-      setOpeningMessage({
-        key: `opening-${Date.now()}`,
-        kind: 'user',
-        text,
-        ...(selectedMaterials.length ? { materials: selectedMaterials.map(sentMaterialOf) } : {}),
-        ...(selectedRefs.length ? { elementRefs: [...selectedRefs] } : {}),
-        ...(selectedCourses.length ? { courseRefs: [...selectedCourses] } : {}),
-      });
-    }
-    const message = Symbol();
-    composer.pendingMessage.current = message;
+    showOpening({
+      text,
+      materials: selectedMaterials,
+      elementRefs: selectedRefs,
+      courseRefs: selectedCourses,
+    });
     // Clear first so Enter does not freeze the box on the in-flight POST.
     replaceDraft('');
     inlineMentions.reset();
@@ -1453,43 +1542,26 @@ export function WorkbenchChat({
       selectedCourses,
       composerAnswerFor(pending, text),
     );
-    if (composer.pendingMessage.current !== message) return;
-    composer.pendingMessage.current = null;
-    // A closed question already kept its answer. After navigation only a
-    // refused first message belongs back in its original, untouched draft.
-    if (result.closed) return;
-    if (result.superseded) {
-      const untouched =
-        !composer.fields.draft || composer.fields.draft === seededCourse.current?.text;
-      if (result.accepted || !draftConversation || sessionId || !untouched) return;
-    }
-    if (result.accepted) {
-      // One staging list serves every conversation this pane shows, so the
-      // sent picks leave it even when the conversation changed meanwhile;
-      // removeSent matches the sent objects, so later picks stay.
-      materials.removeSent(selectedMaterials);
-      // Remove only this request's snapshot. Picks added while POST was pending
-      // belong to the next message and must survive; an owner change meanwhile
-      // also fences this completion from session B's draft. On the draft path the
-      // owner key is the draft's, and the switch to the real session clears it
-      // anyway — settling by the same key keeps the two paths one path.
-      settleSentElementRefs({
-        sessionId: composerOwnerId!,
-        sent: selectedRefs,
-        elementRefsAccepted: result.elementRefsAccepted,
-        warnUnsupported: () => toast.warning(t('workbench.chat.elementRefsNotAccepted')),
-      });
-    } else {
-      // The opening bubble belongs to the current conversation. The original
-      // draft may already be back on screen and own the course picks again.
-      if (!result.superseded) setOpeningMessage(null);
-      replaceDraft(typed);
-      inlineMentions.restore(sentMentions);
-      const courses = useCourseRefsStore.getState();
-      if (courses.ownerSessionId === composerOwnerId) {
-        for (const ref of selectedCourses) courses.add(ref);
-      }
-    }
+    // A hand-over started a new draft meanwhile and already cleared this one's
+    // text, picks and references, or the composer moved to another
+    // conversation: nothing it shows now is this send's to settle or restore.
+    // A refused answer is back in the composer already (see `keepUnsent`).
+    if (result.superseded || result.closed) return;
+    // One that failed is in the transcript with all it carried (`sendAgain`).
+    if (!result.accepted) setOpeningMessage(null);
+    // removeSent matches the sent objects, so later picks stay.
+    materials.removeSent(selectedMaterials);
+    // Remove only this request's snapshot. Picks added while POST was pending
+    // belong to the next message and must survive; an owner change meanwhile
+    // also fences this completion from session B's draft. On the draft path the
+    // owner key is the draft's, and the switch to the real session clears it
+    // anyway — settling by the same key keeps the two paths one path.
+    settleSentElementRefs({
+      sessionId: composerOwnerId!,
+      sent: selectedRefs,
+      elementRefsAccepted: result.elementRefsAccepted || !result.accepted,
+      warnUnsupported: () => toast.warning(t('workbench.chat.elementRefsNotAccepted')),
+    });
   }
 
   // The transcript and the composer share ONE column class — see `chatColumn`.
@@ -1548,10 +1620,10 @@ export function WorkbenchChat({
                   showEmptyState ? 'flex flex-col items-center justify-center' : undefined,
                 )}
               >
-                {displayedChat.length > 0 ? (
+                {shownChat.length > 0 ? (
                   <ChatTimeline
                     sessionId={sessionId}
-                    chat={displayedChat}
+                    chat={shownChat}
                     plan={displayedPlan}
                     turnActive={live}
                     onAnswer={answerQuestion}

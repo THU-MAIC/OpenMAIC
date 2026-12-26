@@ -5,6 +5,7 @@
  *
  */
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import type { MessageCommand } from './session-client';
 import type { WorkbenchMaterial } from './session-store';
 import type { ElementRef } from './element-refs';
 import type { CourseRef } from './course-refs';
@@ -155,6 +156,7 @@ export interface WorkbenchDraftConversation {
   readonly ownerKey: string;
   readonly start: (message: {
     readonly text: string;
+    readonly command?: MessageCommand;
     readonly materials: readonly WorkbenchMaterial[];
     readonly elementRefs: readonly ElementRef[];
     readonly courseRefs: readonly CourseRef[];

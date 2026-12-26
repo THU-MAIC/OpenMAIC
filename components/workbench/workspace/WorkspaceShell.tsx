@@ -76,6 +76,7 @@ import { OwnerSessionClient } from '@/lib/workbench/owner-session-client';
 import { useRunningSessions } from '@/lib/workbench/running-sessions';
 import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
 import { resolveCourseChatBootstrap } from '@/lib/workbench/course-chat-bootstrap';
+import type { MessageCommand } from '@/lib/workbench/session-client';
 import { startConversationWithFirstMessage } from '@/lib/workbench/first-message-session';
 import { createdCourseTabsToOpen } from '@/lib/workbench/created-course-tabs';
 import {
@@ -1748,6 +1749,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
               : {}),
             start: async (message: {
               readonly text: string;
+              readonly command?: MessageCommand;
               readonly materials: readonly WorkbenchMaterial[];
               readonly elementRefs: readonly ElementRef[];
               readonly courseRefs: readonly CourseRef[];
