@@ -58,10 +58,10 @@ describe('model settings client', () => {
   });
 
   it('enriches the current saved choices without delaying settings or reviving a replaced view', async () => {
-    const endpoint = '/api/chatgpt-plan/models';
+    const endpoint = '/api/v1/plans/chatgpt-plan/models';
     const personal = {
       ...workspaceProvider('personal'),
-      accountModelsUrl: endpoint,
+      accountPlan: 'chatgpt-plan',
       capabilities: { chat: { models: [{ id: 'one', name: 'one' }] } },
     };
     const view = makeView({ revision: 1, providers: [personal] });
@@ -78,7 +78,6 @@ describe('model settings client', () => {
     expect(pending).toHaveLength(1);
     const catalogue = (name: string) =>
       json({
-        success: true,
         models: [
           { id: 'outside', name: 'Outside the saved list' },
           {

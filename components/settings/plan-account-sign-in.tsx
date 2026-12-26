@@ -63,7 +63,7 @@ export function PlanAccountSignIn({
             rel="noopener noreferrer"
             onClick={() => {
               // A page served over plain HTTP has no clipboard: the code is then typed.
-              void navigator.clipboard?.writeText(pending.userCode).catch(() => undefined);
+              void navigator.clipboard?.writeText(pending.userCode ?? '').catch(() => undefined);
             }}
           >
             {t(`${PA}.copyAndOpen`, { name })}

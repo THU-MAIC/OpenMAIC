@@ -11,7 +11,6 @@ import { chatGPTPlanAvailabilityError } from '@/lib/server/chatgpt-plan/availabi
 import type { ResolvedModel } from '@/lib/server/resolve-model';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import { accountModelInfo, type AccountModel } from '@/lib/model-settings/account-models';
-import { CHATGPT_PLAN_API } from '@/lib/chatgpt-plan/shared';
 
 export interface ServerLanguageModelAdapter {
   /** Why this installation cannot use the provider (caller-facing), or undefined. */
@@ -21,8 +20,6 @@ export interface ServerLanguageModelAdapter {
    * adapter refuses one the account does not list, in its own words.
    */
   model(modelId: string): Promise<{ languageModel: LanguageModel; account: AccountModel }>;
-  /** The owner's endpoint for refreshing the catalogue in settings. */
-  modelsUrl: string;
   /** The models the signed-in account offers. */
   listModels(): Promise<AccountModel[]>;
 }
@@ -32,7 +29,6 @@ const chatGPTPlanModels = () => import('@/lib/server/chatgpt-plan/model');
 
 const ADAPTERS: Record<string, ServerLanguageModelAdapter> = {
   'chatgpt-plan': {
-    modelsUrl: CHATGPT_PLAN_API.models,
     problem: chatGPTPlanAvailabilityError,
     model: async (modelId) => (await chatGPTPlanModels()).chatGPTPlanAccountModel(modelId),
     listModels: async () => (await chatGPTPlanModels()).listChatGPTPlanModels(),

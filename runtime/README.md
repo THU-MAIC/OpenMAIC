@@ -23,7 +23,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, imports, model settings, sandbox settings, skills, agents, usage, notifications, profile and preferences)
+├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, imports, model settings, sandbox settings, skills, agents, usage, plans, notifications, profile and preferences)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -61,7 +61,8 @@ What the forwarder does:
   cookie the resolution mints or renews is on every answer.
 - It passes the contract's operations only, with their own parameters and
   headers (`accept`, `idempotency-key`, `last-event-id`), and the body up to the
-  operation's limit. A `POST` from another site's page is refused (`403`).
+  operation's limit. A `POST` from another site's page is refused (`403`),
+  and so is reading a plan or its shop, which spends the owner's credential.
 - For a start, a confirmed outline and a Retry it also passes the browser's other headers, which a host's
   `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
   `x-openmaic-principal`, `x-openmaic-key-scope`, hop-by-hop headers and what
@@ -524,6 +525,28 @@ own `seq`; 0 is before the first change.
   a `learnerProfile`, an empty one included, keeps that. The host's
   `authorizeStart` sees the result, and a repeated key answers its receipt
   whatever the profile is by then.
+
+### Plans in the contract
+
+The `plans` resource is the sign-in to the account of a plan and what can be
+bought from it (`lib/server/chatgpt-plan/`, `lib/server/plan-accounts/`).
+
+- **Whose plan it is.** The ChatGPT plan is one connection of the installation:
+  every operation on it answers `403 PROVIDER_DISABLED` to anyone but the owner of a
+  personal installation. Any other plan is connected per owner, as a provider in
+  their model settings, where it is also read and disconnected: its connection,
+  models, notice, registration and `disconnect` answer `404` here.
+- **Where the browser returns to** follows from the `origin` in the body. Only an
+  `http` page on this machine (`localhost`, `127.0.0.1`, `[::1]`) is returned to,
+  always at `127.0.0.1` and its port. For any other origin, or none, the user
+  pastes the address (ChatGPT) or enters a code (other plans).
+- **The callback pages** (`/auth/callback`, `/oauth/{plan}/callback`) belong to the
+  web app. They pass the address they were opened with to `complete-sign-in`
+  without `attemptId`: its single-use `state` says whose sign-in it is, not the
+  caller. With `attemptId` the sign-in must also be the caller's.
+- **How a sign-in ends** is an `outcome` in a `200`, also when it did not connect.
+- **None of them is a command.** An answer may hold an address to sign in or to pay
+  at, so nothing of it is recorded, and nothing secret is logged.
 
 ### Generation runs in the contract
 

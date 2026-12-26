@@ -12,7 +12,6 @@ import { readWorkspaceModelConfig } from '@/lib/persistence/workspace-model-conf
 
 import { oliveCheckout } from './olive-checkout';
 import { PurchaseError } from './purchase-error';
-import { PlanAccountRequestError } from './route';
 
 const log = createLogger('PlanAccounts');
 
@@ -42,30 +41,26 @@ export interface PlanCheckout {
 
 const CHECKOUTS: Record<string, PlanCheckout> = { olive: oliveCheckout };
 
-/** Run a purchase request with the order API and credential of the owner's own provider. */
+/**
+ * Run a purchase request with the order API and credential of the owner's own
+ * provider; undefined when nothing can be bought for it.
+ */
 export async function withPlanCheckout<T>(
   ownerId: string,
-  providerId: unknown,
+  providerId: string,
   run: (checkout: PlanCheckout, connection: PlanConnection) => Promise<T>,
-): Promise<T> {
+): Promise<T | undefined> {
   const pool = (await getServerPersistenceProvider(process.env.DATABASE_URL ?? '')).pool;
   const providers = (await readWorkspaceModelConfig(pool, ownerId))?.config.providers ?? {};
-  const provider =
-    typeof providerId === 'string' && Object.hasOwn(providers, providerId)
-      ? providers[providerId]
-      : undefined;
+  const provider = Object.hasOwn(providers, providerId) ? providers[providerId] : undefined;
   const plan = TOKEN_PLAN_PRESETS.find((entry) => tokenPlanPresetId(entry.id) === provider?.preset);
   const checkout = plan && Object.hasOwn(CHECKOUTS, plan.id) ? CHECKOUTS[plan.id] : undefined;
   // A custom endpoint is not the plan's own: the credential stays with it.
-  if (!provider?.apiKey || provider.baseUrl || !plan?.account || !checkout) {
-    throw new PlanAccountRequestError(404, 'NOT_FOUND', 'Nothing can be bought for this provider');
-  }
+  if (!provider?.apiKey || provider.baseUrl || !plan?.account || !checkout) return undefined;
   try {
     return await run(checkout, { origin: plan.account.origin, credential: provider.apiKey });
   } catch (error) {
-    if (!(error instanceof PurchaseError)) throw error;
-    log.warn(`A purchase from ${plan.id} was refused:`, error);
-    const status = error.reason === 'UNAVAILABLE' ? 502 : 409;
-    throw new PlanAccountRequestError(status, error.reason, 'The plan provider refused');
+    if (error instanceof PurchaseError) log.warn(`A purchase from ${plan.id} was refused:`, error);
+    throw error;
   }
 }

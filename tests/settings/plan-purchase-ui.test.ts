@@ -74,10 +74,20 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init: RequestInit) => {
-      const body = JSON.parse(String(init.body));
-      expect(body.provider).toBe('mine');
+      const [, provider, orderId, action] =
+        /^\/api\/v1\/providers\/([^/]+)\/(?:shop|orders(?:\/([^/]+)\/(check|cancel))?)$/.exec(
+          path,
+        )!;
+      expect(provider).toBe('mine');
       if (path.endsWith('/shop'))
         return typeof shop === 'string' ? fail(shop) : Response.json(shop);
+      // What was asked for, whether the address or the body says so.
+      const body = {
+        provider,
+        ...(orderId && { orderId }),
+        ...(action === 'cancel' && { cancel: true }),
+        ...(init.body ? JSON.parse(String(init.body)) : {}),
+      };
       orders.push(body);
       await gate;
       if (refuse) return fail(refuse);
@@ -85,17 +95,15 @@ beforeEach(() => {
       const offer = SHOP.offers.find((entry) => entry.id === placed?.offerId) ?? SHOP.offers[0];
       const shown = body.cancel && state === 'pending' ? 'closed' : state;
       return Response.json({
-        order: {
-          id: body.orderId ?? `o${orders.length}`,
-          product: offer.product,
-          offerId: offer.id,
-          method: placed?.method ?? 'wechat',
-          amount: offer.price,
-          state: shown,
-          ...(shown === 'pending'
-            ? { paymentUrl: placed?.method === 'alipay' ? ALIPAY : 'weixin://pay/1' }
-            : {}),
-        },
+        id: body.orderId ?? `o${orders.length}`,
+        product: offer.product,
+        offerId: offer.id,
+        method: placed?.method ?? 'wechat',
+        amount: offer.price,
+        state: shown,
+        ...(shown === 'pending'
+          ? { paymentUrl: placed?.method === 'alipay' ? ALIPAY : 'weixin://pay/1' }
+          : {}),
       });
     }),
   );
@@ -183,6 +191,10 @@ describe('buying a subscription', () => {
     await settle(4000);
     expect(text()).toContain(`${PP}.confirming`);
     expect(onRefresh).not.toHaveBeenCalled();
+    // Nor does a lost connection end the wait.
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await settle(4000);
+    expect(text()).toContain(`${PP}.confirming`);
     state = 'credited';
     await settle(4000);
     expect(toast.success).toHaveBeenCalledWith(`${PP}.done`);
@@ -190,6 +202,15 @@ describe('buying a subscription', () => {
     const asked = orders.length;
     await settle(20_000);
     expect(orders).toHaveLength(asked);
+  });
+
+  it('stops looking for the payment when the page is closed', async () => {
+    await mount(NONE);
+    await press(`${PP}.agree`);
+    act(() => root!.unmount());
+    root = undefined;
+    await settle(20_000);
+    expect(orders).toHaveLength(1);
   });
 
   it('orders again for another choice, one request at a time and only for the last', async () => {

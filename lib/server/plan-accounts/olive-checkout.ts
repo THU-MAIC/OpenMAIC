@@ -1,5 +1,5 @@
 /** Olive's order API (`/api/app/subscription/*`), read into what the settings page shows. */
-import { randomToken } from './oauth';
+import { isErrorCode, randomToken } from './oauth';
 import type { PlanCheckout } from './purchase';
 import { PurchaseError } from './purchase-error';
 
@@ -92,7 +92,8 @@ async function ask(...request: Parameters<typeof call>): Promise<unknown> {
 
 function refusal(path: string, code = ''): PurchaseError {
   const reason = Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : 'UNAVAILABLE';
-  return new PurchaseError(reason, `${path} answered ${code}`);
+  const shown = isErrorCode(code) || /^HTTP \d+$/.test(code) ? code : 'an unknown code';
+  return new PurchaseError(reason, `${path} answered ${shown}`);
 }
 
 function readOrder(value: unknown): PlanOrder | undefined {

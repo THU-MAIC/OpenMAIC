@@ -9,16 +9,16 @@ describe('loopback callback page', () => {
     const request = new NextRequest('http://127.0.0.1/auth/callback', {
       headers: { cookie: 'locale=de-DE', 'accept-language': 'en-US' },
     });
-    const carried = await callbackPage(request, { ok: true, locale: 'ja-JP' });
+    const carried = await callbackPage(request, { outcome: 'connected', locale: 'ja-JP' });
     expect(await carried.text()).toContain('lang="ja-JP"');
-    const local = await callbackPage(request, { ok: false });
+    const local = await callbackPage(request, {});
     expect(await local.text()).toContain('lang="de-DE"');
   });
   it('explains a sign-in that did not grant plan usage instead of announcing a connection', async () => {
     const request = new NextRequest('http://127.0.0.1/auth/callback', {
       headers: { 'accept-language': 'en-US' },
     });
-    const response = await callbackPage(request, { ok: true, sharingDisabled: true });
+    const response = await callbackPage(request, { outcome: 'sharing-disabled' });
     const html = await response.text();
     expect(html).toContain('Plan usage wasn&#39;t allowed');
     expect(html).not.toContain('ChatGPT is connected');
@@ -27,8 +27,7 @@ describe('loopback callback page', () => {
   it('shows how to switch accounts when the signed-in account differs from the saved registration', async () => {
     const request = new NextRequest('http://127.0.0.1/auth/callback');
     const response = await callbackPage(request, {
-      ok: false,
-      reason: 'account-mismatch',
+      outcome: 'account-mismatch',
       locale: 'zh-CN',
     });
     expect(await response.text()).toContain('使用其他账号');
@@ -40,7 +39,7 @@ describe('loopback callback page', () => {
         headers: { 'accept-language': 'zh-TW, en;q=0.5' },
       },
     );
-    const response = await callbackPage(request, { ok: false, reason: 'sign-in-expired' });
+    const response = await callbackPage(request, { outcome: 'expired' });
     const html = await response.text();
     expect(html).toContain('lang="zh-TW"');
     expect(html).toContain('未能完成 ChatGPT 登入');

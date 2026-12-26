@@ -1,3 +1,4 @@
+import { createRuntimeClient } from '@/runtime/contract/generated/sdk';
 import type { ModelInfo, ThinkingCapability } from '@/lib/types/provider';
 import type { ModelSettingsView } from './client';
 
@@ -25,25 +26,22 @@ export async function loadAccountModelDetails(
   fetchImpl: (url: string, init?: RequestInit) => Promise<Response>,
 ): Promise<ModelSettingsView | undefined> {
   const lists = new Map<string, Promise<AccountModel[] | undefined>>();
-  async function read(url: string) {
-    try {
-      const response = await fetchImpl(url, { cache: 'no-store' });
-      if (!response.ok) return;
-      const result = await response.json();
-      return result.success && Array.isArray(result.models)
-        ? (result.models as AccountModel[])
-        : undefined;
-    } catch {
-      return undefined;
-    }
-  }
+  const runtime = createRuntimeClient({
+    baseUrl: '/api',
+    fetch: (url, init) => fetchImpl(String(url), { ...init, cache: 'no-store' }),
+  });
+  const read = (plan: string) =>
+    runtime.listPlanModels({ plan }).then(
+      ({ models }) => models as AccountModel[],
+      () => undefined,
+    );
   const providers = await Promise.all(
     view.providers.map(async (provider) => {
       const chat = provider.capabilities.chat;
-      const url = provider.accountModelsUrl;
-      if (!url || !chat?.models.length) return provider;
-      if (!lists.has(url)) lists.set(url, read(url));
-      const catalogue = await lists.get(url)!;
+      const plan = provider.accountPlan;
+      if (!plan || !chat?.models.length) return provider;
+      if (!lists.has(plan)) lists.set(plan, read(plan));
+      const catalogue = await lists.get(plan)!;
       if (!catalogue) return provider;
       const models = chat.models.flatMap((row) => {
         const listed = catalogue.find(({ id }) => id === row.id);
