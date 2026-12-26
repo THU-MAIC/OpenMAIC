@@ -2,6 +2,7 @@ import type { PPTElement, RuntimeRecord, Whiteboard } from '@openmaic/dsl';
 import { describe, expect, it } from 'vitest';
 
 import {
+  applyWhiteboardRuntimeOperation,
   foldWhiteboardRuntimeRecords,
   foldWhiteboardRuntimeRecordsWithHistory,
 } from '@/lib/whiteboard/runtime/fold';
@@ -669,6 +670,33 @@ describe('whiteboard RuntimeStore payload contract', () => {
 });
 
 describe('whiteboard RuntimeStore fold', () => {
+  it('shares frozen elements across replay frames but gives each append a new array', async () => {
+    const frames: Whiteboard[] = [];
+    await foldWhiteboardRuntimeRecordsWithHistory(
+      'session-1',
+      [record(0, elementPayload('add:code', codeElement())), record(1, elementPayload())],
+      (_seq, _operation, frame) => frames.push(frame),
+    );
+    const [before, after] = frames;
+    expect(before.elements).toHaveLength(1);
+    expect(after.elements).not.toBe(before.elements);
+    expect(after.elements[0]).toBe(before.elements[0]);
+    expect(Object.isFrozen(after)).toBe(true);
+    expect(Object.isFrozen(after.elements)).toBe(true);
+    expect(after.elements.every(Object.isFrozen)).toBe(true);
+  });
+
+  it('detaches nested data when applying an operation to a shallow-frozen caller board', async () => {
+    const lines = [{ id: 'L1', content: 'original' }];
+    const current = Object.freeze(board({ elements: [codeElement('code-1', lines)] }));
+    Object.freeze(current.elements);
+    Object.freeze(current.elements[0]);
+    const { operation } = elementPayload();
+    const next = await applyWhiteboardRuntimeOperation('session-1', current, operation);
+    lines[0].content = 'changed';
+    expect(next.elements[0]).toMatchObject({ lines: [{ content: 'original' }] });
+  });
+
   it('captures immutable pre-clear pages without changing replay or duplicate semantics', async () => {
     const clear = operationPayload('clear:one', { kind: 'elements_cleared' });
     const records = [
