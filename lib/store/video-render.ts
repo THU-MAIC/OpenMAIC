@@ -41,6 +41,7 @@ import {
   type VideoQuality,
   type VideoResolution,
 } from '@/lib/video-export-app/export-options';
+import { hostErrorText } from '@/lib/i18n/error-text';
 import type { Locale } from '@/lib/i18n';
 import { useStageStore } from '@/lib/store/stage';
 import { observeExportChanges } from '@/lib/video-export-app/observe-export-changes';
@@ -470,7 +471,10 @@ export const useVideoRenderStore = create<VideoRenderState>()((set, get) => ({
       }
       log.error('Video render failed:', error);
       set({ status: 'failed', error: message });
-      toast.error(t(rejectionMessageKey(error) ?? 'export.videoFailed'), { id: toastId });
+      const sentence = error instanceof RuntimeApiError ? hostErrorText(t, error.code) : undefined;
+      toast.error(sentence ?? t(rejectionMessageKey(error) ?? 'export.videoFailed'), {
+        id: toastId,
+      });
     } finally {
       activeRenders -= 1;
       releaseIdleObservers();

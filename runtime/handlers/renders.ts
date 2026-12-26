@@ -2,7 +2,8 @@
  * The `renders` resource: the owner's video exports. Another owner's export
  * answers the same 404 as an unknown one.
  */
-import type { ErrorCode } from '@/runtime/contract';
+import { hostErrorCode, type ErrorCode } from '@/runtime/contract';
+import { HostRefusedError } from '@/lib/server/generation-run-hooks/admission';
 import { json, refuse, type ErrorResult, type OperationHandler } from '@/runtime/server/handler';
 import type { AcceptedCommand } from '@/lib/persistence/runtime-commands';
 import { contentDisposition } from '@/lib/server/materials/original-response';
@@ -16,6 +17,7 @@ import {
 import { readRenders, renderSnapshot } from '@/lib/server/render-queue/read';
 import { readRenderJob, renderQueuePersistence } from '@/lib/server/render-queue/store';
 
+import { headersOf, requestHeaders } from './hook-headers';
 import { commonRefusal, notFound, ownerCommand, unstorable } from './owner-command';
 
 /** The others are a 404. */
@@ -33,6 +35,9 @@ const REFUSALS: Partial<Record<RenderRefusal, readonly [number, ErrorCode, strin
 };
 
 function renderRefusal(error: unknown): ErrorResult | undefined {
+  if (error instanceof HostRefusedError) {
+    return refuse(error.status, hostErrorCode(error.code), error.message, headersOf(error.headers));
+  }
   if (!(error instanceof RenderCommandError)) return undefined;
   const refusal = REFUSALS[error.code];
   return refusal ? refuse(...refusal) : notFound();
@@ -52,10 +57,13 @@ export const listRenders: OperationHandler<'listRenders'> = async ({ caller }) =
 export const registerRender: OperationHandler<'registerRender'> = async ({
   caller,
   idempotencyKey,
+  headers,
   body,
 }) =>
   unstorable(body.courseId, body.name) ??
-  command(idempotencyKey, () => registerRenderOnce(caller.principal, idempotencyKey, body));
+  command(idempotencyKey, () =>
+    registerRenderOnce(caller.principal, idempotencyKey, body, requestHeaders(headers)),
+  );
 
 export const putRenderPart: OperationHandler<'putRenderPart'> = async ({
   caller,

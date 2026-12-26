@@ -94,6 +94,40 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     );
   };
 
+  it.each([401, 402, 503])(
+    'forwards the export headers and the host refusal (%i)',
+    async (status) => {
+      vi.stubEnv('RENDER_SERVICE_URL', 'http://render-service:9000');
+      const caller = browser();
+      configureGenerationRunHooks({
+        name: 'host',
+        async authorizeExport({ headers, principal }) {
+          expect(principal.ownerId).toBe(ownerOf(caller));
+          expect(headers.get('cookie')).toBe(caller.cookie);
+          expect(headers.get('x-plan')).toBe('trial');
+          expect(headers.has('authorization')).toBe(false);
+          expect(headers.has('x-openmaic-principal')).toBe(false);
+          return {
+            allow: false,
+            status,
+            code: 'NO_CREDIT',
+            message: 'Top up',
+            headers: { 'retry-after': '60' },
+          };
+        },
+      });
+      const response = await v1(
+        'POST',
+        '/renders',
+        { ...caller, 'x-plan': 'trial', 'idempotency-key': 'export-test' },
+        { courseId: 'course-1', name: 'Example.mp4', bytes: 10, fps: 30, quality: 'standard' },
+      );
+      expect(response.status).toBe(status);
+      expect(response.headers.get('retry-after')).toBe('60');
+      expect(await response.json()).toEqual({ error: { code: 'NO_CREDIT', message: 'Top up' } });
+    },
+  );
+
   describe('the course library of a page', () => {
     /** The page's client, and the paths of what it sent. `lose` drops that many answers. */
     function page(headers: Headers, { lose = 0 } = {}) {
@@ -447,6 +481,38 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       expect(shown.headers.has('authorization')).toBe(false);
       expect(shown.headers.has('x-openmaic-principal')).toBe(false);
       expect(JSON.stringify([...shown.headers])).not.toContain(SERVICE_KEY);
+    }
+  });
+
+  it('passes on a 401 of the host for a start and for a confirmation', async () => {
+    let signedIn = true;
+    configureGenerationRunHooks({
+      name: 'host',
+      authorizeStart: async () =>
+        signedIn
+          ? { allow: true }
+          : {
+              allow: false,
+              status: 401,
+              code: 'SIGN_IN_AGAIN',
+              message: 'Your session ended',
+              headers: { 'set-cookie': 'host_session=; Path=/; Max-Age=0' },
+            },
+    });
+    const who = browser();
+    const id = await waiting(who);
+    signedIn = false;
+    const headers = { ...who, 'idempotency-key': 'signed-out' };
+    for (const [path, body] of [
+      ['/generations', { requirement: 'x' }],
+      [`/generations/${id}/confirm-outline`, { outlineRevision: 1 }],
+    ] as const) {
+      const answer = await v1('POST', path, headers, body);
+      expect(answer.status).toBe(401);
+      expect(await answer.json()).toEqual({
+        error: { code: 'SIGN_IN_AGAIN', message: 'Your session ended' },
+      });
+      expect(answer.headers.getSetCookie()).toContain('host_session=; Path=/; Max-Age=0');
     }
   });
 

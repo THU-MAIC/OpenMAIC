@@ -4,7 +4,6 @@
  * writes of the runner that dispatches and follows each job. Schema:
  * `lib/persistence/render-jobs.ts`.
  */
-import { randomUUID } from 'node:crypto';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 
@@ -165,6 +164,47 @@ export function resetRenderJobSchemaForTests(): void {
 
 export type RenderAdmissionRefusal = 'QUEUE_FULL' | 'OWNER_LIMIT';
 
+interface RenderLimits {
+  kind: JobKind;
+  ownerId: string;
+  maxJobs: number;
+  maxJobsPerOwner: number;
+}
+
+async function heldSlots(db: Queryable, { kind, ownerId }: RenderLimits) {
+  const { rows } = await db.query<{ total: string; owned: string; uploading: boolean }>(
+    `SELECT count(*)::text AS total,
+            count(*) FILTER (WHERE owner_id = $2 AND status = ANY($1::text[]))::text AS owned,
+            bool_or(owner_id = $2 AND status = 'uploading') AS uploading
+       FROM render_jobs WHERE kind = $3 AND ${HOLDS_SLOT}`,
+    [UNFINISHED, ownerId, kind],
+  );
+  const { total, owned, uploading } = rows[0]!;
+  return { total: Number(total), owned: Number(owned), uploading };
+}
+
+function atOwnerLimit(owned: number, { maxJobsPerOwner }: RenderLimits) {
+  return maxJobsPerOwner > 0 && owned >= maxJobsPerOwner;
+}
+
+function limitReached(
+  { total, owned }: { total: number; owned: number },
+  limits: RenderLimits,
+): RenderAdmissionRefusal | undefined {
+  if (atOwnerLimit(owned, limits)) return 'OWNER_LIMIT';
+  if (total >= limits.maxJobs) return 'QUEUE_FULL';
+}
+
+/** Predict the locked check without cancelling the upload a new job would replace. */
+export async function checkRenderLimits(db: Queryable, limits: RenderLimits) {
+  const held = await heldSlots(db, limits);
+  if (held.uploading && atOwnerLimit(held.owned, limits)) {
+    held.owned--;
+    held.total--;
+  }
+  return limitReached(held, limits);
+}
+
 /**
  * Admit a job in `uploading`, or refuse it: the deployment already holds
  * `maxJobs` unfinished jobs of its kind, or the owner `maxJobsPerOwner`. Admissions are
@@ -179,28 +219,11 @@ export type RenderAdmissionRefusal = 'QUEUE_FULL' | 'OWNER_LIMIT';
  */
 export async function createRenderJob<K extends JobKind>(
   tx: Queryable,
-  input: {
-    kind: K;
-    ownerId: string;
-    options: JobOptions[K];
-    maxJobs: number;
-    maxJobsPerOwner: number;
-  },
+  input: RenderLimits & { id: string; kind: K; options: JobOptions[K] },
 ): Promise<{ id: string } | { refused: RenderAdmissionRefusal }> {
   await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('render-jobs.admission', 0))");
-  const count = async () => {
-    const counts = await tx.query<{ total: string; owned: string }>(
-      `SELECT count(*)::text AS total,
-              count(*) FILTER (WHERE owner_id = $2 AND status = ANY($1::text[]))::text AS owned
-         FROM render_jobs WHERE kind = $3 AND ${HOLDS_SLOT}`,
-      [UNFINISHED, input.ownerId, input.kind],
-    );
-    const { total, owned } = counts.rows[0]!;
-    return { total: Number(total), owned: Number(owned) };
-  };
-  const { maxJobs, maxJobsPerOwner } = input;
-  let held = await count();
-  if (maxJobsPerOwner > 0 && held.owned >= maxJobsPerOwner) {
+  let held = await heldSlots(tx, input);
+  if (atOwnerLimit(held.owned, input)) {
     await tx.query(
       `UPDATE render_jobs SET status = 'cancelled', finished_at = now(), updated_at = now()
         WHERE id = (SELECT id FROM render_jobs
@@ -208,11 +231,11 @@ export async function createRenderJob<K extends JobKind>(
                      ORDER BY created_at LIMIT 1)`,
       [input.ownerId, input.kind],
     );
-    held = await count();
-    if (held.owned >= maxJobsPerOwner) return { refused: 'OWNER_LIMIT' };
+    held = await heldSlots(tx, input);
   }
-  if (held.total >= maxJobs) return { refused: 'QUEUE_FULL' };
-  const id = randomUUID();
+  const refused = limitReached(held, input);
+  if (refused) return { refused };
+  const { id } = input;
   await tx.query(
     `INSERT INTO render_jobs (id, kind, owner_id, status, input_content_type, options)
      VALUES ($1, $2, $3, 'uploading', 'application/zip', $4::jsonb)`,

@@ -26,7 +26,8 @@ import {
   renderJob,
 } from '../video-export/_renders-api';
 
-const t = (key: string) => key;
+const t = (key: string, options?: Record<string, unknown>) =>
+  key === 'hostErrors:NO_CREDIT' ? 'Add credit to export.' : String(options?.defaultValue ?? key);
 const store = () => useVideoRenderStore.getState();
 const api = createRendersApi();
 const TOAST = { id: 'render-toast' };
@@ -211,9 +212,12 @@ describe('the export of the open course as MP4', () => {
     expect(mocks.error).not.toHaveBeenCalled();
   });
 
-  it('starts again after a refusal without its error', async () => {
-    api.answers.register = () => refusal(429, 'RENDER_QUEUE_FULL');
+  it('shows the host sentence before uploading and allows a fresh attempt', async () => {
+    api.answers.register = () => refusal(402, 'NO_CREDIT', 'Technical details');
     await start();
+    expect(mocks.error).toHaveBeenCalledExactlyOnceWith('Add credit to export.', TOAST);
+    expect(api.count('part')).toBe(0);
+    expect(store().status).toBe('failed');
     delete api.answers.register;
     await start();
     expect(store()).toMatchObject({ status: 'succeeded', error: null });
