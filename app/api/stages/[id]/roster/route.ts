@@ -26,9 +26,9 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(req: NextRequest, { params }: Params) {
   if (!isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     const { id } = await params;
-    const store = await getOwnerScopedDocumentStore(ownerId);
+    const store = await getOwnerScopedDocumentStore(principal);
     const stage = await store.loadStage(id);
     if (!stage) return ownerNotFound(responseHeaders);
     const { agentIds, generatedAgentConfigs } = stage;

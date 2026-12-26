@@ -15,6 +15,8 @@ import { courseCarriesMediaReference } from '@/lib/media/generated-media-referen
 import type { MediaGenerationRequest } from '@/lib/media/types';
 import { withOwnerDocuments } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { authorizeCourseWriteIn } from '@/lib/server/courses/access';
+import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
+import type { GenerationRunAttributes } from '@/lib/server/generation-run-hooks/types';
 import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 import type { SceneOutline } from '@/lib/types/generation';
 
@@ -22,7 +24,7 @@ import { reportCommittedRunEvents } from './hook-events';
 import { mediaEvent } from './media';
 import { MEDIA_ELEMENT_REMOVED, mediaItemsOf } from './plan';
 import { wakeGenerationRunner } from './runner';
-import { admitStart, type StartRequest } from './start';
+import { admitRunCommand, admitStart, type StartRequest } from './start';
 import {
   currentOwnerOf,
   findStartedGenerationRun,
@@ -31,6 +33,7 @@ import {
   lockOwnerRunsIn,
   readMediaCheckpointsIn,
   recordStartIn,
+  replaceHostAttributesIn,
   reportStartedRun,
   retryMediaIn,
   RunCommandConflictError,
@@ -88,13 +91,23 @@ function outlinesAsking(stored: unknown, elementIds: ReadonlySet<string>): Scene
 
 type MediaType = GenerationRunMediaCheckpoint['mediaType'];
 
+/** An element that failed in `run`, to be generated again there. */
+interface MediaRetry {
+  run: StoredRun;
+  elementId: string;
+}
+
+const retryKey = ({ run, elementId }: MediaRetry) => `${run.id}:${elementId}`;
+
 /**
  * What must be checked outside the transaction before it may commit: the models
- * of the media it generates and, for a new run, the limits and the host.
+ * of the media it generates, the host for each Retry and, for a new run, the
+ * limits and the host.
  */
 class NeedsAdmission extends Error {
   constructor(
     readonly mediaTypes: MediaType[],
+    readonly retries: MediaRetry[],
     readonly newRun: boolean,
   ) {
     super();
@@ -105,9 +118,9 @@ class NeedsAdmission extends Error {
  * Generate images and videos of a course the principal owns, once per
  * `commandId`. An element a run of the course already works on is left to it,
  * and one that run can retry is retried there, so an element never has two
- * writers; the others go into one new run, under the limits and the host's
- * admission of an ordinary start. An element the course no longer waits for is
- * left out.
+ * writers; the others go into one new run. The host admits both as it does an
+ * ordinary Retry and start, and when it refuses one of them nothing is done. An
+ * element the course no longer waits for is left out.
  *
  * Answers the new run, or the existing one when nothing new was needed. Throws
  * `DocumentNotFoundError` for a course the principal does not own, a
@@ -127,6 +140,9 @@ export async function startMediaGenerationOnce(
 
   // Only the models this command uses: a course's image does not wait for its video model.
   const authorized = new Set<MediaType>();
+  // The Retries the host let through, and what it attached to their runs.
+  const admitted = new Set<string>();
+  const attached = new Map<string, GenerationRunAttributes>();
   let options: CreateRunOptions | undefined;
   let created: { run: StoredRun; events: NewGenerationRunEvent[] } | undefined;
   const attempt = () =>
@@ -158,6 +174,7 @@ export async function startMediaGenerationOnce(
       let existing: Omit<StartResult, 'duplicate'> | undefined;
       const open = new Set<string>();
       const generates = new Set<MediaType>();
+      const retries: MediaRetry[] = [];
       for (const elementId of wanted) {
         const holder = runs.find((run) => checkpoints.get(run.id)?.has(elementId));
         const checkpoint = holder && checkpoints.get(holder.id)!.get(elementId)!;
@@ -171,19 +188,29 @@ export async function startMediaGenerationOnce(
           continue;
         }
         const retried = checkpoint!.status === 'failed' || checkpoint!.status === 'skipped';
-        if (retried) generates.add(checkpoint!.mediaType);
+        if (retried) {
+          generates.add(checkpoint!.mediaType);
+          retries.push({ run: holder, elementId });
+        }
         const { state, seq } = retried ? await retryMediaIn(tx, holder, elementId) : holder;
         existing = { runId: holder.id, state, seq };
       }
       // Undoes the retries above; the attempt after the checks makes them again.
-      const requireAdmission = (newRun: boolean) => {
+      const requireAdmission = async (newRun: boolean) => {
         const unchecked = [...generates].filter((type) => !authorized.has(type));
-        if (unchecked.length > 0 || (newRun && !options)) {
-          throw new NeedsAdmission(unchecked, newRun);
+        const unasked = getGenerationRunHooks().authorizeStart
+          ? retries.filter((retry) => !admitted.has(retryKey(retry)))
+          : [];
+        if (unchecked.length > 0 || unasked.length > 0 || (newRun && !options)) {
+          throw new NeedsAdmission(unchecked, unasked, newRun);
+        }
+        for (const runId of new Set(retries.map(({ run }) => run.id))) {
+          const attributes = attached.get(runId);
+          if (attributes) await replaceHostAttributesIn(tx, runId, attributes);
         }
       };
       if (open.size === 0) {
-        requireAdmission(false);
+        await requireAdmission(false);
         return recordStartIn(tx, input, commandId, existing!);
       }
 
@@ -205,7 +232,7 @@ export async function startMediaGenerationOnce(
         );
       }
       for (const mediaType of requested.values()) generates.add(mediaType);
-      requireAdmission(true);
+      await requireAdmission(true);
       const media = Object.fromEntries(
         [...requested].map(([elementId, mediaType]): [string, GenerationRunMediaCheckpoint] => [
           elementId,
@@ -238,6 +265,15 @@ export async function startMediaGenerationOnce(
       try {
         await assertWorkspaceModelsAuthorized(ownerId, error.mediaTypes);
         for (const type of error.mediaTypes) authorized.add(type);
+        for (const retry of error.retries) {
+          const { run, elementId } = retry;
+          const hostAttributes = attached.get(run.id) ?? run.hostAttributes;
+          const admission = await admitRunCommand('retry', { ...run, hostAttributes }, start, {
+            elementId,
+          });
+          if (admission?.attributes) attached.set(run.id, admission.attributes);
+          admitted.add(retryKey(retry));
+        }
         if (error.newRun) options ??= await admitStart(ownerId, input, start);
       } catch (refusal) {
         // None of these refuses the repeat of a start accepted meanwhile.
