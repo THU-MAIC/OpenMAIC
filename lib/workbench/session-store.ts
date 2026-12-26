@@ -2211,16 +2211,16 @@ export function settleSessionStatus(sessionId: string, status: SessionStatus): v
 
 /**
  * Say in the transcript that the sign-in has ended, and show nothing as going
- * on: the page hears no more of it. The answered function puts back what was
- * shown, for the log to go on from.
+ * on: the page hears no more of it. A tool still running is left out, since how
+ * it ends is not known here. The answered function puts back what was shown,
+ * for the log to go on from.
  */
 export function showSignedOut(code: string): () => void {
   const { sessionId, status, replaying, chat, waitingKey } = useWorkbenchStore.getState();
   const text = errorText(getClientTranslation, code, 'workbench.system.runFailed');
-  const now = Date.now();
   const settled = settleStreamingThinking(
-    chat.filter((node) => node.key !== waitingKey),
-    now,
+    chat.filter((node) => node.key !== waitingKey && node.toolState !== 'running'),
+    Date.now(),
   ).map((node) =>
     node.kind === 'assistant' && node.streaming ? { ...node, streaming: false } : node,
   );
@@ -2228,10 +2228,7 @@ export function showSignedOut(code: string): () => void {
     status: 'idle',
     replaying: false,
     waitingKey: null,
-    chat: [
-      ...settleRunningToolCards(settled, { ts: now, reason: text }),
-      { key: 'signed-out', kind: 'system', tone: 'error', text, errorCode: code },
-    ],
+    chat: [...settled, { key: 'signed-out', kind: 'system', tone: 'error', text, errorCode: code }],
   });
   return () => {
     if (useWorkbenchStore.getState().sessionId === sessionId) {

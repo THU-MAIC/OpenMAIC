@@ -339,7 +339,7 @@ export function SceneSidebar({
                 >
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5">
                     {isFailed ? (
-                      <div className="flex items-center gap-1 text-xs font-medium text-red-500/90 dark:text-red-400">
+                      <div className="flex items-center gap-1 px-2 text-xs font-medium text-red-500/90 dark:text-red-400">
                         {onRetryOutline && !generationInterrupted ? (
                           <button
                             onClick={(e) => {

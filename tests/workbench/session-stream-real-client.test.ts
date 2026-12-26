@@ -247,7 +247,8 @@ describe('a stream the server refuses', () => {
       tone: 'error',
       text: getClientTranslation('errors.UNAUTHENTICATED'),
     });
-    expect(store().chat.some((node) => node.toolState === 'running')).toBe(false);
+    // How the tool ends is not known: it is neither running nor failed.
+    expect(store().chat.some((node) => node.kind === 'tool')).toBe(false);
     expect(onGone).not.toHaveBeenCalled();
     const requests = vi.mocked(fetch).mock.calls.length;
     await advance(300_000);
