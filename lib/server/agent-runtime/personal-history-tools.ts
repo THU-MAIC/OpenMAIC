@@ -6,6 +6,7 @@ import { Type, type Static } from 'typebox';
 import { createLogger } from '@/lib/logger';
 import type { Scene } from '@/lib/types/stage';
 import type { CourseStore } from './course-tools';
+import { courseUrl } from './course-stage';
 import { courseGenerationFields, type CourseGenerationLookup } from './course-generation';
 import { AgentSessionEntryStorage } from './entry-tree-storage';
 import { getOwnerScopedDocumentStore } from './owner-scoped-documents';
@@ -269,6 +270,13 @@ function failure(action: string, recovery: string) {
   };
 }
 
+function unavailableClassroom() {
+  return failure(
+    'The classroom is unavailable. It may have been deleted. Stop working on it and do not recreate it unless the user asks.',
+    'Use search_classrooms to check the classroom id.',
+  );
+}
+
 function sceneSummary(row: SceneHistoryRow) {
   const data = record(row.data);
   const content = record(data.content);
@@ -431,6 +439,7 @@ export function buildPersonalHistoryTools(
             return {
               id: row.id,
               title: clean(row.title, 200),
+              url: courseUrl(row.id),
               updatedAt: row.updatedAt,
               pageCount: row.pageCount,
               ...(generation ? courseGenerationFields(generation) : {}),
@@ -457,16 +466,14 @@ export function buildPersonalHistoryTools(
       try {
         const classroom = await source.getClassroom(ownerId, params.classroomId);
         if (!classroom || classroom.ownerId !== ownerId) {
-          return failure(
-            'The classroom does not exist or is not accessible.',
-            'Use search_classrooms to obtain one of your classroom ids.',
-          );
+          return unavailableClassroom();
         }
         const { offset, limit } = boundedPage(params.offset, params.limit);
         if (params.section === 'overview') {
           return result({
             classroomId: classroom.id,
             title: clean(classroom.title, 200),
+            url: courseUrl(classroom.id),
             section: 'overview',
             description: clean(classroom.description),
             requirement: clean(record(classroom.outline).requirement),
@@ -482,21 +489,20 @@ export function buildPersonalHistoryTools(
           return result({
             classroomId: classroom.id,
             title: clean(classroom.title, 200),
+            url: courseUrl(classroom.id),
             section: 'outlines',
             ...found,
           });
         }
         const scenes = await source.listScenes(ownerId, params.classroomId);
         if (!scenes) {
-          return failure(
-            'The classroom does not exist or is not accessible.',
-            'Use search_classrooms to obtain one of your classroom ids.',
-          );
+          return unavailableClassroom();
         }
         const found = page(scenes, offset, limit);
         return result({
           classroomId: classroom.id,
           title: clean(classroom.title, 200),
+          url: courseUrl(classroom.id),
           section: 'scenes',
           ...found,
           items: found.items.map(sceneSummary),

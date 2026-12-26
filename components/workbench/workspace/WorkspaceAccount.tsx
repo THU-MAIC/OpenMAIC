@@ -43,6 +43,7 @@ import { useBrand } from '@/lib/brand/brand-context';
 import { useUserProfileStore } from '@/lib/store/user-profile';
 import { UserProfileCard } from '@/components/user-profile';
 import {
+  useIsHidden,
   useWorkbenchShellExtensions,
   type WorkbenchShellMenuItem,
 } from '@/lib/workbench/shell-extensions';
@@ -257,6 +258,8 @@ function AccountMenu({
   const { t, locale, setLocale } = useI18n();
   const { theme, setTheme } = useTheme();
   const extensions = useWorkbenchShellExtensions();
+  const { hidden } = extensions;
+  const showGuide = onOpenGuide && !hidden?.includes('guide');
   const account = useAccountIdentity();
   const hostItems = extensions.accountMenuItems ?? [];
   const onSignOut = account.signedIn ? extensions.identity?.onSignOut : undefined;
@@ -442,15 +445,17 @@ function AccountMenu({
             </>
           ) : null}
 
-          <DropdownMenuItem
-            {...HOLD_FOCUS}
-            data-testid="workspace-account-settings"
-            onSelect={onOpenSettings}
-            className="ws-menu-item"
-          >
-            <Settings className="size-4" aria-hidden="true" />
-            <span className="flex-1">{t('settings.title')}</span>
-          </DropdownMenuItem>
+          {!hidden?.includes('settings') ? (
+            <DropdownMenuItem
+              {...HOLD_FOCUS}
+              data-testid="workspace-account-settings"
+              onSelect={onOpenSettings}
+              className="ws-menu-item"
+            >
+              <Settings className="size-4" aria-hidden="true" />
+              <span className="flex-1">{t('settings.title')}</span>
+            </DropdownMenuItem>
+          ) : null}
 
           <DropdownMenuSub>
             <DropdownMenuSubTrigger
@@ -506,9 +511,12 @@ function AccountMenu({
             </div>
           </div>
 
-          <DropdownMenuSeparator />
+          {showGuide ||
+          !(['about', 'docs', 'github'] as const).every((e) => hidden?.includes(e)) ? (
+            <DropdownMenuSeparator />
+          ) : null}
 
-          {onOpenGuide ? (
+          {showGuide ? (
             <DropdownMenuItem
               {...HOLD_FOCUS}
               data-testid="workspace-account-onboarding"
@@ -519,39 +527,45 @@ function AccountMenu({
               <span className="flex-1">{t('workspace.account.onboarding')}</span>
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem
-            {...HOLD_FOCUS}
-            data-testid="workspace-account-about"
-            onSelect={onOpenAbout}
-            className="ws-menu-item"
-          >
-            <Info className="size-4" aria-hidden="true" />
-            <span className="flex-1">{t('workspace.account.about')}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem {...HOLD_FOCUS} asChild className="ws-menu-item">
-            <a
-              href={docsHref(locale)}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="workspace-account-docs"
+          {!hidden?.includes('about') ? (
+            <DropdownMenuItem
+              {...HOLD_FOCUS}
+              data-testid="workspace-account-about"
+              onSelect={onOpenAbout}
+              className="ws-menu-item"
             >
-              <BookText className="size-4" aria-hidden="true" />
-              <span className="flex-1">{t('workspace.account.docs')}</span>
-              <SquareArrowOutUpRight className="size-3 opacity-50" aria-hidden="true" />
-            </a>
-          </DropdownMenuItem>
-          <DropdownMenuItem {...HOLD_FOCUS} asChild className="ws-menu-item">
-            <a
-              href={OPENMAIC_GITHUB_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-testid="workspace-account-github"
-            >
-              <Github className="size-4" aria-hidden="true" />
-              <span className="flex-1">GitHub</span>
-              <SquareArrowOutUpRight className="size-3 opacity-50" aria-hidden="true" />
-            </a>
-          </DropdownMenuItem>
+              <Info className="size-4" aria-hidden="true" />
+              <span className="flex-1">{t('workspace.account.about')}</span>
+            </DropdownMenuItem>
+          ) : null}
+          {!hidden?.includes('docs') ? (
+            <DropdownMenuItem {...HOLD_FOCUS} asChild className="ws-menu-item">
+              <a
+                href={docsHref(locale)}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="workspace-account-docs"
+              >
+                <BookText className="size-4" aria-hidden="true" />
+                <span className="flex-1">{t('workspace.account.docs')}</span>
+                <SquareArrowOutUpRight className="size-3 opacity-50" aria-hidden="true" />
+              </a>
+            </DropdownMenuItem>
+          ) : null}
+          {!hidden?.includes('github') ? (
+            <DropdownMenuItem {...HOLD_FOCUS} asChild className="ws-menu-item">
+              <a
+                href={OPENMAIC_GITHUB_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid="workspace-account-github"
+              >
+                <Github className="size-4" aria-hidden="true" />
+                <span className="flex-1">GitHub</span>
+                <SquareArrowOutUpRight className="size-3 opacity-50" aria-hidden="true" />
+              </a>
+            </DropdownMenuItem>
+          ) : null}
 
           {onSignOut ? (
             <>
@@ -649,6 +663,7 @@ function AboutDialog({
 }) {
   const { t } = useI18n();
   const brand = useBrand();
+  const githubHidden = useIsHidden('github');
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-testid="workspace-about" className="sm:max-w-[400px]">
@@ -659,15 +674,17 @@ function AboutDialog({
           <DialogDescription className="text-[13px] leading-relaxed text-foreground/80">
             {t('workspace.account.aboutBody')}
           </DialogDescription>
-          <a
-            href={OPENMAIC_GITHUB_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-medium text-foreground/80 hover:bg-muted"
-          >
-            <Github className="size-3.5" aria-hidden="true" />
-            {t('workspace.account.viewOnGithub')}
-          </a>
+          {!githubHidden ? (
+            <a
+              href={OPENMAIC_GITHUB_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-medium text-foreground/80 hover:bg-muted"
+            >
+              <Github className="size-3.5" aria-hidden="true" />
+              {t('workspace.account.viewOnGithub')}
+            </a>
+          ) : null}
         </div>
       </DialogContent>
     </Dialog>

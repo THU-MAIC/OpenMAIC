@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.23.0",
+    "version": "0.24.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -5298,6 +5298,290 @@
             }
           },
           "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/quizzes": {
+      "get": {
+        "operationId": "listQuizAttempts",
+        "tags": ["courses"],
+        "summary": "The caller’s attempts at the quizzes of a course",
+        "description": "The caller’s own, in any course it may read. Read it again every few seconds while one is `grading`; no notification names it. A grading that was cut off ends as `graded` with `ungraded` questions.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attempts",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/QuizAttempts" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/quizzes/{sceneId}/draft": {
+      "put": {
+        "operationId": "putQuizDraft",
+        "tags": ["courses"],
+        "summary": "Save the answers given so far, or begin an attempt",
+        "description": "409 QUIZ_ATTEMPT_MOVED when the attempt was handed in, or there is a later one than `previous`: read the attempts again.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "sceneId",
+            "in": "path",
+            "required": true,
+            "description": "The page of the quiz.",
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/PutQuizDraftBody" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The attempt",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/QuizAttempt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/quizzes/{sceneId}/submission": {
+      "put": {
+        "operationId": "putQuizSubmission",
+        "tags": ["courses"],
+        "summary": "Hand a quiz in",
+        "description": "Every question needs an answer. Choices are graded at once; written answers by the model, meanwhile the attempt is `grading`. Handing in the same attempt again answers how it stands. 409 QUIZ_CHANGED when the course has other questions than were answered: load the page again. 409 QUIZ_ATTEMPT_MOVED as for a draft.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "sceneId",
+            "in": "path",
+            "required": true,
+            "description": "The page of the quiz.",
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PutQuizSubmissionBody" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The attempt",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/QuizAttempt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/quizzes/{sceneId}/grading": {
+      "put": {
+        "operationId": "putQuizGrading",
+        "tags": ["courses"],
+        "summary": "Have the ungraded questions of an attempt graded again",
+        "description": "Results there are stay. Nothing begins while a grading runs or when nothing is ungraded. 409 QUIZ_ATTEMPT_MOVED when it is not the latest attempt or was not handed in.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "sceneId",
+            "in": "path",
+            "required": true,
+            "description": "The page of the quiz.",
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/PutQuizGradingBody" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The attempt",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/QuizAttempt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
             "description": "Refused",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
@@ -11396,7 +11680,7 @@
             "properties": {
               "code": {
                 "type": "string",
-                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_QUEUE_FULL, ACTIVE_RENDER_LIMIT, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own."
+                "description": "Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_GENERATING, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_QUEUE_FULL, ACTIVE_RENDER_LIMIT, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own."
               },
               "reason": {
                 "type": "string",
@@ -12360,6 +12644,159 @@
         "properties": {
           "sceneId": { "type": "string", "minLength": 1 },
           "actionIndex": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+        }
+      },
+      "QuizResult": {
+        "type": "object",
+        "required": ["questionId", "status", "earned"],
+        "properties": {
+          "questionId": { "type": "string" },
+          "status": {
+            "anyOf": [
+              { "type": "string", "const": "correct" },
+              { "type": "string", "const": "incorrect" },
+              { "type": "string", "const": "ungraded" }
+            ],
+            "description": "ungraded: the model did not grade it. It has no score, and can be graded again."
+          },
+          "earned": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Points. 0 for an ungraded question."
+          },
+          "comment": { "type": "string", "description": "What the model says about the answer." },
+          "errorCode": {
+            "type": "string",
+            "description": "Why it is ungraded, where a cause is known."
+          }
+        }
+      },
+      "QuizAttempt": {
+        "type": "object",
+        "required": ["sceneId", "attemptId", "phase", "answers", "updatedAt"],
+        "properties": {
+          "sceneId": { "type": "string", "description": "The page of the quiz." },
+          "attemptId": { "type": "string" },
+          "phase": {
+            "anyOf": [
+              { "type": "string", "const": "answering" },
+              { "type": "string", "const": "grading" },
+              { "type": "string", "const": "graded" }
+            ],
+            "description": "grading: handed in, and the model reads the written answers."
+          },
+          "answers": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {
+                "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+              }
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": { "type": "object", "patternProperties": { "^.*$": {} } },
+            "description": "Once graded: the questions that were answered, as the course format (`@openmaic/dsl`) defines them. The course may have changed since."
+          },
+          "results": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/QuizResult" },
+            "description": "Once graded, in the order of `questions`."
+          },
+          "updatedAt": { "type": "number", "description": "Milliseconds since 1970." }
+        }
+      },
+      "QuizAttempts": {
+        "type": "object",
+        "required": ["attempts"],
+        "properties": {
+          "attempts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/QuizAttempt" },
+            "description": "The latest attempt at each quiz that was begun."
+          }
+        }
+      },
+      "PutQuizDraftBody": {
+        "type": "object",
+        "required": ["attemptId", "previous", "answers"],
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it."
+          },
+          "previous": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The attempt a new one follows, as last read; null when there was none."
+          },
+          "answers": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {
+                "anyOf": [
+                  { "type": "string", "maxLength": 10000 },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "maxLength": 10000 },
+                    "maxItems": 100
+                  }
+                ]
+              }
+            },
+            "description": "By question id: the value of the chosen option, a list of them where several may be right, or the text written."
+          }
+        }
+      },
+      "PutQuizSubmissionBody": {
+        "type": "object",
+        "required": ["attemptId", "previous", "answers"],
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it."
+          },
+          "previous": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The attempt a new one follows, as last read; null when there was none."
+          },
+          "answers": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": {
+                "anyOf": [
+                  { "type": "string", "maxLength": 10000 },
+                  {
+                    "type": "array",
+                    "items": { "type": "string", "maxLength": 10000 },
+                    "maxItems": 100
+                  }
+                ]
+              }
+            },
+            "description": "By question id: the value of the chosen option, a list of them where several may be right, or the text written."
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 35,
+            "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$",
+            "description": "The language tag of the comments on written answers. Without it, they are in the language of the question."
+          }
+        }
+      },
+      "PutQuizGradingBody": {
+        "type": "object",
+        "required": ["attemptId"],
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "A new attempt has a UUID the client makes, in lower case. An attempt begun in an earlier version has another id, and goes on under it."
+          }
         }
       },
       "CreateCourseBody": {

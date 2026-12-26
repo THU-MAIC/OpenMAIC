@@ -10,15 +10,17 @@
  * show are found again after a reload. The course stays editable throughout.
  */
 import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 
 import { useMayGenerateForStage } from '@/lib/classroom/generation-permission';
+import { getClientTranslation } from '@/lib/i18n';
 import { createLogger } from '@/lib/logger';
 import { useModelCapabilities } from '@/lib/model-settings/use-model-settings';
 import { hasUnsavedSceneEdit, useStageStore } from '@/lib/store/stage';
 import type { Scene } from '@/lib/types/stage';
 import { fetchScenesByIds, fetchStageManifest } from '@/lib/workbench/stage-freshness';
 
-import { listCourseMediaRuns, RunApiError } from './api';
+import { listCourseMediaRuns, RunApiError, runErrorText } from './api';
 import { generateCourseMedia } from './commands';
 import { runIsMoving } from './follower';
 import { runIdOfCourse } from './run-id';
@@ -157,6 +159,10 @@ export function useCourseMediaRuns(input: { classroomId: string; ready: boolean 
         if (error instanceof RunApiError && error.status === 409 && sceneId && !closed) {
           sync.markChanged([sceneId]);
           void sync.sync();
+        } else {
+          toast.error(
+            runErrorText(error, getClientTranslation, 'generation.mediaGenerationFailed'),
+          );
         }
         throw error;
       }

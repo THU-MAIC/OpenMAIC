@@ -4,7 +4,7 @@ import { configuredDefaultVoice } from '@/lib/audio/provider-default-voice';
  * `tts` slot (`lib/audio/tts-selection.ts`, `generateAndStoreTTS`): the slot
  * names the provider and model; the learner's voice applies when it was picked
  * for that provider and its model can speak it; a generated teacher's bound
- * voice wins over both while its provider is the slot's.
+ * voice wins over both when the slot can serve it.
  */
 import {
   DEFAULT_TTS_VOICES,
@@ -201,7 +201,8 @@ export function clipVoice(input: {
     ...(target.connection.modelId ? { modelId: target.connection.modelId } : {}),
     voiceId: slotVoice(target, input.preference).voice,
   };
-  const isUnavailable = (voice: ResolvedVoice) => input.unavailable.has(voiceBindingKey(voice));
+  const isUnavailable = (voice: NonNullable<AgentConfig['voiceConfig']>) =>
+    input.unavailable.has(voiceBindingKey(voice));
   const boundUnavailable = bound && isUnavailable(bound);
   let voice =
     input.override ??

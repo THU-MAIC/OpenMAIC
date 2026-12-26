@@ -122,9 +122,9 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
    * the run's preview while its outline waits). Null otherwise.
    */
   generation: { status: CourseRunStatus; href: string } | null;
-  /** The paused run's failure; cleared while the run proceeds. */
+  /** The paused run's failure, or that the sign-in has ended; cleared while the run proceeds. */
   failure: RunCourseFailure | null;
-  /** Retry the failed scene of a paused run. */
+  /** Retry the failed scene of a paused run, or following the run after a sign-in. */
   retryOutline: (outlineId: string) => Promise<void>;
 } {
   const producer = useStageStore((s) => s.outlineProducer);
@@ -133,7 +133,11 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
   const loadedId = useStageStore((s) => s.stage?.id ?? null);
   const runId =
     input.ready && loadedId === input.classroomId ? runIdOfCourse(producer, producerRef) : null;
-  const { view, status, refresh } = useGenerationRun(runId, { notified: true });
+  const { view, status, refusalCode, refresh } = useGenerationRun(runId, { notified: true });
+  // The page cannot follow the run until they sign in again: the next scene's
+  // card says so, in place of generating on.
+  const signedOut = status === 'signed-out';
+  const nextOutlineId = useStageStore((s) => s.generatingOutlines[0]?.id ?? null);
   const capabilities = useModelCapabilities();
   const viewRef = useRef<RunView | null>(null);
   useEffect(() => {
@@ -239,10 +243,12 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     const completed = view.state === 'completed';
     useStageStore.setState({
       generationStatus: generationStatusOfRun(view.state),
-      failedOutlines: failedOutlinesOfRun(view, outlines),
+      failedOutlines: signedOut
+        ? store.generatingOutlines.slice(0, 1)
+        : failedOutlinesOfRun(view, outlines),
       ...(completed ? { generationComplete: true, generatingOutlines: [] } : {}),
     });
-  }, [view?.state, view?.error, view?.skippedScenes, view?.outline]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view?.state, view?.error, view?.skippedScenes, view?.outline, signedOut]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Media Retry is the run's command while this classroom follows the run.
   useEffect(() => {
@@ -263,6 +269,10 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
 
   const retryOutline = useCallback(
     async (outlineId: string) => {
+      if (signedOut) {
+        await refresh();
+        return;
+      }
       const current = viewRef.current;
       if (!current || current.state !== 'paused') return;
       const outlines = current.outline?.outlines ?? useStageStore.getState().outlines;
@@ -285,7 +295,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
       }
       await refresh();
     },
-    [refresh],
+    [refresh, signedOut],
   );
 
   const classroomHref = useClassroomHref();
@@ -295,8 +305,9 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     : null;
   return {
     runId: view ? runId : null,
-    failure:
-      view?.state === 'paused' && view.error
+    failure: signedOut
+      ? { step: null, message: '', errorCode: refusalCode, outlineId: nextOutlineId }
+      : view?.state === 'paused' && view.error
         ? { ...view.error, outlineId: pausedOutline?.id ?? null }
         : null,
     generation:

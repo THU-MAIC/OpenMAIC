@@ -1301,6 +1301,33 @@ describe('discussion TTS synthesis lookahead', () => {
     act(() => root.render(createElement(Probe)));
   }
 
+  it('keeps separate teacher and student voices after a change of provider', async () => {
+    const voices = ['default', 'narrator', 'student'].map((id) => ({ id, name: id }));
+    selection = {
+      providerId: 'openai-tts',
+      voice: 'default',
+      speed: 1,
+      providersConfig: {
+        'openai-tts': { enabled: true, isServerConfigured: true, apiKey: '', baseUrl: '', voices },
+      },
+    };
+    agents = [
+      { ...teacher, voiceConfig: { providerId: 'previous', voiceId: 'narrator' } },
+      {
+        ...teacher,
+        id: 'student',
+        role: 'student',
+        voiceConfig: { providerId: 'previous', voiceId: 'student' },
+      },
+    ];
+    act(() => root.render(createElement(Probe)));
+    await seal('first', teacher.id);
+    await respond(0);
+    await act(async () => FakeAudio.instances[0].end());
+    await seal('second', 'student');
+    expect(requests.map((r) => r.body.ttsVoice)).toEqual(['narrator', 'student']);
+  });
+
   it('attributes a queued line to the account that actually synthesized it', async () => {
     selectVoices('female-yujie');
     act(() => hook.pause());

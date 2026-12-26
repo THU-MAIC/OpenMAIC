@@ -37,6 +37,7 @@ type Listener = (message: MessageEvent<string>) => void;
 
 class NotifiedRunEvents implements RunEventSource {
   readyState = OPEN;
+  refusalCode: string | null = null;
   private readonly listeners = new Map<string, Listener[]>();
   private readonly watch: OwnerNotificationsWatch;
   private stream: RunEventSource | null = null;
@@ -123,7 +124,9 @@ class NotifiedRunEvents implements RunEventSource {
     });
     stream.addEventListener('error', (message) => {
       // Connecting again by itself, unless it was refused.
-      if (this.stream === stream && stream.readyState === CLOSED) this.fail(message);
+      if (this.stream !== stream || stream.readyState !== CLOSED) return;
+      this.refusalCode = stream.refusalCode ?? null;
+      this.fail(message);
     });
   }
 

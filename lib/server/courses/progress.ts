@@ -5,13 +5,10 @@
  *
  * The last write stands, whichever tab or device it came from. It is written
  * again and again while a lecture plays, so it is no command (those keep a row
- * each, for good), the record before is replaced instead of appended to, and
- * no notification stream is woken.
+ * each, for good), and no notification stream is woken.
  */
 import { randomUUID } from 'node:crypto';
 
-import type { RuntimeRecord, RuntimeSession } from '@openmaic/dsl';
-import { RUNTIME_DSL_VERSION } from '@openmaic/dsl';
 import type { Queryable } from '@openmaic/storage/document/pg';
 
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
@@ -20,6 +17,7 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
 import { authorizeCourseRead } from './access';
+import { lockLearnerState, putLearnerRecord } from './learner-record';
 
 const KIND = 'playback';
 
@@ -68,12 +66,9 @@ export async function saveLearningPosition(
     await fenceOwnerWrite(db, ownerId, courseId);
     await authorizeCourseRead(db, principal, courseId);
     // One writer at a time: two tabs would each start a session otherwise.
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-      JSON.stringify([KIND, ownerId, courseId]),
-    ]);
+    await lockLearnerState(db, KIND, ownerId, courseId);
     // Taken with the lock held, so the last writer also has the latest time.
     const now = new Date();
-    const at = now.toISOString();
     const { rows } = await db.query<{ id: string; seq: string }>(
       `SELECT sessions.id, COALESCE(MAX(records.seq), -1)::text AS seq
          FROM runtime_sessions AS sessions
@@ -84,52 +79,23 @@ export async function saveLearningPosition(
       [courseId, ownerId, KIND],
     );
     const [kept, ...merged] = rows;
-    const sessionId = kept?.id ?? `${KIND}-${randomUUID()}`;
-    if (kept) {
-      await db.query('DELETE FROM runtime_records WHERE session_id = $1', [sessionId]);
-      await db.query(
-        `UPDATE runtime_sessions
-            SET updated_at = $2, data = jsonb_set(data, '{updatedAt}', to_jsonb($2::text))
-          WHERE id = $1`,
-        [sessionId, at],
-      );
-    } else {
-      const session: RuntimeSession = {
-        id: sessionId,
-        runtimeDslVersion: RUNTIME_DSL_VERSION,
-        kind: KIND,
-        stageId: courseId,
-        learnerKey: ownerId,
-        status: 'active',
-        createdAt: at,
-        updatedAt: at,
-      };
-      await db.query(
-        `INSERT INTO runtime_sessions
-           (id, stage_id, learner_key, kind, status, created_at, updated_at, data)
-         VALUES ($1, $2, $3, $4, 'active', $5, $5, $6::jsonb)`,
-        [sessionId, courseId, ownerId, KIND, at, JSON.stringify(session)],
-      );
-    }
     if (merged.length > 0) {
       await db.query('DELETE FROM runtime_sessions WHERE id = ANY($1::text[])', [
         merged.map(({ id }) => id),
       ]);
     }
-    const record: RuntimeRecord = {
-      id: `${KIND}-${randomUUID()}`,
-      sessionId,
-      seq: Number(kept?.seq ?? -1) + 1,
+    await putLearnerRecord(db, {
+      sessionId: kept?.id ?? `${KIND}-${randomUUID()}`,
+      replaces: kept ? Number(kept.seq) : null,
+      kind: KIND,
+      courseId,
+      ownerId,
       sceneId,
       actionIndex,
-      createdAt: at,
       payload: {},
-    };
-    await db.query(
-      `INSERT INTO runtime_records (id, session_id, seq, scene_id, created_at, data)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
-      [record.id, sessionId, record.seq, sceneId, at, JSON.stringify(record)],
-    );
+      status: 'active',
+      at: now.toISOString(),
+    });
     return { sceneId, actionIndex, updatedAt: now.getTime() };
   });
 }

@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import type { PPTElementLink } from '@openmaic/dsl';
 import type { Scene, StageMode } from '@/lib/types/stage';
 import { SlideEditor as SlideRenderer } from '../slide-renderer/Editor';
 import { QuizView } from '../scene-renderers/quiz-view';
@@ -12,6 +13,7 @@ import { PBLRenderer } from '../scene-renderers/pbl-renderer';
 interface SceneRendererProps {
   readonly scene: Scene;
   readonly mode: StageMode;
+  readonly onLinkClick?: (link: PPTElementLink) => void;
 }
 
 /**
@@ -19,14 +21,14 @@ interface SceneRendererProps {
  * directly as a top-level takeover — SceneRenderer is only on the playback
  * path, so it does not branch on `mode === 'edit'`.
  */
-export function SceneRenderer({ scene, mode }: SceneRendererProps) {
+export function SceneRenderer({ scene, mode, onLinkClick }: SceneRendererProps) {
   const mobile = useMobileLayout();
   const { t } = useI18n();
   const renderer = useMemo(() => {
     switch (scene.type) {
       case 'slide':
         if (scene.content.type !== 'slide') return <div>Invalid slide content</div>;
-        return <SlideRenderer />;
+        return <SlideRenderer onLinkClick={onLinkClick} />;
       case 'quiz':
         if (scene.content.type !== 'quiz') return <div>Invalid quiz content</div>;
         return (
@@ -55,7 +57,7 @@ export function SceneRenderer({ scene, mode }: SceneRendererProps) {
       default:
         return <div>Unknown scene type</div>;
     }
-  }, [scene, mode, mobile, t]);
+  }, [scene, mode, mobile, t, onLinkClick]);
 
   return <div className="w-full h-full">{renderer}</div>;
 }

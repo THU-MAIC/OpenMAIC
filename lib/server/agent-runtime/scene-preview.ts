@@ -6,7 +6,7 @@ import { proxyFetch } from '@/lib/server/proxy-fetch';
 import { resolveRenderServiceUrl } from '@/lib/server/render-service';
 import type { Scene } from '@/lib/types/stage';
 import type { CourseStore } from './course-tools';
-import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
+import { COURSE_STAGE_ID_DESCRIPTION, DELETED_COURSE_MESSAGE } from './course-stage';
 import {
   prepareScenePreview,
   type InteractiveLibraryFileReader,
@@ -164,6 +164,7 @@ export function buildScenePreviewTools(deps: ScenePreviewDeps): AgentTool<never,
         if (signal?.aborted) return failure(params.sceneId, 'operation aborted');
         const access = await deps.stageAccess(params.stageId);
         if (signal?.aborted) return failure(params.sceneId, 'operation aborted');
+        if (access.kind === 'tombstoned') return failure(params.sceneId, DELETED_COURSE_MESSAGE);
         if (access.kind !== 'owned') {
           return failure(params.sceneId, 'course not found or not owned by this session user');
         }

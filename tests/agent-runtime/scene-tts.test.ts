@@ -130,6 +130,32 @@ describe('scene TTS capability routing', () => {
       );
     });
 
+    it('speaks and reports a teacher voice retained across providers', async () => {
+      mocks.providers.mockResolvedValue({
+        ...slot,
+        apiKey: 'fixture',
+        providerId: 'openai-tts',
+        voices: [
+          { id: 'slot-default', name: 'Default' },
+          { id: 'warm', name: 'Warm' },
+        ],
+      });
+      const summary = await synthesizeSceneNarration({
+        scene: structuredClone(scene),
+        force: true,
+        roster: [agent('teacher', 'Ms. Lin', { providerId: 'previous', voiceId: 'warm' })],
+      });
+      expect(mocks.generate.mock.calls[0]![0]).toMatchObject({
+        providerId: 'openai-tts',
+        voice: 'warm',
+      });
+      expect(summary.voice).toEqual({
+        binding: 'openai-tts::warm',
+        source: 'roster-teacher',
+        teacher: 'Ms. Lin',
+      });
+    });
+
     it('says when a teacher bound to another provider falls back to the default voice', async () => {
       const summary = await synthesizeSceneNarration({
         scene: structuredClone(scene),

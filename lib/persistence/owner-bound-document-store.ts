@@ -28,6 +28,7 @@ import { DocumentNotFoundError, DocumentVersionError } from '@openmaic/storage';
 
 import { putSceneBringingCurrent } from '@/lib/server/agent-runtime/document-writes';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { hostAllowsCourseRead } from '@/lib/server/persistence-hooks/course-read';
 import {
   BACKGROUND_CREATE_REFUSED_MESSAGE,
   CREATE_REFUSED,
@@ -38,7 +39,7 @@ import { getPersistenceHooks } from '@/lib/server/persistence-hooks/registry';
 import type { DocumentActor } from '@/lib/server/persistence-hooks/types';
 import { sanitizeSceneContent } from '@/lib/server/sanitize-scene-content';
 
-import { assetReferencePrincipalsForOwner } from './owner-assets';
+import { assetReferencePrincipalsForOwner, writeWithinReadableAssets } from './owner-assets';
 import { refuseSecondGuideCourse } from './guide-courses';
 import {
   queryableFor,
@@ -83,7 +84,7 @@ interface OwnerBoundStoreOptions {
   generationRunId?: string;
   /**
    * The principal the request writing through this store was resolved to.
-   * Passed to the create hooks; absent for a background agent run, which
+   * Passed to the course hooks; absent for a background agent run, which
    * knows only the owner id. Must be the principal of `ownerId`.
    */
   principal?: OwnerPrincipal;
@@ -132,6 +133,8 @@ export interface PendingOperation {
    * ownership row's mirror of that flag is set in the same transaction.
    */
   completesGeneration?: boolean;
+  /** Set by a read's gate: who owns the course it found. */
+  courseOwnerId?: string;
 }
 
 /**
@@ -443,6 +446,8 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     private readonly runTransaction: WithTransaction,
     private readonly runWrite: WithWriteTransaction,
     private readonly ownerId: string,
+    /** Whom a read is for: the request's principal, or the owner id alone. */
+    private readonly reader: OwnerPrincipal | string,
     /** The same store, pinned to one already-open transaction. See its use. */
     private readonly pinnedToTransaction: (queryable: Queryable) => PgDocumentStore<TScene, TStage>,
   ) {}
@@ -845,13 +850,27 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     );
   }
 
+  /**
+   * A course a host does not let this owner read is null, as a missing one.
+   * The host is asked once the read's transaction ended, so a slow answer
+   * holds neither its connection nor the course's row.
+   */
   private async readGated<T>(stageId: string, body: () => Promise<T>): Promise<T | null> {
+    const operation: PendingOperation = { stageId, mode: 'read' };
+    let found: T;
     try {
-      return await this.tagged({ stageId, mode: 'read' }, body);
+      found = await this.tagged(operation, body);
     } catch (error) {
       if (error instanceof StageAccessError) return null;
       throw error;
     }
+    const { courseOwnerId } = operation;
+    if (courseOwnerId === undefined) return null;
+    const allowed = await hostAllowsCourseRead(this.reader, {
+      courseId: stageId,
+      ownerId: courseOwnerId,
+    });
+    return allowed ? found : null;
   }
 
   /**
@@ -964,10 +983,11 @@ export function createOwnerBoundDocumentStore<
 
   const read = async <T>(
     db: Queryable,
-    courseId: string | undefined,
+    operation: PendingOperation | undefined,
     body: (queryable: Queryable) => Promise<T>,
   ): Promise<T> => {
-    if (courseId) {
+    const courseId = operation?.stageId;
+    if (operation && courseId) {
       const { rows } = await db.query<RawOwnershipRow>(
         'SELECT owner_id, deleted_at FROM stage_meta WHERE stage_id = $1 FOR SHARE',
         [courseId],
@@ -976,6 +996,7 @@ export function createOwnerBoundDocumentStore<
       if (rows[0].deleted_at !== null) {
         throw new StageAccessError(courseId, options.ownerId, 'tombstoned');
       }
+      operation.courseOwnerId = rows[0].owner_id;
     }
     return body(db);
   };
@@ -987,7 +1008,11 @@ export function createOwnerBoundDocumentStore<
   ): Promise<T> => {
     const { stageId } = operation;
     if (stageId) await openCourseIn(tx, stageId, operation, options.generationRunId);
-    const result = await body(tx.db);
+    const reader = options.principal ?? options.ownerId;
+    const result =
+      operation.content && stageId
+        ? await writeWithinReadableAssets(tx.db, stageId, reader, () => body(tx.db))
+        : await body(tx.db);
     if (operation.content && stageId) {
       const { assertDocumentProjectsInstalled } = await import('./pbl-projects');
       await assertDocumentProjectsInstalled(tx.db, stageId, options.ownerId);
@@ -1015,7 +1040,7 @@ export function createOwnerBoundDocumentStore<
     // Read before the first await, from this call's own context (see `tagged`).
     const operation = operations.current();
     if (operation && operation.mode !== 'read') return withWrite((tx) => body(tx.db));
-    const run = (db: Queryable) => read(db, operation?.stageId, body);
+    const run = (db: Queryable) => read(db, operation, body);
     return joined ? run(joined.db) : runTransaction(pool, run);
   };
 
@@ -1071,6 +1096,7 @@ export function createOwnerBoundDocumentStore<
     withTransaction,
     withWrite,
     options.ownerId,
+    options.principal ?? options.ownerId,
     pinnedToTransaction,
   );
 }

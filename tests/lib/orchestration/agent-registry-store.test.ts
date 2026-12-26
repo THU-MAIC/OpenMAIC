@@ -180,12 +180,12 @@ describe('reading the registry', () => {
     expect(registry().legacyAgentsPending).toEqual([{ id: 'too-many', reason: 'limit' }]);
   });
 
-  it('drops a voice whose provider this app does not know', async () => {
+  it('keeps the voice ID when the original provider is unavailable', async () => {
     fetchMock.mockResolvedValue(
       listing(view('tutor', { voiceConfig: { providerId: 'no-such-tts', voiceId: 'v' } })),
     );
     await loadAgentRegistry();
-    expect(registry().getAgent('tutor')).not.toHaveProperty('voiceConfig');
+    expect(registry().getAgent('tutor')?.voiceConfig?.voiceId).toBe('v');
   });
 });
 

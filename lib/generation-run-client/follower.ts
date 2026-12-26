@@ -13,25 +13,32 @@
  * now and then instead; a command sent from this page wakes the stream again.
  * A stream the server refuses or drops for good (a stream cap, a deploy) is
  * reopened with a backoff, reading the snapshot meanwhile; so is a snapshot
- * that cannot be read.
+ * that cannot be read. Once the sign-in has ended nothing is tried again until
+ * the follower is woken.
  *
  * Framework-free so it can be driven directly; `useGenerationRun` is its React
  * face.
  */
+import { isSignedOut } from '@/lib/i18n/error-text';
 import { GENERATION_RUN_EVENT_TYPES } from '@/lib/server/generation/run/types';
 
-import { runEventsUrl } from './api';
+import { RunApiError, runEventsUrl } from './api';
 import { applyRunEvent, followFrom, viewFromSnapshot } from './reducer';
 import { isFinishedRunState, type RunEvent, type RunSnapshot, type RunView } from './types';
 
-/** `error`: the run could not be read yet (the follower keeps trying). */
-export type RunFollowStatus = 'loading' | 'live' | 'missing' | 'error';
+/**
+ * `error`: the run could not be read yet (the follower keeps trying).
+ * `signed-out`: the sign-in has ended (it waits for `wake`).
+ */
+export type RunFollowStatus = 'loading' | 'live' | 'missing' | 'error' | 'signed-out';
 
 export interface RunFollowerState {
   view: RunView | null;
   status: RunFollowStatus;
   /** True once the stream replayed everything the run logged before it attached. */
   caughtUp: boolean;
+  /** The refusal behind `signed-out`: what its sentence is chosen by. */
+  refusalCode?: string;
 }
 
 /** The part of `EventSource` the follower uses. */
@@ -144,6 +151,18 @@ export class RunFollower {
     }, delayMs);
   }
 
+  /** Stop, if this refusal says the sign-in has ended: no later try does better. */
+  private stoppedBy(refusal: unknown): boolean {
+    const code = refusal instanceof RunApiError ? refusal.errorCode : refusal;
+    if (typeof code !== 'string' || !isSignedOut(code)) return false;
+    this.closeSource();
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.failures = 0;
+    this.publish({ status: 'signed-out', refusalCode: code });
+    return true;
+  }
+
   private fold(event: RunEvent): void {
     if (this.resyncing) {
       this.buffered.push(event);
@@ -207,7 +226,9 @@ export class RunFollower {
   resync(): Promise<void> {
     if (!this.resyncing) {
       this.resyncing = this.readSnapshot()
-        .catch((error) => this.deps.onWarn?.('Reading the run snapshot failed', error))
+        .catch((error) => {
+          if (!this.stoppedBy(error)) this.deps.onWarn?.('Reading the run snapshot failed', error);
+        })
         .finally(() => {
           this.resyncing = null;
           const pending = this.buffered;
@@ -243,7 +264,7 @@ export class RunFollower {
     try {
       snapshot = await this.fetchSnapshot();
     } catch (error) {
-      if (this.closed) return;
+      if (this.closed || this.stoppedBy(error)) return;
       // Not "no such run": the read failed, and is tried again.
       this.failures += 1;
       this.deps.onWarn?.('Reading the run failed', error);
@@ -287,6 +308,7 @@ export class RunFollower {
       // The browser reconnects by itself unless it gave up (a refusal: the
       // stream cap, a 404 or a 5xx).
       if (this.source !== source || source.readyState !== EVENT_SOURCE_CLOSED) return;
+      if (this.stoppedBy(source.refusalCode)) return;
       this.closeSource();
       this.failures += 1;
       this.deps.onWarn?.('The run event stream closed', null);
@@ -299,6 +321,7 @@ export class RunFollower {
     try {
       await this.readSnapshot();
     } catch (error) {
+      if (this.stoppedBy(error)) return;
       this.failures += 1;
       this.deps.onWarn?.('Reading the run snapshot failed', error);
       this.schedule(this.retryDelay(), () => void this.reconnect());
@@ -315,7 +338,8 @@ export class RunFollower {
   /** Hold the stream while the run can change on its own; else read it now and then. */
   private settleTransport(): void {
     const view = this.state.view;
-    if (this.closed || !view || this.resyncing || this.state.status === 'missing') return;
+    if (this.closed || !view || this.resyncing) return;
+    if (this.state.status === 'missing' || this.state.status === 'signed-out') return;
     if (runIsMoving(view) && this.deps.openEvents) {
       if (!this.source && !this.timer) this.openEvents(view.seq);
       return;
@@ -340,6 +364,7 @@ export class RunFollower {
       await this.readSnapshot();
       this.failures = 0;
     } catch (error) {
+      if (this.stoppedBy(error)) return;
       this.failures += 1;
       this.deps.onWarn?.('Reading the run snapshot failed', error);
       this.schedule(this.retryDelay(), () => void this.poll());
@@ -350,7 +375,7 @@ export class RunFollower {
 
   /**
    * Read the run again now and follow it as it is: after a command from this
-   * page (a confirmation, a Retry), or when the page is shown again. A page
+   * page (a confirmation, a Retry), a sign-in, or when the page is shown again. A page
    * shown again while a failed read or stream waits out its backoff keeps
    * waiting: the backoff is what keeps a refused stream from hammering.
    */
@@ -362,6 +387,10 @@ export class RunFollower {
     if (reason === 'command') this.failures = 0;
     if (!this.state.view) {
       await this.start();
+      return;
+    }
+    if (this.state.status === 'signed-out') {
+      await this.reconnect();
       return;
     }
     await this.resync();

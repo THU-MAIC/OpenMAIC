@@ -333,8 +333,9 @@ unchanged.
 its own courses, and lists those the host's `library.list` adds. Whoever knows
 the id of a course may read it (`owned: false`) and learn in it, listed or not:
 reading goes by the same function as the document route the classroom opens a
-course through (`decideDocumentAccess`). Changing another owner's course, and a
-missing or deleted course, answer `404 NOT_FOUND` without saying why.
+course through (`decideDocumentAccess`), which a host can narrow with
+`courses.authorizeRead`. Changing another owner's course, and a missing or
+deleted course, answer `404 NOT_FOUND` without saying why.
 
 - **`seq`.** A course's is its document revision, raised by every write of the
   course or a page of it, whoever writes. The snapshot has one per page as well,
@@ -355,6 +356,14 @@ missing or deleted course, answer `404 NOT_FOUND` without saying why.
   it is no command and no notification names it, since a lecture saves its
   position again and again. The classroom keeps a position in the browser only
   until the Runtime has it (`lib/playback/position.ts`).
+- **`/v1/courses/{id}/quizzes`** holds the caller's latest attempt at each quiz
+  (`lib/server/quizzes/`), in `runtime_sessions` (kind `quizAttempt`). The
+  Runtime marks it: choices when it is handed in, written answers with the model
+  afterwards, in this process and for at most 90 seconds. There is no worker
+  behind that. What the model did not grade, or a restart cut off, is
+  `ungraded`, has no score, and is graded when the learner asks again. The
+  questions are kept with the attempt, so editing the course changes no result.
+  The writes are `PUT`s the client can repeat: it names the attempt itself.
 
 ### Conversations in the contract
 

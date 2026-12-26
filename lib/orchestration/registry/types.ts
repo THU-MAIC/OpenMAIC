@@ -3,6 +3,7 @@
  * Defines the structure for configurable AI agents in the multi-agent system
  */
 
+import type { AgentVoiceConfig } from '@openmaic/dsl';
 import type { TTSProviderId } from '@/lib/audio/types';
 import type { VoiceDesign } from '@/lib/audio/voice-design';
 
@@ -15,7 +16,8 @@ export interface AgentConfig {
   color: string; // UI theme color (hex)
   allowedActions: string[]; // Action types this agent can use
   priority: number; // Priority for director selection (1-10)
-  voiceConfig?: { providerId: TTSProviderId; modelId?: string; voiceId: string }; // Per-agent TTS voice selection
+  // A portable roster may name a provider absent from this installation.
+  voiceConfig?: AgentVoiceConfig;
   voiceDesign?: VoiceDesign; // 3-layer vocal descriptor for auto voice (provider-neutral)
 
   // Metadata

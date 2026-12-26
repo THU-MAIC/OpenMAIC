@@ -448,5 +448,7 @@ export function importedDocument(
         updatedAt: now,
       }),
     ),
+    // The pages of the package are the whole course: nothing generates any more.
+    outline: { outlines: [], generationComplete: true, createdAt: now, updatedAt: now },
   };
 }

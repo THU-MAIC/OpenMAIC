@@ -27,7 +27,7 @@ import {
   containsReadSceneMediaPlaceholder,
   omitReadSceneMediaBytes,
 } from './course-edit/media-byte-omission';
-import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
+import { COURSE_STAGE_ID_DESCRIPTION, courseUrl } from './course-stage';
 import { validateSlideCanvas } from './course-edit/element-schema';
 import { reconcileSettledSlideVideoPlaceholders } from './generate-video';
 import { interactiveRuntimeFeedback } from './interactive-runtime';
@@ -305,6 +305,7 @@ function treeAt(doc: CourseDocument, resolved: ResolvedPath): unknown {
       stage: {
         id: doc.stage.id,
         name: doc.stage.name,
+        url: courseUrl(doc.stage.id),
         description: doc.stage.description,
       },
       outline: doc.outline

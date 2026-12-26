@@ -1651,6 +1651,18 @@ async function findOwnerCommandIn(
   return { runId: same.run_id, result: same.result };
 }
 
+/** Replace what the host attached to a run, on the transaction of the command it admitted. */
+export async function replaceHostAttributesIn(
+  tx: Queryable,
+  runId: string,
+  attributes: GenerationRunAttributes,
+): Promise<void> {
+  await tx.query('UPDATE generation_runs SET host_attributes = $2::jsonb WHERE id = $1', [
+    runId,
+    encodeJson(attributes, 'run attributes'),
+  ]);
+}
+
 /**
  * Run `apply` once per command key: a key seen before answers the result
  * recorded the first time, without applying anything again. Only a command
@@ -1711,12 +1723,7 @@ async function runCommand(
     }
     const result = await apply(tx, run, refusal);
     if (dryRun) throw new CommandWouldApply(storedRun(run));
-    if (attributes) {
-      await tx.query('UPDATE generation_runs SET host_attributes = $2::jsonb WHERE id = $1', [
-        runId,
-        encodeJson(attributes, 'run attributes'),
-      ]);
-    }
+    if (attributes) await replaceHostAttributesIn(tx, runId, attributes);
     await recordCommandIn(tx, runId, { commandId, type, requestHash, result });
     await notifyOwner(tx, run.owner_id);
     return ownerWide ? { ...result, duplicate: false } : result;

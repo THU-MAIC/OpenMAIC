@@ -157,7 +157,8 @@ credential:
 - **Documents.** A read is capability-by-id: if the stage meta exists and is
   not tombstoned, `decideDocumentAccess` allows it with no owner check
   (`lib/persistence/document-access.ts`), so anyone who can reach the endpoint
-  and knows a stage id can read that course. Writes and deletes are
+  and knows a stage id can read that course, unless a host decides otherwise
+  ([Who may read a course](#who-may-read-a-course)). Writes and deletes are
   owner-checked.
 - **Runtime sessions** (`/runtime/*`) are partitioned by learner key, and the
   learner key **is the owner id**. The browser learns it from
@@ -477,6 +478,55 @@ export async function metadata(): Promise<Metadata> {
   };
 }
 ```
+
+To leave out built-in entries your deployment does not offer, name them in `hidden`:
+
+```tsx
+// host/school-shell.tsx
+'use client';
+import type { ReactNode } from 'react';
+import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
+
+const extensions = { hidden: ['settings', 'docs', 'github'] } as const;
+
+export function SchoolShell({ children }: { children: ReactNode }) {
+  return (
+    <WorkbenchShellExtensionsProvider value={extensions}>{children}</WorkbenchShellExtensionsProvider>
+  );
+}
+```
+
+| Name | Left out |
+|---|---|
+| `settings` | Every button that opens the settings: account menu, search, classroom header, classic home. Language and theme stay |
+| `library` | The knowledge base in the rail, the search and the `@` menu. Files can still be attached |
+| `docs` | The documentation link of the account menu |
+| `github` | The GitHub links on the home page, in the account menu and in the About dialog |
+| `projects` | The project type of a page when an outline is edited. The agent can still make projects |
+| `about` | The About dialog of the account menu |
+| `guide` | The beginner's guide of the account menu. It still opens by itself on a first visit |
+
+This hides entries and grants or refuses nothing: the pages still open by address, and
+the APIs still answer. To refuse something, use the hooks below or your auth methods.
+
+The same value can add your own buttons to an open course and to conversations. Each is a
+function that returns what to show, or nothing:
+
+| Function | Shown |
+|---|---|
+| `courseActions({ id, name })` | In the header of an open course, on the classroom page and in the workspace |
+| `sceneActions(courseId, sceneId)` | Beside the page number, for the page on screen |
+| `messageActions(sessionId, { id, text })` | Under each finished reply in a workspace conversation. `id` is the same after a reload |
+| `errorAction(code, retry?)` | Beside a failure with that code: a refused message or generation, a failed page, a failed run. `retry()` does it again, where the page itself offers that |
+
+```tsx
+const extensions = {
+  courseActions: (course) => <ShareButton courseId={course.id} />,
+  errorAction: (code) => (code === 'NO_CREDITS' ? <a href="/billing">Top up</a> : null),
+} satisfies WorkbenchShellExtensions;
+```
+
+The code is the one your own hook refused with. Its sentence comes from `errorSentences`.
 
 **`host/proxy.ts`** runs before the anonymous owner is established and before
 `ACCESS_CODE` is checked. Return
@@ -1057,6 +1107,10 @@ configurePersistenceHooks({
         [actor.ownerId, courseId, attributes.plan],
       );
     },
+    // Who besides its owner may read it. Without this, everyone who has its link.
+    async authorizeRead({ principal, courseId }) {
+      return { allow: await isEnrolled(principal.ownerId, courseId) }; // host code
+    },
   },
   // The courses the web app lists besides the owner's own.
   library: {
@@ -1092,6 +1146,7 @@ configureAssetByteStore({
 |---|---|---|
 | `courses.authorizeCreate({ actor, courseId })` | Once per created course, before it commits | Resolve `{ allow: true, attributes? }` or `{ allow: false, message? }`. A refusal creates nothing and answers `403 CREATE_REFUSED` (on `/api/persistence` and `POST /v1/courses`). `attributes` (string values, at most 8 KiB) are stored in the transaction that creates the course. The creation holds locks while it waits: a throw, a malformed answer or none within 5 seconds is a `500`, and nothing is created. No other connection sees the course yet, so write rows that reference it in `onCreated`. |
 | `courses.onCreated({ actor, courseId, attributes })` | After the creation committed | Best effort, **at most once: a call can be missed**, and a failure is logged and ignored. Not awaited by the creation. See [Creating courses](#creating-courses). |
+| `courses.authorizeRead({ principal, courseId, ownerId })` | Every read of a course by someone who does not own it | Resolve `{ allow: true }` or `{ allow: false }`. A refusal answers as a course that does not exist. A throw, a malformed answer or none within 5 seconds fails the read with a `500`. See [Who may read a course](#who-may-read-a-course). |
 | `library.list({ principal, ownedStageIds })` | The web app's course list (`/v1/courses`), and a read of a course that is not the reader's own | Also given `queryable`, a pooled connection to core's database (deprecated: use the host's own). Resolve at most 5000 stage ids (more is a `500`). The list holds them besides the principal's own courses, as the usual items, the last changed first and without duplicates, and drops every id that names no live course (deleted, unclaimed, or not addressable at all, such as `..` or one containing NUL). `folderId` is shown only on the principal's own courses. |
 | `beforeAssetAllocate(principal, req)` | Every upload over `/api/persistence/assets`: `POST /assets` (`req.operation: 'create'`) and `PUT /assets/{id}/content` (`'replace'`, with the decoded `req.assetId`), after the owner is resolved and before the body is read. | Resolve `undefined` to proceed or a `Response` to answer with it; nothing is stored and no quota is counted. Decide on `operation` / `assetId`, which are the storage handler's own routing; `url` is the request as received. Media an agent run generates on the server and the files of an [imported course](#uploaded-files) are no HTTP upload and do not pass this hook; the per-owner quota still bounds it. |
 | `configureAssetByteStore({ name, create, signsReadUrls? })` | Lazily, by the persistence route and by the asset collector | `create({ queryable })` returns an `AssetByteStore` (`@openmaic/storage`) that keeps bytes outside the registry database and declares it with `writesOutsideRegistryDatabase: true`. The flag is trusted: a store that sets it but writes through the registry database can deadlock. Replaces the `ASSET_S3_BUCKET` switch; setting both stops the server. |
@@ -1157,6 +1212,42 @@ owner's courses from its own ownership records.
 Runtime for a generation, the agent and `/v1/courses`. See
 [Registering hooks in both processes](#registering-hooks-in-both-processes).
 
+#### Who may read a course
+
+Whoever has the link of a course that is not deleted can read it and learn in
+it. A host that wants to limit that, for example to the members of a class,
+registers `courses.authorizeRead`. It is asked wherever a course is read:
+
+- opening it in the classroom;
+- its state (`/api/stage-meta/{id}`), its roster, and copying it;
+- reading and learning in it through the Runtime: `/v1/courses/{id}`, the
+  classroom chat, projects;
+- its images, videos and recordings, under `/api/classroom-media/{id}` and by
+  their own id (`/api/persistence/assets/{id}/content`). A file is readable to
+  whoever may read one of the courses that use it. A copy of a course gets the
+  files that who copies it may read; the others are missing from it;
+- naming a file of the old shared partition in a course of one's own. If the
+  writer may read none of the courses that use it, the write is refused with
+  `403 ASSET_NOT_FOUND`. What a course already names stays.
+
+What to know when you write one:
+
+- The owner always reads its own course; the hook is not asked.
+- It decides reading only. Leave a course you refuse out of `library.list` too,
+  or it is listed and cannot be opened. Changing a course stays with its owner.
+- It is asked again for every request, for each image too, so answer from a
+  cache or an indexed table. A new answer counts from the next request on; what
+  a page has already loaded stays in it.
+- Work without a request, such as the report of a project, knows the reader by
+  its owner id alone: `principal.channel` is `'stored'` and the roles a sign-in
+  brings are missing. Decide by `principal.ownerId`.
+- With the hook, `/api/classroom-media/{id}`, which otherwise needs no identity,
+  resolves the owner of the request as the others do.
+- Files of a classroom from before courses were kept in the database have no
+  owner to ask about and stay readable by their address, until the classroom is
+  imported. The same goes for a file of the old shared partition that no course
+  uses.
+
 #### Removed: the transaction hooks
 
 `authorizeCreate(tx, actor, stageId)` and `onCreate(tx, actor, stageId)` are
@@ -1218,7 +1309,8 @@ order the provider answers in, and asks the provider once per page of the list.
 The provider decides what is listed, not what may be read: in the Runtime, as in
 the document route, whoever knows the id of a course that is not deleted can read
 it and learn in it, and only its owner can change it. Leaving a course out of the
-list again does not take it away from someone who has its link.
+list again does not take it away from someone who has its link;
+[`courses.authorizeRead`](#who-may-read-a-course) does.
 
 **When you upgrade:** the web app's course list used to be `GET /api/stages`,
 which is removed. A provider can no longer hide an owner's own courses or choose
@@ -1243,6 +1335,7 @@ memory has one copy in each process; keep what both need in your own database.
 |---|---|---|
 | Owner auth methods | Every request of a browser, also those it forwards to the Runtime | |
 | `courses.authorizeCreate`, `courses.onCreated` | A course that a page saves | A course that a generation, the agent or `/v1/courses` creates |
+| `courses.authorizeRead` | The classroom page, media, copying | `/v1/courses/{id}`, the classroom chat, projects |
 | `library` | Opening a project of a course that is not the learner's own | `/v1/courses`, which the web app lists its courses through, and every other read of a course that is not the reader's own |
 | `beforeAssetAllocate` | Every upload | |
 | `configureMaterialByteStore` | Reads, writes and deletes | Reads, writes, deletes and cleanup |
@@ -1314,7 +1407,8 @@ configureGenerationRunHooks({
 - `action: 'confirm-outline'`: the owner confirms the outline.
 - `action: 'retry'`: the owner tries again where the run stopped. With
   `media: { elementId }`, only that image or video is generated again; the course
-  may be complete by then.
+  may be complete by then. That includes a course that no run produced: the first
+  Retry of an image there is a `start`, and trying again after it failed is a `retry`.
 
 `runId` is the run's, `input` is what it was created with, and `attributes` is what
 you attached to it before. Attributes in your answer replace those; leave them out

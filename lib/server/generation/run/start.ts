@@ -176,6 +176,30 @@ export function ownerRunLimits({ maxActive, maxWaiting }: GenerationRunLimits = 
   };
 }
 
+/**
+ * Ask the host about a command that puts an existing run back to work: every
+ * confirmation and Retry goes through here. Answers and throws as
+ * {@link authorizeGenerationStart}.
+ */
+export function admitRunCommand(
+  action: 'confirm-outline' | 'retry',
+  run: StoredRun,
+  { principal, request, origin }: StartRequest,
+  media?: { elementId: string },
+) {
+  return authorizeGenerationStart({
+    action,
+    runId: run.id,
+    ...(media && { media }),
+    attributes: run.hostAttributes ?? {},
+    principal,
+    ownerId: principal.ownerId,
+    input: run.input,
+    request,
+    origin,
+  });
+}
+
 /** The id and the limits of the run to create, with what the host attached when it admitted it. */
 export async function admitStart(
   ownerId: string,

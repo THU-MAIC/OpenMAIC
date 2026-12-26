@@ -63,7 +63,7 @@ import {
   courseGenerationUsable,
   requireModelCapabilities,
 } from '@/lib/model-settings/capabilities';
-import { discardGenerationRun, runErrorText } from '@/lib/generation-run-client/api';
+import { discardGenerationRun, RunApiError, runErrorText } from '@/lib/generation-run-client/api';
 import { RunStartRefusedError, startClassicRun } from '@/lib/generation-run-client/start';
 import {
   useCourseMaterials,
@@ -120,6 +120,8 @@ import { useImportClassroom } from '@/lib/import/use-import-classroom';
 import { isPptxImportEnabled, shouldShowVocationalTestUi } from '@/lib/config/feature-flags';
 import { useImportPptx } from '@/lib/import/use-import-pptx';
 import { InteractiveModeButton } from '@/components/generation/interactive-mode-button';
+import { useIsHidden } from '@/lib/workbench/shell-extensions';
+import { ErrorAction } from '@/components/error-action';
 
 const log = createLogger('Home');
 
@@ -196,6 +198,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     `animate-in fill-mode-both ease-out motion-reduce:animate-none ${classes}`;
   const showVocationalTestUi = shouldShowVocationalTestUi();
   const [form, setForm] = useState<FormState>(initialFormState);
+  const settingsHidden = useIsHidden('settings');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<
     import('@/lib/types/settings').SettingsSection | undefined
@@ -234,7 +237,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   }, []);
 
   const [themeOpen, setThemeOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; code?: string } | null>(null);
   // True while the Generate click starts the run. Doubles as the guard flag
   // that freezes the course material set for the duration of the start and as
   // the switch that disables the toolbar's add/remove/Retry affordances, so
@@ -595,7 +598,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // surfaces through the toolbar's single Configure-Provider affordance.
     if (preparingGenerate) return;
     if (!form.requirement.trim()) {
-      setError(t('upload.requirementRequired'));
+      setError({ text: t('upload.requirementRequired') });
       return;
     }
 
@@ -625,8 +628,11 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       log.error('Error starting generation:', err);
       setError(
         err instanceof RunStartRefusedError
-          ? t(err.reason, err.values)
-          : runErrorText(err, t, 'upload.generateFailed'),
+          ? { text: t(err.reason, err.values) }
+          : {
+              text: runErrorText(err, t, 'upload.generateFailed'),
+              code: err instanceof RunApiError ? err.errorCode : undefined,
+            },
       );
     } finally {
       // Unfreeze the set once prep settles (navigation unmounts this page, so
@@ -693,10 +699,14 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       materialNotice={materialNotice}
       onMaterialClose={clearMaterialNotice}
       materialsLocked={preparingGenerate}
-      onSettingsOpen={(section) => {
-        setSettingsSection(section);
-        setSettingsOpen(true);
-      }}
+      onSettingsOpen={
+        settingsHidden
+          ? undefined
+          : (section) => {
+              setSettingsSection(section);
+              setSettingsOpen(true);
+            }
+      }
     />
   );
 
@@ -805,18 +815,20 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           )}
         </div>
 
-        <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
-
-        {/* Settings Button */}
-        <div className="home-desktop-settings relative">
-          <button
-            aria-label={t('settings.title')}
-            onClick={() => setSettingsOpen(true)}
-            className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
-          >
-            <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
-          </button>
-        </div>
+        {!settingsHidden ? (
+          <>
+            <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
+            <div className="home-desktop-settings relative">
+              <button
+                aria-label={t('settings.title')}
+                onClick={() => setSettingsOpen(true)}
+                className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
+              >
+                <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
+              </button>
+            </div>
+          </>
+        ) : null}
       </div>
       <SettingsDialog
         open={settingsOpen}
@@ -1051,7 +1063,8 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
               exit={{ opacity: 0, height: 0 }}
               className="home-error mt-3 w-full p-3 bg-destructive/10 border border-destructive/20 rounded-lg"
             >
-              <p className="text-sm text-destructive">{error}</p>
+              <p className="text-sm text-destructive">{error.text}</p>
+              <ErrorAction code={error.code} onRetry={handleGenerate} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -1565,17 +1578,19 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                       label={t('toolbar.interactiveModeLabel')}
                       onPressedChange={(pressed) => updateForm('interactiveMode', pressed)}
                     />
-                    <button
-                      type="button"
-                      className="flex h-11 items-center gap-2 text-sm"
-                      onClick={() => {
-                        setMobileOptionsOpen(false);
-                        setSettingsOpen(true);
-                      }}
-                    >
-                      <Settings size={18} />
-                      {t('home.allSettings')}
-                    </button>
+                    {!settingsHidden ? (
+                      <button
+                        type="button"
+                        className="flex h-11 items-center gap-2 text-sm"
+                        onClick={() => {
+                          setMobileOptionsOpen(false);
+                          setSettingsOpen(true);
+                        }}
+                      >
+                        <Settings size={18} />
+                        {t('home.allSettings')}
+                      </button>
+                    ) : null}
                     <p className="text-xs text-muted-foreground">{t('home.examplesLabel')}</p>
                     <div className="flex flex-wrap gap-2">
                       {['home.examplePython', 'home.exampleFourier'].map((key) => (

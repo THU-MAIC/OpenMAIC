@@ -34,6 +34,8 @@ export const ERROR_CODES = {
   COURSE_VERSION_UNSUPPORTED: 'generic',
   COURSE_COPY_UNSUPPORTED: 'generic',
   COPY_LIMIT_REACHED: 'generic',
+  QUIZ_ATTEMPT_MOVED: 'generic',
+  QUIZ_CHANGED: 'generic',
   FOLDER_NOT_FOUND: 'generic',
   FOLDER_NAME_EMPTY: 'generic',
   FOLDER_NAME_TOO_LONG: 'generic',

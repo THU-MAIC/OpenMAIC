@@ -26,6 +26,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useSoftCloseCountdown } from '@/components/chat/use-soft-close-countdown';
+import { useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
 
 export interface CanvasToolbarProps {
   readonly sessionType?: 'qa' | 'discussion';
@@ -134,6 +135,13 @@ export function CanvasToolbar({
   const showSceneNavigation =
     (scenesCount > 1 || !!nextOpensEnd) && !(mobile && showStopDiscussion && onStopDiscussion);
 
+  const { sceneActions } = useWorkbenchShellExtensions();
+  const courseId = useStageStore((s) => s.stage?.id);
+  // Not while the page on screen is still to be generated.
+  const sceneId = useStageStore((s) =>
+    s.scenes.some(({ id }) => id === s.currentSceneId) ? s.currentSceneId : undefined,
+  );
+
   const whiteboardElementCount = useStageStore(
     (s) => s.stage?.whiteboard?.[0]?.elements?.length || 0,
   );
@@ -174,6 +182,7 @@ export function CanvasToolbar({
           <span className="opacity-35 mx-px">/</span>
           {scenesCount}
         </span>
+        {courseId && sceneId ? sceneActions?.(courseId, sceneId) : null}
       </div>
 
       <CtrlDivider />

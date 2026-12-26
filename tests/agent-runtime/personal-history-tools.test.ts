@@ -129,6 +129,7 @@ describe('personal history tools', () => {
     ).execute('call', { query: 'Variable challenge' });
     expect(found.details).toMatchObject({ total: 1, query: 'variable challenge' });
     expect(JSON.stringify(found.details)).toContain('stage-1');
+    expect(found.details).toMatchObject({ items: [{ url: '/classroom/stage-1' }] });
     expect(JSON.stringify(found.details)).not.toContain('Bookmarked course');
   });
 
@@ -139,7 +140,12 @@ describe('personal history tools', () => {
       section: 'outlines',
       limit: 1,
     });
-    expect(outlines.details).toMatchObject({ total: 2, hasMore: true, nextOffset: 1 });
+    expect(outlines.details).toMatchObject({
+      url: '/classroom/stage-1',
+      total: 2,
+      hasMore: true,
+      nextOffset: 1,
+    });
     const scenes = await tool(tools, 'read_classroom').execute('call', {
       classroomId: 'stage-1',
       section: 'scenes',
@@ -156,6 +162,9 @@ describe('personal history tools', () => {
     const foreign = await read.execute('call', { classroomId: 'foreign', section: 'overview' });
     const missing = await read.execute('call', { classroomId: 'missing', section: 'overview' });
     expect(foreign).toEqual(missing);
+    expect(foreign).toMatchObject({
+      content: [{ text: expect.stringContaining('do not recreate') }],
+    });
     expect(foreign.isError).toBe(true);
   });
 

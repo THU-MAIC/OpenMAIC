@@ -63,6 +63,11 @@ ${createTextProseStyles('.slide-renderer-prose')}
 .slide-renderer-cell-text .ProseMirror p + p {
   margin-top: 0.4em;
 }
+/* An element takes no pointer input, except on a link that can be followed. */
+.slide-element[data-links] a:is([href^="#slide-"], [href^="http:"], [href^="https:"], [href^="mailto:"]) {
+  pointer-events: auto;
+  cursor: pointer;
+}
 @keyframes slide-renderer-pulse {
   50% { opacity: 0.5; }
 }
