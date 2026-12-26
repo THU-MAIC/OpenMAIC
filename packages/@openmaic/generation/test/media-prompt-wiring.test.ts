@@ -35,6 +35,37 @@ describe('media prompt condition wiring', () => {
     expect(capturedPrompt).not.toContain('{{');
   });
 
+  test('image prompt snippet enforces layout-first, verbatim quoted labels, and explicit no-text anchor', async () => {
+    let capturedPrompt = '';
+    const aiCall: AICallFn = async (system, user) => {
+      capturedPrompt = `${system}\n${user}`;
+      return JSON.stringify({
+        languageDirective: 'Teach in Chinese.',
+        courseTitle: 'HTTPS 握手',
+        outlines: [],
+      });
+    };
+
+    const result = await generateSceneOutlinesFromRequirements(
+      { requirement: '讲解 HTTPS 握手流程' },
+      undefined,
+      undefined,
+      aiCall,
+      { imageGenerationEnabled: true, videoGenerationEnabled: false },
+    );
+
+    expect(result.success).toBe(true);
+    expect(capturedPrompt).toContain('Layout-First');
+    expect(capturedPrompt).toContain('never let the image model invent text');
+    expect(capturedPrompt).toContain(
+      'No other text, letters, numbers, logos, or watermarks appear.',
+    );
+    expect(capturedPrompt).toContain(
+      'The image contains no recognizable text, letters, numbers, logos, or watermarks.',
+    );
+    expect(capturedPrompt).toContain('match every legend symbol and color strictly');
+  });
+
   test('slide content generation exposes only media element rules backed by outline media', async () => {
     let capturedPrompt = '';
     const aiCall: AICallFn = async (system, user) => {
