@@ -5,7 +5,14 @@
 // crypto) a real browser supplies.
 import { webcrypto } from 'node:crypto';
 import { IDBKeyRange } from 'fake-indexeddb';
-import { beforeEach } from 'vitest';
+import { beforeEach, vi } from 'vitest';
+
+// PGlite runs initdb in WASM, sometimes inside each test, sometimes in a hook.
+// Keep the real module and give only files importing it time for a cold start.
+vi.mock('@electric-sql/pglite', (importOriginal) => {
+  vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+  return importOriginal();
+});
 
 // Node ≥20 exposes `globalThis.crypto`, but guard for older/edge runners so
 // content-hashing (crypto.subtle.digest) works the same as in a browser.

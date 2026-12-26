@@ -52,7 +52,7 @@ describe.skipIf(!bin)('managed PostgreSQL 16', { timeout: 30000 }, () => {
     const server = await openInstance(options(), 'create');
     root = server.directory;
     await server.stop();
-  }, 30000);
+  }, 60000);
 
   afterAll(() => {
     if (!base) return;

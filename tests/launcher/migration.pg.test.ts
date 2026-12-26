@@ -28,7 +28,7 @@ describe.skipIf(!bin)('strict managed bootstrap', { timeout: 30000 }, () => {
     server = await openInstance({ home, bin, owner: 'local' }, 'create');
     db = new Client({ connectionString: server.databaseUrl });
     await db.connect();
-  }, 30000);
+  }, 60000);
   afterAll(async () => {
     await db?.end();
     await server?.stop();
