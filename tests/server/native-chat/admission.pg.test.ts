@@ -7,6 +7,7 @@ import { CommandKeyReusedError } from '@/lib/persistence/runtime-commands';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { createOwnerAgent, updateOwnerAgent } from '@/lib/server/agents/store';
 import { authorizeCourseRead } from '@/lib/server/courses/access';
+import { languageModelFor } from '@/lib/server/model-config/llm';
 import { startClassroomTurn, controlClassroomTurn } from '@/lib/server/native-chat/admission';
 import { admitClassroomCommand } from '@/lib/server/native-chat/run-classroom';
 import { inspectTurn } from '@/lib/server/native-chat/turn-control';
@@ -404,7 +405,24 @@ describe.skipIf(!url)('Native classroom admission', () => {
       stream.mockReset();
     });
 
-    it('runs only the winner once, using server tools and a shared receipt', async () => {
+    const local = {
+      providerId: 'local',
+      providerSource: 'deployment',
+      presetId: 'openai-compatible',
+      registryId: 'openai',
+      baseUrl: 'https://llm.example.com/v1',
+      customBaseUrl: true,
+      modelId: 'llama3.3',
+    } as const;
+
+    it('propagates a required key refusal before admitting the turn', async () => {
+      model.mockImplementationOnce(() => languageModelFor({ ...local, presetId: 'openai' }));
+      await expect(launch()).rejects.toMatchObject({ code: 'MISSING_API_KEY' });
+      expect(stream).not.toHaveBeenCalled();
+    });
+
+    it('runs the winner once with a keyless model, server tools and a shared receipt', async () => {
+      model.mockResolvedValueOnce(await languageModelFor(local));
       const input = command();
       let directors = 0,
         children = 0;
