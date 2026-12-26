@@ -222,9 +222,9 @@ describe('list tools mark a course being generated', () => {
       expect.not.objectContaining({ generating: true }),
     ]);
     expect(textOf(listed)).toContain(
-      `"Labour Day lesson" (${GENERATING}, 1 page(s), still being generated: 2/8 pages, read-only until generation completes)`,
+      `"Labour Day lesson" (${GENERATING}, /classroom/${GENERATING}, 1 page(s), still being generated: 2/8 pages, read-only until generation completes)`,
     );
-    expect(textOf(listed)).toContain(`"Essay writing" (${READY}, 1 page(s))`);
+    expect(textOf(listed)).toContain(`"Essay writing" (${READY}, /classroom/${READY}, 1 page(s))`);
   });
 
   it('search_classrooms', async () => {
@@ -269,7 +269,7 @@ describe('a classroom the user names while it is being generated', () => {
     expect(text).not.toContain('"Essay writing": This course');
     // Without a run, the ref block is exactly what it was.
     expect(composeCourseRefsText('', refs.slice(1))).toBe(
-      `\n\n[The user named this classroom: "Essay writing" (${READY}). Work on the named classroom for this message.]`,
+      `\n\n[The user named this classroom: "Essay writing" (${READY}, /classroom/${READY}). Work on the named classroom for this message.]`,
     );
   });
 });

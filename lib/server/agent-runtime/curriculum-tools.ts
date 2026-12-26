@@ -19,11 +19,10 @@ import {
 import type { Queryable } from '@openmaic/storage/document/pg';
 import type { StageLinkLifecycleData } from '@/lib/agent-runtime/lifecycle';
 
-import { classroomPageUrl } from '@/lib/classroom/scene-deep-link';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import type { CourseDocument, CourseStore } from './course-tools';
-import { folderIdForCall, stageIdForCall } from './course-stage';
+import { courseUrl, folderIdForCall, stageIdForCall } from './course-stage';
 import { mergeStageOutline } from './course-outline-union';
 import { runStageMutation } from './mutation-fence';
 import { FOLDER_COUNT_LIMIT, validateFolderName } from '@/lib/utils/folder-name-validation';
@@ -196,19 +195,6 @@ function notYoursResult(subject: string) {
   );
 }
 
-// A background run has no browser request. Only use the operator's public origin.
-function classroomOrigin(): string {
-  const configured = process.env.OPENMAIC_APP_ORIGIN?.trim();
-  if (!configured) return '';
-  try {
-    const url = new URL(configured);
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return '';
-    return url.origin;
-  } catch {
-    return '';
-  }
-}
-
 export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never, never>[] {
   const createStage: AgentTool<typeof CreateStageParams, unknown> = {
     name: 'create_stage',
@@ -248,7 +234,7 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       // owner-bound. A foreign document at the same id is readable, but its
       // producer marker cannot match this session and the write gate refuses it.
       const stageId = stageIdForCall(deps.sessionId, callId);
-      const url = classroomPageUrl(classroomOrigin(), stageId);
+      const url = courseUrl(stageId);
       const existing = await deps.store.loadDocument(stageId);
       if (signal?.aborted) throw new Error('aborted');
       if (existing) {
@@ -447,10 +433,11 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
         stageId: params.stageId,
         folderId: params.folderId,
       });
-      return toolResult(`Stage "${access.stage.name}" is now in folder ${params.folderId}.`, {
-        stageId: params.stageId,
-        folderId: params.folderId,
-      });
+      const url = courseUrl(params.stageId);
+      return toolResult(
+        `Stage "${access.stage.name}" is now in folder ${params.folderId}. Open it at ${url}.`,
+        { stageId: params.stageId, folderId: params.folderId, url },
+      );
     },
   };
 
@@ -500,11 +487,13 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
         courseTitle: name,
       });
       deps.onLibraryChanged?.({ change: 'stage_renamed', stageId: params.stageId, title: name });
+      const url = courseUrl(params.stageId);
       return toolResult(
-        `Renamed stage "${access.stage.name}" to "${name}".${description ? ' Description updated.' : ''}`,
+        `Renamed stage "${access.stage.name}" to "${name}".${description ? ' Description updated.' : ''} Open it at ${url}.`,
         {
           stageId: params.stageId,
           title: name,
+          url,
           ...(description ? { description } : {}),
         },
       );
@@ -539,6 +528,7 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
         return {
           stageId: course.id,
           title: course.name,
+          url: courseUrl(course.id),
           ...(course.folderId ? { folderId: course.folderId } : {}),
           updatedAt: course.updatedAt,
           pageCount: course.sceneCount,
@@ -548,7 +538,7 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       const lines = details
         .map(
           (course) =>
-            `- "${course.title}" (${course.stageId}, ${course.pageCount} page(s)${course.folderId ? `, folder ${course.folderId}` : ''}${'generating' in course ? `, still being generated: ${course.scenesCompleted}/${course.scenesTotal} pages, read-only until generation completes` : ''})`,
+            `- "${course.title}" (${course.stageId}, ${course.url}, ${course.pageCount} page(s)${course.folderId ? `, folder ${course.folderId}` : ''}${'generating' in course ? `, still being generated: ${course.scenesCompleted}/${course.scenesTotal} pages, read-only until generation completes` : ''})`,
         )
         .join('\n');
       return toolResult(`Stages:\n${lines}`, { courses: details, count: details.length });
@@ -593,13 +583,20 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       // positions — entries keep their original order).
       const pages = entries.map(({ order, title, type }) => ({ order, title, type }));
       const title = doc.stage?.name ?? '';
+      const url = courseUrl(params.stageId);
       const text =
         pages.length === 0
-          ? `Stage "${title}" has no planned pages yet.`
-          : `Stage "${title}" (${pages.length} page(s)):\n${entries
+          ? `Stage "${title}" (${url}) has no planned pages yet.`
+          : `Stage "${title}" (${url}, ${pages.length} page(s)):\n${entries
               .map((p, i) => `- ${i + 1}. ${p.title} [${p.type}]${p.planned ? ' (planned)' : ''}`)
               .join('\n')}`;
-      return toolResult(text, { stageId: params.stageId, title, pages, pageCount: pages.length });
+      return toolResult(text, {
+        stageId: params.stageId,
+        title,
+        url,
+        pages,
+        pageCount: pages.length,
+      });
     },
   };
 
