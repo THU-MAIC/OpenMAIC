@@ -30,21 +30,14 @@ import {
   type AppDocument,
   type AppDocumentOutline,
 } from '@/lib/document-store';
+import { CourseSaver } from '@/lib/course-saving/course-saver';
+import { courseSaver, setCourseSaver } from '@/lib/course-saving/savers';
 import { clearAllForScene } from '@/lib/quiz/persistence';
 import { beginStageRuntimeDeletionSafely } from '@/lib/runtime/store';
 import { clearStageDrainWatermarks } from '@/lib/pbl/v2/runtime/drain';
 import { createLogger } from '@/lib/logger';
-import { settleKnownScenes, unseenScenes } from '@/lib/store/known-scenes';
-import { courseNameToSave, recordServerCourseName } from '@/lib/utils/server-course-names';
-import {
-  withRuntimeStorageExclusiveLockUntilSettled,
-  withRuntimeStorageSharedLock,
-} from './chat-storage-lock';
-import {
-  DocumentVersionError,
-  type DocumentStore,
-  type HttpDocumentWriteOptions,
-} from '@openmaic/storage';
+import { recordServerCourseName, serverCourseNameOf } from '@/lib/utils/server-course-names';
+import { withRuntimeStorageExclusiveLockUntilSettled } from './chat-storage-lock';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
 import {
   MISSING_ASSET_LEASE,
@@ -70,7 +63,6 @@ import {
 } from './deleted-stages';
 import { clearStageMediaCache } from '@/lib/media/clear-stage-media-cache';
 import { clearPendingMediaAllocations } from '@/lib/media/pending-media-allocations';
-import { applyKnownMediaAllocations } from '@/lib/media/reconcile-scene-media';
 import {
   collectDocumentMediaElements,
   resolveMediaTaskForElement,
@@ -78,9 +70,18 @@ import {
   type MediaTaskLookupEntry,
 } from '@/lib/media/media-task-resolution';
 import { slideMediaReferenceSlots } from '@/lib/media/slide-media-slots';
-import { omitUndefinedObjectMembers } from '@/lib/persistence/plain-json';
 
 const log = createLogger('StageStorage');
+
+/**
+ * `lib/course-saving` reads the stage store, which loads this module: imported
+ * when a course is opened, and at hand from then on for the unload write, which
+ * cannot wait.
+ */
+let courseSavingModule: typeof import('@/lib/course-saving/open-course') | undefined;
+async function courseSaving() {
+  return (courseSavingModule ??= await import('@/lib/course-saving/open-course'));
+}
 
 /**
  * Dispatched on `window` when something other than the library page changed
@@ -132,108 +133,72 @@ export interface StageListItem {
   isOwner?: boolean;
 }
 
-function stampStage(stageId: string, stage: Stage, now: number): Stage {
-  return {
-    ...stage,
-    id: stageId,
-    name: stage.name || 'Untitled Stage',
-    createdAt: stage.createdAt || now,
-    updatedAt: now,
-  };
+/** Rename a course this browser renamed; the course keeps the name it has on the server otherwise. */
+async function saveCourseName(stageId: string, shown: string): Promise<void> {
+  const known = serverCourseNameOf(stageId);
+  if (known === undefined || shown === known || !shown.trim()) return;
+  await courseLibrary.renameCourse(stageId, shown);
+  recordServerCourseName(stageId, shown);
 }
 
 /**
- * The data to write, and what to record once it is stored. The course keeps the
- * name it has on the server unless this browser renamed it: a page that has not
- * heard of a rename yet would otherwise put the old name back.
+ * A course another one took the place of. Its last changes are saved by the
+ * saver it had: opened again meanwhile, it gets a new one, which knows nothing
+ * of them.
  */
-function underCurrentName<T extends { stage: Stage }>(
-  stageId: string,
-  data: T,
-  stored: { readonly stage?: { readonly name?: string } } | null | undefined,
-): { data: T; recordName: () => void } {
-  const shown = data.stage.name;
-  const name = courseNameToSave(stageId, shown, stored?.stage?.name);
-  // A name taken from the server is the page's only once its sync applies it.
-  if (name !== shown) {
-    return { data: { ...data, stage: { ...data.stage, name } }, recordName: () => {} };
-  }
-  return { data, recordName: () => recordServerCourseName(stageId, shown) };
-}
-
-function stampScene(stageId: string, scene: Scene, index: number, now: number): Scene {
-  return {
-    ...scene,
-    stageId,
-    order: scene.order ?? index,
-    createdAt: scene.createdAt || now,
-    updatedAt: scene.updatedAt || now,
-  };
+export interface LeftCourse {
+  saver: CourseSaver | undefined;
 }
 
 /**
- * Scenes joining a list, with the order they came with: other writers address a
- * page by it. Only a scene whose order the list already holds moves, past the rest.
+ * Save what changed of a course through the Runtime's edit command, which
+ * `lib/course-saving` builds from what this tab knows the server to hold.
+ * Answers false when the course was deleted since `capturedEpoch`.
  */
-function withoutOrderCollisions(list: readonly Scene[], joining: readonly Scene[]): Scene[] {
-  const taken = new Set(list.map((scene) => scene.order));
-  let next = Math.max(0, ...list.map((scene) => scene.order), ...joining.map((s) => s.order));
-  return joining.map((scene) => {
-    const order = taken.has(scene.order) ? ++next : scene.order;
-    taken.add(order);
-    return order === scene.order ? scene : { ...scene, order };
-  });
-}
-
-/**
- * Write the whole document. The stored scene list is replaced by the one being
- * saved, which would also delete a scene another writer added since this tab
- * last synced, so those stay. A scene this tab has held and
- * no longer lists is one it removed, and goes. The list and the read of what is
- * stored are one round trip apart: a scene added in between is still deleted.
- */
-async function saveWholeDocument(
-  store: Pick<DocumentStore<Scene, Stage>, 'saveDocument'>,
+async function saveCourseChanges(
   stageId: string,
-  existing: { readonly scenes?: readonly Scene[] } | null | undefined,
-  document: ReturnType<typeof documentSnapshot>,
-): Promise<void> {
-  const stored = existing?.scenes ?? [];
-  const unseen = unseenScenes(stageId, stored, document.scenes);
-  await store.saveDocument({
-    ...document,
-    scenes: [...document.scenes, ...withoutOrderCollisions(document.scenes, unseen)],
-  });
-  const kept = new Set([...document.scenes, ...unseen].map((scene) => scene.id));
-  settleKnownScenes(
-    stageId,
-    stored.filter((scene) => !kept.has(scene.id)),
-  );
-}
-
-function documentSnapshot(
-  stageId: string,
+  dirty: readonly PendingChange[],
   data: AggregateStageData,
-  existingOutline: AppDocumentOutline | undefined,
-  now: number,
-) {
-  // The browser's outline carries the plan and its completion; what a
-  // producer recorded beside them (`producer`, `producerRef`, receipts) stays,
-  // so a course a generation run produced is still known as the run's.
-  const outline = (data.outline ? { ...existingOutline, ...data.outline } : undefined) ??
-    existingOutline ?? {
-      outlines: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-  return {
-    stage: stampStage(stageId, data.stage, now),
-    scenes: data.scenes.map((scene, index) => stampScene(stageId, scene, index, now)),
-    outline: {
-      ...outline,
-      createdAt: existingOutline?.createdAt ?? outline.createdAt,
-    },
+  capturedEpoch: number,
+  left?: LeftCourse,
+): Promise<boolean> {
+  const { currentContent } = await courseSaving();
+  const isStale = () => isStageWriteStale(stageId, capturedEpoch);
+  const has = (kind: PendingChange['kind']) => dirty.some((change) => change.kind === kind);
+  const changes = {
+    pages: new Set(dirty.flatMap((change) => (change.kind === 'scene' ? [change.sceneId] : []))),
+    structure: has('structure'),
+    stage: has('stage'),
+    outline: has('outline'),
   };
+  let saver = left ? left.saver : courseSaver(stageId);
+  if (!saver) {
+    // The tab holds a course it did not read: what the server has is read first.
+    const existing = await getDocumentStore().loadDocument(stageId);
+    if (isStale()) return false;
+    if (!existing) throw new Error(`Course ${stageId} is not on the server`);
+    recordServerCourseName(stageId, existing.stage.name);
+    saver = new CourseSaver(stageId, {
+      stage: existing.stage,
+      // A page this tab does not hold is none it removed.
+      scenes: existing.scenes.filter(({ id }) => data.scenes.some((scene) => scene.id === id)),
+      outline: existing.outline as AppDocumentOutline | undefined,
+    });
+    if (left) left.saver = saver;
+    else setCourseSaver(saver);
+  }
+  const course = saver;
+  const read = () => currentContent(course, data);
+  // The learner's part of a project is stored apart from the course, before it.
+  const { scenes, stage } = read();
+  await preparePBLScenesForDocumentPersistence(
+    stageId,
+    changes.structure ? scenes : scenes.filter((scene) => changes.pages.has(scene.id)),
+  );
+  if (isStale()) return false;
+  if (!(await course.save(read, changes, isStale))) return false;
+  if (changes.stage) await saveCourseName(stageId, stage.name);
+  return true;
 }
 
 // A stale chat cannot be retried under a different identity. Unlike a stage
@@ -281,27 +246,15 @@ async function saveStageChats(
  */
 export type StaleDroppedSave = 'stale-dropped';
 
-/**
- * The one place every durable write passes through.
- *
- * A snapshot reaches storage from several producers — the debounced autosave,
- * the aggregate save, the departing-course flush, an editor-history entry
- * replayed by undo — and each captures content at its own moment. Any of those
- * moments can predate a media write-back, in which case the snapshot still
- * carries a generation placeholder the document has already moved past, and
- * writing it would silently undo a successful rewrite. Rewriting here, rather
- * than at each producer, is what keeps the next producer from rediscovering the
- * same bug. Inert outside server-backed persistence, and a no-op allocation for
- * a snapshot that holds no stale placeholder.
- */
-function withKnownMediaAllocations<T extends AggregateStageData>(stageId: string, data: T): T {
-  const applied = applyKnownMediaAllocations(stageId, data.stage, data.scenes);
-  if (!applied) return data;
-  return { ...data, stage: applied.stage as StageStoreData['stage'], scenes: [...applied.scenes] };
-}
+/** The whole course: every page and its place, its settings and its outline. */
+const WHOLE_COURSE: readonly PendingChange[] = [
+  { kind: 'structure' },
+  { kind: 'stage' },
+  { kind: 'outline' },
+];
 
 /**
- * Save stage data to IndexedDB.
+ * Save the whole course, its reading position and its chats.
  *
  * `capturedEpoch` is the stage's deletion epoch at the moment `data` was
  * captured — required, so the type system enforces that the capture point and
@@ -317,277 +270,55 @@ export async function saveStageData(
   data: AggregateStageData,
   capturedEpoch: number,
 ): Promise<ChatSaveFailure | StaleDroppedSave | undefined> {
-  if (isStageWriteStale(stageId, capturedEpoch)) {
-    log.info(`Dropping save for deleted/stale stage: ${stageId}`);
-    return 'stale-dropped';
-  }
-  try {
-    const now = Date.now();
-    let chatFailure: ChatSaveFailure | undefined;
-    let dropped = false;
-    await mutateDocument(
-      stageId,
-      async (existing, store) => {
-        // Reconciled here, under the document lock, not before it: a write-back
-        // running when this save was queued may only have recorded its
-        // allocation while we waited for the lock, and a departing-course flush
-        // gets no corrective pass afterwards.
-        data = withKnownMediaAllocations(stageId, data);
-        // Re-check inside the mutation: a deletion that started while this
-        // save was waiting must win. With Web Locks this runs under the
-        // per-stage document lock; without them the callback is lock-free
-        // best-effort LWW, so additional re-checks sit immediately before
-        // each write below to shrink the check-then-act window.
-        if (isStageWriteStale(stageId, capturedEpoch)) {
-          dropped = true;
-          return;
-        }
-        // Lock order: per-stage document lock, then the global runtime epoch.
-        // Maintenance may wait for this save, but this save never waits on a
-        // document lock while already occupying the shared epoch.
-        await withRuntimeStorageSharedLock(async () => {
-          const existingOutline = existing?.outline as AppDocumentOutline | undefined;
-          if (isStageWriteStale(stageId, capturedEpoch)) {
-            dropped = true;
-            return;
-          }
-          const named = underCurrentName(stageId, data, existing);
-          await saveWholeDocument(
-            store,
-            stageId,
-            existing,
-            documentSnapshot(stageId, named.data, existingOutline, now),
-          );
-          named.recordName();
-          if (isStageWriteStale(stageId, capturedEpoch)) {
-            dropped = true;
-            return;
-          }
-          await moveToPage(stageId, data.currentSceneId);
-
-          // Chat sessions live in the learner RuntimeStore, outside the document DB.
-          if (isStageWriteStale(stageId, capturedEpoch)) {
-            dropped = true;
-            return;
-          }
-          if (data.chats) chatFailure = await saveStageChats(stageId, data, true);
-        });
-      },
-      { storageSharedLockHeld: true },
-    );
-    if (dropped) {
-      log.info(`Dropped save mid-write for deleted/stale stage: ${stageId}`);
-      return 'stale-dropped';
-    }
-    storedDocuments.add(stageId);
-    log.info(`Saved stage: ${stageId}`);
-    return chatFailure;
-  } catch (error) {
-    log.error('Failed to save stage:', error);
-    throw error;
-  }
+  const result = await saveStageDataIncremental(
+    stageId,
+    [
+      ...WHOLE_COURSE,
+      ...data.scenes.map((scene): PendingChange => ({ kind: 'scene', sceneId: scene.id })),
+      { kind: 'currentScene' },
+      ...(data.chats ? [{ kind: 'chats' } as const] : []),
+    ],
+    data,
+    capturedEpoch,
+  );
+  return typeof result === 'string' || result.failedChanges.length > 0 ? result : undefined;
 }
 
 /**
- * Persist only the logical units dirtied by the editor. Structural and outline
- * changes still use the aggregate contract: structure must reconcile scene
- * membership/order, while DocumentStore does not yet expose putOutline.
+ * Persist only the logical units dirtied by the editor. See
+ * {@link saveStageData} for the fence of `capturedEpoch`.
  */
 export async function saveStageDataIncremental(
   stageId: string,
   dirty: readonly PendingChange[],
-  data: StageStoreData,
+  data: AggregateStageData,
   capturedEpoch: number,
+  left?: LeftCourse,
 ): Promise<ChatSaveFailure | StaleDroppedSave> {
-  // `capturedEpoch` = the deletion epoch when `data` was captured (the flush
-  // round / departing-stage snapshot); required so the capture point and the
-  // validation point stay paired. See saveStageData for the fencing contract;
-  // a stale capture is dropped even after a same-id restore, and a dropped
-  // write reports `'stale-dropped'` instead of a success shape.
-  if (isStageWriteStale(stageId, capturedEpoch)) {
-    log.info(`Dropping incremental save for deleted/stale stage: ${stageId}`);
-    return 'stale-dropped';
-  }
+  const dropped = () => {
+    log.info(`Dropping save for deleted/stale stage: ${stageId}`);
+    return 'stale-dropped' as const;
+  };
   const has = (kind: PendingChange['kind']) => dirty.some((change) => change.kind === kind);
-  const dirtySceneIds = new Set(
-    dirty.flatMap((change) => (change.kind === 'scene' ? [change.sceneId] : [])),
-  );
-  const needsDocumentWrite =
-    dirtySceneIds.size > 0 || has('structure') || has('stage') || has('outline');
-  const documentCategories = new Set(
-    dirty.flatMap((change) =>
-      change.kind === 'scene' ||
-      change.kind === 'structure' ||
-      change.kind === 'stage' ||
-      change.kind === 'outline'
-        ? [change.kind]
-        : [],
-    ),
-  );
-
-  let dropped = false;
-  if (needsDocumentWrite) {
-    await mutateDocument(
-      stageId,
-      async (existing, store) => {
-        // Reconciled under the lock, for the reason saveStageData gives.
-        data = withKnownMediaAllocations(stageId, data);
-        // Re-check inside the mutation: `existing === undefined` after a
-        // deletion must not be mistaken for a legacy destination — the
-        // full-save fallback below would otherwise rebuild the deleted
-        // document whole. With Web Locks this runs under the per-stage
-        // document lock; without them the callback is lock-free best-effort
-        // LWW, so each write below re-checks immediately before landing.
-        // Epoch staleness also covers the delete→restore straddle: a round
-        // captured pre-delete stays fenced after the restore lifts the flag.
-        if (isStageWriteStale(stageId, capturedEpoch)) {
-          dropped = true;
-          return;
-        }
-        await withRuntimeStorageSharedLock(async () => {
-          const now = Date.now();
-          const fullSave = async () => {
-            if (isStageWriteStale(stageId, capturedEpoch)) {
-              dropped = true;
-              return;
-            }
-            const persistedScenes = await preparePBLScenesForDocumentPersistence(
-              stageId,
-              data.scenes,
-            );
-            // Preparation awaited: last re-check immediately before the write.
-            if (isStageWriteStale(stageId, capturedEpoch)) {
-              dropped = true;
-              return;
-            }
-            const named = underCurrentName(stageId, data, existing);
-            await saveWholeDocument(
-              store,
-              stageId,
-              existing,
-              documentSnapshot(
-                stageId,
-                { ...named.data, scenes: persistedScenes },
-                existing?.outline as AppDocumentOutline | undefined,
-                now,
-              ),
-            );
-            named.recordName();
-          };
-
-          // The incremental fast path is deliberately homogeneous. Combining
-          // scene and stage writes would span separate requests/transactions,
-          // exposing a torn document to concurrent readers. Structure and
-          // outline already require the aggregate contract, and any batch with
-          // more than one document category follows that same atomic path.
-          if (!existing || has('structure') || has('outline') || documentCategories.size > 1) {
-            await fullSave();
-            return;
-          }
-
-          try {
-            if (dirtySceneIds.size > 0) {
-              const dirtyScenes = data.scenes.filter((scene) => dirtySceneIds.has(scene.id));
-              // Preparation synchronizes and strips each PBL scene independently;
-              // it has no sibling-scene dependency, so the hot path stays local.
-              const persistedScenes = await preparePBLScenesForDocumentPersistence(
-                stageId,
-                dirtyScenes,
-              );
-              for (const scene of persistedScenes) {
-                const index = data.scenes.findIndex((candidate) => candidate.id === scene.id);
-                // Preparation and prior iterations awaited: re-check before
-                // each row write (lock-free environments have no lock to win).
-                if (isStageWriteStale(stageId, capturedEpoch)) {
-                  dropped = true;
-                  return;
-                }
-                await store.putScene(stageId, stampScene(stageId, scene, index, now));
-              }
-            }
-            if (has('stage')) {
-              if (isStageWriteStale(stageId, capturedEpoch)) {
-                dropped = true;
-                return;
-              }
-              const named = underCurrentName(stageId, data, existing);
-              await store.putStage(stageId, stampStage(stageId, named.data.stage, now));
-              named.recordName();
-            }
-          } catch (error) {
-            // Incremental APIs reject pre-versioned destinations. The aggregate
-            // save migrates/stamps the whole document coherently.
-            if (error instanceof DocumentVersionError && error.kind === 'not-current') {
-              await fullSave();
-              return;
-            }
-            throw error;
-          }
-        });
-      },
-      { storageSharedLockHeld: true },
-    );
+  if (isStageWriteStale(stageId, capturedEpoch)) return dropped();
+  if (dirty.some(({ kind }) => kind !== 'currentScene' && kind !== 'chats')) {
+    if (!(await saveCourseChanges(stageId, dirty, data, capturedEpoch, left))) return dropped();
   }
-
-  // A document-write drop fences the whole flush: once a deletion turned this
-  // capture stale, staleness is permanent (the epoch never rewinds), so the
-  // tail must not even be attempted.
-  if (dropped) {
-    log.info(`Dropped incremental save mid-write for deleted/stale stage: ${stageId}`);
-    return 'stale-dropped';
-  }
-  // Tail writes live outside the document mutation. A delete that won the
-  // race above (dropping the document write) must also fence the
-  // currentScene KV row and the chat sessions, or this same flush would
-  // resurrect rows the deletion cascade just cleared — mirroring the
-  // aggregate path, which keeps both inside the guarded callback. Each tail
-  // write re-checks independently: a delete can land while the previous tail
-  // write is awaiting (there is no lock spanning the tail).
-  if (isStageWriteStale(stageId, capturedEpoch)) {
-    log.info(`Dropping incremental save tail for deleted/stale stage: ${stageId}`);
-    return 'stale-dropped';
-  }
+  // A delete that landed since must also fence the reading position and the
+  // chats, or this save would bring back rows the deletion just cleared.
+  if (isStageWriteStale(stageId, capturedEpoch)) return dropped();
   if (has('currentScene')) await moveToPage(stageId, data.currentSceneId);
-  // `moveToPage` awaited: re-check immediately before the chat write.
-  if (isStageWriteStale(stageId, capturedEpoch)) {
-    log.info(`Dropping incremental chat tail for deleted/stale stage: ${stageId}`);
-    return 'stale-dropped';
-  }
-  if (needsDocumentWrite) storedDocuments.add(stageId);
-  const chatFailure = has('chats') ? await saveStageChats(stageId, data) : undefined;
+  if (isStageWriteStale(stageId, capturedEpoch)) return dropped();
+  const chatFailure = has('chats') && data.chats ? await saveStageChats(stageId, data) : undefined;
   return chatFailure ?? { failedChanges: [] };
 }
 
-/**
- * Courses whose document this page has seen on the server: loaded it, or
- * saved it. The regular save reads the document before writing to find out
- * (a missing document takes the whole-document path); the unload write below
- * cannot afford that read and relies on this record instead.
- */
-const storedDocuments = new Set<string>();
-
-/**
- * How many request-body bytes the unload write may have in flight at once.
- * Browsers cap the combined body size of a page's in-flight keepalive
- * requests at 64 KiB and reject a request that would exceed it; the rest is
- * headroom for keepalive requests the page sends for other reasons.
- */
-export const UNLOAD_KEEPALIVE_BUDGET_BYTES = 48 * 1024;
-
-let keepaliveBytesInFlight = 0;
-
-/** What the unload write did with the document changes it was given. */
+/** What the unload write did with the changes it was given. */
 export interface UnloadWriteResult {
-  /** Changes handed to keepalive requests (or, for the reading position, written). */
+  /** Changes on their way, or, for the reading position, written. */
   readonly sent: readonly PendingChange[];
-  /**
-   * Document changes that could not be sent this way: a structural or outline
-   * change (those need the whole document, and hold back every other document
-   * change of the course with them), a project scene whose learner
-   * state must sync first, a course this page has not seen on the server, or
-   * a body that does not fit the keepalive budget. Leaving now loses them.
-   */
-  readonly deferred: readonly PendingChange[];
+  /** Leaving now would lose a change of the course. */
+  readonly losesChanges: boolean;
   /**
    * Settles once every request has: true when all of them succeeded. Only
    * meaningful while the page stays alive (the user stayed, or the page was
@@ -596,32 +327,13 @@ export interface UnloadWriteResult {
   readonly settled: Promise<boolean>;
 }
 
-type KeepaliveDocumentStore = {
-  putScene(stageId: string, scene: Scene, options?: HttpDocumentWriteOptions): Promise<void>;
-  putStage(stageId: string, stage: Stage, options?: HttpDocumentWriteOptions): Promise<void>;
-};
-
-function utf8JsonBytes(value: unknown): number {
-  return new TextEncoder().encode(JSON.stringify(value)).byteLength;
-}
-
 /**
- * Write pending scene and stage changes while the page is unloading.
+ * Write pending changes while the page is unloading.
  *
- * The regular save cannot run here: it reads the document before writing,
- * and an unload aborts that read, so the write is never sent. This path
- * writes each changed scene and the stage directly, with keepalive requests
- * that outlive the page, using what this page already knows about the stored
- * document instead of reading it. It starts every request synchronously (the
- * caller is an unload event handler, which gets no later turn), keeps their
- * combined bodies inside `UNLOAD_KEEPALIVE_BUDGET_BYTES`, and reports what it
- * could not send so the caller can ask the user before leaving.
- *
- * Like the regular incremental save the writes are last-write-wins and are
- * fenced by the deletion epoch; a refusal from the server (for example a
- * document at an older DSL version, which only the whole-document save can
- * upgrade) fails the request, which the caller retries only if the page
- * stays alive.
+ * An unload aborts every request but the keepalive ones, and leaves no later
+ * turn to start another. So the changes of the course go out as one keepalive
+ * edit, started before this returns, when it is small enough
+ * (`KEEPALIVE_BUDGET_BYTES`). Otherwise the caller asks the user before leaving.
  */
 export function writeStageChangesForUnload(
   stageId: string,
@@ -629,117 +341,47 @@ export function writeStageChangesForUnload(
   data: StageStoreData,
   capturedEpoch: number,
 ): UnloadWriteResult {
-  const sent: PendingChange[] = [];
-  const deferred: PendingChange[] = [];
-  const requests: Promise<boolean>[] = [];
   if (isStageWriteStale(stageId, capturedEpoch)) {
-    return { sent, deferred, settled: Promise.resolve(true) };
+    return { sent: [], losesChanges: false, settled: Promise.resolve(true) };
   }
-
-  const documentChanges: Array<{ change: PendingChange; body: Scene | Stage }> = [];
-  data = withKnownMediaAllocations(stageId, data);
-  const now = Date.now();
-  // A structural or outline change needs the whole-document save, and the
-  // course's other document changes belong to that same save: written alone,
-  // a scene could land with an order that collides with its neighbours, or a
-  // stage that no longer lists media of a scene the structure change removes
-  // while that scene survives. So one such change holds back all of them.
-  const wholeDocumentOnly = changes.some(
-    (change) => change.kind === 'structure' || change.kind === 'outline',
-  );
-  for (const change of changes) {
-    if (wholeDocumentOnly && (change.kind === 'scene' || change.kind === 'stage')) {
-      deferred.push(change);
-      continue;
-    }
-    switch (change.kind) {
-      case 'currentScene':
-        // Kept on the device first, so it is not lost without the network.
-        requests.push(
-          moveToPage(stageId, data.currentSceneId).then(
-            () => true,
-            () => false,
-          ),
-        );
-        sent.push(change);
-        break;
-      case 'chats':
-        // Learner runtime, not the document: left to the regular save.
-        break;
-      case 'structure':
-      case 'outline':
-        deferred.push(change);
-        break;
-      case 'stage':
-        if (!storedDocuments.has(stageId)) deferred.push(change);
-        else documentChanges.push({ change, body: stampStage(stageId, data.stage, now) });
-        break;
-      case 'scene': {
-        const index = data.scenes.findIndex((scene) => scene.id === change.sceneId);
-        const scene = data.scenes[index];
-        // A removed scene is a structure change, which is deferred on its own.
-        if (!scene) break;
-        if (!storedDocuments.has(stageId) || scene.content.type === 'pbl') {
-          deferred.push(change);
-          break;
-        }
-        documentChanges.push({ change, body: stampScene(stageId, scene, index, now) });
-        break;
-      }
+  const sent: PendingChange[] = [];
+  const requests: Promise<boolean>[] = [];
+  if (changes.some((change) => change.kind === 'currentScene')) {
+    // Kept on the device first, so it is not lost without the network.
+    sent.push({ kind: 'currentScene' });
+    requests.push(
+      moveToPage(stageId, data.currentSceneId).then(
+        () => true,
+        () => false,
+      ),
+    );
+  }
+  // The chats are the learner's, not the course's: left to the regular save.
+  const course = changes.filter(({ kind }) => kind !== 'currentScene' && kind !== 'chats');
+  let losesChanges = false;
+  if (course.length > 0) {
+    const saver = courseSavingModule && courseSaver(stageId);
+    const has = (kind: PendingChange['kind']) => course.some((change) => change.kind === kind);
+    const result = saver?.saveOnUnload(courseSavingModule!.currentContent(saver, data), {
+      pages: new Set(course.flatMap((change) => (change.kind === 'scene' ? [change.sceneId] : []))),
+      structure: has('structure'),
+      stage: has('stage'),
+      outline: has('outline'),
+    });
+    losesChanges = result?.losesChanges ?? true;
+    if (result?.settled) {
+      sent.push(...course);
+      requests.push(result.settled);
     }
   }
-
-  if (documentChanges.length > 0) {
-    let store: KeepaliveDocumentStore | undefined;
-    try {
-      store = getDocumentStore() as unknown as KeepaliveDocumentStore;
-    } catch (error) {
-      log.warn('Document storage is unavailable for the unload write:', error);
-    }
-    for (const { change, body } of documentChanges) {
-      const bytes = utf8JsonBytes(omitUndefinedObjectMembers(body));
-      if (!store || keepaliveBytesInFlight + bytes > UNLOAD_KEEPALIVE_BUDGET_BYTES) {
-        deferred.push(change);
-        continue;
-      }
-      keepaliveBytesInFlight += bytes;
-      const request =
-        change.kind === 'stage'
-          ? store.putStage(stageId, body as Stage, { keepalive: true })
-          : store.putScene(stageId, body as Scene, { keepalive: true });
-      requests.push(
-        request
-          .then(
-            () => true,
-            (error: unknown) => {
-              log.warn(`Unload write of ${change.kind} for stage ${stageId} failed:`, error);
-              return false;
-            },
-          )
-          .finally(() => {
-            keepaliveBytesInFlight -= bytes;
-          }),
-      );
-      sent.push(change);
-    }
-  }
-
   return {
     sent,
-    deferred,
+    losesChanges,
     settled: Promise.all(requests).then((results) => results.every(Boolean)),
   };
 }
 
-/** @internal Test-only reset of the unload write's module state. */
-export function resetUnloadWriteStateForTests(): void {
-  storedDocuments.clear();
-  keepaliveBytesInFlight = 0;
-}
-
-/**
- * Load stage data from IndexedDB
- */
+/** Read a course, and take what was read as the server's copy its saves are compared with. */
 export async function loadStageData(
   stageId: string,
   nativeChat = false,
@@ -765,7 +407,6 @@ export async function loadStageData(
       log.info(`Stage not found: ${stageId}`);
       return null;
     }
-    if (!access.readOnlyLegacy) storedDocuments.add(stageId);
     const position = await positionLoad;
     // Retry once before mounting, so the UI and the deletion baseline see
     // the same history. Never adopt another learner during a history retry.
@@ -791,6 +432,14 @@ export async function loadStageData(
         ? storedCursor
         : (document.scenes[0]?.id ?? null);
 
+    setCourseSaver(
+      new CourseSaver(stageId, {
+        stage: document.stage,
+        scenes: document.scenes,
+        outline: document.outline as AppDocumentOutline | undefined,
+      }),
+    );
+    await courseSaving();
     return {
       stage: document.stage,
       scenes: document.scenes,

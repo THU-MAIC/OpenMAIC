@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { hasLearnerSceneChange, setServerGeneratingStage, useStageStore } from '@/lib/store/stage';
+import { courseSaver } from '@/lib/course-saving/savers';
 import { useModelCapabilities } from '@/lib/model-settings/use-model-settings';
 import { useClassroomHref } from '@/lib/workbench/shell-extensions';
 import { fetchScenesByIds, fetchStageManifest } from '@/lib/workbench/stage-freshness';
@@ -168,6 +169,8 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
           (sceneId) => pblScenes.has(sceneId) || hasLearnerSceneChange(stageId, sceneId),
         );
         if (patch) useStageStore.setState(patch);
+        // What later edits of these scenes are compared with.
+        for (const scene of scenes) courseSaver(stageId)?.recordServerPage(scene);
       },
       onWarn: (message, error) => log.warn(`${message}:`, error),
     });

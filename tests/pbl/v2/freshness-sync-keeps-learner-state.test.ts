@@ -38,6 +38,7 @@ import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 import { configureRuntimeStorage, resetRuntimeStorageForTests } from '@/lib/runtime/config';
 import { flushStageSave, useStageStore } from '@/lib/store/stage';
 import type { AppScene, Scene, Stage } from '@/lib/types/stage';
+import type { EditCourseBody } from '@/runtime/contract/generated/sdk';
 import { useStageFreshnessSync } from '@/lib/workbench/use-workbench-session';
 import { inMemoryDocumentStore } from '@/tests/helpers/in-memory-document-store';
 import {
@@ -235,8 +236,16 @@ beforeEach(async () => {
 
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith(`/courses/${STAGE}/edit`)) {
+        const edit = JSON.parse(String(init?.body)) as EditCourseBody;
+        for (const { content } of edit.scenes ?? []) {
+          await documents.putScene(STAGE, content as unknown as AppScene);
+        }
+        for (const id of edit.removed ?? []) await documents.deleteScene(STAGE, id);
+        return Response.json({ seq: 2 });
+      }
       if (isSnapshotRead(url)) {
         manifestReads += 1;
         const doc = await documents.loadDocument(STAGE);
@@ -279,7 +288,7 @@ describe('a freshness sync over a PBL v2 scene', () => {
     expect(shownProject().milestones[0]!.microtasks[0]!.status).toBe('completed');
   });
 
-  it('keeps the learner work through a whole-document save and a reload', async () => {
+  it('keeps the learner work through a save that removes a page and a reload', async () => {
     await openAndSync();
 
     useStageStore.getState().deleteScene('slide');

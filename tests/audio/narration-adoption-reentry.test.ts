@@ -23,7 +23,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  mutateDocument: vi.fn(),
   saveStageDataIncremental: vi.fn(),
   saveStageData: vi.fn(),
   putAsset: vi.fn(),
@@ -31,7 +30,9 @@ const mocks = vi.hoisted(() => ({
   audioPut: vi.fn(),
 }));
 
-vi.mock('@/lib/document-store', () => ({ mutateDocument: mocks.mutateDocument }));
+vi.mock('@/lib/document-store/store', () => ({
+  getDocumentStore: () => ({ loadDocument: async () => null }),
+}));
 vi.mock('@/lib/utils/stage-storage', () => ({
   saveStageDataIncremental: mocks.saveStageDataIncremental,
   saveStageData: mocks.saveStageData,
@@ -130,18 +131,6 @@ describe('narration adoption across a course re-entry', () => {
       format: 'mp3',
       createdAt: 0,
     }));
-    // The document holds the same two derived references the live store does.
-    const documentScenes = [twoClipScene(firstRef, secondRef)];
-    mocks.mutateDocument
-      .mockReset()
-      .mockImplementation(
-        async (_id: string, work: (document: unknown, store: unknown) => Promise<void>) => {
-          await work(
-            { scenes: documentScenes, stage: { id: stageId } },
-            { putScene: vi.fn().mockResolvedValue(undefined), putStage: vi.fn() },
-          );
-        },
-      );
     openCourse(stageId, [twoClipScene(firstRef, secondRef)]);
   });
 

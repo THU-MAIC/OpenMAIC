@@ -16,12 +16,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  mutateDocument: vi.fn(),
   saveStageDataIncremental: vi.fn(),
   saveStageData: vi.fn(),
 }));
 
-vi.mock('@/lib/document-store', () => ({ mutateDocument: mocks.mutateDocument }));
+vi.mock('@/lib/document-store/store', () => ({
+  getDocumentStore: () => ({ loadDocument: async () => null }),
+}));
 vi.mock('@/lib/utils/stage-storage', () => ({
   saveStageDataIncremental: mocks.saveStageDataIncremental,
   saveStageData: mocks.saveStageData,
@@ -74,7 +75,6 @@ describe('a queued autosave cannot revert narration adoption', () => {
     clearNarrationAllocations();
     mocks.saveStageDataIncremental.mockReset();
     mocks.saveStageData.mockReset().mockResolvedValue(undefined);
-    mocks.mutateDocument.mockReset().mockResolvedValue(undefined);
 
     useStageStore.setState({
       stage: { id: stageId, name: 'Course', createdAt: 0, updatedAt: 0 } as never,
@@ -106,12 +106,14 @@ describe('a queued autosave cannot revert narration adoption', () => {
     expect(saves).toHaveLength(1);
     expect(audioIdOf(saves[0].scenes[0])).toBe(derivedRef);
 
-    await expect(persistNarrationReference(stageId, derivedRef, 'ast_clip')).resolves.toBe(true);
+    const writing = persistNarrationReference(stageId, derivedRef, 'ast_clip');
+    await settle();
     expect(audioIdOf(useStageStore.getState().scenes[0])).toBe('ast_clip');
 
     firstSave.resolve({ failedChanges: [] });
     await vi.runAllTimersAsync();
     await flushing;
+    expect(await writing).toBe(true);
 
     // Without the dirty mark there is exactly one save and the document keeps
     // the derived id forever.

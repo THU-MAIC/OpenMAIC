@@ -120,6 +120,7 @@ vi.mock('@/lib/document-store/store', () => ({
   getDocumentStore: () => ({ loadDocument: mocks.loadDocument }),
 }));
 
+import { resetCourseSaversForTests } from '@/lib/course-saving/savers';
 import { useStageFreshnessSync } from '@/lib/workbench/use-workbench-session';
 import {
   announceCourse,
@@ -339,6 +340,7 @@ const unmount = async () => {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  resetCourseSaversForTests();
   vi.useRealTimers();
   Object.assign(mocks.stageState, {
     stage: null,

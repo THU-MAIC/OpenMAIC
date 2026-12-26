@@ -6,9 +6,9 @@
  *
  * The sibling of the generated-media write-back funnel, for the other family
  * of references a course carries, and it follows the same three rules for the
- * same reasons. The write goes through `mutateDocument`, so it re-reads the
- * current document under the per-stage lock rather than overwriting whatever a
- * concurrent editor wrote. The live stage store takes the same rewrite and its
+ * same reasons. The write goes through `changeStoredCourse`, which reads the
+ * current document and sends only the fields it changed, so what a concurrent
+ * editor wrote elsewhere stays. The live stage store takes the same rewrite and its
  * scenes are marked dirty, so an autosave round that captured the derived id
  * before the rewrite leaves a corrective flush queued behind it. And the
  * rewrite is recorded, so the persistence write boundary can correct a snapshot
@@ -21,7 +21,8 @@
  * converted is by definition already in the document being read.
  */
 import { mutateDocument, type DocumentMigrationDeps } from '@/lib/document-store';
-import { markStagePersistenceDirty, useStageStore } from '@/lib/store/stage';
+import { changeStoredCourse } from '@/lib/course-saving/stored-course';
+import { flushStageSave, markStagePersistenceDirty, useStageStore } from '@/lib/store/stage';
 import type { Scene } from '@/lib/types/stage';
 import type { PendingChange } from '@/lib/utils/stage-storage';
 
@@ -102,6 +103,18 @@ export async function persistNarrationReference(
   // store, and the write boundary can only correct it against a record that
   // already exists.
   recordNarrationAllocation(stageId, derivedRef, assetId);
+  if (!deps.store) {
+    // The course on screen is saved as any edit of it is.
+    if (applyToLiveStage(stageId, derivedRef, assetId)) {
+      await flushStageSave().catch(() => undefined);
+      return true;
+    }
+    return changeStoredCourse(stageId, ({ scenes }) =>
+      scenes
+        .map((scene) => rewriteSceneNarrationReference(scene, derivedRef, assetId))
+        .some(Boolean),
+    );
+  }
   try {
     await mutateDocument(
       stageId,
