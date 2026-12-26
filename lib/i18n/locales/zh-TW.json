@@ -2962,7 +2962,10 @@
     },
     "mobile": {
       "openMenu": "開啟導覽",
-      "closeMenu": "關閉導覽"
+      "closeMenu": "關閉導覽",
+      "tabs": "底部導覽",
+      "homeTab": "首頁",
+      "myTab": "我的"
     }
   },
   "profile": {

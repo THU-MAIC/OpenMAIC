@@ -2962,7 +2962,10 @@
     },
     "mobile": {
       "openMenu": "Mở điều hướng",
-      "closeMenu": "Đóng điều hướng"
+      "closeMenu": "Đóng điều hướng",
+      "tabs": "Điều hướng chính",
+      "homeTab": "Trang chủ",
+      "myTab": "Cá nhân"
     }
   },
   "profile": {

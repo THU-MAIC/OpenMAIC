@@ -2962,7 +2962,10 @@
     },
     "mobile": {
       "openMenu": "打开导航",
-      "closeMenu": "关闭导航"
+      "closeMenu": "关闭导航",
+      "tabs": "底部导航",
+      "homeTab": "首页",
+      "myTab": "我的"
     }
   },
   "profile": {

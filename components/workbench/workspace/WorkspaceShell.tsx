@@ -2,7 +2,8 @@
 
 import { useVisualViewport } from '@/lib/hooks/use-visual-viewport';
 import { useMediaQuery } from '@/lib/hooks/use-media-query';
-import { WORKSPACE_NARROW_QUERY } from '@/lib/adaptive/media-queries';
+import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
+import { WORKSPACE_NARROW_QUERY, WORKSPACE_PHONE_QUERY } from '@/lib/adaptive/media-queries';
 
 /**
  * The Pro workspace — `/workspace`, and the only Pro surface there is.
@@ -126,6 +127,7 @@ import {
   withView,
   WORKSPACE_COURSES_VIEW,
   WORKSPACE_LIBRARY_VIEW,
+  WORKSPACE_MY_VIEW,
   withSession,
   type WorkspacePanes,
 } from '@/lib/workbench/workspace-panes';
@@ -152,6 +154,8 @@ import { discardGenerationRun } from '@/lib/generation-run-client/api';
 import { pendingCourseRuns, runsByCourse } from '@/lib/generation-run-client/course-card';
 import { WorkspaceRail } from './WorkspaceRail';
 import { WorkspaceMobileBar, WorkspaceMobileDrawer } from './WorkspaceMobileBar';
+import { WorkspaceMobileMy } from './WorkspaceMobileMy';
+import { activeMobileTab, WorkspaceMobileTabs } from './WorkspaceMobileTabs';
 import { WorkspaceHome } from './WorkspaceHome';
 import { WorkspaceChatPane } from './WorkspaceChatPane';
 import { WorkspaceClassroomPane } from './WorkspaceClassroomPane';
@@ -426,6 +430,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   }, [courseTabs]);
   const viewport = useVisualViewport();
   const narrow = useMediaQuery(WORKSPACE_NARROW_QUERY);
+  const phone = useMediaQuery(WORKSPACE_PHONE_QUERY, useMobileLayout());
   // Which of the two content panes has the column, on a window too narrow for
   // both. Not persisted: it is a consequence of the window, not a preference.
   const [narrowFocus, setNarrowFocus] = useState<'chat' | 'classroom'>('classroom');
@@ -983,9 +988,15 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     !!panes.view &&
     panes.view !== WORKSPACE_LIBRARY_VIEW &&
     panes.view !== WORKSPACE_COURSES_VIEW &&
+    !(panes.view === WORKSPACE_MY_VIEW && phone) &&
     !hostPages.has(panes.view);
   useEffect(() => {
-    if (unknownView) navigation.replace(withView(panes, null));
+    if (!unknownView) return;
+    // My is a phone page. While a reloaded page hydrates, `phone` is still the
+    // server's guess, so the window has the last word.
+    if (panes.view === WORKSPACE_MY_VIEW && window.matchMedia(WORKSPACE_PHONE_QUERY).matches)
+      return;
+    navigation.replace(withView(panes, null));
   }, [navigation, panes, unknownView]);
 
   /**
@@ -2169,8 +2180,21 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     fold.toggleRail();
   }, []);
 
-  const homeKeyboardOpen =
-    render.home && viewport?.scale === 1 && window.innerHeight - viewport.height > 100;
+  const keyboardOpen = viewport?.scale === 1 && window.innerHeight - viewport.height > 100;
+  const homeKeyboardOpen = render.home && keyboardOpen;
+
+  const mobileTab = phone
+    ? activeMobileTab(render.home || render.view === homeView, render.view, shellExtensions)
+    : null;
+  // The home composer stays mounted while a phone visits the other tabs, so a
+  // half-written message and its attachments are there on the way back.
+  const keepHomeDraft =
+    mobileTab !== null && !homeView && !panes.sessionId && !panes.courseId && !render.home;
+  const selectHomeTab = () => {
+    // `goHome` also clears the composer: only for coming out of a conversation.
+    if (panes.sessionId || panes.courseId) goHome();
+    else if (panes.view) leaveView();
+  };
 
   return (
     <div
@@ -2459,8 +2483,10 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
           />
         ) : null}
 
-        {render.home ? (
+        {render.home || keepHomeDraft ? (
           <WorkspaceHome
+            hidden={!render.home}
+            phone={phone}
             composerReset={composerReset}
             // The home composer's `@` picker names courses from the same one list
             // the rail and the conversation composer use.
@@ -2494,6 +2520,11 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             onMakeCourse={newSessionView ? openNewSession : goHome}
             onDiscardRun={discardPendingRun}
           />
+        ) : phone && render.view === WORKSPACE_MY_VIEW ? (
+          <WorkspaceMobileMy
+            onOpenCourses={() => openView(WORKSPACE_COURSES_VIEW)}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
         ) : render.view ? (
           <main
             data-testid={`workspace-host-view-${render.view}`}
@@ -2518,6 +2549,13 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
           />
         ) : null}
       </div>
+      {mobileTab && !keyboardOpen ? (
+        <WorkspaceMobileTabs
+          active={mobileTab}
+          onSelectHome={selectHomeTab}
+          onOpenView={openView}
+        />
+      ) : null}
     </div>
   );
 }

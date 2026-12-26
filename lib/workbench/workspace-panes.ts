@@ -33,6 +33,8 @@ export const WORKSPACE_VIEW_PARAM = 'view';
 export const WORKSPACE_LIBRARY_VIEW = 'library';
 /** The owner's course library ("My courses"). */
 export const WORKSPACE_COURSES_VIEW = 'courses';
+/** The phone's "My" tab: the account, my courses and the preferences. Phones only. */
+export const WORKSPACE_MY_VIEW = 'my';
 
 /**
  * Whether a string can name a main-area page. Built-in pages and the pages a
