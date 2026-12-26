@@ -10,6 +10,7 @@ import { validateAppScene, validateAppStage } from '@/lib/document-store/validat
 import {
   createOwnerBoundDocumentStore,
   type CourseChangeStore,
+  type CourseEditStore,
   type CreateOnlyDocumentStore,
   type DocumentConnection,
   type SceneBatchStore,
@@ -32,6 +33,7 @@ export type OwnerScopedDocumentStore = DocumentStore<AppScene, AppStage> &
   CreateOnlyDocumentStore<AppScene, AppStage> &
   SceneBatchStore<AppScene> &
   CourseChangeStore<AppScene, AppStage> &
+  CourseEditStore<AppScene> &
   StageRowStore<AppStage>;
 
 /**

@@ -6,7 +6,9 @@
  * body schema, an `Idempotency-Key` header, and the shared
  * {@link CommandReceipt} as its answer. A `POST` without a key is a call: it asks
  * a service for something, or changes what lies there or what the installation
- * shares, and answers what came of it; repeated, it does so again. The one other
+ * shares, and answers what came of it; repeated, it does so again. An edit of a
+ * course has no key either: it sets what it names, and sent again it sets the
+ * same. The one other
  * method is `PUT`, which stores its body, raw bytes or JSON, where its path says:
  * sending it again changes nothing, so it needs no key, and the last one sent
  * stands. A
@@ -98,6 +100,8 @@ import {
   CourseSnapshot,
   CreateCourseBody,
   ListCoursesQuery,
+  EditCourseBody,
+  EditedCourse,
   MoveCourseBody,
   RenameCourseBody,
 } from './schema/courses';
@@ -224,6 +228,8 @@ export const namedSchemas = {
   PutQuizGradingBody,
   CreateCourseBody,
   RenameCourseBody,
+  EditCourseBody,
+  EditedCourse,
   MoveCourseBody,
   CopyCourseBody,
   CourseIssues,
@@ -348,6 +354,8 @@ const NotificationsQuery = Type.Object({
 
 const START_BODY_BYTES = 64 * 1024;
 const SMALL_BODY_BYTES = 64 * 1024;
+/** A page can hold its images and a whole web page: as much as a save of a course may be. */
+const COURSE_EDIT_BYTES = 32 * 1024 * 1024;
 /** An edited outline, or a message of 100,000 characters, travels in a command. */
 const COMMAND_BODY_BYTES = 1024 * 1024;
 
@@ -726,6 +734,19 @@ export const operations = {
     maxBodyBytes: SMALL_BODY_BYTES,
     command: true,
     response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  editCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/edit',
+    tag: 'courses',
+    summary: 'Change the pages, the outline or the settings of a course at once',
+    description:
+      'Applied as a whole or not at all, to the course as it is stored at that moment. Edits of different pages, or of different fields of a page, both stay; of the same field, position or setting the last edit to arrive stands. There is no `Idempotency-Key`: after a lost answer send the edit again. Each page named here is written once and gets the next `seq`, so a page more than one past the `seq` the client knew was changed by someone else too: read it. 409 COURSE_GENERATING while a generation still writes the course; 409 COURSE_VERSION_UNSUPPORTED for one a newer release wrote.',
+    params: CourseParams,
+    body: EditCourseBody,
+    maxBodyBytes: COURSE_EDIT_BYTES,
+    response: { kind: 'json', status: 200, schema: EditedCourse, description: 'Applied' },
     errors: [400, 403, 404, 409, 413, 503],
   },
   moveCourse: {
