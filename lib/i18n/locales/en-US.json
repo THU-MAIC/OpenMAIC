@@ -904,7 +904,13 @@
     "aiGrading": "AI is grading...",
     "aiGradingWait": "Please wait, analyzing your answers",
     "quizReport": "Quiz Report",
-    "retry": "Retry"
+    "retry": "Retry",
+    "ungraded": "Not graded",
+    "ungradedCount": "Not graded: {{count}}",
+    "gradingFailed": "The AI could not grade this.",
+    "gradeAgain": "Grade again",
+    "submitFailed": "Your answers could not be submitted. They are saved on this device.",
+    "changed": "This quiz has changed. Reload the page."
   },
   "roundtable": {
     "teacher": "TEACHER",

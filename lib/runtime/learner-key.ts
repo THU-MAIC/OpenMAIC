@@ -63,6 +63,15 @@ async function readOrMint(store: KVStore): Promise<string> {
 }
 
 /**
+ * Whether what waits on this device to be sent is `learner`'s. A browser can be
+ * shared: what someone else left unsent is not this learner's. Earlier versions
+ * did not say whose it was.
+ */
+export function isLearnersOwn(leftBy: string | undefined, learner: string | undefined): boolean {
+  return !leftBy || leftBy === learner;
+}
+
+/**
  * Resolve the client session's learner partition key.
  *
  * An explicit KV store takes priority over app-wide configuration. Without an

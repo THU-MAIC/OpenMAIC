@@ -44,7 +44,8 @@ import {
 } from '@/lib/legacy-browser-storage';
 import { loadCursor, loadCursorValue, saveCursorValue } from '@/lib/playback/cursor';
 import { readLegacyQuizStateSnapshot } from '@/lib/quiz/persistence';
-import { importLegacyQuizSnapshot } from '@/lib/quiz/runtime';
+
+import { importLegacyQuizSnapshot } from './quiz-attempts';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
 import type { AppScene, GeneratedAgentConfig, Scene } from '@/lib/types/stage';
 import { fromLegacyRecords, loadChatSessions } from '@/lib/utils/chat-storage';

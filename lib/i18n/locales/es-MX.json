@@ -904,7 +904,13 @@
     "aiGrading": "La IA está calificando...",
     "aiGradingWait": "Espera un momento, analizando tus respuestas",
     "quizReport": "Reporte del cuestionario",
-    "retry": "Reintentar"
+    "retry": "Reintentar",
+    "ungraded": "Sin calificar",
+    "ungradedCount": "Sin calificar: {{count}}",
+    "gradingFailed": "La IA no pudo calificar esto.",
+    "gradeAgain": "Calificar de nuevo",
+    "submitFailed": "No se pudieron enviar las respuestas. Están guardadas en este dispositivo.",
+    "changed": "El cuestionario cambió. Vuelve a cargar la página."
   },
   "roundtable": {
     "teacher": "DOCENTE",

@@ -1,7 +1,7 @@
 /**
  * Tests for the pre-PBL quiz snapshot helpers.
  *
- * Covers both `buildQuizSnapshot` (client-side, reads RuntimeStore)
+ * Covers both `buildQuizSnapshot` (client-side, reads the learner's attempts)
  * and `applyQuizSignalsToProject` (server-side, mutates the project's
  * proficiency assessment). The robustness matrix is the focus —
  * non-quiz scenes, unsubmitted quizzes, all-short-answer quizzes,
@@ -16,14 +16,35 @@ import { emptyAssessment } from '@/lib/pbl/v2/operations/kernel/proficiency';
 import type { PBLProjectV2, PriorQuizResult } from '@/lib/pbl/v2/types';
 import type { Scene } from '@/lib/types/stage';
 
-vi.mock('@/lib/quiz/runtime', () => ({
-  loadQuizAttemptState: vi.fn(),
-}));
+vi.mock('@/lib/quiz/attempts', () => ({ loadQuizAttempts: vi.fn() }));
 
-import { loadQuizAttemptState } from '@/lib/quiz/runtime';
+import { loadQuizAttempts, type QuizAttempt, type QuizResult } from '@/lib/quiz/attempts';
+
+/** The learner's attempts, by page: a graded one's marks, or the phase it is in. */
+function attempts(byPage: Record<string, QuizResult['status'][] | 'answering' | 'grading'>) {
+  vi.mocked(loadQuizAttempts).mockResolvedValue(
+    new Map(
+      Object.entries(byPage).map(([sceneId, marks]): [string, QuizAttempt] => [
+        sceneId,
+        {
+          sceneId,
+          attemptId: sceneId,
+          answers: {},
+          updatedAt: 1,
+          ...(typeof marks === 'string'
+            ? { phase: marks }
+            : {
+                phase: 'graded',
+                results: marks.map((status, i) => ({ questionId: `q${i}`, status, earned: 0 })),
+              }),
+        },
+      ]),
+    ),
+  );
+}
 
 beforeEach(() => {
-  vi.mocked(loadQuizAttemptState).mockReset();
+  vi.mocked(loadQuizAttempts).mockReset();
 });
 
 afterEach(() => {
@@ -95,41 +116,23 @@ describe('buildQuizSnapshot', () => {
     const { stageId: _stageId, ...legacy } = mkQuizScene('legacy', 1);
 
     await expect(buildQuizSnapshot([legacy as Scene])).resolves.toEqual([]);
-    expect(loadQuizAttemptState).not.toHaveBeenCalled();
+    expect(loadQuizAttempts).not.toHaveBeenCalled();
   });
 
-  it('skips quizzes the learner has not been reviewed', async () => {
-    vi.mocked(loadQuizAttemptState).mockResolvedValue({
-      attemptId: 'attempt-1',
-      state: {
-        sessionId: 'attempt-1',
-        status: 'active',
-        phase: 'submitted',
-        answers: {},
-      },
-    });
-    await expect(buildQuizSnapshot([mkQuizScene('q1', 3)])).resolves.toEqual([]);
+  it('skips quizzes that were not graded', async () => {
+    attempts({ q1: 'answering', q2: 'grading' });
+    await expect(
+      buildQuizSnapshot([mkQuizScene('q1', 3), mkQuizScene('q2', 3), mkQuizScene('q3', 3)]),
+    ).resolves.toEqual([]);
   });
 
   it('counts correct / incorrect / unscored properly', async () => {
-    vi.mocked(loadQuizAttemptState).mockResolvedValue({
-      attemptId: 'attempt-1',
-      state: {
-        sessionId: 'attempt-1',
-        status: 'completed',
-        phase: 'reviewed',
-        answers: {},
-        results: [
-          { questionId: 'q0', correct: true, status: 'correct', earned: 1 },
-          { questionId: 'q1', correct: false, status: 'incorrect', earned: 0 },
-          { questionId: 'q2', correct: null, status: 'incorrect', earned: 0 },
-        ],
-      },
-    });
+    attempts({ q1: ['correct', 'incorrect', 'ungraded'] });
     const r = await buildQuizSnapshot([mkQuizScene('q1', 3)]);
     expect(r).toHaveLength(1);
     expect(r[0]).toMatchObject({
       sceneId: 'q1',
+      totalQuestions: 3,
       correctCount: 1,
       incorrectCount: 1,
       unscoredCount: 1,
@@ -138,53 +141,23 @@ describe('buildQuizSnapshot', () => {
   });
 
   it('marks accuracy null when every question is unscored', async () => {
-    vi.mocked(loadQuizAttemptState).mockResolvedValue({
-      attemptId: 'attempt-1',
-      state: {
-        sessionId: 'attempt-1',
-        status: 'completed',
-        phase: 'reviewed',
-        answers: {},
-        results: [
-          { questionId: 'q0', correct: null, status: 'incorrect', earned: 0 },
-          { questionId: 'q1', correct: null, status: 'incorrect', earned: 0 },
-        ],
-      },
-    });
+    attempts({ q1: ['ungraded', 'ungraded'] });
     const r = await buildQuizSnapshot([mkQuizScene('q1', 2)]);
     expect(r[0].accuracy).toBeNull();
   });
 
-  it('aggregates across multiple quiz scenes in scene order', async () => {
-    vi.mocked(loadQuizAttemptState).mockImplementation(async ({ sceneId }) => {
-      const correct = sceneId === 'q1';
-      return {
-        attemptId: `attempt-${sceneId}`,
-        state: {
-          sessionId: `attempt-${sceneId}`,
-          status: 'completed',
-          phase: 'reviewed',
-          answers: {},
-          results: [
-            {
-              questionId: 'q0',
-              correct,
-              status: correct ? 'correct' : 'incorrect',
-              earned: correct ? 1 : 0,
-            },
-          ],
-        },
-      };
-    });
+  it('aggregates across multiple quiz scenes in scene order, in one read', async () => {
+    attempts({ q2: ['incorrect'], q1: ['correct'] });
     const r = await buildQuizSnapshot([mkQuizScene('q1', 1), mkQuizScene('q2', 1)]);
-    expect(r).toHaveLength(2);
-    expect(r[0].accuracy).toBe(1);
-    expect(r[1].accuracy).toBe(0);
+    expect(r.map(({ sceneId, accuracy }) => [sceneId, accuracy])).toEqual([
+      ['q1', 1],
+      ['q2', 0],
+    ]);
+    expect(loadQuizAttempts).toHaveBeenCalledTimes(1);
   });
 
-  it('skips one unavailable RuntimeStore snapshot without blocking launch', async () => {
-    vi.mocked(loadQuizAttemptState).mockRejectedValueOnce(new Error('indexedDB unavailable'));
-
+  it('does not block the launch when the attempts cannot be read', async () => {
+    vi.mocked(loadQuizAttempts).mockRejectedValueOnce(new Error('offline'));
     await expect(buildQuizSnapshot([mkQuizScene('q1', 1)])).resolves.toEqual([]);
   });
 });

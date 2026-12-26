@@ -31,11 +31,7 @@ import { PENDING_SCENE_ID } from '@/lib/store/stage';
 import { AnimatePresence } from 'motion/react';
 import { CourseEnd } from '@/components/classroom/course-end/CourseEnd';
 import { CourseEndLayer } from '@/components/classroom/course-end/CourseEndLayer';
-import {
-  readSceneQuizAnswers,
-  summarizeScenes,
-  type CompleteSummary,
-} from '@/lib/classroom/complete-summary';
+import { summarizeScenes, type CompleteSummary } from '@/lib/classroom/complete-summary';
 import {
   courseIsComplete,
   moreIsComing,
@@ -50,7 +46,7 @@ import {
 } from '@/lib/classroom/course-end';
 import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
 import { onQuizReviewed } from '@/lib/classroom/quiz-reviewed';
-import { loadQuizAttemptState } from '@/lib/quiz/runtime';
+import { loadQuizAttempts } from '@/lib/quiz/attempts';
 import { useCanvasStore } from '@/lib/store/canvas';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -120,6 +116,8 @@ import { shouldClearDraftElementReference } from '@/components/chat/element-refe
 
 /** The pause before the end state, the same as between two pages on autoplay. */
 const COURSE_END_GAP_MS = 1500;
+/** The end of a course opens without its quiz results rather than later than this. */
+const QUIZ_READ_TIMEOUT_MS = 5000;
 
 type DraftElementReference = {
   reference: ElementReference;
@@ -1330,13 +1328,15 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       pauseEmbeddedMedia();
       courseEndFiredRef.current = true;
       const token = ++courseEndTokenRef.current;
-      const deck = useStageStore.getState().scenes;
-      const summary = await summarizeScenes(deck, (sceneId) =>
-        readSceneQuizAnswers(
-          deck.find((scene) => scene.id === sceneId),
-          loadQuizAttemptState,
-        ),
-      );
+      const { scenes: deck, stage: course } = useStageStore.getState();
+      const stageId = course?.id;
+      const hasQuiz = stageId && deck.some((scene) => scene.type === 'quiz');
+      const attempts = hasQuiz
+        ? await loadQuizAttempts(stageId, AbortSignal.timeout(QUIZ_READ_TIMEOUT_MS)).catch(
+            () => undefined,
+          )
+        : undefined;
+      const summary = summarizeScenes(deck, attempts);
       if (token === courseEndTokenRef.current) setCourseEnd(summary);
     }, [pauseEmbeddedMedia]);
     const closeCourseEnd = useCallback(() => {

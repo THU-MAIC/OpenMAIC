@@ -904,7 +904,13 @@
     "aiGrading": "AIが採点中...",
     "aiGradingWait": "回答を分析しています。お待ちください",
     "quizReport": "クイズレポート",
-    "retry": "やり直す"
+    "retry": "やり直す",
+    "ungraded": "未採点",
+    "ungradedCount": "未採点：{{count}} 問",
+    "gradingFailed": "AI が採点できませんでした。",
+    "gradeAgain": "もう一度採点",
+    "submitFailed": "回答を送信できませんでした。回答はこの端末に保存されています。",
+    "changed": "テストが更新されました。ページを再読み込みしてください。"
   },
   "roundtable": {
     "teacher": "教師",

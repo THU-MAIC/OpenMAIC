@@ -1,19 +1,19 @@
 import type { QuestionResult } from '@/lib/quiz/grading';
 
 /**
- * One-time compatibility reader for quiz state written before RuntimeStore.
+ * What this browser keeps of quizzes: the answers the Runtime does not have yet
+ * (the journal), and the reader of what earlier versions kept.
  *
- * Four legacy keys may coexist:
+ * Before the server held the attempts, up to four keys described one quiz:
  *
  *   quizDraft:<sceneId>
  *   quizAnswers:<sceneId>
  *   quizResults:<sceneId>
  *   quizAttemptId:<sceneId>
  *
- * RuntimeStore is the only live read source. The draft key also acts as a
- * synchronous crash-recovery journal while an async RuntimeStore write is in
- * flight; `loadQuizAttemptState` consumes it, commits the strongest valid state
- * to the current learner partition, then deletes all four keys.
+ * The one-time import (`lib/legacy-browser-import/`) reads all four. The
+ * version before this one used the first and the last as its journal, which
+ * {@link readJournal} still takes over.
  */
 
 export const DRAFT_KEY_PREFIX = 'quizDraft:';
@@ -72,7 +72,7 @@ function safeSet(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
-    // Best-effort recovery journal; RuntimeStore remains the authority.
+    // Without storage, answers are lost only if they cannot be sent.
   }
 }
 
@@ -148,42 +148,56 @@ export function readLegacyQuizStateSnapshot(sceneId: string): LegacyQuizStateSna
   };
 }
 
-/** Synchronously journal the latest draft before its async RuntimeStore write. */
-export function writeDraftRecovery(sceneId: string, attemptId: string, answers: QuizAnswers): void {
-  safeSet(DRAFT_KEY_PREFIX + sceneId, JSON.stringify(answers));
-  safeSet(ATTEMPT_ID_KEY_PREFIX + sceneId, attemptId);
+/** Answers given on this device that the Runtime does not have yet. */
+export interface QuizJournal {
+  readonly attemptId: string;
+  /** The attempt this one follows. */
+  readonly previous: string | null;
+  readonly answers: QuizAnswers;
+  /** Whose they are, where it was known. */
+  readonly learnerKey?: string;
 }
 
-/** Retire only the recovery snapshot proven durable by this exact write. */
-export function clearDraftRecovery(sceneId: string, attemptId: string, answers: QuizAnswers): void {
-  if (safeGet(ATTEMPT_ID_KEY_PREFIX + sceneId) !== attemptId) return;
-  if (safeGet(DRAFT_KEY_PREFIX + sceneId) !== JSON.stringify(answers)) return;
-  safeRemove(DRAFT_KEY_PREFIX + sceneId);
-  safeRemove(ATTEMPT_ID_KEY_PREFIX + sceneId);
-}
+const journalKey = (stageId: string, sceneId: string) => `quizJournal:${stageId}:${sceneId}`;
 
-/** Retire only the legacy values captured by one completed migration. */
-export function clearLegacyQuizStateSnapshot(
-  sceneId: string,
-  snapshot: LegacyQuizStateSnapshot,
-): void {
-  const draftKey = DRAFT_KEY_PREFIX + sceneId;
-  const attemptKey = ATTEMPT_ID_KEY_PREFIX + sceneId;
-  if (safeGet(draftKey) === snapshot.rawDraft && safeGet(attemptKey) === snapshot.rawAttemptId) {
-    safeRemove(draftKey);
-    safeRemove(attemptKey);
+export function readJournal(stageId: string, sceneId: string): QuizJournal | null {
+  try {
+    const raw = safeGet(journalKey(stageId, sceneId));
+    const journal = raw && (JSON.parse(raw) as QuizJournal);
+    if (journal && typeof journal.attemptId === 'string' && isQuizAnswers(journal.answers)) {
+      return journal;
+    }
+  } catch {
+    // Not one of ours: as if there were none.
   }
-
-  const answersKey = ANSWERS_KEY_PREFIX + sceneId;
-  const resultsKey = RESULTS_KEY_PREFIX + sceneId;
-  if (safeGet(answersKey) === snapshot.rawAnswers && safeGet(resultsKey) === snapshot.rawResults) {
-    safeRemove(answersKey);
-    safeRemove(resultsKey);
-  }
+  return journalOfPreviousVersion(stageId, sceneId);
 }
 
-/** Retire every legacy key after migration or during stage deletion. */
-export function clearAllForScene(sceneId: string): void {
+/** Its keys name the page only; the attempt's id also names the course and the learner. */
+function journalOfPreviousVersion(stageId: string, sceneId: string): QuizJournal | null {
+  const answers = readDraftState(sceneId);
+  const attemptId = readLegacyAttemptId(sceneId);
+  const [kind, stage, scene, learner] = attemptId?.split(':') ?? [];
+  if (!answers || !attemptId || kind !== 'quiz-attempt' || !learner) return null;
+  if (stage !== encodeURIComponent(stageId) || scene !== encodeURIComponent(sceneId)) return null;
+  return { attemptId, previous: null, answers, learnerKey: decodeURIComponent(learner) };
+}
+
+export function writeJournal(stageId: string, sceneId: string, journal: QuizJournal): void {
+  safeSet(journalKey(stageId, sceneId), JSON.stringify(journal));
+}
+
+export function clearJournal(stageId: string, sceneId: string): void {
+  if (journalOfPreviousVersion(stageId, sceneId)) {
+    safeRemove(DRAFT_KEY_PREFIX + sceneId);
+    safeRemove(ATTEMPT_ID_KEY_PREFIX + sceneId);
+  }
+  safeRemove(journalKey(stageId, sceneId));
+}
+
+/** Everything this browser keeps of the quiz on one page, when its course is deleted. */
+export function clearAllForScene(stageId: string, sceneId: string): void {
+  safeRemove(journalKey(stageId, sceneId));
   safeRemove(DRAFT_KEY_PREFIX + sceneId);
   safeRemove(ANSWERS_KEY_PREFIX + sceneId);
   safeRemove(RESULTS_KEY_PREFIX + sceneId);

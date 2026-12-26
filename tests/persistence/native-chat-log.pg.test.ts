@@ -138,6 +138,38 @@ describe.skipIf(!contractUrl)('Native chat log on PostgreSQL', () => {
     expect(await store.listSessions(stageId, learnerKey)).toMatchObject([{ id: sessionId }]);
   });
 
+  it('leaves quiz attempts to the Runtime, except for a bound browser import', async () => {
+    const browserId = 'b'.repeat(32);
+    await bindLegacyImport(pool, browserId, learnerKey);
+    const importing = { [LEGACY_IMPORT_HEADER]: browserId };
+    const id = `quiz-attempt:${randomUUID()}`;
+    const init = session(id, 'quizAttempt');
+    const graded = {
+      ...record(id),
+      sceneId: 'quiz-1',
+      payload: { payloadVersion: 1, phase: 'reviewed', answers: {}, results: [] },
+    };
+
+    expect((await call(sessions, 'POST', init)).status).toBe(409);
+    expect(await store.getSession(id)).toBeUndefined();
+
+    expect((await call(sessions, 'POST', init, importing)).status).toBe(201);
+    // A page of an earlier version goes on with an attempt that is there.
+    for (const response of [
+      await call(`${pathFor(id)}/records`, 'POST', graded),
+      await call(`${pathFor(id)}/status`, 'PATCH', { status: 'completed', updatedAt: iso }),
+      await call(pathFor(id)),
+    ]) {
+      expect(response.status).toBe(404);
+    }
+    expect(await (await call(`${partition()}/sessions`)).json()).toEqual([]);
+    expect(await store.listRecords(id)).toEqual([]);
+
+    const imported = await call(`${pathFor(id)}/records`, 'POST', graded, importing);
+    expect(imported.status).toBe(201);
+    expect(await store.listRecords(id)).toHaveLength(1);
+  });
+
   it('hides either reserved name on every generic session path and keeps V1 usable', async () => {
     const kindOnly = await store.createSession(session('kind-only', NATIVE_CHAT_KIND));
     const idOnly = await store.createSession(session(nativeId()));

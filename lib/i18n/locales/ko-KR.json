@@ -904,7 +904,13 @@
     "aiGrading": "AI가 채점 중...",
     "aiGradingWait": "잠시만 기다려주세요, 답변을 분석하고 있어요",
     "quizReport": "퀴즈 결과",
-    "retry": "다시 풀기"
+    "retry": "다시 풀기",
+    "ungraded": "미채점",
+    "ungradedCount": "미채점 {{count}}문항",
+    "gradingFailed": "AI가 채점하지 못했습니다.",
+    "gradeAgain": "다시 채점",
+    "submitFailed": "답안을 제출하지 못했습니다. 답안은 이 기기에 저장되어 있습니다.",
+    "changed": "퀴즈가 변경되었습니다. 페이지를 새로고침하세요."
   },
   "roundtable": {
     "teacher": "선생님",

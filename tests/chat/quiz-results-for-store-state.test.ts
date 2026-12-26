@@ -1,82 +1,71 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/quiz/runtime', () => ({
-  loadQuizAttemptState: vi.fn(),
-}));
+vi.mock('@/lib/quiz/attempts', () => ({ loadQuizAttempts: vi.fn() }));
 
 import {
   buildQuizResultsForStoreState,
   didActiveSceneRemainUnchanged,
 } from '@/lib/chat/quiz-results-for-store-state';
-import { loadQuizAttemptState } from '@/lib/quiz/runtime';
+import { loadQuizAttempts, type QuizAttempt } from '@/lib/quiz/attempts';
+
+const attempt = (over: Partial<QuizAttempt>) =>
+  vi.mocked(loadQuizAttempts).mockResolvedValue(
+    new Map([
+      [
+        'quiz-1',
+        {
+          sceneId: 'quiz-1',
+          attemptId: 'a',
+          phase: 'graded',
+          answers: { q1: 'A' },
+          updatedAt: 1,
+          ...over,
+        },
+      ],
+    ]),
+  );
+
+const build = () =>
+  buildQuizResultsForStoreState([{ id: 'quiz-1', type: 'quiz', stageId: 'stage-1' }], 'quiz-1');
 
 describe('quiz results for chat store state', () => {
   beforeEach(() => {
-    vi.mocked(loadQuizAttemptState).mockReset();
+    vi.mocked(loadQuizAttempts).mockReset();
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('omits an explicitly reviewed quiz when the grader returned no results', async () => {
-    vi.mocked(loadQuizAttemptState).mockResolvedValue({
-      attemptId: 'attempt-1',
-      state: {
-        sessionId: 'attempt-1',
-        status: 'completed',
-        phase: 'reviewed',
-        answers: { q1: 'A' },
-        results: [],
-      },
+  it('gives the graded results of the quiz on screen, a failed grading as such', async () => {
+    attempt({
+      results: [
+        { questionId: 'q1', status: 'correct', earned: 1, comment: 'Good.' },
+        { questionId: 'q2', status: 'ungraded', earned: 0, errorCode: 'PROVIDER_AUTH_FAILED' },
+      ],
     });
-
-    await expect(
-      buildQuizResultsForStoreState([{ id: 'quiz-1', type: 'quiz', stageId: 'stage-1' }], 'quiz-1'),
-    ).resolves.toBeUndefined();
-    expect(loadQuizAttemptState).toHaveBeenCalledWith({
-      stageId: 'stage-1',
+    await expect(build()).resolves.toEqual({
       sceneId: 'quiz-1',
+      answers: { q1: 'A' },
+      results: [
+        { questionId: 'q1', correct: true, status: 'correct', earned: 1, aiComment: 'Good.' },
+        { questionId: 'q2', correct: null, status: 'ungraded', earned: 0 },
+      ],
     });
+    expect(loadQuizAttempts).toHaveBeenCalledWith('stage-1', expect.any(AbortSignal));
   });
 
-  it('includes non-empty reviewed results for the active quiz', async () => {
-    const results = [{ questionId: 'q1', correct: true, status: 'correct' as const, earned: 1 }];
-    vi.mocked(loadQuizAttemptState).mockResolvedValue({
-      attemptId: 'attempt-1',
-      state: {
-        sessionId: 'attempt-1',
-        status: 'completed',
-        phase: 'reviewed',
-        answers: { q1: 'A' },
-        results,
-      },
-    });
+  it.each([{ results: [] }, { phase: 'answering' as const }, { phase: 'grading' as const }])(
+    'says nothing for %o',
+    async (over) => {
+      attempt(over);
+      await expect(build()).resolves.toBeUndefined();
+    },
+  );
 
-    await expect(
-      buildQuizResultsForStoreState([{ id: 'quiz-1', type: 'quiz', stageId: 'stage-1' }], 'quiz-1'),
-    ).resolves.toEqual({ sceneId: 'quiz-1', answers: { q1: 'A' }, results });
-  });
-
-  it('omits quiz context when RuntimeStore is unavailable', async () => {
-    vi.mocked(loadQuizAttemptState).mockRejectedValue(new Error('indexedDB unavailable'));
-
-    await expect(
-      buildQuizResultsForStoreState([{ id: 'quiz-1', type: 'quiz', stageId: 'stage-1' }], 'quiz-1'),
-    ).resolves.toBeUndefined();
-  });
-
-  it('times out a stalled RuntimeStore read instead of blocking chat', async () => {
-    vi.useFakeTimers();
-    vi.mocked(loadQuizAttemptState).mockReturnValue(new Promise(() => {}));
-
-    const reading = buildQuizResultsForStoreState(
-      [{ id: 'quiz-1', type: 'quiz', stageId: 'stage-1' }],
-      'quiz-1',
-    );
-    await vi.runAllTimersAsync();
-
-    await expect(reading).resolves.toBeUndefined();
+  it('sends the message without them when they cannot be read', async () => {
+    vi.mocked(loadQuizAttempts).mockRejectedValue(new Error('offline'));
+    await expect(build()).resolves.toBeUndefined();
   });
 
   it('retains quiz results when the active scene object was reallocated in place', () => {

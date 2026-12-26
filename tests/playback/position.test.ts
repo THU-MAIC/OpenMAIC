@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const identity = vi.hoisted(() => ({ learnerKey: 'user-a' }));
-vi.mock('@/lib/runtime/learner-key', () => ({
+vi.mock('@/lib/runtime/learner-key', async (original) => ({
+  ...(await original<typeof import('@/lib/runtime/learner-key')>()),
   currentLearnerKey: async () => identity.learnerKey,
 }));
 

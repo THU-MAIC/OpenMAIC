@@ -879,7 +879,7 @@ OpenMAIC/
 │   │   ├── chat/               #     多智能体讨论（SSE 流式传输）
 │   │   ├── pbl/                #     项目制学习端点
 │   │   ├── persistence/        #     内嵌持久化服务（Runtime/Document Store HTTP 契约）
-│   │   └── ...                 #     generation-runs, materials, quiz-grade, parse-pdf, transcription 等
+│   │   └── ...                 #     generation-runs, materials, parse-pdf, transcription 等
 │   ├── classroom/[id]/         #   课堂回放页面
 │   └── page.tsx                #   首页（生成输入）
 │

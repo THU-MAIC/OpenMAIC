@@ -1,9 +1,9 @@
-import type { Scene, SceneType, QuizContent } from '@/lib/types/stage';
-import { gradeChoiceQuestions } from '@/lib/quiz/grading';
+import type { QuizAttempt } from '@/lib/quiz/attempts';
+import type { Scene, SceneType } from '@/lib/types/stage';
 
 export interface CompleteSummary {
   countsByType: Partial<Record<SceneType, number>>;
-  /** Graded results only; null when nothing has been graded. */
+  /** Graded questions only; null when nothing has been graded. */
   quiz: { correct: number; total: number; pct: number } | null;
   /** Quiz pages not yet submitted, in deck order. They do not count against a score. */
   unattemptedQuizIds: string[];
@@ -12,64 +12,34 @@ export interface CompleteSummary {
 }
 
 /**
- * A quiz page's graded answers. `null` is not attempted, drafts included: nothing was
- * handed in, so nothing is wrong yet. `undefined` is not known (a malformed scene).
+ * What the end of a course shows. `attempts` are the learner's latest, by page,
+ * and undefined when they could not be read: then nothing is said about quizzes.
+ * A question the model did not grade is neither right nor wrong.
  */
-export type AnswerReader = (
-  sceneId: string,
-) => Promise<Record<string, string | string[]> | null | undefined>;
-
-type QuizAnswerLoader = (input: {
-  stageId: string;
-  sceneId: string;
-}) => Promise<{ state?: { phase: string; answers: Record<string, string | string[]> } | null }>;
-
-/** Skip malformed legacy scenes before opening their RuntimeStore partition. */
-export async function readSceneQuizAnswers(
-  scene: { id: string; stageId?: string } | undefined,
-  load: QuizAnswerLoader,
-): Promise<Record<string, string | string[]> | null | undefined> {
-  if (!scene?.stageId) return undefined;
-  const { state } = await load({ stageId: scene.stageId, sceneId: scene.id });
-  return state?.phase === 'reviewed' ? state.answers : null;
-}
-
-export async function summarizeScenes(
-  scenes: Scene[],
-  readAnswers: AnswerReader,
-): Promise<CompleteSummary> {
+export function summarizeScenes(
+  scenes: readonly Scene[],
+  attempts: ReadonlyMap<string, QuizAttempt> | undefined,
+): CompleteSummary {
   const countsByType: Partial<Record<SceneType, number>> = {};
-  for (const scene of scenes) {
-    countsByType[scene.type] = (countsByType[scene.type] ?? 0) + 1;
-  }
-
   let correct = 0;
   let total = 0;
   const unattemptedQuizIds: string[] = [];
   let firstWrongQuizId: string | null = null;
   for (const scene of scenes) {
-    if (scene.type !== 'quiz') continue;
-    const questions = (scene.content as QuizContent).questions ?? [];
-    let answers: Awaited<ReturnType<AnswerReader>>;
-    try {
-      answers = await readAnswers(scene.id);
-    } catch {
-      continue;
-    }
-    if (answers === undefined) continue;
-    if (answers === null) {
+    countsByType[scene.type] = (countsByType[scene.type] ?? 0) + 1;
+    if (scene.type !== 'quiz' || !attempts) continue;
+    const attempt = attempts.get(scene.id);
+    if (!attempt || attempt.phase === 'answering') {
       unattemptedQuizIds.push(scene.id);
       continue;
     }
-    // Short answers have no grade to count (`gradeChoiceQuestions` leaves them out).
-    for (const result of gradeChoiceQuestions(questions, answers)) {
+    for (const { status } of attempt.results ?? []) {
+      if (status === 'ungraded') continue;
       total += 1;
-      if (result.correct === true) correct += 1;
+      if (status === 'correct') correct += 1;
       else firstWrongQuizId ??= scene.id;
     }
   }
-
   const quiz = total > 0 ? { correct, total, pct: Math.round((correct / total) * 100) } : null;
-
   return { countsByType, quiz, unattemptedQuizIds, firstWrongQuizId };
 }

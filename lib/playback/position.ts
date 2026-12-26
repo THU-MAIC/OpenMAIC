@@ -12,7 +12,7 @@ import { clearCurrentScene, loadCurrentScene } from '@/lib/document-store/curren
 import { createLogger } from '@/lib/logger';
 import { clearCursor, loadCursor, saveCursor, type PlaybackCursor } from '@/lib/playback/cursor';
 import { PENDING_SCENE_ID } from '@/lib/playback/pending-scene';
-import { currentLearnerKey } from '@/lib/runtime/learner-key';
+import { currentLearnerKey, isLearnersOwn } from '@/lib/runtime/learner-key';
 import { createRuntimeClient, RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 const log = createLogger('LearningPosition');
@@ -43,12 +43,6 @@ interface Course {
 
 /** Whose positions this page keeps, once the server has said. */
 let learner: string | undefined;
-
-/**
- * A browser can be shared: what someone else left unsent is not this learner's.
- * Earlier versions did not say whose it was.
- */
-const isMine = (learnerKey: string | undefined) => !learnerKey || learnerKey === learner;
 
 const courses = new Map<string, Course>();
 
@@ -97,7 +91,7 @@ export async function loadPosition(courseId: string): Promise<LearningPosition |
       () => undefined,
     ),
   ]);
-  const unsent = left && isMine(left.learnerKey) ? left : null;
+  const unsent = left && isLearnersOwn(left.learnerKey, learner) ? left : null;
   if (saved !== undefined) course.saved = saved;
   // The learner has moved while it was read.
   if (course.position !== before) return course.position;
