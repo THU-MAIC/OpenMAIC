@@ -79,6 +79,8 @@ import {
 import { evaluationCommand, evaluationFor, evaluationOutcome } from './evaluation';
 import {
   lastImplementationTest,
+  submissionFor,
+  readSubmissionHash,
   testedVersion,
   repairInputs,
   staleRepair,
@@ -714,6 +716,7 @@ export async function collectStudyExecution(
       row.state,
       {
         id: evaluation.id,
+        ...(evaluation.submissionHash && { submissionHash: evaluation.submissionHash }),
         ...evaluationOutcome(
           evaluationFor(project, milestone.id, [], collected.decisions),
           evaluation.id,
@@ -942,7 +945,15 @@ export async function commandStudy(
       row = { ...row, ...(await store.recordActivity(id, row.owner_id)) };
     const stage = stageFor(row);
     const compact = isFourStageMilestone(currentMilestone(definition, row.state)!);
-    const decisionAccess = { decisionStageStarted: stageStarted };
+    const decisionAccess = {
+      decisionStageStarted: stageStarted,
+      // A lost acknowledgement must reuse the command already admitted under the lock.
+      submissionChanged: !!(
+        row.evaluation?.submissionHash &&
+        row.evaluation.id === command.id &&
+        row.evaluation.evaluationCommand
+      ),
+    };
     let allowed = transitions.allowedStudentActions(definition, row.state, decisionAccess);
     const check = (action: Parameters<typeof transitions.assertStudentActionAllowed>[2]) => {
       if (!allowed.includes(action))
@@ -1090,6 +1101,8 @@ export async function commandStudy(
     const implementation = compact && stage.kind === 'produce' && stage.writes === 'code';
     let redispatchRepair = false;
     let implementationSnapshot: Awaited<ReturnType<typeof fileSnapshot>> | undefined;
+    let submissionHash: string | undefined;
+    let repairingSubmission = false;
     if (implementation && ['evaluate', 'next', 'retry', 'repair'].includes(command.type)) {
       const last = await lastImplementationTest(store, row);
       const inputs =
@@ -1125,11 +1138,22 @@ export async function commandStudy(
         });
         const current = testedVersion(row, last, implementationSnapshot.fingerprint) === 'current';
         if (repairing && !current) throw staleRepair();
-        if (command.type === 'evaluate' && current && last.status !== 'error')
-          throw sandboxConflict(
-            'This saved version already has a test result.',
-            'PBL_TEST_ALREADY_RECORDED',
-          );
+        const result = submissionFor(project, row.state.position.milestoneId!, last);
+        repairingSubmission = !!result;
+        if (command.type === 'evaluate' && current && last.status !== 'error') {
+          if (result)
+            submissionHash = await readSubmissionHash(
+              service,
+              requireEnvironment(row),
+              result.path,
+            );
+          if (!submissionHash || submissionHash === last.submissionHash)
+            throw sandboxConflict(
+              'This saved version already has a test result.',
+              'PBL_TEST_ALREADY_RECORDED',
+            );
+          decisionAccess.submissionChanged = true;
+        }
         if (command.type === 'next' && last.status === 'passed' && !current)
           throw sandboxConflict(
             'Test the current files before continuing.',
@@ -1157,7 +1181,9 @@ export async function commandStudy(
           store,
           db,
           row,
-          REPAIR_INPUT,
+          repairingSubmission
+            ? 'Help the learner with the failed submission check. Follow the course guidance. Edit source only for an identified implementation defect.'
+            : REPAIR_INPUT,
           {
             repairEvaluationId: command.evaluationId!,
           },
@@ -1517,6 +1543,14 @@ export async function commandStudy(
           (await fileSnapshot(service, row, undefined, {
             allowApplications: isolatedSources,
           }));
+        // Bind the exact bytes to the existing isolated runner. The result does not
+        // become editable source, change the build, or invalidate an accepted pass.
+        const input =
+          implementation && isolatedSources && !row.evaluation
+            ? submissionFor(project, milestoneId)
+            : undefined;
+        if (input && !submissionHash)
+          submissionHash = await readSubmissionHash(service, requireEnvironment(row), input.path);
         testCommand = evaluationCommand(
           evaluationFor(
             project,
@@ -1526,6 +1560,8 @@ export async function commandStudy(
           ),
           command.id,
           isolatedSources ? snapshot.files : undefined,
+          'learner',
+          submissionHash,
         );
         row.evaluation ??= {
           id: command.id,
@@ -1533,6 +1569,7 @@ export async function commandStudy(
           stageKey: stageKey(row),
           startedAt: new Date().toISOString(),
           evaluationCommand: testCommand,
+          ...(submissionHash && { submissionHash }),
           ...(isolatedSources ? { isolatedSources: true as const } : {}),
         };
         const planText = snapshot.files['PLAN.md'];
@@ -1728,7 +1765,7 @@ export async function commandStudy(
 
 export type LearningObservation = Pick<
   LearningView,
-  'environment' | 'files' | 'evaluation' | 'planApprovalHash' | 'testedVersion'
+  'environment' | 'files' | 'evaluation' | 'planApprovalHash' | 'testedVersion' | 'submissionInput'
 > & {
   revision: number;
   environmentId: string | null;
@@ -2053,6 +2090,7 @@ export async function learningView(
   }
 
   let version: LearningView['testedVersion'];
+  let submissionInput: LearningView['submissionInput'];
   let lastTestResult: LearningView['lastTestResult'];
   let repairAction: LearningView['repairAction'];
   if (row.state.journey === 'four-stage' && stage.kind === 'produce' && stage.writes === 'code') {
@@ -2072,6 +2110,22 @@ export async function learningView(
         fingerprint = snapshot?.fingerprint;
       }
       version = cached?.testedVersion ?? testedVersion(row, last, fingerprint);
+      const check =
+        version === 'current' && !row.evaluation && submissionFor(project, milestone.id, last);
+      if (check) {
+        submissionInput = cached?.submissionInput;
+        if (!cached && environmentService) {
+          const hash = await readSubmissionHash(
+            environmentService,
+            requireEnvironment(row),
+            check.path,
+          ).catch(() => undefined);
+          submissionInput = {
+            hint: check.hint,
+            changed: !!hash && hash !== last.submissionHash,
+          };
+        }
+      }
       // A read failure cannot undo a recorded test. Keep it available for display,
       // independently of the verified receipt used to compute eligible actions.
       if (version === 'unavailable' && !row.evaluation) {
@@ -2104,6 +2158,7 @@ export async function learningView(
     evaluation: row.evaluation,
     buildAvailable: !!project.buildCommand,
     decisionStageStarted: !!binding,
+    submissionChanged: submissionInput?.changed,
   });
   if (version === 'unavailable' && actions.includes('evaluate'))
     actions.splice(actions.indexOf('evaluate'), 1);
@@ -2199,6 +2254,7 @@ export async function learningView(
     ...(activity.canSubmitDecisionDuringReply ? { canSubmitDecisionDuringReply: true } : {}),
     ...(activity.repairingTest ? { repairingTest: true } : {}),
     ...(version && { testedVersion: version }),
+    ...(submissionInput && { submissionInput }),
     ...(lastTestResult && { lastTestResult }),
     ...(repairAction && { repairAction }),
     messages: messages

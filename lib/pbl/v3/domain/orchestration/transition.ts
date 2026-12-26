@@ -271,6 +271,7 @@ export function stageOpened(state: PblSessionState): boolean {
 /** The current discussion session was bound by the host when the learner started this step. */
 interface DecisionStageAccess {
   decisionStageStarted?: boolean;
+  submissionChanged?: boolean;
 }
 
 /** Records delivery of the entry reply independently from the learner's decision. */
@@ -915,7 +916,12 @@ function fourStageActions(
   // Chat cannot open a role binding ahead of the real entry turn.
   if (!opened) return actions.filter((action) => action !== 'chat');
   if (!actions.includes('chat')) actions.push('chat');
-  if (stage.writes === 'code' && !testedImplementationRevision(collected)) actions.push('evaluate');
+  if (
+    stage.writes === 'code' &&
+    (!testedImplementationRevision(collected) ||
+      (collected.tests?.status === 'failed' && access.submissionChanged))
+  )
+    actions.push('evaluate');
   if (stage.writes === 'plan' || passedImplementationRevision(collected)) actions.push('next');
   return actions;
 }

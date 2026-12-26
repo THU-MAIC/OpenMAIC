@@ -2893,6 +2893,176 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect((await view()).reportAvailable).toBe(true);
     });
 
+    it('retests a failed export only when the declared result changes, preserving the code and case order', async () => {
+      const lesson = structuredClone(fourStageStudyProject(project));
+      lesson.application = {
+        title: 'Greeting cards',
+        description: 'Export a greeting card.',
+        argv: ['python3', 'greeting.py'],
+        port: 8000,
+        healthPath: '/',
+      };
+      lesson.assessmentWorkspace = 'snapshot';
+      lesson.definition.milestones[0]!.publicTestFeedback = {
+        card: 'Export a card for Ada.',
+        length: 'Export a card for Ada.',
+      };
+      lesson.evaluations.greeting = {
+        cases: [
+          {
+            id: 'render',
+            argv: [
+              'python3',
+              '-c',
+              `from greeting import greet
+from pathlib import Path
+Path('rendered.txt').write_text(greet('Ada'))
+Path('output.json').write_text('{"text":"Hello, Ada!"}')
+print(greet('Ada'))`,
+            ],
+            stdout: 'Hello, Ada!\n',
+          },
+          {
+            id: 'card',
+            submissionFile: 'output.json',
+            argv: [
+              'python3',
+              '-c',
+              `import json, sys
+from pathlib import Path
+card = json.loads(sys.stdin.read() or '{}')
+print(card.get('text') == Path('rendered.txt').read_text())`,
+            ],
+            stdout: 'True\n',
+          },
+          {
+            id: 'length',
+            submissionFile: 'output.json',
+            argv: [
+              'python3',
+              '-c',
+              "import json,sys; print(len(json.loads(sys.stdin.read() or '{}').get('text','')))",
+            ],
+            stdout: '11\n',
+          },
+        ],
+      };
+      const selection = vi.spyOn(catalog, 'installedProject').mockReturnValue(lesson);
+      onTestFinished(() => selection.mockRestore());
+      const study = await freshStudy(lesson);
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const view = () => learningView(principal, study.id);
+      const output = join(mocked.root, (await view()).environmentId!, 'output.json');
+      const read = SandboxService.prototype.readText;
+      let exported = false;
+      const reads = vi
+        .spyOn(SandboxService.prototype, 'readText')
+        .mockImplementation(async function (this: SandboxService, id, path, signal) {
+          if (path === 'output.json' && !exported)
+            throw new SandboxError('SANDBOX_FILE_NOT_FOUND', 404, 'File not found.');
+          return read.call(this, id, path, signal);
+        });
+      onTestFinished(() => reads.mockRestore());
+      await enterStep(study.id, [textResponse('Choose a greeting format.')]);
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: 'format',
+        rationale: 'Readable.',
+      });
+      await study.send('next');
+      await enterStep(study.id, [
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('The plan is ready.'),
+      ]);
+      await study.send('next', { expectedHash: digest(GREETING_PLAN) });
+      await enterStep(study.id, [
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('Try exporting a card.'),
+      ]);
+
+      const testCard = async (interrupted = false) => {
+        const current = await view();
+        expect(current.actions).toContain('evaluate');
+        expect(current.files).not.toContain('output.json');
+        if (current.testedVersion === 'current')
+          expect(current.submissionInput).toEqual({
+            hint: 'Export a card for Ada.',
+            changed: true,
+          });
+        const request = { id: randomUUID(), revision: current.revision };
+        if (interrupted) {
+          const start = vi
+            .spyOn(SandboxService.prototype, 'startCommand')
+            .mockRejectedValueOnce(new Error('Interrupted dispatch'));
+          try {
+            await expect(study.send('evaluate', request)).rejects.toThrow('Interrupted dispatch');
+          } finally {
+            start.mockRestore();
+          }
+        }
+        await study.send('evaluate', request);
+        await study.send('collect');
+        return (await collectedFor(study.id)).tests!;
+      };
+      const expectLocked = async () => {
+        expect((await view()).actions).not.toContain('evaluate');
+        await expect(study.send('evaluate')).rejects.toMatchObject({
+          reason: 'PBL_TEST_ALREADY_RECORDED',
+        });
+      };
+      const initial = await testCard();
+      expect(initial.status).toBe('failed');
+      expect(initial.publicDiagnostics?.caseResults).toMatchObject([
+        { id: 'render', passed: true },
+        { id: 'card', passed: false, reason: 'output' },
+        { id: 'length', passed: false, reason: 'output' },
+      ]);
+      await expectLocked();
+      exported = true;
+      await writeFile(output, '{');
+      await expectLocked();
+      const wrong = JSON.stringify({ text: 'Hello, Lin!' });
+      await writeFile(output, wrong);
+      const second = await testCard(true);
+      expect(second).toMatchObject({ status: 'failed', submissionHash: digest(wrong) });
+      await writeFile(output, JSON.stringify({ text: 'Hello, Ada!' }));
+      expect((await view()).actions).toContain('evaluate');
+      // A previously enabled button cannot admit the old result.
+      await writeFile(output, wrong);
+      await expectLocked();
+      await writeFile(output, JSON.stringify({ text: 'Hello, Ada!' }));
+      const passed = await testCard();
+      expect(passed.status).toBe('passed');
+      for (const receipt of [second, passed]) {
+        expect(receipt.revision.id).toBe(initial.revision.id);
+        expect(receipt.codeArtifactId).toBe(initial.codeArtifactId);
+      }
+      await writeFile(output, wrong);
+      await expectLocked();
+      const accepted = await view();
+      expect(accepted.submissionInput).toBeUndefined();
+      expect(accepted.actions).toContain('next');
+      expect(accepted.state.milestones[0]!.evaluationIds).toEqual([
+        initial.id,
+        second.id,
+        passed.id,
+      ]);
+      // An export cannot resolve a separate failure in the implementation.
+      await writeFile(
+        join(mocked.root, accepted.environmentId!, 'greeting.py'),
+        'def greet(name): return "Hi"',
+      );
+      const broken = await testCard();
+      expect(broken.publicDiagnostics?.caseResults?.map((item) => item.passed)).toEqual([
+        false,
+        false,
+        true,
+      ]);
+      await writeFile(output, '{"text":"Hi"}');
+      await expectLocked();
+      expect((await view()).submissionInput).toBeUndefined();
+    });
+
     it('submits a decision without leaving, accepts the edited plan, repairs and retests in place, then finishes on the quiz', async () => {
       const study = await freshStudy(fourStageStudyProject(project));
       onTestFinished(() => releasePreparationFixtures([study.id]));

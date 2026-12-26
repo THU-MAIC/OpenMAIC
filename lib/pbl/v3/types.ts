@@ -95,6 +95,7 @@ export interface LearningView {
   repairingTest?: boolean;
   /** Observation of the saved files against this milestone's last formal receipt. */
   testedVersion?: 'current' | 'changed' | 'unavailable';
+  submissionInput?: { hint: string; changed: boolean };
   /** Last formal receipt for display when the current version cannot be verified. */
   lastTestResult?: Pick<
     EvaluationResult,

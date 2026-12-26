@@ -41,6 +41,17 @@ export const DECISION_RESPONSE_CAPABILITY = 'pbl-v3-decision-responses@1';
 export const PRESENTATION_CAPABILITY = 'pbl-v3-presentation@1';
 export const DECISION_CONTEXT_CAPABILITY = 'pbl-v3-decision-context@1';
 export const ASSESSMENT_WORKSPACE_CAPABILITY = 'pbl-v3-assessment-workspace@1';
+export const SUBMISSION_FILE_CAPABILITY = 'pbl-v3-submission-file@1';
+function needsSubmissionFile(projects: readonly PBLProjectPackage[]) {
+  return projects.some((project) =>
+    Object.values(JSON.parse(project.files['project.json']).runtime?.evaluations ?? {}).some(
+      (path) =>
+        JSON.parse(project.files[path as string])?.cases?.some((item: object) =>
+          Object.hasOwn(item, 'submissionFile'),
+        ),
+    ),
+  );
+}
 function needsAssessmentWorkspace(projects: readonly PBLProjectPackage[]) {
   return projects.some((project) =>
     Object.hasOwn(JSON.parse(project.files['project.json']).runtime ?? {}, 'assessmentWorkspace'),
@@ -122,6 +133,7 @@ export function validateClassroomPackageCompatibility(manifest: ClassroomManifes
             PRESENTATION_CAPABILITY,
             DECISION_CONTEXT_CAPABILITY,
             ASSESSMENT_WORKSPACE_CAPABILITY,
+            SUBMISSION_FILE_CAPABILITY,
           ].includes(c),
       ))
   )
@@ -197,6 +209,7 @@ export async function attachClassroomProjects(
     manifest.requiredCapabilities.push(DECISION_CONTEXT_CAPABILITY);
   if (needsAssessmentWorkspace(projects))
     manifest.requiredCapabilities.push(ASSESSMENT_WORKSPACE_CAPABILITY);
+  if (needsSubmissionFile(projects)) manifest.requiredCapabilities.push(SUBMISSION_FILE_CAPABILITY);
   for (const scene of scenes) {
     const content = scene.content as { type: 'pbl'; projectV3: PBLV3Reference };
     const { entry } = byRef.get(JSON.stringify(content.projectV3))!;
@@ -318,6 +331,11 @@ export async function installClassroomProjects(zip: JSZip, manifest: ClassroomMa
     !manifest.requiredCapabilities?.includes(ASSESSMENT_WORKSPACE_CAPABILITY)
   )
     throw new Error('An assessment workspace declaration requires pbl-v3-assessment-workspace@1.');
+  if (
+    needsSubmissionFile(projects) &&
+    !manifest.requiredCapabilities?.includes(SUBMISSION_FILE_CAPABILITY)
+  )
+    throw new Error('A submission file requires pbl-v3-submission-file@1.');
   if (
     needsDecisionContext(projects) &&
     !manifest.requiredCapabilities?.includes(DECISION_CONTEXT_CAPABILITY)

@@ -176,10 +176,14 @@ export function TestEvaluation({
       ) : null}
       {!(beside && !building && ['idle', 'passed', 'unavailable'].includes(hint)) && (
         <p className="text-xs text-muted-foreground">
-          {t(building ? 'pblV3.editAccess.building' : `pblV3.testResult.hints.${hint}`, {
-            action: continueActionLabel(view, t),
-            retry: t('pblV3.testResult.retryCollect'),
-          })}
+          {hint === 'failed' && view.submissionInput
+            ? view.submissionInput.changed
+              ? t('pblV3.testResult.idle')
+              : view.submissionInput.hint
+            : t(building ? 'pblV3.editAccess.building' : `pblV3.testResult.hints.${hint}`, {
+                action: continueActionLabel(view, t),
+                retry: t('pblV3.testResult.retryCollect'),
+              })}
         </p>
       )}
     </section>

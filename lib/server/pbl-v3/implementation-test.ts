@@ -1,7 +1,53 @@
 import 'server-only';
 import type { EvaluationResult } from '@/lib/pbl/v3/domain/orchestration/types';
-import { sandboxConflict } from '@/lib/sandbox/errors';
+import { createHash } from 'node:crypto';
+import { sandboxConflict, SandboxError } from '@/lib/sandbox/errors';
+import type { InstalledProject } from './catalog';
+import type { SandboxService } from '@/lib/server/sandbox/service';
 import type { LearningStore, Study } from './store';
+
+/** One submission can be checked in several ways. It cannot fix a failed code-only check. */
+export function submissionFor(
+  project: InstalledProject,
+  milestone: string,
+  last?: EvaluationResult,
+) {
+  const checks = project.evaluations[milestone]?.cases.filter((c) => c.submissionFile) ?? [];
+  const path = checks[0]?.submissionFile;
+  if (!path) return;
+  const failed = last?.publicDiagnostics?.caseResults?.filter((c) => !c.passed);
+  if (
+    last &&
+    (last.status !== 'failed' ||
+      last.failureKind !== 'assertion' ||
+      !failed?.length ||
+      !failed.every((item) => checks.some((c) => c.id === item.id)))
+  )
+    return;
+  const hints = project.definition.milestones.find((m) => m.id === milestone)!.publicTestFeedback;
+  const hint = [...new Set((failed ?? checks).map((c) => hints[c.id]))].join(' ').slice(0, 1000);
+  return { path, hint };
+}
+
+export async function readSubmissionHash(
+  service: Pick<SandboxService, 'readText'>,
+  environmentId: string,
+  path: string,
+  signal?: AbortSignal,
+) {
+  try {
+    const text = await service.readText(environmentId, path, signal);
+    // An incomplete write is not a new submission. The course owns the content checks.
+    try {
+      JSON.parse(text);
+    } catch {
+      return;
+    }
+    return createHash('sha256').update(text).digest('hex');
+  } catch (error) {
+    if (!(error instanceof SandboxError && error.code === 'SANDBOX_FILE_NOT_FOUND')) throw error;
+  }
+}
 
 /** File operations invalidate the current verdict before a possibly ambiguous write.
  * Its immutable receipt and milestone attempt ID survive, even in older classrooms. */

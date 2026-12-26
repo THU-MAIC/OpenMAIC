@@ -55,6 +55,66 @@ it('tests verified source bytes in a private working directory and rejects stale
   }
 });
 
+it('verifies the submission separately from the source snapshot and rejects stale input', async (ctx) => {
+  if (onWindows) return ctx.skip();
+  const cwd = await mkdtemp(join(tmpdir(), 'result-assessment-'));
+  const source = { 'source.txt': 'x'.repeat(550 * 1024) };
+  const result = JSON.stringify(source['source.txt']);
+  const hash = createHash('sha256').update(result).digest('hex');
+  const assessment = {
+    cases: [
+      {
+        id: 'compare',
+        submissionFile: 'output.json',
+        argv: [
+          'python3',
+          '-c',
+          'import json, sys; from pathlib import Path; print(json.load(sys.stdin) == Path("source.txt").read_text())',
+        ],
+        stdout: 'True\n',
+      },
+    ],
+  };
+  const command = evaluationCommand(assessment, 'snapshot', source, 'learner', hash);
+  const run = async () => {
+    const observed = await promisify(execFile)('/bin/sh', ['-c', command], { cwd });
+    return evaluationOutcome(assessment, 'snapshot', { state: 'exited', exitCode: 0, ...observed });
+  };
+  try {
+    await writeFile(join(cwd, 'source.txt'), source['source.txt']);
+    await writeFile(join(cwd, 'output.json'), result);
+    expect((await run()).status).toBe('passed');
+    await writeFile(join(cwd, 'output.json'), result.replace('x', 'y'));
+    expect(await run()).toMatchObject({ status: 'error', failureKind: 'infrastructure' });
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+it('fails a result check without a bound hash even when it prints the expected output', async (ctx) => {
+  if (onWindows) return ctx.skip();
+  const assessment = {
+    cases: [
+      {
+        id: 'export',
+        submissionFile: 'output.json',
+        argv: ['python3', '-c', 'print(1)'],
+        stdout: '1\n',
+      },
+    ],
+  };
+  const observed = await promisify(execFile)('/bin/sh', [
+    '-c',
+    evaluationCommand(assessment, 'missing', {}, 'learner'),
+  ]);
+  expect(
+    evaluationOutcome(assessment, 'missing', { state: 'exited', exitCode: 0, ...observed }),
+  ).toMatchObject({
+    status: 'failed',
+    publicDiagnostics: { caseResults: [{ id: 'export', passed: false, reason: 'output' }] },
+  });
+});
+
 it('fits a large isolated assessment in the command budget and keeps source verification', async (ctx) => {
   if (onWindows) return ctx.skip();
   const cwd = await mkdtemp(join(tmpdir(), 'packed-assessment-'));

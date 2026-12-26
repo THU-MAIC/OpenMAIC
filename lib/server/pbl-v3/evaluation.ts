@@ -27,6 +27,8 @@ export interface ProjectEvaluation {
   /** Expected stdout stays on the host; it is never part of the execution payload. */
   cases: {
     id: string;
+    /** This case reads the milestone's additional submission on stdin. */
+    submissionFile?: string;
     label?: string;
     argv: string[];
     stdout: string;
@@ -117,6 +119,7 @@ export function evaluationCommand(
   requestId: string,
   sourceFiles?: Readonly<Record<string, string>>,
   mode: 'author' | 'learner' = 'learner',
+  submissionHash?: string,
 ) {
   if (spec.decisionInputs?.some((id) => !Object.hasOwn(spec.decisionContext ?? {}, id)))
     throw sandboxConflict('Assessment choices must be bound to formal records before execution.');
@@ -127,22 +130,40 @@ export function evaluationCommand(
     const text = sourceFiles![path]!;
     sourceHash.update(path + '\0' + Buffer.byteLength(text) + '\0' + text);
   }
+  const submissionFile = spec.cases.find((item) => item.submissionFile)?.submissionFile;
   const execution = {
     ...(source ? { source, sourceHash: sourceHash.digest('hex') } : {}),
+    ...(submissionFile && { submissionFile, submissionHash }),
     ...(spec.decisionContext ? { decisionContext: spec.decisionContext } : {}),
     prepare: spec.prepare,
     ...(spec.prepareLiteralArgIndexes?.length
       ? { prepareLiteralArgIndexes: spec.prepareLiteralArgIndexes }
       : {}),
     resources: spec.resources,
-    cases: spec.cases.map(({ id, argv, stdin, literalArgIndexes }) => ({
+    cases: spec.cases.map(({ id, argv, stdin, submissionFile, literalArgIndexes }) => ({
       id,
       argv,
       stdin,
+      ...(submissionFile && { usesSubmission: true }),
       ...(literalArgIndexes?.length ? { literalArgIndexes } : {}),
     })),
   };
   const payload = Buffer.from(JSON.stringify({ spec: execution, requestId }));
+  // Capture once, before prepare or any earlier case can write a lookalike file.
+  // The command and receipt retain only a digest of the learner's data.
+  const captureSubmission = !submissionFile
+    ? ''
+    : `
+  if 'submissionHash' in spec:
+   path=root/spec['submissionFile']
+   if path.parent!=root or path.is_symlink() or not path.is_file(): raise OSError('Submission unavailable')
+   with path.open('rb') as f: result=f.read(1048577)
+   if len(result)>1048576: raise OSError('Submission size exceeded')
+   try: submission=result.decode('utf-8-sig')
+   except UnicodeError: raise OSError('Submission encoding changed')
+   if hashlib.sha256(submission.encode()).hexdigest()!=spec['submissionHash']: raise OSError('Submission changed')
+   for check in spec['cases']:
+    if check.get('usesSubmission'): check['stdin']=submission`;
   // Optional host choices and source isolation keep existing runner receipts compatible.
   const boundEnvironment = spec.decisionContext !== undefined;
   // Only the author can repair a private check. Keep the learner command byte-for-byte stable.
@@ -204,7 +225,7 @@ ${
    except UnicodeError: raise OSError('Assessment source encoding changed')
    digest.update(name.encode()+bytes(1)+str(len(text)).encode()+bytes(1)+text)
    target=work/name; target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(data)
-  if digest.hexdigest()!=spec['sourceHash']: raise OSError('Assessment source changed')
+  if digest.hexdigest()!=spec['sourceHash']: raise OSError('Assessment source changed')${captureSubmission}
   os.chdir(work)
 `
     : ''
@@ -216,7 +237,12 @@ ${
    if build:
     try:
      exitCode,observed,diagnostic=run(case['argv'],case.get('stdin',''),case.get('literalArgIndexes',())); locations.extend(diagnostic)
-     reason='execution' if exitCode else ('output' if observed is None else None)
+     reason='execution' if exitCode else ('output' if observed is None else None)${
+       !submissionFile
+         ? ''
+         : `
+     if case.get('usesSubmission') and 'stdin' not in case: reason='output'`
+     }
     except subprocess.TimeoutExpired: reason='timeout'
     except (OSError,UnicodeError): reason='environment'
    results.append({'id':case['id'],'stdoutDigest':observed,'exitCode':exitCode,'reason':reason})

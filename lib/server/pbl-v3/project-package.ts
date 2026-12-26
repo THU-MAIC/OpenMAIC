@@ -122,6 +122,11 @@ const evaluationSchema = z
         z
           .object({
             id: z.string().min(1),
+            submissionFile: z
+              .string()
+              .max(120)
+              .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/)
+              .optional(),
             label: z.string().min(1).max(160).optional(),
             argv: z.array(z.string().max(16_384)).min(1).max(128),
             stdout: z.string().max(65_536),
@@ -365,6 +370,27 @@ export function validateProjectPackage(
     const spec = parsed.data;
     const decisionInputs = spec.decisionInputs ?? [];
     const currentMilestone = config.definition.milestones.find((item) => item.id === milestone)!;
+    const inputs = spec.cases.filter((item) => item.submissionFile);
+    if (inputs.length) {
+      const input = inputs[0]!;
+      const file = input.submissionFile!.toLowerCase();
+      if (
+        !detachedAssessment ||
+        !isFourStageMilestone(currentMilestone) ||
+        inputs.some(
+          (item) =>
+            item.submissionFile !== input.submissionFile ||
+            item.stdin !== undefined ||
+            !Object.hasOwn(currentMilestone.publicTestFeedback, item.id),
+        ) ||
+        [...Object.keys(files), ...config.runtime.sourceRoots].some(
+          (name) => name.split('/')[0]!.toLowerCase() === file,
+        )
+      )
+        return invalid(
+          'Use one shared submission file outside the source tree with public feedback for each dependent check in a four-stage snapshot project.',
+        );
+    }
     if (
       new Set(decisionInputs).size !== decisionInputs.length ||
       decisionInputs.some((id) => {
@@ -429,6 +455,8 @@ export function validateProjectPackage(
           },
           '00000000-0000-0000-0000-000000000000',
           detachedAssessment ? files : undefined,
+          'learner',
+          inputs.length ? '0'.repeat(64) : undefined,
         ),
       ) > (detachedAssessment ? MAX_ASSESSMENT_SCRIPT_BYTES : MAX_COMMAND_BYTES)
     )

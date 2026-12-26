@@ -38,6 +38,7 @@ export interface TeachingWorkspaceFacts {
   artifactSaved?: boolean;
   /** The host has bound this milestone's discussion role after project entry. */
   decisionStageStarted?: boolean;
+  submissionInput?: { hint: string; changed: boolean };
   /** This learner question was accepted while the stage opening was paused. */
   pausedOpeningQuestion?: boolean;
   observedFiles: readonly string[];
@@ -85,6 +86,7 @@ export function teachingProductContext(input: {
         evaluation: workspace.evaluation,
         buildAvailable: workspace.buildAvailable,
         decisionStageStarted: workspace.decisionStageStarted,
+        submissionChanged: workspace.submissionInput?.changed,
       })
     : null;
   const pausedQuestion = workspace?.pausedOpeningQuestion === true;
@@ -203,6 +205,14 @@ export function teachingProductContext(input: {
                 : []),
       ],
       learnerActions: actions,
+      ...(workspace?.submissionInput && {
+        submission: {
+          courseHint: workspace.submissionInput.hint,
+          changedSinceFailure: workspace.submissionInput.changed,
+          guidance:
+            'Explain the course action before testing. A new result can be tested without a code change when the control is available. Diagnose the failed check before editing. Never edit unrelated files to enable a retest.',
+        },
+      }),
       chatSupported: actions?.includes('chat') ?? null,
       controls: {
         ...(stage.kind === 'dialogue' && {
