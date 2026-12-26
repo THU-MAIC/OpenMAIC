@@ -59,7 +59,6 @@ const { fakeStore, dbMock, prepareMock } = vi.hoisted(() => {
 vi.mock('@/lib/document-store', () => ({
   accessDocument: vi.fn(),
   getDocumentStore: () => fakeStore,
-  getLegacyDocumentStore: vi.fn(),
   DocumentLockUnavailableError: class extends Error {},
   withDocumentLock: async (_stageId: string, work: () => Promise<unknown>) => work(),
 }));

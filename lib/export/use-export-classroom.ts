@@ -33,7 +33,7 @@ import {
 import { createProxiedFetch } from './proxied-fetch';
 import type { SceneContent, Scene, Stage } from '@/lib/types/stage';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
-import { accessDocument, type DocumentMigrationDeps } from '@/lib/document-store';
+import { accessDocument, type DocumentAccessDeps } from '@/lib/document-store';
 
 export async function inlineSceneContent(
   content: SceneContent,
@@ -123,7 +123,7 @@ export function classroomExportBaseName(stageName: string): string {
 export async function buildClassroomExportSnapshot(
   stage: Stage,
   scenes: Scene[],
-  deps: DocumentMigrationDeps = {},
+  deps: DocumentAccessDeps = {},
   options: ClassroomExportSnapshotOptions = {},
 ): Promise<ClassroomExportSnapshot> {
   const includeAudio = options.audio !== false;

@@ -229,8 +229,8 @@ export function rowBelongsToAction(
  * The signal is the course's own. Allocation is uncancellable once started and
  * its write-back cannot be half-undone, so the loop stops between clips rather
  * than mid-clip -- and every write re-checks that this browser still has the
- * course open, because a `mutateDocument` on a departed course takes its lock
- * and, with the live store moved on, produces an allocation nothing references.
+ * course open: with the live store moved on, a write would leave an allocation
+ * nothing references.
  */
 export async function adoptCachedNarration(
   stageId: string,

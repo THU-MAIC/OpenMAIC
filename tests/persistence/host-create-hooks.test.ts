@@ -7,6 +7,7 @@ import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
 import { PGlitePool } from './_pglite-pool';
 import type { CourseHooks, DocumentActor } from '@/lib/server/persistence-hooks/types';
+import { saveCourseAs } from '../helpers/owner-courses';
 
 /**
  * When the course hooks are asked, and about whom, end to end: the real
@@ -68,17 +69,8 @@ describe('host document creation hooks', () => {
     configurePersistenceHooks({ name: 'test-host', courses });
   }
 
-  async function putDocument(stageId: string, name?: string): Promise<Response> {
-    const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
-    return handlePersistenceRequest(
-      new Request(`http://localhost/api/persistence/documents/${stageId}`, {
-        method: 'PUT',
-        headers: { cookie: `anonymous_id=${COOKIE}`, 'content-type': 'application/json' },
-        body: JSON.stringify(courseDocument(stageId, name)),
-      }),
-      { poolFactory: () => pool as never },
-    );
-  }
+  const saveCourse = (stageId: string, name?: string) =>
+    saveCourseAs({ cookie: `anonymous_id=${COOKIE}` }, courseDocument(stageId, name));
 
   async function createCourse(): Promise<Response> {
     const { startTestRuntime, v1 } = await import('../helpers/web-runtime');
@@ -100,8 +92,7 @@ describe('host document creation hooks', () => {
   }
 
   it('creates exactly as before when no hook is registered', async () => {
-    const response = await putDocument('stage-default');
-    expect(response.status).toBe(204);
+    await saveCourse('stage-default');
     await expect(rowCounts('stage-default')).resolves.toEqual({
       stages: 1,
       meta: 1,
@@ -121,7 +112,7 @@ describe('host document creation hooks', () => {
       },
     });
 
-    expect((await putDocument('stage-hooked')).status).toBe(204);
+    await saveCourse('stage-hooked');
     await vi.waitFor(() =>
       expect(calls.map((call) => call.hook)).toEqual(['authorizeCreate', 'onCreated']),
     );
@@ -144,27 +135,21 @@ describe('host document creation hooks', () => {
     const hook = vi.fn(async () => ({ allow: true as const }));
     const onCreated = vi.fn(async () => {});
     await configure({ authorizeCreate: hook, onCreated });
-    expect((await putDocument('stage-existing')).status).toBe(204);
+    await saveCourse('stage-existing');
     await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     hook.mockClear();
     onCreated.mockClear();
 
-    expect((await putDocument('stage-existing', 'Renamed')).status).toBe(204);
-    const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
-    const stagePut = await handlePersistenceRequest(
-      new Request('http://localhost/api/persistence/documents/stage-existing/stage', {
-        method: 'PUT',
-        headers: { cookie: `anonymous_id=${COOKIE}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          id: 'stage-existing',
-          name: 'Again',
-          createdAt: NOW,
-          updatedAt: NOW,
-        }),
-      }),
-      { poolFactory: () => pool as never },
-    );
-    expect(stagePut.status).toBe(204);
+    await saveCourse('stage-existing', 'Renamed');
+    const { getOwnerScopedDocumentStore } =
+      await import('@/lib/server/agent-runtime/owner-scoped-documents');
+    const store = await getOwnerScopedDocumentStore(OWNER);
+    await store.putStage('stage-existing', {
+      id: 'stage-existing',
+      name: 'Again',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
     expect(hook).not.toHaveBeenCalled();
     expect(onCreated).not.toHaveBeenCalled();
   });
@@ -177,22 +162,20 @@ describe('host document creation hooks', () => {
     });
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    const response = await putDocument('stage-atomic');
-    expect(response.status).toBe(500);
+    await expect(saveCourse('stage-atomic')).rejects.toThrow('host library unavailable');
     await expect(rowCounts('stage-atomic')).resolves.toEqual({ stages: 0, meta: 0, attributes: 0 });
   });
 
-  it('answers 403 CREATE_REFUSED on the persistence route and writes nothing', async () => {
+  it('refuses with CREATE_REFUSED and the message of the host, and writes nothing', async () => {
     const onCreated = vi.fn(async () => {});
     await configure({
       authorizeCreate: async () => ({ allow: false, message: 'this account was merged' }),
       onCreated,
     });
 
-    const response = await putDocument('stage-refused');
-    expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({
-      error: { code: 'CREATE_REFUSED', message: 'this account was merged' },
+    await expect(saveCourse('stage-refused')).rejects.toMatchObject({
+      code: 'CREATE_REFUSED',
+      message: 'this account was merged',
     });
     expect(onCreated).not.toHaveBeenCalled();
     await expect(rowCounts('stage-refused')).resolves.toEqual({
@@ -232,7 +215,7 @@ describe('host document creation hooks', () => {
     await configure({ authorizeCreate: async () => 'yes' as never });
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    expect((await putDocument('stage-malformed')).status).toBe(500);
+    await expect(saveCourse('stage-malformed')).rejects.toThrow('authorizeCreate');
     await expect(rowCounts('stage-malformed')).resolves.toEqual({
       stages: 0,
       meta: 0,
@@ -301,9 +284,8 @@ describe('host document creation hooks', () => {
   it('runs the create hooks once when the same new id is saved twice', async () => {
     const onCreated = vi.fn(async () => {});
     await configure({ onCreated });
-    const first = await putDocument('stage-once');
-    const second = await putDocument('stage-once');
-    expect([first.status, second.status]).toEqual([204, 204]);
+    await saveCourse('stage-once');
+    await saveCourse('stage-once');
     await vi.waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
   });
 

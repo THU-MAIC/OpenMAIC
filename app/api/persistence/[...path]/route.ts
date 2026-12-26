@@ -16,7 +16,7 @@ import { configuredAssetByteEgress } from '@/lib/persistence/asset-byte-egress';
 import { resolveAssetCollectionGraceMs } from '@/lib/persistence/asset-collection-grace';
 import {
   decideDocumentAccess,
-  parseDocumentAction,
+  documentRead,
   type DocumentAccess,
 } from '@/lib/persistence/document-access';
 import { hostAllowsCourseRead } from '@/lib/server/persistence-hooks/course-read';
@@ -250,7 +250,7 @@ async function createPersistenceHandler(
   // One identity for all three contracts, resolved server-side by the owner
   // identity seam (lib/server/identity/) for this request:
   //
-  // - Documents act as the owner.
+  // - Documents are only read here, by whoever has the id of the course.
   // - Runtime sessions are partitioned by learner key, and the learner key IS
   //   the owner id. Nothing the client sends chooses it: a request that names
   //   another learner's partition in its path or body answers 403
@@ -340,6 +340,10 @@ async function createPersistenceHandler(
     // With room for the metadata and the multipart framing.
     maxRequestBytes: MAX_ASSET_BYTES + 1024 * 1024,
   });
+}
+
+function isDocumentPath(path: string): boolean {
+  return path === '/documents' || path.startsWith('/documents/');
 }
 
 function routeRelativePath(request: Request): string {
@@ -538,6 +542,15 @@ async function handlePersistenceRequestInner(
       if (path === LEARNER_MERGE_PATH && request.method === 'POST') {
         return await handleLearnerMerge(request, principal, responseHeaders);
       }
+      if (isDocumentPath(path) && !READ_METHODS.has(request.method)) {
+        const refused = jsonError(
+          405,
+          'METHOD_NOT_ALLOWED',
+          'courses are read here and written through /api/v1/courses',
+        );
+        refused.headers.set('allow', 'GET');
+        return withHeaders(refused, responseHeaders);
+      }
       // A request that still presents an identity a claim retired writes
       // nothing: its work lives in the account now. What makes that exact is
       // the fence inside every create transaction (documents, folders, asset
@@ -552,30 +565,22 @@ async function handlePersistenceRequestInner(
           return withHeaders(ownerRetiredResponse(), responseHeaders);
         }
       }
-      const action = parseDocumentAction(request.method, path);
-      let access: DocumentAccess = 'allow';
-      if (path === '/documents' || path.startsWith('/documents/')) {
+      // Refused unless it is a read this route answers: the storage handler
+      // behind it would also write.
+      let access: DocumentAccess = 'forbid';
+      if (isDocumentPath(path)) {
         const { pool } = await getServerPersistenceProvider(connectionString, deps.poolFactory);
-        const queryable = pool;
+        const courseId = documentRead(request.method, path);
         let courseOwnerId: string | undefined;
-        access = await decideDocumentAccess(
-          action,
-          ownerId,
-          async (stageId) => {
-            const meta = await readStageMeta(queryable, stageId);
-            courseOwnerId = meta?.ownerId;
-            return meta;
-          },
-          (stageId) =>
-            pool
-              .query('SELECT 1 FROM document_stages WHERE id = $1', [stageId])
-              .then((result) => result.rows.length > 0),
-          (stageId) => readStageMeta(queryable, stageId),
-        );
+        access = await decideDocumentAccess(courseId, async (stageId) => {
+          const meta = await readStageMeta(pool, stageId);
+          courseOwnerId = meta?.ownerId;
+          return meta;
+        });
         // The store refuses too, but a page it does not find answers otherwise
         // than a course that does not exist.
-        if (access === 'allow' && action.kind === 'read' && courseOwnerId !== undefined) {
-          const course = { courseId: action.stageId, ownerId: courseOwnerId };
+        if (access === 'allow' && courseId !== undefined && courseOwnerId !== undefined) {
+          const course = { courseId, ownerId: courseOwnerId };
           if (!(await hostAllowsCourseRead(principal, course))) access = 'not-found';
         }
       }

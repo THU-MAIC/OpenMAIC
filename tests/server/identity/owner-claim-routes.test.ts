@@ -282,10 +282,18 @@ describe('claiming anonymous work through the routes', () => {
     // requests, without the host session.
     const { handlePersistenceRequest } = await import('@/app/api/persistence/[...path]/route');
     const save = await handlePersistenceRequest(
-      new Request('http://localhost/api/persistence/documents/stale-course', {
-        method: 'PUT',
+      new Request('http://localhost/api/persistence/runtime/sessions', {
+        method: 'POST',
         headers: { cookie: ANON_COOKIE, 'content-type': 'application/json' },
-        body: JSON.stringify(courseDocument('stale-course')),
+        body: JSON.stringify({
+          id: 'stale-session',
+          kind: 'chat',
+          stageId: 'stale-course',
+          learnerKey: ANON,
+          status: 'active',
+          createdAt: new Date(0).toISOString(),
+          updatedAt: new Date(0).toISOString(),
+        }),
       }),
       { poolFactory: () => pool as never },
     );

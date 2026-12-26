@@ -148,11 +148,8 @@ export async function authorizeCourseRead(
   if (!isQueryableSegment(courseId)) throw noSuchCourse(courseId);
   let meta: StageMetaRow | null = null;
   const access = await decideDocumentAccess(
-    { kind: 'read', stageId: courseId },
-    principal.ownerId,
+    courseId,
     async (id) => (meta = await readStageMeta(db, id)),
-    // Asked only when a course is created.
-    async () => false,
   );
   const ownerId = (meta as StageMetaRow | null)?.ownerId;
   if (access !== 'allow' || ownerId === undefined) throw noSuchCourse(courseId);

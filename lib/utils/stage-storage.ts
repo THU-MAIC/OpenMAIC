@@ -402,8 +402,7 @@ export async function loadStageData(
     const chatsLoad = readChats();
     const positionLoad = loadPosition(stageId);
 
-    const access = await accessDocument(stageId);
-    const document = access.document;
+    const { document } = await accessDocument(stageId);
     if (!document) {
       log.info(`Stage not found: ${stageId}`);
       return null;
@@ -427,7 +426,7 @@ export async function loadStageData(
 
     // Deliberate defense-in-depth: persisted cursors can outlive scene deletion
     // or come from legacy storage, so never expose one absent from the document.
-    const storedCursor = position?.sceneId ?? access.legacyCurrentSceneId;
+    const storedCursor = position?.sceneId;
     const currentSceneId =
       storedCursor && document.scenes.some((scene) => scene.id === storedCursor)
         ? storedCursor

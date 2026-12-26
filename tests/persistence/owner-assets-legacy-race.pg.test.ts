@@ -16,6 +16,7 @@ import {
   assetPrincipalForOwner,
 } from '@/lib/persistence/owner-assets';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import { saveCourseAs } from '../helpers/owner-courses';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_owner_assets_legacy_race_test';
@@ -120,6 +121,9 @@ describe.skipIf(!contractUrl)('legacy shared-asset mutation under a racing refer
     );
   }
 
+  const saveCourse = (cookie: string, document: ReturnType<typeof courseDocument>) =>
+    saveCourseAs({ cookie: `anonymous_id=${cookie}` }, document);
+
   async function legacyEntry(): Promise<string> {
     const provider = await getServerPersistenceProvider(databaseUrl);
     return provider.assetStore.put(
@@ -131,16 +135,8 @@ describe.skipIf(!contractUrl)('legacy shared-asset mutation under a racing refer
 
   it('refuses the delete when another course references the entry before the check commits', async () => {
     const id = await legacyEntry();
-    const aliceCourse = await call(ALICE_COOKIE, '/documents/stage-alice', {
-      method: 'PUT',
-      body: JSON.stringify(courseDocument('stage-alice', [id])),
-    });
-    expect(aliceCourse.status).toBeLessThan(300);
-    const bobCourse = await call(BOB_COOKIE, '/documents/stage-bob', {
-      method: 'PUT',
-      body: JSON.stringify(courseDocument('stage-bob', [])),
-    });
-    expect(bobCourse.status).toBeLessThan(300);
+    await saveCourse(ALICE_COOKIE, courseDocument('stage-alice', [id]));
+    await saveCourse(BOB_COOKIE, courseDocument('stage-bob', []));
 
     // Bob's course starts referencing the entry and has not committed yet.
     const racing = await pool.connect();
@@ -175,11 +171,7 @@ describe.skipIf(!contractUrl)('legacy shared-asset mutation under a racing refer
 
   it('refuses the delete when a reference root arrives before the check commits', async () => {
     const id = await legacyEntry();
-    const aliceCourse = await call(ALICE_COOKIE, '/documents/stage-alice', {
-      method: 'PUT',
-      body: JSON.stringify(courseDocument('stage-alice', [id])),
-    });
-    expect(aliceCourse.status).toBeLessThan(300);
+    await saveCourse(ALICE_COOKIE, courseDocument('stage-alice', [id]));
 
     // A root on the shared entry, written and not committed yet.
     const racing = await pool.connect();
@@ -277,10 +269,7 @@ describe.skipIf(!contractUrl)('legacy shared-asset mutation under a racing refer
 
   it('deletes when the owner of every referencing course asks and nothing races', async () => {
     const id = await legacyEntry();
-    await call(ALICE_COOKIE, '/documents/stage-alice', {
-      method: 'PUT',
-      body: JSON.stringify(courseDocument('stage-alice', [id])),
-    });
+    await saveCourse(ALICE_COOKIE, courseDocument('stage-alice', [id]));
 
     const deleted = await call(ALICE_COOKIE, `/assets/${id}`, { method: 'DELETE' });
 

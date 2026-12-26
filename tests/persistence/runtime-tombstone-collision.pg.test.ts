@@ -9,6 +9,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import { deleteCourseAs, saveCourseAs } from '../helpers/owner-courses';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_runtime_tombstone_collision_test';
@@ -69,7 +70,8 @@ describe.skipIf(!contractUrl)('runtime session id collisions across a tombstone'
   });
 
   it('answers 409, not 500, when the holder is hidden by its course tombstone', async () => {
-    const saved = await call('/documents/stage-deleted', 'PUT', {
+    const owner = { cookie: `anonymous_id=${ALICE_COOKIE}` };
+    await saveCourseAs(owner, {
       stage: { id: 'stage-deleted', name: 'Deleted', createdAt: NOW, updatedAt: NOW },
       scenes: [],
       outline: {
@@ -80,9 +82,8 @@ describe.skipIf(!contractUrl)('runtime session id collisions across a tombstone'
         updatedAt: NOW,
       },
     });
-    expect(saved.status).toBeLessThan(300);
     expect((await call('/runtime/sessions', 'POST', session('stage-deleted'))).status).toBe(201);
-    expect((await call('/documents/stage-deleted', 'DELETE')).status).toBeLessThan(300);
+    await deleteCourseAs(owner, 'stage-deleted');
     expect((await call('/runtime/sessions/session-held', 'GET')).status).toBe(404);
 
     const collided = await call('/runtime/sessions', 'POST', session('stage-live'));

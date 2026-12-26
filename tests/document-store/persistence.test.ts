@@ -11,8 +11,8 @@ import {
   canonicalizeLegacyScene,
   canonicalizeLegacyStage,
 } from '@/lib/document-store/canonicalize';
-import { getDocumentStore } from '@/lib/document-store/store';
-import type { AppDocument } from '@/lib/document-store/persistence-types';
+import { withPlainJsonDocumentWrites } from '@/lib/document-store/plain-json-store';
+import type { AppDocument, AppStage } from '@/lib/document-store/persistence-types';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import { upgradeLegacyPBLConfigToProjectV2, type PBLProjectConfig } from '@/lib/pbl/legacy/read';
 import type { SceneOutline } from '@/lib/types/generation';
@@ -111,9 +111,9 @@ describe('app document persistence seam', () => {
       stage: canonicalizeLegacyStage(stageRecord).stage,
       scenes: [{ ...legacyPBLSceneFixture, stageId: stageRecord.id }],
     };
-    const store = getDocumentStore({
-      store: inMemoryDocumentStore('app-document-legacy-pbl-roundtrip'),
-    });
+    const store = withPlainJsonDocumentWrites(
+      inMemoryDocumentStore('app-document-legacy-pbl-roundtrip'),
+    );
 
     await store.saveDocument(document);
 
@@ -128,9 +128,9 @@ describe('app document persistence seam', () => {
       stage: canonicalizeLegacyStage(stageRecord).stage,
       scenes: [{ ...damagedHybrid, stageId: stageRecord.id }],
     };
-    const store = getDocumentStore({
-      store: inMemoryDocumentStore('app-document-damaged-hybrid-roundtrip'),
-    });
+    const store = withPlainJsonDocumentWrites(
+      inMemoryDocumentStore('app-document-damaged-hybrid-roundtrip'),
+    );
 
     expect(validateAppScene(document.scenes[0])).toEqual({ valid: true });
     await store.saveDocument(document);
@@ -140,9 +140,10 @@ describe('app document persistence seam', () => {
 
   test('omits nested undefined PBL state before calling the configured store', async () => {
     const saveDocument = vi.fn(async (_document: AppDocument) => undefined);
-    const store = getDocumentStore({
-      store: { saveDocument } as unknown as DocumentStore,
-    });
+    const store = withPlainJsonDocumentWrites({ saveDocument } as unknown as DocumentStore<
+      AppScene,
+      AppStage
+    >);
     const document = {
       stage: canonicalizeLegacyStage(stageRecord).stage,
       scenes: [
@@ -192,9 +193,9 @@ describe('app document persistence seam', () => {
       stage: canonical.stage,
       scenes: [slideScene()],
     };
-    const store = getDocumentStore({
-      store: inMemoryDocumentStore('app-document-stage-roundtrip'),
-    });
+    const store = withPlainJsonDocumentWrites(
+      inMemoryDocumentStore('app-document-stage-roundtrip'),
+    );
 
     await store.saveDocument(document);
     const loaded = await store.loadDocument(stageRecord.id);
@@ -220,9 +221,9 @@ describe('app document persistence seam', () => {
       updatedAt: 20,
     };
     const canonical = canonicalizeLegacyOutline(legacy);
-    const store = getDocumentStore({
-      store: inMemoryDocumentStore('app-document-outline-roundtrip'),
-    });
+    const store = withPlainJsonDocumentWrites(
+      inMemoryDocumentStore('app-document-outline-roundtrip'),
+    );
     await store.saveDocument({
       stage: canonicalizeLegacyStage(stageRecord).stage,
       scenes: [slideScene()],

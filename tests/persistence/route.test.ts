@@ -1027,7 +1027,7 @@ describe('embedded persistence route', () => {
     };
 
     const put = await handlePersistenceRequest(
-      new Request('http://localhost/api/persistence/documents/stage%2Fslash', {
+      new Request('http://localhost/api/persistence/assets/stage%2Fslash/content', {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ hello: 'world' }),
@@ -1040,7 +1040,7 @@ describe('embedded persistence route', () => {
     await expect(put.json()).resolves.toEqual({ echoed: { hello: 'world' } });
 
     const del = await handlePersistenceRequest(
-      new Request('http://localhost/api/persistence/documents/stage%2Fslash', {
+      new Request('http://localhost/api/persistence/assets/stage%2Fslash', {
         method: 'DELETE',
       }),
       { poolFactory: () => pool as never },

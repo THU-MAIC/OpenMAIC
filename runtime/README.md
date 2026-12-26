@@ -85,7 +85,9 @@ list before it answers, and sends a command whose answer was lost once more with
 the same `Idempotency-Key`. Opening a course still uses
 `/api/persistence/**` and `/api/stages/{id}/**`; saving one goes through
 `POST /v1/courses/{id}/edit` and adding one with its content through
-`POST /v1/courses/{id}/create` (`lib/course-saving`).
+`POST /v1/courses/{id}/create` (`lib/course-saving`). There is no other way to
+write what is in a course over HTTP: `/api/persistence/documents/**` answers reads
+and 405 to everything else.
 
 The skills (`lib/workbench/agent-skills-client.ts`), the custom agents
 (`lib/orchestration/registry/client.ts`), the usage page and what a generation can

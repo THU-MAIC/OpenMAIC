@@ -21,6 +21,7 @@ import { freshStageId } from '@/lib/legacy-browser-import/ids';
 import { LEDGER_KEY, loadLedger } from '@/lib/legacy-browser-import/ledger';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 
+import { deleteCourseAs, saveCourseAs } from '../helpers/owner-courses';
 import { startTestRuntime } from '../helpers/web-runtime';
 import { MemoryStorage, NOW, course, dumpLegacyDatabases, freshBrowser } from './harness';
 import { DOCS_COURSE, GEN_IMAGE, NARRATION, TABLES_COURSE, seedLatestBrowser } from './fixtures';
@@ -90,6 +91,8 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
         : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
     });
   }
+
+  const owner = () => ({ cookie: `anonymous_id=${cookie}` });
 
   async function libraryIds(): Promise<string[]> {
     const body = (await (await call('/api/v1/courses')).json()) as { courses: { id: string }[] };
@@ -240,15 +243,7 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
 
   it('imports under a fresh id when another owner holds the course id', async () => {
     cookie = COOKIE_B;
-    expect(
-      (
-        await call(
-          `/api/persistence/documents/${DOCS_COURSE}`,
-          'PUT',
-          course(DOCS_COURSE, [{ id: 'theirs', order: 0 }]),
-        )
-      ).status,
-    ).toBeLessThan(300);
+    await saveCourseAs(owner(), course(DOCS_COURSE, [{ id: 'theirs', order: 0 }]));
     cookie = COOKIE_A;
     await seedLatestBrowser(storage);
 
@@ -265,18 +260,8 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
   });
 
   it('leaves a course this owner deleted on the server deleted', async () => {
-    expect(
-      (
-        await call(
-          `/api/persistence/documents/${DOCS_COURSE}`,
-          'PUT',
-          course(DOCS_COURSE, [{ id: 'mine', order: 0 }]),
-        )
-      ).status,
-    ).toBeLessThan(300);
-    expect((await call(`/api/persistence/documents/${DOCS_COURSE}`, 'DELETE')).status).toBeLessThan(
-      300,
-    );
+    await saveCourseAs(owner(), course(DOCS_COURSE, [{ id: 'mine', order: 0 }]));
+    await deleteCourseAs(owner(), DOCS_COURSE);
     await seedLatestBrowser(storage);
 
     const outcome = await runLegacyBrowserImport({ storage, locks: null, now: () => NOW });
@@ -330,9 +315,7 @@ describe.skipIf(!contractUrl)('the legacy browser importer against the app route
   it('keeps an existing server course and fills in its media only', async () => {
     const synced = course(DOCS_COURSE, [{ id: 'docs-scene-2', order: 0, imageRef: 'gen_img_1' }]);
     synced.stage.name = 'Kept';
-    expect(
-      (await call(`/api/persistence/documents/${DOCS_COURSE}`, 'PUT', synced)).status,
-    ).toBeLessThan(300);
+    await saveCourseAs(owner(), synced);
     await seedLatestBrowser(storage);
 
     await runLegacyBrowserImport({ storage, locks: null, now: () => NOW });

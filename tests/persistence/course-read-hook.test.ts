@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CourseHooks } from '@/lib/server/persistence-hooks/types';
 
+import { saveCourseAs } from '../helpers/owner-courses';
+
 /**
  * `courses.authorizeRead` at every way of reading a course: the real routes
  * and stores on an in-memory PostgreSQL. A refused reader must see what it
@@ -38,8 +40,8 @@ const OTHER = '33333333-3333-4333-8333-333333333333';
 const COURSE = `hosted-${randomUUID()}`;
 const MISSING = 'no-such-course';
 
-/** The body that stores course `id`, one page with the image `src`. */
-function courseWith(id: string, src: string): string {
+/** Course `id`, one page with the image `src`. */
+function courseWith(id: string, src: string) {
   const image = { type: 'image', id: 'i', src, left: 0, top: 0, width: 1, height: 1 };
   const theme = {
     backgroundColor: '#fff',
@@ -55,11 +57,11 @@ function courseWith(id: string, src: string): string {
     elements: [{ ...image, fixedRatio: true, rotate: 0 }],
   };
   const page = { type: 'slide', title: 'Page', order: 0, content: { type: 'slide', canvas } };
-  return JSON.stringify({
+  return {
     stage: { id, name: 'Course', createdAt: 1, updatedAt: 1 },
     scenes: [{ id: 'p1', stageId: id, ...page }],
     outline: { outlines: [], generationComplete: true, createdAt: 1, updatedAt: 1 },
-  });
+  };
 }
 
 describe('courses.authorizeRead', { timeout: 60_000 }, () => {
@@ -108,6 +110,9 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     );
   }
 
+  const store = (id: string, cookie: string, src: string) =>
+    saveCourseAs(headers(cookie), courseWith(id, src));
+
   const request = (cookie?: string, method = 'GET') =>
     new NextRequest('http://localhost/api/test', { method, headers: headers(cookie) });
   const byId = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -152,11 +157,8 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
       body: form,
     });
     asset = ((await uploaded.json()) as { id: string }).id;
-    const saved = await persistence(`/documents/${COURSE}`, OWNER, {
-      method: 'PUT',
-      body: courseWith(COURSE, asset),
-    });
-    expect([uploaded.status, saved.status]).toEqual([201, 204]);
+    expect(uploaded.status).toBe(201);
+    await store(COURSE, OWNER, asset);
 
     const { CLASSROOMS_DIR } = await import('@/lib/server/classroom-storage');
     mediaDir = path.join(CLASSROOMS_DIR, COURSE);
@@ -217,15 +219,13 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
   it('copies the media of a course as who copies it may read them', async () => {
     // A course everyone may read, which names a file of one that READER may not.
     const [naming, open] = ['open-1', 'open-2'];
-    const store = (id: string, cookie: string, src: string) =>
-      persistence(`/documents/${id}`, cookie, { method: 'PUT', body: courseWith(id, src) });
-    expect((await store(naming, OTHER, asset)).status).toBe(204);
+    await store(naming, OTHER, asset);
     const form = new FormData();
     form.set('meta', new Blob(['{}'], { type: 'application/json' }));
     form.set('bytes', new Blob([new Uint8Array([4, 5])], { type: 'image/png' }));
     const uploaded = await persistence('/assets', OTHER, { method: 'POST', body: form });
     const own = ((await uploaded.json()) as { id: string }).id;
-    expect((await store(open, OTHER, own)).status).toBe(204);
+    await store(open, OTHER, own);
     await configure({
       async authorizeRead(context) {
         asked(context);
@@ -335,9 +335,7 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     expect((await assetBytes(READER)).status).toBe(404);
     expect((await assetBytes(OTHER)).status).toBe(200);
     expect((await assetBytes(OWNER)).status).toBe(200);
-    const body = courseWith('own-1', asset);
-    const naming = await persistence('/documents/own-1', READER, { method: 'PUT', body });
-    expect(naming.status).toBe(403);
+    await expect(store('own-1', READER, asset)).rejects.toMatchObject({ code: 'ASSET_NOT_FOUND' });
     expect((await assetBytes(READER)).status).toBe(404);
     // One that no course names belongs to none, now as later.
     await pool.query('DELETE FROM document_scenes WHERE stage_id = $1', [COURSE]);
@@ -347,20 +345,14 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
 
   it('does not let a refused reader reach a file by naming it in a course of its own', async () => {
     await refuseReader();
-    const naming = (id: string, cookie: string) =>
-      persistence(`/documents/${id}`, cookie, { method: 'PUT', body: courseWith(id, asset) });
     // Another owner's file: a reference is never recorded.
-    expect((await naming('own-1', READER)).status).toBe(204);
+    await store('own-1', READER, asset);
     expect((await assetBytes(READER)).status).toBe(404);
     // A legacy shared one: only for who may read a course that uses it.
     await pool.query("UPDATE asset_entries SET principal = 'shared' WHERE id = $1", [asset]);
-    const refused = await naming('own-2', READER);
-    expect([refused.status, await refused.text()]).toEqual([
-      403,
-      expect.stringContaining('ASSET_NOT_FOUND'),
-    ]);
+    await expect(store('own-2', READER, asset)).rejects.toMatchObject({ code: 'ASSET_NOT_FOUND' });
     expect((await persistence('/documents/own-2', READER)).status).toBe(404);
-    expect((await naming('own-3', OTHER)).status).toBe(204);
+    await store('own-3', OTHER, asset);
     const { rows } = await pool.query(
       'SELECT stage_id FROM document_asset_refs WHERE asset_id = $1 ORDER BY stage_id',
       [asset],
@@ -368,7 +360,7 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     expect(rows).toEqual([{ stage_id: COURSE }, { stage_id: 'own-3' }]);
     expect((await assetBytes(OWNER)).status).toBe(200);
     // The one that named it already goes on with it.
-    expect((await naming(COURSE, OWNER)).status).toBe(204);
+    await store(COURSE, OWNER, asset);
     expect((await assetBytes(OWNER)).status).toBe(200);
   });
 
@@ -376,9 +368,7 @@ describe('courses.authorizeRead', { timeout: 60_000 }, () => {
     await configure({ authorizeRead: async () => Promise.reject(new Error('host is down')) });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await pool.query("UPDATE asset_entries SET principal = 'shared' WHERE id = $1", [asset]);
-    const body = courseWith('own-1', asset);
-    const write = await persistence('/documents/own-1', READER, { method: 'PUT', body });
-    expect(write.status).toBe(500);
+    await expect(store('own-1', READER, asset)).rejects.toThrow('host is down');
     expect((await persistence('/documents/own-1', READER)).status).toBe(404);
   });
 

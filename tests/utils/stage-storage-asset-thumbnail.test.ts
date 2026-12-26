@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/document-store', () => ({
   accessDocument: mocks.accessDocument,
   getDocumentStore: vi.fn(),
-  getLegacyDocumentStore: vi.fn(),
   mutateDocument: vi.fn(),
 }));
 vi.mock('@/lib/device-storage/database', () => ({
