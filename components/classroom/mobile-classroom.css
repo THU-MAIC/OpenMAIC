@@ -827,7 +827,27 @@ body:has([data-classroom-stage][data-mobile='true']) {
   background: linear-gradient(transparent, #15122399);
   color: white;
 }
-.mobile-canvas-footer button {
+.mobile-canvas-host {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.mobile-canvas-footer .mobile-canvas-host {
+  margin-inline-end: auto;
+}
+.mobile-canvas-host:empty {
+  display: none;
+}
+.mobile-canvas-chrome[data-visible='true'] .mobile-canvas-host {
+  pointer-events: auto;
+}
+/* As easy to hit as the buttons beside them; their look is the host's. */
+.mobile-canvas-host :is(a, button) {
+  min-width: 44px;
+  min-height: 44px;
+}
+.mobile-canvas-footer > button {
   width: 44px;
   height: 44px;
   flex-shrink: 0;
@@ -836,7 +856,7 @@ body:has([data-classroom-stage][data-mobile='true']) {
   border-radius: 8px;
   filter: drop-shadow(0 1px 2px #0004);
 }
-.mobile-canvas-footer button[aria-pressed='true'] {
+.mobile-canvas-footer > button[aria-pressed='true'] {
   color: #c4b5fd;
 }
 .mobile-canvas-header span {

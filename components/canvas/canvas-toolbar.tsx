@@ -182,7 +182,8 @@ export function CanvasToolbar({
           <span className="opacity-35 mx-px">/</span>
           {scenesCount}
         </span>
-        {courseId && sceneId ? sceneActions?.(courseId, sceneId) : null}
+        {/* On a phone they are over the page (canvas-area). */}
+        {!mobile && courseId && sceneId ? sceneActions?.(courseId, sceneId) : null}
       </div>
 
       <CtrlDivider />

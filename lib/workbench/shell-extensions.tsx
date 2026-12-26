@@ -112,6 +112,11 @@ export interface WorkbenchShellIdentity {
   };
   /** Shown while signed in, as the menu's last entry. */
   readonly onSignOut?: () => void;
+  /**
+   * Keep the name and picture editor in the account menu. What it saves is shown
+   * for a `name` or `avatarUrl` left out here.
+   */
+  readonly profileEditable?: boolean;
 }
 
 /**
@@ -200,17 +205,33 @@ export interface WorkbenchShellExtensions {
   /** An unread dot on the avatar, for something waiting in the account menu. */
   readonly accountBadge?: boolean;
   readonly identity?: WorkbenchShellIdentity;
+  /** Above the account block; `mini` in the folded rail, which is an icon wide. */
+  readonly railFooter?: (mini: boolean) => ReactNode;
   /** Content under the home composer, such as a featured-course strip. */
   readonly homeSection?: ReactNode;
+  /** Under the composer of the home page, and above it in conversations. */
+  readonly composerNotice?: ReactNode;
+  /**
+   * Take a course your library provider added off the learner's list. Offered in
+   * the menu of such a course; the list is read again once it resolves.
+   */
+  readonly onRemoveCourse?: (courseId: string) => Promise<void>;
   /** Content on the classic home, the home page while the workspace is off. */
   readonly classicHome?: ClassicHomeExtensions;
   /**
    * Beside the built-in actions in the header of an open course, on the
-   * standalone classroom page and in the workspace.
+   * standalone classroom page and in the workspace. On a phone at the start of the
+   * row a tap on the page brings up, after `sceneActions`.
    */
   readonly courseActions?: (course: { readonly id: string; readonly name: string }) => ReactNode;
-  /** Beside the page number while a course is shown, for the page on screen. */
+  /**
+   * Beside the page number while a course is shown, for the page on screen. On a
+   * phone at the start of the row a tap on the page brings up, or in the bar
+   * above a quiz.
+   */
   readonly sceneActions?: (courseId: string, sceneId: string) => ReactNode;
+  /** In the card at the end of a course, above its buttons. */
+  readonly courseEndSection?: (courseId: string) => ReactNode;
   /** Under the last text of each finished reply in a workspace conversation. */
   readonly messageActions?: (sessionId: string, message: WorkbenchShellMessage) => ReactNode;
   /**
@@ -256,9 +277,13 @@ export function mergeWorkbenchShellExtensions(
     accountSummary: inner.accountSummary ?? outer.accountSummary,
     accountBadge: inner.accountBadge ?? outer.accountBadge,
     identity: inner.identity ?? outer.identity,
+    railFooter: inner.railFooter ?? outer.railFooter,
     homeSection: inner.homeSection ?? outer.homeSection,
+    composerNotice: inner.composerNotice ?? outer.composerNotice,
+    onRemoveCourse: inner.onRemoveCourse ?? outer.onRemoveCourse,
     courseActions: inner.courseActions ?? outer.courseActions,
     sceneActions: inner.sceneActions ?? outer.sceneActions,
+    courseEndSection: inner.courseEndSection ?? outer.courseEndSection,
     messageActions: inner.messageActions ?? outer.messageActions,
     errorAction: inner.errorAction ?? outer.errorAction,
     classicHome: inner.classicHome ?? outer.classicHome,

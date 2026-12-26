@@ -20,6 +20,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { supportedLocales } from '@/lib/i18n';
 import {
+  useIsHidden,
   useWorkbenchShellExtensions,
   type WorkbenchShellMenuItem,
 } from '@/lib/workbench/shell-extensions';
@@ -35,6 +36,7 @@ export function WorkspaceMobileMy({
   const { t, locale, setLocale } = useI18n();
   const { theme, setTheme } = useTheme();
   const { identity, accountSummary, accountMenuItems } = useWorkbenchShellExtensions();
+  const settingsHidden = useIsHidden('settings');
   const account = useAccountIdentity();
   const signIn = account.signedIn ? undefined : identity?.signIn;
   const onSignOut = account.signedIn ? identity?.onSignOut : undefined;
@@ -61,7 +63,17 @@ export function WorkspaceMobileMy({
       ) : null}
 
       {account.editable ? (
-        <UserProfileCard className="mb-4 rounded-[20px] border-border bg-background/85 shadow-none dark:bg-background/85" />
+        <>
+          <UserProfileCard className="mb-4 rounded-[20px] border-border bg-background/85 shadow-none dark:bg-background/85" />
+          {account.signedIn && account.detail ? (
+            <MobileCard
+              data-testid="workspace-mobile-my-detail"
+              className="truncate text-sm text-muted-foreground"
+            >
+              {account.detail}
+            </MobileCard>
+          ) : null}
+        </>
       ) : account.signedIn ? (
         <MobileCard className="flex items-center gap-3">
           <AccountAvatar src={account.avatar} name={account.name} size={44} />
@@ -120,11 +132,13 @@ export function WorkspaceMobileMy({
             }))}
           />
         </MobileSettingsRow>
-        <MobileSettingsAction data-testid="workspace-mobile-my-settings" onClick={onOpenSettings}>
-          <Settings className="size-4" aria-hidden="true" />
-          {t('settings.title')}
-          <RowChevron />
-        </MobileSettingsAction>
+        {settingsHidden ? null : (
+          <MobileSettingsAction data-testid="workspace-mobile-my-settings" onClick={onOpenSettings}>
+            <Settings className="size-4" aria-hidden="true" />
+            {t('settings.title')}
+            <RowChevron />
+          </MobileSettingsAction>
+        )}
       </MobileSettingsGroup>
 
       {accountMenuItems?.length ? (

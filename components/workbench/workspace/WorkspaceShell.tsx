@@ -1096,6 +1096,19 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     [closeCourse, courses],
   );
 
+  const { onRemoveCourse } = shellExtensions;
+  /** The same for another owner's course the host takes off the list. */
+  const handleCourseRemoved = async (courseId: string) => {
+    try {
+      await onRemoveCourse?.(courseId);
+    } catch {
+      toast.error(t('workspace.coursesPage.removeFailed'));
+      return;
+    }
+    closeCourse(courseId);
+    await courses.reload();
+  };
+
   /**
    * Back to the bare workspace: both panes dropped, the composer refocused.
    *
@@ -2523,6 +2536,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             pendingRuns={pendingRuns}
             onOpenCourse={browseCourse}
             onDeleteCourse={handleCourseDeleted}
+            onRemoveCourse={onRemoveCourse && handleCourseRemoved}
             onMakeCourse={newSessionView ? openNewSession : goHome}
             onDiscardRun={discardPendingRun}
           />
