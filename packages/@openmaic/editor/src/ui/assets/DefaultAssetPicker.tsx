@@ -8,6 +8,7 @@ import { readImageDimensions } from './imageDimensions';
 export interface DefaultAssetPickerProps {
   readonly accept: string;
   readonly labels: EditorLabels['asset'];
+  readonly fileToSrc?: (file: File) => Promise<string>;
   readonly onPick: (asset: EditorAsset) => void;
   readonly onError?: (error: EditorError) => void;
 }
@@ -36,7 +37,13 @@ function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
-export function DefaultAssetPicker({ accept, labels, onPick, onError }: DefaultAssetPickerProps) {
+export function DefaultAssetPicker({
+  accept,
+  labels,
+  fileToSrc,
+  onPick,
+  onError,
+}: DefaultAssetPickerProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const mountedRef = useRef(true);
   const [url, setUrl] = useState('');
@@ -48,10 +55,9 @@ export function DefaultAssetPicker({ accept, labels, onPick, onError }: DefaultA
     };
   }, []);
 
-  const deliver = async (src: string, ext?: string) => {
-    const dimensions = accept.split(',').some((entry) => entry.trim().startsWith('image/'))
-      ? await readImageDimensions(src)
-      : undefined;
+  const isImage = accept.split(',').some((entry) => entry.trim().startsWith('image/'));
+  const deliver = async (src: string, ext?: string, previewSrc = src) => {
+    const dimensions = isImage ? await readImageDimensions(previewSrc) : undefined;
     if (mountedRef.current) onPick({ src, ext, ...dimensions });
   };
 
@@ -61,10 +67,16 @@ export function DefaultAssetPicker({ accept, labels, onPick, onError }: DefaultA
       onError?.({ code: 'asset-type-mismatch', message: labels.invalidType });
       return;
     }
+    let preview: string | undefined;
     try {
-      await deliver(await fileToDataUrl(file), extensionFrom(file.name));
+      const src = await (fileToSrc ?? fileToDataUrl)(file);
+      // A host source can be an opaque id. Measure the original file locally.
+      if (fileToSrc && isImage) preview = URL.createObjectURL(file);
+      await deliver(src, extensionFrom(file.name), preview);
     } catch (cause) {
       onError?.({ code: 'asset-read-failed', message: labels.readFailed, cause });
+    } finally {
+      if (preview) URL.revokeObjectURL(preview);
     }
   };
 

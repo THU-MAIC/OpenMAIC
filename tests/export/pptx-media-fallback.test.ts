@@ -24,6 +24,7 @@ import {
   derivePptxMediaReferenceSet,
   isPptxManifestForeignRef,
 } from '@/lib/export/use-export-pptx';
+import { resolveSlideMedia } from '@/components/slide-renderer/use-resolved-slide';
 import { lookupMediaTask } from '@/lib/media/media-task-resolution';
 import { useMediaGenerationStore } from '@/lib/store/media-generation';
 
@@ -447,6 +448,34 @@ describe('PPTX media fallback chains', () => {
     expect(mocks.poolResolve).toHaveBeenCalledWith('ast_retried_background');
     expect(media.some((bytes) => Buffer.from(bytes).equals(Buffer.from(PNG_BYTES)))).toBe(true);
     expect(media.some((bytes) => Buffer.from(bytes).equals(Buffer.from(staleBytes)))).toBe(false);
+  });
+
+  it('displays and embeds a picked image with only a pool id and no generation task', async () => {
+    const slide = baseSlide({
+      id: 'image-1',
+      type: 'image',
+      src: 'ast_picked',
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 100,
+      rotate: 0,
+      fixedRatio: true,
+    });
+    const url = 'https://pool.test/picked';
+    mocks.poolResolve.mockResolvedValue(url);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(new Blob([PNG_BYTES], { type: 'image/png' }))),
+    );
+    const display = resolveSlideMedia(slide, 'stage-1', {}, { assetUrls: { ast_picked: url } });
+    expect(display.elements[0]).toMatchObject({ src: url });
+    expect(slide.elements[0]).toMatchObject({ src: 'ast_picked' });
+
+    const blob = await buildPptxBlob([slide], [sceneFor(slide)], 0.5625, 1000, 100, 1, 'stage-1');
+    const media = await pptxMediaBytes(blob);
+    expect(mocks.poolResolve).toHaveBeenCalledWith('ast_picked');
+    expect(media.some((bytes) => Buffer.from(bytes).equals(Buffer.from(PNG_BYTES)))).toBe(true);
   });
 
   it('falls back to the original image fetch when task, Dexie, and pool all miss', async () => {
