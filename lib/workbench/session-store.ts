@@ -161,6 +161,11 @@ export interface ChatNode {
    * the bubble's receipt is read back from the log, never reconstructed.
    */
   courseRefs?: CourseRef[];
+  /**
+   * Finished assistant nodes only: the event that ended the message. Unlike
+   * `key`, the same whether the message was watched live or read back.
+   */
+  messageId?: string;
   /** Assistant / thinking nodes only: still receiving deltas. */
   streaming?: boolean;
   /** System markers only. */
@@ -1673,10 +1678,12 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       const streamIdx = assistantIndex(chat, next.assistantKey ?? state.assistantKey);
       if (streamIdx >= 0) {
         chat = text
-          ? chat.map((n, i) => (i === streamIdx ? { ...n, text, streaming: false } : n))
+          ? chat.map((n, i) =>
+              i === streamIdx ? { ...n, text, streaming: false, messageId: key } : n,
+            )
           : chat.filter((_, i) => i !== streamIdx);
       } else if (text && canCreate) {
-        chat = [...chat, { key, kind: 'assistant', text, at: event.ts }];
+        chat = [...chat, { key, messageId: key, kind: 'assistant', text, at: event.ts }];
       }
       next.chat = withStreamingPageInserts(chat, data.message, event.ts, true);
       next.thinkingKey = null;

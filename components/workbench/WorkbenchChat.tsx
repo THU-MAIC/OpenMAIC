@@ -73,6 +73,7 @@ import {
   type WorkbenchMaterial,
 } from '@/lib/workbench/session-store';
 import {
+  commandFailureCode,
   commandFailureText,
   isQuestionClosed,
   workbenchSessions,
@@ -133,6 +134,7 @@ import { whileSending } from '@/lib/workbench/conversation-activity';
 import { invalidateAgentSkills } from '@/lib/workbench/agent-skills';
 import type { AgentFixDraftSeed } from '@/lib/workbench/agent-fix-handoff';
 import { settleSentElementRefs } from '@/lib/workbench/element-ref-send-result';
+import { useErrorToast } from '@/components/error-action';
 
 /**
  * Deliver a message, or the answer it is. An answer is text alone: one that
@@ -223,6 +225,7 @@ export function WorkbenchChat({
   onStartNewChat?: () => void;
 }) {
   const { t } = useI18n();
+  const errorToast = useErrorToast();
   const sessionId = useWorkbenchStore((s) => s.sessionId);
   /**
    * No conversation yet — the workspace is showing an empty composer and the
@@ -1319,7 +1322,10 @@ export function WorkbenchChat({
         answeredHere.current = null;
         // Still said: the teacher typed that message and should know it did
         // not go. Its text is not put back into the new draft.
-        toast.error(commandFailureText(err, t, 'workbench.chat.sendFailed'));
+        errorToast(
+          commandFailureText(err, t, 'workbench.chat.sendFailed'),
+          commandFailureCode(err),
+        );
         if (superseded()) {
           return {
             accepted: false,
@@ -1345,6 +1351,7 @@ export function WorkbenchChat({
       busy,
       canSend,
       draftConversation,
+      errorToast,
       keepUnsent,
       materials,
       seededCourse,
@@ -1532,6 +1539,7 @@ export function WorkbenchChat({
               >
                 {displayedChat.length > 0 ? (
                   <ChatTimeline
+                    sessionId={sessionId}
                     chat={displayedChat}
                     plan={displayedPlan}
                     turnActive={live}

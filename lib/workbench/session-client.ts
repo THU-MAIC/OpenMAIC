@@ -54,6 +54,10 @@ export interface NewConversation extends OutgoingMessage {
 export const isQuestionClosed = (error: unknown): boolean =>
   error instanceof RuntimeApiError && error.code === 'QUESTION_CLOSED';
 
+/** The code a command was refused with; none when no answer came. */
+export const commandFailureCode = (error: unknown): string | undefined =>
+  error instanceof RuntimeApiError ? error.code : undefined;
+
 /**
  * What the user is told of a command that did not go through: by the code of
  * the refusal, or `fallbackKey`. The server's own text goes to the console.
@@ -63,7 +67,7 @@ export function commandFailureText(
   t: Parameters<typeof errorText>[0],
   fallbackKey: string,
 ): string {
-  const code = error instanceof RuntimeApiError ? error.code : undefined;
+  const code = commandFailureCode(error);
   log.warn(`A command of the conversation failed (${code ?? 'no answer'}):`, error);
   return errorText(t, code, fallbackKey);
 }

@@ -611,6 +611,17 @@ describe('assistant text and thinking', () => {
     expect(final[0]).toMatchObject({ text: '你好，世界。', streaming: false });
   });
 
+  it('gives a finished reply one id, watched live or read back', () => {
+    const message = assistantMessage([{ type: 'text', text: 'Done.' }]);
+    const update = ev('message_update', { message });
+    const end = ev('message_end', { message });
+    const idOf = (events: WorkbenchEvent[]) =>
+      foldEvents(blankFold, events).chat.find((node) => node.kind === 'assistant')?.messageId;
+    expect(idOf([update])).toBeUndefined();
+    expect(idOf([update, end])).toBe(`e${end.id}`);
+    expect(idOf([end])).toBe(`e${end.id}`);
+  });
+
   it('late message_update after message_end and session_end does not duplicate the reply', () => {
     const body = assistantMessage([
       { type: 'thinking', thinking: 'For safety, let me run a quick sanity check.' },
