@@ -445,6 +445,28 @@ describe('Pi call_agent JSON action output', () => {
     });
   });
 
+  it('delivers bracketless speech and actions in order without replaying the raw answer', async () => {
+    const input = [
+      '{"type":"text","content":"Before."}',
+      '{"type":"action","name":"wb_open","params":{}}',
+      '{"type":"text","content":"After."}',
+    ].join('\n');
+    mockChildWithChunks([...input]);
+    const { buildCallAgentTool } = await import('@/lib/chat/pi/tools/call-agent');
+    const events: StatelessEvent[] = [];
+    const tool = buildCallAgentTool(baseToolOpts(events));
+    const result = await tool.execute('call-1', { agentId: teacher.id, instruction: 'Explain.' });
+
+    expect(
+      events.filter((event) => event.type === 'text_delta' || event.type === 'action'),
+    ).toMatchObject([
+      { type: 'text_delta', data: { content: 'Before.' } },
+      { type: 'action', data: { actionName: 'wb_open' } },
+      { type: 'text_delta', data: { content: 'After.' } },
+    ]);
+    expect(result.details).toMatchObject({ text: 'Before.After.' });
+  });
+
   it('extracts content from a bare {type:"text"} object instead of leaking raw JSON', async () => {
     mockChildWithJsonOutput('{"type":"text","content":"这应该被结构化解析并显示。"}');
 
@@ -495,6 +517,8 @@ describe('Pi call_agent JSON action output', () => {
 
   it('suppresses brace-less / truncated JSON fragments instead of leaking them', async () => {
     for (const fragment of [
+      '```json\n{"type":"text","content":"unfinished',
+      '```json\ntype":"text","content":"unfinished',
       // missing the opening `{`
       'type":"text","content":"半句话被截断',
       // starts like an object but never closes — jsonrepair must not resurrect it

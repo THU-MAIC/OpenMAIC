@@ -19,6 +19,49 @@ function collect(input: string, chunkSize: number) {
 }
 
 describe('structured output stream boundaries', () => {
+  const before = '{"type":"text","content":"Before."}';
+  const action = '{"type":"action","name":"wb_open","params":{"points":[1,2]}}';
+  const after = '{"type":"text","content":"After."}';
+
+  it.each([
+    [before, action, after].join('\n'),
+    [before, action, after].join(',\n'),
+    ['{"content":"Before.","type":"text"}', action, after].join(''),
+    `${before},${action},${after}]`,
+    '  ```json\n  ' + [before, action, after].join('\n') + '\n```',
+    `[${before},${action},${after}]`,
+  ])('preserves classroom items across chunk boundaries in %j', (input) => {
+    for (let size = 1; size <= input.length; size++) {
+      expect(collect(input, size), `chunk size ${size}`).toEqual({
+        text: 'Before.After.',
+        actions: ['wb_open'],
+      });
+    }
+  });
+
+  it('streams complete objects and waits for the last action to close', () => {
+    const state = createParserState();
+    const first = parseStructuredChunk(before + '\n' + action.slice(0, -1), state);
+    expect(first.textChunks).toEqual(['Before.']);
+    expect(first.actions).toEqual([]);
+    expect(parseStructuredChunk('}', state).actions).toMatchObject([{ actionName: 'wb_open' }]);
+    expect(finalizeParser(state).actions).toEqual([]);
+  });
+
+  it.each([
+    [before, 'Before.'],
+    [action, ''],
+    ['{"name":"example"}\n' + action, ''],
+    ['Explain this example: ' + before, 'Explain this example: ' + before],
+    [before.slice(0, -2), ''],
+    [before + '\n' + action.slice(0, -1), 'Before.'],
+    [before + '\n' + after.slice(0, -2), 'Before.'],
+    [before + '\n{"type":"action","name":"wb_open",}', 'Before.'],
+  ])('keeps only valid speech from %j', (input, text) => {
+    expect(collect(input, 1)).toEqual({ text, actions: [] });
+    expect(collect(input, input.length)).toEqual({ text, actions: [] });
+  });
+
   it.each(['t', 'te', 'tex', 'a', 'ac', 'act', 'acti', 'actio'])(
     'suppresses a prefixed array ending inside the type value %j',
     (type) => {

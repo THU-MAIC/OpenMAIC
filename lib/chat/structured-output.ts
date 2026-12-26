@@ -23,7 +23,7 @@ const log = createLogger('StructuredOutput');
 interface ParserState {
   /** Accumulated raw text from the LLM */
   buffer: string;
-  /** Whether we've found the opening `[` */
+  /** Whether an array or a sequence of classroom objects has started */
   jsonStarted: boolean;
   /** Number of fully processed (emitted) items */
   lastParsedItemCount: number;
@@ -65,9 +65,9 @@ function pushText(result: ParseResult, content: string) {
 
 const STRUCTURED_ITEM_OPENINGS = ['[{"type":"text"', '[{"type":"action"'];
 
-function findArrayStart(buffer: string, allowIncompleteType = false): number {
-  const leading = /^\s*(?:```(?:json)?\s*)?\[\s*(?=[{\]])/i.exec(buffer);
-  if (leading) return leading[0].indexOf('[');
+function findStructuredStart(buffer: string, allowIncompleteType = false): number {
+  const leading = /^\s*(?:```(?:json)?\s*)?(?=\[\s*[{\]]|\{\s*")/i.exec(buffer);
+  if (leading) return leading[0].length;
 
   // With an explanatory prefix, require a classroom item so bracketed prose
   // and unrelated array examples stay on the plain-text path.
@@ -117,7 +117,8 @@ function findArrayStart(buffer: string, allowIncompleteType = false): number {
 
 function scanArray(buffer: string): { items: string[]; trailing: string; closed: boolean } {
   const items: string[] = [];
-  let start = 1;
+  const bare = buffer.startsWith('{');
+  let start = bare ? 0 : 1;
   let depth = 1;
   let inString = false;
   let escaped = false;
@@ -131,6 +132,15 @@ function scanArray(buffer: string): { items: string[]; trailing: string; closed:
       continue;
     }
 
+    // Without an opening bracket, only a complete top-level object is safe
+    // to emit. A comma between consecutive objects is optional.
+    if (bare && depth === 1) {
+      if (char === ']') return { items, trailing: '', closed: true };
+      if (char === ',' || /\s/.test(char)) continue;
+      if (char !== '{') break;
+      start = index;
+    }
+
     if (depth === 1 && (char === ',' || char === ']')) {
       const item = buffer.slice(start, index).trim();
       if (item) items.push(item);
@@ -142,16 +152,26 @@ function scanArray(buffer: string): { items: string[]; trailing: string; closed:
       depth++;
     } else if (char === ']' || char === '}') {
       depth--;
+      if (bare && depth === 1) {
+        items.push(buffer.slice(start, index + 1));
+      }
     }
   }
 
+  if (bare) {
+    // A lone object still belongs to the text-only fallback. Wait for the
+    // next opening brace before releasing it, and never stream partial JSON.
+    if (items.length === 1 && depth === 1) items.pop();
+    return { items, trailing: '', closed: false };
+  }
   return { items, trailing: buffer.slice(start).trimStart(), closed: false };
 }
 
-function parseCompleteItem(raw: string): Record<string, unknown> | null {
+function parseCompleteItem(raw: string, strict: boolean): Record<string, unknown> | null {
   try {
     return JSON.parse(raw) as Record<string, unknown> | null;
   } catch {
+    if (strict) return null;
     try {
       // Recover speech with unescaped quotes without creating an action.
       const repaired = JSON.parse(jsonrepair(raw)) as Record<string, unknown> | null;
@@ -200,15 +220,21 @@ export function parseStructuredChunk(chunk: string, state: ParserState): ParseRe
 
   state.buffer += chunk;
   if (!state.jsonStarted) {
-    const start = findArrayStart(state.buffer);
+    const start = findStructuredStart(state.buffer);
     if (start === -1) return result;
     state.buffer = state.buffer.slice(start);
-    state.jsonStarted = true;
   }
 
   const { items, trailing, closed } = scanArray(state.buffer);
+  const bare = state.buffer.startsWith('{');
+  if (bare && !items.length) return result;
+  state.jsonStarted = true;
   for (let index = state.lastParsedItemCount; index < items.length; index++) {
-    const item = parseCompleteItem(items[index]);
+    const item = parseCompleteItem(items[index], bare);
+    if (bare && item?.type !== 'text' && item?.type !== 'action') {
+      state.isDone = result.isDone = true;
+      return result;
+    }
     if (item?.type === 'text' && typeof item.content === 'string') {
       pushText(result, item.content.slice(state.lastPartialTextLength));
     } else if (item?.type === 'action') {
@@ -253,7 +279,7 @@ export function parseStructuredChunk(chunk: string, state: ParserState): ParseRe
  * as visible speech.
  */
 export function looksLikeStructuredFragment(raw: string): boolean {
-  const trimmed = raw.trim();
+  const trimmed = raw.trim().replace(/^```(?:json)?\s*/i, '');
   if (!trimmed) return false;
   // The structured-output schema signature: a `type` discriminator, or one of
   // the well-known keys as a JSON property, appearing at the START of the
@@ -346,7 +372,7 @@ export function finalizeParser(state: ParserState): ParseResult {
     if (structured.matched) {
       // Bare `{type:'text'}` (or array of them) → show content; action/unknown → suppress.
       structured.texts.forEach(pushText);
-    } else if (!looksLikeStructuredFragment(content) && findArrayStart(content, true) === -1) {
+    } else if (!looksLikeStructuredFragment(content) && findStructuredStart(content, true) === -1) {
       // Genuine plain prose — display it.
       pushText(content);
     } else {

@@ -1084,9 +1084,13 @@ export function buildCallAgentTool(opts: {
           });
 
           const emittedText = text.trim();
-          const fallbackText = sawStructuredOutput
+          const rawFallback = sawStructuredOutput
             ? ''
-            : sanitizeVisibleSpeech(extractLastAssistantText(child.state.messages)).trim();
+            : extractLastAssistantText(child.state.messages);
+          // Check before sanitizing too, while the opening JSON fence is still intact.
+          const fallbackText = isLikelyRawStructuredFallback(rawFallback)
+            ? ''
+            : sanitizeVisibleSpeech(rawFallback).trim();
           // Only report genuine visible speech in the result. Two distinct sources need different trust levels:
           //   - `emittedText`: already streamed through processParseResult, where every
           //     chunk was structurally filtered (isLikelyRawStructuredFallback). It is
