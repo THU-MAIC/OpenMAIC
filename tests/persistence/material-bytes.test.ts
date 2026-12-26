@@ -2,9 +2,18 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { LocalMaterialByteStore } from '@/lib/server/materials/bytes';
+import {
+  deleteMaterialObjects,
+  getMaterialByteStore,
+  LocalMaterialByteStore,
+  setMaterialByteStoreForTests,
+} from '@/lib/server/materials/bytes';
+import {
+  configureMaterialByteStore,
+  resetPersistenceHooksForTests,
+} from '@/lib/server/persistence-hooks/registry';
 
 const roots: string[] = [];
 
@@ -72,5 +81,59 @@ describe('LocalMaterialByteStore', () => {
     );
     await expect(store.get('../outside')).rejects.toThrow('invalid material object key');
     await expect(store.delete('../outside')).rejects.toThrow('invalid material object key');
+  });
+});
+
+describe('configureMaterialByteStore', () => {
+  const reset = () => {
+    setMaterialByteStoreForTests(null);
+    resetPersistenceHooksForTests();
+  };
+  beforeEach(reset);
+  afterEach(reset);
+
+  /** A host's object store, with state of its own behind `this`. */
+  class HostStore {
+    readonly objects = new Map<string, Buffer>();
+    async put(key: string, body: unknown) {
+      this.objects.set(key, Buffer.from(body as Uint8Array));
+    }
+    async get(key: string) {
+      const found = this.objects.get(key);
+      if (!found) throw new Error('no such object');
+      return found;
+    }
+    async delete(key: string) {
+      this.objects.delete(key);
+    }
+    async deletePrefix(prefix: string) {
+      for (const key of this.objects.keys()) if (key.startsWith(prefix)) this.objects.delete(key);
+    }
+  }
+
+  it('keeps the files in the data directory when nothing is registered', () => {
+    expect(getMaterialByteStore()).toBeInstanceOf(LocalMaterialByteStore);
+  });
+
+  it('reads and deletes through the registered store', async () => {
+    const host = new HostStore();
+    configureMaterialByteStore(host);
+    const store = getMaterialByteStore();
+    await store.put('materials/o/m1', Buffer.from('bytes'));
+    await store.put('materials/o/m1.extraction/a.json', Buffer.from('a'));
+    await store.put('materials/o/m2', Buffer.from('other'));
+    await expect(store.get('materials/o/m1')).resolves.toEqual(Buffer.from('bytes'));
+    await deleteMaterialObjects(store, 'materials/o/m1');
+    expect([...host.objects.keys()]).toEqual(['materials/o/m2']);
+  });
+
+  it('refuses an incomplete store, a second one and one that comes too late', () => {
+    const { put, get } = new HostStore();
+    expect(() => configureMaterialByteStore({ put, get } as never)).toThrow(/expects/);
+    configureMaterialByteStore(new HostStore());
+    expect(() => configureMaterialByteStore(new HostStore())).toThrow(/once per process/);
+    reset();
+    getMaterialByteStore();
+    expect(() => configureMaterialByteStore(new HostStore())).toThrow(/after the material/);
   });
 });

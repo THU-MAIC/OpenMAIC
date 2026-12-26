@@ -7,6 +7,7 @@ import {
   unknownKeyMessage,
 } from '@/lib/server/host-hook-registration';
 
+import type { MaterialByteStore } from '../materials/bytes';
 import type {
   AssetByteStoreRegistration,
   CourseHooks,
@@ -37,6 +38,8 @@ interface RegistryState {
   hooksInUse?: boolean;
   byteStore?: AssetByteStoreRegistration;
   byteStoreInUse?: boolean;
+  materialByteStore?: MaterialByteStore;
+  materialByteStoreInUse?: boolean;
 }
 
 const REGISTRY_KEY = Symbol.for('openmaic.persistence-hooks.registry');
@@ -54,6 +57,7 @@ const REMOVED_HOOKS = {
   onCreate: 'courses.onCreated',
 };
 const COURSE_HOOK_KEYS = ['authorizeCreate', 'onCreated'];
+const MATERIAL_STORE_METHODS = ['put', 'get', 'delete', 'deletePrefix'] as const;
 const BYTE_STORE_KEYS = ['name', 'create', 'signsReadUrls'];
 
 /** One read of every hook, so what is validated is exactly what is stored. */
@@ -259,6 +263,38 @@ export function getAssetByteStoreRegistration(): AssetByteStoreRegistration | un
   const state = registry();
   state.byteStoreInUse = true;
   return state.byteStore;
+}
+
+/**
+ * Register where the files of materials outside the asset pool are kept,
+ * instead of the data directory. Server-only and single-shot, like
+ * {@link configurePersistenceHooks}. Apart from {@link configureAssetByteStore}
+ * because these objects have path-like keys, not content hashes, and are also
+ * deleted by folder.
+ */
+export function configureMaterialByteStore(store: MaterialByteStore): void {
+  assertServer('configureMaterialByteStore');
+  const state = registry();
+  if (state.materialByteStore) {
+    throw new Error('configureMaterialByteStore may be called once per process.');
+  }
+  if (state.materialByteStoreInUse) {
+    throw new Error(
+      'configureMaterialByteStore was called after the material byte store was used. Call it ' +
+        'from registerHost() in host/server.ts.',
+    );
+  }
+  if (MATERIAL_STORE_METHODS.some((method) => typeof store?.[method] !== 'function')) {
+    throw new Error('configureMaterialByteStore expects { put, get, delete, deletePrefix }');
+  }
+  state.materialByteStore = store;
+}
+
+/** The registered material byte store, if any. Reading it seals the registration. */
+export function getConfiguredMaterialByteStore(): MaterialByteStore | undefined {
+  const state = registry();
+  state.materialByteStoreInUse = true;
+  return state.materialByteStore;
 }
 
 /**
