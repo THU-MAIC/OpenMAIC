@@ -11,5 +11,8 @@ export function HostProviders({ children }: { children: ReactNode }): ReactNode 
 /** What the web app says for your own error codes, by language and code. */
 export const errorSentences: ErrorSentences = {};
 
-/** Replaces the title, description, icons and so on of every page. */
-export const metadata: Metadata = {};
+/**
+ * Replaces the title, description, icons and so on of every page. A function
+ * that returns them is called for each request, so it can go by the domain.
+ */
+export const metadata: Metadata | (() => Metadata | Promise<Metadata>) = {};
