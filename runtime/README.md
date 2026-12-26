@@ -355,6 +355,14 @@ missing or deleted course, answer `404 NOT_FOUND` without saying why.
   it is no command and no notification names it, since a lecture saves its
   position again and again. The classroom keeps a position in the browser only
   until the Runtime has it (`lib/playback/position.ts`).
+- **`/v1/courses/{id}/quizzes`** holds the caller's latest attempt at each quiz
+  (`lib/server/quizzes/`), in `runtime_sessions` (kind `quizAttempt`). The
+  Runtime marks it: choices when it is handed in, written answers with the model
+  afterwards, in this process and for at most 90 seconds. There is no worker
+  behind that. What the model did not grade, or a restart cut off, is
+  `ungraded`, has no score, and is graded when the learner asks again. The
+  questions are kept with the attempt, so editing the course changes no result.
+  The writes are `PUT`s the client can repeat: it names the attempt itself.
 
 ### Conversations in the contract
 
