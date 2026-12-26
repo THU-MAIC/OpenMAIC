@@ -851,5 +851,70 @@ describe('OpenAI SDK integration', () => {
       const assistant = findAssistant(requestBodies[1]);
       expect(assistant?.reasoning_content).toBeUndefined();
     });
+
+    it('preserves reasoning_content for Kimi Coding K3 aliases on tool continuation', async () => {
+      for (const [providerId, modelId] of [
+        ['openai', 'k3.2-flash'],
+        ['kimi', 'k3'],
+      ] as const) {
+        const requestBodies: Array<Record<string, unknown>> = [];
+        const originalFetch = globalThis.fetch;
+        globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+          requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          if (requestBodies.length === 1) {
+            return sseBody([
+              chatChunk({ reasoning_content: 'use the lookup tool' }),
+              chatChunk({
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call-1',
+                    type: 'function',
+                    function: { name: 'lookup', arguments: '{}' },
+                  },
+                ],
+              }),
+              chatChunk({}, 'tool_calls'),
+            ]);
+          }
+          return sseBody([chatChunk({ content: 'done' }), chatChunk({}, 'stop')]);
+        }) as typeof globalThis.fetch;
+
+        try {
+          const { model } = getModel({
+            providerId,
+            modelId,
+            providerType: 'openai',
+            baseUrl: 'https://api.kimi.com/coding/v1',
+            apiKey: 'sk-test',
+          });
+          const result = streamLLM(
+            {
+              model,
+              prompt: 'find it',
+              maxRetries: 0,
+              tools: {
+                lookup: tool({
+                  description: 'lookup',
+                  inputSchema: z.object({}),
+                  execute: async () => ({ found: true }),
+                }),
+              },
+              stopWhen: stepCountIs(2),
+            },
+            'test',
+            undefined,
+          );
+          await result.consumeStream();
+
+          expect(requestBodies).toHaveLength(2);
+          expect(requestBodies[1]).toMatchObject({ reasoning_effort: 'low' });
+          const assistant = findAssistant(requestBodies[1]);
+          expect(assistant?.reasoning_content).toBe('use the lookup tool');
+        } finally {
+          globalThis.fetch = originalFetch;
+        }
+      }
+    });
   });
 });

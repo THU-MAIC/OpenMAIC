@@ -1709,9 +1709,16 @@ export interface ModelWithInfo {
  * request-side gates below and the agent driver's includeReasoning gate, so the
  * two cannot drift apart again.
  */
-export function preservesReasoning(providerId: string, modelId: string): boolean {
+export function preservesReasoning(providerId: string, modelId: string, baseUrl?: string): boolean {
   if (PROVIDERS[providerId as ProviderId]?.replaysReasoning) return true;
   if (providerId === 'kimi' && modelId === 'kimi-k3') return true;
+  // Kimi K3 aliases on the Coding endpoint reject a follow-up turn that drops
+  // reasoning_content, including after a tool call (#2749).
+  if (
+    (providerId === 'kimi' || providerId === 'openai') &&
+    ['k3', 'k3-256k', 'k3.2-flash', 'k3.1-pro', 'k3.1-pro-highspeed'].includes(modelId)
+  )
+    return baseUrl === undefined || isKimiCodingBaseUrl(baseUrl);
   return getCatalogThinkingCapability(providerId, modelId)?.requestAdapter === 'deepseek';
 }
 
@@ -2127,6 +2134,17 @@ function usesCustomOpenAIBaseUrl(baseUrl?: string): boolean {
   return key === undefined || key !== 'https://api.openai.com/v1';
 }
 
+function isKimiCodingBaseUrl(baseUrl?: string): boolean {
+  if (!baseUrl) return false;
+  try {
+    const url = new URL(baseUrl.trim());
+    const isKimiHost = url.hostname === 'api.kimi.com' || url.hostname === 'api.kimi.ai';
+    return isKimiHost && /^\/coding(?:\/|$)/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Whether `baseUrl` addresses a provider's own service rather than a relay.
  *
@@ -2535,7 +2553,11 @@ export function getModel(config: ModelConfig): ModelWithInfo {
       const usesCompatTransport =
         config.providerId !== 'openai' ||
         (usesCustomOpenAIBaseUrl(config.baseUrl) && !usesOpenAIResponses);
-      const roundTripProvider = preservesReasoning(config.providerId, config.modelId);
+      const roundTripProvider = preservesReasoning(
+        config.providerId,
+        config.modelId,
+        effectiveBaseUrl,
+      );
       const catalogThinking = getCatalogThinkingCapability(config.providerId, config.modelId);
       const deepseekAdapter = catalogThinking?.requestAdapter === 'deepseek';
       // No catalog thinking metadata: a custom provider, or an unlisted model
@@ -2549,12 +2571,29 @@ export function getModel(config: ModelConfig): ModelWithInfo {
             | { getStore?: () => unknown }
             | undefined;
           const thinkingFromContext = thinkingCtx?.getStore?.() as ThinkingConfig | undefined;
+          // Kimi Coding forces thinking with a high server-side default effort
+          // that can consume the entire output budget before any slide JSON is
+          // emitted. State the catalog's lowest effort explicitly when no slot
+          // config was supplied; other endpoints stay unchanged. K3 aliases keep
+          // the catalog `max` default elsewhere, so use `low` for them on the
+          // Coding endpoint.
+          const kimiCodingDefault =
+            !thinkingFromContext &&
+            catalogThinking?.control === 'effort' &&
+            isKimiCodingBaseUrl(effectiveBaseUrl)
+              ? getDefaultThinkingConfig(
+                  catalogThinking.effortValues?.includes('low')
+                    ? { ...catalogThinking, defaultEffort: 'low' }
+                    : catalogThinking,
+                )
+              : undefined;
           // Preserved-reasoning providers get the catalog default injected when
           // no caller supplied one, so the wire always states the thinking mode
           // explicitly instead of relying on the provider's server-side default
           // (which decides whether reasoning_content must round-trip at all).
           const thinking =
             thinkingFromContext ??
+            kimiCodingDefault ??
             (providerId === 'lemonade' || roundTripProvider
               ? getDefaultThinkingConfig(getCatalogThinkingCapability(providerId, config.modelId))
               : undefined);
