@@ -371,6 +371,24 @@ describe('what comes back', () => {
     expect(JSON.stringify([...response.headers])).not.toContain(SERVICE_KEY);
   });
 
+  it.each([
+    ['a start', '/generations'],
+    ['a start of media', '/generations/media'],
+    ['a confirmation', `/generations/${RUN}/confirm-outline`],
+    ['a Retry', `/generations/${RUN}/retry`],
+    ['an export', '/renders'],
+  ])('a host’s 401 for %s, with the cookies that renew the sign-in', async (_name, path) => {
+    const error = { code: 'SIGN_IN_AGAIN', message: 'Your session ended' };
+    respond = (_req, res) =>
+      json(res, 401, { error }, { 'set-cookie': ['host_session=; Path=/; Max-Age=0', 'b=2'] });
+    const response = await command(path);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error });
+    expect(response.headers.getSetCookie()).toEqual(
+      expect.arrayContaining(['host_session=; Path=/; Max-Age=0', 'b=2']),
+    );
+  });
+
   it('503 while the Runtime is away or refuses the key, and its answers again after that', async () => {
     const unavailable = { error: { code: 'RUNTIME_UNAVAILABLE', message: expect.any(String) } };
     const previous = port;
@@ -381,12 +399,31 @@ describe('what comes back', () => {
     expect(await away.json()).toEqual(unavailable);
 
     await listen(previous);
-    respond = (_req, res) =>
-      json(res, 401, { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } });
-    const refused = await browser('/generations');
-    expect(refused.status).toBe(503);
-    expect(refused.headers.get('www-authenticate')).toBeNull();
-    expect(await refused.json()).toEqual(unavailable);
+    // The Runtime's own refusal, and that of a proxy in front of it.
+    for (const refuse of [
+      (res: ServerResponse) =>
+        json(
+          res,
+          401,
+          { error: { code: 'UNAUTHENTICATED', message: 'Authentication required' } },
+          { 'www-authenticate': 'Bearer' },
+        ),
+      (res: ServerResponse) => {
+        res.writeHead(401, { 'www-authenticate': 'Basic', 'content-type': 'text/html' });
+        res.end('<p>Log in</p>');
+      },
+    ]) {
+      respond = (_req, res) => refuse(res);
+      for (const send of [
+        () => browser('/generations'),
+        () => command(`/generations/${RUN}/retry`),
+      ]) {
+        const refused = await send();
+        expect(refused.status).toBe(503);
+        expect(refused.headers.get('www-authenticate')).toBeNull();
+        expect(await refused.json()).toEqual(unavailable);
+      }
+    }
 
     respond = (_req, res) => json(res, 200, { generations: [] });
     expect((await browser('/generations')).status).toBe(200);

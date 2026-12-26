@@ -484,6 +484,38 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     }
   });
 
+  it('passes on a 401 of the host for a start and for a confirmation', async () => {
+    let signedIn = true;
+    configureGenerationRunHooks({
+      name: 'host',
+      authorizeStart: async () =>
+        signedIn
+          ? { allow: true }
+          : {
+              allow: false,
+              status: 401,
+              code: 'SIGN_IN_AGAIN',
+              message: 'Your session ended',
+              headers: { 'set-cookie': 'host_session=; Path=/; Max-Age=0' },
+            },
+    });
+    const who = browser();
+    const id = await waiting(who);
+    signedIn = false;
+    const headers = { ...who, 'idempotency-key': 'signed-out' };
+    for (const [path, body] of [
+      ['/generations', { requirement: 'x' }],
+      [`/generations/${id}/confirm-outline`, { outlineRevision: 1 }],
+    ] as const) {
+      const answer = await v1('POST', path, headers, body);
+      expect(answer.status).toBe(401);
+      expect(await answer.json()).toEqual({
+        error: { code: 'SIGN_IN_AGAIN', message: 'Your session ended' },
+      });
+      expect(answer.headers.getSetCookie()).toContain('host_session=; Path=/; Max-Age=0');
+    }
+  });
+
   describe('the transitional routes', () => {
     async function legacy(id: string, action: string, headers: Headers, body: unknown) {
       const route = (await {

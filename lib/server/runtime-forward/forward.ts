@@ -139,6 +139,19 @@ export function answerHeaders(response: Response): Headers {
 }
 
 /**
+ * Whether a 401 is about the request, such as a host's refusal, and not about
+ * this server's key: that one carries the Runtime's own challenge
+ * (`runtime/server/http.ts`), or comes from a proxy in front of the Runtime
+ * and is no JSON.
+ */
+function isRefusalOfTheCaller({ headers }: Response): boolean {
+  return (
+    headers.get('www-authenticate') !== 'Bearer' &&
+    headers.get('content-type')?.startsWith('application/json') === true
+  );
+}
+
+/**
  * The Runtime's answer, whatever its status; a stream's body is not read
  * here. Throws {@link RuntimeUnavailableError} when there is none.
  */
@@ -173,15 +186,7 @@ export async function callRuntime(call: RuntimeCall): Promise<Response> {
     if (!call.signal?.aborted) log.warn(`${call.operationId}: the Runtime is unreachable:`, error);
     throw new RuntimeUnavailableError(error);
   }
-  if (response.status === 401) {
-    // The Runtime challenges a bad service key with Bearer (runtime/server/http.ts).
-    // A host may itself refuse an export with 401.
-    if (
-      call.operationId === 'registerRender' &&
-      response.headers.get('www-authenticate') !== 'Bearer'
-    ) {
-      return response;
-    }
+  if (response.status === 401 && !isRefusalOfTheCaller(response)) {
     void response.body?.cancel().catch(() => {});
     log.error(
       `The Runtime refused this server's credentials: ${SERVICE_KEY_ENV} must be the same on both`,
