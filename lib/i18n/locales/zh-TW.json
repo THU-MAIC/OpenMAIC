@@ -1618,6 +1618,8 @@
     "providerXiaomiASR": "小米 MiMo ASR",
     "providerDeepSeekTTS": "DeepSeek TTS",
     "providerDeepSeekASR": "DeepSeek ASR",
+    "providerLokutorTTS": "Lokutor TTS",
+    "providerLokutorASR": "Lokutor ASR",
     "providerGoogleTTS": "Google Gemini TTS",
     "providerLemonadeTTS": "Lemonade TTS（本機）",
     "providerBrowserNativeTTS": "瀏覽器原生 TTS",

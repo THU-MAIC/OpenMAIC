@@ -189,6 +189,8 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
       ['hunyuan', 3],
       // TTS_XIAOMI/ASR_XIAOMI in the provider-config env maps (#1432 follow-up).
       ['xiaomi', 7],
+      // TTS_LOKUTOR/ASR_LOKUTOR in the provider-config env maps.
+      ['lokutor', 4],
       ['tokendance', 2],
       ['ollama', 2],
       ['lemonade', 8],
