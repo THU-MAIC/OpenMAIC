@@ -458,9 +458,13 @@ describe.skipIf(!url)('Native classroom context', () => {
         receipt: { id },
         run,
       } = await launch('Draw', selection);
-      play([call('read_scene', { sceneId: 'missing' })], [delegate()], [draw()], 'Visible', [
-        call('cue_user'),
-      ]);
+      play(
+        [call('read_scene', { sceneId: 'missing' })],
+        [delegate()],
+        [call('wb_read')],
+        'Visible',
+        [call('cue_user')],
+      );
       await run!();
       const reader = classroomReader(provider, scope(id));
       const snap = await reader.snapshot(await reader.current(), new AbortController().signal);
@@ -470,7 +474,7 @@ describe.skipIf(!url)('Native classroom context', () => {
       await next.run!();
       for (const director of [true, false]) {
         expect(sent(director)).toContain('read_scene → error');
-        expect(sent(director)).not.toMatch(/ZPRIVATE|wb_draw_text →/);
+        expect(sent(director)).not.toMatch(/ZPRIVATE|wb_(?:read|draw_text) →/);
       }
     });
 
@@ -545,8 +549,10 @@ describe.skipIf(!url)('Native classroom context', () => {
       } = await launch('Draw', selection, key);
       play(
         [delegate()],
+        'Seen TAIL',
+        [delegate()],
         [call('wb_open'), draw()],
-        'Seen HIDDEN',
+        'HIDDEN',
         [delegate('default-2')],
         [call('wb_read'), call('wb_clear')],
         'ZSECOND',
@@ -579,7 +585,7 @@ describe.skipIf(!url)('Native classroom context', () => {
         expect(log.indexOf(edit)).toBeLessThan(log.indexOf(pair[1]));
       }
       expect(sent(true)).toContain('ZPRIVATE');
-      expect(prompts.filter((p) => p.source === 'pi-chat-native-child')[2].text).toContain(
+      expect(prompts.filter((p) => p.source === 'pi-chat-native-child')[3].text).toContain(
         'ZPRIVATE',
       );
       expect(sent(false)).not.toContain('committedSeq');
@@ -607,12 +613,14 @@ describe.skipIf(!url)('Native classroom context', () => {
         /ZPRIVATE|whiteboard_edit|whiteboard_base|whiteboard_panel|wb_draw/,
       );
       const f = snap.fragments.find((f) => f.text.startsWith('Seen'))!;
+      const hidden = snap.fragments.find((f) => f.text === 'HIDDEN')!;
+      await expect(replace(id, hidden, 0)).rejects.toThrow(TurnConflict);
       const next = await replace(id, f, 4);
       script();
       await next.run!();
       for (const director of [true, false]) {
         expect(sent(director)).toContain('Seen');
-        expect(sent(director)).not.toMatch(/ZPRIVATE|HIDDEN|ZSECOND/);
+        expect(sent(director)).not.toMatch(/ZPRIVATE|HIDDEN|ZSECOND|Seen TAIL/);
       }
     });
     it('previews the private state for both models and never reuses it for another execution', async () => {
@@ -820,13 +828,32 @@ describe.skipIf(!url)('Native classroom context', () => {
         expect(
           await publishWhiteboardEdit(provider, principal, { ...command, commandId: randomUUID() }),
         ).toEqual(receipt);
+        if (boardSeq === 0) {
+          // A private publication alone must not hold the handoff stream open.
+          expect((await reader.deliver(pending[1], signal, async () => {})).done).toBe(true);
+        }
+        await controlClassroomTurn(provider, principal, id, {
+          type: 'progress',
+          controllerId,
+          turnSeq,
+          controlSeq,
+          commandId: randomUUID(),
+          position: null,
+          frame: {
+            kind: 'displayed',
+            publicationSeq: receipt.seq,
+            digest: await sha256Canonical(state.whiteboard),
+          },
+        });
       }
-      // A slow reader must deliver the handoff, then close even if private
-      // publication records advanced the tail before it could send that frame.
+      // A slow reader sees the handoff and both progress records, not the private publications.
       await follow(collect);
-      expect(pending).toHaveLength(2);
-      expect((await reader.deliver(pending[0], signal, async () => {})).done).toBe(false);
-      expect((await reader.deliver(pending[1], signal, async () => {})).done).toBe(true);
+      expect(pending.map((d) => d.frame.type)).toEqual(['caught_up', 'turn', 'turn', 'turn']);
+      for (const [i, d] of pending.entries()) {
+        expect((await reader.deliver(d, signal, async () => {})).done).toBe(
+          i === pending.length - 1,
+        );
+      }
       const snap = await reader.snapshot(await reader.current(), signal);
       expect(snap.position).toBeNull();
       expect(await provider.runtimeStore.listRecords(sessionId)).toMatchObject(
