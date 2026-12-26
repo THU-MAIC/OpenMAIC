@@ -1048,27 +1048,6 @@ describe('OpenAI provider defaults', () => {
       );
     }
 
-    it('preserves reasoning_content on tool-call turns for Kimi Coding K3 aliases', async () => {
-      for (const [providerId, modelId] of [
-        ['openai', 'k3.2-flash'],
-        ['kimi', 'k3'],
-      ] as const) {
-        const { bodies, response } = await sendThroughCompat(
-          {
-            providerId,
-            providerType: 'openai',
-            modelId,
-            baseUrl: 'https://api.kimi.com/coding/v1',
-          },
-          [success],
-        );
-
-        expect(bodies).toHaveLength(1);
-        expect(response.status).toBe(200);
-        expect(assistants(bodies[0]!).some((m) => m.reasoning_content === '')).toBe(true);
-      }
-    });
-
     it('sends the request unchanged when the provider accepts it', async () => {
       const { bodies, response } = await sendThroughCompat(customGateway, [success]);
 

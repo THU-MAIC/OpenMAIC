@@ -2643,11 +2643,6 @@ export function getModel(config: ModelConfig): ModelWithInfo {
                       message.reasoning_content = '';
                     }
                   }
-                } else if (roundTripProvider) {
-                  // Kimi K3 rejects a tool-call turn whose assistant message
-                  // lacks reasoning_content, even when the model is catalogued.
-                  const patched = withEmptyToolCallReasoning(JSON.stringify(body));
-                  if (patched !== undefined) Object.assign(body, JSON.parse(patched));
                 }
               }
               init = { ...init, body: JSON.stringify(body) };
