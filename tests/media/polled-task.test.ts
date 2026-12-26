@@ -117,6 +117,109 @@ describe('runPolledTask', () => {
     ).rejects.toBe(pollError);
   });
 
+  it.each([
+    ['a failed task', new Error('the task failed')],
+    ['a bug', new TypeError("Cannot read properties of undefined (reading 'status')")],
+    [
+      'a refused redirect',
+      new TypeError('fetch failed', { cause: new Error('unexpected redirect') }),
+    ],
+  ])('stops at %s', async (_case, failure) => {
+    vi.useFakeTimers();
+    const poll = vi.fn().mockRejectedValue(failure);
+    const promise = runPolledTask({
+      submit: vi.fn().mockResolvedValue({ status: 'submitted', taskId: 'task-123' }),
+      poll,
+      intervalMs: 1_000,
+      maxAttempts: 3,
+      label: 'Test task',
+    });
+    const rejection = expect(promise).rejects.toBe(failure);
+
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    await rejection;
+    expect(poll).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['at the last poll', 0, 3],
+    ['when one poll outlasts the wait', 5_000, 1],
+  ])('throws the last failure %s if every poll fails', async (_case, pollMs, polls) => {
+    vi.useFakeTimers();
+    const failures = [1, 2, 3].map(
+      (n) => new TypeError('fetch failed', { cause: new Error(`socket hang up ${n}`) }),
+    );
+    const poll = vi.fn(async () => {
+      const failure = failures[poll.mock.calls.length - 1];
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+      throw failure;
+    });
+    const promise = runPolledTask({
+      submit: vi.fn().mockResolvedValue({ status: 'submitted', taskId: 'task-123' }),
+      poll,
+      intervalMs: 1_000,
+      maxAttempts: 3,
+      label: 'Test task',
+    });
+    const rejection = expect(promise).rejects.toBe(failures[polls - 1]);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await rejection;
+    expect(poll).toHaveBeenCalledTimes(polls);
+  });
+
+  it('counts the time that failed polls took, so that the wait does not grow', async () => {
+    vi.useFakeTimers();
+    const startedAt = Date.now();
+    const failSlowly = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      throw new TypeError('fetch failed', { cause: new Error('socket hang up') });
+    };
+    const poll = vi
+      .fn()
+      .mockImplementationOnce(failSlowly)
+      .mockImplementationOnce(failSlowly)
+      .mockResolvedValue({ status: 'pending' });
+    const waited = runPolledTask({
+      submit: vi.fn().mockResolvedValue({ status: 'submitted', taskId: 'task-123' }),
+      poll,
+      intervalMs: 1_000,
+      maxAttempts: 10,
+      label: 'Test task',
+    }).catch(() => Date.now() - startedAt);
+
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(await waited).toBe(10_000);
+    expect(poll).toHaveBeenCalledTimes(4);
+  });
+
+  it('asks again near the end of the wait however slow the answers before were', async () => {
+    vi.useFakeTimers();
+    const poll = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        return { status: 'pending' };
+      })
+      .mockRejectedValueOnce(new TypeError('fetch failed', { cause: new Error('socket hang up') }))
+      .mockResolvedValueOnce({ status: 'done', result: 'video-url' });
+    const promise = runPolledTask({
+      submit: vi.fn().mockResolvedValue({ status: 'submitted', taskId: 'task-123' }),
+      poll,
+      intervalMs: 1_000,
+      maxAttempts: 3,
+      label: 'Test task',
+    });
+    const result = expect(promise).resolves.toBe('video-url');
+
+    await vi.advanceTimersByTimeAsync(8_000);
+
+    await result;
+  });
+
   it('polls exactly maxAttempts times before using the default timeout message', async () => {
     vi.useFakeTimers();
     const poll = vi.fn().mockResolvedValue({ status: 'pending' });

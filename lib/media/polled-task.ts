@@ -1,3 +1,8 @@
+import { createLogger } from '@/lib/logger';
+import { isRejectedRedirectError } from '@/lib/utils/rejected-redirect';
+
+const log = createLogger('PolledTask');
+
 export type TerminalResult<T> =
   | { status: 'done'; result: T }
   | { status: 'failed'; message: string };
@@ -49,6 +54,42 @@ export interface RunPolledTaskOptions<T> {
   control?: PolledTaskControl;
 }
 
+/** An error answer of a provider. Its status decides whether `runPolledTask` asks again. */
+class ResponseStatusError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'ResponseStatusError';
+  }
+}
+
+/** Throws on an error answer and keeps its status, by which `runPolledTask` may ask again. */
+export async function assertResponseOk(response: Response, request: string): Promise<void> {
+  if (response.ok) return;
+  const text = await response.text().catch(() => response.statusText);
+  throw new ResponseStatusError(`${request} failed (${response.status}): ${text}`, response.status);
+}
+
+/**
+ * The socket's error behind a broken connection. Node's `fetch` throws a TypeError with it in
+ * `cause`, which `callMediaProvider` wraps once more. A TypeError without one is a bug.
+ */
+function socketError(error: unknown): unknown {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return [error, cause].find((e) => e instanceof TypeError)?.cause;
+}
+
+/** Whether a poll failed for a passing reason: a busy service, a broken connection, no JSON. */
+function isTransientFailure(error: unknown): boolean {
+  if (error instanceof ResponseStatusError) {
+    return error.status === 408 || error.status === 429 || error.status >= 500;
+  }
+  if (isRejectedRedirectError(error)) return false;
+  return error instanceof SyntaxError || socketError(error) !== undefined;
+}
+
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.reject(signal.reason);
   return new Promise((resolve, reject) => {
@@ -91,12 +132,21 @@ export async function runPolledTask<T>({
 
   while (attempts < maxAttempts) {
     await delay(intervalMs, signal);
-    const result = await poll(taskId);
     attempts++;
-
-    if (result.status === 'done') return result.result;
-    if (result.status === 'failed') throw new Error(result.message);
-    lastPendingDetail = result.detail;
+    const askedAt = Date.now();
+    try {
+      const result = await poll(taskId);
+      if (result.status === 'done') return result.result;
+      if (result.status === 'failed') throw new Error(result.message);
+      lastPendingDetail = result.detail;
+    } catch (error) {
+      const reason = String(socketError(error) ?? error).slice(0, 300);
+      log.warn(`${label}: a poll of task ${taskId} failed: ${reason}`);
+      // The task is paid for. A transient failure costs this poll, or as many as fit into the
+      // time it took, so that the wait does not grow.
+      attempts += Math.floor((Date.now() - askedAt) / Math.max(intervalMs, 1));
+      if (!isTransientFailure(error) || attempts >= maxAttempts) throw error;
+    }
   }
 
   const timeoutContext: PolledTaskTimeoutContext = {
