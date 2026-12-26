@@ -19,6 +19,7 @@ import {
   composerText,
   setComposerText,
 } from './_composer-driver';
+import type { ChatNode } from '@/lib/workbench/session-store';
 import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { libraryAnswer, storedMaterial } from './_material-upload';
 import { createRoot, type Root } from 'react-dom/client';
@@ -28,6 +29,10 @@ import {
   peekStagedAgentFix,
   stageAgentFixForWorkspace,
 } from '@/lib/workbench/agent-fix-handoff';
+
+/** The messages the chat column shows as not sent, each with its notice after it. */
+const unsent = () => mocks.transcript.filter((_, at) => mocks.transcript[at + 1]?.onRetry);
+const retryUnsent = () => mocks.transcript.find((node) => node.onRetry)!.onRetry!();
 
 interface MockSessionRow {
   readonly id: string;
@@ -55,6 +60,8 @@ const mocks = vi.hoisted(() => ({
   updateSessionTitle: vi.fn(),
   renameSession: vi.fn(),
   toastError: vi.fn(),
+  /** What the chat column shows. */
+  transcript: [] as ChatNode[],
   classroomMounts: 0,
   classroomProps: null as Record<string, unknown> | null,
   chatPaneProps: null as Record<string, unknown> | null,
@@ -408,7 +415,20 @@ vi.mock('@/lib/workbench/agent-skills', () => ({
   useAgentSkills: () => ({ skills: [], loading: false, error: null, reload: async () => {} }),
   invalidateAgentSkills: async () => {},
 }));
-vi.mock('@/components/workbench/chat/chat-timeline', () => ({ ChatTimeline: () => null }));
+vi.mock('@/components/workbench/chat/chat-timeline', async () => {
+  const { useLayoutEffect } = await import('react');
+  return {
+    ChatTimeline: ({ chat }: { chat: ChatNode[] }) => {
+      useLayoutEffect(() => {
+        mocks.transcript = chat;
+        return () => {
+          mocks.transcript = [];
+        };
+      }, [chat]);
+      return null;
+    },
+  };
+});
 vi.mock('@/components/workbench/chat/autoscroll', () => ({
   useWorkbenchAutoscroll: () => ({
     scrollRef: { current: null },
@@ -806,11 +826,22 @@ describe('a draft message still on its way when the next hand-over arrives', () 
     );
   });
 
-  it('control: nobody superseded it, so its failure puts the text back', async () => {
+  it('control: nobody superseded it, so its failure shows in place and goes again as the same command', async () => {
     const sendingA = await sendAboutA();
     await act(async () => sendingA.reject(new Error('send A failed')));
-    expect(composerText(textarea())).toBe('About A');
-    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+    expect(unsent()).toMatchObject([{ text: 'About A', materials: [{ name: 'A.pdf' }] }]);
+    expect(composerText(textarea())).toBe('');
+    expect(mocks.toastError).not.toHaveBeenCalled();
+
+    mocks.startFirstMessage.mockResolvedValueOnce(started('session-A'));
+    await act(async () => retryUnsent());
+    const [first, again] = mocks.startFirstMessage.mock.calls.map(([message]) => message);
+    expect(again).toMatchObject({ text: first.text, command: first.command });
+    expect(again.materials).toEqual(first.materials);
+    expect(mocks.routerReplace).toHaveBeenLastCalledWith(
+      '/workspace?session=session-A&course=stage-1',
+    );
+    expect(unsent()).toEqual([]);
   });
 
   it('a late success stays in the rail and does not take the new draft over', async () => {
@@ -844,13 +875,14 @@ describe('a draft message still on its way when the next hand-over arrives', () 
     );
   });
 
-  it('a late failure is reported but its text never lands in the new draft', async () => {
+  it('a late failure shows in the chat, and its text never lands in the new draft', async () => {
     const sendingA = await sendAboutA();
     await chatWith('B');
     await type(textarea(), 'Typing about B');
 
     await act(async () => sendingA.reject(new Error('send A failed')));
-    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(unsent()).toMatchObject([{ text: 'About A' }]);
     expect(composerText(textarea())).toBe('Typing about B');
     expect(container!.textContent).toContain('B.pdf');
     expect(container!.textContent).not.toContain('A.pdf');
@@ -956,7 +988,11 @@ describe('a request still on its way when the teacher switches conversation', ()
   const sentToB = () => fetchCalls.filter((call) => call.url === '/api/v1/sessions/session-B/send');
 
   let uploads: Map<string, ReturnType<typeof deferred<ReturnType<typeof storedMaterial>>>>;
-  let messageBodies: { url: string; body: { text?: string; materialIds?: string[] } }[];
+  let messageBodies: {
+    url: string;
+    key: string | null;
+    body: { text?: string; materialIds?: string[] };
+  }[];
   let messageAnswers: ReturnType<typeof deferred<Response>>[];
   let cancelAnswers: ReturnType<typeof deferred<Response>>[];
 
@@ -984,7 +1020,11 @@ describe('a request still on its way when the teacher switches conversation', ()
         return answer.promise;
       }
       if (url.endsWith('/send')) {
-        messageBodies.push({ url, body: JSON.parse(String(init?.body)) });
+        messageBodies.push({
+          url,
+          key: new Headers(init?.headers).get('idempotency-key'),
+          body: JSON.parse(String(init?.body)),
+        });
         const answer = deferred<Response>();
         messageAnswers.push(answer);
         return answer.promise;
@@ -1085,7 +1125,8 @@ describe('a request still on its way when the teacher switches conversation', ()
 
     await act(async () => sendingA.reject(new Error('send A failed')));
     await followPanes();
-    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(unsent()).toEqual([]);
     expect(attachedTo('session-A')).toBe(false);
     expect(composerText(textarea())).toBe(B_DRAFT);
     expect(container!.textContent).toContain('b-notes.pdf');
@@ -1130,8 +1171,20 @@ describe('a request still on its way when the teacher switches conversation', ()
     await act(async () =>
       messageAnswers[0].resolve(runtimeRefusal(500, 'INTERNAL', 'send S failed')),
     );
-    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(unsent()).toEqual([]);
     expect(composerText(textarea())).toBe('Typing in B');
+
+    // Back in its own conversation it says so, and goes again under the same key.
+    await act(async () => (mocks.railProps!.onOpenSession as (id: string) => void)('session-S'));
+    await followPanes();
+    expect(unsent()).toMatchObject([{ text: 'About S' }]);
+    expect(composerText(textarea())).toBe('');
+    await act(async () => retryUnsent());
+    expect(messageBodies).toHaveLength(2);
+    expect(messageBodies[1]).toEqual(messageBodies[0]);
+    expect(messageBodies[0].key).toBeTruthy();
+    expect(unsent()).toEqual([]);
   });
 
   it('a message that fails before the store has attached B never refills B', async () => {
@@ -1150,7 +1203,7 @@ describe('a request still on its way when the teacher switches conversation', ()
     await act(async () =>
       messageAnswers[0].resolve(runtimeRefusal(500, 'INTERNAL', 'send S failed')),
     );
-    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+    expect(mocks.toastError).not.toHaveBeenCalled();
     expect(composerText(textarea())).toBe('');
 
     // Now the store attaches B: still nothing of S's in its composer.
@@ -1300,10 +1353,40 @@ describe('a request still on its way when the teacher switches conversation', ()
       await type(textarea(), 'A new chat');
 
       await act(async () => sendingA.reject(new Error('send A failed')));
-      expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
+      expect(mocks.toastError).not.toHaveBeenCalled();
+      // Not seen yet: shown here, and gone with the next new chat.
+      expect(unsent()).toMatchObject([{ text: 'About A' }]);
       expect(composerText(textarea())).toBe('A new chat');
       expect(container!.textContent).not.toContain('a-notes.pdf');
+      await newChat();
+      expect(unsent()).toEqual([]);
     });
+  });
+
+  it('a failed first message goes as a new command once another one started the chat', async () => {
+    mocks.startFirstMessage.mockRejectedValueOnce(new Error('no answer'));
+    mocks.startFirstMessage.mockImplementationOnce(
+      async (input: { onCreated?: (id: string) => void }) => {
+        input.onCreated?.('session-new');
+        return { sessionId: 'session-new', elementRefsAccepted: true };
+      },
+    );
+    await render();
+    await talkAboutCourse();
+    await type(textarea(), 'First');
+    await send();
+    expect(unsent()).toMatchObject([{ text: 'First' }]);
+    await type(textarea(), 'Second');
+    await send();
+    mocks.store.sessionId = 'session-new';
+    await followPanes();
+    expect(unsent()).toMatchObject([{ text: 'First' }]);
+
+    await act(async () => retryUnsent());
+    expect(messageBodies.map((call) => call.url)).toEqual(['/api/v1/sessions/session-new/send']);
+    expect(messageBodies[0].key).toBeTruthy();
+    // The first key is taken by a request to start a conversation.
+    expect(messageBodies[0].key).not.toBe(mocks.startFirstMessage.mock.calls[0][0].command.key);
   });
 
   it('a failed upload stays with the conversation it was picked in', async () => {
@@ -1435,22 +1518,22 @@ describe('an empty conversation opened for a course', () => {
         );
       await click('workbench-mention-button');
       await click('workbench-course-option-stage-2');
-      const typed = composerText(textarea());
       await send();
-      const courses = sentWith().courseRefs;
-      expect(courses).toHaveLength(2);
+      const { text, courseId, courseRefs } = sentWith();
+      expect(courseRefs).toHaveLength(2);
       await open('stage-2');
       await type(textarea(), 'Other draft');
       if (returned) await open('stage-1');
       await act(async () => pending.reject(new Error('send failed')));
       if (!returned) {
         expect(composerText(textarea())).toBe('Other draft');
+        expect(unsent()).toEqual([]);
         await open('stage-1');
       }
-      expect(composerText(textarea())).toBe(typed);
-      await send();
+      expect(unsent()).toMatchObject([{ text }]);
+      await act(async () => retryUnsent());
       expect(mocks.startFirstMessage).toHaveBeenCalledTimes(2);
-      expect(sentWith().courseRefs).toEqual(courses);
+      expect(sentWith()).toMatchObject({ text, courseId, courseRefs });
     },
   );
 

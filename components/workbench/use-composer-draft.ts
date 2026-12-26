@@ -2,6 +2,19 @@ import { useLayoutEffect, useReducer, useState } from 'react';
 import { createMentionList } from './use-inline-mentions';
 import type { WorkbenchMaterial } from '@/lib/workbench/session-store';
 import type { SeedCourseAsk } from '@/lib/workbench/draft-course-title';
+import type { MessageCommand, OutgoingMessage } from '@/lib/workbench/session-client';
+import type { QuestionAnswer } from '@/lib/workbench/question-answer';
+
+/** A message that did not go. Its conversation shows it, to be sent again as the same command. */
+export interface UnsentMessage extends Omit<OutgoingMessage, 'materials'> {
+  readonly command: MessageCommand;
+  /** The conversation it was sent to; none when it was to start one. */
+  readonly sessionId: string | null;
+  readonly materials: readonly WorkbenchMaterial[];
+  readonly answer?: QuestionAnswer;
+  /** Why it was refused; none when no answer came. */
+  readonly errorCode?: string;
+}
 
 let nextDraftId = 0;
 
@@ -27,6 +40,7 @@ function createDraft(refresh: () => void) {
     caretBesideChip: false,
     slashDismissed: null as string | null,
     mentionDismissed: null as string | null,
+    unsent: [] as readonly UnsentMessage[],
   };
   function setter<K extends keyof typeof fields>(key: K) {
     return (value: (typeof fields)[K]) => {
@@ -43,10 +57,9 @@ function createDraft(refresh: () => void) {
     setCaretBesideChip: setter('caretBesideChip'),
     setSlashDismissed: setter('slashDismissed'),
     setMentionDismissed: setter('mentionDismissed'),
+    setUnsent: setter('unsent'),
     mentions: createMentionList(),
     pickedMaterials: new Map<string, WorkbenchMaterial>(),
-    // Navigation keeps this draft. A reset or a later send replaces its pending message.
-    pendingMessage: { current: null as symbol | null },
     pendingCaret: { current: null as number | null },
     seededCourse: { current: null as { stageId: string; text: string } | null },
     seededAsk: { current: null as SeedCourseAsk | null },

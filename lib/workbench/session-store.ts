@@ -188,6 +188,8 @@ export interface ChatNode {
   detail?: string;
   /** System notices only: the code of the failure, which its sentence is chosen by. */
   errorCode?: string;
+  /** The notice of a message that did not go, which is never in the log: sends it again. */
+  onRetry?: () => void;
   /**
    * System notices only: what the user can DO about it, one short clause on
    * its own line. Separate from `text` so the summary stays a statement of

@@ -14,7 +14,15 @@
  * text with a provider error string in it (that is a log line).
  */
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, Info, SquarePen } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  Info,
+  RotateCw,
+  SquarePen,
+} from 'lucide-react';
 import { ErrorAction } from '@/components/error-action';
 import type { ChatNode } from '@/lib/workbench/session-store';
 import { defaultWorkbenchTranslator, type WorkbenchTranslator } from '@/lib/i18n/workbench';
@@ -91,6 +99,17 @@ export function SystemNode({
           </button>
         ) : null}
         <ErrorAction code={node.errorCode} />
+        {node.onRetry ? (
+          <button
+            type="button"
+            data-testid="workbench-message-retry"
+            onClick={node.onRetry}
+            className={styles.systemNotice.action}
+          >
+            <RotateCw size={11} aria-hidden="true" />
+            {t('workbench.skill.settings.retry')}
+          </button>
+        ) : null}
         {notice.detail ? (
           <>
             <button
