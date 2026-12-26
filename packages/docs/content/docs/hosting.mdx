@@ -1312,7 +1312,8 @@ configureGenerationRunHooks({
 - `action: 'confirm-outline'`: the owner confirms the outline.
 - `action: 'retry'`: the owner tries again where the run stopped. With
   `media: { elementId }`, only that image or video is generated again; the course
-  may be complete by then.
+  may be complete by then. That includes a course that no run produced: the first
+  Retry of an image there is a `start`, and trying again after it failed is a `retry`.
 
 `runId` is the run's, `input` is what it was created with, and `attributes` is what
 you attached to it before. Attributes in your answer replace those; leave them out
