@@ -22,6 +22,7 @@ import { AVATAR_OPTIONS, useUserProfileStore } from '@/lib/store/user-profile';
 import { PROFILE_BIO_SAVE_DELAY_MS } from '@/components/user-profile';
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
+  I18nOverridesProvider: ({ children }: { children: React.ReactNode }) => children,
   useI18n: () => ({ t: (key: string) => key, locale: 'en-US', setLocale: vi.fn() }),
 }));
 vi.mock('@/lib/hooks/use-theme', () => ({

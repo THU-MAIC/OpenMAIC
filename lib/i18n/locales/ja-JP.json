@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "管理者にサービスの設定の確認を依頼してください。",
     "back": "戻る",
     "you": "あなた",
     "confirm": "確認",
@@ -20,6 +21,7 @@
     "RUNTIME_UNAVAILABLE": "サービスが応答していません。しばらくしてから再試行してください。",
     "OWNER_RETIRED": "現在のデータはお使いのアカウントに移行されました。続行するにはログインしてください。",
     "OWNER_BUSY": "別の変更を保存しています。しばらくしてから再試行してください。",
+    "SKILL_NAME_INVALID": "SKILL.md の名前は my-notes のように my- で始めてください。小文字の a–z と数字の 0–9 を使い、単語の間にはハイフンを 1 つだけ入れられます。全体で 64 文字以内にしてください。",
     "ACTIVE_RUN_LIMIT": "同時に生成できるコース数の上限に達しています。いずれかの完了後に再試行してください。",
     "MISSING_API_KEY": "このサービスの API キーが設定されていません。設定で入力してください。",
     "MODEL_CONFIG_INVALID": "モデルの構成に誤りがあります。設定を確認してください。",
@@ -2314,6 +2316,15 @@
     "webSearchBaseUrl": "ベースURL",
     "webSearchSettings": "ウェブ検索",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "このサービスの API キーが設定されていません。入力してから再試行してください。",
+        "MODEL_CONFIG_INVALID": "モデルの構成に誤りがあります。確認してから再試行してください。",
+        "INVALID_URL": "API アドレスが無効です。確認してから再試行してください。",
+        "PROVIDER_DISABLED": "現在のモデルは利用できません。別のモデルを選択してください。",
+        "PROVIDER_AUTH_FAILED": "モデルサービスが現在の API キーを拒否しました。キーを確認してから再試行してください。",
+        "PROVIDER_NOT_FOUND": "モデルサービスでこのモデルまたは API アドレスが見つかりません。確認してから再試行してください。",
+        "PROVIDER_UNREACHABLE": "モデルサービスに接続できません。ネットワークと API アドレスを確認するか、しばらくしてから再試行してください。"
+      },
       "loading": "モデル設定を読み込み中…",
       "loadFailed": "モデル設定を読み込めませんでした：{{message}}",
       "retry": "再試行",
@@ -2337,7 +2348,6 @@
       "modelWhenInUse": "コースモデル設定でこのサービスを選ぶと使われます。",
       "planServer": "サーバーで設定済み",
       "providerIdHint": "「{{id}}」として保存",
-      "providerNameNeedsLatin": "名前に英字（a–z）か数字を含めてください。含まないと ID として保存できません。",
       "openaiCompatible": "OpenAI 互換",
       "notNarration": "このサービスはワークスペースのナレーションではありません。",
       "useForNarration": "ナレーションに使う",

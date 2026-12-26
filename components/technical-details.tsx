@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import { ErrorAction } from '@/components/error-action';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { cn } from '@/lib/utils';
 
 /**
  * Below the sentence that explains a failure: the host's action for its code, then
@@ -15,18 +16,26 @@ export function TechnicalDetails({
   code,
   message,
   onRetry,
+  align = 'center',
 }: {
   code?: string;
   message?: string;
   /** What the page's own retry does, for the host's action. */
   onRetry?: () => void;
+  /** Where the sentence above is aligned. */
+  align?: 'center' | 'start';
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const detail = [code, message].filter(Boolean).join('\n');
   if (!detail) return null;
   return (
-    <div className="flex w-full flex-col items-center gap-1">
+    <div
+      className={cn(
+        'flex w-full flex-col gap-1',
+        align === 'start' ? 'items-start' : 'items-center',
+      )}
+    >
       <ErrorAction code={code} onRetry={onRetry} />
       <button
         type="button"

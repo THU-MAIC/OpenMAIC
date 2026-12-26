@@ -29,6 +29,7 @@ function refusalOf(error: unknown): ErrorResult | undefined {
   if (error instanceof UserSkillUploadError) return refuse(400, 'SKILL_INVALID', error.message);
   if (!(error instanceof UserSkillError)) return undefined;
   if (error.code === 'not-found') return notFound();
+  if (error.code === 'invalid-name') return refuse(400, 'SKILL_NAME_INVALID', error.message);
   if (error.code === 'duplicate') return refuse(409, 'SKILL_DUPLICATE', error.message);
   if (error.code === 'quota') return refuse(409, 'SKILL_LIMIT_REACHED', error.message);
   return refuse(400, 'SKILL_INVALID', error.message);

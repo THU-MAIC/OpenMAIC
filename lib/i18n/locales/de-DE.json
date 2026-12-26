@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "Bitte die Administration, die Dienstkonfiguration zu prüfen.",
     "back": "Zurück",
     "you": "Du",
     "confirm": "Bestätigen",
@@ -20,6 +21,7 @@
     "RUNTIME_UNAVAILABLE": "Der Dienst antwortet nicht. Versuchen Sie es später erneut.",
     "OWNER_RETIRED": "Die aktuellen Daten gehören jetzt zu Ihrem Konto. Melden Sie sich an, um fortzufahren.",
     "OWNER_BUSY": "Eine andere Änderung wird gerade gespeichert. Versuchen Sie es später erneut.",
+    "SKILL_NAME_INVALID": "Beginne den Namen in SKILL.md mit my-, etwa my-notes. Verwende a–z und 0–9 mit einzelnen Bindestrichen zwischen den Wörtern. Der ganze Name darf höchstens 64 Zeichen haben.",
     "ACTIVE_RUN_LIMIT": "Die maximale Anzahl gleichzeitig generierter Kurse ist erreicht. Versuchen Sie es erneut, sobald einer abgeschlossen ist.",
     "MISSING_API_KEY": "Für diesen Dienst ist kein API-Schlüssel konfiguriert. Tragen Sie ihn in den Einstellungen ein.",
     "MODEL_CONFIG_INVALID": "Die Modellkonfiguration ist ungültig. Prüfen Sie sie in den Einstellungen.",
@@ -2314,6 +2316,15 @@
     "webSearchBaseUrl": "Basis-URL",
     "webSearchSettings": "Websuche",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "Für diesen Dienst ist kein API-Schlüssel konfiguriert. Tragen Sie ihn ein und versuchen Sie es erneut.",
+        "MODEL_CONFIG_INVALID": "Die Modellkonfiguration ist ungültig. Prüfen Sie sie und versuchen Sie es erneut.",
+        "INVALID_URL": "Die API-Adresse ist ungültig. Prüfen Sie sie und versuchen Sie es erneut.",
+        "PROVIDER_DISABLED": "Das aktuelle Modell ist nicht verfügbar. Wählen Sie ein anderes Modell.",
+        "PROVIDER_AUTH_FAILED": "Der Modelldienst hat den aktuellen API-Schlüssel abgelehnt. Prüfen Sie ihn und versuchen Sie es erneut.",
+        "PROVIDER_NOT_FOUND": "Der Modelldienst hat dieses Modell oder diese API-Adresse nicht gefunden. Prüfen Sie beides und versuchen Sie es erneut.",
+        "PROVIDER_UNREACHABLE": "Keine Verbindung zum Modelldienst. Prüfen Sie Ihr Netzwerk und die API-Adresse oder versuchen Sie es später erneut."
+      },
       "loading": "Modelleinstellungen werden geladen…",
       "loadFailed": "Die Modelleinstellungen konnten nicht geladen werden: {{message}}",
       "retry": "Erneut versuchen",
@@ -2337,7 +2348,6 @@
       "modelWhenInUse": "Wird verwendet, sobald dieser Dienst in der Kursmodell-Konfiguration ausgewählt ist.",
       "planServer": "Vom Server konfiguriert",
       "providerIdHint": "Gespeichert als „{{id}}“",
-      "providerNameNeedsLatin": "Der Name braucht mindestens einen Buchstaben a–z oder eine Ziffer, um als ID gespeichert zu werden.",
       "openaiCompatible": "OpenAI-kompatibel",
       "notNarration": "Dieser Dienst ist nicht die Sprachausgabe des Arbeitsbereichs.",
       "useForNarration": "Für die Sprachausgabe verwenden",

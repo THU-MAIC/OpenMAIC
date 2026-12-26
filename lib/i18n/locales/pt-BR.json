@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "Peça ao administrador para verificar a configuração do serviço.",
     "back": "Voltar",
     "you": "Você",
     "confirm": "Confirmar",
@@ -20,6 +21,7 @@
     "RUNTIME_UNAVAILABLE": "O serviço não está respondendo. Tente novamente mais tarde.",
     "OWNER_RETIRED": "Os dados atuais agora pertencem à sua conta. Entre para continuar.",
     "OWNER_BUSY": "Outra alteração está sendo salva. Tente novamente mais tarde.",
+    "SKILL_NAME_INVALID": "Em SKILL.md, comece o nome com my-, como em my-notes. Use letras minúsculas de a a z e dígitos de 0 a 9 com um único hífen entre palavras. O nome completo pode ter até 64 caracteres.",
     "ACTIVE_RUN_LIMIT": "O número máximo de cursos em geração simultânea foi atingido. Tente novamente quando um deles terminar.",
     "MISSING_API_KEY": "Nenhuma chave de API está configurada para este serviço. Adicione-a nas configurações.",
     "MODEL_CONFIG_INVALID": "A configuração do modelo é inválida. Verifique-a nas configurações.",
@@ -2314,6 +2316,15 @@
     "webSearchBaseUrl": "URL Base",
     "webSearchSettings": "Busca na Web",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "Nenhuma chave de API está configurada para este serviço. Adicione uma e tente novamente.",
+        "MODEL_CONFIG_INVALID": "A configuração do modelo é inválida. Verifique-a e tente novamente.",
+        "INVALID_URL": "O endereço da API é inválido. Verifique-o e tente novamente.",
+        "PROVIDER_DISABLED": "O modelo atual não está disponível. Selecione outro.",
+        "PROVIDER_AUTH_FAILED": "O serviço do modelo recusou a chave de API atual. Verifique-a e tente novamente.",
+        "PROVIDER_NOT_FOUND": "O serviço do modelo não encontrou este modelo ou endereço da API. Verifique-os e tente novamente.",
+        "PROVIDER_UNREACHABLE": "Não foi possível conectar ao serviço do modelo. Verifique sua rede e o endereço da API ou tente novamente mais tarde."
+      },
       "loading": "Carregando as configurações de modelos…",
       "loadFailed": "Não foi possível carregar as configurações de modelos: {{message}}",
       "retry": "Tentar novamente",
@@ -2337,7 +2348,6 @@
       "modelWhenInUse": "Usado quando este serviço é selecionado na configuração de modelos do curso.",
       "planServer": "Configurado pelo servidor",
       "providerIdHint": "Salvo como \"{{id}}\"",
-      "providerNameNeedsLatin": "O nome precisa de pelo menos uma letra a–z ou um dígito para ser salvo como identificador.",
       "openaiCompatible": "Compatível com OpenAI",
       "notNarration": "Este serviço não é a narração do espaço de trabalho.",
       "useForNarration": "Usar para a narração",

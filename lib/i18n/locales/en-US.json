@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "Ask your administrator to check the service configuration.",
     "back": "Back",
     "you": "You",
     "confirm": "Confirm",
@@ -20,6 +21,7 @@
     "RUNTIME_UNAVAILABLE": "The service is not responding. Try again later.",
     "OWNER_RETIRED": "This data now belongs to your account. Sign in to continue.",
     "OWNER_BUSY": "Another change is being saved. Try again later.",
+    "SKILL_NAME_INVALID": "In SKILL.md, start the name with my-, as in my-notes. Use lowercase letters (a–z), digits (0–9) and single hyphens between words. The limit is 64 characters in total.",
     "ACTIVE_RUN_LIMIT": "The maximum number of courses is already being generated. Try again when one has finished.",
     "MISSING_API_KEY": "No API key is configured for this service. Add one in Settings.",
     "MODEL_CONFIG_INVALID": "The model configuration is invalid. Check it in Settings.",
@@ -2314,6 +2316,15 @@
     "webSearchBaseUrl": "Base URL",
     "webSearchSettings": "Web Search",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "No API key is configured for this service. Add one and try again.",
+        "MODEL_CONFIG_INVALID": "The model configuration is invalid. Check it and try again.",
+        "INVALID_URL": "The API address is invalid. Check it and try again.",
+        "PROVIDER_DISABLED": "The current model is unavailable. Select another model.",
+        "PROVIDER_AUTH_FAILED": "The model service rejected the current API key. Check it and try again.",
+        "PROVIDER_NOT_FOUND": "The model service could not find this model or API address. Check both and try again.",
+        "PROVIDER_UNREACHABLE": "Could not connect to the model service. Check your network and the API address, or try again later."
+      },
       "loading": "Loading model settings…",
       "loadFailed": "Could not load the model settings: {{message}}",
       "retry": "Retry",
@@ -2337,7 +2348,6 @@
       "modelWhenInUse": "Used once this service is selected in Course Model Config.",
       "planServer": "Configured by the server",
       "providerIdHint": "Saved as \"{{id}}\"",
-      "providerNameNeedsLatin": "The name needs at least one letter a–z or digit to be saved as an id.",
       "openaiCompatible": "OpenAI-compatible",
       "notNarration": "This service is not the workspace's narration.",
       "useForNarration": "Use for narration",

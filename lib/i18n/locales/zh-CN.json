@@ -1,5 +1,6 @@
 {
   "common": {
+    "askAdmin": "请联系管理员检查服务配置。",
     "back": "返回",
     "you": "你",
     "confirm": "确定",
@@ -20,6 +21,7 @@
     "RUNTIME_UNAVAILABLE": "服务暂时无响应，请稍后重试。",
     "OWNER_RETIRED": "当前数据已归入您的账号，请登录后继续。",
     "OWNER_BUSY": "另一处更改正在保存，请稍后重试。",
+    "SKILL_NAME_INVALID": "SKILL.md 中的名称必须以 my- 开头，例如 my-notes。只能用小写字母 a–z 和数字 0–9，单词之间可用一个连字符。总长度不能超过 64 个字符。",
     "ACTIVE_RUN_LIMIT": "同时生成的课程数已达上限，请等待其中一门完成后重试。",
     "MISSING_API_KEY": "尚未配置该服务的 API 密钥，请前往设置填写。",
     "MODEL_CONFIG_INVALID": "模型配置有误，请前往设置检查。",
@@ -2314,6 +2316,15 @@
     "webSearchBaseUrl": "Base URL",
     "webSearchSettings": "网络搜索",
     "serverConfig": {
+      "failure": {
+        "MISSING_API_KEY": "尚未配置该服务的 API 密钥，请填写后重试。",
+        "MODEL_CONFIG_INVALID": "模型配置有误，请检查后重试。",
+        "INVALID_URL": "接口地址无效，请检查后重试。",
+        "PROVIDER_DISABLED": "当前模型不可用，请更换其他模型。",
+        "PROVIDER_AUTH_FAILED": "模型服务拒绝了当前 API 密钥，请检查后重试。",
+        "PROVIDER_NOT_FOUND": "模型服务未找到该模型或接口地址，请核对后重试。",
+        "PROVIDER_UNREACHABLE": "无法连接模型服务，请检查网络和接口地址，或稍后重试。"
+      },
       "loading": "正在加载模型设置…",
       "loadFailed": "无法加载模型设置：{{message}}",
       "retry": "重试",
@@ -2337,7 +2348,6 @@
       "modelWhenInUse": "在「课程模型配置」中选用此服务后生效。",
       "planServer": "由服务器配置",
       "providerIdHint": "保存为「{{id}}」",
-      "providerNameNeedsLatin": "名称需包含英文字母或数字，否则无法转换为 id 保存。",
       "openaiCompatible": "OpenAI 兼容",
       "notNarration": "此服务不是当前工作区的旁白语音。",
       "useForNarration": "用作旁白语音",

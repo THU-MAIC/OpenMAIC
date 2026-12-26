@@ -53,6 +53,7 @@ export const ERROR_CODES = {
 
   // Skills and agents.
   SKILL_INVALID: 'generic',
+  SKILL_NAME_INVALID: 'copy',
   SKILL_DUPLICATE: 'generic',
   SKILL_LIMIT_REACHED: 'generic',
   AGENT_EXISTS: 'generic',

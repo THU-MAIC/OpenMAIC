@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { type ReactNode, useState, useRef, useEffect } from 'react';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ import { createLogger } from '@/lib/logger';
 import { normalizeASRUploadAudio } from '@/lib/audio/wav-utils';
 import { modelChange, modelRef } from '@/lib/model-settings/edit';
 import {
+  ProviderFailure,
   ApiKeyField,
   EndpointServerOnlyHint,
   RegionalEndpointField,
@@ -74,7 +75,7 @@ export function ASRSettings({ view, apply, entry }: ServicePanelProps) {
   const [isProcessing, setIsProcessing] = useState(false);
   const [asrResult, setASRResult] = useState('');
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
-  const [testMessage, setTestMessage] = useState('');
+  const [testMessage, setTestMessage] = useState<ReactNode>('');
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
 
   const canTest = isBrowser || !!entry.provider;
@@ -112,7 +113,9 @@ export function ASRSettings({ view, apply, entry }: ServicePanelProps) {
       };
       recognition.onerror = (event: { error: string }) => {
         setTestStatus('error');
-        setTestMessage(t('settings.asrTestFailed') + ': ' + event.error);
+        setTestMessage(
+          <ProviderFailure error={{ message: event.error }} fallback="settings.asrTestFailed" />,
+        );
       };
       recognition.onend = () => {
         setIsRecording(false);
@@ -159,21 +162,24 @@ export function ASRSettings({ view, apply, entry }: ServicePanelProps) {
               setTestMessage(t('settings.asrTestSuccess'));
             } else {
               setTestStatus('error');
-              setTestMessage(data.error || t('settings.asrNoTranscription'));
+              setTestMessage(t('settings.asrNoTranscription'));
             }
           } else {
             setTestStatus('error');
-            const errorData = await response.json().catch(() => ({ error: response.statusText }));
-            setTestMessage(errorData.details || errorData.error || t('settings.asrTestFailed'));
+            const { errorCode, messageKey, details, error } = await response
+              .json()
+              .catch(() => ({ error: response.statusText }));
+            setTestMessage(
+              <ProviderFailure
+                error={{ errorCode, messageKey, message: details || error }}
+                fallback="settings.asrTestFailed"
+              />,
+            );
           }
         } catch (error) {
           log.error('ASR test failed:', error);
           setTestStatus('error');
-          setTestMessage(
-            error instanceof Error && error.message
-              ? `${t('settings.asrTestFailed')}: ${error.message}`
-              : t('settings.asrTestFailed'),
-          );
+          setTestMessage(<ProviderFailure error={error} fallback="settings.asrTestFailed" />);
         } finally {
           setIsProcessing(false);
         }
@@ -280,7 +286,7 @@ export function ASRSettings({ view, apply, entry }: ServicePanelProps) {
           <div className="flex items-start gap-2 min-w-0">
             {testStatus === 'success' && <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />}
             {testStatus === 'error' && <XCircle className="h-4 w-4 mt-0.5 shrink-0" />}
-            <p className="flex-1 min-w-0 break-all">{testMessage}</p>
+            <div className="flex-1 min-w-0 break-words">{testMessage}</div>
           </div>
         </div>
       )}

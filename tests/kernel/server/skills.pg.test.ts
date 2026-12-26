@@ -193,7 +193,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('skills over the Runtime entry', (
       refusal(client.addSkill({ idempotencyKey: 'add', body: { fileName, content } }));
 
     expect(await send('SKILL.md', base64('No front matter'))).toEqual(invalid);
-    expect(await send('SKILL.md', base64(markdown('builtin')))).toEqual(invalid);
+    const invalidName = { status: 400, code: 'SKILL_NAME_INVALID' };
+    expect(await send('SKILL.md', base64(markdown('builtin')))).toEqual(invalidName);
+    const zip = new JSZip().file('SKILL.md', markdown('my--notes'));
+    expect(
+      await send('notes.zip', base64(await zip.generateAsync({ type: 'uint8array' }))),
+    ).toEqual(invalidName);
     expect(await send('SKILL.md', base64(markdown('my-long', 'x'.repeat(66_000))))).toEqual(
       invalid,
     );
