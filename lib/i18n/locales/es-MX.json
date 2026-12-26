@@ -1370,8 +1370,8 @@
       "system": "Sistema"
     },
     "apiKey": "Clave API",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "Almacenamiento cifrado en el servidor de esta instancia",
+    "credentialStorageHintDetail": "Tus credenciales se guardan cifradas en el servidor de esta instancia y se usan para enviar solicitudes al proveedor en tu nombre. Quien administra la instancia puede acceder a ellas, así que ingresa tus claves solo en instancias de confianza.",
     "apiKeyDesc": "Configura tu clave API",
     "apiBaseUrl": "URL del endpoint de la API",
     "apiBaseUrlDesc": "Configura la URL del endpoint de la API",

@@ -1370,8 +1370,8 @@
       "system": "시스템"
     },
     "apiKey": "API 키",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "이 인스턴스의 서버에 암호화하여 저장",
+    "credentialStorageHintDetail": "인증 정보는 이 인스턴스의 서버에 암호화되어 저장됩니다. 서버는 이 정보를 사용해 사용자를 대신하여 제공업체에 요청을 보냅니다. 인스턴스 운영자가 인증 정보에 접근할 수 있으므로 신뢰할 수 있는 인스턴스에만 키를 입력하세요.",
     "apiKeyDesc": "API 키를 설정하세요",
     "apiBaseUrl": "API 엔드포인트 URL",
     "apiBaseUrlDesc": "API 엔드포인트 URL을 설정하세요",

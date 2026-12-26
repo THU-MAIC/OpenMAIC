@@ -1370,8 +1370,8 @@
       "system": "Theo hệ thống"
     },
     "apiKey": "Khóa API",
-    "credentialStorageHint": "Encrypted on this instance's server",
-    "credentialStorageHintDetail": "Saved encrypted on this instance's server and used to call the provider for you. The operator of this deployment can access it, so only enter keys on instances you trust.",
+    "credentialStorageHint": "Được mã hóa và lưu trên máy chủ của bản triển khai này",
+    "credentialStorageHintDetail": "Thông tin xác thực được mã hóa và lưu trên máy chủ của bản triển khai này. Máy chủ dùng thông tin đó để gửi yêu cầu đến nhà cung cấp thay bạn. Người vận hành có thể truy cập thông tin này, vì vậy bạn chỉ nên nhập khóa trên các bản triển khai bạn tin tưởng.",
     "apiKeyDesc": "Thiết lập khóa API của bạn",
     "apiBaseUrl": "Địa chỉ API",
     "apiBaseUrlDesc": "Thiết lập địa chỉ endpoint API của bạn",
