@@ -1,6 +1,6 @@
 {
   "name": "@openmaic/render-service",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Isolated Node 24 + Chromium + FFmpeg service that renders exported Hyperframes projects to MP4 (OpenMAIC issue #866).",
@@ -15,14 +15,15 @@
     "start:resources": "tsx src/resource-main.ts"
   },
   "dependencies": {
+    "@fastify/busboy": "^3.2.7",
     "@hono/node-server": "^1.13.7",
     "@hyperframes/producer": "^0.7.107",
     "@openmaic/dsl": "0.11.3",
     "@openmaic/renderer": "0.1.14",
+    "@zip.js/zip.js": "^2.29.0",
     "echarts": "^6.0.0",
     "es-module-lexer": "^2.0.0",
     "esbuild": "0.28.1",
-    "fflate": "^0.8.2",
     "hono": "^4.6.14",
     "hyperframes-resource-producer": "npm:@hyperframes/producer@0.8.37",
     "motion": "^12.27.5",
@@ -40,6 +41,7 @@
     "@types/node": "^24",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "fflate": "^0.8.2",
     "typescript": "^5.7.2",
     "vitest": "^4.1.10"
   },

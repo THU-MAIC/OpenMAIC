@@ -91,8 +91,6 @@ const DEVICE_DEXIE_USERS = new Set([
   'lib/device-storage/database.ts',
   // Read-only live evidence for legacy audio on editor issue markers.
   'lib/device-storage/observe-legacy-speech-audio.ts',
-  // Invalidates an export preview when the device media cache changes.
-  'lib/video-export-app/observe-export-changes.ts',
   // Type-only: the undo history's key type.
   'lib/store/snapshot.ts',
 ]);

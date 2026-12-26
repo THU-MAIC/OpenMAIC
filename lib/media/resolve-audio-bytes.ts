@@ -15,8 +15,7 @@ const COMPATIBILITY_AUDIO_FETCH_TIMEOUT_MS = 15_000;
  * is current. Every consumer of allocated audio therefore resolves through this
  * one function, with Dexie kept as the fallback for legacy and imported rows
  * that were never pool-backed. A compatibility row whose local bytes were
- * evicted can still carry a CDN `ossKey`; fetch that final source so playback
- * and every export surface agree that the narration exists.
+ * evicted can still carry a CDN `ossKey`; try it last for playback.
  */
 export async function resolveAudioBlob(audioId: string): Promise<Blob | null> {
   const pooled = await pooledAudioBlob(audioId);
@@ -35,13 +34,6 @@ export async function resolveAudioBlob(audioId: string): Promise<Blob | null> {
   } catch {
     return null;
   }
-}
-
-/** Resolve several ids at once, preserving input order. */
-export async function resolveAudioBlobs(
-  audioIds: readonly string[],
-): Promise<ReadonlyArray<Blob | null>> {
-  return Promise.all(audioIds.map((audioId) => resolveAudioBlob(audioId)));
 }
 
 async function pooledAudioBlob(audioId: string): Promise<Blob | null> {

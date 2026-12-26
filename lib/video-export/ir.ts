@@ -277,6 +277,7 @@ export const VideoSegmentSchema = z.object({
   assetId: z.string().optional(),
   assetRef: z.string().optional(),
   present: z.boolean(),
+  hasAudio: z.boolean().optional(),
   /** True when the target element's geometry could not be resolved. */
   degraded: z.boolean(),
   durationSource: z.enum(['stored', 'capped', 'zero', 'skipped']),
@@ -343,8 +344,8 @@ export const AssetKindSchema = z.enum(['audio', 'image', 'video', 'poster', 'fra
 
 /**
  * A single planned asset in the export zip. The plan is layout + naming only —
- * the actual bytes are collected by the browser-side implementation in the next
- * phase (P1d). `dedupOf` points a later reference at the first entry that owns
+ * the collector supplies the bytes after compilation.
+ * `dedupOf` points a later reference at the first entry that owns
  * the shared asset id.
  */
 export const AssetPlanEntrySchema = z.object({

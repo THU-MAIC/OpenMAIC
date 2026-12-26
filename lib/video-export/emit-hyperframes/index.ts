@@ -24,6 +24,7 @@
 import type {
   PblCoverVisual,
   QuizCoverVisual,
+  QuizQuestionListQuestion,
   QuizQuestionListVisual,
   VideoTimeline,
   VideoTimelineScene,
@@ -778,7 +779,7 @@ function renderVideo(scene: VideoTimelineScene): string[] {
         ? `position:absolute;left:${g.x}%;top:${g.y}%;width:${g.w}%;height:${g.h}%;transform:rotate(${v.rotate}deg);object-fit:contain`
         : `position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain`;
       // data-has-audio: the clip contributes its own soundtrack, mixed at encode.
-      return `<video ${clip} src="${escapeHtml(assetUrl(v.assetRef!))}" data-has-audio="true" style="${style}" playsinline></video>`;
+      return `<video ${clip} src="${escapeHtml(assetUrl(v.assetRef!))}" data-has-audio="${v.hasAudio !== false}" style="${style}" playsinline></video>`;
     });
 }
 
@@ -1016,6 +1017,33 @@ function lineCount(value: string, fontPx: number, widthPx: number, maxLines: num
 
 function requiredLineCount(value: string, fontPx: number, widthPx: number): number {
   return Math.max(1, Math.ceil((textWidthEm(value) * fontPx) / (widthPx * LINE_PACKING)));
+}
+
+/**
+ * Estimate quizQuestionListCss for subtitles without a browser. The compiler
+ * still handles the holds, scroll speed and limits.
+ */
+export function estimateQuizLayout(questions: QuizQuestionListQuestion[], frameHeightPx: number) {
+  const px = (value: number) => Math.round((value * frameHeightPx) / 720);
+  const border = 2 * px(1);
+  // The fixed measurement surface's percentage padding resolves against
+  // Puppeteer's default 800px viewport, independently of the output frame.
+  const viewportHeightPx = frameHeightPx - Math.round(2 * 800 * 0.052) - px(56) - border - px(54);
+  let contentHeightPx = px(16) * (questions.length - 1);
+  for (const { question, type, options } of questions) {
+    // Card padding and borders, prompt lines, type label and gap before answers.
+    const lines = requiredLineCount(question, px(17), px(858));
+    contentHeightPx += px(36) + border + lines * px(17) * 1.5 + px(4) + px(11) * 1.2 + px(14);
+    if (type === 'short_answer') {
+      contentHeightPx += px(70);
+    } else {
+      for (const [index, option] of (options ?? []).entries()) {
+        const optionLines = requiredLineCount(option.label, px(14), px(830));
+        contentHeightPx += (index ? px(8) : 0) + px(20) + border + optionLines * px(14) * 1.4;
+      }
+    }
+  }
+  return { contentHeightPx: Math.round(contentHeightPx), viewportHeightPx, frameHeightPx };
 }
 
 /**

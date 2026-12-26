@@ -558,7 +558,7 @@ If the executables are unavailable, the local extractor is skipped. A configured
 
 ### Optional: MP4 Video Export (Render Service)
 
-The "Export Video" menu builds a self-contained [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project entirely in the browser. Turning that into an MP4 needs Chromium + FFmpeg on Node 24, so it runs in an isolated `render-service` container rather than the app.
+Exporting a classroom as an MP4, or as a [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project to render yourself, needs Chromium + FFmpeg on Node 24, so it runs in an isolated `render-service` container rather than the app.
 
 It's opt-in. Start it with the `video-export` compose profile:
 
@@ -566,7 +566,7 @@ It's opt-in. Start it with the `video-export` compose profile:
 docker compose --profile video-export up --build
 ```
 
-The app auto-detects the service via `RENDER_SERVICE_URL` (preset in `docker-compose.yml`) and enables one-click MP4 rendering. Without the profile — or when `RENDER_SERVICE_URL` is unset — export degrades to downloading the project ZIP for local CLI rendering. See [`render-service/README.md`](render-service/README.md) for standalone setup and tuning (`RENDER_MAX_CONCURRENCY`, etc.). When upgrading, upgrade the render-service together with the app or before it: render jobs are bound to their owner, and a mix of old and new versions fails closed.
+The app auto-detects the service via `RENDER_SERVICE_URL` (preset in `docker-compose.yml`) and then offers both in the export menu. Without the service the menu offers only the subtitles. See [`render-service/README.md`](render-service/README.md) for standalone setup and tuning (`RENDER_MAX_CONCURRENCY`, etc.). When upgrading, upgrade the render-service together with the app or before it: render jobs are bound to their owner, and the menu offers no video while the service is older than the app.
 
 ### Optional: MinerU (Advanced Document Parsing)
 

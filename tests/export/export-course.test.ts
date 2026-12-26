@@ -3,7 +3,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  runtime: { startExport: vi.fn(), getExportSnapshot: vi.fn(), cancelExport: vi.fn() },
+  runtime: {
+    startExport: vi.fn(),
+    getExportSnapshot: vi.fn(),
+    cancelExport: vi.fn(),
+    listExports: vi.fn(),
+  },
   flushStageSave: vi.fn(),
   hasUnsavedCourseEdit: vi.fn(),
   saveAs: vi.fn(),
@@ -31,13 +36,14 @@ vi.mock('@/lib/utils/resumable-upload', async (importOriginal) => ({
 }));
 
 import { exportCourse, resumeExports } from '@/lib/export/export-course';
-import { isExportBusy } from '@/lib/store/export-busy';
+import { useCourseExports } from '@/lib/store/course-exports';
 import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 const { runtime, toast, saveAs } = mocks;
 const t = (key: string, options?: Record<string, unknown>) => String(options?.defaultValue ?? key);
 const DONE = {
   id: 'export-1',
+  format: 'course-package',
   name: 'Tides.maic.zip',
   status: 'succeeded',
   notices: { missingMedia: 0, unavailableHosts: [] },
@@ -71,7 +77,7 @@ describe('exporting a course in the browser', () => {
       return { resource: { id: 'export-1' } };
     });
     const exporting = start();
-    expect(isExportBusy()).toBe(true);
+    expect(useCourseExports.getState().busy).toBe(true);
     await exporting;
     expect(runtime.startExport.mock.calls[0]![0]).toMatchObject({
       id: 'course-1',
@@ -85,7 +91,7 @@ describe('exporting a course in the browser', () => {
     expect(untold()).toEqual(['export-1']);
     toast.success.mock.calls[0]![1].onDismiss();
     expect(untold()).toEqual([]);
-    expect(isExportBusy()).toBe(false);
+    expect(useCourseExports.getState().busy).toBe(false);
   });
 
   it.each([
@@ -96,7 +102,7 @@ describe('exporting a course in the browser', () => {
     await start();
     expect(runtime.startExport).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith('export.error.unsaved', { id: 'toast' });
-    expect(isExportBusy()).toBe(false);
+    expect(useCourseExports.getState().busy).toBe(false);
   });
 
   it('allows another download until the automatic confirmation times out', async () => {
@@ -109,7 +115,7 @@ describe('exporting a course in the browser', () => {
     expect(untold()).toEqual(['export-1']);
     confirmation.onAutoClose();
     expect(untold()).toEqual([]);
-    resumeExports(t);
+    resumeExports(t, { videos: false });
     expect(runtime.getExportSnapshot).toHaveBeenCalledOnce();
   });
 
@@ -117,7 +123,7 @@ describe('exporting a course in the browser', () => {
     answers(DONE);
     await start();
     expect(saveAs).toHaveBeenCalledOnce();
-    resumeExports(t);
+    resumeExports(t, { videos: false });
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
     expect(toast.success.mock.calls[1]![1].action.label).toBe('export.download');
   });
@@ -206,8 +212,8 @@ describe('exporting a course in the browser', () => {
   it('offers the file of an export an earlier page asked for, until dismissed', async () => {
     localStorage.setItem('openmaic.exports', '["export-1"]');
     answers({ ...DONE, status: 'exporting' }, DONE);
-    resumeExports(t);
-    resumeExports(t);
+    resumeExports(t, { videos: false });
+    resumeExports(t, { videos: false });
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalledOnce());
     expect(saveAs).not.toHaveBeenCalled();
     expect(untold()).toEqual(['export-1']);
@@ -226,8 +232,76 @@ describe('exporting a course in the browser', () => {
     runtime.getExportSnapshot
       .mockReset()
       .mockRejectedValue(new RuntimeApiError(404, 'NOT_FOUND', 'internal words'));
-    resumeExports(t);
+    resumeExports(t, { videos: false });
     await vi.waitFor(() => expect(untold()).toEqual([]));
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  describe('of a video', () => {
+    const VIDEO = { ...DONE, format: 'video', name: 'Tides.mp4', courseId: 'course-1' };
+    const list = (videoAvailable: boolean, ...exports: object[]) =>
+      runtime.listExports.mockReset().mockResolvedValue({ videoAvailable, exports });
+    const state = () => useCourseExports.getState();
+    beforeEach(() => useCourseExports.setState({ video: null, videos: [], videoAvailable: false }));
+
+    it('shows where it is, next to other exports, and keeps it for a second download', async () => {
+      const seen: unknown[] = [];
+      const stop = useCourseExports.subscribe(({ video, busy }) =>
+        seen.push(video && { status: video.job?.status, busy }),
+      );
+      answers(
+        { ...VIDEO, status: 'queued', queuePosition: 2 },
+        { ...VIDEO, status: 'exporting', progress: 0.4 },
+        VIDEO,
+      );
+      await exportCourse('course-1', { format: 'video' }, t);
+      stop();
+      expect(seen).toEqual([
+        { status: undefined, busy: false },
+        { status: 'queued', busy: false },
+        { status: 'exporting', busy: false },
+        // The video is there.
+        { status: 'exporting', busy: false },
+        null,
+      ]);
+      // The dialog shows this, so a toast would say it twice.
+      expect(toast.loading).not.toHaveBeenCalled();
+      expect(toast.success).toHaveBeenCalledOnce();
+      expect(saveAs.mock.calls).toEqual([['/api/v1/exports/export-1/content', 'Tides.mp4']]);
+      expect(state().videos).toEqual([VIDEO]);
+    });
+
+    it('says how many videos of the slides it lacks', async () => {
+      answers({ ...VIDEO, notices: { ...DONE.notices, skippedVideos: 2 } });
+      await exportCourse('course-1', { format: 'video' }, t);
+      expect(toast.warning.mock.calls[0]![1].description).toBe('export.videoSkippedClips');
+    });
+
+    it.each([
+      ['video', 'RENDER_UNAVAILABLE', 'export.error.videoUnavailable'],
+      ['video-project', 'EXPORT_TOO_LARGE', 'export.error.videoTooLarge'],
+      ['video', 'RENDER_FAILED', 'export.exportFailed'],
+      ['subtitles-srt', 'EXPORT_EMPTY', 'export.subtitlesEmpty'],
+    ] as const)('says why there is no %s: %s', async (format, errorCode, text) => {
+      answers({ ...VIDEO, format, status: 'failed', errorCode });
+      await exportCourse('course-1', { format }, t);
+      expect(toast.error.mock.calls[0]![0]).toBe(text);
+      expect(state()).toMatchObject({ video: null, busy: false });
+    });
+
+    it('goes on with one that was asked for in another browser, and only with a video', async () => {
+      const other = { ...DONE, id: 'export-2', format: 'pptx', status: 'exporting' };
+      list(true, other, { ...VIDEO, status: 'exporting' }, { ...VIDEO, id: 'export-3' });
+      answers({ ...VIDEO, status: 'exporting' }, VIDEO);
+      resumeExports(t, { videos: true });
+      await vi.waitFor(() => expect(toast.success).toHaveBeenCalledOnce());
+      expect(toast.success.mock.calls[0]![0]).toBe('export.ready');
+      expect(saveAs).not.toHaveBeenCalled();
+      expect(runtime.getExportSnapshot.mock.calls.every(([{ id }]) => id === 'export-1')).toBe(
+        true,
+      );
+      expect(state().videoAvailable).toBe(true);
+      expect(state().videos.map(({ id }) => id)).toEqual(['export-1', 'export-3']);
+    });
   });
 });

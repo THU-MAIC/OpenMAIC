@@ -94,14 +94,26 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     );
   };
 
+  const newCourse = async (headers: Headers, name: string) => {
+    const created = await v1(
+      'POST',
+      '/courses',
+      { 'idempotency-key': `course-${(key += 1)}`, ...headers },
+      { name },
+    );
+    expect(created.status).toBe(202);
+    return ((await created.json()) as { resource: { id: string } }).resource.id;
+  };
+
   it.each([401, 402, 503])(
     'forwards the export headers and the host refusal (%i)',
     async (status) => {
-      vi.stubEnv('RENDER_SERVICE_URL', 'http://render-service:9000');
       const caller = browser();
+      const courseId = await newCourse(caller, 'Tides');
       configureGenerationRunHooks({
         name: 'host',
-        async authorizeExport({ headers, principal }) {
+        async authorizeExport({ headers, principal, ...asked }) {
+          expect(asked).toMatchObject({ courseId, options: { format: 'course-package' } });
           expect(principal.ownerId).toBe(ownerOf(caller));
           expect(headers.get('cookie')).toBe(caller.cookie);
           expect(headers.get('x-plan')).toBe('trial');
@@ -118,9 +130,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       });
       const response = await v1(
         'POST',
-        '/renders',
+        `/courses/${courseId}/exports`,
         { ...caller, 'x-plan': 'trial', 'idempotency-key': 'export-test' },
-        { courseId: 'course-1', name: 'Example.mp4', bytes: 10, fps: 30, quality: 'standard' },
+        { format: 'course-package' },
       );
       expect(response.status).toBe(status);
       expect(response.headers.get('retry-after')).toBe('60');
@@ -149,17 +161,6 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       });
       return { library, sent };
     }
-    const newCourse = async (headers: Headers, name: string) => {
-      const created = await v1(
-        'POST',
-        '/courses',
-        { 'idempotency-key': `course-${(key += 1)}`, ...headers },
-        { name },
-      );
-      expect(created.status).toBe(202);
-      return ((await created.json()) as { resource: { id: string } }).resource.id;
-    };
-
     it('renames, files and deletes courses, and manages folders', async () => {
       const who = browser();
       const { library } = page(who);

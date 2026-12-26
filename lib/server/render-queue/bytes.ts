@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import type { AssetByteStore } from '@openmaic/storage/asset/pg';
 
 import { resolveConfiguredAssetByteStore } from '@/lib/persistence/asset-byte-store';
-import { RENDER_PART_BYTES } from '@/runtime/contract/schema/renders';
+import { RENDER_PART_BYTES } from '@/runtime/contract/schema/imports';
 
 import {
   readRenderJobOutputParts,
@@ -141,17 +141,18 @@ export class RenderPartStoreError extends Error {
 }
 
 /**
- * Store the MP4 `source` as the job's output parts. `record` lists each on the
+ * Store `source` as the job's parts. `record` lists each on the
  * row, and answers false once the job may no longer take parts.
  *
  * Failures of the app's own storage are thrown as {@link RenderPartStoreError};
  * a failure reading `source` is thrown as it is. Answers the total size, or
  * null when the job stopped taking parts.
  */
-export async function writeRenderOutput(
+export async function writeRenderParts(
   jobId: string,
   source: AsyncIterable<Uint8Array>,
   record: (part: RenderJobPart, totalBytes: number, queryable: Queryable) => Promise<boolean>,
+  kind: RenderPartKind = 'output',
 ): Promise<number | null> {
   let total = 0;
   for await (const chunk of parts(source)) {
@@ -160,7 +161,7 @@ export async function writeRenderOutput(
     let kept: boolean;
     try {
       const { withTransaction } = await renderQueuePersistence();
-      kept = await storeRenderPart(jobId, 'output', part, chunk, (store) =>
+      kept = await storeRenderPart(jobId, kind, part, chunk, (store) =>
         withTransaction(async (tx) => {
           if (!(await record(part, total, tx))) return false;
           await store(tx);

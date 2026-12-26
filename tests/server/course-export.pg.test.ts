@@ -21,6 +21,18 @@ vi.mock('@/lib/server/course-export/assets', async (importOriginal) => {
       const assets = await actual.courseAssets(ownerId);
       return {
         ...assets,
+        identify: async (ref: string) => {
+          const file = await assets.identify(ref);
+          const stream = file?.stream;
+          if (!stream) return file;
+          return {
+            ...file,
+            async *stream(signal: AbortSignal) {
+              await mocks.beforeRead?.();
+              yield* stream(signal);
+            },
+          };
+        },
         read: async (ref: string) => {
           await mocks.beforeRead?.();
           return assets.read(ref);
@@ -31,15 +43,29 @@ vi.mock('@/lib/server/course-export/assets', async (importOriginal) => {
 });
 
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
+import * as proxy from '@/lib/server/proxy-fetch';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import { persistClassroomMediaBytes } from '@/lib/server/classroom-media-bytes';
 import { CLASSROOMS_DIR } from '@/lib/server/classroom-storage';
 import { exportCourse, startCourseExportRunner } from '@/lib/server/course-export/runner';
 import { startCourseImportRunner } from '@/lib/server/course-import/runner';
+import {
+  configureGenerationRunHooks,
+  type ExportContext,
+  type ExportDecision,
+} from '@/lib/server/generation-run-hooks';
+import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { packageBuiltin } from '@/lib/server/pbl-v3/project-package';
 import { JobLeaseLostError } from '@/lib/server/render-queue/job-errors';
-import { claimJob, resetRenderJobSchemaForTests } from '@/lib/server/render-queue/store';
+import { readRenderParts, renderJobBytes } from '@/lib/server/render-queue/bytes';
+import { prepareRenderInput } from '@/lib/server/render-queue/source';
+import {
+  claimRenderJob,
+  releaseRenderJob,
+  claimJob,
+  resetRenderJobSchemaForTests,
+} from '@/lib/server/render-queue/store';
 import type { JobWorkerHandle } from '@/lib/server/render-queue/worker';
 import { RENDER_PART_BYTES } from '@/runtime/contract';
 import { RuntimeApiError, type RuntimeClient } from '@/runtime/contract/generated/sdk';
@@ -181,15 +207,197 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('course exports on PostgreSQL', ()
 
   afterEach(async () => {
     mocks.beforeRead = null;
+    resetGenerationRunHooksForTests();
     await runner?.stop({ timeoutMs: 5000 });
     runner = undefined;
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   afterAll(async () => {
     await importer?.stop({ timeoutMs: 5000 });
     await kernel?.close();
     resetRenderJobSchemaForTests();
+  });
+
+  it('refuses videos without a service and makes subtitles locally', async () => {
+    vi.stubEnv('RENDER_SERVICE_URL', '');
+    const courseId = await courseOf(await packageOf());
+    expect((await client.listExports()).videoAvailable).toBe(false);
+    for (const format of ['video', 'video-project'] as const) {
+      expect(
+        await refusal(
+          client.startExport({ id: courseId, idempotencyKey: newKey(), body: { format } }),
+        ),
+      ).toEqual({ status: 501, code: 'RENDER_UNAVAILABLE' });
+    }
+    start();
+    for (const format of ['subtitles-srt', 'subtitles-vtt'] as const) {
+      const { id } = (
+        await client.startExport({ id: courseId, idempotencyKey: newKey(), body: { format } })
+      ).resource;
+      expect(await ended(() => poll(id))).toMatchObject({ name: 'Tides.' + format.slice(-3) });
+      expect(Buffer.from(await contentOf(id)).toString()).toContain('Hello');
+    }
+  });
+
+  it('skips a missing video when estimating subtitle times', async () => {
+    vi.stubEnv('RENDER_SERVICE_URL', '');
+    const courseId = await courseOf(await packageOf());
+    await pool.query(
+      "UPDATE document_scenes SET data=jsonb_set(data,'{actions}',$2::jsonb) WHERE stage_id=$1 AND data->>'title'='Sea'",
+      [courseId, JSON.stringify([{ id: 'play', type: 'play_video', elementId: 'v' }])],
+    );
+    await pool.query("DELETE FROM asset_entries WHERE mime='video/mp4'");
+    start();
+    const { id } = (
+      await client.startExport({
+        id: courseId,
+        idempotencyKey: newKey(),
+        body: { format: 'subtitles-srt' },
+      })
+    ).resource;
+    expect(await ended(() => poll(id))).toMatchObject({
+      notices: { missingMedia: 0, skippedVideos: 1 },
+    });
+  });
+
+  it.each(['restart', 'cancel'])('%s during source packaging', async (mode) => {
+    vi.stubEnv('RENDER_SERVICE_URL', 'http://localhost:9000');
+    vi.spyOn(proxy, 'proxyFetch').mockResolvedValueOnce(
+      Response.json({ sourceVersion: 1 }, { headers: { 'x-openmaic-render-owner-bound': '1' } }),
+    );
+    const courseId = await courseOf(await packageOf());
+    const { id } = (
+      await client.startExport({
+        id: courseId,
+        idempotencyKey: newKey(),
+        body: { format: 'video-project' },
+      })
+    ).resource;
+    expect(await poll(id)).toMatchObject({ queuePosition: 0, name: 'Tides-video.zip' });
+    // Video and local exports have independent admission limits.
+    expect(await poll(await ask(courseId))).toMatchObject({
+      status: 'queued',
+      format: 'course-package',
+    });
+    expect(await refusal(ask(courseId))).toEqual({ status: 429, code: 'ACTIVE_EXPORT_LIMIT' });
+    const claim = async () =>
+      (await claimRenderJob(newKey(), { dispatch: true, leaseTtlMs: 5000 }))!;
+    const first = await claim();
+    const held = holdRead();
+    const signal = new AbortController().signal;
+    const old = expect(prepareRenderInput(first, signal)).rejects.toBeInstanceOf(JobLeaseLostError);
+    await held.reached;
+    mocks.beforeRead = null;
+    if (mode === 'cancel') await client.cancelExport({ id, idempotencyKey: newKey() });
+    else await releaseRenderJob(first.lease);
+    held.goOn();
+    await old;
+    if (mode === 'cancel') {
+      expect(await poll(id)).toMatchObject({ status: 'cancelled' });
+      return;
+    }
+    const next = await claim();
+    await prepareRenderInput(next, signal);
+    expect(next.job.inputParts.length).toBeGreaterThan(1);
+    await releaseRenderJob(next.lease);
+    const resumed = await claim();
+    await prepareRenderInput(resumed, signal);
+    expect(resumed.job.inputParts).toEqual(next.job.inputParts);
+    const store = await renderJobBytes(pool, id, 'input');
+    const chunks = [];
+    for await (const chunk of readRenderParts(store, resumed.job.inputParts)) chunks.push(chunk);
+    const zip = await openBytes(Buffer.concat(chunks));
+    const manifest = JSON.parse(Buffer.from(await zip.read('source.json')).toString());
+    expect(manifest).toMatchObject({
+      version: 1,
+      format: 'video-project',
+      resolution: '1080p',
+      fps: 30,
+      quality: 'standard',
+      burnInSubtitles: false,
+      stage: { name: 'Tides' },
+    });
+    await client.cancelExport({ id, idempotencyKey: newKey() });
+    expect(
+      (
+        await pool.query('SELECT 1 FROM asset_prefixed_bytes WHERE prefix=$1', [
+          `render-jobs/${id}/input/`,
+        ])
+      ).rows,
+    ).toEqual([]);
+    for (const path of zip.files.keys()) expect(path).toMatch(/^(source\.json|media\/\d+)$/);
+  });
+
+  describe('authorizeExport of a host', () => {
+    const jobs = async () =>
+      (await pool.query("SELECT id FROM render_jobs WHERE kind = 'export'")).rows;
+    const allow = { allow: true } as const;
+    /** Again, after the import of the course has read them. */
+    const configure = (hooks: Parameters<typeof configureGenerationRunHooks>[0]) => {
+      resetGenerationRunHooksForTests();
+      configureGenerationRunHooks(hooks);
+    };
+
+    it('is asked once per command about every format, after the limits', async () => {
+      const courseId = await courseOf(await packageOf());
+      const authorizeExport = vi.fn(async (_context: ExportContext) => allow);
+      configure({ name: 'host', authorizeExport });
+      const input = {
+        id: courseId,
+        idempotencyKey: newKey(),
+        body: { format: 'pptx', placeholders: false } as const,
+      };
+      const first = await client.startExport(input);
+      expect(authorizeExport).toHaveBeenCalledExactlyOnceWith({
+        principal: expect.objectContaining({ ownerId: OWNER }),
+        exportId: first.resource.id,
+        courseId,
+        options: input.body,
+        headers: expect.any(Headers),
+      });
+      expect(await client.startExport(input)).toEqual({ ...first, duplicate: true });
+      expect(await refusal(ask(courseId))).toEqual({ status: 429, code: 'ACTIVE_EXPORT_LIMIT' });
+      expect(await refusal(ask('no-such-course'))).toEqual(NOT_FOUND);
+      expect(authorizeExport).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses with its status, code and message, and the key can be used again', async () => {
+      const courseId = await courseOf(await packageOf());
+      const refused = { allow: false, status: 402, code: 'NO_CREDIT', message: 'Top up' } as const;
+      const authorizeExport = vi
+        .fn<() => Promise<ExportDecision>>()
+        .mockResolvedValue(allow)
+        .mockResolvedValueOnce(refused);
+      configure({ name: 'host', authorizeExport });
+      const key = newKey();
+      await expect(ask(courseId, client, key)).rejects.toMatchObject({
+        status: 402,
+        code: 'NO_CREDIT',
+        message: 'Top up',
+      });
+      expect(await jobs()).toEqual([]);
+      const id = await ask(courseId, client, key);
+      expect(await jobs()).toEqual([{ id }]);
+    });
+
+    it.each(['throws', 'answers with an invalid code'])(
+      'exports nothing when the host %s',
+      async (failure) => {
+        const courseId = await courseOf(await packageOf());
+        configure({
+          name: 'host',
+          async authorizeExport() {
+            if (failure === 'throws') throw new Error('host failed');
+            return { allow: false, status: 403, code: 'invalid', message: 'Refused' };
+          },
+        });
+        expect(await refusal(ask(courseId))).toEqual({ status: 500, code: 'INTERNAL_ERROR' });
+        expect(await jobs()).toEqual([]);
+      },
+    );
   });
 
   it('makes a package that holds the whole course and imports again', async () => {

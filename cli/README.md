@@ -194,12 +194,19 @@ openmaic profile set --bio ""                  # remove it
 ```bash
 openmaic export <course-id>                    # the whole course as <name>.maic.zip
 openmaic export <course-id> -o backup.maic.zip # never over an existing file
+openmaic export <course-id> --format video --resolution 1080p --fps 30 --quality standard --burn-in-subtitles
+openmaic export <course-id> --format video-project
+openmaic export <course-id> --format subtitles-srt  # or subtitles-vtt
 openmaic export <course-id> --format pptx      # or resource-pack, html, script-md, script-docx
 ```
 
 - The runtime makes the file from the course as it is saved then; the command
   waits for it and saves it. Media that is gone, and what the interactive pages
   still load from the network, is said on stderr, or as `notices` with `--json`.
+- `video` (MP4) and `video-project` (Hyperframes ZIP) require a render service.
+  Choose 720p, 1080p (default) or 4k, 24, 30 (default) or 60 fps, and draft,
+  standard (default) or high quality. Subtitles are separate unless burned in.
+  Without a service, subtitle timing uses media headers and estimated quiz layout.
 - `pptx` and `resource-pack` have a slide for each quiz, project and interactive
   page, unless you add `--slides-only`. `html` is one page that plays offline,
   with the narration and videos if you add `--narration`; one that would be too

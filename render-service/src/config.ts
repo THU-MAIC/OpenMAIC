@@ -49,11 +49,7 @@ export const config = {
   resourceProfile,
   /** Renders that execute simultaneously; fixed by the selected resource profile. */
   maxConcurrency: resourceProfile.maxConcurrency,
-  /**
-   * Archives extracted simultaneously. Extraction holds the expanded archive in
-   * memory, so this bounds the RAM multiplier (≈ this × maxExpandedBytes) even
-   * when many jobs are admitted at once. Defaults to the render concurrency.
-   */
+  /** Limit simultaneous uploads and extractions, including scratch disk writes. */
   maxConcurrentExtractions: resourceProfile.maxConcurrentExtractions,
   /** Explicit per-job worker count fixed by the selected resource profile. */
   producerWorkers: resourceProfile.producerWorkers,
@@ -112,7 +108,7 @@ export const config = {
 
   // ---- Archive limits (ZIP-bomb / DoS guards, enforced before extraction) ----
   /** Max compressed upload size accepted (bytes). */
-  maxUploadBytes: intEnv('RENDER_MAX_UPLOAD_BYTES', 300 * MB),
+  maxUploadBytes: intEnv('RENDER_MAX_UPLOAD_BYTES', 320 * MB),
   /** Max number of entries in the archive. */
   maxEntries: intEnv('RENDER_MAX_ENTRIES', 5000),
   /** Max expanded size of any single entry (bytes). */

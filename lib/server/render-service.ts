@@ -1,11 +1,8 @@
 /**
- * Server-side config + helpers for the isolated MP4 render service (issue #866).
- *
- * The render service is an opt-in capability: it's only reachable when
- * `RENDER_SERVICE_URL` is set. When unset, the app degrades to letting the user
- * download the project ZIP for local CLI rendering, so callers treat "not
- * configured" as a normal, expected state — not an error.
+ * The isolated render service (`render-service/`) is optional. Only it makes
+ * videos, and the app offers them while it answers.
  */
+import { VIDEO_SOURCE_VERSION } from '@/lib/video-export/source-version';
 import { proxyFetch } from '@/lib/server/proxy-fetch';
 import { createLogger } from '@/lib/logger';
 
@@ -65,6 +62,8 @@ export function resolveRenderServiceUrl(): { url: string } | { error: 'not_confi
 
 export interface RenderServiceCapability {
   enabled: boolean;
+  /** It takes the course packages this app makes: videos can be exported. */
+  video?: boolean;
   /** Omitted when a compatible service does not report admission state. */
   accepting?: boolean;
   interactiveRuntimeCheck?: boolean;
@@ -86,12 +85,14 @@ export async function getRenderServiceCapability(): Promise<RenderServiceCapabil
     // Admission state is optional, but owner binding is mandatory. This keeps a
     // newer app from advertising an older, unscoped render service as usable.
     const body = (await res.json().catch(() => null)) as {
+      sourceVersion?: unknown;
       accepting?: unknown;
       interactiveRuntimeCheck?: unknown;
       interactiveRuntimeHostedLibraries?: unknown;
     } | null;
     return {
       enabled: true,
+      ...(body?.sourceVersion === VIDEO_SOURCE_VERSION ? { video: true } : {}),
       ...(typeof body?.accepting === 'boolean' ? { accepting: body.accepting } : {}),
       ...(body?.interactiveRuntimeCheck === true ? { interactiveRuntimeCheck: true } : {}),
       ...(body?.interactiveRuntimeHostedLibraries === true

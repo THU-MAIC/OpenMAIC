@@ -7,7 +7,7 @@ import {
   type RenderJobStatus,
 } from '@/lib/server/render-queue/store';
 import type { ImportList, ImportSnapshot, ImportStatus } from '@/runtime/contract/schema/imports';
-import { RENDER_PART_BYTES } from '@/runtime/contract/schema/renders';
+import { RENDER_PART_BYTES } from '@/runtime/contract/schema/imports';
 
 const STATUS: Record<RenderJobStatus, ImportStatus> = {
   uploading: 'uploading',

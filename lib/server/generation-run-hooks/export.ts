@@ -26,7 +26,7 @@ export async function admitExport(context: ExportContext): Promise<void> {
     throw new HostRefusedError(
       500,
       'INTERNAL_ERROR',
-      'The server could not check whether this video may be exported.',
+      'The server could not check whether this course may be exported.',
     );
   }
   throw new HostRefusedError(refusal.status, refusal.code, refusal.message, refusal.headers);

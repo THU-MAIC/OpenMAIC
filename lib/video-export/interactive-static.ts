@@ -9,7 +9,7 @@ export const INTERACTIVE_SETTLE_MS = 250;
 /** postMessage discriminator shared by the packaged child page and parent composition. */
 export const INTERACTIVE_STATIC_MESSAGE_FLAG = '__openmaicInteractiveStatic';
 
-/** Stable preparation failures recorded by the browser-side adapter. */
+/** Stable preparation failures recorded by the source package builder. */
 export type InteractiveHtmlFailure =
   | 'missing-html'
   | 'packaging-failed'

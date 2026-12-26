@@ -80,10 +80,10 @@ const materials: NotificationSource = {
 };
 
 /** Jobs. An expired one is not named again: its snapshot says when that is. */
-const jobs = (type: ResourceType, kind: JobKind): NotificationSource => ({
+const jobs = (type: ResourceType, ...kinds: JobKind[]): NotificationSource => ({
   type,
   select: `SELECT id, seq, updated_at FROM render_jobs
-            WHERE owner_id = $1 AND kind = '${kind}' AND options IS NOT NULL`,
+            WHERE owner_id = $1 AND kind IN ('${kinds.join("','")}') AND options IS NOT NULL`,
   startsWith: 'changes',
   provision: renderQueuePersistence,
 });
@@ -111,9 +111,8 @@ export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   sessions,
   materials,
   counted('material-folder'),
-  jobs('render', 'video'),
   jobs('import', 'course-import'),
-  jobs('export', 'export'),
+  jobs('export', 'export', 'video'),
   modelSettings,
   counted('skill'),
   counted('agent'),

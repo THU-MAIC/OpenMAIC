@@ -11,6 +11,12 @@ import { CourseId } from './courses';
 export const ExportId = Type.String({ pattern: '^[^\\u0000]+$' });
 
 export const ExportFormat = Type.Union([
+  Type.Literal('video', { description: 'An MP4 video.' }),
+  Type.Literal('video-project', {
+    description: 'The project the video is rendered from, as a ZIP.',
+  }),
+  Type.Literal('subtitles-srt'),
+  Type.Literal('subtitles-vtt'),
   Type.Literal('course-package', {
     description: 'The whole course with its media (`.maic.zip`), to import it again.',
   }),
@@ -29,6 +35,20 @@ export type ExportFormat = Static<typeof ExportFormat>;
 
 export const StartExportBody = Type.Object({
   format: ExportFormat,
+  resolution: Type.Optional(
+    Type.Union([Type.Literal('720p'), Type.Literal('1080p'), Type.Literal('4k')], {
+      default: '1080p',
+    }),
+  ),
+  fps: Type.Optional(
+    Type.Union([Type.Literal(24), Type.Literal(30), Type.Literal(60)], { default: 30 }),
+  ),
+  quality: Type.Optional(
+    Type.Union([Type.Literal('draft'), Type.Literal('standard'), Type.Literal('high')], {
+      default: 'standard',
+    }),
+  ),
+  burnInSubtitles: Type.Optional(Type.Boolean({ default: false })),
   language: Type.Optional(
     Type.String({
       minLength: 1,
@@ -71,6 +91,7 @@ export type ExportStatus = Static<typeof ExportStatus>;
 
 export const ExportNotices = Type.Object(
   {
+    skippedVideos: Type.Optional(Type.Integer({ minimum: 0 })),
     missingMedia: Type.Integer({
       minimum: 0,
       description: 'Images, audio and videos of the course whose file is not there any more.',
@@ -91,6 +112,12 @@ export const ExportSnapshot = Type.Object({
   format: ExportFormat,
   name: Type.String({ description: 'The name of the file.' }),
   status: ExportStatus,
+  queuePosition: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description: 'Queued videos ahead of this one. Changes independently of seq.',
+    }),
+  ),
   progress: Type.Number({
     minimum: 0,
     maximum: 1,
@@ -114,6 +141,10 @@ export const ExportSnapshot = Type.Object({
 export type ExportSnapshot = Static<typeof ExportSnapshot>;
 
 export const ExportList = Type.Object({
+  videoAvailable: Type.Boolean({
+    description:
+      'Whether `video` and `video-project` can be made: a render service of this version answers.',
+  }),
   exports: Type.Array(ExportSnapshot, {
     description: 'The owner’s, newest first, until they expire.',
   }),

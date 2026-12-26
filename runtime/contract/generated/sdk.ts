@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.33.0';
+export const CONTRACT_VERSION = '0.34.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -205,7 +205,7 @@ export type ClassroomChatStreamFrame = ClassroomChatEvent | CaughtUpFrame | Resy
 /** Every non-2xx answer. */
 export type ErrorBody = {
   error: {
-    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_QUEUE_FULL, ACTIVE_RENDER_LIMIT, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own. */
+    /** Stable and machine-readable; choose what to tell the user by it. The runtime's own codes: UNAUTHENTICATED, FORBIDDEN, NOT_FOUND, INVALID_REQUEST, METHOD_NOT_ALLOWED, NOT_IMPLEMENTED, INTERNAL_ERROR, RUNTIME_UNAVAILABLE, TOO_MANY_STREAMS, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, CONFLICT, COURSE_DELETED, COURSE_EXISTS, COURSE_GENERATING, COURSE_ID_TAKEN, COURSE_NOT_FOUND, COURSE_TOO_LARGE, COURSE_VERSION_UNSUPPORTED, COURSE_COPY_UNSUPPORTED, COPY_LIMIT_REACHED, QUIZ_ATTEMPT_MOVED, QUIZ_CHANGED, FOLDER_NOT_FOUND, FOLDER_NAME_EMPTY, FOLDER_NAME_TOO_LONG, FOLDER_NAME_DUPLICATE, FOLDER_LIMIT_REACHED, SESSION_NOT_ACTIVE, QUESTION_CLOSED, INVALID_ANSWER, UNKNOWN_SKILL, TURN_CHECK_FAILED, START_CHECK_FAILED, CONTEXT_BUDGET_EXCEEDED, SKILL_INVALID, SKILL_NAME_INVALID, SKILL_DUPLICATE, SKILL_LIMIT_REACHED, AGENT_EXISTS, AGENT_LIMIT_REACHED, BUILT_IN_AGENT_READ_ONLY, PBL_BACKGROUND_ACCESS_REQUIRED, PBL_BUSY, PBL_NOT_FOUND, PBL_PACKAGE_INVALID, PBL_PROJECT_UNAVAILABLE, PBL_RUNNER_DISABLED, PBL_WORKSPACE_MANAGED, INVALID_ENGINE_TRANSITION, COURSE_ERROR_CODE_REQUIRED, COURSE_LIFECYCLE_CONFLICT, COURSE_NOT_ACTIVE, COURSE_NOT_COMPLETED, COURSE_RELEASE_IMMUTABLE_MISMATCH, COURSE_RELEASE_MISMATCH, SANDBOX_ARCHIVE_INVALID, SANDBOX_BODY_TOO_LARGE, SANDBOX_BUSY, SANDBOX_CHECKPOINT_CONFIG, SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE, SANDBOX_CONFIG_INVALID, SANDBOX_CONFLICT, SANDBOX_CSRF, SANDBOX_DISABLED, SANDBOX_FILE_ENCODING, SANDBOX_FILE_NOT_FOUND, SANDBOX_FILE_REFUSED, SANDBOX_FILE_TOO_LARGE, SANDBOX_GRANT_EXPIRED, SANDBOX_INVALID_REQUEST, SANDBOX_KEY_UNREADABLE, SANDBOX_LIMIT, SANDBOX_NOT_FOUND, SANDBOX_PREVIEW_CAPACITY, SANDBOX_PREVIEW_FORBIDDEN, SANDBOX_PREVIEW_UNAVAILABLE, SANDBOX_SESSION_FORBIDDEN, SANDBOX_SETTINGS_FORBIDDEN, SANDBOX_SETTINGS_LOCKED, SANDBOX_STORAGE_LIMIT, SANDBOX_STORAGE_UNAVAILABLE, SANDBOX_UNAVAILABLE, SANDBOX_UNSUPPORTED, ASSET_STORAGE_PERMISSION, CHECKPOINT_ARCHIVE_LIMIT, CHECKPOINT_CHANGED, CHECKPOINT_UNSUPPORTED_FILES, CHECKPOINT_WORKSPACE_FULL, CHECKPOINT_WORKSPACE_PERMISSION, MATERIAL_NOT_FOUND, MATERIAL_QUOTA_EXCEEDED, ASSET_QUOTA_EXCEEDED, CONTENT_UNAVAILABLE, INVALID_NAME, UNSUPPORTED_TYPE, INVALID_SIZE, INVALID_PART, UPLOAD_CHECK_FAILED, UPLOAD_INCOMPLETE, CONTENT_MISMATCH, ALREADY_PROCESSING, NOT_PROCESSING, RENDER_UNAVAILABLE, RENDER_FAILED, RENDER_REJECTED, RENDER_LOST, UPLOAD_ABANDONED, STORAGE_UNSUPPORTED, IMPORT_QUEUE_FULL, ACTIVE_IMPORT_LIMIT, IMPORT_INVALID_PACKAGE, IMPORT_INVALID_COURSE, IMPORT_UNSUPPORTED_VERSION, IMPORT_TOO_LARGE, IMPORT_FAILED, EXPORT_QUEUE_FULL, ACTIVE_EXPORT_LIMIT, EXPORT_TOO_LARGE, EXPORT_PROJECT_UNAVAILABLE, EXPORT_FAILED, ACTIVE_RUN_LIMIT, RUN_STATE_CONFLICT, GENERATION_FAILED, QWEN_VC_RECLONE_REQUIRED, CONTENT_SENSITIVE, MEDIA_PLACEMENT_FAILED, TASK_CONNECTION_CHANGED, MISSING_API_KEY, MISSING_REQUIRED_FIELD, MODEL_CONFIG_INVALID, INVALID_URL, PROVIDER_DISABLED, PROVIDER_AUTH_FAILED, PLAN_CONNECTION_EXPIRED, PROVIDER_NOT_FOUND, PROVIDER_UNREACHABLE, PROVIDER_QUOTA_EXHAUSTED, PROVIDER_ACTION_REQUIRED, RATE_LIMITED, UPSTREAM_ERROR, REDIRECT_NOT_ALLOWED, SLOT_LOCKED, UNKNOWN_SLOT, UNKNOWN_PROVIDER, INVALID_ASSIGNMENT, INVALID_PROVIDER, INVALID_SETTINGS, PROVIDER_RESERVED, PROVIDERS_NOT_ALLOWED, TRANSCRIPTION_FAILED, ASR_INPUT_TOO_LARGE, VOICE_CONTEXT_REQUIRED, RECONNECT, PHONE_REQUIRED, AGREEMENTS_CHANGED, NOT_ON_SALE. A host may answer codes of its own. */
     code: string;
     /** Machine-readable detail, for example the cause of a file conflict. */
     reason?: string;
@@ -226,7 +226,6 @@ export type ResourceRef = {
     | 'session'
     | 'material'
     | 'material-folder'
-    | 'render'
     | 'import'
     | 'export'
     | 'pbl_study'
@@ -296,7 +295,7 @@ export type Capabilities = {
   contractVersion: string;
   /** The OpenMAIC release the runtime runs. */
   runtimeVersion: string;
-  /** Enabled features. Known names: generations, courses, folders, sessions, materials, renders, imports, exports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones. */
+  /** Enabled features. Known names: generations, courses, folders, sessions, materials, imports, exports, notifications, classroom-chats, profile, preferences, model-settings, plans, speech, skills, agents, usage. Ignore unknown ones. */
   features: string[];
   /** The principal of the request, and how it was authenticated. */
   principal: CallerPrincipal;
@@ -1155,63 +1154,6 @@ export type MaterialFolderList = {
   folders: MaterialFolder[];
 };
 
-export type RenderStatus =
-  | 'uploading'
-  | 'queued'
-  | 'rendering'
-  | 'succeeded'
-  | 'failed'
-  | 'cancelled';
-
-export type RenderSnapshot = {
-  id: string;
-  seq: number;
-  courseId: string;
-  /** The file name of the video. */
-  name: string;
-  status: RenderStatus;
-  /** How much of it is rendered. */
-  progress: number;
-  /** While it is `queued`: how many are ahead of it. It is not part of what `seq` counts. */
-  queuePosition?: number;
-  /** Why it failed. Stable and machine-readable. */
-  errorCode?: string;
-  /** The size of the video, once it succeeded. */
-  bytes?: number;
-  /** Milliseconds since 1970. */
-  createdAt: number;
-  /** Once it has ended: when it is removed, with its video, in milliseconds since 1970. */
-  expiresAt?: number;
-  /** Only while it is `uploading`. */
-  upload?: {
-    /** The size of every part but the last, which holds the rest. */
-    partBytes: number;
-    /** The parts received: go on with the one after them. They are not part of what `seq` counts. */
-    receivedParts: number;
-    /** When the upload is given up unless another part arrives, in milliseconds since 1970. */
-    expiresAt: number;
-  };
-};
-
-export type RenderList = {
-  /** Whether this installation can render videos now. */
-  available: boolean;
-  /** Whether there is room in the queue. */
-  accepting: boolean;
-  /** The owner’s, newest first, until they expire. */
-  renders: RenderSnapshot[];
-};
-
-export type RegisterRenderBody = {
-  courseId: string;
-  /** The file name the video gets, such as `Tides.mp4`. */
-  name: string;
-  /** The size of the archive. */
-  bytes: number;
-  fps: 24 | 30 | 60;
-  quality: 'draft' | 'standard' | 'high';
-};
-
 export type ImportStatus =
   | 'uploading'
   | 'queued'
@@ -1262,6 +1204,10 @@ export type RegisterImportBody = {
 };
 
 export type ExportFormat =
+  | 'video'
+  | 'video-project'
+  | 'subtitles-srt'
+  | 'subtitles-vtt'
   | 'course-package'
   | 'pptx'
   | 'resource-pack'
@@ -1273,6 +1219,7 @@ export type ExportStatus = 'queued' | 'exporting' | 'succeeded' | 'failed' | 'ca
 
 /** What the file lacks. */
 export type ExportNotices = {
+  skippedVideos?: number;
   /** Images, audio and videos of the course whose file is not there any more. */
   missingMedia: number;
   /** Where interactive pages load something from that could not be put into the file. They still need the network for it. */
@@ -1287,6 +1234,8 @@ export type ExportSnapshot = {
   /** The name of the file. */
   name: string;
   status: ExportStatus;
+  /** Queued videos ahead of this one. Changes independently of seq. */
+  queuePosition?: number;
   /** How much of the course is in the file, while it is `exporting`. */
   progress: number;
   /** Why it failed. Stable and machine-readable. */
@@ -1302,12 +1251,18 @@ export type ExportSnapshot = {
 };
 
 export type ExportList = {
+  /** Whether `video` and `video-project` can be made: a render service of this version answers. */
+  videoAvailable: boolean;
   /** The owner’s, newest first, until they expire. */
   exports: ExportSnapshot[];
 };
 
 export type StartExportBody = {
   format: ExportFormat;
+  resolution?: '720p' | '1080p' | '4k';
+  fps?: 24 | 30 | 60;
+  quality?: 'draft' | 'standard' | 'high';
+  burnInSubtitles?: boolean;
   /** The language of what the file says besides the course, such as `en-US`, which is also what one OpenMAIC lacks becomes. */
   language?: string;
   /** Where the course is on the web. A `pptx`, `resource-pack` or `html` links there for what only works online. Without it the installation’s own address is used, where it has one. */
@@ -3268,43 +3223,6 @@ export const OPERATIONS = {
     command: true,
     answer: 'json',
   },
-  listRenders: { method: 'GET', path: '/v1/renders', query: [], command: false, answer: 'json' },
-  registerRender: { method: 'POST', path: '/v1/renders', query: [], command: true, answer: 'json' },
-  putRenderPart: {
-    method: 'PUT',
-    path: '/v1/renders/{id}/parts/{number}',
-    query: [],
-    command: false,
-    answer: 'json',
-  },
-  completeRender: {
-    method: 'POST',
-    path: '/v1/renders/{id}/complete',
-    query: [],
-    command: true,
-    answer: 'json',
-  },
-  cancelRender: {
-    method: 'POST',
-    path: '/v1/renders/{id}/cancel',
-    query: [],
-    command: true,
-    answer: 'json',
-  },
-  getRenderSnapshot: {
-    method: 'GET',
-    path: '/v1/renders/{id}/snapshot',
-    query: [],
-    command: false,
-    answer: 'json',
-  },
-  getRenderContent: {
-    method: 'GET',
-    path: '/v1/renders/{id}/content',
-    query: [],
-    command: false,
-    answer: 'bytes',
-  },
   listImports: { method: 'GET', path: '/v1/imports', query: [], command: false, answer: 'json' },
   registerImport: { method: 'POST', path: '/v1/imports', query: [], command: true, answer: 'json' },
   putImportPart: {
@@ -4388,40 +4306,6 @@ export type DeleteMaterialFolderInput = {
   idempotencyKey: string;
 };
 
-export type ListRendersInput = Record<string, never>;
-
-export type RegisterRenderInput = {
-  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
-  idempotencyKey: string;
-  body: RegisterRenderBody;
-};
-
-export type PutRenderPartInput = {
-  id: string;
-  number: string;
-  body: BodyInit;
-};
-
-export type CompleteRenderInput = {
-  id: string;
-  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
-  idempotencyKey: string;
-};
-
-export type CancelRenderInput = {
-  id: string;
-  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
-  idempotencyKey: string;
-};
-
-export type GetRenderSnapshotInput = {
-  id: string;
-};
-
-export type GetRenderContentInput = {
-  id: string;
-};
-
 export type ListImportsInput = Record<string, never>;
 
 export type RegisterImportInput = {
@@ -5162,23 +5046,6 @@ export interface RuntimeClient {
     input: DeleteMaterialFolderInput,
     options?: RequestOptions,
   ): Promise<CommandReceipt>;
-  /** GET /v1/renders: Whether videos can be rendered, and the owner’s video exports. */
-  listRenders(input?: ListRendersInput, options?: RequestOptions): Promise<RenderList>;
-  /** POST /v1/renders: Register a video export. */
-  registerRender(input: RegisterRenderInput, options?: RequestOptions): Promise<CommandReceipt>;
-  /** PUT /v1/renders/{id}/parts/{number}: Send one part of the archive. */
-  putRenderPart(input: PutRenderPartInput, options?: RequestOptions): Promise<RenderSnapshot>;
-  /** POST /v1/renders/{id}/complete: Complete the upload, and queue the export. */
-  completeRender(input: CompleteRenderInput, options?: RequestOptions): Promise<CommandReceipt>;
-  /** POST /v1/renders/{id}/cancel: Cancel an export, or give up its upload. */
-  cancelRender(input: CancelRenderInput, options?: RequestOptions): Promise<CommandReceipt>;
-  /** GET /v1/renders/{id}/snapshot: The current state of a video export. */
-  getRenderSnapshot(
-    input: GetRenderSnapshotInput,
-    options?: RequestOptions,
-  ): Promise<RenderSnapshot>;
-  /** GET /v1/renders/{id}/content: The rendered video. */
-  getRenderContent(input: GetRenderContentInput, options?: RequestOptions): Promise<Response>;
   /** GET /v1/imports: The owner’s course imports. */
   listImports(input?: ListImportsInput, options?: RequestOptions): Promise<ImportList>;
   /** POST /v1/imports: Register a course package to import. */

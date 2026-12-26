@@ -1,5 +1,5 @@
 /** The process-scoped worker of the course exports, started in the Runtime. */
-import { clearRenderOutput, writeRenderOutput } from '@/lib/server/render-queue/bytes';
+import { clearRenderOutput, writeRenderParts } from '@/lib/server/render-queue/bytes';
 import { JobLeaseLostError } from '@/lib/server/render-queue/job-errors';
 import {
   heartbeatRenderJob,
@@ -20,6 +20,7 @@ import type {
 } from '@/runtime/contract/schema/exports';
 
 import type { ExportSource } from './commands';
+import { subtitles } from './video';
 import { coursePackage } from './course-package';
 import { offlinePage } from './offline-page';
 import { scriptMarkdown, scriptWord } from './script';
@@ -47,8 +48,13 @@ export interface ExportResult {
 /** Yields the file piece by piece. */
 export type ExportFile = AsyncGenerator<Uint8Array, ExportResult>;
 
-const FORMATS: Record<ExportFormat, (context: ExportContext) => ExportFile> = {
+const FORMATS: Record<
+  Exclude<ExportFormat, 'video' | 'video-project'>,
+  (context: ExportContext) => ExportFile
+> = {
   'course-package': coursePackage,
+  'subtitles-srt': subtitles,
+  'subtitles-vtt': subtitles,
   pptx: powerPoint,
   'resource-pack': resourcePack,
   html: offlinePage,
@@ -68,6 +74,8 @@ export async function exportCourse(
   const source = await readJobSource<ExportSource>(lease);
   if (!source) throw new JobLeaseLostError();
   const { courseId, name, ...options } = job.options!;
+  if (options.format === 'video' || options.format === 'video-project')
+    throw new Error('Expected a local export');
   const file = FORMATS[options.format]({
     ownerId: job.ownerId,
     courseId,
@@ -85,7 +93,7 @@ export async function exportCourse(
   const pieces = (async function* () {
     result = yield* file;
   })();
-  const total = await writeRenderOutput(job.id, pieces, (part, bytes, queryable) =>
+  const total = await writeRenderParts(job.id, pieces, (part, bytes, queryable) =>
     recordRenderOutputPart(lease, part, bytes, queryable),
   );
   signal.throwIfAborted();

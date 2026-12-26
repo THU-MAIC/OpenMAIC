@@ -1,19 +1,18 @@
 /**
  * @openmaic/render-service — HTTP entrypoint.
  *
- * Renders exported Hyperframes projects (the ZIP the app builds with
- * `packageVideoZip`) to MP4 using `@hyperframes/producer`, isolated in a
- * Node 24 + Chromium + FFmpeg container (issue #866).
+ * Compiles course packages in Chromium and renders MP4 jobs with the producer.
  *
  * The contract is intentionally minimal and stable so the internals (in-memory
  * vs Redis job store, local-disk vs S3 artifacts) can be swapped for a
  * demo-scale deployment without the app noticing:
  *
- *   POST   /owner-bound/render                 multipart: project(zip) + fps/quality/format → 202 { jobId }
+ *   POST   /owner-bound/render                 multipart: source(zip) → 202 { jobId }
+ *   POST   /owner-bound/poster                 video bytes → PNG
  *   POST   /preview                            JSON: scene + stage + viewport → PNG
  *   POST   /interactive-runtime-check          JSON: interactive scene + stage + viewport → errors
  *   GET    /owner-bound/render/:jobId          → { status, progress, currentStage, done, ... }
- *   GET    /owner-bound/render/:jobId/download → stream MP4 (or 302 to a presigned URL)
+ *   GET    /owner-bound/render/:jobId/download → stream the output (or 302 to a presigned URL)
  *   DELETE /owner-bound/render/:jobId          → cancel
  *   GET    /health                             → { ok: true, accepting: boolean, ... }
  *
@@ -23,8 +22,11 @@
  * `/src/server.ts` or `/public-server.js`. We use the producer as a library, so
  * the entrypoint is `main.ts` to avoid spawning that phantom server.
  */
-import { createReadStream } from 'node:fs';
-import { mkdir, stat } from 'node:fs/promises';
+import { Busboy } from '@fastify/busboy';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createReadStream, createWriteStream, openAsBlob } from 'node:fs';
+import { mkdir, stat, rm } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { serve } from '@hono/node-server';
 import { validateScene } from '@openmaic/dsl';
@@ -41,8 +43,11 @@ import {
   makeProjectDir as defaultMakeProjectDir,
 } from './render-coordinator.js';
 import { InProcessExecutor, type RenderExecutor } from './render-executor.js';
-import { InvalidProjectError, unzipProject as defaultUnzipProject } from './unzip.js';
+import { VIDEO_SOURCE_VERSION } from '../../lib/video-export/source-version.js';
+import { extractSource as extract, compileSource as compile } from './compile.js';
+import { InvalidProjectError } from './unzip.js';
 import { hardenProjectDirectory } from './project-html-hardening.js';
+import { firstFrame } from './poster.js';
 import { capBodyStream } from './capped-stream.js';
 import { Semaphore } from './semaphore.js';
 import {
@@ -77,7 +82,6 @@ import {
   isRenderOwnerId,
   isTerminal,
   type AdmissionIdentity,
-  type RenderOptions,
   type RenderOwnerId,
 } from './types.js';
 import { collectRuntimeVersions } from './runtime-info.js';
@@ -103,7 +107,7 @@ export interface AppDeps {
   jobs: JobStore;
   artifacts: ArtifactStore;
   coordinator: RenderCoordinator;
-  /** Bounds concurrent *buffering + extraction* (the whole RAM-heavy section). */
+  /** Bounds concurrent uploads and extraction. */
   extractionGate: Semaphore;
   /** Independent preview admission, injectable for focused route tests. */
   previewGate?: PreviewGate;
@@ -122,7 +126,8 @@ export interface AppDeps {
   /** Preview JSON byte ceiling, injectable for focused route tests. */
   previewMaxJsonBytes?: number;
   /** Extract a validated archive into a dir. Overridable in tests. */
-  unzipProject?: (zip: Uint8Array, destDir: string) => Promise<void>;
+  extractSource?: typeof extract;
+  compileSource?: typeof compile;
   /** Inject the untrusted render CSP into an extracted project. Overridable in tests. */
   hardenProject?: (projectDir: string) => Promise<void>;
   /** Create a fresh per-render scratch dir. Overridable in tests. */
@@ -268,38 +273,43 @@ async function readPreviewPayload(
   return value;
 }
 
-/** Parse + validate the multipart render options. Returns options or an error string. */
-function parseOptions(form: FormData): RenderOptions | string {
-  const fps = Number.parseInt(String(form.get('fps') ?? '30'), 10);
-  if (!Number.isFinite(fps) || fps <= 0 || fps > 120) return 'Invalid fps';
-
-  const quality = String(form.get('quality') ?? 'standard');
-  if (quality !== 'draft' && quality !== 'standard' && quality !== 'high') {
-    return 'Invalid quality (expected draft|standard|high)';
+/** Stream the single multipart file to the job directory under the admission gate. */
+async function receiveSource(raw: Request, path: string) {
+  if (!raw.body) throw new BadRequestError('Missing source archive');
+  const capped = capBodyStream(raw.body, config.maxUploadBytes, raw.signal);
+  let saved: Promise<void> | undefined;
+  const abort = new AbortController();
+  try {
+    const parser = new Busboy({
+      headers: { 'content-type': raw.headers.get('content-type') ?? '' },
+      limits: { files: 1, fields: 0 },
+    });
+    parser.on('file', (name, stream) => {
+      if (name !== 'source') {
+        stream.resume();
+        return;
+      }
+      saved = pipeline(stream, createWriteStream(path, { flags: 'wx' }), { signal: abort.signal });
+      void saved.catch((error) => parser.destroy(error));
+    });
+    await pipeline(
+      Readable.fromWeb(capped.stream as import('node:stream/web').ReadableStream),
+      parser,
+    );
+    if (!saved) throw new BadRequestError('Missing source archive');
+    await saved;
+  } catch {
+    abort.abort();
+    await saved?.catch(() => {});
+    if (capped.exceeded()) throw new UploadTooLargeError('Upload too large');
+    throw new BadRequestError('Expected a multipart source archive');
   }
-
-  const format = String(form.get('format') ?? 'mp4');
-  if (format !== 'mp4') return 'Unsupported format (only mp4)';
-
-  return { fps, quality, format };
 }
 
-/**
- * Build the render-service HTTP app over injected collaborators.
- *
- * Admission ordering is the security boundary here:
- *  1. Each route's admission gate runs FIRST, before anything is read — a
- *     rejected caller never buffers a byte.
- *  2. The whole RAM-heavy section — buffering the multipart (`formData()` is
- *     what materializes the uploaded file into memory), parsing, reading the
- *     file bytes, and extracting — runs INSIDE `extractionGate`. So at most
- *     `maxConcurrentExtractions` bodies are ever buffered at once; the rest wait
- *     with their request body still unconsumed (backpressured on the socket),
- *     not held in RAM. This is what stops a near-cap burst from OOMing the box.
- */
 export function createApp(deps: AppDeps): Hono {
   const { jobs, artifacts, coordinator, extractionGate } = deps;
-  const unzipProject = deps.unzipProject ?? defaultUnzipProject;
+  const extractSource = deps.extractSource ?? extract;
+  const compileSource = deps.compileSource ?? compile;
   const hardenProject = deps.hardenProject ?? hardenProjectDirectory;
   const makeProjectDir = deps.makeProjectDir ?? defaultMakeProjectDir;
   const chromium = new ChromiumPreviewRenderer();
@@ -324,6 +334,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/health', (c) =>
     c.json({
       ok: true,
+      sourceVersion: VIDEO_SOURCE_VERSION,
       // Aggregate-only by design — the full rationale lives on
       // RenderCoordinator#accepting (never queue depths or per-identity data).
       accepting: coordinator.accepting,
@@ -336,6 +347,12 @@ export function createApp(deps: AppDeps): Hono {
       versions: deps.runtimeVersions ?? null,
     }),
   );
+
+  app.post('/owner-bound/poster', async (c) => {
+    if (!requestOwner(c) || !admissionIdentity(c))
+      return c.json({ error: 'Invalid render identity' }, 400);
+    return extractionGate.run(() => firstFrame(c.req.raw));
+  });
 
   app.post('/owner-bound/render', async (c) => {
     const ownerId = requestOwner(c);
@@ -350,8 +367,8 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: 'Upload too large' }, 413);
     }
 
-    // Reserve a queue slot BEFORE the buffering permit, so a rejected caller
-    // (queue full / per-identity limit) never enters buffering or extraction.
+    // Reserve a queue slot BEFORE the extraction permit, so a rejected caller
+    // (queue full / per-identity limit) never writes to disk.
     let reservation;
     try {
       reservation = coordinator.reserve(identity);
@@ -371,49 +388,25 @@ export function createApp(deps: AppDeps): Hono {
     // From here every failure MUST release the reservation.
     let projectDir: string | undefined;
     try {
-      // The ENTIRE memory-heavy section runs under the extraction permit:
-      // buffering the body (formData), reading the file, and unzipping. Requests
-      // beyond the permit wait here with their body still unconsumed, so only
-      // `maxConcurrentExtractions` bodies are buffered concurrently.
+      // Leave waiting requests backpressured on the socket.
       const jobId = await extractionGate.run(async () => {
-        const raw = c.req.raw;
-        let form: FormData;
-        let capped: ReturnType<typeof capBodyStream> | undefined;
-        try {
-          if (raw.body) {
-            // Cap the raw body as it streams into formData(), so a chunked /
-            // length-lying upload can't exceed the byte ceiling mid-parse.
-            capped = capBodyStream(raw.body, config.maxUploadBytes);
-            const bounded = new Request(raw.url, {
-              method: raw.method,
-              headers: raw.headers,
-              body: capped.stream,
-              // duplex is required for a streaming request body.
-              duplex: 'half',
-            } as RequestInit);
-            form = await bounded.formData();
-          } else {
-            form = await c.req.formData();
-          }
-        } catch {
-          if (capped?.exceeded()) throw new UploadTooLargeError('Upload too large');
-          throw new BadRequestError('Expected multipart/form-data');
-        }
-
-        const options = parseOptions(form);
-        if (typeof options === 'string') throw new BadRequestError(options);
-
-        const file = form.get('project');
-        if (!(file instanceof File)) {
-          throw new BadRequestError('Missing "project" file field');
-        }
-
         projectDir = await makeProjectDir();
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        await unzipProject(bytes, projectDir);
-        // Harden the extracted HTML before the producer reads any of it.
-        await hardenProject(projectDir);
-        return coordinator.submit({ reservation, ownerId, projectDir, options });
+        const archive = join(projectDir, 'source.zip');
+        await receiveSource(c.req.raw, archive);
+        const { extension, options } = await extractSource(await openAsBlob(archive), projectDir);
+        await rm(archive);
+        return coordinator.submit({
+          reservation,
+          ownerId,
+          projectDir,
+          options,
+          extension,
+          compile: async (dir, output, signal) => {
+            const skipped = await compileSource(dir, output, extension, signal);
+            if (extension === 'mp4') await hardenProject(dir);
+            return skipped;
+          },
+        });
       });
       return c.json({ jobId }, 202);
     } catch (error) {
@@ -677,6 +670,7 @@ export function createApp(deps: AppDeps): Hono {
       status: job.status,
       progress: job.progress,
       currentStage: job.currentStage,
+      skippedVideos: job.skippedVideos,
       framesRendered: job.framesRendered,
       totalFrames: job.totalFrames,
       metrics: job.metrics,
@@ -723,9 +717,14 @@ export function createApp(deps: AppDeps): Hono {
     const webStream = Readable.toWeb(createReadStream(location.path)) as ReadableStream;
     return new Response(webStream, {
       headers: {
-        'Content-Type': 'video/mp4',
+        'Content-Type': {
+          mp4: 'video/mp4',
+          srt: 'application/x-subrip',
+          vtt: 'text/vtt',
+          zip: 'application/zip',
+        }[job.extension ?? 'mp4'],
         'Content-Length': String(size),
-        'Content-Disposition': `attachment; filename="${jobId}.mp4"`,
+        'Content-Disposition': `attachment; filename="${jobId}.${job.extension ?? 'mp4'}"`,
       },
     });
   });
@@ -798,8 +797,6 @@ export async function startService(resourceExecutor?: RenderExecutor): Promise<v
     jobs,
     artifacts,
     coordinator,
-    // Bounds concurrent buffering + extraction so the per-archive RAM ceiling
-    // can't stack across a burst of admitted requests.
     extractionGate: new Semaphore(config.maxConcurrentExtractions),
     runtimeVersions,
     resourceMode: resourceExecutor !== undefined,

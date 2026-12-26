@@ -1,89 +1,50 @@
-/**
- * unzip — expand the app's export ZIP into a project directory the producer can
- * render. The archive layout is exactly what `packageVideoZip` produces:
- * `index.html` + `assets/**` + the vendored GSAP, all project-relative.
- *
- * The archive is untrusted input, so extraction is bounded *before* any bytes
- * are decompressed: fflate's `filter` runs per entry with the entry's declared
- * compressed (`size`) and expanded (`originalSize`) sizes, letting us reject
- * ZIP bombs (too many entries, an oversized entry, oversized total, or an
- * implausible compression ratio) without ever materializing them. Path
- * traversal (`../`) is rejected too.
- *
- * Decompression uses fflate's **async** `unzip`, which offloads the actual
- * inflate to a worker thread instead of blocking the service's event loop (so
- * `/health` and poll requests stay responsive during a large expansion). The
- * `filter` still runs synchronously in the initial pass — that's the cheap,
- * declared-size security gate — and a limit breach throws straight out of the
- * `unzip()` call, which we translate into a rejected promise.
- */
-import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, relative, resolve, sep } from 'node:path';
-import { unzip, type Unzipped, type UnzipFileInfo } from 'fflate';
+/** The Runtime sends source.json and numbered media files. Read the directory
+ * first so limits are checked before a single entry is expanded. */
+import { createWriteStream } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { Writable } from 'node:stream';
+import { BlobReader, ZipReader } from '@zip.js/zip.js';
 import { config } from './config.js';
 
 export class InvalidProjectError extends Error {}
 
-/**
- * Expand `zip` into `destDir`. Throws {@link InvalidProjectError} if the archive
- * escapes `destDir`, trips a size/entry limit, or lacks an `index.html` entry.
- */
-export async function unzipProject(zip: Uint8Array, destDir: string): Promise<void> {
-  let entryCount = 0;
-  let expandedTotal = 0;
-
-  // The filter is the security boundary: it runs for every entry using only the
-  // ZIP's declared sizes, before fflate decompresses anything. Throwing here
-  // aborts the whole unzip. Directory entries carry no data.
-  const filter = (file: UnzipFileInfo): boolean => {
-    if (file.name.endsWith('/')) return false;
-
-    entryCount += 1;
-    if (entryCount > config.maxEntries) {
-      throw new InvalidProjectError(`Archive has too many entries (> ${config.maxEntries})`);
+export async function unzipProject(zip: Blob, destDir: string) {
+  const reader = new ZipReader(new BlobReader(zip), { useWebWorkers: false });
+  try {
+    const entries = [];
+    let total = 0;
+    for await (const entry of reader.getEntriesGenerator()) {
+      if (entry.directory) continue;
+      if (!/^(?:source\.json|media\/\d+)$/.test(entry.filename) || entry.encrypted)
+        throw new InvalidProjectError('Unexpected source file');
+      const size = entry.uncompressedSize;
+      total += size;
+      if (
+        entries.length >= config.maxEntries ||
+        size > config.maxEntryBytes ||
+        total > config.maxExpandedBytes ||
+        size > entry.compressedSize * config.maxCompressionRatio
+      )
+        throw new InvalidProjectError('Archive exceeds extraction limits');
+      entries.push(entry);
     }
-    if (file.originalSize > config.maxEntryBytes) {
-      throw new InvalidProjectError(`Archive entry too large: ${file.name}`);
+    if (!entries.some((entry) => entry.filename === 'source.json'))
+      throw new InvalidProjectError('Missing source.json');
+    for (const entry of entries) {
+      const path = join(destDir, entry.filename);
+      await mkdir(dirname(path), { recursive: true });
+      const file = createWriteStream(path, { flags: 'wx' });
+      try {
+        await entry.getData(Writable.toWeb(file), { checkSignature: true });
+      } finally {
+        file.destroy();
+      }
     }
-    // Ratio guard catches deeply-compressed bombs (a tiny entry claiming a
-    // huge expansion). Ignore tiny entries where the ratio is meaningless.
-    if (file.size > 0 && file.originalSize / file.size > config.maxCompressionRatio) {
-      throw new InvalidProjectError(`Archive entry compression ratio too high: ${file.name}`);
-    }
-    expandedTotal += file.originalSize;
-    if (expandedTotal > config.maxExpandedBytes) {
-      throw new InvalidProjectError('Archive expands beyond the allowed total size');
-    }
-    return true;
-  };
-
-  // Promisify the async (worker-offloaded) unzip. A filter breach throws
-  // synchronously out of unzip(); the decompression itself reports via callback.
-  const entries = await new Promise<Unzipped>((resolvePromise, rejectPromise) => {
-    try {
-      unzip(zip, { filter }, (err, data) => {
-        if (err) rejectPromise(err);
-        else resolvePromise(data);
-      });
-    } catch (err) {
-      rejectPromise(err);
-    }
-  });
-
-  const names = Object.keys(entries);
-  if (!names.some((n) => n === 'index.html' || n.endsWith('/index.html'))) {
-    throw new InvalidProjectError('Export archive is missing index.html');
-  }
-
-  const destRoot = resolve(destDir);
-  for (const [name, bytes] of Object.entries(entries)) {
-    const target = resolve(destRoot, name);
-    const rel = relative(destRoot, target);
-    if (rel.startsWith('..') || rel.startsWith(`..${sep}`)) {
-      throw new InvalidProjectError(`Unsafe path in archive: ${name}`);
-    }
-
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, bytes);
+  } catch (error) {
+    if (error instanceof InvalidProjectError) throw error;
+    throw new InvalidProjectError('Invalid source archive');
+  } finally {
+    await reader.close();
   }
 }

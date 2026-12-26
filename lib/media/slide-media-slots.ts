@@ -4,6 +4,7 @@ import {
   type PPTImageElement,
   type PPTVideoElement,
   type Slide,
+  type PPTElement,
   type SlideMediaSlotKind,
   type SlideMediaSlotProperty,
 } from '@openmaic/dsl';
@@ -68,4 +69,38 @@ function elementSlot(
       else mediaProperties[key] = value ?? '';
     },
   };
+}
+
+// Unlike media elements, these images are nested inside shape and chart styles.
+export function* slideFillImages(slide: Slide) {
+  for (const element of slide.elements) yield* elementFillImages(element);
+}
+
+export function* elementFillImages(element: PPTElement) {
+  if (element.type === 'shape' && element.pattern) {
+    yield {
+      role: 'pattern' as const,
+      ref: element.pattern,
+      write(src?: string) {
+        if (src) element.pattern = src;
+        else delete element.pattern;
+      },
+    };
+  }
+  if (element.type === 'chart') {
+    for (const series of element.importedStyle?.series ?? []) {
+      const images = series?.pointImages;
+      if (!images) continue;
+      for (const [point, ref] of Object.entries(images)) {
+        yield {
+          role: 'chart-image' as const,
+          ref,
+          write(src?: string) {
+            if (src) images[point] = src;
+            else delete images[point];
+          },
+        };
+      }
+    }
+  }
 }
